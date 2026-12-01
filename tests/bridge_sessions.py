@@ -50,6 +50,16 @@ def test_lister_trie_modifie_desc(sessions):
     assert set(liste[0].keys()) == {"id", "titre", "modifié"}
 
 
+def test_lister_ignore_fichiers_non_session(sessions):
+    s = sessions.creer()
+    sessions.sauver(s)
+    dossier = Path(sessions.dossier)
+    (dossier / "pas-une-session.json").write_text("[1, 2]", encoding="utf-8")
+    (dossier / "dict-sans-id.json").write_text('{"titre": "orphan"}', encoding="utf-8")
+    liste = sessions.lister()
+    assert [e["id"] for e in liste] == [s["id"]]
+
+
 def test_renommer(sessions):
     s = sessions.creer()
     sessions.sauver(s)

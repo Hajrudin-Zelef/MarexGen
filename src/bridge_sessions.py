@@ -57,6 +57,8 @@ class Sessions:
                     session = json.load(f)
             except (OSError, json.JSONDecodeError):
                 continue
+            if not isinstance(session, dict) or "id" not in session:
+                continue
             entrees.append(
                 {
                     "id": session["id"],
