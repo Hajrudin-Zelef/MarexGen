@@ -15,6 +15,9 @@ type pontFactice struct {
 	mu       sync.Mutex
 	envoyees []map[string]any
 	events   chan map[string]any
+	// surEnvoyer : crochet appelé SYNCHRONIQUEMENT dans Envoyer (après
+	// enregistrement) — simule un pont qui répond immédiatement.
+	surEnvoyer func(cmd map[string]any)
 }
 
 func nouveauPontFactice() *pontFactice {
@@ -25,6 +28,9 @@ func (p *pontFactice) Envoyer(cmd map[string]any) {
 	p.mu.Lock()
 	p.envoyees = append(p.envoyees, cmd)
 	p.mu.Unlock()
+	if p.surEnvoyer != nil {
+		p.surEnvoyer(cmd)
+	}
 }
 
 func (p *pontFactice) Evenements() <-chan map[string]any { return p.events }
@@ -160,6 +166,46 @@ func TestAuthentifierCorreleParId(t *testing.T) {
 	}
 	if !emi.aEmis("pont:auth_ok") {
 		t.Fatalf("émissions = %v, veux pont:auth_ok (relais direct)", emi.noms)
+	}
+	// Exactement UNE commande authenticate partie (le pont ne doit pas
+	// re-déchiffrer le coffre ni répondre en double).
+	if n := pont.compte(); n != 1 {
+		t.Fatalf("commandes envoyées = %d, veux exactement 1", n)
+	}
+}
+
+// appeler doit enregistrer le destinataire corrélé AVANT l'envoi et n'envoyer
+// la commande qu'UNE fois : un pont qui répond immédiatement (dans Envoyer)
+// ne doit jamais perdre la corrélation, et le pont ne doit pas exécuter la
+// commande en double (authenticate = re-déchiffrement du coffre + réponse
+// pont:auth_ok dupliquée au frontend).
+func TestAppelerUneSeuleCommandeEtCorrelationImmediate(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	var envoyes int
+	destManquant := false
+	pont.surEnvoyer = func(cmd map[string]any) {
+		envoyes++
+		id := cmd["id"].(int)
+		app.mu.Lock()
+		_, ok := app.enAttente[id]
+		app.mu.Unlock()
+		if !ok {
+			destManquant = true
+		}
+		// Le pont « exécute » la commande et répond immédiatement, dans Envoyer.
+		app.distribuer(map[string]any{"name": "auth_ok", "id": id})
+	}
+
+	rep := app.Authentifier("secret")
+	if rep.Nom != "auth_ok" {
+		t.Fatalf("Reponse = %+v, veux auth_ok (corrélation perdue : réponse avant enregistrement)", rep)
+	}
+	if envoyes != 1 {
+		t.Fatalf("commandes envoyées = %d, veux exactement 1 (double envoi IPC)", envoyes)
+	}
+	if destManquant {
+		t.Fatal("destinataire non enregistré au moment de l'envoi (réponse peut être perdue)")
 	}
 }
 

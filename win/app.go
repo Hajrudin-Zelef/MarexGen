@@ -184,13 +184,15 @@ func (a *App) Fermer() {
 	}
 }
 
-// appeler envoie une commande via envoyer (id de corrélation posé par l'App)
-// et attend la première réponse portant ce id (tout nom) — délai delaiAppel.
-// Retour nil si délai dépassé. Les méthodes à réponse connaissent la sémantique
-// du nom (ok / erreur / auth_ok / auth_erreur) ; les événements purs du pont ne
-// portent pas d'id et ne peuvent donc pas intercepter une réponse.
+// appeler pose l'id de corrélation, enregistre le destinataire AVANT l'envoi
+// (une réponse immédiate du pont ne peut pas être perdue), puis envoie la
+// commande EXACTEMENT une fois — et attend la première réponse portant ce id
+// (tout nom) — délai delaiAppel. Retour nil si délai dépassé. Les méthodes à
+// réponse connaissent la sémantique du nom (ok / erreur / auth_ok /
+// auth_erreur) ; les événements purs du pont ne portent pas d'id et ne
+// peuvent donc pas intercepter une réponse.
 func (a *App) appeler(cmd map[string]any) map[string]any {
-	id := a.envoyer(cmd)
+	id := a.poserID(cmd)
 	dest := make(chan map[string]any, 1)
 	a.mu.Lock()
 	a.enAttente[id] = dest
@@ -210,14 +212,21 @@ func (a *App) appeler(cmd map[string]any) map[string]any {
 	}
 }
 
-// envoyer : tout envoi passe ici — un id de corrélation unique est posé par
-// l'App pour TOUTES les commandes (à réponse comme à envoi sec). Ne jamais
-// laisser bridge.Pont poser les siens : son compteur (1, 2, …) entrerait en
-// collision avec les ids de corrélation de l'App et une réponse pourrait être
-// livrée à un appelant en attente qui n'est pas le sien.
-func (a *App) envoyer(cmd map[string]any) int {
+// envoyer : tout envoi à envoi sec passe ici — un id de corrélation unique est
+// posé par l'App pour TOUTES les commandes (à réponse comme à envoi sec).
+// poserID : pose l'id sans envoyer (appeler s'en sert pour enregistrer le
+// destinataire avant l'envoi). Ne jamais laisser bridge.Pont poser les siens :
+// son compteur (1, 2, …) entrerait en collision avec les ids de corrélation de
+// l'App et une réponse pourrait être livrée à un appelant en attente qui n'est
+// pas le sien.
+func (a *App) poserID(cmd map[string]any) int {
 	id := a.compteur.suivant()
 	cmd["id"] = id
+	return id
+}
+
+func (a *App) envoyer(cmd map[string]any) int {
+	id := a.poserID(cmd)
 	a.pont.Envoyer(cmd)
 	return id
 }
