@@ -623,6 +623,54 @@ def test_g4_set_model_reordonne_comme_modeles(pont):
     assert p.reponse(6)["name"] == "erreur"
 
 
+def test_g5_list_models_lecture_pure_sans_mutation(pont):
+    p = pont()
+    avant = [(s.label, s.fournisseur) for s in p.injection["slots"]]
+
+    # comme set_model : refus sans authentification
+    p.push({"name": "list_models", "id": 1})
+    assert p.reponse(1)["name"] == "erreur"
+
+    authentifier(p, 2)
+
+    p.push({"name": "list_models", "id": 3})
+    rep = p.reponse(3)
+    assert rep["name"] == "ok"
+    assert rep["modeles"] == [
+        {"label": "a-mini", "fournisseur": "Faux", "prioritaire": True},
+        {"label": "b-midi", "fournisseur": "Faux", "prioritaire": False},
+        {"label": "c-maxi", "fournisseur": "Faux", "prioritaire": False},
+    ]
+    # lecture pure : aucun réordonnancement (contrairement à set_model)
+    assert [(s.label, s.fournisseur) for s in p.injection["slots"]] == avant
+
+    # reflète l'ordre courant après un set_model (index 0 = prioritaire)
+    p.push({"name": "set_model", "id": 4, "index": 1})
+    assert p.reponse(4)["name"] == "ok"
+    p.push({"name": "list_models", "id": 5})
+    rep = p.reponse(5)
+    assert [m["label"] for m in rep["modeles"]] == ["b-midi", "a-mini", "c-maxi"]
+    assert rep["modeles"][0]["prioritaire"] is True
+
+
+def test_g5b_list_models_repond_pendant_un_tour(pont):
+    blocage = threading.Event()
+    faux = FauxInterpreter(retenir={"bloque": blocage})
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bloque"})
+    assert p.reponse(2)["name"] == "ok"
+    attendre_chat_demarre(faux, "bloque")
+
+    p.push({"name": "list_models", "id": 3})
+    rep = p.reponse(3)                    # répond pendant que le tour tourne
+    assert rep["name"] == "ok"
+
+    blocage.set()
+    p.nom("tour_fin")
+
+
 # ═════════════════════════════════════════════════════════════════
 #  (h) méta de tour_fin — la ligne sous la réponse du CLI (spec §4.2)
 # ═════════════════════════════════════════════════════════════════

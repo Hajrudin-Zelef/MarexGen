@@ -13,6 +13,11 @@ d'annulation que le Surveillant du CLI) atteigne le tour en cours.
   (messages écrasés, historique d'une session dans l'autre). Validation des ids
   immédiate (pure), mutation + réponse émises depuis la tâche sérialisée, après
   la fin du tour en cours.
+- ``list_models`` (lecture pure) : instantané des slots ``{label, fournisseur,
+  prioritaire}`` dans l'ordre courant (index 0 = prioritaire, même sémantique
+  que /modeles du CLI) — jamais de réordonnancement ni d'effet sur les tours ;
+  lu depuis le thread lecteur comme ``context_info`` (course bénigne : cf.
+  commentaire de ``commande_list_models``).
 - Après chaque tour terminé (``tour_fin``), la session active est checkpointée
   (``interpreter.messages`` + ``historique`` + ``SESSION_OPENCODE``, spec §7.7) ;
   au démarrage, la session ouverte est rechargée et signalée (``session_chargee``).
@@ -168,6 +173,8 @@ class Pont:
             self.commande_context_info(commande)
         elif nom == "compact":
             self.commande_compact(commande)
+        elif nom == "list_models":
+            self.commande_list_models(commande)
         elif nom == "set_model":
             self.commande_set_model(commande)
         else:
@@ -381,6 +388,25 @@ class Pont:
             return
         slots.insert(0, slots.pop(index))       # comme /modeles du CLI
         self.repondre(commande, modele=slots[0].label)
+
+    def commande_list_models(self, commande):
+        """Read-only (ruling Task 5-fix2) : instantané des slots pour le
+        sélecteur de modèles de l'app — jamais de réordonnancement ni d'effet
+        sur les tours (``set_model`` est la seule commande qui réordonne).
+
+        Course : lu depuis le thread lecteur pendant qu'un tour peut itérer
+        ``etat.slots`` — mais ``set_model`` mute déjà cette liste depuis ce
+        même thread, donc la lecture n'est pas plus risquée qu'un état déjà
+        admis (itérations de listes atomiques sous le GIL) ; un instantané
+        légèrement périmé est acceptable pour un affichage. Pas de
+        sérialisation ``file_tours`` nécessaire."""
+        if not self.authentifie or self.etat is None:
+            self.repondre(commande, "erreur", message="non authentifié")
+            return
+        slots = self.etat.slots
+        self.repondre(commande, modeles=[
+            {"label": s.label, "fournisseur": s.fournisseur, "prioritaire": i == 0}
+            for i, s in enumerate(slots)])
 
     # ── thread principal : tours, compacts et sessions, strictement séquentiels ──
     def boucle_tours(self):
