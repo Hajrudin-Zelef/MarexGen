@@ -130,14 +130,18 @@ class Pont:
     @staticmethod
     def transcript_de(session):
         """Transcript rejouable côté app : entrées user/assistant + contenus ;
-        system/console/exécutables exclus (ils ne sont pas des tours de dialogue)."""
-        return [
-            {"role": m.get("role"), "content": m.get("content")}
-            for m in (session.get("messages") or [])
-            if isinstance(m, dict)
-            and m.get("role") in ("user", "assistant")
-            and isinstance(m.get("content"), str)
-        ]
+        system/console/exécutables exclus (ils ne sont pas des tours de dialogue).
+        Le contenu est extrait comme le fait agent_chat.contenu_texte : une liste
+        de chunks (dicts ``{"text": …}``) est JOINTE, pas omise. Contenu vide
+        après extraction (liste vide, absent) → exclu : rien à rejouer."""
+        entrees = []
+        for m in (session.get("messages") or []):
+            if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+                continue
+            contenu = agent_chat.contenu_texte(m)
+            if contenu:
+                entrees.append({"role": m.get("role"), "content": contenu})
+        return entrees
 
     # ── thread lecteur IPC ──
     def lire_commandes(self):

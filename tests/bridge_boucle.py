@@ -920,3 +920,33 @@ def test_m_session_chargee_porte_le_transcript(pont, tmp_path):
         {"role": "assistant", "content": "bonjour !"},
         {"role": "user", "content": "encore"},
     ]
+
+
+def test_m_session_chargee_transcript_contenu_liste_chunks(pont, tmp_path):
+    """Fix revue 2 : un contenu assistant en LISTE de chunks (dicts ``{"text": …}``,
+    typiquement un message portant du code) doit être JOINT comme le fait
+    ``agent_chat.contenu_texte`` — pas omis silencieusement du replay. Liste
+    vide / contenu absent → exclu (texte extrait vide = pas de bloc à rejouer)."""
+    store = Sessions(str(tmp_path / "sessions"))
+    s = store.creer()
+    s["id"] = "sess_chunks"
+    s["titre"] = "Chunks"
+    s["session_opencode"] = "code_c"
+    s["messages"] = [
+        {"role": "user", "type": "message", "content": "montre le code"},
+        {"role": "assistant", "type": "message", "content": [
+            {"type": "text", "text": "Voici le code :"},
+            {"type": "code", "text": "print('x')"},
+        ]},
+        {"role": "assistant", "type": "message", "content": []},
+        {"role": "assistant", "type": "message"},
+    ]
+    s["historique"] = []
+    store.sauver(s)
+
+    p = pont(sessions=store)
+    ev = p.nom("session_chargee", titre="Chunks")
+    assert ev["messages"] == [
+        {"role": "user", "content": "montre le code"},
+        {"role": "assistant", "content": "Voici le code : print('x')"},
+    ]
