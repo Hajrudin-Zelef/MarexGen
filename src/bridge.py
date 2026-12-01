@@ -122,7 +122,22 @@ class Pont:
         code = session.get("session_opencode")
         if code:
             agent_chat.SESSION_OPENCODE = code
-        self.emettre({"name": "session_chargee", "titre": session.get("titre", "")})
+        # Fix B (revue, spec §7.2) : le transcript rejouable part avec
+        # session_chargee — rouvrir une session n'est plus un déroulé vide.
+        self.emettre({"name": "session_chargee", "titre": session.get("titre", ""),
+                      "messages": self.transcript_de(session)})
+
+    @staticmethod
+    def transcript_de(session):
+        """Transcript rejouable côté app : entrées user/assistant + contenus ;
+        system/console/exécutables exclus (ils ne sont pas des tours de dialogue)."""
+        return [
+            {"role": m.get("role"), "content": m.get("content")}
+            for m in (session.get("messages") or [])
+            if isinstance(m, dict)
+            and m.get("role") in ("user", "assistant")
+            and isinstance(m.get("content"), str)
+        ]
 
     # ── thread lecteur IPC ──
     def lire_commandes(self):
@@ -283,7 +298,9 @@ class Pont:
             self.session_active["titre"] = titre
             if "modifié" in self.session_active:
                 self.session_active["modifié"] = _maintenant_iso()
-        self.repondre(commande)
+        # Fix A (revue) : payload discriminant — l'app rafraîchit sa liste
+        # à la réception, pas à la résolution (sèche) du binding.
+        self.repondre(commande, renomme=sid)
 
     def commande_delete_session(self, commande):
         sid = commande.get("session")
@@ -321,7 +338,7 @@ class Pont:
             if (self.session_active is not None
                     and self.session_active.get("id") == commande.get("session")):
                 self.session_active = None  # plus de checkpoint tant qu'une session n'est pas rouverte
-            self.repondre(commande)
+            self.repondre(commande, supprime=commande.get("session"))  # Fix A (revue)
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))
 

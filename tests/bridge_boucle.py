@@ -507,14 +507,18 @@ def test_g1_sessions_liste_ouverture_renommage_suppression_nouvelle(pont, tmp_pa
     assert p.reponse(105)["name"] == "erreur"
 
     p.push({"name": "rename_session", "id": 106, "session": "sess_a", "titre": "Nouveau titre"})
-    assert p.reponse(106)["name"] == "ok"
-    assert store.lire("sess_a")["titre"] == "Nouveau titre"
+    rep = p.reponse(106)
+    assert rep["name"] == "ok"
+    assert rep["renomme"] == "sess_a"       # payload discriminant (revue) : l'app
+    assert store.lire("sess_a")["titre"] == "Nouveau titre"   # rafraîchit à la réception
 
     p.push({"name": "rename_session", "id": 107, "session": "inconnu", "titre": "x"})
     assert p.reponse(107)["name"] == "erreur"
 
     p.push({"name": "delete_session", "id": 108, "session": "sess_a"})
-    assert p.reponse(108)["name"] == "ok"
+    rep = p.reponse(108)
+    assert rep["name"] == "ok"
+    assert rep["supprime"] == "sess_a"      # payload discriminant (revue)
     assert {s["id"] for s in store.lister()} == {"sess_b"}
 
     p.push({"name": "delete_session", "id": 109, "session": "../x"})
@@ -888,3 +892,31 @@ def test_l_rename_session_active_survit_au_checkpoint(pont, tmp_path):
     p.nom("tour_fin")
     assert store.lire("sess_a")["titre"] == "Titre neuf"
     assert store.lire("sess_a")["historique"][-1]["user"] == "un tour"
+
+
+def test_m_session_chargee_porte_le_transcript(pont, tmp_path):
+    """Fix B (revue, spec §7.2) : ``session_chargee`` porte le transcript rejouable
+    côté app — entrées user/assistant + contenus, les autres (system, console…)
+    sont exclues. Rouvrir une session = conversation visible, pas déroulé vide."""
+    store = Sessions(str(tmp_path / "sessions"))
+    s = store.creer()
+    s["id"] = "sess_t"
+    s["titre"] = "Transcript"
+    s["session_opencode"] = "code_t"
+    s["messages"] = [
+        {"role": "system", "type": "message", "content": "consigne système"},
+        {"role": "user", "type": "message", "content": "salut"},
+        {"role": "assistant", "type": "message", "content": "bonjour !"},
+        {"role": "computer", "type": "console", "content": "sortie console"},
+        {"role": "user", "type": "message", "content": "encore"},
+    ]
+    s["historique"] = []
+    store.sauver(s)
+
+    p = pont(sessions=store)
+    ev = p.nom("session_chargee", titre="Transcript")
+    assert ev["messages"] == [
+        {"role": "user", "content": "salut"},
+        {"role": "assistant", "content": "bonjour !"},
+        {"role": "user", "content": "encore"},
+    ]
