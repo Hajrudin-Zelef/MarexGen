@@ -1,0 +1,224 @@
+// Moteur scrollback (spec §5, Task 9) — réducteur PUR : aucune dépendance, aucun
+// DOM, aucun effet de bord. `AutoFollow.tsx` câble le DOM et dispatche les
+// événements de ce module ; Task 10 branchera les événements `pont:*` (wails.ts)
+// sur le même réducteur.
+//
+// Règle centrale (§5.1) : pendant un tour, un bloc d'activité est MIS À JOUR EN
+// PLACE (identifié par sa position de dernier bloc vivant correspondant), pas
+// ajouté ligne à ligne. `tourFin` fige tous les blocs vivants dans leur forme
+// finale ; ensuite ils deviennent des entrées normales du transcript.
+//
+// Stratégie d'id : préfixe sémantique + compteur dérivé de l'état (`prochaineId`),
+// déterministe et unique au sein de `blocs` — jamais d'horloge ni d'aléatoire.
+//   message-N (texte de l'agent / message utilisateur), statut-N (spinner),
+//   sortie-N (console), meta-N (pied de page de fin de tour),
+//   erreur-N / crash-N / suite-N (blocs figés d'emblée).
+
+export interface Bloc {
+  id: string
+  genre: 'message' | 'activite' | 'meta'
+  contenu: string
+  fige: boolean
+}
+
+export interface EtatScrollback {
+  blocs: Bloc[]
+  suiviAuto: boolean
+  nonVus: number
+}
+
+// Miroir exact du meta `tour_fin` de src/bridge.py (meta_tour, spec §4.2) :
+// champs absents quand le backend ne les expose pas (pas d'appel tracé).
+export interface MetaTour {
+  repondu: boolean
+  code_execute: boolean
+  temps: number
+  modele?: string
+  tokens_entree?: number
+  tokens_sortie?: number
+  tokens_total?: number
+  cache?: number
+  cout?: number
+}
+
+// Événements : les IPC du pont (mappés 1:1 depuis les `pont:*` par Task 10) et
+// les gestes utilisateur du scrollback. `messageUtilisateur` n'est pas un
+// événement pont : le message envoyé (mis en file §7.5) s'affiche immédiatement.
+export type EvenementScrollback =
+  | { type: 'tourDebut' }
+  | { type: 'texteDelta'; texte: string }
+  | { type: 'execOutput'; texte: string }
+  | { type: 'statut'; texte: string }
+  | { type: 'statutEfface' }
+  | { type: 'tourFin'; meta: MetaTour }
+  | { type: 'suiteProposee' }
+  | { type: 'erreur'; message: string }
+  | { type: 'crash'; tentative: number }
+  | { type: 'sessionChargee' }
+  | { type: 'messageUtilisateur'; texte: string }
+  | { type: 'utilisateurRemonte' }
+  | { type: 'retourAuBas' }
+
+export function etatInitial(): EtatScrollback {
+  return { blocs: [], suiviAuto: true, nonVus: 0 }
+}
+
+// ── helpers purs ──────────────────────────────────────────────────────────────
+
+function trouverDernier(blocs: readonly Bloc[], predicat: (b: Bloc) => boolean): number {
+  for (let i = blocs.length - 1; i >= 0; i--) {
+    const bloc = blocs[i]
+    if (bloc && predicat(bloc)) return i
+  }
+  return -1
+}
+
+function prochaineId(blocs: readonly Bloc[], prefixe: string): string {
+  const n = blocs.filter((b) => b.id.startsWith(`${prefixe}-`)).length
+  return `${prefixe}-${n + 1}`
+}
+
+// compteur « nouveau contenu ↓ » : alimenté uniquement par les événements qui
+// AJOUTENT du contenu sous la position gelée de l'utilisateur.
+function avecContenu(etat: EtatScrollback, blocs: Bloc[]): EtatScrollback {
+  return { ...etat, blocs, nonVus: etat.suiviAuto ? etat.nonVus : etat.nonVus + 1 }
+}
+
+// Concatène `texte` au dernier bloc vivant correspondant, sinon crée un bloc.
+function cumuler(
+  etat: EtatScrollback,
+  predicat: (b: Bloc) => boolean,
+  prefixe: string,
+  genre: Bloc['genre'],
+  texte: string,
+): EtatScrollback {
+  if (!texte) return etat
+  const blocs = [...etat.blocs]
+  const cible = blocs[trouverDernier(blocs, predicat)]
+  if (cible) {
+    blocs[blocs.indexOf(cible)] = { ...cible, contenu: cible.contenu + texte }
+  } else {
+    blocs.push({ id: prochaineId(etat.blocs, prefixe), genre, contenu: texte, fige: false })
+  }
+  return avecContenu(etat, blocs)
+}
+
+function figerNonFiges(blocs: readonly Bloc[]): Bloc[] {
+  return blocs.map((b) => (b.fige ? b : { ...b, fige: true }))
+}
+
+function blocFige(etat: EtatScrollback, prefixe: string, contenu: string): EtatScrollback {
+  return avecContenu(etat, [
+    ...etat.blocs,
+    { id: prochaineId(etat.blocs, prefixe), genre: 'activite', contenu, fige: true },
+  ])
+}
+
+// Pied de page du CLI (agent_chat.py : pied_de_page) rendu depuis le meta du
+// pont ; champs absents → parties omises, dans le même ordre que le CLI.
+export function formaterMeta(meta: MetaTour): string {
+  const parties: string[] = []
+  if (meta.modele) parties.push(meta.modele)
+  parties.push(`${meta.temps.toFixed(1)}s`)
+  if (meta.tokens_total !== undefined) {
+    parties.push(`↑ ${meta.tokens_entree ?? 0} ↓ ${meta.tokens_sortie ?? 0} ⇅ ${meta.tokens_total} tokens`)
+  }
+  if (meta.cache !== undefined) parties.push(`en cache ${meta.cache} tokens`)
+  if (meta.cout !== undefined) {
+    const cout = meta.cout >= 0.01 ? meta.cout.toFixed(4) : meta.cout.toFixed(5)
+    parties.push(`Coût estimé : $${cout}`)
+  }
+  return `↳ ${parties.join(' · ')}`
+}
+
+// ── réducteur ────────────────────────────────────────────────────────────────
+
+export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScrollback): EtatScrollback {
+  switch (evenement.type) {
+    case 'tourDebut':
+      // Nouveau tour : fige les reliquats d'un tour interrompu (erreur, crash…)
+      // pour que le flux suivant démarre sur des blocs neufs.
+      return { ...etat, blocs: figerNonFiges(etat.blocs) }
+
+    case 'texteDelta':
+      return cumuler(etat, (b) => !b.fige && b.genre === 'message', 'message', 'message', evenement.texte)
+
+    case 'execOutput':
+      return cumuler(etat, (b) => !b.fige && b.id.startsWith('sortie-'), 'sortie', 'activite', evenement.texte)
+
+    case 'statut': {
+      // Ligne de statut périodique (spinner) : le MÊME bloc est réécrit en
+      // place ; seul sa création compte comme « nouveau contenu ».
+      const i = trouverDernier(etat.blocs, (b) => !b.fige && b.id.startsWith('statut-'))
+      if (i === -1) {
+        return avecContenu(etat, [
+          ...etat.blocs,
+          { id: prochaineId(etat.blocs, 'statut'), genre: 'activite', contenu: evenement.texte, fige: false },
+        ])
+      }
+      const blocs = [...etat.blocs]
+      const cible = blocs[i]
+      if (cible) blocs[i] = { ...cible, contenu: evenement.texte }
+      return { ...etat, blocs }
+    }
+
+    case 'statutEfface': {
+      // Le spinner disparaît : il n'a pas de forme finale à figer.
+      const i = trouverDernier(etat.blocs, (b) => !b.fige && b.id.startsWith('statut-'))
+      if (i === -1) return etat
+      const blocs = [...etat.blocs]
+      blocs.splice(i, 1)
+      return { ...etat, blocs }
+    }
+
+    case 'tourFin': {
+      // §5.1 : tout se fige dans sa forme finale ; le pied de page du CLI
+      // (méta) s'ajoute, figé d'emblée.
+      const figes = figerNonFiges(etat.blocs)
+      return avecContenu({ ...etat, blocs: figes }, [
+        ...figes,
+        {
+          id: prochaineId(etat.blocs, 'meta'),
+          genre: 'meta',
+          contenu: formaterMeta(evenement.meta),
+          fige: true,
+        },
+      ])
+    }
+
+    case 'suiteProposee':
+      // v2.1 : l'agent propose « continuer ou non » — Task 10 ajoute les boutons.
+      return blocFige(etat, 'suite', 'SAM propose de continuer (oui/non).')
+
+    case 'erreur':
+      return blocFige(etat, 'erreur', evenement.message)
+
+    case 'crash':
+      // §7.7 : relance auto + session rechargée — jamais un crash muet.
+      return blocFige(
+        etat,
+        'crash',
+        `Pont relancé (tentative ${evenement.tentative}) — session rechargée automatiquement.`,
+      )
+
+    case 'sessionChargee':
+      // Session ouverte/nouvelle : le transcript repart de zéro (l'historique
+      // est rechargé à côté, Task 10).
+      return etatInitial()
+
+    case 'messageUtilisateur':
+      if (!evenement.texte) return etat
+      return avecContenu(etat, [
+        ...etat.blocs,
+        { id: prochaineId(etat.blocs, 'message'), genre: 'message', contenu: evenement.texte, fige: true },
+      ])
+
+    case 'utilisateurRemonte':
+      if (!etat.suiviAuto) return etat
+      return { ...etat, suiviAuto: false }
+
+    case 'retourAuBas':
+      if (etat.suiviAuto && etat.nonVus === 0) return etat
+      return { ...etat, suiviAuto: true, nonVus: 0 }
+  }
+}

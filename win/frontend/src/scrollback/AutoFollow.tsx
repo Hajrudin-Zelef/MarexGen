@@ -1,0 +1,96 @@
+// Câblage DOM du scrollback (spec §5, Task 9) : conteneur scrollé, détection du
+// scroll manuel, bouton « Nouveau contenu ↓ (n) », touche Fin (et Ctrl+Fin),
+// molette. Toute la logique vit dans `reducteur.ts` (réducteur pur) ; ce
+// composant ne fait que traduire les gestes DOM en événements et coller la vue
+// au bas tant que `suiviAuto` est vrai.
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type WheelEvent } from 'react'
+import type { EtatScrollback, EvenementScrollback } from './reducteur'
+
+// marge sous le bas au-delà de laquelle l'utilisateur est considéré « remonté »
+const TOLERANCE_PX = 4
+
+interface AutoFollowProps {
+  etat: EtatScrollback
+  envoyer: (evenement: EvenementScrollback) => void
+  children?: ReactNode
+}
+
+export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  const auBas = (el: HTMLElement): boolean =>
+    el.scrollTop + el.clientHeight >= el.scrollHeight - TOLERANCE_PX
+
+  const descendre = (): void => {
+    const el = ref.current
+    if (el) el.scrollTop = el.scrollHeight
+  }
+
+  // Suivi auto (§5.2) : à chaque arrivée de contenu, tant que l'utilisateur
+  // n'a pas remonté, la vue reste collée au bas.
+  useEffect(() => {
+    if (etat.suiviAuto) descendre()
+  }, [etat.blocs, etat.suiviAuto])
+
+  const auScroll = (): void => {
+    const el = ref.current
+    if (!el) return
+    if (!auBas(el)) {
+      if (etat.suiviAuto) envoyer({ type: 'utilisateurRemonte' })
+    } else if (!etat.suiviAuto) {
+      // §5.3 : redescendre au bas réactive le suivi auto.
+      envoyer({ type: 'retourAuBas' })
+    }
+  }
+
+  const aLaMolette = (e: WheelEvent<HTMLDivElement>): void => {
+    // molette vers le haut depuis le bas : gel immédiat (sinon le scroll
+    // event d'un pixel suffit, mais ceci rend le départ instantané).
+    const el = ref.current
+    if (e.deltaY < 0 && etat.suiviAuto && el && auBas(el)) {
+      envoyer({ type: 'utilisateurRemonte' })
+    }
+  }
+
+  const auClavier = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (e.key !== 'End') return // Fin et Ctrl+Fin : même traitement
+    e.preventDefault()
+    descendre()
+    envoyer({ type: 'retourAuBas' })
+  }
+
+  return (
+    <div style={{ position: 'relative', height: '100%', minHeight: 0 }}>
+      <div
+        ref={ref}
+        role="log"
+        aria-label="Déroulé de la conversation"
+        tabIndex={0}
+        onScroll={auScroll}
+        onWheel={aLaMolette}
+        onKeyDown={auClavier}
+        style={{ height: '100%', overflowY: 'auto', outline: 'none' }}
+      >
+        {children}
+      </div>
+      {!etat.suiviAuto && etat.nonVus > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            descendre()
+            envoyer({ type: 'retourAuBas' })
+          }}
+          style={{
+            position: 'absolute',
+            bottom: 8,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          Nouveau contenu ↓ ({etat.nonVus})
+        </button>
+      )}
+    </div>
+  )
+}
