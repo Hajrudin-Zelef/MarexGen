@@ -12,6 +12,7 @@ package bridge
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -127,6 +128,13 @@ func (p *Pont) Demarrer() error {
 // invalides (non JSON, sans "name" string) sont ignorées : le pont ne devrait
 // pas en émettre. cmd.Wait est appelé après la fin de lecture, comme le
 // veut le contrat de StdoutPipe.
+//
+// Une erreur du scanner (p. ex. bufio.ErrTooLong : une ligne dépasse le
+// buffer max de 1 Mo) laisse le processus vivant — sans traitement, la fin
+// serait publiée comme une sortie propre et le superviseur relancerait un
+// DOUBLON. Le flux étant alors corrompu (ligne partiale, pas de
+// resynchronisation possible avec un Scanner), on tue le processus AVANT de
+// publier la fin : la relance part d'un pont réellement mort.
 func (p *Pont) lire(stdout io.Reader, cmd *exec.Cmd, termine chan struct{}) {
 	attente := make(chan error, 1)
 	go func() { attente <- cmd.Wait() }()
@@ -139,7 +147,18 @@ func (p *Pont) lire(stdout io.Reader, cmd *exec.Cmd, termine chan struct{}) {
 		}
 		p.evenements <- message // backpressure : le consommateur doit lire
 	}
-	errFin := <-attente
+
+	var errFin error
+	if errLecture := scanner.Err(); errLecture != nil {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
+		errFin = fmt.Errorf("lecture du flux du pont (processus tué) : %w", errLecture)
+	}
+	errAttente := <-attente
+	if errFin == nil {
+		errFin = errAttente
+	}
 
 	p.mu.Lock()
 	p.enCours = false
