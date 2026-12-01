@@ -1,0 +1,450 @@
+"""Boucle IPC du pont MarexGen : relie l'app Go au backend ``agent_chat`` inchangé.
+
+Topologie (décision §7.4 de la conception) : le lecteur IPC tourne dans un thread
+annexe ; la boucle des tours (``executer_tour``) tourne dans le thread principal du
+processus, pour que ``_thread.interrupt_main()`` (commande ``stop``, même chemin
+d'annulation que le Surveillant du CLI) atteigne le tour en cours.
+
+- ``send`` pendant un tour → réponse ``ok {file: true}`` et mise en file (spec §7.5) ;
+  le message est injecté avant le tour suivant — jamais deux tours concurrents.
+- Après chaque tour terminé (``tour_fin``), la session active est checkpointée
+  (``interpreter.messages`` + ``historique`` + ``SESSION_OPENCODE``, spec §7.7) ;
+  au démarrage, la session ouverte est rechargée et signalée (``session_chargee``).
+- Une exception inattendue pendant un tour → événement ``erreur`` (jamais de
+  propagation) : le checkpoint reste celui du dernier tour terminé.
+
+``boucle(lecteur, ecrivain, injection)`` est le cœur testable ; ``main()`` est le
+point d'entrée réel (Task 12) : stdin/stdout + import d'open-interpreter, sans rien
+d'autre sur stdout (les logs passent sur stderr).
+"""
+
+import os
+import queue
+import sys
+import threading
+import time
+import _thread
+
+# ``python src/bridge.py`` : agent_chat est à la racine du dépôt, pas dans src/.
+RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if RACINE not in sys.path:
+    sys.path.insert(0, RACINE)
+
+from cryptography.fernet import InvalidToken
+
+import agent_chat
+from bridge_events import SortieEvenements
+from bridge_patches import appliquer_patches
+from bridge_protocol import decoder_ligne, encoder_ligne
+from bridge_sessions import Sessions
+
+
+def identifiant_valide(sid):
+    """Id de session venant de l'IPC (potentiellement hostile) : jamais un chemin."""
+    return (isinstance(sid, str) and sid and sid not in (".", "..")
+            and os.path.basename(sid) == sid and "/" not in sid and "\\" not in sid)
+
+
+class Pont:
+    """État du pont + boucle principale (cœur de ``boucle``)."""
+
+    def __init__(self, lecteur, ecrivain, injection=None):
+        self.lecteur = lecteur
+        self.ecrivain = ecrivain
+        self.injection = dict(injection or {})
+        self.verrou_ecriture = threading.Lock()
+        self.verrou_file = threading.Lock()
+        self.file_tours = queue.Queue()     # tours/compacts sérialisés sur le thread principal
+        self.en_attente = 0                 # tours en file ou en cours (> 0 = occupé)
+        self.authentifie = False
+        self.etat = None                    # agent_chat.Etat, créé à l'authentification
+        self.sortie = None                  # SortieEvenements
+        self.voyant = None
+        self.interpreter = self.injection.get("interpreter")
+        self.historique = []
+        self.session_active = None
+        self.sessions = self.injection.get("sessions") or Sessions()
+        self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
+
+    # ── émission (sérialisée : lecteur et tours écrivent tous les deux) ──
+    def emettre(self, objet):
+        with self.verrou_ecriture:
+            self.ecrivain(objet)
+
+    def repondre(self, commande, nom="ok", **champs):
+        self.emettre({"name": nom, "id": commande.get("id"), **champs})
+
+    # ── cycle de vie ──
+    def executer(self):
+        patches = appliquer_patches(agent_chat, self.emettre, self.etat_pont)
+        try:
+            self.restaurer_session_ouverte()
+            lecteur = threading.Thread(target=self.lire_commandes, daemon=True,
+                                       name="pont-lecteur")
+            lecteur.start()
+            self.boucle_tours()             # thread principal : interrupt_main l'atteint
+        finally:
+            patches["desappliquer"]()
+
+    def restaurer_session_ouverte(self):
+        """Au démarrage : la session la plus récente est rechargée (spec §7.7) ;
+        sans session, une vierge est préparée (checkpointée au premier tour)."""
+        entrees = self.sessions.lister()
+        if entrees:
+            session = self.sessions.lire(entrees[0]["id"])
+            if session is not None:
+                self.activer_session(session)
+                return
+        self.session_active = self.sessions.creer()
+        self.session_active["session_opencode"] = agent_chat.SESSION_OPENCODE
+
+    def activer_session(self, session):
+        """Charge une session : messages, historique, SESSION_OPENCODE réutilisé (§7.8)."""
+        self.session_active = session
+        if self.interpreter is not None:
+            self.interpreter.messages = list(session.get("messages") or [])
+        self.historique = list(session.get("historique") or [])
+        code = session.get("session_opencode")
+        if code:
+            agent_chat.SESSION_OPENCODE = code
+        self.emettre({"name": "session_chargee", "titre": session.get("titre", "")})
+
+    # ── thread lecteur IPC ──
+    def lire_commandes(self):
+        while True:
+            try:
+                commande = self.lecteur()
+            except Exception:
+                commande = None             # lecteur en panne = fin de flux
+            if commande is None:
+                break
+            try:
+                self.traiter_commande(commande)
+            except Exception as e:      # noqa : une commande ne doit jamais tuer le lecteur
+                self.repondre(commande, "erreur", message=str(e))
+        self.file_tours.put(("fin", None, None))
+
+    def traiter_commande(self, commande):
+        nom = commande.get("name")
+        if nom == "send":
+            self.commande_send(commande)
+        elif nom == "stop":
+            self.commande_stop(commande)
+        elif nom == "continue":
+            self.commande_continue(commande)
+        elif nom == "authenticate":
+            self.commande_authenticate(commande)
+        elif nom == "list_sessions":
+            self.repondre(commande, sessions=self.sessions.lister())
+        elif nom == "open_session":
+            self.commande_open_session(commande)
+        elif nom == "rename_session":
+            self.commande_rename_session(commande)
+        elif nom == "delete_session":
+            self.commande_delete_session(commande)
+        elif nom == "new_session":
+            self.commande_new_session(commande)
+        elif nom == "memory_add":
+            texte = commande.get("texte")
+            if not isinstance(texte, str) or not texte.strip():
+                self.repondre(commande, "erreur", message="texte manquant")
+            else:
+                self.repondre(commande, ajoute=agent_chat.memoire_ajouter(texte))
+        elif nom == "memory_list":
+            self.repondre(commande, items=agent_chat.memoire_lire())
+        elif nom == "memory_delete":
+            self.commande_memory_delete(commande)
+        elif nom == "context_info":
+            self.commande_context_info(commande)
+        elif nom == "compact":
+            self.commande_compact(commande)
+        elif nom == "set_model":
+            self.commande_set_model(commande)
+        else:
+            self.repondre(commande, "erreur", message=f"commande inconnue : {nom}")
+
+    # ── commandes de conversation ──
+    def commande_send(self, commande):
+        if not self.authentifie:
+            self.repondre(commande, "erreur", message="non authentifié")
+            return
+        texte = str(commande.get("texte") or "").strip()
+        if not texte:
+            self.repondre(commande, "erreur", message="texte vide")
+            return
+        with self.verrou_file:
+            en_file = self.en_attente > 0
+            self.en_attente += 1
+            self.file_tours.put(("tour", texte, commande.get("id")))
+        if en_file:
+            self.repondre(commande, file=True)
+        else:
+            self.repondre(commande)
+
+    def commande_stop(self, commande):
+        with self.verrou_file:
+            actif = self.en_attente > 0
+        etat = self.etat
+        if etat is not None and actif:
+            # Chemin exact du Surveillant (agent_chat.py:1518-1521) : pose l'annulation,
+            # et n'interrompt le thread principal que si du code s'exécute (le flux de
+            # chunks voit seul l'annulation dans les autres phases).
+            etat.t_annule = time.time()
+            etat.annule.set()
+            if etat.phase == "exec":
+                _thread.interrupt_main()
+        self.repondre(commande)
+
+    def commande_continue(self, commande):
+        evenement = self.etat_pont.get("continuer_event")
+        if evenement is not None:
+            self.etat_pont["continuer_valeur"] = bool(commande.get("valeur", True))
+            evenement.set()
+        self.repondre(commande)
+
+    # ── authentification et moteur ──
+    def commande_authenticate(self, commande):
+        mot_de_passe = commande.get("password") or ""
+        chargeur = self.injection.get("load_coffre") or agent_chat.load_coffre
+        try:
+            secrets = chargeur(mot_de_passe)
+        except InvalidToken:
+            self.repondre(commande, "auth_erreur", message="Mot de passe incorrect")
+            return
+        except Exception as e:      # noqa : coffre absent/illisible → même réponse d'UI
+            self.repondre(commande, "auth_erreur", message=f"coffre indisponible : {e}")
+            return
+        if not self.authentifie and not self.construire_moteur(secrets):
+            self.repondre(commande, "auth_erreur", message="Aucune clé API dans le coffre")
+            return
+        self.authentifie = True
+        self.repondre(commande, "auth_ok")
+
+    def construire_moteur(self, secrets):
+        """Slots, Etat, Voyant réel (ses statuts périodiques sont acceptés par l'UI),
+        configuration de l'interpréteur — une seule fois, au premier auth_ok."""
+        slots = self.injection.get("slots")
+        if slots is None:
+            slots = agent_chat.construire_slots(*agent_chat.extraire_cles(secrets))
+        if not slots:
+            return False
+        self.sortie = SortieEvenements(self.emettre)
+        self.etat = agent_chat.Etat(slots, self.sortie)
+        self.etat.surveillant = agent_chat.Surveillant(self.etat)   # SurveillantPont (no-op)
+        self.voyant = agent_chat.Voyant(self.sortie, self.etat)
+        self.voyant.start()
+        if self.interpreter is not None and self.injection.get("configurer", True):
+            agent_chat.configurer_interpreter(self.interpreter, self.etat, self.sortie)
+        return True
+
+    # ── sessions ──
+    def commande_open_session(self, commande):
+        sid = commande.get("session")
+        if not identifiant_valide(sid):
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        session = self.sessions.lire(sid)
+        if session is None:
+            self.repondre(commande, "erreur", message="session inconnue")
+            return
+        self.activer_session(session)
+        self.repondre(commande, titre=session.get("titre", ""))
+
+    def commande_rename_session(self, commande):
+        sid = commande.get("session")
+        if not identifiant_valide(sid):
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        try:
+            self.sessions.renommer(sid, str(commande.get("titre") or ""))
+        except FileNotFoundError:
+            self.repondre(commande, "erreur", message="session inconnue")
+            return
+        self.repondre(commande)
+
+    def commande_delete_session(self, commande):
+        sid = commande.get("session")
+        if not identifiant_valide(sid):
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        self.sessions.supprimer(sid)
+        if self.session_active is not None and self.session_active.get("id") == sid:
+            self.session_active = None      # plus de checkpoint tant qu'une session n'est pas rouverte
+        self.repondre(commande)
+
+    def commande_new_session(self, commande):
+        """Comme le /reset du CLI : SESSION_OPENCODE régénéré, conversation vidée."""
+        session = self.sessions.creer()
+        if self.interpreter is not None:
+            self.interpreter.messages = []
+        self.historique = []
+        agent_chat.SESSION_OPENCODE = session["session_opencode"]
+        self.session_active = session
+        self.repondre(commande, session=session["id"], titre="")
+
+    # ── mémoire / contexte / modèles ──
+    def commande_memory_delete(self, commande):
+        numero = commande.get("numero")
+        if not isinstance(numero, int) or numero < 1:
+            self.repondre(commande, "erreur", message="numéro invalide")
+            return
+        supprime = agent_chat.memoire_supprimer(numero)
+        if supprime is None:
+            self.repondre(commande, "erreur", message="numéro invalide")
+        else:
+            self.repondre(commande, supprime=supprime)
+
+    def commande_context_info(self, commande):
+        if not self.authentifie or self.etat is None:
+            self.repondre(commande, "erreur", message="non authentifié")
+            return
+        chaine = self.etat.chaine()
+        if not chaine:
+            self.repondre(commande, "erreur", message="aucun modèle disponible")
+            return
+        slot = chaine[0]
+        fen = agent_chat.fenetre_utile(slot)
+        utilise = agent_chat.estimer_tokens(self.interpreter.messages) + agent_chat.TOKENS_SYSTEME
+        self.repondre(commande, utilise=utilise, fenetre=fen,
+                      pourcentage=100 * utilise // max(fen, 1), modele=slot.label,
+                      plafond=agent_chat.CONTEXTE_MAX_UTILISE, seuil=agent_chat.SEUIL_COMPACTAGE,
+                      tokens_systeme=agent_chat.TOKENS_SYSTEME)
+
+    def commande_compact(self, commande):
+        if not self.authentifie:
+            self.repondre(commande, "erreur", message="non authentifié")
+            return
+        # Sérialisé avec les tours : maintenance et executer_tour touchent les mêmes
+        # messages — jamais en parallèle. La réponse (émise à la fin du compact)
+        # porte le résultat (compacte).
+        with self.verrou_file:
+            self.en_attente += 1
+            self.file_tours.put(("compact", None, commande.get("id")))
+
+    def commande_set_model(self, commande):
+        if not self.authentifie or self.etat is None:
+            self.repondre(commande, "erreur", message="non authentifié")
+            return
+        index = commande.get("index")
+        slots = self.etat.slots
+        if not isinstance(index, int) or not 0 <= index < len(slots):
+            self.repondre(commande, "erreur", message="index invalide")
+            return
+        slots.insert(0, slots.pop(index))       # comme /modeles du CLI
+        self.repondre(commande, modele=slots[0].label)
+
+    # ── thread principal : tours et compacts, strictement séquentiels ──
+    def boucle_tours(self):
+        while True:
+            genre, texte, cid = self.file_tours.get()
+            if genre == "fin":
+                break
+            try:
+                if genre == "tour":
+                    self.faire_tour(texte)
+                elif genre == "compact":
+                    self.faire_compact(cid)
+            except Exception as e:      # noqa : crash-reprise (f) — jamais de propagation
+                self.emettre({"name": "erreur",
+                              "message": f"Erreur pendant le tour : {e}"})
+            finally:
+                with self.verrou_file:
+                    self.en_attente -= 1
+
+    def faire_tour(self, texte):
+        self.emettre({"name": "tour_debut"})
+        # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
+        self.etat_pont["continuer_event"] = threading.Event()
+        self.etat_pont.pop("continuer_valeur", None)
+        agent_chat.appliquer_prompt(self.interpreter)
+        avant = len(self.historique)
+        agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
+                                 self.voyant, self.historique)
+        self.emettre({"name": "tour_fin", "meta": {
+            "repondu": len(self.historique) > avant,
+            "code_execute": bool(self.etat.code_execute)}})
+        self.checkpointer(texte)
+
+    def faire_compact(self, cid):
+        try:
+            ok = agent_chat.maintenance_contexte(self.interpreter, self.etat,
+                                                 self.sortie, force=True)
+            self.emettre({"name": "ok", "id": cid, "compacte": bool(ok)})
+        except Exception as e:      # noqa
+            self.emettre({"name": "erreur", "id": cid, "message": str(e)})
+
+    def checkpointer(self, texte=None):
+        """Spec §7.7 : messages + historique + SESSION_OPENCODE après chaque tour
+        terminé ; au pire le tour interrompu est perdu, jamais la conversation."""
+        session = self.session_active
+        if session is None:
+            return
+        try:
+            if self.interpreter is not None:
+                session["messages"] = list(self.interpreter.messages)
+            session["historique"] = list(self.historique)
+            session["session_opencode"] = agent_chat.SESSION_OPENCODE
+            if texte and not session.get("titre"):
+                self.sessions.titrer_automatiquement(session, texte)
+            self.sessions.sauver(session)
+        except Exception as e:      # noqa : un échec disque ne doit pas tuer le pont
+            self.emettre({"name": "erreur", "message": f"checkpoint impossible : {e}"})
+
+
+def boucle(lecteur, ecrivain, injection=None):
+    """Boucle principale testable : lecteur/écrivain injectables.
+
+    ``lecteur()`` renvoie une commande décodée (dict) ou None (fin de flux) ;
+    ``ecrivain(objet)`` émet un événement/réponse ; ``injection`` permet aux tests
+    de fournir un faux ``interpreter``, un faux ``load_coffre``, des ``slots`` et un
+    ``sessions`` alternatif (``configurer: False`` pour sauter open-interpreter).
+    """
+    Pont(lecteur, ecrivain, injection).executer()
+
+
+def main():
+    """Point d'entrée du sous-processus (Task 12) : stdin/stdout + interpréteur réel."""
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:      # noqa
+        pass
+    import logging
+    try:
+        logging.basicConfig(stream=sys.stderr, level=logging.WARNING, force=True)
+    except Exception:      # noqa
+        pass
+
+    verrou = threading.Lock()
+
+    def ecrivain(objet):
+        with verrou:
+            sys.stdout.buffer.write(encoder_ligne(objet))
+            sys.stdout.buffer.flush()
+
+    def lecteur():
+        while True:
+            brut = sys.stdin.buffer.readline()
+            if not brut:
+                return None
+            try:
+                return decoder_ligne(brut)
+            except ValueError as e:     # ligne invalide : signalée, le flux continue
+                with verrou:
+                    sys.stdout.buffer.write(encoder_ligne(
+                        {"name": "erreur", "message": f"ligne invalide : {e}"}))
+                    sys.stdout.buffer.flush()
+
+    injection = {}
+    try:
+        from interpreter import interpreter as interprete
+    except Exception as e:      # noqa : dépendance absente → message clair, pas de crash muet
+        ecrivain({"name": "erreur",
+                  "message": f"Open Interpreter non installé ({e}) : pip install open-interpreter"})
+        return 1
+    injection["interpreter"] = interprete
+    boucle(lecteur, ecrivain, injection)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
