@@ -1,0 +1,218 @@
+"""Patches terminal → événements du pont MarexGen : remplace les symboles terminal de agent_chat.
+
+- ``Rendu`` → ``RenduBrut`` : transmet le flux en markdown brut (pas de boîtes
+  ``╔══``/``║``/``┌─``, pas de ``md_inline``, aucune ANSI) ; chunks ``message`` et ``code``
+  → ``texte_delta`` (markdown, fences incluses pour le code) ; chunks ``console`` →
+  ``exec_output`` (sortie d'exécution, sans troncature : l'UI a un scrollback).
+  Throttlage (Review Focus 4) : ``texte_delta``/``exec_output`` émis à max 20/s
+  (buffer + minuteur, dernier contenu cumulé flushé, aucune perte).
+- ``proposer_suite`` → ``proposer_suite_pont`` : émet ``{"name": "suite_proposee"}`` puis
+  bloque sur ``etat_pont["continuer_event"]`` ; renvoie ``etat_pont["continuer_valeur"]``
+  (défaut True = « Continuer ») puis efface l'événement. Contrat pour le pont (Task 5) :
+  créer/effacer l'événement avant chaque tour, poser ``continuer_valeur`` (bool) avant
+  ``set()`` (commande ``continue {valeur}``).
+- ``Surveillant`` → ``SurveillantPont`` : no-op — l'arrêt passe par la commande ``stop``
+  du pont (Task 5), pas par le clavier.
+- ``load_coffre`` → ``load_coffre_pont(mot_de_passe)`` : déchiffre ``agent_chat.COFFRE``
+  avec ``Fernet(agent_chat.gen_key(mot_de_passe))`` ; lève ``InvalidToken`` si le mot de
+  passe est faux ; ni ``getpass``, ni ``sys.exit``, ni impression (Task 5 : ``auth_erreur``).
+
+``appliquer_patches(agent_chat, emettre, etat_pont)`` remplace les 4 symboles et renvoie
+``{"desappliquer": ...}`` qui restaure les originaux (identité ``is``).
+"""
+
+import json
+import threading
+
+import agent_chat
+from agent_chat import Rendu
+
+PERIODE_THROTTLE = 0.05      # fenêtre de 50 ms → max 20 événements/s (Review Focus 4)
+
+_EMETTEUR = None             # callback du pont, installé par appliquer_patches
+
+
+class ThrottleTexte:
+    """Buffer + minuteur : émet le texte accumulé au plus une fois par fenêtre.
+
+    Le premier texte d'une salve est émis immédiatement (latence nulle) ; les suivants
+    s'accumulent et sont flushés par le minuteur ; ``vider()`` flushe synchronement ce
+    qui reste (fin de bloc, fin de tour) — aucune perte, ordre conservé (émissions
+    sérialisées par le verrou). ``fabriquer_minuteur`` est injectable pour les tests.
+    """
+
+    def __init__(self, emettre_texte, periode=PERIODE_THROTTLE,
+                 fabriquer_minuteur=threading.Timer):
+        self._emettre_texte = emettre_texte
+        self._periode = periode
+        self._fabriquer = fabriquer_minuteur
+        self._verrou = threading.Lock()
+        self._tampon = ""
+        self._minuteur = None
+
+    def ajouter(self, texte):
+        if not texte:
+            return
+        with self._verrou:
+            self._tampon += texte
+            if self._minuteur is not None:
+                return                      # la fenêtre en cours flushera l'accumulé
+            pret, self._tampon = self._tampon, ""
+            self._armer()
+            self._emettre_texte(pret)       # 1er delta d'une salve : immédiat
+
+    def _armer(self):
+        self._minuteur = self._fabriquer(self._periode, self._purger)
+        self._minuteur.daemon = True
+        self._minuteur.start()
+
+    def _purger(self):
+        with self._verrou:
+            pret, self._tampon, self._minuteur = self._tampon, "", None
+            if pret:
+                self._emettre_texte(pret)
+
+    def vider(self):
+        with self._verrou:
+            if self._minuteur is not None:
+                self._minuteur.cancel()
+            pret, self._tampon, self._minuteur = self._tampon, "", None
+            if pret:
+                self._emettre_texte(pret)
+
+
+class RenduBrut(Rendu):
+    """Rendu du pont : markdown brut, pas de boîte terminal, pas d'ANSI.
+
+    Sous-classe de ``agent_chat.Rendu`` : ``traiter`` (contrôle du flux : annulation,
+    filtres de chunks, start/end/role) est hérité tel quel — seul l'affichage est
+    remplacé. Mêmes effets de bord sur ``Etat`` que l'original (phases, code_execute)
+    et même contrat public pour ``executer_tour`` (``traiter``/``terminer``/``texte_agent``).
+
+    - chunks ``message`` et ``code`` → markdown brut throttlé via ``sortie.ecrire``
+      (événements ``texte_delta``) ; le code est posé en fences markdown, le rendu
+      coloré se fait côté frontend ;
+    - chunks ``console`` → throttlés vers l'émetteur du pont (événements ``exec_output``),
+      repli sur ``sortie.ecrire`` hors du pont ; pas de troncature ``MAX_LIGNES_SORTIE``.
+    """
+
+    def __init__(self, sortie, etat):
+        super().__init__(sortie, etat)
+        self.delta_texte = ThrottleTexte(sortie.ecrire)
+        emetteur = _EMETTEUR
+        if emetteur is not None:
+            self.delta_exec = ThrottleTexte(
+                lambda texte: emetteur({"name": "exec_output", "texte": texte}))
+        else:
+            self.delta_exec = ThrottleTexte(sortie.ecrire)
+
+    # --- ouverture / fermeture de blocs (contrat de la mère, sans affichage) ---
+    def ouvrir(self, genre, fmt=None):
+        self.fermer()
+        self.bloc = genre
+        self.bloc_vide = True
+        self.etat.set_phase("reponse")
+        if genre == "code":
+            self.delta_texte.ajouter(f"```{fmt or 'python'}\n")
+
+    def fermer(self):
+        if self.bloc is None:
+            return
+        genre, self.bloc = self.bloc, None
+        if genre == "message":
+            self.delta_texte.vider()
+        elif genre == "code":
+            self.delta_texte.ajouter("\n```\n")
+            self.delta_texte.vider()
+            self.etat.code_execute = True
+            self.etat.set_phase("exec")
+        elif genre == "console":
+            self.delta_exec.vider()
+            self.etat.set_phase("attente")
+
+    # --- écriture du contenu (contrat de la mère, en brut) ---
+    def contenu(self, genre, fmt, texte):
+        if not texte:
+            return
+        if genre == "message" and self.bloc != "message" and not texte.strip():
+            return                          # pas de bloc « Agent » vide
+        if self.bloc != genre:
+            self.ouvrir(genre, fmt)
+        if self.bloc_vide:
+            texte = texte.lstrip("\n")      # pas de ligne vide en début de bloc
+            if not texte:
+                return
+            self.bloc_vide = False
+        if genre == "message":
+            self.texte_agent += texte
+            self.delta_texte.ajouter(texte)
+        elif genre == "code":
+            self.delta_texte.ajouter(texte)
+        elif genre == "console":
+            self.delta_exec.ajouter(texte)
+
+    def terminer(self):
+        self.fermer()
+        self.delta_texte.vider()
+        self.delta_exec.vider()
+
+
+class SurveillantPont:
+    """Remplaçant no-op du Surveillant clavier : sans tty, l'arrêt passe par la commande
+    ``stop`` du pont (Task 5). Même contrat d'usage (``demarrer``/``arreter`` inoffensifs)."""
+
+    def __init__(self, etat):
+        self.etat = etat
+
+    def demarrer(self):
+        pass
+
+    def arreter(self):
+        pass
+
+
+def load_coffre_pont(mot_de_passe):
+    """Déchiffre ``agent_chat.COFFRE`` — sans getpass, sans sys.exit, sans impression.
+
+    Lève ``cryptography.fernet.InvalidToken`` si le mot de passe est faux (Task 5 :
+    ``auth_erreur``), ``OSError`` si le coffre est absent.
+    """
+    from cryptography.fernet import Fernet
+    with open(agent_chat.COFFRE, "rb") as fp:
+        return json.loads(
+            Fernet(agent_chat.gen_key(mot_de_passe)).decrypt(fp.read()).decode("utf-8"))
+
+
+def appliquer_patches(agent_chat, emettre, etat_pont):
+    """Remplace les 4 symboles terminal de agent_chat ; renvoie ``{"desappliquer": ...}``."""
+    global _EMETTEUR
+    originaux = {
+        "Rendu": agent_chat.Rendu,
+        "proposer_suite": agent_chat.proposer_suite,
+        "Surveillant": agent_chat.Surveillant,
+        "load_coffre": agent_chat.load_coffre,
+    }
+
+    def proposer_suite_pont():
+        emettre({"name": "suite_proposee"})
+        evenement = etat_pont.get("continuer_event")
+        if evenement is None:
+            return False                    # pas de mécanisme branché : ne jamais relancer en silence
+        evenement.wait()
+        valeur = etat_pont.get("continuer_valeur", True)
+        evenement.clear()                   # consommé : un tour suivant rebloquera
+        return bool(valeur)
+
+    _EMETTEUR = emettre
+    agent_chat.Rendu = RenduBrut
+    agent_chat.proposer_suite = proposer_suite_pont
+    agent_chat.Surveillant = SurveillantPont
+    agent_chat.load_coffre = load_coffre_pont
+
+    def desappliquer():
+        global _EMETTEUR
+        for nom, original in originaux.items():
+            setattr(agent_chat, nom, original)
+        _EMETTEUR = None
+
+    return {"desappliquer": desappliquer}
