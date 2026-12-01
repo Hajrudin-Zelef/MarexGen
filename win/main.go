@@ -41,6 +41,10 @@ func main() {
 	flag.Parse()
 
 	pont := bridge.NouveauPont(cmdPython, travailDir)
+	// Le stdout du pont est une pipe : sans cette variable, Python peut y
+	// écrire dans la codepage locale (surtout sous Windows). Le protocole est
+	// du JSON UTF-8 — forcer l'encodage.
+	pont.DefinirEnv("PYTHONIOENCODING=utf-8")
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)

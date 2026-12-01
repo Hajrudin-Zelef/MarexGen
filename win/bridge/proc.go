@@ -39,6 +39,7 @@ type Pont struct {
 	argv     []string
 	dir      string
 	stderrIO io.Writer
+	env      []string // variables d'environnement ajoutées au lancement (DefinirEnv)
 
 	evenements chan map[string]any
 
@@ -70,6 +71,18 @@ func (a *atomicID) suivant() int {
 // travailDir. La commande ne porte jamais de mot de passe (Global Constraints).
 func NouveauPont(cmdPython, travailDir string) *Pont {
 	return nouveauPont(decouperCommande(cmdPython), travailDir, os.Stderr)
+}
+
+// DefinirEnv ajoute des variables d'environnement au processus du pont
+// (additionnées à l'environnement du processus Go). Le pont Python en a besoin
+// avant son premier import : PYTHONIOENCODING=utf-8 (son stdout est une pipe,
+// qui sinon prend la codepage locale — sous Windows surtout) et les chemins du
+// harnais dans les tests. À poser avant Demarrer ; chaque relance repart de la
+// liste complète.
+func (p *Pont) DefinirEnv(env ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.env = append(p.env, env...)
 }
 
 // decouperCommande découpe une chaîne de commande en argv à la shell : un
@@ -132,6 +145,9 @@ func (p *Pont) Demarrer() error {
 	}
 	cmd := exec.Command(p.argv[0], p.argv[1:]...)
 	cmd.Dir = p.dir
+	if len(p.env) > 0 {
+		cmd.Env = append(os.Environ(), p.env...)
+	}
 	if p.stderrIO != nil {
 		cmd.Stderr = p.stderrIO
 	}

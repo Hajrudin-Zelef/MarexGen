@@ -1,0 +1,13 @@
+# Dépendances du pont MarexGen (SAM Agent v2 côté app Windows).
+# À installer sur la machine Windows (Task 12, scripts/build-windows.ps1) —
+# ce fichier liste, il n'installe rien. La machine de dev Linux n'a que
+# cryptography + pytest (venv/) : open-interpreter/litellm/playwright n'y
+# sont PAS requis (l'intégration Task 11 roule le pont avec un faux moteur).
+
+open-interpreter
+litellm
+playwright
+cryptography
+
+# --- dev (tests du pont, machine de dev) ---
+pytest
