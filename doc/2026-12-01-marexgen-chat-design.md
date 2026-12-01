@@ -132,6 +132,10 @@ backend ; l'interface devient le produit sur lequel on travaille désormais.
     (installateur Windows existe) ; bouton micro dans la barre de saisie via `hex transcribe`.
   - **OpenTunnel** (opentunnel.xyz) : bouton « Partager » → URL publique E2E pour chatter
     avec SAM depuis le téléphone ; tunnel démarré/arrêté depuis l'app Go.
+  - **Modèle local (Ollama/LM Studio via litellm)** : **écarté le 2026-12-01** — pas de
+    matériel adapté pour l'instant (un modèle local fiable en mode agent demande GPU /
+    16-32 Go de RAM). À réévaluer plus tard ; le pont sait déjà construire un slot
+    `api_base` local sans toucher au script quand le moment viendra.
 
 ## 7. Décisions techniques (tranchées au builder check, 2026-12-01)
 
