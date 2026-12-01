@@ -62,6 +62,10 @@ async function connecter(): Promise<void> {
   fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
   fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
   await screen.findByText('Sessions récentes')
+  // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
+  // leur enregistrement, sinon le premier emettre() du test peut courir avant
+  // que l'effet n'ait flushé (flocon observé au hasard selon la machine).
+  await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
 }
 
 describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
