@@ -1,0 +1,127 @@
+# Mémoire MarexGen — notes consolidées (implémentation phase 1)
+
+Dernière mise à jour : Task 12 (2026-12-01). Sources de vérité : le code
+(`src/bridge*.py`, `win/`), la conception (`doc/2026-12-01-marexgen-chat-design.md`,
+décisions §2/§5/§7 font foi) et ce fichier. Ce document = ce que le code ne dit
+pas tout seul (contrats croisés, pièges, procédures). Ledger des revues :
+`.superpowers/sdd/2026-12-01-marexgen-chat-plan/progress.md`.
+
+## Contrats clés
+
+### IPC pont (JSON Lines, `src/bridge_protocol.py`, `win/bridge/proc.go`)
+- Une ligne = `{"name": str, **args}` UTF-8, `\n` final. Commandes Go→pont
+  portent `id` (corrélation) ; réponses `{"name": "ok"/"erreur"/..., "id": ...}` ;
+  événements purs sans `id`. `VERSION_PROTOCOLE = 1`.
+- Corrélation : **l'App Go pose l'id de TOUTES ses commandes** (compteur
+  `App.compteur`) — `bridge.Pont` a un compteur interne (1,2,…) qu'il ne faut
+  JAMAIS laisser poser : collision possible (règle documentée dans
+  `win/app.go:poserID`). Le pont n'analyse pas `id` entrant.
+- `decoderLigne` Go ignore les lignes illégales (survit) ; `lire` tue le
+  processus sur `bufio.ErrTooLong` (pas de resynchro possible → kill avant de
+  publier la fin, sinon le superviseur relancerait un doublon).
+- `Evenements()` n'est JAMAIS fermé par bridge (contrat de fermeture Task 6/7) :
+  le relais Go sort sur le canal de fin de l'App, pas sur la fermeture.
+- `Envoyer` sans pont vivant = silencieux (choix Task 6) ; `appeler` répond
+  erreur locale après 10 s (`delaiAppelDefaut`).
+- Réponses discriminantes (fix revue) : `ok {renomme:<id>}`, `ok {supprime:<id>}`
+  — le frontend refresh à la réception, pas à la résolution du binding.
+
+### Événements `pont:*` (relais 1:1 : `pont:` + nom IPC, payload tel quel)
+- Flux : `texte_delta` (throttlé 20/s), `exec_output` (20/s), `ligne`,
+  `ligne_propre`, `prefixe`, `statut`, `statut_efface` (Voyant ~8/s, voulu),
+  `tour_debut`, `tour_fin {meta}`, `session_chargee {titre, messages}`,
+  `suite_proposee`, `erreur`, et `pont:crash {tentative}` (superviseur).
+- `tour_fin {meta}` (ruling Task 5, spec §4.2) : `repondu`, `code_execute`,
+  `temps`, et si le backend les expose : `modele`, `tokens_entree/sortie/total`,
+  `cache`, `cout` — absents sinon.
+- `session_chargee` porte le transcript rejouable : user/assistant uniquement,
+  contenus extraits via `agent_chat.contenu_texte` (chunks dict `{"text": …}`
+  joints), contenus vides exclus (§7.2 fix B).
+
+### Sessions (`src/bridge_sessions.py`, `data/sessions/*.json`)
+- JSON : `{id: hex uuid, titre, créé, modifié, messages, historique,
+  session_opencode}`. Écriture atomique `.tmp` → `os.replace`. `lister()` :
+  `{id, titre, modifié}` triés modifié décroissant ; ignore les fichiers non
+  session. `session_opencode` conservé tel quel à chaque save/load (§7.8) —
+  c'est l'identité de session Open Interpreter.
+- Checkpoint **par tour** (§7.7) : `messages` + `historique` + `session_opencode`
+  après chaque `tour_fin` ; au pire le tour interrompu est perdu, jamais la
+  conversation. Titre auto au premier tour. Au (re)démarrage, la session la plus
+  récente est rechargée + `session_chargee` émis.
+- `open_session`/`new_session`/`delete_session`/`compact` sont sérialisés à
+  travers `file_tours` (jamais depuis le thread lecteur) : mutation de la
+  conversation partagée pendant un tour corromprait le checkpoint.
+  `list_models` est une lecture pure, thread lecteur, course bénigne assumée
+  (comme `set_model` qui mute déjà `etat.slots`).
+- `stop` : même chemin que le Surveillant CLI (`etat.t_annule` + `annule.set()`,
+  `interrupt_main()` seulement en phase exec). `continue {valeur}` : lève
+  `etat_pont["continuer_event"]` créé/effacé avant chaque tour.
+
+### Couche monkeypatch (`src/bridge_patches.py`)
+- Remplace 4 symboles de `agent_chat` : `Rendu`→`RenduBrut` (markdown brut,
+  sans ANSI/boîtes ; code → fences), `proposer_suite`→`proposer_suite_pont`
+  (émet `suite_proposee`, bloque sur `continuer_event`), `Surveillant`→no-op
+  (l'arrêt = commande `stop`), `load_coffre`→`load_coffre_pont(mot_de_passe)`
+  (lève `InvalidToken` si mauvais mot de passe ; pas de getpass/exit/print).
+- Throttle `ThrottleTexte` : 1re émission d'une salve immédiate, ensuite
+  buffer+minuteur 50 ms, `vider()` flushe sans perte ; `annuler()` (tour avorté,
+  desappliquer) jette sans émettre. WeakSet `_THROTTLES_ACTIFS` purgé à
+  `desappliquer()`.
+- **Piège non-LIFO (anomalie Task 7, parkée)** : `_EMETTEUR` est un global
+  module. Deux ponts simultanés dans un même processus Python (tests) → le
+  2e `appliquer_patches` écrase `_EMETTEUR`, et le `desappliquer` du 1er le met
+  à None pendant que le 2e tourne encore (exec_output retombe silencieusement
+  sur sortie.ecrire). En prod : invariant pont unique garanti par le superviseur
+  — hazard de tests seulement. Fix promis dans la vague de revue finale.
+
+### Superviseur (`win/bridge/supervisor.go`)
+- 5 tentatives max (`tentativesMax`), backoff 1 s → 2 s → 4 s plafonné ;
+  chaque échec publie le compteur sur `Crashes()` (→ `pont:crash`) ; au 5e :
+  état `epuise` (échec définitif, plus de relance). Arrêt volontaire ≠ crash.
+  Erreur de lancement (binaire absent) comptée comme crash.
+
+### Backend
+- `agent_chat.py` / `navigateur.py` : JAMAIS modifiés. `src/bridge.py` importe
+  le backend et monkeypatch ses symboles terminal ; `cmd.Dir` = racine projet ;
+  `PYTHONIOENCODING=utf-8` forcé (stdout = pipe → sinon codepage locale sous
+  Windows). Coffre : mot de passe jamais en argv ni dans les logs.
+
+## Contrat build (Task 12)
+
+- Wails **v2.17.1** épinglé (`win/go.mod`). `wails build` = sur la machine
+  Windows via **`scripts/build-windows.ps1`** (idempotent, messages français ;
+  vérifie Go/Wails/npm/Python, pip requirements, Chromium si absent, npm build,
+  wails build). Option `-Venv` → venv `.venv/` à la racine.
+- **Sans les tags `desktop,production`** (posés par `wails build`), `wails.Run`
+  renvoie une erreur au lancement — comportement voulu de Wails v2 : c'est ce
+  qui permet `go build ./...` / `go vet ./...` sur la machine Linux sans
+  webkit2gtk. Ne jamais lancer un exe d'un simple `go build` (stub).
+- Sortie : `win/build/bin/MarexGen.exe` (wails.json `outputfilename`).
+- **Lancement** (doc propriétaire : `doc/2026-12-01-marexgen-notes-build.md`) :
+  flags `-python` (défaut `python src/bridge.py`, forme quotée shell pour
+  chemins avec espaces — convention figée `decouperCommande`) et `-travail`
+  (défaut `.` → lancer l'exe avec la racine du projet comme répertoire courant ;
+  raccourci « Démarrer dans » ou `-travail` explicite).
+- Vérifications locales (Linux) : `venv/bin/pytest -q` (racine), `go build ./...`
+  + `go vet ./...` + `go test ./...` (win/), `npm run build` + `npm test -- run`
+  (win/frontend). Tests intégration Go = pont réel sur pipes (Task 11).
+
+## File phase 2 (dans l'ordre de la conception §6)
+
+1. **Browse** — pilotage du vrai navigateur ; (a) rapide : `navigateur.py` sur
+   profil Chrome réel ; (b) complet : extension Browse + serveur MCP, pont =
+   client MCP. 2. **Hex** — dictée vocale locale, bouton micro (installateur
+   Windows existe). 3. **OpenTunnel** — bouton « Partager » → URL publique E2E,
+   tunnel démarré/arrêté depuis l'app Go. Modèle local (Ollama/LM Studio) :
+   **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
+   un slot `api_base` local le moment venu. Plan détaillé : à venir (hors
+   périmètre phase 1).
+
+## Pièges mineurs portés (voir ledger pour la liste complète)
+
+- Vague de revue finale à venir : teardown patches non-LIFO (ci-dessus) +
+  minors "deferred" du ledger (pytest inline, double capsys, fsync absent,
+  drain EOF des tours en file, compact ne checkpointe pas, catch silencieux,
+  meta cast guard, badge crash au file…).
+- Convention commits : `feat(bridge):` / `fix(win):` / `chore:` — messages en
+  français, jamais `coffre.enc`, `data/sessions/`, logs ou `marexgen.tar.gz`.
