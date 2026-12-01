@@ -18,11 +18,14 @@
   passe est faux ; ni ``getpass``, ni ``sys.exit``, ni impression (Task 5 : ``auth_erreur``).
 
 ``appliquer_patches(agent_chat, emettre, etat_pont)`` remplace les 4 symboles et renvoie
-``{"desappliquer": ...}`` qui restaure les originaux (identité ``is``).
+``{"desappliquer": ...}`` qui restaure les originaux (identité ``is``) et ferme sans flush
+les ``ThrottleTexte`` restants (aucun minuteur orphelin, aucune émission après coup).
 """
 
 import json
 import threading
+import time
+import weakref
 
 import agent_chat
 from agent_chat import Rendu
@@ -30,6 +33,7 @@ from agent_chat import Rendu
 PERIODE_THROTTLE = 0.05      # fenêtre de 50 ms → max 20 événements/s (Review Focus 4)
 
 _EMETTEUR = None             # callback du pont, installé par appliquer_patches
+_THROTTLES_ACTIFS = weakref.WeakSet()   # purge des minuteurs à desappliquer()
 
 
 class ThrottleTexte:
@@ -38,26 +42,40 @@ class ThrottleTexte:
     Le premier texte d'une salve est émis immédiatement (latence nulle) ; les suivants
     s'accumulent et sont flushés par le minuteur ; ``vider()`` flushe synchronement ce
     qui reste (fin de bloc, fin de tour) — aucune perte, ordre conservé (émissions
-    sérialisées par le verrou). ``fabriquer_minuteur`` est injectable pour les tests.
+    sérialisées par le verrou). La borne tient aussi en flux soutenu : une émission
+    immédiate n'a lieu que si la dernière date d'au moins ``periode`` (sinon le texte
+    attend la fenêtre) — jamais deux émissions à moins de ``periode`` d'intervalle.
+    ``fabriquer_minuteur`` et ``horloge`` sont injectables pour les tests.
     """
 
     def __init__(self, emettre_texte, periode=PERIODE_THROTTLE,
-                 fabriquer_minuteur=threading.Timer):
+                 fabriquer_minuteur=threading.Timer, horloge=time.monotonic):
         self._emettre_texte = emettre_texte
         self._periode = periode
         self._fabriquer = fabriquer_minuteur
+        self._horloge = horloge
         self._verrou = threading.Lock()
         self._tampon = ""
         self._minuteur = None
+        self._derniere_emission = None     # instant (horloge) de la dernière émission
+        self._ferme = False
+        _THROTTLES_ACTIFS.add(self)
 
     def ajouter(self, texte):
         if not texte:
             return
         with self._verrou:
+            if self._ferme:
+                return
             self._tampon += texte
             if self._minuteur is not None:
                 return                      # la fenêtre en cours flushera l'accumulé
+            derniere = self._derniere_emission
+            if derniere is not None and self._horloge() - derniere < self._periode:
+                self._armer()               # trop tôt : pas d'immédiat, la fenêtre flushera
+                return
             pret, self._tampon = self._tampon, ""
+            self._noter_emission()
             self._armer()
             self._emettre_texte(pret)       # 1er delta d'une salve : immédiat
 
@@ -66,10 +84,14 @@ class ThrottleTexte:
         self._minuteur.daemon = True
         self._minuteur.start()
 
+    def _noter_emission(self):
+        self._derniere_emission = self._horloge()
+
     def _purger(self):
         with self._verrou:
             pret, self._tampon, self._minuteur = self._tampon, "", None
-            if pret:
+            if pret and not self._ferme:
+                self._noter_emission()
                 self._emettre_texte(pret)
 
     def vider(self):
@@ -77,8 +99,17 @@ class ThrottleTexte:
             if self._minuteur is not None:
                 self._minuteur.cancel()
             pret, self._tampon, self._minuteur = self._tampon, "", None
-            if pret:
+            if pret and not self._ferme:
+                self._noter_emission()
                 self._emettre_texte(pret)
+
+    def annuler(self):
+        """Fermeture sans flush (tour avorté, desappliquer) : annule le minuteur en
+        cours et jette le tampon — aucun événement émis après coup."""
+        with self._verrou:
+            if self._minuteur is not None:
+                self._minuteur.cancel()
+            self._tampon, self._minuteur, self._ferme = "", None, True
 
 
 class RenduBrut(Rendu):
@@ -112,8 +143,8 @@ class RenduBrut(Rendu):
         self.bloc = genre
         self.bloc_vide = True
         self.etat.set_phase("reponse")
-        if genre == "code":
-            self.delta_texte.ajouter(f"```{fmt or 'python'}\n")
+        # pas de fence ici : elle n'est posée qu'au premier contenu (bloc jamais
+        # alimenté → aucune fence orpheline, cf. fermer/contenu)
 
     def fermer(self):
         if self.bloc is None:
@@ -122,7 +153,8 @@ class RenduBrut(Rendu):
         if genre == "message":
             self.delta_texte.vider()
         elif genre == "code":
-            self.delta_texte.ajouter("\n```\n")
+            if not self.bloc_vide:
+                self.delta_texte.ajouter("\n```\n")
             self.delta_texte.vider()
             self.etat.code_execute = True
             self.etat.set_phase("exec")
@@ -143,6 +175,8 @@ class RenduBrut(Rendu):
             if not texte:
                 return
             self.bloc_vide = False
+            if genre == "code":
+                self.delta_texte.ajouter(f"```{fmt or 'python'}\n")
         if genre == "message":
             self.texte_agent += texte
             self.delta_texte.ajouter(texte)
@@ -211,6 +245,8 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
 
     def desappliquer():
         global _EMETTEUR
+        for throttle in list(_THROTTLES_ACTIFS):
+            throttle.annuler()              # fermeture sûre : pas d'émission après coup
         for nom, original in originaux.items():
             setattr(agent_chat, nom, original)
         _EMETTEUR = None
