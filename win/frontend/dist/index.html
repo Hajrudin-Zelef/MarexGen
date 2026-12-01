@@ -1,25 +1,15 @@
 <!doctype html>
 <html lang="fr">
   <head>
-    <meta charset="utf-8" />
+    <meta charset="UTF-8" />
     <title>MarexGen</title>
-    <style>
-      body {
-        margin: 0;
-        height: 100vh;
-        display: grid;
-        place-items: center;
-        background: #0b0b0f;
-        color: #e6e6e6;
-        font-family: system-ui, sans-serif;
-      }
-    </style>
+    <!-- Fond sombre immédiat (spec §4.1 : login sur fond noir) — évite le flash blanc
+         avant que React ne pose data-theme="sombre". -->
+    <style>html,body{background:#0b0b0f;margin:0}</style>
+    <script type="module" crossorigin src="/assets/index-CG63I9Oe.js"></script>
+    <link rel="stylesheet" crossorigin href="/assets/index-C75xIcJb.css">
   </head>
   <body>
-    <!-- Page d'attente : le vrai frontend Vite/React arrive à la Task 8. -->
-    <div>
-      <h1>MarexGen</h1>
-      <p>Démarrage du pont…</p>
-    </div>
+    <div id="root"></div>
   </body>
 </html>

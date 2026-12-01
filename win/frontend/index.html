@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MarexGen</title>
+    <!-- Fond sombre immédiat (spec §4.1 : login sur fond noir) — évite le flash blanc
+         avant que React ne pose data-theme="sombre". -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #0b0b0f;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

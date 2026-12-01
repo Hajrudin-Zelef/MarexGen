@@ -1,0 +1,165 @@
+/*
+ * Thème MarexGen — variables CSS pour les DEUX thèmes (spec §4) :
+ * - clair  : le chat (référence chat.png) — défaut sur :root ;
+ * - sombre : l'écran de connexion (référence login.png) — porté par
+ *            [data-theme='sombre'].
+ * Police : JetBrains Mono embarquée localement (@fontsource, importée dans
+ * main.tsx), pile de secours mono — accent visuel TUI (dense, lignes fines).
+ */
+
+:root {
+  /* ── thème clair (chat, Task 9/10) ── */
+  --fond: #ffffff;
+  --surface: #f7f7f8; /* colonne gauche, panneaux */
+  --surface-elevee: #ffffff; /* cartes de raccourcis, bulles */
+  --texte: #17181c;
+  --texte-secondaire: #6b6f76;
+  --accent: #1e6feb;
+  --accent-fonce: #1759c4; /* survol / actif */
+  --accent-contraste: #ffffff;
+  --bordure: #e5e6ea;
+  --bordure-fine: #eceef1; /* lignes fines TUI */
+  --code-fond: #f6f8fa;
+  --succes: #1a7f37;
+  --alerte: #b45309;
+  --erreur: #d1242f;
+
+  /* ── thème sombre (login) — mêmes noms, valeurs nocturnes ── */
+  --fond-sombre: #0b0b0f; /* RGB(11,11,15) — aligné sur le fond Wails (main.go) */
+  --carte-sombre: #131319;
+  --champ-sombre: #1a1a21;
+  --texte-sombre: #ececf1;
+  --texte-sombre-secondaire: #9aa0ab;
+  --bordure-sombre: #26262e;
+}
+
+[data-theme='sombre'] {
+  --fond: var(--fond-sombre);
+  --surface: var(--carte-sombre);
+  --surface-elevee: var(--champ-sombre);
+  --texte: var(--texte-sombre);
+  --texte-secondaire: var(--texte-sombre-secondaire);
+  --bordure: var(--bordure-sombre);
+}
+
+/* ── base ── */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, 'Courier New', monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--texte);
+  background: var(--fond);
+}
+
+h1,
+h2,
+h3 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* ── écran de connexion (sombre) ── */
+.ecran-login {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--fond-sombre);
+  color: var(--texte-sombre);
+  padding: 16px;
+}
+
+.carte-login {
+  width: 100%;
+  max-width: 380px;
+  background: var(--carte-sombre);
+  border: 1px solid var(--bordure-sombre);
+  border-radius: 12px;
+  padding: 40px 36px 36px;
+  text-align: center;
+}
+
+.logo-login {
+  width: 210px;
+  max-width: 80%;
+  height: auto;
+  margin-bottom: 8px;
+}
+
+.carte-login h1 {
+  margin: 0;
+  font-size: 26px;
+}
+
+.sous-titre-login {
+  margin: 4px 0 28px;
+  color: var(--texte-sombre-secondaire);
+  font-size: 13px;
+}
+
+.carte-login form {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
+.carte-login label {
+  font-size: 12px;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.carte-login input {
+  font: inherit;
+  color: var(--texte-sombre);
+  background: var(--champ-sombre);
+  border: 1px solid var(--bordure-sombre);
+  border-radius: 8px;
+  padding: 10px 12px;
+  outline: none;
+}
+
+.carte-login input:focus {
+  border-color: var(--accent);
+}
+
+.erreur-login {
+  margin: 10px 0 0;
+  color: #f0883e;
+  font-size: 12px;
+}
+
+.bouton-connexion {
+  margin-top: 20px;
+  width: 100%;
+  font: inherit;
+  font-weight: 700;
+  color: var(--accent-contraste);
+  background: var(--accent);
+  border: none;
+  border-radius: 8px;
+  padding: 11px 12px;
+  cursor: pointer;
+}
+
+.bouton-connexion:hover:not(:disabled) {
+  background: var(--accent-fonce);
+}
+
+.bouton-connexion:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ── placeholder chat (Task 9/10 construisent le vrai écran) ── */
+.ecran-chat {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--fond);
+  color: var(--texte);
+}

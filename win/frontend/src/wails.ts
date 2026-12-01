@@ -1,0 +1,109 @@
+// Seam testable autour du runtime Wails v2 (pas de bindings générés : la CLI
+// wails n'existe pas sur la machine de dev — build réel sur Windows, Task 12).
+//
+// Contrat Task 7 (win/app.go, win/main.go) :
+// - les bindings Go sont exposés sur window.go.main.App (package main, struct
+//   App) ; les méthodes sont les 16 bindings PascalCase exacts ;
+// - les événements du pont partent en « pont: » + nom IPC (pont:texte_delta,
+//   pont:statut, pont:tour_fin {meta}, pont:erreur, pont:crash {tentative},
+//   pont:suite_proposee, pont:session_chargee, …) via window.runtime.
+//
+// `app` et `souscrire` lisent window À CHAQUE appel : les tests injectent
+// leurs doubles via vi.stubGlobal('window', …) et le code reste mince.
+
+// Reponse : miroir exact du struct Go (win/app.go) — tags JSON `nom` /
+// `message,omitempty`. nom ∈ { auth_ok, auth_erreur, erreur } (erreur = délai
+// dépassé côté Go, pont mort).
+export interface Reponse {
+  nom: string
+  message?: string
+}
+
+// SessionInfo : miroir exact du struct Go — ATTENTION : la clé JSON du champ
+// date est ACCENTUÉE (`json:"modifié"` dans win/app.go, champ de
+// Sessions.lister(), src/bridge_sessions.py) ; accès via session['modifié'].
+export interface SessionInfo {
+  id: string
+  titre: string
+  'modifié': string
+}
+
+// Contrat des 16 bindings exposés par win/app.go (noms et signatures exacts).
+interface AppWails {
+  Authentifier(motDePasse: string): Promise<Reponse>
+  EnvoyerMessage(texte: string): Promise<void>
+  Arreter(): Promise<void>
+  Continuer(valeur: boolean): Promise<void>
+  NouvelleSession(): Promise<void>
+  ListerSessions(): Promise<SessionInfo[]>
+  OuvrirSession(id: string): Promise<void>
+  RenommerSession(id: string, titre: string): Promise<void>
+  SupprimerSession(id: string): Promise<void>
+  ListerMemoire(): Promise<void>
+  Memoriser(texte: string): Promise<void>
+  Oublier(n: string): Promise<void>
+  ContexteInfo(): Promise<void>
+  Compacter(): Promise<void>
+  ListerModeles(): Promise<void>
+  ChoisirModele(index: number): Promise<void>
+}
+
+declare global {
+  interface Window {
+    go?: {
+      main?: {
+        App?: AppWails
+      }
+    }
+    runtime?: {
+      EventsOn(nom: string, callback: (data: any) => void): void
+      EventsOff(...noms: string[]): void
+    }
+  }
+}
+
+// bindings : cible Go fraîche à chaque appel — absent hors WebView2 (ou avant
+// OnStartup) → erreur explicite plutôt qu'un undefined mystérieux.
+function bindings(): AppWails {
+  const cible = window.go?.main?.App
+  if (!cible) {
+    throw new Error('Runtime Wails indisponible (window.go.main.App) — lancer l’app de bureau.')
+  }
+  return cible
+}
+
+// app : objet typé pour le reste du frontend ; chaque méthode délègue au
+// binding Go éponyme. ListerSessions normalise le null Go (slice nil — ruling
+// Task 7) en tableau vide : Task 9/10 n'ont jamais à se protéger elles-mêmes.
+export const app: AppWails = {
+  Authentifier: (motDePasse) => bindings().Authentifier(motDePasse),
+  EnvoyerMessage: (texte) => bindings().EnvoyerMessage(texte),
+  Arreter: () => bindings().Arreter(),
+  Continuer: (valeur) => bindings().Continuer(valeur),
+  NouvelleSession: () => bindings().NouvelleSession(),
+  ListerSessions: async () => (await bindings().ListerSessions()) ?? [],
+  OuvrirSession: (id) => bindings().OuvrirSession(id),
+  RenommerSession: (id, titre) => bindings().RenommerSession(id, titre),
+  SupprimerSession: (id) => bindings().SupprimerSession(id),
+  ListerMemoire: () => bindings().ListerMemoire(),
+  Memoriser: (texte) => bindings().Memoriser(texte),
+  Oublier: (n) => bindings().Oublier(n),
+  ContexteInfo: () => bindings().ContexteInfo(),
+  Compacter: () => bindings().Compacter(),
+  ListerModeles: () => bindings().ListerModeles(),
+  ChoisirModele: (index) => bindings().ChoisirModele(index),
+}
+
+// souscrire : abonnement à un événement « pont:* » ; renvoie la fonction de
+// désabonnement (à appeler au démontage du composant). NB : EventsOff retire
+// TOUS les listeners du nom — un callback par nom et par écran (contrat d'usage).
+export function souscrire(nom: string, cb: (data: any) => void): () => void {
+  const runtime = window.runtime
+  if (!runtime) {
+    throw new Error('Runtime Wails indisponible (window.runtime) — lancer l’app de bureau.')
+  }
+  runtime.EventsOn(nom, cb)
+  return () => {
+    runtime.EventsOff(nom)
+  }
+}
