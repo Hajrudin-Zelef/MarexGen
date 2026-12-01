@@ -1,0 +1,10 @@
+marexgen.tar.gz
+profil_agent/
+node_modules/
+__pycache__/
+*.pyc
+data/sessions/
+logs/
+coffre.enc
+.superpowers/
+.operator/
