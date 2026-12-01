@@ -360,8 +360,10 @@ func TestListerSessionsParseLaReponse(t *testing.T) {
 func TestListerSessionsTimeoutRenvoieVide(t *testing.T) {
 	app, _, _, _ := nouvelleAppDeTest(t)
 	app.delaiAppel = 50 * time.Millisecond
-	if s := app.ListerSessions(); len(s) != 0 {
-		t.Fatalf("ListerSessions timeout = %v, veux vide", s)
+	s := app.ListerSessions()
+	// Jamais nil : Wails sérialiserait null côté JS (mineure portée en Task 10).
+	if s == nil || len(s) != 0 {
+		t.Fatalf("ListerSessions timeout = %v, veux [] non-nil", s)
 	}
 }
 

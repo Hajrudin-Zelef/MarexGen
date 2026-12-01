@@ -271,10 +271,11 @@ func (a *App) NouvelleSession() {
 
 // ListerSessions renvoie les sessions (la plus récente d'abord) ; [] en cas de
 // délai — la réponse pont:erreur éventuelle reste visible au frontend.
+// Jamais nil : Wails sérialiserait null côté JS (mineure portée en Task 10).
 func (a *App) ListerSessions() []SessionInfo {
 	rep := a.appeler(map[string]any{"name": "list_sessions"})
 	if rep == nil {
-		return nil
+		return []SessionInfo{}
 	}
 	brutes, _ := rep["sessions"].([]any)
 	sessions := make([]SessionInfo, 0, len(brutes))
@@ -345,11 +346,11 @@ func (a *App) Compacter() {
 	a.envoyer(map[string]any{"name": "compact"})
 }
 
-// ListerModeles demande la liste des modèles. ATTENTION : le pont Python
-// n'a pas (encore) de commande list_models — jusqu'à ce qu'elle existe, la
-// réponse sera pont:erreur « commande inconnue » (signalement vu par l'UI) ;
-// la commande est envoyée telle quelle pour que le binding fonctionne dès
-// l'ajout du handler côté bridge.py (src/* est figé à cette tâche).
+// ListerModeles demande la liste des modèles (commande list_models du pont,
+// Task 5-fix2) : réponse pont:ok {modeles: [{label, fournisseur, prioritaire}]}
+// corrélée par id, lecture pure (set_model est la seule commande qui
+// réordonne). Sans authentification, la réponse est pont:erreur — signalée au
+// frontend par le relais.
 func (a *App) ListerModeles() {
 	a.envoyer(map[string]any{"name": "list_models"})
 }
