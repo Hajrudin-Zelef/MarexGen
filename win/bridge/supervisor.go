@@ -46,6 +46,13 @@ func NouveauSuperviseur(cmdPython, travailDir string) *Superviseur {
 	return nouveauSuperviseur(NouveauPont(cmdPython, travailDir))
 }
 
+// NouveauSuperviseurPour prépare la supervision d'un pont déjà créé. La couche
+// Wails doit superviser LE pont auquel elle parle (même instance) — jamais un
+// doublon construit par une deuxième commande cmdPython.
+func NouveauSuperviseurPour(pont ProcessusPont) *Superviseur {
+	return nouveauSuperviseur(pont)
+}
+
 // nouveauSuperviseur : variante interne à unité injectable, pour les tests.
 func nouveauSuperviseur(pont ProcessusPont) *Superviseur {
 	return &Superviseur{

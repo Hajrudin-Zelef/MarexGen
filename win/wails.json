@@ -1,0 +1,14 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "marexgen",
+  "outputfilename": "MarexGen",
+  "info": {
+    "productName": "MarexGen",
+    "productVersion": "0.1.0",
+    "comments": "Agent IA personnel — pont SAM (agent_chat.py)"
+  },
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto"
+}

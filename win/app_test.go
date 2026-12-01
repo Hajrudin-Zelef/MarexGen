@@ -1,0 +1,390 @@
+package main
+
+import (
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+)
+
+// ── doublures ────────────────────────────────────────────────────────────────
+
+// pontFactice : ConnexionPont de test — enregistre les commandes envoyées et
+// fournit un canal d'événements injectable (jamais fermé : comme bridge.Pont).
+type pontFactice struct {
+	mu       sync.Mutex
+	envoyees []map[string]any
+	events   chan map[string]any
+}
+
+func nouveauPontFactice() *pontFactice {
+	return &pontFactice{events: make(chan map[string]any, 16)}
+}
+
+func (p *pontFactice) Envoyer(cmd map[string]any) {
+	p.mu.Lock()
+	p.envoyees = append(p.envoyees, cmd)
+	p.mu.Unlock()
+}
+
+func (p *pontFactice) Evenements() <-chan map[string]any { return p.events }
+
+func (p *pontFactice) dernier() map[string]any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.envoyees) == 0 {
+		return nil
+	}
+	return p.envoyees[len(p.envoyees)-1]
+}
+
+// compte : nombre de commandes envoyées (sentinelle « rien de neuf »).
+func (p *pontFactice) compte() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.envoyees)
+}
+
+// attendreCommande : bloque jusqu'à ce qu'une commande soit partie (les
+// méthodes de l'App envoient depuis la goroutine de l'appelant).
+func (p *pontFactice) attendreCommande(t *testing.T) map[string]any {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		if cmd := p.dernier(); cmd != nil {
+			return cmd
+		}
+		select {
+		case <-deadline:
+			t.Fatal("aucune commande envoyée en 1 s")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+// repondre : le pont « répond » à la dernière commande envoyée.
+func (p *pontFactice) repondre(nom string, champs map[string]any) {
+	cmd := p.dernier()
+	rep := map[string]any{"name": nom, "id": cmd["id"]}
+	for k, v := range champs {
+		rep[k] = v
+	}
+	p.events <- rep
+}
+
+// surveillantFactice : SurveillantPont de test.
+type surveillantFactice struct {
+	crashes chan int
+	etat    string
+}
+
+func (s *surveillantFactice) Crashes() <-chan int { return s.crashes }
+func (s *surveillantFactice) Etat() string        { return s.etat }
+
+// emetteurFactice : EmetteurEvenements de test — enregistre les émissions et
+// ferme pret à la première (pour attendre la fin d'un relais direct).
+type emetteurFactice struct {
+	mu       sync.Mutex
+	noms     []string
+	payloads [][]any
+	pret     chan struct{}
+	presOnce sync.Once
+}
+
+func (e *emetteurFactice) Emit(nom string, donnees ...any) {
+	e.mu.Lock()
+	e.noms = append(e.noms, nom)
+	e.payloads = append(e.payloads, donnees)
+	e.mu.Unlock()
+	e.presOnce.Do(func() { close(e.pret) })
+}
+
+func (e *emetteurFactice) aEmis(nom string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, n := range e.noms {
+		if n == nom {
+			return true
+		}
+	}
+	return false
+}
+
+// nouvelleAppDeTest : app prête, relais démarré, délai d'appel court pour les
+// tests qui répondent réellement (250 ms : marge de la boucle d'attente).
+func nouvelleAppDeTest(t *testing.T) (*App, *pontFactice, *surveillantFactice, *emetteurFactice) {
+	t.Helper()
+	pont := nouveauPontFactice()
+	surv := &surveillantFactice{crashes: make(chan int, 8), etat: "actif"}
+	emi := &emetteurFactice{pret: make(chan struct{})}
+	app := NouvelleApp(pont, surv, emi)
+	app.delaiAppel = 250 * time.Millisecond
+	app.Demarrer()
+	t.Cleanup(app.Fermer)
+	return app, pont, surv, emi
+}
+
+// ── Authentifier ─────────────────────────────────────────────────────────────
+
+// Le pont répond auth_ok/auth_erreur ; Authentifier filtre par id de
+// corrélation : un auth_ok portant un AUTRE id (ou sans id) ne compte pas.
+// Relais direct : le frontend reçoit quand même pont:auth_ok.
+func TestAuthentifierCorreleParId(t *testing.T) {
+	app, pont, _, emi := nouvelleAppDeTest(t)
+
+	resultat := make(chan Reponse, 1)
+	go func() { resultat <- app.Authentifier("secret") }()
+
+	cmd := pont.attendreCommande(t)
+	if cmd["name"] != "authenticate" || cmd["password"] != "secret" {
+		t.Fatalf("cmd = %v, veux authenticate/password", cmd)
+	}
+	idAttendu, ok := cmd["id"].(int)
+	if !ok {
+		t.Fatalf("cmd id = %v (%T), veux un int de corrélation", cmd["id"], cmd["id"])
+	}
+
+	// Réponses leurres : autre id (réponse d'une autre commande), puis sans id.
+	pont.events <- map[string]any{"name": "auth_ok", "id": float64(idAttendu + 1)}
+	pont.events <- map[string]any{"name": "auth_ok"}
+	pont.repondre("auth_ok", nil)
+
+	select {
+	case r := <-resultat:
+		if r.Nom != "auth_ok" {
+			t.Fatalf("Nom = %q, veux auth_ok (id non filtré ?)", r.Nom)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Authentifier bloqué : le filtre par id de corrélation ne passe pas")
+	}
+	if !emi.aEmis("pont:auth_ok") {
+		t.Fatalf("émissions = %v, veux pont:auth_ok (relais direct)", emi.noms)
+	}
+}
+
+func TestAuthentifierRenvoieAuthErreur(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan Reponse, 1)
+	go func() { resultat <- app.Authentifier("faux") }()
+
+	pont.attendreCommande(t)
+	pont.repondre("auth_erreur", map[string]any{"message": "Mot de passe incorrect"})
+
+	select {
+	case r := <-resultat:
+		if r.Nom != "auth_erreur" || r.Message != "Mot de passe incorrect" {
+			t.Fatalf("Reponse = %+v, veux auth_erreur/Mot de passe incorrect", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Authentifier bloqué sans réponse auth_erreur")
+	}
+}
+
+// Timeout 10 s en production (50 ms en test) si le pont ne répond pas — mort
+// ou commande perdue : l'UI doit avoir un retour, pas un spinner infini.
+func TestAuthentifierTimeout(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 50 * time.Millisecond
+
+	depuis := time.Now()
+	r := app.Authentifier("secret")
+	if r.Nom != "erreur" || r.Message == "" {
+		t.Fatalf("Reponse = %+v, veux erreur avec message", r)
+	}
+	if d := time.Since(depuis); d > time.Second {
+		t.Fatalf("Authentifier a mis %v, veux ~delaiAppel", d)
+	}
+}
+
+// ── méthodes à envoi sec ─────────────────────────────────────────────────────
+
+func TestMethodesEnvoiSec(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	app.EnvoyerMessage("bonjour SAM")
+	cmd := pont.attendreCommande(t)
+	if cmd["name"] != "send" || cmd["texte"] != "bonjour SAM" {
+		t.Fatalf("EnvoyerMessage : cmd = %v, veux send/texte", cmd)
+	}
+	id1 := cmd["id"]
+
+	cas := []struct {
+		nom   string
+		appel func()
+		veut  map[string]any
+	}{
+		{"Arreter", app.Arreter, map[string]any{"name": "stop"}},
+		{"Continuer", func() { app.Continuer(false) }, map[string]any{"name": "continue", "valeur": false}},
+		{"NouvelleSession", app.NouvelleSession, map[string]any{"name": "new_session"}},
+		{"OuvrirSession", func() { app.OuvrirSession("abc") }, map[string]any{"name": "open_session", "session": "abc"}},
+		{"RenommerSession", func() { app.RenommerSession("abc", "titre neuf") },
+			map[string]any{"name": "rename_session", "session": "abc", "titre": "titre neuf"}},
+		{"SupprimerSession", func() { app.SupprimerSession("abc") },
+			map[string]any{"name": "delete_session", "session": "abc"}},
+		{"Memoriser", func() { app.Memoriser("aime le café") },
+			map[string]any{"name": "memory_add", "texte": "aime le café"}},
+		{"ListerMemoire", app.ListerMemoire, map[string]any{"name": "memory_list"}},
+		{"ContexteInfo", app.ContexteInfo, map[string]any{"name": "context_info"}},
+		{"Compacter", app.Compacter, map[string]any{"name": "compact"}},
+		{"ListerModeles", app.ListerModeles, map[string]any{"name": "list_models"}},
+		{"ChoisirModele", func() { app.ChoisirModele(2) }, map[string]any{"name": "set_model", "index": 2}},
+	}
+	for _, c := range cas {
+		c.appel()
+		cmd := pont.dernier()
+		for k, v := range c.veut {
+			if !reflect.DeepEqual(cmd[k], v) {
+				t.Errorf("%s : cmd = %v, veux %v", c.nom, cmd, c.veut)
+			}
+		}
+		if _, porte := cmd["id"]; !porte {
+			t.Errorf("%s : pas d'id de corrélation", c.nom)
+		}
+	}
+
+	// Ids de corrélation distincts d'une commande à l'autre.
+	if id2 := pont.dernier()["id"]; id1 == id2 {
+		t.Fatalf("ids de corrélation identiques (%v) sur deux commandes", id1)
+	}
+}
+
+func TestOublierEnvoieNumero(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.Oublier("3")
+	if cmd := pont.attendreCommande(t); cmd["name"] != "memory_delete" || cmd["numero"] != 3 {
+		t.Fatalf("Oublier : cmd = %v, veux memory_delete/numero=3", cmd)
+	}
+	nAvant := pont.compte()
+	app.Oublier("abc")
+	if nAvant != pont.compte() {
+		t.Fatal("Oublier(\"abc\") : la commande a été envoyée quand même")
+	}
+}
+
+// Fermer ne doit jamais hang, même appelé avant tout Demarrer (OnShutdown sans
+// OnStartup, double fermeture…).
+func TestFermerSansDemarrerNeBloquePas(t *testing.T) {
+	pont := nouveauPontFactice()
+	surv := &surveillantFactice{crashes: make(chan int, 1)}
+	emi := &emetteurFactice{pret: make(chan struct{})}
+	app := NouvelleApp(pont, surv, emi)
+
+	termine := make(chan struct{})
+	go func() { app.Fermer(); close(termine) }()
+	select {
+	case <-termine:
+	case <-time.After(time.Second):
+		t.Fatal("Fermer bloqué alors que le relais n'a jamais été démarré")
+	}
+}
+
+// ── ListerSessions (réponse corrélée, parsing) ───────────────────────────────
+
+func TestListerSessionsParseLaReponse(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan []SessionInfo, 1)
+	go func() { resultat <- app.ListerSessions() }()
+
+	cmd := pont.attendreCommande(t)
+	if cmd["name"] != "list_sessions" {
+		t.Fatalf("cmd = %v, veux list_sessions", cmd)
+	}
+	pont.repondre("ok", map[string]any{"sessions": []any{
+		map[string]any{"id": "a1", "titre": "TestSessions", "modifié": "2026-12-01T10:00:00"},
+		map[string]any{"id": "b2", "titre": "", "modifié": "2026-12-01T09:00:00"},
+	}})
+
+	select {
+	case s := <-resultat:
+		veu := []SessionInfo{
+			{ID: "a1", Titre: "TestSessions", Modifie: "2026-12-01T10:00:00"},
+			{ID: "b2", Titre: "", Modifie: "2026-12-01T09:00:00"},
+		}
+		if !reflect.DeepEqual(s, veu) {
+			t.Fatalf("ListerSessions = %+v, veux %+v", s, veu)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ListerSessions bloqué sans réponse")
+	}
+}
+
+func TestListerSessionsTimeoutRenvoieVide(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 50 * time.Millisecond
+	if s := app.ListerSessions(); len(s) != 0 {
+		t.Fatalf("ListerSessions timeout = %v, veux vide", s)
+	}
+}
+
+// ── relais d'événements ──────────────────────────────────────────────────────
+
+// Tout événement IPC est réémis tel quel vers le frontend, nommé pont: + nom,
+// en relais direct (pas de bufferisation).
+func TestRelaisEvenementsPrefixePont(t *testing.T) {
+	_, pont, _, emi := nouvelleAppDeTest(t)
+
+	ev := map[string]any{"name": "texte_delta", "texte": "Sa"}
+	pont.events <- ev
+	select {
+	case <-emi.pret:
+	case <-time.After(time.Second):
+		t.Fatal("aucune émission en 1 s")
+	}
+	emi.mu.Lock()
+	nom, payload := emi.noms[0], emi.payloads[0]
+	emi.mu.Unlock()
+	if nom != "pont:texte_delta" {
+		t.Fatalf("émission = %q, veux pont:texte_delta", nom)
+	}
+	if len(payload) != 1 || !reflect.DeepEqual(payload[0], ev) {
+		t.Fatalf("payload = %v, veux l'événement IPC tel quel", payload)
+	}
+}
+
+// Crash du superviseur → pont:crash {tentative} vers le frontend ; le 5e
+// crash coïncide avec l'état epuise (échec définitif, plus rien n'arrivera
+// jamais) — le relais reste alors seulement sur le signal d'arrêt de l'app.
+func TestRelaisCrashes(t *testing.T) {
+	_, _, surv, emi := nouvelleAppDeTest(t)
+
+	surv.crashes <- 5
+	select {
+	case <-emi.pret:
+	case <-time.After(time.Second):
+		t.Fatal("aucune émission pont:crash en 1 s")
+	}
+	emi.mu.Lock()
+	var dernier map[string]any
+	for i, n := range emi.noms {
+		if n == "pont:crash" {
+			dernier = emi.payloads[i][0].(map[string]any)
+		}
+	}
+	emi.mu.Unlock()
+	if dernier == nil || dernier["tentative"] != 5 {
+		t.Fatalf("payload pont:crash = %v, veux tentative=5", dernier)
+	}
+}
+
+// Contrat de fermeture : Pont.Evenements() n'est jamais fermé par bridge — le
+// relais doit donc se terminer sur le signal d'arrêt de l'app, même si le
+// canal d'événements reste ouvert pour toujours.
+func TestFermerTermineLeRelaisSansFermerLeCanal(t *testing.T) {
+	pont := nouveauPontFactice()
+	surv := &surveillantFactice{crashes: make(chan int, 1)}
+	emi := &emetteurFactice{pret: make(chan struct{})}
+	app := NouvelleApp(pont, surv, emi)
+	app.Demarrer()
+
+	termine := make(chan struct{})
+	go func() { app.Fermer(); close(termine) }()
+
+	select {
+	case <-termine:
+	case <-time.After(time.Second):
+		t.Fatal("Fermer bloqué : le relais attend un canal d'événements jamais fermé")
+	}
+}

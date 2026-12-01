@@ -1,0 +1,352 @@
+package main
+
+import (
+	"strconv"
+	"sync"
+	"time"
+)
+
+// App : couche Wails de MarexGen — bindings exposés au frontend (Task 8+) et
+// relais direct des événements du pont. Aucune logique UI : l'app traduit des
+// appels de binding en commandes IPC (src/bridge.py) et réémet les messages du
+// pont sous forme d'événements Wails préfixés « pont: ».
+//
+// Contrat de fermeture (ruling Task 6) : bridge.Pont ne ferme JAMAIS son canal
+// Evenements(). Le goroutine relais (Demarrer) select donc sur Evenements(),
+// Crashes() du surveillant ET le canal de fin de l'app (fermé par Fermer, via
+// OnShutdown Wails) — aucune goroutine ne bloque pour toujours.
+
+// ConnexionPont : contrat réduit de *bridge.Pont tel que l'App le consomme —
+// extrait pour testabilité (faux pont dans les tests, *bridge.Pont en prod).
+type ConnexionPont interface {
+	Envoyer(cmd map[string]any)
+	Evenements() <-chan map[string]any
+}
+
+// SurveillantPont : contrat réduit de *bridge.Superviseur — l'App consomme les
+// crashes (relais pont:crash) et l'état ; aucun autre accès.
+type SurveillantPont interface {
+	Crashes() <-chan int
+	Etat() string
+}
+
+// EmetteurEvenements : sortie d'événements vers le frontend. En prod, une
+// enveloppe de runtime.EventsEmit (Wails) ; les tests injectent un double.
+type EmetteurEvenements interface {
+	Emit(nom string, donnees ...any)
+}
+
+// delaiAppelDefaut : délai d'attente d'une réponse corrélée (authentification,
+// listes). Au-delà : pont mort ou commande perdue (Envoyer sans pont est
+// silencieux) — l'appelant reçoit une réponse d'erreur, jamais un hang.
+const delaiAppelDefaut = 10 * time.Second
+
+// App, voir la doc du type ci-dessus.
+type App struct {
+	pont        ConnexionPont
+	surveillant SurveillantPont
+	emetteur    EmetteurEvenements
+
+	delaiAppel time.Duration // réponse attendue (injectable : tests)
+
+	compteur intID // ids de corrélation posés par l'App
+
+	mu        sync.Mutex
+	enAttente map[int]chan map[string]any // id → destinataire de la réponse
+
+	ferme      chan struct{} // fermé par Fermer : fin du relais
+	fermeOnce  sync.Once
+	finRelais  chan struct{} // fermé à la mort du goroutine relais
+	demarreRel bool
+}
+
+// intID : compteur d'ids de corrélation, incrémenté atomiquement.
+type intID struct {
+	mu sync.Mutex
+	n  int
+}
+
+func (a *intID) suivant() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.n++
+	return a.n
+}
+
+// Reponse : retour synchrone d'Authentifier — nom de réponse du pont
+// (« auth_ok »/« auth_erreur », ou « erreur » locale en cas de délai) et
+// message d'erreur éventuel (champ message du pont).
+type Reponse struct {
+	Nom     string `json:"nom"`
+	Message string `json:"message,omitempty"`
+}
+
+// SessionInfo : entrée de la liste des sessions (champs exacts de
+// Sessions.lister(), src/bridge_sessions.py).
+type SessionInfo struct {
+	ID      string `json:"id"`
+	Titre   string `json:"titre"`
+	Modifie string `json:"modifié"`
+}
+
+// NouvelleApp prépare l'app : bindings, relais non démarré.
+func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur EmetteurEvenements) *App {
+	return &App{
+		pont:        pont,
+		surveillant: surveillant,
+		emetteur:    emetteur,
+		delaiAppel:  delaiAppelDefaut,
+		enAttente:   map[int]chan map[string]any{},
+		ferme:       make(chan struct{}),
+		finRelais:   make(chan struct{}),
+	}
+}
+
+// Demarrer lance le goroutine relais : lecture unique de Evenements() — chaque
+// message est réémis tel quel vers le frontend sous « pont: » + nom (relais
+// direct, sans bufferisation), puis distribué au destinataire corrélé par id
+// s'il y en a un. Les crashes du surveillant partent en « pont:crash »
+// {tentative} ; le 5e crash coïncide avec l'état epuise (plus rien n'arrivera
+// jamais — le relais reste alors suspendu au seul signal de fermeture).
+// Idempotent.
+func (a *App) Demarrer() {
+	a.mu.Lock()
+	if a.demarreRel {
+		a.mu.Unlock()
+		return
+	}
+	a.demarreRel = true
+	a.mu.Unlock()
+	go a.relais()
+}
+
+// relais : boucle de lecture unique (voir Demarrer). Sort sur Fermer ; le canal
+// Evenements() n'est jamais fermé par bridge (contrat documenté en tête).
+func (a *App) relais() {
+	defer close(a.finRelais)
+	var crashes <-chan int
+	if a.surveillant != nil {
+		crashes = a.surveillant.Crashes()
+	}
+	for {
+		select {
+		case ev := <-a.pont.Evenements():
+			a.distribuer(ev)
+		case tentative := <-crashes:
+			a.emetteur.Emit("pont:crash", map[string]any{"tentative": tentative})
+		case <-a.ferme:
+			return
+		}
+	}
+}
+
+// distribuer : réémission frontend + livraison corrélée (canal bufferisé de 1,
+// envoi non bloquant — un appelant déjà en timeout ne retient pas le relais).
+func (a *App) distribuer(ev map[string]any) {
+	nom, _ := ev["name"].(string)
+	a.emetteur.Emit("pont:"+nom, ev)
+	if id, ok := idDeCorrelation(ev); ok {
+		a.mu.Lock()
+		dest := a.enAttente[id]
+		a.mu.Unlock()
+		if dest != nil {
+			select {
+			case dest <- ev:
+			default:
+			}
+		}
+	}
+}
+
+// idDeCorrelation : l'id d'une réponse — float64 en provenance du JSON décodé
+// (bridge.Pont), int pour des messages construits en Go (tests).
+func idDeCorrelation(ev map[string]any) (int, bool) {
+	switch v := ev["id"].(type) {
+	case float64:
+		return int(v), true
+	case int:
+		return v, true
+	default:
+		return 0, false
+	}
+}
+
+// Fermer arrête le relais (contrat de fermeture, voir en tête d'App). Bloque
+// jusqu'à la mort du goroutine — sans effet de hang si le relais n'a jamais
+// été démarré. Idempotent.
+func (a *App) Fermer() {
+	a.mu.Lock()
+	demarre := a.demarreRel
+	a.mu.Unlock()
+	a.fermeOnce.Do(func() { close(a.ferme) })
+	if demarre {
+		<-a.finRelais
+	}
+}
+
+// appeler envoie une commande via envoyer (id de corrélation posé par l'App)
+// et attend la première réponse portant ce id (tout nom) — délai delaiAppel.
+// Retour nil si délai dépassé. Les méthodes à réponse connaissent la sémantique
+// du nom (ok / erreur / auth_ok / auth_erreur) ; les événements purs du pont ne
+// portent pas d'id et ne peuvent donc pas intercepter une réponse.
+func (a *App) appeler(cmd map[string]any) map[string]any {
+	id := a.envoyer(cmd)
+	dest := make(chan map[string]any, 1)
+	a.mu.Lock()
+	a.enAttente[id] = dest
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		delete(a.enAttente, id)
+		a.mu.Unlock()
+	}()
+
+	a.pont.Envoyer(cmd)
+	select {
+	case ev := <-dest:
+		return ev
+	case <-time.After(a.delaiAppel):
+		return nil
+	}
+}
+
+// envoyer : tout envoi passe ici — un id de corrélation unique est posé par
+// l'App pour TOUTES les commandes (à réponse comme à envoi sec). Ne jamais
+// laisser bridge.Pont poser les siens : son compteur (1, 2, …) entrerait en
+// collision avec les ids de corrélation de l'App et une réponse pourrait être
+// livrée à un appelant en attente qui n'est pas le sien.
+func (a *App) envoyer(cmd map[string]any) int {
+	id := a.compteur.suivant()
+	cmd["id"] = id
+	a.pont.Envoyer(cmd)
+	return id
+}
+
+// Authentifier envoie authenticate et attend auth_ok/auth_erreur (10 s).
+// Délai dépassé : Reponse d'erreur locale — le pont est mort ou la commande
+// perdue (Envoyer sans pont est silencieux, choix de Task 6).
+func (a *App) Authentifier(motDePasse string) Reponse {
+	rep := a.appeler(map[string]any{"name": "authenticate", "password": motDePasse})
+	if rep == nil {
+		return Reponse{Nom: "erreur", Message: "délai dépassé : le pont ne répond pas"}
+	}
+	nom, _ := rep["name"].(string)
+	message, _ := rep["message"].(string)
+	return Reponse{Nom: nom, Message: message}
+}
+
+// ── conversation ─────────────────────────────────────────────────────────────
+
+// EnvoyerMessage envoie un message de tour (la réponse du pont — ok/file/erreur
+// et les événements du tour — arrive en pont:* pour le frontend).
+func (a *App) EnvoyerMessage(texte string) {
+	a.envoyer(map[string]any{"name": "send", "texte": texte})
+}
+
+// Arreter interrompt le tour en cours (commande stop du pont).
+func (a *App) Arreter() {
+	a.envoyer(map[string]any{"name": "stop"})
+}
+
+// Continuer répond à la proposition de suite (pont:suite_proposee).
+func (a *App) Continuer(valeur bool) {
+	a.envoyer(map[string]any{"name": "continue", "valeur": valeur})
+}
+
+// ── sessions ─────────────────────────────────────────────────────────────────
+
+// NouvelleSession démarre une session vierge (régénère SESSION_OPENCODE).
+func (a *App) NouvelleSession() {
+	a.envoyer(map[string]any{"name": "new_session"})
+}
+
+// ListerSessions renvoie les sessions (la plus récente d'abord) ; [] en cas de
+// délai — la réponse pont:erreur éventuelle reste visible au frontend.
+func (a *App) ListerSessions() []SessionInfo {
+	rep := a.appeler(map[string]any{"name": "list_sessions"})
+	if rep == nil {
+		return nil
+	}
+	brutes, _ := rep["sessions"].([]any)
+	sessions := make([]SessionInfo, 0, len(brutes))
+	for _, b := range brutes {
+		d, _ := b.(map[string]any)
+		if d == nil {
+			continue
+		}
+		id, _ := d["id"].(string)
+		if id == "" {
+			continue
+		}
+		titre, _ := d["titre"].(string)
+		modifie, _ := d["modifié"].(string)
+		sessions = append(sessions, SessionInfo{ID: id, Titre: titre, Modifie: modifie})
+	}
+	return sessions
+}
+
+// OuvrirSession charge une session existante (pont:session_chargee à suivre).
+func (a *App) OuvrirSession(id string) {
+	a.envoyer(map[string]any{"name": "open_session", "session": id})
+}
+
+// RenommerSession change le titre d'une session.
+func (a *App) RenommerSession(id, titre string) {
+	a.envoyer(map[string]any{"name": "rename_session", "session": id, "titre": titre})
+}
+
+// SupprimerSession supprime une session (si c'était l'active, le pont en
+// prépare une vierge).
+func (a *App) SupprimerSession(id string) {
+	a.envoyer(map[string]any{"name": "delete_session", "session": id})
+}
+
+// ── mémoire / contexte / modèles ─────────────────────────────────────────────
+
+// ListerMemoire demande la liste des mémos ; la réponse pont:ok {items}
+// (corrélée par id) arrive en relais direct au frontend.
+func (a *App) ListerMemoire() {
+	a.envoyer(map[string]any{"name": "memory_list"})
+}
+
+// Memoriser ajoute un mémo (réponse pont:ok {ajoute}).
+func (a *App) Memoriser(texte string) {
+	a.envoyer(map[string]any{"name": "memory_add", "texte": texte})
+}
+
+// Oublier supprime le mémo n (1-based). n non numérique : commande non envoyée
+// (le champ numero du protocole est un int) — pas de réponse d'erreur en
+// retour, l'UI valide le n saisi (comme l'invite /oublier du CLI).
+func (a *App) Oublier(n string) {
+	numero, err := strconv.Atoi(n)
+	if err != nil {
+		return
+	}
+	a.envoyer(map[string]any{"name": "memory_delete", "numero": numero})
+}
+
+// ContexteInfo demande l'état du contexte (réponse pont:ok {utilise, fenetre,
+// pourcentage, modele, plafond, seuil, tokens_systeme}).
+func (a *App) ContexteInfo() {
+	a.envoyer(map[string]any{"name": "context_info"})
+}
+
+// Compacter force le compactage du contexte (réponse pont:ok {compacte}).
+func (a *App) Compacter() {
+	a.envoyer(map[string]any{"name": "compact"})
+}
+
+// ListerModeles demande la liste des modèles. ATTENTION : le pont Python
+// n'a pas (encore) de commande list_models — jusqu'à ce qu'elle existe, la
+// réponse sera pont:erreur « commande inconnue » (signalement vu par l'UI) ;
+// la commande est envoyée telle quelle pour que le binding fonctionne dès
+// l'ajout du handler côté bridge.py (src/* est figé à cette tâche).
+func (a *App) ListerModeles() {
+	a.envoyer(map[string]any{"name": "list_models"})
+}
+
+// ChoisirModele passe le slot index en priorité (sémantique /modeles du CLI ;
+// réponse pont:ok {modele}).
+func (a *App) ChoisirModele(index int) {
+	a.envoyer(map[string]any{"name": "set_model", "index": index})
+}

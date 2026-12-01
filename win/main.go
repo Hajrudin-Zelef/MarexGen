@@ -1,6 +1,94 @@
-// Commande win : app de bureau MarexGen (Wails/WebView2 côté Windows).
-// Squelette minimal de la Task 6, sans dépendance Wails — la Task 7
-// (scaffold frontend) remplacera ce fichier par le démarrage Wails réel.
+// Commande win : app de bureau MarexGen (Wails v2, WebView2 côté Windows).
+//
+// Bootstrap : pont Python (src/bridge.py) supervisé (relance backoff), app de
+// bindings (app.go) exposée au frontend, relais direct des événements IPC vers
+// le runtime Wails sous le préfixe « pont: » (pont:texte_delta, pont:statut,
+// pont:tour_fin {meta}, …).
+//
+// NOTE build : sans les tags -tags desktop,production (posés par `wails build`
+// — build réel sur Windows, Task 12), `wails.Run` compile mais renvoie une
+// erreur à l'exécution — c'est le comportement voulu de Wails v2 ; il permet
+// la vérification `go build ./...` / `go vet ./...` sur une machine sans
+// webkit2gtk.
 package main
 
-func main() {}
+import (
+	"context"
+	"embed"
+	"flag"
+	"log"
+	"sync"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"marexgen/win/bridge"
+)
+
+//go:embed all:frontend/dist
+var assets embed.FS
+
+func main() {
+	var (
+		cmdPython  string
+		travailDir string
+	)
+	flag.StringVar(&cmdPython, "python", "python src/bridge.py",
+		"commande du pont Python, forme quotée shell — ex. `\"C:\\Python\\python.exe\" src/bridge.py`")
+	flag.StringVar(&travailDir, "travail", ".", "répertoire de travail du pont (racine du projet)")
+	flag.Parse()
+
+	pont := bridge.NouveauPont(cmdPython, travailDir)
+	surveillant := bridge.NouveauSuperviseurPour(pont)
+	relais := &relaisWails{}
+	app := NouvelleApp(pont, surveillant, relais)
+
+	err := wails.Run(&options.App{
+		Title:  "MarexGen",
+		Width:  1200,
+		Height: 800,
+		// Fond sombre (spec §4.1 : écran de connexion sur fond noir) — le
+		// frontend Task 8 pose ses propres couleurs, ici on évite le flash blanc.
+		BackgroundColour: options.NewRGB(11, 11, 15),
+		AssetServer:      &assetserver.Options{Assets: assets},
+		Bind:             []interface{}{app},
+		OnStartup: func(ctx context.Context) {
+			relais.regler(ctx)
+			surveillant.Demarrer() // lance le pont, le relance en cas de crash
+			app.Demarrer()         // relais des événements pont → frontend
+		},
+		OnShutdown: func(ctx context.Context) {
+			app.Fermer() // termine le relais (contrat de fermeture Evenements())
+			surveillant.Arreter()
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+// relaisWails : EmetteurEvenements vers le frontend via runtime.EventsEmit —
+// chaque message du pont part sous « pont: » + nom d'événement IPC, payload =
+// le message IPC tel quel. Le contexte Wails n'existe qu'après OnStartup.
+type relaisWails struct {
+	mu  sync.Mutex
+	ctx context.Context
+}
+
+// regler pose le contexte (OnStartup, avant app.Demarrer).
+func (r *relaisWails) regler(ctx context.Context) {
+	r.mu.Lock()
+	r.ctx = ctx
+	r.mu.Unlock()
+}
+
+func (r *relaisWails) Emit(nom string, donnees ...any) {
+	r.mu.Lock()
+	ctx := r.ctx
+	r.mu.Unlock()
+	if ctx != nil {
+		runtime.EventsEmit(ctx, nom, donnees...)
+	}
+}
