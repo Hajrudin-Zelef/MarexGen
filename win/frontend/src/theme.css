@@ -8,6 +8,9 @@
  */
 
 :root {
+  /* Police des surfaces de chat (carry Task 8→10) : pile mono TUI explicite. */
+  --police-mono: 'JetBrains Mono', ui-monospace, monospace;
+
   /* ── thème clair (chat, Task 9/10) ── */
   --fond: #ffffff;
   --surface: #f7f7f8; /* colonne gauche, panneaux */
@@ -155,11 +158,4 @@ h3 {
   cursor: default;
 }
 
-/* ── placeholder chat (Task 9/10 construisent le vrai écran) ── */
-.ecran-chat {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  background: var(--fond);
-  color: var(--texte);
-}
+/* ── chat : styles dans chat.css (Task 10), importé par Chat.tsx ── */

@@ -1,0 +1,351 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import App from './App'
+import { app, souscrire } from './wails'
+import type { SessionInfo } from './wails'
+
+// Double du seam Task 8 : les 16 bindings en vi.fn() et un `souscrire` qui
+// enregistre UN callback par nom d'événement (contrat wails.ts : EventsOff
+// retire tous les listeners du nom — un abonné par nom et par écran).
+vi.mock('./wails', () => ({
+  app: {
+    Authentifier: vi.fn(),
+    EnvoyerMessage: vi.fn(),
+    Arreter: vi.fn(),
+    Continuer: vi.fn(),
+    NouvelleSession: vi.fn(),
+    ListerSessions: vi.fn(),
+    OuvrirSession: vi.fn(),
+    RenommerSession: vi.fn(),
+    SupprimerSession: vi.fn(),
+    ListerMemoire: vi.fn(),
+    Memoriser: vi.fn(),
+    Oublier: vi.fn(),
+    ContexteInfo: vi.fn(),
+    Compacter: vi.fn(),
+    ListerModeles: vi.fn(),
+    ChoisirModele: vi.fn(),
+  },
+  souscrire: vi.fn(),
+}))
+
+const ecouteurs = new Map<string, (data: unknown) => void>()
+
+// emettre : simule un message du pont relayé par win/app.go sous « pont: » + nom.
+function emettre(nomPont: string, data: Record<string, unknown> = {}): void {
+  const cb = ecouteurs.get(`pont:${nomPont}`)
+  if (!cb) throw new Error(`aucun abonné à pont:${nomPont}`)
+  cb(data)
+}
+
+beforeEach(() => {
+  ecouteurs.clear()
+  vi.mocked(souscrire).mockImplementation((nom: string, cb: (data: unknown) => void) => {
+    ecouteurs.set(nom, cb)
+    return () => {
+      ecouteurs.delete(nom)
+    }
+  })
+  vi.mocked(app.ListerSessions).mockResolvedValue([])
+  vi.mocked(app.ListerModeles).mockResolvedValue(undefined)
+})
+
+afterEach(() => {
+  // Pas de globals Vitest → cleanup RTL à la main (convention Login.test).
+  cleanup()
+})
+
+// connecter : passe l'écran de connexion (auth_ok) et attend le chat.
+async function connecter(): Promise<void> {
+  vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
+  render(<App />)
+  fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+  await screen.findByText('Sessions récentes')
+}
+
+describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
+  it('(a) pont:texte_delta apparaît dans la conversation', async () => {
+    await connecter()
+
+    emettre('texte_delta', { texte: 'Bonjour le monde' })
+
+    expect(await screen.findByText('Bonjour le monde')).toBeTruthy()
+  })
+
+  it('(b) pont:tour_fin affiche la ligne méta (modèle · temps · tokens)', async () => {
+    await connecter()
+
+    emettre('tour_fin', {
+      meta: {
+        repondu: true,
+        code_execute: false,
+        temps: 3.2,
+        modele: 'DeepSeek Chat',
+        tokens_entree: 120,
+        tokens_sortie: 45,
+        tokens_total: 165,
+      },
+    })
+
+    const meta = await screen.findByText(/DeepSeek Chat · 3\.2s/)
+    expect(meta.textContent).toContain('↑ 120 ↓ 45 ⇅ 165 tokens')
+  })
+
+  it('bloc de code markdown rendu avec coloration (pre>code)', async () => {
+    await connecter()
+
+    emettre('texte_delta', { texte: "Voici :\n```python\nprint('x')\n```" })
+    await screen.findByText('Voici :')
+
+    expect(document.querySelector('pre code')).toBeTruthy()
+  })
+
+  it('statut périodique affiché sans ANSI, puis retiré par statut_efface', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('statut', { texte: '[33m⠧ réflexion · DeepSeek · 3s[0m' })
+
+    expect(await screen.findByText(/réflexion · DeepSeek · 3s/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('[33m')
+
+    emettre('statut_efface')
+
+    await waitFor(() => expect(screen.queryByText(/réflexion/)).toBeNull())
+  })
+
+  it('lignes d’information du CLI rendues en console ; le pied de page ↳ (doublon de tour_fin) est filtré', async () => {
+    await connecter()
+
+    emettre('ligne', { texte: '[2m   ↳ 12.0s · coût\u001b[0m\n' })
+    emettre('ligne_propre', { texte: '[33m  ⏹ Interrompu.[0m\n' })
+
+    expect(await screen.findByText(/Interrompu\./)).toBeTruthy()
+    expect(screen.queryByText(/coût/)).toBeNull()
+  })
+
+  it('pont:erreur → bloc d’erreur dans la conversation', async () => {
+    await connecter()
+
+    emettre('erreur', { message: 'coffre verrouillé' })
+
+    expect(await screen.findByText('coffre verrouillé')).toBeTruthy()
+  })
+})
+
+describe('tour : Arrêter, suite proposée, file d’attente', () => {
+  it('pendant un tour, le bouton Arrêter appelle Arreter(), puis disparaît à tour_fin', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    const arreter = await screen.findByRole('button', { name: 'Arrêter' })
+    fireEvent.click(arreter)
+
+    expect(app.Arreter).toHaveBeenCalledOnce()
+
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Arrêter' })).toBeNull())
+  })
+
+  it('pont:suite_proposee → prompt « continuer ou non » ; Non appelle Continuer(false)', async () => {
+    await connecter()
+
+    emettre('suite_proposee')
+    const non = await screen.findByRole('button', { name: 'Non, arrêter' })
+    fireEvent.click(non)
+
+    expect(app.Continuer).toHaveBeenCalledWith(false)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Non, arrêter' })).toBeNull())
+  })
+
+  it('pont:ok {file:true} → badge de file d’attente, décompté au tour_debut', async () => {
+    await connecter()
+
+    emettre('ok', { name: 'ok', id: 1, file: true })
+    expect(await screen.findByText(/1 en file/)).toBeTruthy()
+
+    emettre('tour_debut')
+
+    await waitFor(() => expect(screen.queryByText(/en file/)).toBeNull())
+  })
+})
+
+describe('(d) pont:crash → bandeau d’information (jamais muet)', () => {
+  it('affiche un bandeau role=alert avec la tentative de relance, fermable', async () => {
+    await connecter()
+
+    emettre('crash', { tentative: 2 })
+
+    const bandeau = await screen.findByRole('alert')
+    expect(bandeau.textContent).toContain('2')
+    expect(bandeau.textContent).toContain('relancé')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
+describe('sélecteur de modèle (ListerModeles → pont:ok {modeles})', () => {
+  const modeles = [
+    { label: 'DeepSeek Chat', fournisseur: 'DeepSeek', prioritaire: true },
+    { label: 'Kimi K2', fournisseur: 'OpenRouter', prioritaire: false },
+  ]
+
+  it('le sélecteur de la barre liste les modèles et appelle ChoisirModele(index)', async () => {
+    await connecter()
+
+    emettre('ok', { name: 'ok', id: 2, modeles })
+    const select = await screen.findByLabelText<HTMLElement>('Modèle')
+
+    fireEvent.change(select, { target: { value: '1' } })
+
+    expect(app.ChoisirModele).toHaveBeenCalledWith(1)
+  })
+
+  it('le panneau Modèles liste labels/fournisseurs et le slot prioritaire', async () => {
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Modèles' }))
+    await waitFor(() => expect(app.ListerModeles).toHaveBeenCalled())
+
+    emettre('ok', { name: 'ok', id: 3, modeles })
+
+    expect(await screen.findByText('prioritaire')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir Kimi K2' }))
+
+    expect(app.ChoisirModele).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('panneau Mémoire', () => {
+  it('ListerMemoire au clic, items rendus, Mémoriser/Oublier branchés', async () => {
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledOnce())
+
+    emettre('ok', { name: 'ok', id: 4, items: ['préfère le français', 'jamais de secrets en clair'] })
+    expect(await screen.findByText('préfère le français')).toBeTruthy()
+
+    // saisie vide : pas d’appel
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoriser' }))
+    expect(app.Memoriser).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Nouveau souvenir'), { target: { value: 'nouveau mémo' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoriser' }))
+    expect(app.Memoriser).toHaveBeenCalledWith('nouveau mémo')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Oublier 1' }))
+    expect(app.Oublier).toHaveBeenCalledWith('1')
+  })
+})
+
+describe('panneau Contexte', () => {
+  it('ContexteInfo au clic, infos rendues, Compacter branché', async () => {
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Contexte' }))
+    await waitFor(() => expect(app.ContexteInfo).toHaveBeenCalledOnce())
+
+    emettre('ok', {
+      name: 'ok',
+      id: 5,
+      utilise: 5000,
+      fenetre: 128000,
+      pourcentage: 3,
+      modele: 'DeepSeek Chat',
+      plafond: 100000,
+      seuil: 70000,
+      tokens_systeme: 800,
+    })
+    expect(await screen.findByText(/5 000 \/ 128 000 tokens \(3 %\)/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compacter' }))
+    expect(app.Compacter).toHaveBeenCalledOnce()
+  })
+})
+
+describe('accueil : cartes de raccourcis qui remplissent la barre de saisie', () => {
+  it('Naviguer/Retiens remplissent le champ ; les cartes d’action délèguent', async () => {
+    await connecter()
+
+    const champ = screen.getByLabelText('Message') as HTMLInputElement
+    fireEvent.click(screen.getByRole('button', { name: /Naviguer vers/ }))
+    expect(champ.value).toBe('Naviguer vers ')
+
+    fireEvent.click(screen.getByRole('button', { name: /Retiens/ }))
+    expect(champ.value).toBe('Retiens : ')
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nouvelle session' })[0]!)
+    expect(app.NouvelleSession).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole('button', { name: /Compacter le contexte/ }))
+    await waitFor(() => expect(app.ContexteInfo).toHaveBeenCalledOnce())
+  })
+})
+
+describe('envoi d’un message', () => {
+  it('EnvoyerMessage binding + message utilisateur affiché immédiatement', async () => {
+    await connecter()
+
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'salut SAM' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+
+    expect(app.EnvoyerMessage).toHaveBeenCalledWith('salut SAM')
+    expect(await screen.findByText('salut SAM')).toBeTruthy()
+  })
+})
+
+describe('sessions récentes', () => {
+  it('listées dans la colonne gauche, ouverture via OuvrirSession, reset du transcript', async () => {
+    const liste: SessionInfo[] = [
+      { id: 's1', titre: 'Première session', 'modifié': '2026-12-01T10:00:00Z' },
+    ]
+    vi.mocked(app.ListerSessions).mockResolvedValue(liste)
+    await connecter()
+
+    expect(await screen.findByText('Première session')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Première session' }))
+    await waitFor(() => expect(app.OuvrirSession).toHaveBeenCalledWith('s1'))
+
+    // le pont confirme le chargement → le déroulé repart de zéro
+    emettre('texte_delta', { texte: 'ancien contenu' })
+    expect(await screen.findByText('ancien contenu')).toBeTruthy()
+    emettre('session_chargee', { titre: 'Première session' })
+    await waitFor(() => expect(screen.queryByText('ancien contenu')).toBeNull())
+  })
+
+  it('NouvelleSession (réponse ok {session}) reset le transcript et rafraîchit la liste', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 's1', titre: 'Ancienne', 'modifié': '2026-12-01T10:00:00Z' },
+    ])
+    await connecter()
+
+    emettre('texte_delta', { texte: 'conversation en cours' })
+    expect(await screen.findByText('conversation en cours')).toBeTruthy()
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nouvelle session' })[0]!)
+    emettre('ok', { name: 'ok', id: 6, session: 's2', titre: '' })
+
+    await waitFor(() => expect(screen.queryByText('conversation en cours')).toBeNull())
+    await waitFor(() => expect(app.ListerSessions).toHaveBeenCalledTimes(2)) // montage + refresh
+  })
+})
+
+describe('(c) mot de passe faux → retour à la connexion avec erreur inline', () => {
+  it('rest sur Login, erreur DANS la carte, chat jamais monté', async () => {
+    vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_erreur', message: 'Mot de passe refusé.' })
+    render(<App />)
+
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'faux' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+
+    const alerte = await screen.findByRole('alert')
+    expect(alerte.textContent).toContain('Mot de passe refusé.')
+    expect(alerte.closest('.carte-login')).toBeTruthy()
+    expect(screen.queryByText('Sessions récentes')).toBeNull()
+  })
+})

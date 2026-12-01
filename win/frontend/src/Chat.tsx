@@ -1,0 +1,303 @@
+// Écran de chat MarexGen (spec §4.2) : SEUL propriétaire des souscriptions
+// « pont:* ». Contrat wails.ts : EventsOff retire TOUS les listeners d'un nom
+// — un callback par nom et par écran — donc aucun autre composant ne
+// s'abonne ; tout le monde reçoit ses données par props. Les événements
+// conversationnels alimentent le réducteur Task 9 ; les réponses de commandes
+// (pont:ok corrélées, routées par leur clé de charge : modeles, items, file,
+// compacte, modele, session…) alimentent les panneaux et la barre de saisie.
+//
+// Rappel mécanisme ListerModeles (décision documentée, Task 10) : le binding
+// Go ListerModeles() est un envoi sec (Promise<void>, win/app.go envoyer) ;
+// la réponse du pont arrive en événement pont:ok {modeles: [{label,
+// fournisseur, prioritaire}]} — le frontend consomme donc souscrire, jamais
+// la valeur de retour (idem mémoire/contexte/compact/set_model/send).
+import { useCallback, useEffect, useReducer, useState } from 'react'
+import { app, souscrire } from './wails'
+import type { SessionInfo } from './wails'
+import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
+import type { MetaTour } from './scrollback/reducteur'
+import Sidebar from './components/Sidebar'
+import Conversation from './components/Conversation'
+import BarreSaisie from './components/BarreSaisie'
+import Memoire from './components/panneaux/Memoire'
+import Modeles from './components/panneaux/Modeles'
+import type { Modele } from './components/panneaux/Modeles'
+import Contexte from './components/panneaux/Contexte'
+import type { InfoContexte } from './components/panneaux/Contexte'
+import './chat.css'
+import 'highlight.js/styles/github.css'
+
+export type Panneau = 'memoire' | 'modeles' | 'contexte' | null
+
+// séquences ANSI du backend (Sortie.write Brut : ligne/ligne_propre/statut
+// partent avec DIM/BYELLOW… — RenduBrut, lui, envoie du markdown sans ANSI).
+// oxlint-disable-next-line no-control-regex : \u001b est le but même de ce filtre
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g
+
+function propre(texte: string): string {
+  return texte.replace(ANSI, '')
+}
+
+export default function Chat() {
+  const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
+  const [enTour, setEnTour] = useState(false)
+  const [suiteProposee, setSuiteProposee] = useState(false)
+  const [file, setFile] = useState(0)
+  const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
+  const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [panneau, setPanneau] = useState<Panneau>(null)
+  const [modeles, setModeles] = useState<Modele[] | null>(null)
+  const [modeleActif, setModeleActif] = useState<string | null>(null)
+  const [memoire, setMemoire] = useState<string[]>([])
+  const [contexte, setContexte] = useState<InfoContexte | null>(null)
+  const [texteSaisi, setTexteSaisi] = useState('')
+
+  const rafraichirSessions = useCallback(async () => {
+    setSessions(await app.ListerSessions())
+  }, [])
+
+  // ── routage des réponses de commandes (pont:ok, corrélées par id côté Go) ──
+  // Une clé de charge = une commande : modeles (list_models), items
+  // (memory_list), file (send mis en file §7.5), session (new_session —
+  // faire_new_session n'émet PAS session_chargee), compacte (compact),
+  // ajoute/supprime (memory_add/delete → refresh), modele (set_model).
+  // L'ok vide (send direct, stop, continue, rename, delete) : rien à faire.
+  const surOK = useCallback(
+    (d: Record<string, unknown>) => {
+      if (Array.isArray(d.modeles)) {
+        const liste = d.modeles as Modele[]
+        setModeles(liste)
+        setModeleActif(liste.find((m) => m.prioritaire)?.label ?? null)
+        return
+      }
+      if (d.utilise !== undefined) {
+        setContexte({
+          utilise: Number(d.utilise),
+          fenetre: Number(d.fenetre),
+          pourcentage: Number(d.pourcentage),
+          modele: String(d.modele ?? ''),
+          plafond: Number(d.plafond),
+          seuil: Number(d.seuil),
+          tokens_systeme: Number(d.tokens_systeme),
+        })
+        return
+      }
+      if (d.file === true) {
+        setFile((n) => n + 1)
+        return
+      }
+      if (typeof d.session === 'string') {
+        envoyer({ type: 'sessionChargee' })
+        setRelance(null)
+        void rafraichirSessions()
+        return
+      }
+      if (Array.isArray(d.items)) {
+        setMemoire(d.items as string[])
+        return
+      }
+      if (d.compacte !== undefined) {
+        app.ContexteInfo() // rafraîchit les compteurs du panneau ouvert
+        return
+      }
+      if (d.ajoute !== undefined || d.supprime !== undefined) {
+        app.ListerMemoire()
+        return
+      }
+      if (typeof d.modele === 'string') {
+        setModeleActif(d.modele)
+        app.ListerModeles() // les slots ont été réordonnés : liste à jour
+      }
+    },
+    [rafraichirSessions],
+  )
+
+  // ── souscriptions (une fois pour la vie de l'écran) ──
+  useEffect(() => {
+    // ligne/ligne_propre : lignes d'information du CLI (⏹, ⤷ bascule, ✗…)
+    // rendues comme sortie console neutre ; le pied de page « ↳ » est filtré
+    // (tour_fin émet déjà la ligne méta — pas de doublon). prefixe ne part
+    // jamais (RenduBrut remplace le Rendu original qui l'utilisait).
+    const ligneConsole = (d: Record<string, unknown>) => {
+      const texte = propre(String(d.texte ?? '')).replace(/\n+$/, '')
+      if (texte && !texte.includes('↳')) envoyer({ type: 'execOutput', texte: `${texte}\n` })
+    }
+    const desabonnements = [
+      souscrire('pont:tour_debut', () => {
+        envoyer({ type: 'tourDebut' })
+        setEnTour(true)
+        setSuiteProposee(false)
+        setFile((n) => Math.max(0, n - 1))
+      }),
+      souscrire('pont:texte_delta', (d: Record<string, unknown>) =>
+        envoyer({ type: 'texteDelta', texte: String(d.texte ?? '') }),
+      ),
+      souscrire('pont:exec_output', (d: Record<string, unknown>) =>
+        envoyer({ type: 'execOutput', texte: String(d.texte ?? '') }),
+      ),
+      souscrire('pont:ligne', ligneConsole),
+      souscrire('pont:ligne_propre', ligneConsole),
+      souscrire('pont:statut', (d: Record<string, unknown>) =>
+        envoyer({ type: 'statut', texte: propre(String(d.texte ?? '')) }),
+      ),
+      souscrire('pont:statut_efface', () => envoyer({ type: 'statutEfface' })),
+      souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
+        envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
+        setEnTour(false)
+        setSuiteProposee(false)
+      }),
+      souscrire('pont:suite_proposee', () => {
+        envoyer({ type: 'suiteProposee' })
+        setSuiteProposee(true)
+      }),
+      souscrire('pont:erreur', (d: Record<string, unknown>) =>
+        envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) }),
+      ),
+      souscrire('pont:crash', (d: Record<string, unknown>) => {
+        envoyer({ type: 'crash', tentative: Number(d.tentative ?? 0) })
+        setRelance(Number(d.tentative ?? 0))
+        setEnTour(false)
+        setSuiteProposee(false)
+      }),
+      souscrire('pont:session_chargee', () => {
+        envoyer({ type: 'sessionChargee' })
+        setRelance(null)
+        void rafraichirSessions()
+      }),
+      souscrire('pont:ok', surOK),
+    ]
+    return () => desabonnements.forEach((desabonnement) => desabonnement())
+  }, [surOK, rafraichirSessions])
+
+  // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur).
+  // Fetch initial dans un effet : synchronisation avec le système externe (pont).
+  useEffect(() => {
+    // fetch initial : synchronisation avec le pont (système externe)
+    void rafraichirSessions() // oxlint-disable-line react/set-state-in-effect
+    app.ListerModeles()
+  }, [rafraichirSessions])
+
+  // ouverture d'un panneau → son listing est demandé (réponse via pont:ok)
+  useEffect(() => {
+    if (panneau === 'memoire') app.ListerMemoire()
+    else if (panneau === 'modeles') app.ListerModeles()
+    else if (panneau === 'contexte') app.ContexteInfo()
+  }, [panneau])
+
+  // ── actions (bindings ; les réponses arrivent en pont:*) ──
+  const envoyerMessage = useCallback((texte: string) => {
+    app.EnvoyerMessage(texte)
+    // §7.5 : le message mis en file s'affiche immédiatement (ruling Task 9 :
+    // ordre chronologique — bloc de l'agent vivant en haut, message en dessous).
+    envoyer({ type: 'messageUtilisateur', texte })
+  }, [])
+
+  const arreter = useCallback(() => {
+    app.Arreter()
+  }, [])
+
+  const continuer = useCallback((valeur: boolean) => {
+    app.Continuer(valeur)
+    setSuiteProposee(false)
+  }, [])
+
+  const nouvelleSession = useCallback(() => {
+    app.NouvelleSession()
+  }, [])
+
+  const ouvrirSession = useCallback((id: string) => {
+    app.OuvrirSession(id)
+  }, [])
+
+  const supprimerSession = useCallback(
+    (id: string) => {
+      void app.SupprimerSession(id).then(rafraichirSessions)
+    },
+    [rafraichirSessions],
+  )
+
+  const renommerSession = useCallback(
+    (id: string, titre: string) => {
+      void app.RenommerSession(id, titre).then(rafraichirSessions)
+    },
+    [rafraichirSessions],
+  )
+
+  const choisirModele = useCallback((index: number) => {
+    app.ChoisirModele(index)
+  }, [])
+
+  const memoriser = useCallback((texte: string) => {
+    app.Memoriser(texte)
+  }, [])
+
+  const oublier = useCallback((n: number) => {
+    app.Oublier(String(n))
+  }, [])
+
+  const compacter = useCallback(() => {
+    app.Compacter()
+  }, [])
+
+  return (
+    <div className="ecran-chat">
+      <Sidebar
+        sessions={sessions}
+        panneauActif={panneau}
+        surPanneau={setPanneau}
+        surNouvelleSession={nouvelleSession}
+        surOuvrirSession={ouvrirSession}
+        surSupprimerSession={supprimerSession}
+        surRenommerSession={renommerSession}
+        modeleActif={modeleActif}
+        relance={relance}
+      />
+      <main className="zone-chat">
+        {relance !== null && (
+          <div className="bandeau-crash" role="alert">
+            <span>Pont relancé (tentative {relance}) — la session a été rechargée automatiquement.</span>
+            <button type="button" onClick={() => setRelance(null)}>
+              Fermer
+            </button>
+          </div>
+        )}
+        <Conversation
+          etat={etat}
+          envoyer={envoyer}
+          surRaccourci={setTexteSaisi}
+          surNouvelleSession={nouvelleSession}
+          surContexte={() => setPanneau('contexte')}
+        />
+        {panneau !== null && (
+          <aside className="panneau" role="dialog" aria-label={panneau === 'memoire' ? 'Mémoire' : panneau === 'modeles' ? 'Modèles' : 'Contexte'}>
+            <div className="panneau-entete">
+              <h2>{panneau === 'memoire' ? 'Mémoire' : panneau === 'modeles' ? 'Modèles' : 'Contexte'}</h2>
+              <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
+                ✕
+              </button>
+            </div>
+            {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
+            {panneau === 'modeles' && <Modeles modeles={modeles} surChoisir={choisirModele} />}
+            {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
+          </aside>
+        )}
+        <BarreSaisie
+          texte={texteSaisi}
+          surTexte={setTexteSaisi}
+          surEnvoyer={() => {
+            envoyerMessage(texteSaisi)
+            setTexteSaisi('')
+          }}
+          enTour={enTour}
+          surArreter={arreter}
+          suiteProposee={suiteProposee}
+          surContinuer={continuer}
+          file={file}
+          modeles={modeles}
+          modeleActif={modeleActif}
+          surChoisirModele={choisirModele}
+        />
+      </main>
+    </div>
+  )
+}

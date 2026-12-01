@@ -1,7 +1,7 @@
-// Racine de l'app : routage minimal Login → Chat. Le composant Chat arrive en
-// Task 9/10 — placeholder volontaire ici (YAGNI).
+// Racine de l'app : routage minimal Login → Chat (Task 10).
 import { useState } from 'react'
 import Login from './Login'
+import Chat from './Chat'
 
 export default function App() {
   const [connecte, setConnecte] = useState(false)
@@ -10,10 +10,5 @@ export default function App() {
     return <Login onReussite={() => setConnecte(true)} />
   }
 
-  return (
-    <div className="ecran-chat" data-theme="clair">
-      <h1>MarexGen</h1>
-      <p>Chat — à construire (Task 9/10).</p>
-    </div>
-  )
+  return <Chat />
 }
