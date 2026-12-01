@@ -60,8 +60,12 @@ export default function Chat() {
   // Une clé de charge = une commande : modeles (list_models), items
   // (memory_list), file (send mis en file §7.5), session (new_session —
   // faire_new_session n'émet PAS session_chargee), compacte (compact),
-  // ajoute/supprime (memory_add/delete → refresh), modele (set_model).
-  // L'ok vide (send direct, stop, continue, rename, delete) : rien à faire.
+  // renomme (rename_session) / supprime STRING (delete_session) → refresh de
+  // la liste (Fix A revue : bindings secs, refresh à la réponse du pont),
+  // ajoute / supprime NOMBRE (memory_add/delete) → refresh mémoire,
+  // modele (set_model). Attention au typage : supprime est un numéro de
+  // mémo (number) côté mémoire, un id de session (string) côté sessions.
+  // L'ok vide (send direct, stop, continue) : rien à faire.
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
       if (Array.isArray(d.modeles)) {
@@ -100,8 +104,12 @@ export default function Chat() {
         app.ContexteInfo() // rafraîchit les compteurs du panneau ouvert
         return
       }
-      if (d.ajoute !== undefined || d.supprime !== undefined) {
+      if (d.ajoute !== undefined || (d.supprime !== undefined && typeof d.supprime === 'number')) {
         app.ListerMemoire()
+        return
+      }
+      if (typeof d.renomme === 'string' || typeof d.supprime === 'string') {
+        void rafraichirSessions()
         return
       }
       if (typeof d.modele === 'string') {
@@ -159,10 +167,28 @@ export default function Chat() {
         setEnTour(false)
         setSuiteProposee(false)
       }),
-      souscrire('pont:session_chargee', () => {
+      souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         envoyer({ type: 'sessionChargee' })
         setRelance(null)
         void rafraichirSessions()
+        // Fix B (revue, spec §7.2) : le pont rejoue le transcript de la session
+        // — les messages arrivent dans l'ordre (user, assistant…). Le réducteur
+        // Task 9 (non modifiable) n'a pas d'action « message agent figé » :
+        // messageUtilisateur pose les messages utilisateur (figés) ;
+        // texteDelta pose le bloc agent, tourDebut le fige immédiatement
+        // (tourDebut fige les blocs vivants — aucun autre effet). Après
+        // rejouage tout est figé ; le tour suivant repart proprement au-dessus.
+        for (const m of Array.isArray(d.messages) ? d.messages : []) {
+          const entrée = m as Record<string, unknown>
+          const contenu = String(entrée.content ?? '')
+          if (!contenu) continue
+          if (entrée.role === 'user') {
+            envoyer({ type: 'messageUtilisateur', texte: contenu })
+          } else if (entrée.role === 'assistant') {
+            envoyer({ type: 'texteDelta', texte: contenu })
+            envoyer({ type: 'tourDebut' })
+          }
+        }
       }),
       souscrire('pont:ok', surOK),
     ]
@@ -209,19 +235,13 @@ export default function Chat() {
     app.OuvrirSession(id)
   }, [])
 
-  const supprimerSession = useCallback(
-    (id: string) => {
-      void app.SupprimerSession(id).then(rafraichirSessions)
-    },
-    [rafraichirSessions],
-  )
+  const supprimerSession = useCallback((id: string) => {
+    app.SupprimerSession(id) // envoi sec : refresh via pont:ok {supprime} (Fix A revue)
+  }, [])
 
-  const renommerSession = useCallback(
-    (id: string, titre: string) => {
-      void app.RenommerSession(id, titre).then(rafraichirSessions)
-    },
-    [rafraichirSessions],
-  )
+  const renommerSession = useCallback((id: string, titre: string) => {
+    app.RenommerSession(id, titre) // envoi sec : refresh via pont:ok {renomme} (Fix A revue)
+  }, [])
 
   const choisirModele = useCallback((index: number) => {
     app.ChoisirModele(index)

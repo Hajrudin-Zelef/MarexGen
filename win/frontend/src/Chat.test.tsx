@@ -333,6 +333,77 @@ describe('sessions récentes', () => {
     await waitFor(() => expect(screen.queryByText('conversation en cours')).toBeNull())
     await waitFor(() => expect(app.ListerSessions).toHaveBeenCalledTimes(2)) // montage + refresh
   })
+
+  it('Suppression : liste rafraîchie à la réception de ok {supprime}, pas à la résolution du binding', async () => {
+    // envoi sec : la promesse Go se résout AVANT que le pont (file_tours) n'ait
+    // traité la commande — un ListerSessions lancé là renverrait l'état d'avant.
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 's1', titre: 'À supprimer', 'modifié': '2026-12-01T10:00:00Z' },
+    ])
+    vi.mocked(app.SupprimerSession).mockResolvedValue(undefined)
+    await connecter()
+    expect(await screen.findByText('À supprimer')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer À supprimer' }))
+    await waitFor(() => expect(app.SupprimerSession).toHaveBeenCalledWith('s1'))
+    expect(app.ListerSessions).toHaveBeenCalledTimes(1) // montage seulement, pas de refresh prématuré
+
+    emettre('ok', { name: 'ok', id: 9, supprime: 's1' })
+    await waitFor(() => expect(app.ListerSessions).toHaveBeenCalledTimes(2)) // montage + refresh
+  })
+
+  it('Renommage : liste rafraîchie à la réception de ok {renomme}, pas avant', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 's1', titre: 'Ancienne', 'modifié': '2026-12-01T10:00:00Z' },
+    ])
+    vi.mocked(app.RenommerSession).mockResolvedValue(undefined)
+    await connecter()
+    expect(await screen.findByText('Ancienne')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Renommer Ancienne' }))
+    const champ = await screen.findByLabelText('Nouveau titre')
+    fireEvent.change(champ, { target: { value: 'Neuf' } })
+    fireEvent.keyDown(champ, { key: 'Enter' })
+    await waitFor(() => expect(app.RenommerSession).toHaveBeenCalledWith('s1', 'Neuf'))
+    expect(app.ListerSessions).toHaveBeenCalledTimes(1)
+
+    emettre('ok', { name: 'ok', id: 10, renomme: 's1' })
+    await waitFor(() => expect(app.ListerSessions).toHaveBeenCalledTimes(2))
+  })
+
+  it('Rouverture : session_chargee rejoue le transcript (figé), le tour suivant s\u2019ajoute après', async () => {
+    await connecter()
+
+    emettre('session_chargee', {
+      titre: 'Reprise',
+      messages: [
+        { role: 'user', content: 'question de départ' },
+        { role: 'assistant', content: 'réponse initiale' },
+        { role: 'computer', content: 'bruit console' }, // non rejoué
+        { role: 'user', content: 'relance' },
+      ],
+    })
+
+    const blocs = await waitFor(() => {
+      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message'))
+      expect(trouves.length).toBe(3)
+      return trouves
+    })
+    expect(blocs.map((b) => b.textContent)).toEqual([
+      'question de départ',
+      'réponse initiale',
+      'relance',
+    ])
+
+    // tour suivant : s'ajoute après le transcript rejoué (blocs figés)
+    emettre('texte_delta', { texte: 'réponse du nouveau tour' })
+    const blocs2 = await waitFor(() => {
+      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message'))
+      expect(trouves.length).toBe(4)
+      return trouves
+    })
+    expect(blocs2[blocs2.length - 1]!.textContent).toContain('réponse du nouveau tour')
+  })
 })
 
 describe('(c) mot de passe faux → retour à la connexion avec erreur inline', () => {
