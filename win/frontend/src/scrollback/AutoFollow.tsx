@@ -17,13 +17,25 @@ interface AutoFollowProps {
 
 export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps) {
   const ref = useRef<HTMLDivElement>(null)
+  // Garde anti scroll-anchoring (§5.2) : un événement `scroll` qui suit
+  // immédiatement un scroll programmatique (effet de suivi, bouton, touche Fin)
+  // n'est pas un geste utilisateur — il est ignoré UNE fois au lieu d'émettre
+  // un utilisateurRemonte/retourAuBas parasite pendant le suivi auto.
+  const scrollProgramme = useRef(false)
 
   const auBas = (el: HTMLElement): boolean =>
     el.scrollTop + el.clientHeight >= el.scrollHeight - TOLERANCE_PX
 
   const descendre = (): void => {
     const el = ref.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (!el) return
+    if (!auBas(el)) {
+      // le scroll va réellement bouger : l'événement `scroll` qui suivra est le
+      // nôtre. Posé ici, donc aussi bien dans l'effet de suivi (qui passe par
+      // descendre) que pour le bouton et la touche Fin.
+      scrollProgramme.current = true
+    }
+    el.scrollTop = el.scrollHeight
   }
 
   // Suivi auto (§5.2) : à chaque arrivée de contenu, tant que l'utilisateur
@@ -33,6 +45,12 @@ export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps)
   }, [etat.blocs, etat.suiviAuto])
 
   const auScroll = (): void => {
+    // le premier scroll qui suit un scroll programmatique est le nôtre : on le
+    // consomme sans rien émettre ; le geste utilisateur suivant passe normalement.
+    if (scrollProgramme.current) {
+      scrollProgramme.current = false
+      return
+    }
     const el = ref.current
     if (!el) return
     if (!auBas(el)) {

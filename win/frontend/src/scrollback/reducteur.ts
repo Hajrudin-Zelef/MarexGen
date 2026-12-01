@@ -78,10 +78,16 @@ function prochaineId(blocs: readonly Bloc[], prefixe: string): string {
   return `${prefixe}-${n + 1}`
 }
 
-// compteur « nouveau contenu ↓ » : alimenté uniquement par les événements qui
-// AJOUTENT du contenu sous la position gelée de l'utilisateur.
+// compteur « nouveau contenu ↓ » (spec §5.3) : il compte des ARRIVÉES de
+// contenu, pas des événements. Il s'incrémente à la CRÉATION d'un bloc (premier
+// delta d'un message, première sortie d'exécution, spinner qui apparaît, pied
+// de page méta de fin de tour, erreur/crash/suite, message mis en file) — une
+// série de deltas qui fait grossir un bloc DÉJÀ CRÉÉ ne compte donc qu'une
+// fois, même si la création remonte au suivi auto (l'utilisateur l'avait alors
+// sous les yeux : le compteur n'est affiché qu'après remontée et se remet à
+// zéro au retour au bas, §5.3).
 function avecContenu(etat: EtatScrollback, blocs: Bloc[]): EtatScrollback {
-  return { ...etat, blocs, nonVus: etat.suiviAuto ? etat.nonVus : etat.nonVus + 1 }
+  return { ...etat, blocs, nonVus: etat.nonVus + 1 }
 }
 
 // Concatène `texte` au dernier bloc vivant correspondant, sinon crée un bloc.
@@ -96,10 +102,14 @@ function cumuler(
   const blocs = [...etat.blocs]
   const cible = blocs[trouverDernier(blocs, predicat)]
   if (cible) {
+    // mise à jour EN PLACE : le bloc grossit mais ce n'est pas une nouvelle
+    // arrivée de contenu — le compteur ne bouge pas.
     blocs[blocs.indexOf(cible)] = { ...cible, contenu: cible.contenu + texte }
-  } else {
-    blocs.push({ id: prochaineId(etat.blocs, prefixe), genre, contenu: texte, fige: false })
+    return { ...etat, blocs }
   }
+  // création du bloc : UNE arrivée de contenu, quels que soient les deltas ou
+  // sorties qui suivront sur ce même bloc.
+  blocs.push({ id: prochaineId(etat.blocs, prefixe), genre, contenu: texte, fige: false })
   return avecContenu(etat, blocs)
 }
 

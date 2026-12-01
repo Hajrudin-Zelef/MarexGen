@@ -56,6 +56,32 @@ describe('AutoFollow (câblage DOM du scrollback, spec §5)', () => {
     expect(metriques.top).toBe(700)
   })
 
+  it('un scroll induit par un scroll programmatique n’émet RIEN (garde anti scroll-anchoring)', () => {
+    const etat1 = scrollbackReducer(etatInitial(), { type: 'texteDelta', texte: 'x' })
+    const { vue, conteneur, envoyer } = rendu(etat1)
+    const metriques = stubScroll(conteneur, { top: 0, hauteur: 500, client: 100 })
+
+    // l'effet de suivi colle la vue au bas (scroll programmatique)
+    metriques.hauteur = 700
+    vue.rerender(
+      <AutoFollow etat={scrollbackReducer(etat1, { type: 'texteDelta', texte: ' y' })} envoyer={envoyer}>
+        <div>x y</div>
+      </AutoFollow>,
+    )
+    expect(metriques.top).toBe(700)
+
+    // l'événement `scroll` induit par ce scroll programmatique est ignoré :
+    // aucun utilisateurRemonte/retourAuBas parasite (compteur d'appels à 0)
+    fireEvent.scroll(conteneur)
+    expect(envoyer).not.toHaveBeenCalled()
+
+    // la garde n'avale pas le geste suivant : un VRAI scroll utilisateur émet
+    metriques.top = 100
+    fireEvent.scroll(conteneur)
+    expect(envoyer).toHaveBeenCalledTimes(1)
+    expect(envoyer).toHaveBeenCalledWith({ type: 'utilisateurRemonte' })
+  })
+
   it('remontée manuelle (scroll) → utilisateurRemonte', () => {
     const { conteneur, envoyer } = rendu(scrollbackReducer(etatInitial(), { type: 'texteDelta', texte: 'x' }))
     stubScroll(conteneur, { top: 0, hauteur: 500, client: 100 })

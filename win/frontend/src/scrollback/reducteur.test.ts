@@ -126,14 +126,19 @@ describe('gel à tour_fin (spec §5.1)', () => {
 })
 
 describe('suivi auto et gel du défilement (spec §5.2–5.3)', () => {
-  it('(c) delta après utilisateurRemonte : contenu ajouté ci-dessous et nonVus incrémenté', () => {
+  it('(c) delta après utilisateurRemonte : le bloc grossit en place, compté UNE fois', () => {
     let etat = reduire(etatInitial(), tourDebut, delta('première ligne'))
     expect(etat.suiviAuto).toBe(true)
+    // le bloc a été créé pendant le suivi auto : il compte déjà pour une
+    // arrivée (le compteur n'est affiché qu'après la remontée, §5.3)
+    expect(etat.nonVus).toBe(1)
 
     etat = reduire(etat, { type: 'utilisateurRemonte' })
     expect(etat.suiviAuto).toBe(false)
 
     etat = reduire(etat, delta(' — suite du flux'))
+    // une série de deltas qui fait grossir le MÊME bloc = toujours la même
+    // arrivée : nonVus ne s'incrémente PAS par événement
     expect(etat.nonVus).toBe(1)
     // le flux continue quand même : le bloc vivant reçoit le texte en place
     expect(etat.blocs.at(-1)?.contenu).toBe('première ligne — suite du flux')
@@ -148,7 +153,8 @@ describe('suivi auto et gel du défilement (spec §5.2–5.3)', () => {
       delta('deux'),
       delta('trois'),
     )
-    expect(etat.nonVus).toBe(2)
+    // 3 deltas → 1 seul bloc créé : le compteur compte l'arrivée, pas les événements
+    expect(etat.nonVus).toBe(1)
 
     etat = reduire(etat, { type: 'retourAuBas' })
 
@@ -156,11 +162,29 @@ describe('suivi auto et gel du défilement (spec §5.2–5.3)', () => {
     expect(etat.nonVus).toBe(0)
   })
 
-  it('pendant le suivi, le contenu n’alimente PAS le compteur (nonVus reste 0)', () => {
+  it('en stream, 40 deltas après utilisateurRemonte → nonVus = 1 (le bloc), puis +1 au tourFin', () => {
+    let etat = reduire(etatInitial(), { type: 'utilisateurRemonte' })
+    expect(etat.nonVus).toBe(0) // remontée sans contenu sous la position gelée
+
+    const deltas = Array.from({ length: 40 }, (_, i) => delta(`mot ${i} `))
+    etat = reduire(etat, tourDebut, ...deltas)
+
+    expect(etat.blocs).toHaveLength(1)
+    // 40 événements, 1 seul bloc créé : le compteur compte le NOUVEAU CONTENU,
+    // pas les événements (sinon « Nouveau contenu ↓ (40) » pendant le streaming)
+    expect(etat.nonVus).toBe(1)
+
+    etat = reduire(etat, { type: 'tourFin', meta: metaComplet })
+    // fin de réponse visible : le pied de page méta est une arrivée de plus
+    expect(etat.nonVus).toBe(2)
+  })
+
+  it('les créations de blocs alimentent le compteur même pendant le suivi (affiché seulement après remontée)', () => {
     const etat = reduire(etatInitial(), tourDebut, delta('x'), { type: 'execOutput', texte: 'y' })
 
     expect(etat.suiviAuto).toBe(true)
-    expect(etat.nonVus).toBe(0)
+    expect(etat.nonVus).toBe(2) // 2 blocs créés ; le bouton n'apparaît qu'après remontée
+    expect(scrollbackReducer(etat, { type: 'retourAuBas' }).nonVus).toBe(0)
   })
 
   it('(e) un nouveau bloc d’activité pendant le gel s’ajoute EN BAS, sans toucher aux blocs figés', () => {
@@ -176,7 +200,9 @@ describe('suivi auto et gel du défilement (spec §5.2–5.3)', () => {
     const etat = reduire(etatFige, tourDebut, delta('nouveau tour, l’utilisateur est remonté'))
 
     expect(etat.suiviAuto).toBe(false)
-    expect(etat.nonVus).toBe(1)
+    // compteur depuis le dernier retourAuBas : message + méta (créés pendant le
+    // suivi, non affichés car suivi auto) + le nouveau bloc créé après remontée
+    expect(etat.nonVus).toBe(3)
     expect(etat.blocs).toHaveLength(3) // message figé + méta de fin + nouveau message
     expect(etat.blocs.at(0)).toBe(fige) // même objet : rien n’a bougé
     expect(etat.blocs.at(-1)?.contenu).toBe('nouveau tour, l’utilisateur est remonté')
