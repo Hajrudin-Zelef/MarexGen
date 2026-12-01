@@ -7,9 +7,19 @@ d'annulation que le Surveillant du CLI) atteigne le tour en cours.
 
 - ``send`` pendant un tour → réponse ``ok {file: true}`` et mise en file (spec §7.5) ;
   le message est injecté avant le tour suivant — jamais deux tours concurrents.
+- ``open_session`` / ``new_session`` / ``delete_session`` sont sérialisés comme
+  ``compact`` à travers ``file_tours`` : ils mutent la conversation partagée, les
+  traiter depuis le thread lecteur pendant un tour corromprait le checkpoint
+  (messages écrasés, historique d'une session dans l'autre). Validation des ids
+  immédiate (pure), mutation + réponse émises depuis la tâche sérialisée, après
+  la fin du tour en cours.
 - Après chaque tour terminé (``tour_fin``), la session active est checkpointée
   (``interpreter.messages`` + ``historique`` + ``SESSION_OPENCODE``, spec §7.7) ;
   au démarrage, la session ouverte est rechargée et signalée (``session_chargee``).
+- ``tour_fin`` porte ``meta`` (spec §4.2) : ``repondu``, ``code_execute``,
+  ``temps``, et si le backend les expose (``Etat.appels`` / ``Etat.utilises``,
+  même matière que ``pied_de_page``) : ``modele``, ``tokens_entree``,
+  ``tokens_sortie``, ``tokens_total``, ``cache``, ``cout`` — absent sinon.
 - Une exception inattendue pendant un tour → événement ``erreur`` (jamais de
   propagation) : le checkpoint reste celui du dernier tour terminé.
 
@@ -36,7 +46,7 @@ import agent_chat
 from bridge_events import SortieEvenements
 from bridge_patches import appliquer_patches
 from bridge_protocol import decoder_ligne, encoder_ligne
-from bridge_sessions import Sessions
+from bridge_sessions import Sessions, _maintenant_iso
 
 
 def identifiant_valide(sid):
@@ -243,23 +253,29 @@ class Pont:
         if not identifiant_valide(sid):
             self.repondre(commande, "erreur", message="identifiant de session invalide")
             return
-        session = self.sessions.lire(sid)
-        if session is None:
-            self.repondre(commande, "erreur", message="session inconnue")
-            return
-        self.activer_session(session)
-        self.repondre(commande, titre=session.get("titre", ""))
+        # Sérialisé avec les tours (comme compact) : activer une session pendant un
+        # tour remplacerait messages/historique en cours → checkpoint inter-sessions.
+        with self.verrou_file:
+            self.en_attente += 1
+            self.file_tours.put(("open_session", commande, None))
 
     def commande_rename_session(self, commande):
         sid = commande.get("session")
         if not identifiant_valide(sid):
             self.repondre(commande, "erreur", message="identifiant de session invalide")
             return
+        titre = str(commande.get("titre") or "")
         try:
-            self.sessions.renommer(sid, str(commande.get("titre") or ""))
+            self.sessions.renommer(sid, titre)
         except FileNotFoundError:
             self.repondre(commande, "erreur", message="session inconnue")
             return
+        # Sinon le prochain checkpoint réécrirait le titre périmé de la session
+        # en mémoire et annulerait silencieusement le renommage.
+        if self.session_active is not None and self.session_active.get("id") == sid:
+            self.session_active["titre"] = titre
+            if "modifié" in self.session_active:
+                self.session_active["modifié"] = _maintenant_iso()
         self.repondre(commande)
 
     def commande_delete_session(self, commande):
@@ -267,20 +283,53 @@ class Pont:
         if not identifiant_valide(sid):
             self.repondre(commande, "erreur", message="identifiant de session invalide")
             return
-        self.sessions.supprimer(sid)
-        if self.session_active is not None and self.session_active.get("id") == sid:
-            self.session_active = None      # plus de checkpoint tant qu'une session n'est pas rouverte
-        self.repondre(commande)
+        # Sérialisé : supprimer la session active pendant un tour passerait
+        # session_active à None et perdrait le checkpoint du tour.
+        with self.verrou_file:
+            self.en_attente += 1
+            self.file_tours.put(("delete_session", commande, None))
 
     def commande_new_session(self, commande):
+        # Sérialisé : vider interpreter.messages/historique pendant un tour corrompt
+        # le chemin rollback du CLI (interpreter.messages[:n0]) et le checkpoint.
+        with self.verrou_file:
+            self.en_attente += 1
+            self.file_tours.put(("new_session", commande, None))
+
+    # ── tâches de session, exécutées sur le thread principal (après le tour en cours) ──
+    def faire_open_session(self, commande):
+        try:
+            session = self.sessions.lire(commande.get("session"))
+            if session is None:
+                self.repondre(commande, "erreur", message="session inconnue")
+                return
+            self.activer_session(session)
+            self.repondre(commande, titre=session.get("titre", ""))
+        except Exception as e:      # noqa : une commande reçoit toujours une réponse
+            self.repondre(commande, "erreur", message=str(e))
+
+    def faire_delete_session(self, commande):
+        try:
+            self.sessions.supprimer(commande.get("session"))
+            if (self.session_active is not None
+                    and self.session_active.get("id") == commande.get("session")):
+                self.session_active = None  # plus de checkpoint tant qu'une session n'est pas rouverte
+            self.repondre(commande)
+        except Exception as e:      # noqa
+            self.repondre(commande, "erreur", message=str(e))
+
+    def faire_new_session(self, commande):
         """Comme le /reset du CLI : SESSION_OPENCODE régénéré, conversation vidée."""
-        session = self.sessions.creer()
-        if self.interpreter is not None:
-            self.interpreter.messages = []
-        self.historique = []
-        agent_chat.SESSION_OPENCODE = session["session_opencode"]
-        self.session_active = session
-        self.repondre(commande, session=session["id"], titre="")
+        try:
+            session = self.sessions.creer()
+            if self.interpreter is not None:
+                self.interpreter.messages = []
+            self.historique = []
+            agent_chat.SESSION_OPENCODE = session["session_opencode"]
+            self.session_active = session
+            self.repondre(commande, session=session["id"], titre="")
+        except Exception as e:      # noqa
+            self.repondre(commande, "erreur", message=str(e))
 
     # ── mémoire / contexte / modèles ──
     def commande_memory_delete(self, commande):
@@ -333,20 +382,26 @@ class Pont:
         slots.insert(0, slots.pop(index))       # comme /modeles du CLI
         self.repondre(commande, modele=slots[0].label)
 
-    # ── thread principal : tours et compacts, strictement séquentiels ──
+    # ── thread principal : tours, compacts et sessions, strictement séquentiels ──
     def boucle_tours(self):
         while True:
-            genre, texte, cid = self.file_tours.get()
+            genre, charge, cid = self.file_tours.get()
             if genre == "fin":
                 break
             try:
                 if genre == "tour":
-                    self.faire_tour(texte)
+                    self.faire_tour(charge)
                 elif genre == "compact":
                     self.faire_compact(cid)
+                elif genre == "open_session":
+                    self.faire_open_session(charge)
+                elif genre == "new_session":
+                    self.faire_new_session(charge)
+                elif genre == "delete_session":
+                    self.faire_delete_session(charge)
             except Exception as e:      # noqa : crash-reprise (f) — jamais de propagation
                 self.emettre({"name": "erreur",
-                              "message": f"Erreur pendant le tour : {e}"})
+                              "message": f"Erreur pendant le traitement : {e}"})
             finally:
                 with self.verrou_file:
                     self.en_attente -= 1
@@ -360,10 +415,49 @@ class Pont:
         avant = len(self.historique)
         agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                  self.voyant, self.historique)
-        self.emettre({"name": "tour_fin", "meta": {
-            "repondu": len(self.historique) > avant,
-            "code_execute": bool(self.etat.code_execute)}})
+        repondu = len(self.historique) > avant
+        self.emettre({"name": "tour_fin", "meta": self.meta_tour(repondu)})
         self.checkpointer(texte)
+
+    def meta_tour(self, repondu):
+        """Méta de tour_fin (spec §4.2) : la ligne sous chaque réponse du CLI
+        (``pied_de_page``) — modèle · temps · tokens ↑↓ ⇅ · cache · coût.
+        Champs absents quand le backend ne les expose pas (pas d'appel tracé)."""
+        etat = self.etat
+        meta = {"repondu": bool(repondu), "code_execute": bool(etat.code_execute),
+                "temps": round(time.time() - etat.t_tour, 1)}
+        appels = [a for a in etat.appels if a["t1"] is not None or a["usage"]]
+        if etat.utilises:
+            meta["modele"] = " → ".join(s.label for s in etat.utilises)
+        elif appels:
+            meta["modele"] = appels[-1]["slot"].label
+        if not appels:
+            return meta
+        e_tot = s_tot = c_tot = 0
+        cout, inconnus, estime = 0.0, 0, False
+        for a in appels:
+            u = a["usage"]
+            if u:       # compteurs réels du fournisseur (même lecture que pied_de_page)
+                e, sor, c, co = u["entree"], u["sortie"], u["cache"], u["cout"]
+            else:       # pas de comptage : estimation prudente, pas de cache connu
+                estime = True
+                e, sor, c, co = a["prompt_est"], int(a["car"] / agent_chat.CAR_PAR_TOKEN), 0, None
+            e_tot += e
+            s_tot += sor
+            c_tot += c
+            k = agent_chat.cout_appel(a["slot"], e, sor, c, co)
+            if k is None:
+                inconnus += 1
+            else:
+                cout += k
+        meta["tokens_entree"] = e_tot
+        meta["tokens_sortie"] = s_tot
+        meta["tokens_total"] = e_tot + s_tot
+        if not estime:
+            meta["cache"] = c_tot       # estimé sans usage : « cache n/d » au CLI → absent
+        if inconnus < len(appels):
+            meta["cout"] = round(cout, 5)
+        return meta
 
     def faire_compact(self, cid):
         try:

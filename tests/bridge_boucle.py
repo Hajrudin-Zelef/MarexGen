@@ -109,6 +109,54 @@ def chargeur_faux(bon="op"):
     return charger
 
 
+class SessionsEspion(Sessions):
+    """Store qui journalise ses mutations : prouve l'ordre checkpoint ↔ commandes."""
+
+    def __init__(self, dossier):
+        super().__init__(dossier)
+        self.journal = []
+
+    def sauver(self, session):
+        self.journal.append(("sauver", session["id"]))
+        super().sauver(session)
+
+    def supprimer(self, sid):
+        self.journal.append(("supprimer", sid))
+        super().supprimer(sid)
+
+
+def semer_session(store, sid, titre, code):
+    """Sème une session complète sur disque (id imposé, messages, historique)."""
+    s = store.creer()
+    s["id"] = sid
+    s["titre"] = titre
+    s["session_opencode"] = code
+    s["messages"] = [{"role": "user", "type": "message", "content": f"contenu {sid}"}]
+    s["historique"] = [{"user": f"contenu {sid}", "agent": "ok"}]
+    store.sauver(s)
+
+
+def attendre_chat_demarre(faux, texte, timeout=5.0):
+    """Le .chat du tour est bien démarré (et bloqué) avant de continuer."""
+    echeance = time.monotonic() + timeout
+    while ("debut", texte) not in faux.journal and time.monotonic() < echeance:
+        time.sleep(0.005)
+    assert ("debut", texte) in faux.journal
+
+
+def exiger_non_traite_pendant_tour(p, predicat, dwell=0.3):
+    """Commande envoyée pendant un tour : rien ne doit la répondre ni l'exécuter
+    tant que le tour tourne. Poll borné (laisse le thread lecteur être schedulé —
+    sans ça, l'absence n'est qu'une course gagnée par accident)."""
+    echeance = time.monotonic() + dwell
+    while time.monotonic() < echeance:
+        with p.verrou:
+            for ev in p.emis:
+                if predicat(ev):
+                    pytest.fail("commande de session traitée PENDANT le tour")
+        time.sleep(0.005)
+
+
 class Pont:
     """Harnais : boucle dans un thread, commandes par file, événements listés."""
 
@@ -255,6 +303,10 @@ def test_b_tour_emet_tour_debut_deltas_tour_fin(pont, capsys):
     assert i_debut < i_fin
     assert isinstance(fin["meta"], dict)
     assert fin["meta"]["repondu"] is True
+    # sans appels tracés (faux interpreter) : repondu/code_execute/temps seulement,
+    # les champs du CLI (modèle · tokens · cache · coût) sont absents, pas None
+    assert set(fin["meta"]) == {"repondu", "code_execute", "temps"}
+    assert fin["meta"]["temps"] >= 0
 
     # le faux .chat a été appelé exactement comme executer_tour l'appelle
     assert faux.journal == [("debut", "bonjour"), ("fin", "bonjour")]
@@ -337,6 +389,8 @@ def test_d_stop_puis_suite_proposee_et_continue(pont, monkeypatch):
     assert p.reponse(4)["name"] == "ok"
     fin = p.nom("tour_fin")
     assert fin["meta"]["repondu"] is False        # tour avorté : rien dans l'historique
+    assert fin["meta"]["code_execute"] is True    # du code a passé avant l'arrêt
+    assert set(fin["meta"]) == {"repondu", "code_execute", "temps"}
     assert faux.journal.count(("debut", "long")) == 1   # pas de relance du tour
 
 
@@ -567,3 +621,222 @@ def test_g4_set_model_reordonne_comme_modeles(pont):
     assert p.reponse(5)["name"] == "erreur"
     p.push({"name": "set_model", "id": 6, "index": "abc"})
     assert p.reponse(6)["name"] == "erreur"
+
+
+# ═════════════════════════════════════════════════════════════════
+#  (h) méta de tour_fin — la ligne sous la réponse du CLI (spec §4.2)
+# ═════════════════════════════════════════════════════════════════
+def test_h_meta_tour_fin_avec_usage_fourni(pont, monkeypatch):
+    """Usage réel du fournisseur (Etat.appels, même matière que pied_de_page) :
+    le méta porte modèle · temps · tokens ↑↓ ⇅ · cache · coût."""
+    original = agent_chat.executer_tour
+
+    def avec_usage(interpreter, texte, etat, sortie, voyant, historique):
+        resultat = original(interpreter, texte, etat, sortie, voyant, historique)
+        slot = etat.slots[0]
+        etat.utilises.append(slot)
+        etat.appels.append({"slot": slot, "t0": 0.0, "t1": 0.5, "t2": 1.4, "car": 0,
+                            "usage": {"entree": 1200, "sortie": 340, "cache": 800,
+                                      "cout": 0.002},
+                            "prompt_est": 0})
+        return resultat
+
+    monkeypatch.setattr(agent_chat, "executer_tour", avec_usage)
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    fin = p.nom("tour_fin")
+
+    meta = fin["meta"]
+    assert meta["repondu"] is True
+    assert meta["code_execute"] is False
+    assert meta["modele"] == "a-mini"
+    assert meta["tokens_entree"] == 1200
+    assert meta["tokens_sortie"] == 340
+    assert meta["tokens_total"] == 1540
+    assert meta["cache"] == 800
+    assert meta["cout"] == pytest.approx(0.002)     # cout_api du fournisseur, repris tel quel
+    assert isinstance(meta["temps"], (int, float)) and meta["temps"] >= 0
+
+
+def test_h2_meta_tour_fin_estime_sans_usage(pont, monkeypatch):
+    """Sans compteurs du fournisseur : tokens estimés (prompt_est / caractères),
+    cache absent (« n/d » au CLI), coût quand même calculé si le tarif est connu."""
+    original = agent_chat.executer_tour
+
+    def avec_appel_estime(interpreter, texte, etat, sortie, voyant, historique):
+        resultat = original(interpreter, texte, etat, sortie, voyant, historique)
+        etat.appels.append({"slot": etat.slots[0], "t0": 0.0, "t1": 0.5, "t2": 1.4,
+                            "car": 900, "usage": None, "prompt_est": 400})
+        return resultat
+
+    monkeypatch.setattr(agent_chat, "executer_tour", avec_appel_estime)
+    # slot de tête au tarif PRIX connu (nul) : coût déterministe, pas de litellm
+    p = pont(slots=slots_faux(("space-bunny-free", "b-midi", "c-maxi")))
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    fin = p.nom("tour_fin")
+
+    meta = fin["meta"]
+    assert meta["modele"] == "space-bunny-free"
+    assert meta["tokens_entree"] == 400
+    assert meta["tokens_sortie"] == 300             # int(900 / CAR_PAR_TOKEN)
+    assert meta["tokens_total"] == 700
+    assert "cache" not in meta                      # estimé sans usage : cache n/d
+    assert meta["cout"] == 0.0                      # tarif PRIX connu (nul)
+
+
+# ═════════════════════════════════════════════════════════════════
+#  (i/j/k) commandes de session pendant un tour : sérialisées comme compact
+# ═════════════════════════════════════════════════════════════════
+def test_i_open_session_pendant_tour_traite_apres_la_fin(pont, tmp_path):
+    """open_session pendant un tour : traité APRÈS la fin du tour — le checkpoint
+    du tour reste dans sa session d'origine, aucune corruption inter-sessions."""
+    store = SessionsEspion(str(tmp_path / "sessions"))
+    semer_session(Sessions(store.dossier), "sess_a", "Session A", "code_a")
+    time.sleep(0.02)
+    semer_session(Sessions(store.dossier), "sess_b", "Session B", "code_b")
+
+    retenir = threading.Event()
+    p = pont(sessions=store, interpreter=FauxInterpreter(retenir={"premier": retenir}))
+    p.nom("session_chargee", titre="Session B")
+    authentifier(p, 1)
+    faux = p.interpreter()
+
+    p.push({"name": "send", "id": 2, "texte": "premier"})
+    p.reponse(2)
+    attendre_chat_demarre(faux, "premier")
+
+    p.push({"name": "open_session", "id": 3, "session": "sess_a"})
+    # rien n'a bougé tant que le tour tourne : sess_b toujours active, messages intacts
+    exiger_non_traite_pendant_tour(
+        p, lambda ev: ev.get("id") == 3
+        or (ev.get("name") == "session_chargee" and ev.get("titre") == "Session A"))
+    assert agent_chat.SESSION_OPENCODE == "code_b"
+    assert faux.messages[-1]["content"] == "premier"
+
+    retenir.set()
+    _, i_fin1 = p.attendre(lambda ev: ev.get("name") == "tour_fin", "fin tour 1")
+    rep, i_rep = p.attendre(lambda ev: ev.get("id") == 3, "réponse open_session",
+                            depuis=i_fin1 + 1)
+    assert i_rep > i_fin1                           # traité après la fin du tour
+    assert rep["name"] == "ok"
+    p.attendre(lambda ev: ev.get("name") == "session_chargee"
+               and ev.get("titre") == "Session A",
+               "session_chargee A après la fin du tour", depuis=i_fin1 + 1)
+    assert faux.messages == [{"role": "user", "type": "message", "content": "contenu sess_a"}]
+    assert agent_chat.SESSION_OPENCODE == "code_a"
+
+    # le checkpoint du tour 1 est resté dans SA session (sess_b) ; sess_a intacte
+    assert [j[1] for j in store.journal if j[0] == "sauver"] == ["sess_b"]
+    assert store.lire("sess_b")["historique"][-1]["user"] == "premier"
+    assert store.lire("sess_a")["messages"][0]["content"] == "contenu sess_a"
+
+
+def test_j_new_session_pendant_tour_traite_apres_la_fin(pont):
+    """new_session pendant un tour : traité APRÈS la fin du tour — le vidage des
+    messages n'interrompt pas le rollback du CLI ni le checkpoint du tour."""
+    retenir = threading.Event()
+    p = pont(interpreter=FauxInterpreter(retenir={"premier": retenir}))
+    authentifier(p, 1)
+    faux = p.interpreter()
+    code_tour = agent_chat.SESSION_OPENCODE
+
+    p.push({"name": "send", "id": 2, "texte": "premier"})
+    p.reponse(2)
+    attendre_chat_demarre(faux, "premier")
+
+    p.push({"name": "new_session", "id": 3})
+    # rien n'a bougé tant que le tour tourne
+    exiger_non_traite_pendant_tour(p, lambda ev: ev.get("id") == 3)
+    assert agent_chat.SESSION_OPENCODE == code_tour
+    assert faux.messages[-1]["content"] == "premier"
+
+    retenir.set()
+    _, i_fin1 = p.attendre(lambda ev: ev.get("name") == "tour_fin", "fin tour 1")
+    rep, i_rep = p.attendre(lambda ev: ev.get("id") == 3, "réponse new_session",
+                            depuis=i_fin1 + 1)
+    assert i_rep > i_fin1
+    assert rep["name"] == "ok"
+    nouvel = rep["session"]
+
+    # le checkpoint du tour est resté dans la session d'origine (seule sur disque)
+    store = p.injection["sessions"]
+    ids = {e["id"] for e in store.lister()}
+    assert nouvel not in ids
+    (originale,) = ids
+    assert store.lire(originale)["historique"][0]["user"] == "premier"
+
+    assert faux.messages == []                      # vidé, après coup
+    assert agent_chat.SESSION_OPENCODE != code_tour # régénéré comme /reset
+
+    # un tour suivant checkpointe la NOUVELLE session
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 4, "texte": "premier message"})
+    p.nom("tour_fin", depuis=depuis)
+    sauvee = store.lire(nouvel)
+    assert sauvee["historique"][0]["user"] == "premier message"
+    assert sauvee["titre"] == "premier message"
+
+
+def test_k_delete_session_pendant_tour_traite_apres_la_fin(pont, tmp_path):
+    """delete_session de la session active pendant un tour : traité APRÈS la fin
+    du tour — le checkpoint du tour est écrit AVANT la suppression, jamais perdu."""
+    store = SessionsEspion(str(tmp_path / "sessions"))
+    semer_session(Sessions(store.dossier), "sess_a", "Session A", "code_a")
+    time.sleep(0.02)
+    semer_session(Sessions(store.dossier), "sess_b", "Session B", "code_b")
+
+    retenir = threading.Event()
+    p = pont(sessions=store, interpreter=FauxInterpreter(retenir={"premier": retenir}))
+    p.nom("session_chargee", titre="Session B")
+    authentifier(p, 1)
+    faux = p.interpreter()
+
+    p.push({"name": "send", "id": 2, "texte": "premier"})
+    p.reponse(2)
+    attendre_chat_demarre(faux, "premier")
+
+    p.push({"name": "delete_session", "id": 3, "session": "sess_b"})
+    # rien n'a bougé tant que le tour tourne : sess_b toujours active et sur disque
+    exiger_non_traite_pendant_tour(p, lambda ev: ev.get("id") == 3)
+    assert agent_chat.SESSION_OPENCODE == "code_b"
+    assert store.lire("sess_b") is not None
+
+    retenir.set()
+    _, i_fin1 = p.attendre(lambda ev: ev.get("name") == "tour_fin", "fin tour 1")
+    rep, i_rep = p.attendre(lambda ev: ev.get("id") == 3, "réponse delete_session",
+                            depuis=i_fin1 + 1)
+    assert i_rep > i_fin1
+    assert rep["name"] == "ok"
+
+    # ordre prouvé par le journal du store : checkpoint de sess_b, PUIS suppression
+    journal_b = [(j[0], j[1]) for j in store.journal if j[1] == "sess_b"]
+    assert journal_b == [("sauver", "sess_b"), ("supprimer", "sess_b")]
+    assert {e["id"] for e in store.lister()} == {"sess_a"}
+    assert store.lire("sess_a")["messages"][0]["content"] == "contenu sess_a"
+
+
+def test_l_rename_session_active_survit_au_checkpoint(pont, tmp_path):
+    """Renommer la session active : le prochain checkpoint porte le nouveau titre
+    (sinon il réécrirait le dict périmé et annulerait silencieusement le renommage)."""
+    store = SessionsEspion(str(tmp_path / "sessions"))
+    semer_session(Sessions(store.dossier), "sess_a", "Ancien titre", "code_a")
+
+    p = pont(sessions=store)
+    p.nom("session_chargee", titre="Ancien titre")
+    authentifier(p, 1)
+
+    p.push({"name": "rename_session", "id": 2, "session": "sess_a", "titre": "Titre neuf"})
+    assert p.reponse(2)["name"] == "ok"
+    assert store.lire("sess_a")["titre"] == "Titre neuf"
+
+    # un tour + son checkpoint : le fichier sur disque garde le nouveau titre
+    p.push({"name": "send", "id": 3, "texte": "un tour"})
+    p.nom("tour_fin")
+    assert store.lire("sess_a")["titre"] == "Titre neuf"
+    assert store.lire("sess_a")["historique"][-1]["user"] == "un tour"
