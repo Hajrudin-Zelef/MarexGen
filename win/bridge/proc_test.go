@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -36,6 +37,33 @@ func TestNouveauPontDecoupeCommande(t *testing.T) {
 	}
 	if p.dir != "/racine/projet" {
 		t.Fatalf("dir = %q, veux /racine/projet", p.dir)
+	}
+}
+
+// Découpage guillemets (ruling Task 7) : strings.Fields casse sur un chemin
+// Python contenant des espaces. Convention figée : cmdPython en forme quotée
+// shell — un segment entre guillemets doubles ou simples forme un seul mot,
+// les backslashes de chemins Windows restent tels quels (pas d'échappement).
+func TestNouveauPontDecoupeGuillemets(t *testing.T) {
+	cas := []struct {
+		nom      string
+		commande string
+		veux     []string
+	}{
+		{"chemin Windows avec espaces", `"C:\Program Files\Python\python.exe" src/bridge.py`,
+			[]string{`C:\Program Files\Python\python.exe`, "src/bridge.py"}},
+		{"sans guillemets (comportement historique)", "python src/bridge.py",
+			[]string{"python", "src/bridge.py"}},
+		{"chemin Unix quoté", "'/opt/mon python/python3' src/bridge.py",
+			[]string{"/opt/mon python/python3", "src/bridge.py"}},
+		{"guillemets dans le sens python", `python "src/bridge.py"`,
+			[]string{"python", "src/bridge.py"}},
+	}
+	for _, c := range cas {
+		p := NouveauPont(c.commande, "/racine")
+		if !reflect.DeepEqual(p.argv, c.veux) {
+			t.Errorf("%s : argv = %q, veux %q", c.nom, p.argv, c.veux)
+		}
 	}
 }
 

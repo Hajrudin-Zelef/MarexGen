@@ -65,11 +65,46 @@ func (a *atomicID) suivant() int {
 	return a.n
 }
 
-// NouveauPont prépare un pont qui lancera cmdPython (p. ex. "python
-// src/bridge.py", découpé sur les espaces — pas de guillemets) dans travailDir.
-// La commande ne porte jamais de mot de passe (Global Constraints).
+// NouveauPont prépare un pont qui lancera cmdPython (forme quotée shell, voir
+// decouperCommande — p. ex. `"C:\Python\python.exe" src/bridge.py`) dans
+// travailDir. La commande ne porte jamais de mot de passe (Global Constraints).
 func NouveauPont(cmdPython, travailDir string) *Pont {
-	return nouveauPont(strings.Fields(cmdPython), travailDir, os.Stderr)
+	return nouveauPont(decouperCommande(cmdPython), travailDir, os.Stderr)
+}
+
+// decouperCommande découpe une chaîne de commande en argv à la shell : un
+// segment entre guillemets doubles ou simples forme un seul mot. Convention
+// figée Task 7 — nécessaire pour un chemin Python contenant des espaces
+// (p. ex. "C:\Program Files\…"). Les backslashes ne sont PAS des échappements
+// (chemins Windows tels quels) ; un guillemet non fermé absorbe le reste de la
+// chaîne. Sans guillemets, comportement historique : découpage sur les espaces.
+func decouperCommande(s string) []string {
+	var mots []string
+	var mot strings.Builder
+	ouvert := rune(0) // guillemet courant ('"' ou '\''), 0 sinon
+	for _, r := range s {
+		switch {
+		case ouvert != 0:
+			if r == ouvert {
+				ouvert = 0
+			} else {
+				mot.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			ouvert = r
+		case r == ' ' || r == '\t':
+			if mot.Len() > 0 {
+				mots = append(mots, mot.String())
+				mot.Reset()
+			}
+		default:
+			mot.WriteRune(r)
+		}
+	}
+	if mot.Len() > 0 {
+		mots = append(mots, mot.String())
+	}
+	return mots
 }
 
 // nouveauPont : variante interne à argv direct, pour les tests (commande
