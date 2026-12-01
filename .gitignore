@@ -8,3 +8,4 @@ logs/
 coffre.enc
 .superpowers/
 .operator/
+venv/
