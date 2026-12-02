@@ -284,6 +284,37 @@
   font-size: 12px;
 }
 
+/* ── blocs de code pliables (retour test Win11 : un long bloc casse la
+   fluidité du chat) — replié par défaut au-delà de 12 lignes, bouton
+   discret sans fond ── */
+.code-pliable {
+  position: relative;
+}
+
+.bloc-message .code-pliable pre.code-reduit {
+  max-height: 270px;
+  overflow: hidden;
+  overflow-x: hidden;
+  -webkit-mask-image: linear-gradient(#000 78%, transparent);
+  mask-image: linear-gradient(#000 78%, transparent);
+}
+
+.bouton-code-toggle {
+  display: block;
+  margin: 4px 0 0;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  color: var(--texte-secondaire);
+  font-family: var(--police-mono);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.bouton-code-toggle:hover {
+  color: var(--accent);
+}
+
 .bloc-message pre,
 .bloc-message code {
   font-family: var(--police-mono);

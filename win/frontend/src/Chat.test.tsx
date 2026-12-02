@@ -108,6 +108,34 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     expect(document.querySelector('pre code')).toBeTruthy()
   })
 
+  it('retour test Win11 : code long → replié avec bouton discret ; code court → sans bouton', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    emettre(
+      'texte_delta',
+      { texte: "Analyse :\n```python\n" + Array.from({ length: 20 }, (_, i) => `ligne_${i} = ${i}`).join('\n') + "\n```" },
+    )
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+
+    const bouton = await screen.findByRole('button', { name: /tout afficher \(\d+ lignes\)/ })
+    expect(document.querySelector('pre.code-reduit')).toBeTruthy() // replié par défaut
+    fireEvent.click(bouton)
+    expect(document.querySelector('pre.code-reduit')).toBeNull() // déplié
+    expect(screen.getByRole('button', { name: '▲ réduire' })).toBeTruthy()
+  })
+
+  it('code court (≤ 12 lignes) : rendu normal sans bouton', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: "```python\nprint('x')\nprint('y')\n```" })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+
+    await waitFor(() => expect(document.querySelector('pre code')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: /tout afficher/ })).toBeNull()
+  })
+
   it('bloc VIVANT rendu en texte brut mono (revue finale : pas de re-parse markdown par delta)', async () => {
     await connecter()
 

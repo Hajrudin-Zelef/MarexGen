@@ -6,7 +6,7 @@
 // ~20 deltas/s ferait janker les longues réponses — le rendu riche s'applique
 // au gel, tour_fin). Les blocs d'activité/meta restent en texte mono dense.
 // Présentationnel : l'état et le dispatch viennent de Chat.tsx.
-import { memo } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -32,12 +32,58 @@ function classeActivite(bloc: Bloc): string {
   return 'bloc-suite'
 }
 
+// ── blocs de code pliables (retour test Win11 : un long bloc de code casse la
+// fluidité du chat) ── SEUIL_LIGNES_CODE : au-delà, le bloc est replié par
+// défaut avec un bouton discret « tout afficher / réduire ». Seuil en LIGNES
+// de contenu (pas de layout) : mesurable en jsdom et stable avec la
+// coloration rehype-highlight (le texte est extrait récursivement des spans).
+const SEUIL_LIGNES_CODE = 12
+
+function texteDe(noeud: unknown): string {
+  if (typeof noeud === 'string' || typeof noeud === 'number') return String(noeud)
+  if (Array.isArray(noeud)) return noeud.map(texteDe).join('')
+  if (
+    noeud !== null &&
+    typeof noeud === 'object' &&
+    'props' in (noeud as Record<string, unknown>) &&
+    typeof (noeud as { props?: { children?: unknown } }).props === 'object'
+  ) {
+    return texteDe((noeud as { props: { children?: unknown } }).props.children)
+  }
+  return ''
+}
+
+function PrePliable({ children }: { children?: ReactNode }) {
+  const lignes = texteDe(children).split('\n').length
+  const [ouvert, setOuvert] = useState(false)
+  if (lignes <= SEUIL_LIGNES_CODE) {
+    return <pre>{children}</pre>
+  }
+  return (
+    <div className="code-pliable">
+      <pre className={ouvert ? undefined : 'code-reduit'}>{children}</pre>
+      <button
+        type="button"
+        className="bouton-code-toggle"
+        onClick={() => setOuvert((o) => !o)}
+        aria-expanded={ouvert}
+      >
+        {ouvert ? '▲ réduire' : `▼ tout afficher (${lignes} lignes)`}
+      </button>
+    </div>
+  )
+}
+
 // BlocMessageFige : markdown riche — UNIQUEMENT pour les blocs figés. memo —
 // les blocs figés gardent leur identité d'objet, ils ne se re-rendent jamais.
 const BlocMessageFige = memo(function BlocMessageFige({ contenu }: { contenu: string }) {
   return (
     <div className="bloc-message">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        rehypePlugins={[rehypeHighlight]}
+        components={{ pre: PrePliable }}
+      >
         {contenu}
       </ReactMarkdown>
     </div>
