@@ -18,6 +18,7 @@ interface SidebarProps {
   surRenommerSession: (id: string, titre: string) => void
   modeleActif: string | null
   relance: number | null
+  surDeconnexion: () => void
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
@@ -100,6 +101,7 @@ export default function Sidebar({
   surRenommerSession,
   modeleActif,
   relance,
+  surDeconnexion,
 }: SidebarProps) {
   return (
     <aside className="colonne-gauche">
@@ -150,9 +152,27 @@ export default function Sidebar({
           ))}
         </ul>
       )}
-      <footer className="statut-pont">
-        <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
-        <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
+      <footer className="profil-pied">
+        <div className="profil-ligne">
+          <img src={logo} alt="Avatar SAM" className="avatar-profil" />
+          <div className="profil-noms">
+            <span className="profil-nom">SAM</span>
+            <span className="profil-role">Agent personnel</span>
+          </div>
+          <button
+            type="button"
+            className="bouton-deconnexion"
+            aria-label="Se déconnecter"
+            title="Se déconnecter"
+            onClick={surDeconnexion}
+          >
+            ⏻
+          </button>
+        </div>
+        <div className="statut-pont">
+          <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
+          <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
+        </div>
       </footer>
     </aside>
   )

@@ -233,6 +233,7 @@ func TestAuthentifierRenvoieAuthErreur(t *testing.T) {
 func TestAuthentifierTimeout(t *testing.T) {
 	app, _, _, _ := nouvelleAppDeTest(t)
 	app.delaiAppel = 50 * time.Millisecond
+	app.essaisAuth = 1 // une seule tentative : le test mesure UN délai
 
 	depuis := time.Now()
 	r := app.Authentifier("secret")
@@ -241,6 +242,68 @@ func TestAuthentifierTimeout(t *testing.T) {
 	}
 	if d := time.Since(depuis); d > time.Second {
 		t.Fatalf("Authentifier a mis %v, veux ~delaiAppel", d)
+	}
+}
+
+// Le pont est lent à démarrer (imports lourds, antivirus — constaté réel sur
+// Windows) : Authentifier doit RETENTER pendant la fenêtre au lieu d'échouer
+// au premier délai, et finir auth_ok dès que le pont répond.
+func TestAuthentifierRetentePendantLeDemarrage(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 40 * time.Millisecond
+	app.essaisAuth = 3
+	app.delaiEntreEssais = 5 * time.Millisecond
+
+	resultat := make(chan Reponse, 1)
+	go func() { resultat <- app.Authentifier("secret") }()
+
+	// le pont répond au 2ᵉ authenticate (simule un démarrage lent)
+	for n := 1; n <= 2; n++ {
+		cmd := pont.attendreCommande(t)
+		if n == 2 {
+			pont.events <- map[string]any{"name": "auth_ok", "id": cmd["id"]}
+		}
+	}
+
+	select {
+	case r := <-resultat:
+		if r.Nom != "auth_ok" {
+			t.Fatalf("Reponse = %+v, veux auth_ok après tentative", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Authentifier bloqué malgré la reprise du pont")
+	}
+}
+
+// Déconnexion : le mot de passe retenu (§7.6) est oublié — un crash après
+// déconnexion ne re-authentifie PAS automatiquement (le propriétaire devra
+// se reconnecter), et l'action est locale (aucune commande envoyée au pont).
+func TestDeconnecterOublieLeMotDePasse(t *testing.T) {
+	app, pont, surv, _ := nouvelleAppDeTest(t)
+	app.delaiReprise = 2 * time.Millisecond
+	app.delaiAppel = 5 * time.Second
+
+	authentifierDirectement(t, app, pont, "secret")
+	nAuth := pont.compte()
+	app.Deconnecter()
+
+	if n := pont.compte(); n != nAuth {
+		t.Fatalf("Deconnecter a envoyé une commande au pont (%d → %d), veux aucune", nAuth, n)
+	}
+
+	surv.crashes <- 1 // crash simulé → relance : sans mot de passe, rien ne part
+
+	deadline := time.After(300 * time.Millisecond)
+	for {
+		if n := pont.compte(); n > nAuth {
+			t.Fatalf("re-authentification après déconnexion (%d commandes), veux rien", n)
+		}
+		select {
+		case <-deadline:
+			return // rien envoyé : conforme
+		default:
+			time.Sleep(time.Millisecond)
+		}
 	}
 }
 

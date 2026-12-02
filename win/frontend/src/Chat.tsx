@@ -38,7 +38,7 @@ function propre(texte: string): string {
   return texte.replace(ANSI, '')
 }
 
-export default function Chat() {
+export default function Chat({ surDeconnexion }: { surDeconnexion: () => void }) {
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
   const [suiteProposee, setSuiteProposee] = useState(false)
@@ -159,6 +159,10 @@ export default function Chat() {
         if (d.meta) {
           envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
         }
+        // Retour test Win11 : la liste des sessions ne se rafraîchissait pas
+        // après un tour — le checkpoint vient de créer/mettre à jour la
+        // session sur disque, la colonne gauche doit le refléter.
+        void rafraichirSessions()
       }),
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
@@ -294,6 +298,10 @@ export default function Chat() {
         surRenommerSession={renommerSession}
         modeleActif={modeleActif}
         relance={relance}
+        surDeconnexion={async () => {
+          await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
+          surDeconnexion()        // retour à l'écran de connexion
+        }}
       />
       <main className="zone-chat">
         {relance !== null && (

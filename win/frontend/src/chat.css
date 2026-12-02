@@ -167,9 +167,7 @@
 }
 
 .statut-pont {
-  margin-top: auto;
-  padding: 10px 4px 0;
-  border-top: 1px solid var(--bordure-fine);
+  padding: 6px 4px 0;
   font-size: 11px;
   color: var(--texte-secondaire);
   display: flex;
@@ -179,6 +177,61 @@
 
 .statut-pont .modele-actif {
   color: var(--texte);
+}
+
+/* ── bloc profil (bas de colonne, style Cetas) ── */
+.profil-pied {
+  margin-top: auto;
+  padding: 10px 8px 10px;
+  border-top: 1px solid var(--bordure-fine);
+}
+
+.profil-ligne {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.avatar-profil {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: contain;
+  background: var(--surface);
+  border: 1px solid var(--bordure-fine);
+}
+
+.profil-noms {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.profil-nom {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.profil-role {
+  font-size: 10.5px;
+  color: var(--texte-secondaire);
+}
+
+.bouton-deconnexion {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--bordure-fine);
+  background: transparent;
+  color: var(--texte-secondaire);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.bouton-deconnexion:hover {
+  border-color: var(--erreur);
+  color: var(--erreur);
 }
 
 /* ── zone principale ── */

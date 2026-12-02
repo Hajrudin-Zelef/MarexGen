@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strconv"
 	"sync"
 	"time"
@@ -65,6 +66,9 @@ type App struct {
 	delaiReprise  time.Duration // intervalle re-authentification après crash (injectable : tests)
 	essaisReprise int           // plafond de tentatives (injectable : tests)
 
+	essaisAuth       int           // tentatives d'Authentifier pendant le démarrage du pont (injectable : tests)
+	delaiEntreEssais time.Duration // pause entre ces tentatives (injectable : tests)
+
 	mu            sync.Mutex                  // protège enAttente, motDePasse et reAuthEnCours
 	enAttente     map[int]chan map[string]any // id → destinataire de la réponse
 	motDePasse    string                      // §7.6 : mot de passe validé (auth_ok), jamais argv ni log
@@ -118,6 +122,9 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 
 		delaiReprise:  delaiRepriseDefaut,
 		essaisReprise: essaisRepriseDefaut,
+
+		essaisAuth:       6,
+		delaiEntreEssais: time.Second,
 	}
 }
 
@@ -305,24 +312,53 @@ func (a *App) envoyer(cmd map[string]any) int {
 	return id
 }
 
-// Authentifier envoie authenticate et attend auth_ok/auth_erreur (10 s).
-// Délai dépassé : Reponse d'erreur locale — le pont est mort ou la commande
-// perdue (Envoyer sans pont est silencieux, choix de Task 6).
+// Authentifier envoie authenticate et attend auth_ok/auth_erreur. Le premier
+// démarrage du pont est LENT (imports open-interpreter + litellm, scan
+// antivirus Windows — constaté sur la machine du propriétaire : > 10 s) :
+// plutôt qu'un échec brutal à delaiAppel, on retente pendant essaisAuth ×
+// (delaiAppel + delaiEntreEssais) — ~60 s en production. Chaque tentative
+// ré-émet authenticate (le pont est idempotent, réponse dupliquée bénine —
+// revue finale). Délai réellement dépassé : Reponse d'erreur locale explicite.
 // §7.6 : un auth_ok est retenu — le mot de passe passe dans le champ privé de
 // l'App pour être ré-injecté au pont relancé après crash (reauthentifierSiPossible).
 func (a *App) Authentifier(motDePasse string) Reponse {
-	rep := a.appeler(map[string]any{"name": "authenticate", "password": motDePasse})
-	if rep == nil {
-		return Reponse{Nom: "erreur", Message: "délai dépassé : le pont ne répond pas"}
+	var dernierMessage string
+	for essai := 0; essai < a.essaisAuth; essai++ {
+		rep := a.appeler(map[string]any{"name": "authenticate", "password": motDePasse})
+		if rep != nil {
+			nom, _ := rep["name"].(string)
+			message, _ := rep["message"].(string)
+			if nom == "auth_ok" {
+				a.mu.Lock()
+				a.motDePasse = motDePasse
+				a.mu.Unlock()
+			}
+			return Reponse{Nom: nom, Message: message}
+		}
+		dernierMessage = "le pont ne répond pas encore (démarrage en cours ?)"
+		if essai < a.essaisAuth-1 {
+			select {
+			case <-a.ferme:
+				break
+			default:
+			}
+			time.Sleep(a.delaiEntreEssais)
+		}
 	}
-	nom, _ := rep["name"].(string)
-	message, _ := rep["message"].(string)
-	if nom == "auth_ok" {
-		a.mu.Lock()
-		a.motDePasse = motDePasse
-		a.mu.Unlock()
+	return Reponse{
+		Nom:     "erreur",
+		Message: dernierMessage + " — " + fmt.Sprintf("%d tentatives sans réponse. Vérifie python et les dépendances (doc/2026-12-01-marexgen-notes-build.md).", a.essaisAuth),
 	}
-	return Reponse{Nom: nom, Message: message}
+}
+
+// Deconnecter oublie le mot de passe retenu (§7.6) : la re-authentification
+// automatique après crash ne re-ouvrira pas la session sans le propriétaire.
+// Le pont reste authentifié jusqu'à son prochain redémarrage — déconnexion
+// volontaire ≠ purge du pont (choix documenté). Action locale, aucun IPC.
+func (a *App) Deconnecter() {
+	a.mu.Lock()
+	a.motDePasse = ""
+	a.mu.Unlock()
 }
 
 // ── conversation ─────────────────────────────────────────────────────────────

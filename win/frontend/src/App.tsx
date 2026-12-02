@@ -10,5 +10,5 @@ export default function App() {
     return <Login onReussite={() => setConnecte(true)} />
   }
 
-  return <Chat />
+  return <Chat surDeconnexion={() => setConnecte(false)} />
 }

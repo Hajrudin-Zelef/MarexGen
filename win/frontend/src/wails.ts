@@ -46,6 +46,7 @@ interface AppWails {
   Compacter(): Promise<void>
   ListerModeles(): Promise<void>
   ChoisirModele(index: number): Promise<void>
+  Deconnecter(): Promise<void>
 }
 
 declare global {
@@ -92,6 +93,7 @@ export const app: AppWails = {
   Compacter: () => bindings().Compacter(),
   ListerModeles: () => bindings().ListerModeles(),
   ChoisirModele: (index) => bindings().ChoisirModele(index),
+  Deconnecter: () => bindings().Deconnecter(),
 }
 
 // souscrire : abonnement à un événement « pont:* » ; renvoie la fonction de

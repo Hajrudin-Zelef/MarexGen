@@ -8,6 +8,9 @@ open-interpreter
 litellm
 playwright
 cryptography
+# open-interpreter 0.4.x importe pkg_resources (supprimé de setuptools >= 81) —
+# piégé réellement sur Python 3.12 / setuptools 84 (machine Windows, 2026-12-02).
+setuptools<81
 
 # --- dev (tests du pont, machine de dev) ---
 pytest

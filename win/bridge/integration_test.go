@@ -11,7 +11,7 @@ import (
 )
 
 // Fil complet app Go ↔ pont Python RÉEL (Task 11) : Go lance
-// ``venv/bin/python tests/pont_integration.py`` — la boucle authentique du pont
+// “venv/bin/python tests/pont_integration.py“ — la boucle authentique du pont
 // (protocole JSON Lines, patches, store de sessions disque, crypto Fernet du
 // coffre) avec un faux moteur injecté côté Python (open-interpreter/litellm
 // absents de cette machine) — et vérifie le contrat de la conception à travers

@@ -25,6 +25,7 @@ vi.mock('./wails', () => ({
     Compacter: vi.fn(),
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
+    Deconnecter: vi.fn(),
   },
   souscrire: vi.fn(),
 }))
@@ -488,6 +489,34 @@ describe('sessions récentes', () => {
     fireEvent.scroll(log) // consommé : scroll programmatique du suivi auto
     fireEvent.scroll(log) // geste réel : remontée
     await waitFor(() => expect(screen.queryByText(/Nouveau contenu/)).toBeNull())
+  })
+})
+
+describe('retour test Win11 : sessions + profil', () => {
+  it('tour_fin rafraîchit la liste des sessions (checkpoint sur disque)', async () => {
+    await connecter()
+    expect(app.ListerSessions).toHaveBeenCalledTimes(1) // montage
+
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+
+    await waitFor(() => expect(app.ListerSessions).toHaveBeenCalledTimes(2))
+  })
+
+  it('l\'avatar SAM et le bouton de déconnexion sont affichés', async () => {
+    await connecter()
+
+    expect(screen.getByAltText('Avatar SAM')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeTruthy()
+  })
+
+  it('Déconnexion → Deconnecter appelé et retour à l\'écran de connexion', async () => {
+    vi.mocked(app.Deconnecter).mockResolvedValue(undefined)
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Se déconnecter' }))
+
+    await screen.findByLabelText('Mot de passe') // écran Login de retour
+    expect(app.Deconnecter).toHaveBeenCalledTimes(1)
   })
 })
 
