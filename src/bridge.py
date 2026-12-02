@@ -80,6 +80,9 @@ class Pont:
         self.session_active = None
         self.sessions = self.injection.get("sessions") or Sessions()
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
+        self.tour_actif = False             # un tour tourne sur le thread principal
+                                            # (lecture lecteur, écriture thread principal :
+                                            # lecture GIL-atome, cf. commande_stop)
 
     # ── émission (sérialisée : lecteur et tours écrivent tous les deux) ──
     def emettre(self, objet):
@@ -218,10 +221,15 @@ class Pont:
             self.repondre(commande)
 
     def commande_stop(self, commande):
-        with self.verrou_file:
-            actif = self.en_attente > 0
+        # Fenêtre de course stop/fin-de-tour (revue finale) : interrupt_main ne
+        # doit frapper QUE si un tour est réellement en cours — ``en_attente``
+        # couvre aussi les tâches de session en file, et le flag posé par
+        # agent_chat ne voit pas la fin du tour. Sans ce garde, un
+        # KeyboardInterrupt sur le thread principal HORS du try de
+        # ``boucle_tours`` (pendant ``get()``, entre deux items…) tuerait le
+        # pont. ``tour_actif`` est posé/retiré autour de ``faire_tour``.
         etat = self.etat
-        if etat is not None and actif:
+        if self.tour_actif and etat is not None:
             # Chemin exact du Surveillant (agent_chat.py:1518-1521) : pose l'annulation,
             # et n'interrompt le thread principal que si du code s'exécute (le flux de
             # chunks voit seul l'annulation dans les autres phases).
@@ -369,7 +377,11 @@ class Pont:
         if supprime is None:
             self.repondre(commande, "erreur", message="numéro invalide")
         else:
-            self.repondre(commande, supprime=supprime)
+            # Payload discriminant (revue finale) : le TEXTE du mémo serait
+            # routé comme une session (chaîne) côté app — panneau Mémoire
+            # périmé et second Oublier sur le mauvais mémo. Le numéro (int,
+            # style des réponses existantes) ne l'est pas.
+            self.repondre(commande, supprime_memo=numero)
 
     def commande_context_info(self, commande):
         if not self.authentifie or self.etat is None:
@@ -432,7 +444,13 @@ class Pont:
     # ── thread principal : tours, compacts et sessions, strictement séquentiels ──
     def boucle_tours(self):
         while True:
-            genre, charge, cid = self.file_tours.get()
+            try:
+                genre, charge, cid = self.file_tours.get()
+            except KeyboardInterrupt:
+                # interrupt_main a frappé pendant l'attente (fenêtre de course
+                # stop/fin-de-tour) : rien n'est en cours d'exécution, le pont
+                # survit et attend l'item suivant.
+                continue
             if genre == "fin":
                 break
             try:
@@ -449,22 +467,34 @@ class Pont:
             except Exception as e:      # noqa : crash-reprise (f) — jamais de propagation
                 self.emettre({"name": "erreur",
                               "message": f"Erreur pendant le traitement : {e}"})
+            except KeyboardInterrupt:
+                # interrupt_main frappé HORS de la zone protégée d'agent_chat
+                # (fin de tour, entre deux items de la file) : la tâche avorte
+                # mais le pont survit — même traitement qu'un crash (f).
+                self.emettre({"name": "erreur",
+                              "message": "Traitement interrompu (arrêt demandé)."})
             finally:
                 with self.verrou_file:
                     self.en_attente -= 1
 
     def faire_tour(self, texte):
-        self.emettre({"name": "tour_debut"})
-        # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
-        self.etat_pont["continuer_event"] = threading.Event()
-        self.etat_pont.pop("continuer_valeur", None)
-        agent_chat.appliquer_prompt(self.interpreter)
-        avant = len(self.historique)
-        agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
-                                 self.voyant, self.historique)
-        repondu = len(self.historique) > avant
-        self.emettre({"name": "tour_fin", "meta": self.meta_tour(repondu)})
-        self.checkpointer(texte)
+        # Flag lu par commande_stop : interrupt_main n'est émis que pour un
+        # tour réellement en cours (fenêtre de course stop/fin-de-tour).
+        self.tour_actif = True
+        try:
+            self.emettre({"name": "tour_debut"})
+            # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
+            self.etat_pont["continuer_event"] = threading.Event()
+            self.etat_pont.pop("continuer_valeur", None)
+            agent_chat.appliquer_prompt(self.interpreter)
+            avant = len(self.historique)
+            agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
+                                     self.voyant, self.historique)
+            repondu = len(self.historique) > avant
+            self.emettre({"name": "tour_fin", "meta": self.meta_tour(repondu)})
+            self.checkpointer(texte)
+        finally:
+            self.tour_actif = False
 
     def meta_tour(self, repondu):
         """Méta de tour_fin (spec §4.2) : la ligne sous chaque réponse du CLI

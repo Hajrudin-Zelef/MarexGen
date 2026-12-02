@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,7 +22,7 @@ sys.path.insert(0, str(RACINE / "src"))
 import agent_chat
 from bridge_sessions import Sessions
 from cryptography.fernet import InvalidToken
-from bridge import boucle
+from bridge import Pont as PontReel, boucle
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -397,6 +398,75 @@ def test_d_stop_puis_suite_proposee_et_continue(pont, monkeypatch):
 # ═════════════════════════════════════════════════════════════════
 #  (e) checkpoint après tour + reprise au démarrage
 # ═════════════════════════════════════════════════════════════════
+# ── (e) checkpoint après tour + reprise au démarrage ─────────────────────────
+def test_d2_stop_ne_interrompt_pas_hors_dun_tour(monkeypatch):
+    """Revue finale (majeure 5) : interrupt_main ne doit frapper que si un tour
+    est réellement en cours. ``en_attente > 0`` (ancien garde) couvre aussi les
+    tâches de session en file — un KeyboardInterrupt qui y atterrirait tuerait
+    le pont. Unit test direct : ``Pont`` construit, état figé en phase "exec"
+    (reliquat d'un tour précédent), tâche de session en file, tour_actif faux."""
+    interrompus = []
+
+    def faux_interrupt_main():
+        interrompus.append(True)
+
+    monkeypatch.setattr(_thread, "interrupt_main", faux_interrupt_main)
+
+    emis = []
+    p = PontReel(lambda: None, emis.append,
+                 {"interpreter": FauxInterpreter(), "configurer": False})
+    p.authentifie = True
+    p.etat = SimpleNamespace(t_annule=None, annule=threading.Event(), phase="exec")
+    with p.verrou_file:
+        p.en_attente = 1                  # une tâche de session est en file
+
+    p.tour_actif = False                  # le tour (s'il y en eut un) est fini
+    p.commande_stop({"id": 1})
+    assert interrompus == []              # l'ancien code appelait interrupt_main ici
+    assert not p.etat.annule.is_set()     # rien à annuler : pas de tour
+
+    p.tour_actif = True                   # un vrai tour tourne
+    p.commande_stop({"id": 2})
+    assert interrompus == [True]          # même chemin d'annulation que le Surveillant
+    assert p.etat.annule.is_set()
+    assert [e["name"] for e in emis] == ["ok", "ok"]   # les deux stops sont répondus
+
+
+def test_d3_interrupt_a_la_fin_exacte_dun_tour_le_pont_survit(pont):
+    """Revue finale (majeure 5) : fenêtre de course stop/fin-de-tour — si
+    interrupt_main frappe juste après le travail du tour (hors de la zone
+    protégée d'agent_chat), le KeyboardInterrupt ne doit PAS tuer la boucle du
+    pont : la tâche avorte (erreur émise, pas de tour_fin) et le pont survit."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "premier"})
+    p.nom("tour_fin")
+
+    original = agent_chat.executer_tour
+
+    def interrompu_a_la_fin(*args, **kwargs):
+        original(*args, **kwargs)         # le tour a tout fait (chunks, historique…)
+        raise KeyboardInterrupt()         # interrupt_main frappé dans la fenêtre de course
+
+    agent_chat.executer_tour = interrompu_a_la_fin
+    try:
+        depuis = len(p.evenements())
+        p.push({"name": "send", "id": 3, "texte": "casse"})
+        assert p.reponse(3)["name"] == "ok"
+        p.attendre(lambda ev: ev.get("name") == "erreur" and ev.get("id") is None,
+                   "erreur d'interruption", depuis=depuis)
+        assert compte(p, "tour_fin") == 1  # pas de tour_fin sur le tour avorté
+    finally:
+        agent_chat.executer_tour = original
+
+    # le pont survit : file remise à zéro (en_attente), un tour suivant repart
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 4, "texte": "reprise"})
+    rep = p.reponse(4)
+    assert rep["name"] == "ok" and rep.get("file") is not True
+    p.nom("tour_fin", depuis=depuis)
+
+
 def test_e_checkpoint_apres_tour_et_reprise_au_demarrage(pont):
     p = pont()
     code_avant = agent_chat.SESSION_OPENCODE
@@ -559,9 +629,9 @@ def test_g2_memoire_ajouter_lister_supprimer(pont, tmp_path, monkeypatch):
     assert p.reponse(4)["items"] == ["aimer les chats"]
 
     p.push({"name": "memory_delete", "id": 5, "numero": 1})
-    assert p.reponse(5)["supprime"] == "aimer les chats"
-    p.push({"name": "memory_list", "id": 6})
-    assert p.reponse(6)["items"] == []
+    assert p.reponse(5)["supprime_memo"] == 1   # payload discriminant (revue finale) :
+    p.push({"name": "memory_list", "id": 6})    # le TEXTE du mémo serait routé comme
+    assert p.reponse(6)["items"] == []          # une session côté app
 
     p.push({"name": "memory_delete", "id": 7, "numero": 99})
     assert p.reponse(7)["name"] == "erreur"
