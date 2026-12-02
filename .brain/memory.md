@@ -207,14 +207,24 @@ pas tout seul (contrats croisés, pièges, procédures).
 
 ## File phase 2 (dans l'ordre de la conception §6)
 
-1. **Browse** — pilotage du vrai navigateur ; (a) rapide : `navigateur.py` sur
-   profil Chrome réel ; (b) complet : extension Browse + serveur MCP, pont =
-   client MCP. 2. **Hex** — dictée vocale locale, bouton micro (installateur
+1. **Browse — livré Browse-1 (2026-12-02)** : vrai navigateur via le binaire
+   `browse` (MCP + extension) + repli Playwright honnête. `src/bridge_browse.py`
+   (détection `statut_browse` sans crash, consignes CLI exactes : `browse status`
+   d'abord, `navigate`, `snapshot`, `click/fill/type`, `handoff` + Continue humain,
+   `allowedOrigins`/`readOnly` en garde-fous, jamais de captcha résolu par SAM ;
+   absent → repli `navigateur.py`/channel + piste d'install Windows) ; IPC
+   `browse_statut` + binding Go `BrowseStatut` ; consigne par tour branchée sur
+   `shutil.which("browse")` (pas de subprocess par tour) ; panneau Paramètres →
+   Agent : statut Browse (non installé / relais injoignable / appairé) avec aide
+   install (`irm ...install.ps1 | iex`, extension, `browse pair`) et note honnête
+   Smart App Control (binaire non signé, repli Chromium). Limite connue : pas
+   d'allowlist persistée côté pont (la consigne impose `allowedOrigins` par appel).
+   (b) complet (pont = client MCP direct) : non requis — le CLI couvre le besoin.
+2. **Hex** — dictée vocale locale, bouton micro (installateur
    Windows existe). 3. **OpenTunnel** — bouton « Partager » → URL publique E2E,
    tunnel démarré/arrêté depuis l'app Go. Modèle local (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
-   un slot `api_base` local le moment venu. Plan détaillé : à venir (hors
-   périmètre phase 1).
+   un slot `api_base` local le moment venu.
 
 ## Pièges mineurs portés (voir ledger pour la liste complète)
 

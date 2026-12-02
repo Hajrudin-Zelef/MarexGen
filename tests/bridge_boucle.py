@@ -2119,3 +2119,49 @@ def test_r8_memory_count_session_fantome(pont, tmp_path, monkeypatch):
     p.push({"name": "memory_count", "id": 2, "session": "sess_absente"})
     rep = p.reponse(2)
     assert rep["name"] == "erreur"
+
+
+def test_b1_browse_statut_ipc(pont, monkeypatch):
+    """Browse-1 : commande browse_statut → {installe, relais, navigateurs}."""
+    import bridge
+    monkeypatch.setattr(bridge, "statut_browse",
+                        lambda: {"installe": True, "relais": True,
+                                 "navigateurs": ["chrome-perso"]})
+    p = pont()
+    p.push({"name": "browse_statut", "id": 1})
+    rep = p.reponse(1)
+    assert rep["name"] == "ok"
+    assert rep["installe"] is True
+    assert rep["relais"] is True
+    assert rep["navigateurs"] == ["chrome-perso"]
+
+
+def test_b2_consigne_browse_quand_binaire_present(pont, monkeypatch):
+    """Browse-1 : binaire `browse` détecté → consigne CLI (navigate + status),
+    pas le repli Playwright seul."""
+    import shutil as _shutil
+    monkeypatch.setattr(_shutil, "which",
+                        lambda cmd: "/usr/bin/browse" if cmd == "browse" else None)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "cherche"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "browse navigate" in systeme
+    assert "browse status" in systeme
+
+
+def test_b3_consigne_repli_sans_binaire(pont, monkeypatch):
+    """Browse-1 : sans binaire → repli Playwright + piste d'installation,
+    jamais d'ordre `browse navigate` voué à l'échec."""
+    import shutil as _shutil
+    monkeypatch.setattr(_shutil, "which", lambda *_: None)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "cherche"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "browse navigate" not in systeme
+    assert "Browse" in systeme

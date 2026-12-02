@@ -56,6 +56,7 @@ interface AppWails {
   ListerDepenses(): Promise<void>
   CoffreStatut(): Promise<void>
   ListerNavigateurs(): Promise<void>
+  BrowseStatut(): Promise<void>
   CompterMemos(id: string): Promise<void>
   quitter(): void
 }
@@ -125,6 +126,7 @@ export const app: AppWails = {
   ListerDepenses: () => bindings().ListerDepenses(),
   CoffreStatut: () => bindings().CoffreStatut(),
   ListerNavigateurs: () => bindings().ListerNavigateurs(),
+  BrowseStatut: () => bindings().BrowseStatut(),
   CompterMemos: (id) => bindings().CompterMemos(id),
   quitter: () => {
     const runtime = window.runtime

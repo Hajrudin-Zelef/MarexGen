@@ -28,7 +28,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
-import type { Competence, Depenses, SectionParametres } from './parametres'
+import type { BrowseStatut, Competence, Depenses, SectionParametres } from './parametres'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
@@ -93,6 +93,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [depenses, setDepenses] = useState<Depenses | null>(null)
   const [coffre, setCoffre] = useState<boolean | null>(null)
   const [navigateurs, setNavigateurs] = useState<string[] | null>(null)
+  const [browse, setBrowse] = useState<BrowseStatut | null>(null)
   const [sessionActive, setSessionActive] = useState<string | null>(null)
   const [suppression, setSuppression] = useState<{
     id: string
@@ -250,6 +251,18 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         setCoffre(Boolean(d.configure))
         return
       }
+      if (typeof d.installe === 'boolean') {
+        // browse_statut (phase 2) AVANT navigateurs : les deux portent
+        // `navigateurs`, seul browse_statut porte `installe`.
+        setBrowse({
+          installe: Boolean(d.installe),
+          relais: Boolean(d.relais),
+          navigateurs: Array.isArray(d.navigateurs)
+            ? (d.navigateurs as unknown[]).filter((n): n is string => typeof n === 'string')
+            : [],
+        })
+        return
+      }
       if (Array.isArray(d.navigateurs)) {
         setNavigateurs((d.navigateurs as unknown[]).filter(
           (n): n is string => typeof n === 'string',
@@ -399,6 +412,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.ListerModeles()
     app.ListerCompetences()
     app.ListerNavigateurs()
+    app.BrowseStatut()
   }, [rafraichirSessions])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
@@ -793,6 +807,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 depenses={depenses}
                 coffre={coffre}
                 navigateurs={navigateurs}
+                browse={browse}
                 section={sectionParametres}
                 surSection={setSectionParametres}
               />

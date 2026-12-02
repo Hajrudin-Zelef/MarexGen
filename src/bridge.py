@@ -52,6 +52,8 @@ from cryptography.fernet import InvalidToken
 
 import agent_chat
 from bridge_autorisations import semble_ecriture
+from bridge_browse import consignes_browse as consignes_browse_navigateur
+from bridge_browse import statut_browse
 from bridge_events import SortieEvenements
 from bridge_memoires import Memoires
 from bridge_patches import appliquer_patches, fixer_garde
@@ -127,8 +129,8 @@ SOUVENIRS_MAX_CHARS = 800
 # navigateur.py (comportement actuel, déjà visible headless=False) ;
 # chrome/edge = navigateur installé, piloté en headless=False pour que
 # l'utilisateur voie la recherche (SAM ne scrape jamais en code aveugle).
+# Les canaux exacts vivent dans bridge_browse.CANAUX (consigne Browse-1).
 NAVIGATEURS = ("chromium", "chrome", "edge")
-CANAUX_PLAYWRIGHT = {"chrome": "chrome", "edge": "msedge"}
 
 
 def navigateurs_disponibles():
@@ -309,6 +311,8 @@ class Pont:
             self.commande_coffre_statut(commande)
         elif nom == "navigateurs":
             self.repondre(commande, navigateurs=navigateurs_disponibles())
+        elif nom == "browse_statut":
+            self.repondre(commande, **statut_browse())
         elif nom == "context_info":
             self.commande_context_info(commande)
         elif nom == "compact":
@@ -956,16 +960,11 @@ class Pont:
             nav = self.parametres.get("navigateur", "chromium")
             if nav not in navigateurs_disponibles():
                 nav = "chromium"  # M3 : choix indisponible → repli embarqué
-            if nav in CANAUX_PLAYWRIGHT:
-                lignes.append("NAVIGATEUR : pilote " + ("Chrome" if nav == "chrome" else "Edge")
-                              + " en visible (playwright channel='"
-                              + CANAUX_PLAYWRIGHT[nav] + "', headless=False) pour que "
-                              + "l'utilisateur voie la recherche ; navigateur.py en repli. "
-                              + "Ne scrape jamais en code aveugle.")
-            else:
-                lignes.append("NAVIGATEUR : pour les recherches, utilise navigateur.py "
-                              "(ouvrir/cliquer) — fenêtre visible — plutôt que du "
-                              "scraping en code que l'utilisateur ne peut pas suivre.")
+            lignes.extend(consignes_browse_navigateur(
+                navigateur=nav,
+                web_defaut=True,
+                browse={"installe": shutil.which("browse") is not None,
+                        "relais": False, "navigateurs": []}))
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             lignes.append("SKILLS ACTIFS : " + ", ".join(skills) +

@@ -1,7 +1,7 @@
 // Panneau Paramètres — navigation par sections (lots 1–3). Présentationnel :
 // la lecture/écriture des réglages et leur application passent par Chat.tsx
 // et le pont (settings_get / settings_set, list_models, skills_list).
-import type { Competence, Depenses, Parametres, SectionParametres } from '../../parametres'
+import type { BrowseStatut, Competence, Depenses, Parametres, SectionParametres } from '../../parametres'
 import { NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
@@ -17,6 +17,7 @@ interface ParametresProps {
   depenses: Depenses | null
   coffre: boolean | null
   navigateurs: string[] | null
+  browse: BrowseStatut | null
   section: SectionParametres
   surSection: (section: SectionParametres) => void
 }
@@ -46,7 +47,7 @@ function AVenir({ children }: { children: string }) {
   )
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, section, surSection }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, browse, section, surSection }: ParametresProps) {
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -211,6 +212,39 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                     </button>
                   )
                 })}
+              </div>
+
+              <div className="parametres-champ">
+                <span className="parametres-label">Browse (vrai navigateur)</span>
+                <Note>
+                  Browse pilote ton vrai navigateur (tes onglets, tes logins,
+                  tes extensions) : SAM ouvre ses onglets en fond, groupés hors
+                  de ton chemin. Login, 2FA, paiement, captcha : SAM te passe
+                  la main dans le navigateur, tu cliques Continuer, il reprend.
+                </Note>
+                {!browse ? (
+                  <p className="panneau-vide">Chargement du statut Browse…</p>
+                ) : !browse.installe ? (
+                  <p className="detail-contexte">
+                    Browse non installé. Dans PowerShell :{' '}
+                    <code>irm https://opencode.ai/browse/install.ps1 | iex</code>{' '}
+                    puis extension Chrome et <code>browse pair</code>. Si
+                    Windows bloque le binaire (Smart App Control, signature en
+                    attente côté Browse) : repli Chromium ci-dessus en attendant.
+                  </p>
+                ) : !browse.relais ? (
+                  <p className="detail-contexte">
+                    Browse installé, relais injoignable — relance ton navigateur
+                    (l’extension reconnecte en ~30 s) ou <code>browse restart</code>.
+                  </p>
+                ) : (
+                  <p className="detail-contexte">
+                    Browse installé et relais joignable
+                    {browse.navigateurs.length > 0
+                      ? ` · ${browse.navigateurs.length} navigateur(s) appairé(s)`
+                      : ' · aucun navigateur appairé : ouvre les options de l’extension et entre le code de `browse pair`'}.
+                  </p>
+                )}
               </div>
             </div>
 

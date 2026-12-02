@@ -524,6 +524,13 @@ func (a *App) ListerNavigateurs() {
 	a.envoyer(map[string]any{"name": "navigateurs"})
 }
 
+// BrowseStatut demande l'état du vrai navigateur (commande browse_statut,
+// phase 2 ; réponse pont:ok {installe, relais, navigateurs} — binaire `browse`
+// présent ? relais 127.0.0.1:19988 joignable ? extension appairée ?).
+func (a *App) BrowseStatut() {
+	a.envoyer(map[string]any{"name": "browse_statut"})
+}
+
 // CompterMemos demande le nombre de souvenirs d'une session (commande
 // memory_count, garde-fou suppression ; réponse pont:ok {session, nombre}).
 func (a *App) CompterMemos(id string) {

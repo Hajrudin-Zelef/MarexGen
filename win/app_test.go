@@ -474,6 +474,7 @@ func TestMethodesEnvoiSec(t *testing.T) {
 		{"ListerCompetences", app.ListerCompetences, map[string]any{"name": "skills_list"}},
 		{"ListerDepenses", app.ListerDepenses, map[string]any{"name": "depenses"}},
 		{"ListerNavigateurs", app.ListerNavigateurs, map[string]any{"name": "navigateurs"}},
+		{"BrowseStatut", app.BrowseStatut, map[string]any{"name": "browse_statut"}},
 		{"CompterMemos", func() { app.CompterMemos("abc") },
 			map[string]any{"name": "memory_count", "session": "abc"}}, {"CoffreStatut", app.CoffreStatut, map[string]any{"name": "coffre_statut"}},
 		{"Autoriser", func() { app.Autoriser(true, false, true) },

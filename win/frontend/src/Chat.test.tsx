@@ -29,6 +29,7 @@ vi.mock('./wails', () => ({
     ListerDepenses: vi.fn(),
     CoffreStatut: vi.fn(),
     ListerNavigateurs: vi.fn(),
+    BrowseStatut: vi.fn(),
     quitter: vi.fn(),
     CompterMemos: vi.fn(),
     ListerModeles: vi.fn(),
@@ -1655,5 +1656,27 @@ describe('halo de génération (aurore blanc + accent)', () => {
     emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
 
     await waitFor(() => expect(document.querySelector('.flux.en-generation')).toBeNull())
+  })
+})
+
+describe('browse (phase 2 : vrai navigateur)', () => {
+  async function ouvrirSectionAgent(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+    return panneau
+  }
+
+  it('Agent : statut Browse non installé + piste installation', async () => {
+    const panneau = await ouvrirSectionAgent()
+    emettre('ok', { installe: false, relais: false, navigateurs: [] })
+
+    await waitFor(() =>
+      expect(panneau.textContent).toContain('Browse non installé'),
+    )
+    expect(panneau.textContent).toContain('browse pair')
   })
 })

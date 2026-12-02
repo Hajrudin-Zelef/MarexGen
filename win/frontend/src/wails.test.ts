@@ -14,6 +14,7 @@ const appGo = {
   ListerDepenses: vi.fn(),
   CoffreStatut: vi.fn(),
   ListerNavigateurs: vi.fn(),
+  BrowseStatut: vi.fn(),
   CompterMemos: vi.fn(),
 }
 const runtime = {
@@ -228,5 +229,16 @@ describe('garde-fou suppression (binding M5)', () => {
     await app.CompterMemos('sess_1')
 
     expect(appGo.CompterMemos).toHaveBeenCalledWith('sess_1')
+  })
+})
+
+describe('browse_statut (phase 2)', () => {
+  it('BrowseStatut délègue au binding Go (envoi sec)', async () => {
+    installerRuntime()
+    appGo.BrowseStatut.mockResolvedValue(undefined)
+
+    await app.BrowseStatut()
+
+    expect(appGo.BrowseStatut).toHaveBeenCalledOnce()
   })
 })

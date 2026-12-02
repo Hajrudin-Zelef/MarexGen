@@ -1,0 +1,82 @@
+"""Browse-1 : vrai navigateur via le binaire `browse` (MCP + extension).
+
+`agent_chat.py` / `navigateur.py` restent inchangés : tout est consigne
+(par tour, via ``bridge.consignes_app``) + détection (commande IPC
+``browse_statut``). Le kernel d'open-interpreter étant un sous-processus
+séparé, aucun patch runtime ne peut y injecter un canal : la consigne donne
+le snippet CLI exact, avec repli Playwright quand `browse` est absent.
+"""
+
+import shutil
+import subprocess
+
+CANAUX = {"chrome": "chrome", "edge": "msedge"}
+PORTS_RELAIS = (19988, 19990, 19991, 19992, 19993, 19994, 19995, 19996, 19997)
+
+
+def statut_browse(lequel=None, executer=None):
+    """Détection sans crash : binaire présent ? relais joignable ?
+
+    ``lequel`` / ``executer`` sont injectables pour les tests (défauts :
+    ``shutil.which`` / ``subprocess.run``). Tout échec → repli sûr,
+    jamais d'exception vers le pont.
+    """
+    which = lequel or shutil.which
+    run = executer or subprocess.run
+    if which("browse") is None:
+        return {"installe": False, "relais": False, "navigateurs": []}
+    try:
+        acheve = run(["browse", "status"], capture_output=True, timeout=5)
+        joint = acheve.returncode == 0
+    except Exception:
+        joint = False
+    return {"installe": True, "relais": bool(joint), "navigateurs": []}
+
+
+def consignes_browse(navigateur="chromium", web_defaut=True, browse=None):
+    """Lignes de consigne Browse pour le tour (liste, éventuellement vide)."""
+    if not web_defaut:
+        return []
+    browse = browse or {}
+    if browse.get("installe"):
+        return [
+            "NAVIGATEUR (Browse, vrai navigateur avec tes logins) : vérifie "
+            "d'abord `browse status` (sinon `browse install` / `browse pair` "
+            "pour appairer l'extension). Puis utilise le CLI — `browse "
+            "navigate <url>` (nouvel onglet en fond, retourne "
+            "l'id ; `--tab <id>` pour réutiliser ; `--json "
+            "'{\"url\":...,\"allowedOrigins\":[...]}' pour restreindre le domaine, "
+            "`readOnly:true` pour consulter sans toucher), `browse snapshot --tab "
+            "<id>` (refs e12), `browse click/fill/type/press e12 --tab <id>`, "
+            "`browse screenshot/network/console/recording --tab <id>`.",
+            "HANDOFF Browse (login, 2FA, paiement, captcha/Cloudflare) : "
+            "`browse handoff \"message\" <tab>` affiche une carte dans le "
+            "navigateur — l'utilisateur fait la partie humaine puis clique "
+            "Continue (seul un vrai clic termine ; `continued` = cliqué, pas "
+            "vérifié : relis toujours la page après). Ne résous jamais un "
+            "captcha ou un Cloudflare toi-même : handoff systématique. "
+            "Garde-fous honnêtes : `allowedOrigins` limite les navigations "
+            "(pas les fetch de la page), `readOnly` bloque les clics (pas "
+            "`eval`) — ne jamais ouvrir dans Browse une page que "
+            "l'utilisateur ne veut pas exposer.",
+        ]
+    if navigateur in CANAUX:
+        nom = "Chrome" if navigateur == "chrome" else "Edge"
+        return [
+            "NAVIGATEUR : Browse non installé ou non appairé — pilote " + nom
+            + " en visible (playwright channel='"
+            + CANAUX[navigateur] + "', headless=False) pour que "
+            + "l'utilisateur voie la recherche ; navigateur.py en repli. "
+            + "Ne scrape jamais en code aveugle. Pour le vrai navigateur avec "
+            "tes logins (onglets groupés, handoff login/2FA) : installe Browse "
+            "(`irm https://opencode.ai/browse/install.ps1 | iex` dans PowerShell, "
+            "puis extension Chrome + `browse pair`).",
+        ]
+    return [
+        "NAVIGATEUR : pour les recherches, utilise navigateur.py "
+        "(ouvrir/cliquer) — fenêtre visible — plutôt que du "
+        "scraping en code que l'utilisateur ne peut pas suivre. Pour le vrai "
+        "navigateur avec tes logins : installe Browse (`irm "
+        "https://opencode.ai/browse/install.ps1 | iex`, extension + "
+        "`browse pair`).",
+    ]

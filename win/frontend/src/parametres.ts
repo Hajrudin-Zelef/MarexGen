@@ -59,6 +59,14 @@ export interface NavigateurInfo {
   nom: string
 }
 
+// Statut du vrai navigateur (commande browse_statut, phase 2) : binaire
+// `browse` présent ? relais local joignable ? navigateurs appairés ?
+export interface BrowseStatut {
+  installe: boolean
+  relais: boolean
+  navigateurs: string[]
+}
+
 // Mêmes identifiants que NAVIGATEURS dans src/bridge.py.
 export const NAVIGATEURS: NavigateurInfo[] = [
   { id: 'chromium', nom: 'Chromium (embarqué)' },
