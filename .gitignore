@@ -9,3 +9,9 @@ coffre.enc
 .superpowers/
 .operator/
 venv/
+# Fichiers personnels / de travail hors repo (demande propriétaire 2026-12-02)
+chat.png
+login.png
+doc/
+AGENTS.md
+setup_coffre.py

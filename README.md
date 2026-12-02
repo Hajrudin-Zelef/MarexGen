@@ -74,8 +74,9 @@ powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 ```
 
 Le script vérifie tout (messages en français), installe les dépendances Python et
-Chromium, puis produit le `.exe`. Détails et dépannage :
-[`doc/2026-12-01-marexgen-notes-build.md`](doc/2026-12-01-marexgen-notes-build.md).
+Chromium, puis produit le `.exe`. Des notes de build complètes (prérequis détaillés,
+dépannage : état « épuisé », chemins Python avec espaces, Chromium absent) sont
+fournies dans le dossier `doc/` du projet.
 
 ## 🗂️ Structure du dépôt
 
