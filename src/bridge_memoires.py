@@ -8,6 +8,13 @@ modification du fichier backend.
 """
 
 import os
+import time
+
+
+# Retries du replace/suppression (retour test Win11) : verrous transitoires
+# de lecteurs/sync — 4 tentatives espacées de 100 ms.
+RETRY_IO = 4
+RETRY_PAUSE = 0.1
 
 
 class Memoires:
@@ -42,11 +49,27 @@ class Memoires:
         """Nombre de souvenirs (volet de suppression)."""
         return len(self.lire(sid))
 
-    def supprimer(self, sid: str) -> None:
-        """Supprime le fichier d'une session ; inexistant → rien (pas d'erreur)."""
+    def existe(self, sid: str) -> bool:
+        """Le fichier mémoire existe-t-il ? (MINEUR-5 : fantôme ≠ vide)."""
         try:
-            os.remove(self.chemin(sid))
-        except (FileNotFoundError, ValueError):
-            pass
-        except OSError:
-            pass
+            return os.path.isfile(self.chemin(sid))
+        except ValueError:
+            return False
+
+    def supprimer(self, sid: str) -> None:
+        """Supprime le fichier d'une session ; inexistant → rien (pas d'erreur).
+        PermissionError transitoire (verrou Windows) : retries comme Sessions."""
+        for essai in range(RETRY_IO):
+            try:
+                os.remove(self.chemin(sid))
+                return
+            except FileNotFoundError:
+                return
+            except ValueError:
+                return
+            except PermissionError:
+                if essai == RETRY_IO - 1:
+                    return
+                time.sleep(RETRY_PAUSE)
+            except OSError:
+                return

@@ -56,7 +56,7 @@ from bridge_events import SortieEvenements
 from bridge_memoires import Memoires
 from bridge_patches import appliquer_patches, fixer_garde
 from bridge_protocol import decoder_ligne, encoder_ligne
-from bridge_sessions import Sessions, _maintenant_iso
+from bridge_sessions import Sessions, _maintenant_iso, identifiant_valide
 from bridge_settings import CLES as CLES_PARAMETRES
 from bridge_settings import Parametres
 
@@ -153,12 +153,6 @@ def navigateurs_disponibles():
         if shutil.which("microsoft-edge") or shutil.which("msedge"):
             dispos.append("edge")
     return sorted(dispos, key=NAVIGATEURS.index)
-
-
-def identifiant_valide(sid):
-    """Id de session venant de l'IPC (potentiellement hostile) : jamais un chemin."""
-    return (isinstance(sid, str) and sid and sid not in (".", "..")
-            and os.path.basename(sid) == sid and "/" not in sid and "\\" not in sid)
 
 
 class Pont:
@@ -301,20 +295,12 @@ class Pont:
             self.commande_delete_session(commande)
         elif nom == "new_session":
             self.commande_new_session(commande)
-        elif nom == "memory_add":
-            self.basculer_memoire(self.session_active)
-            texte = commande.get("texte")
-            if not isinstance(texte, str) or not texte.strip():
-                self.repondre(commande, "erreur", message="texte manquant")
-            else:
-                self.repondre(commande, ajoute=agent_chat.memoire_ajouter(texte))
-        elif nom == "memory_list":
-            self.basculer_memoire(self.session_active)
-            self.repondre(commande, items=agent_chat.memoire_lire())
-        elif nom == "memory_delete":
-            self.commande_memory_delete(commande)
-        elif nom == "memory_count":
-            self.commande_memory_count(commande)
+        elif nom in ("memory_add", "memory_list", "memory_delete", "memory_count"):
+            # M2 : sérialisées avec tours/sessions — une lecture immédiate verrait
+            # la session d'avant pendant un switch (open/new en file).
+            with self.verrou_file:
+                self.en_attente += 1
+                self.file_tours.put(("memory", commande, None))
         elif nom == "skills_list":
             self.repondre(commande, competences=lire_competences())
         elif nom == "depenses":
@@ -650,22 +636,17 @@ class Pont:
             self.repondre(commande, "erreur", message=str(e))
 
     # ── mémoire / contexte / modèles ──
-    def chemin_memoire_active(self):
-        """M2 : fichier mémoire de la session active, repli global sinon."""
-        if self.session_active is not None:
-            try:
-                return self.memoires.chemin(self.session_active.get("id"))
-            except (ValueError, TypeError):
-                pass
-        return self.memoire_globale
-
     def basculer_memoire(self, session):
         """M2 : redirige FICHIER_MEMOIRE vers le fichier de la session (ou le
-        repli). Les fonctions memoire_* du backend suivent sans modification."""
-        if session is not None:
-            self.memoires.creer(session.get("id"))
-            agent_chat.FICHIER_MEMOIRE = self.memoires.chemin(session.get("id"))
-        else:
+        repli). Les fonctions memoire_* du backend suivent sans modification.
+        M5 : id corrompu (JSON édité) -> repli global, jamais de crash."""
+        try:
+            sid = session.get("id") if session is not None else None
+            if sid is None:
+                raise ValueError("pas de session")
+            self.memoires.creer(sid)
+            agent_chat.FICHIER_MEMOIRE = self.memoires.chemin(sid)
+        except (ValueError, TypeError, AttributeError):
             agent_chat.FICHIER_MEMOIRE = self.memoire_globale
 
     def migrer_memoire_globale(self):
@@ -688,20 +669,41 @@ class Pont:
         except OSError:
             pass
 
-    def commande_memory_count(self, commande):
-        """M4 : nombre de souvenirs d'une session (volet de suppression)."""
-        sid = commande.get("session")
-        if not identifiant_valide(sid):
-            self.repondre(commande, "erreur", message="identifiant de session invalide")
-            return
+    def faire_memory(self, commande):
+        """M2 : exécute une commande mémoire sur le thread principal, APRÈS les
+        tours/switches en file — session_active toujours à jour."""
+        nom = commande.get("name")
         try:
-            nombre = self.memoires.compter(sid)
-        except ValueError:
-            self.repondre(commande, "erreur", message="identifiant de session invalide")
-            return
-        self.repondre(commande, session=sid, nombre=nombre)
+            if nom == "memory_add":
+                self.faire_memory_add(commande)
+            elif nom == "memory_list":
+                if self.session_active is None:
+                    self.repondre(commande, "erreur", message="aucune session active")
+                    return
+                self.basculer_memoire(self.session_active)
+                self.repondre(commande, items=agent_chat.memoire_lire())
+            elif nom == "memory_delete":
+                self.faire_memory_delete(commande)
+            elif nom == "memory_count":
+                self.faire_memory_count(commande)
+        except Exception as e:      # noqa : une commande reçoit toujours une réponse
+            self.repondre(commande, "erreur", message=str(e))
 
-    def commande_memory_delete(self, commande):
+    def faire_memory_add(self, commande):
+        if self.session_active is None:  # M6 : pas de résurrection du global
+            self.repondre(commande, "erreur", message="aucune session active")
+            return
+        self.basculer_memoire(self.session_active)
+        texte = commande.get("texte")
+        if not isinstance(texte, str) or not texte.strip():
+            self.repondre(commande, "erreur", message="texte manquant")
+        else:
+            self.repondre(commande, ajoute=agent_chat.memoire_ajouter(texte))
+
+    def faire_memory_delete(self, commande):
+        if self.session_active is None:  # M6 : pas de suppression dans le vide
+            self.repondre(commande, "erreur", message="aucune session active")
+            return
         self.basculer_memoire(self.session_active)
         numero = commande.get("numero")
         if not isinstance(numero, int) or numero < 1:
@@ -716,6 +718,17 @@ class Pont:
             # périmé et second Oublier sur le mauvais mémo. Le numéro (int,
             # style des réponses existantes) ne l'est pas.
             self.repondre(commande, supprime_memo=numero)
+
+    def faire_memory_count(self, commande):
+        """M4 : nombre de souvenirs d'une session (volet de suppression)."""
+        sid = commande.get("session")
+        if not identifiant_valide(sid):
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        if not self.memoires.existe(sid):  # MINEUR-5 : fantôme -> erreur, pas 0
+            self.repondre(commande, "erreur", message="session inconnue")
+            return
+        self.repondre(commande, session=sid, nombre=self.memoires.compter(sid))
 
     def commande_context_info(self, commande):
         if not self.authentifie or self.etat is None:
@@ -846,6 +859,8 @@ class Pont:
             try:
                 if genre == "tour":
                     self.faire_tour(charge)
+                elif genre == "memory":
+                    self.faire_memory(charge)
                 elif genre == "compact":
                     self.faire_compact(cid)
                 elif genre == "open_session":
@@ -979,6 +994,7 @@ class Pont:
             self.etat_pont.pop("continuer_valeur", None)
             self.etat_pont.pop("autorisation_event", None)
             self.etat_pont.pop("autorisation_valeur", None)
+            self.basculer_memoire(self.session_active)  # M1 : invariant verrouillé
             agent_chat.appliquer_prompt(self.interpreter)
             self.plafonner_souvenirs()
             self.appliquer_consignes_app()

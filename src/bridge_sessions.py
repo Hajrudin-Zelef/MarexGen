@@ -13,6 +13,12 @@ import uuid
 from datetime import datetime, timezone
 
 
+def identifiant_valide(sid):
+    """Id venant de l'IPC (potentiellement hostile) : jamais un chemin."""
+    return (isinstance(sid, str) and sid and sid not in (".", "..")
+            and os.path.basename(sid) == sid and "/" not in sid and "\\" not in sid)
+
+
 def _maintenant_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -75,12 +81,17 @@ class Sessions:
         for nom in os.listdir(self.dossier):
             if not nom.endswith(".json"):
                 continue
+            sid = nom[:-5]
+            if not identifiant_valide(sid):
+                continue
             try:
                 with open(os.path.join(self.dossier, nom), encoding="utf-8") as f:
                     session = json.load(f)
             except (OSError, json.JSONDecodeError):
                 continue
             if not isinstance(session, dict) or "id" not in session:
+                continue
+            if not identifiant_valide(session["id"]):
                 continue
             entrees.append(
                 {
@@ -93,7 +104,9 @@ class Sessions:
         return entrees
 
     def lire(self, sid: str) -> dict | None:
-        """Charge une session par id ; None si absente ou illisible."""
+        """Charge une session par id ; None si absente, illisible ou hostile."""
+        if not identifiant_valide(sid):
+            return None
         try:
             with open(self._chemin(sid), encoding="utf-8") as f:
                 session = json.load(f)

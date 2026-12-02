@@ -1995,3 +1995,127 @@ def test_q4_migration_archive_le_global_une_fois(pont, tmp_path, monkeypatch):
     p2 = pont(memoires=_memoires(None, tmp_path))
     assert len([f for f in os.listdir(tmp_path)
                 if f.startswith("memoire-avant-sessions-")]) == 1
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Correctifs revue mémoire-sessions (M1-M2-M5-M6, mineurs)
+# ═════════════════════════════════════════════════════════════════
+def test_r1_tour_repointe_la_memoire_active(pont, tmp_path, monkeypatch):
+    """M1 : même si FICHIER_MEMOIRE a dérivé (global orphelin), le tour repart
+    du fichier de la session active — jamais de résurrection du global."""
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    p.push({"name": "memory_add", "id": 3, "texte": "vrai souvenir"})
+    assert p.reponse(3)["ajoute"] is True
+
+    leurre = tmp_path / "leurre.txt"
+    leurre.write_text("LEURRE du global orphelin\n", encoding="utf-8")
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(leurre))
+
+    p.push({"name": "send", "id": 4, "texte": "rebonjour"})
+    p.reponse(4)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "vrai souvenir" in systeme
+    assert "LEURRE" not in systeme
+
+
+def test_r2_memory_list_attend_open_session(pont, tmp_path, monkeypatch):
+    """M2 : open B mis en file puis memory_list immédiat → la liste lue est
+    celle de B (opérations mémoire sérialisées comme les sessions)."""
+    import agent_chat
+    from bridge_memoires import Memoires
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    store = Memoires(str(tmp_path / "memoires"))
+    semer_session(Sessions(str(tmp_path / "sessions")), "sess_a", "A", "code_a")
+    semer_session(Sessions(str(tmp_path / "sessions")), "sess_b", "B", "code_b")
+    (tmp_path / "memoires").mkdir(exist_ok=True)
+    (tmp_path / "memoires" / "sess_a.txt").write_text("memoire de A\n", encoding="utf-8")
+    (tmp_path / "memoires" / "sess_b.txt").write_text("memoire de B\n", encoding="utf-8")
+
+    p = pont(memoires=store)
+    p.nom("session_chargee", titre="B")
+    authentifier(p, 1)
+
+    p.push({"name": "open_session", "id": 2, "session": "sess_a"})
+    p.push({"name": "memory_list", "id": 3})
+    assert p.reponse(2)["name"] == "ok"
+    assert p.reponse(3)["items"] == ["memoire de A"]
+
+
+def test_r5_id_corrompu_ne_plante_pas_le_demarrage(pont, tmp_path, monkeypatch):
+    """M5 : un sessions/*.json édité à la main avec un id hostile ne tue pas
+    le pont — l'entrée est ignorée, le reste charge."""
+    import agent_chat
+    import json
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    dossier = tmp_path / "sessions"
+    dossier.mkdir(exist_ok=True)
+    (dossier / "evil.json").write_text(json.dumps({
+        "id": "../evil", "titre": "Pirate", "modifié": "2026-01-01",
+        "messages": [], "historique": [], "session_opencode": "x"}),
+        encoding="utf-8")
+
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)  # le pont a démarré malgré l'entrée corrompue
+
+    p.push({"name": "list_sessions", "id": 2})
+    ids = [s["id"] for s in p.reponse(2)["sessions"]]
+    assert "../evil" not in ids
+
+
+def test_r6_memory_add_sans_session_active_est_une_erreur(pont, tmp_path, monkeypatch):
+    """M6 : entre suppression de l'active et réouverture, un ajout est refusé
+    proprement au lieu de ressusciter le global."""
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    p.push({"name": "list_sessions", "id": 3})
+    sid = p.reponse(3)["sessions"][0]["id"]
+
+    p.push({"name": "delete_session", "id": 4, "session": sid})
+    assert p.reponse(4)["name"] == "ok"
+
+    p.push({"name": "memory_add", "id": 5, "texte": "orphelin"})
+    rep = p.reponse(5)
+    assert rep["name"] == "erreur"
+    assert not os.path.exists(tmp_path / "memoire.txt")
+
+
+def test_r7_memory_list_sans_session_est_une_erreur(pont, tmp_path, monkeypatch):
+    """Complément M6 : list sans session ne lit pas l'orphelin global."""
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    p.push({"name": "list_sessions", "id": 3})
+    sid = p.reponse(3)["sessions"][0]["id"]
+    p.push({"name": "delete_session", "id": 4, "session": sid})
+    assert p.reponse(4)["name"] == "ok"
+
+    p.push({"name": "memory_list", "id": 5})
+    assert p.reponse(5)["name"] == "erreur"
+
+
+def test_r8_memory_count_session_fantome(pont, tmp_path, monkeypatch):
+    """m5 : id valide mais session inexistante → erreur, pas 0 mensonger."""
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+
+    p.push({"name": "memory_count", "id": 2, "session": "sess_absente"})
+    rep = p.reponse(2)
+    assert rep["name"] == "erreur"

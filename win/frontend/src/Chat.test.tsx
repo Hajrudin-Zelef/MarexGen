@@ -1572,3 +1572,72 @@ describe('garde-fous suppression + modale (M6-M8)', () => {
     expect(aside.tagName).toBe('ASIDE')
   })
 })
+
+describe('correctifs revue mémoire-sessions (M3-M4, mineur-3)', () => {
+  it('M3 : changer de session rafraîchit le panneau Mémoire ouvert', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(1))
+    const avant = vi.mocked(app.ListerMemoire).mock.calls.length
+
+    emettre('session_chargee', { titre: 'Session B', session: 'sess_b', messages: [] })
+
+    await waitFor(() => {
+      expect(app.ListerMemoire).toHaveBeenCalled()
+      expect(vi.mocked(app.ListerMemoire).mock.calls.length).toBeGreaterThan(avant)
+    })
+  })
+
+  it('M4 : le focus de la modale est posé une fois, pas à chaque rendu', async () => {
+    const focusEspion = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      await connecter()
+      fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+      const entree = await screen.findByText('Paramètres')
+      fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+      await screen.findByRole('dialog', { name: 'Paramètres' })
+      const appelsOuverture = focusEspion.mock.calls.length
+      expect(appelsOuverture).toBeGreaterThan(0)
+
+      // re-rendu (réponse pont quelconque) : pas de nouveau focus()
+      emettre('ok', { competences: [] })
+      await waitFor(() =>
+        expect(app.ParametresEcrire).toHaveBeenCalledTimes(0),
+      )
+      expect(focusEspion.mock.calls.length).toBe(appelsOuverture)
+    } finally {
+      focusEspion.mockRestore()
+    }
+  })
+
+  it('mineur-3 : Échap dans le volet suppression = Annuler', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 'sess_a', titre: 'Session A', 'modifié': '2026-12-02' },
+    ])
+    await connecter()
+    await screen.findByText('Session A')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Session A' }))
+    emettre('ok', { session: 'sess_a', nombre: 3 })
+    const volet = await screen.findByRole('dialog', { name: /Supprimer Session A/ })
+
+    fireEvent.keyDown(volet, { key: 'Escape' })
+    expect(app.SupprimerSession).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Supprimer Session A/ })).toBeNull(),
+    )
+  })
+})
+
+describe('correctifs revue (M3 surOK, m4 doc)', () => {
+  it('M3 : nouvelle session rafraîchit aussi le panneau Mémoire ouvert', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    emettre('ok', { session: 'sess_nouvelle', titre: '' })
+
+    await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(2))
+  })
+})

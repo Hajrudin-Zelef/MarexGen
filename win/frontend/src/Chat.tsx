@@ -99,6 +99,13 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     titre: string
     nombre: number | null
   } | null>(null)
+  const panneauRef = useRef<Panneau>(null) // M3 : lu dans les souscriptions (pas de stale)
+  // M4 : ref stable + focus à l'ouverture seulement (une callback-ref inline
+  // rejouerait focus() à chaque rendu : texte_delta, tour_fin, refresh…).
+  const refCarteModale = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (panneau === 'parametres') refCarteModale.current?.focus()
+  }, [panneau])
 
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
@@ -220,6 +227,8 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         setRelance(null)
         setSessionActive(d.session || null)
         void rafraichirSessions()
+        // M3 complet : comme session_chargee, la mémoire affichée suit la session.
+        if (panneauRef.current === 'memoire') app.ListerMemoire()
         return
       }
       if (Array.isArray(d.items)) {
@@ -351,6 +360,8 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         setRelance(null)
         if (typeof d.session === 'string' && d.session) setSessionActive(d.session)
         void rafraichirSessions()
+        // M3 : le panneau Mémoire ouvert suivrait sinon l'ancienne session.
+        if (panneauRef.current === 'memoire') app.ListerMemoire()
         // Fix B (revue, spec §7.2) : le pont rejoue le transcript de la session
         // — les messages arrivent dans l'ordre (user, assistant…). Le réducteur
         // Task 9 (non modifiable) n'a pas d'action « message agent figé » :
@@ -411,6 +422,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       vivant = false
     }
   }, [appliquerParametres])
+
+  useEffect(() => {
+    panneauRef.current = panneau
+  }, [panneau])
 
   // ouverture d'un panneau → son listing est demandé (réponse via pont:ok).
   // Le panneau Paramètres charge competences + depenses + coffre d'un coup :
@@ -741,6 +756,8 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           </aside>
         )}
         {panneau === 'parametres' && (
+          // Limite connue (revue) : pas de focus-trap ni de retour focus —
+          // OK pour ce lot (modale utilitaire, pas de saisie critique).
           <div
             className="modale-overlay"
             data-testid="modale-parametres"
@@ -757,7 +774,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
               aria-modal="true"
               aria-label={TITRES[panneau]}
               tabIndex={-1}
-              ref={(carte) => carte?.focus()}
+              ref={refCarteModale}
             >
               <div className="panneau-entete">
                 <h2>{TITRES[panneau]}</h2>
@@ -782,7 +799,14 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           </div>
         )}
         {suppression && (
-          <div className="volet-autorisation" role="dialog" aria-label={`Supprimer ${suppression.titre} ?`}>
+          <div
+            className="volet-autorisation"
+            role="dialog"
+            aria-label={`Supprimer ${suppression.titre} ?`}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSuppression(null)
+            }}
+          >
             <span className="volet-texte">
               Supprimer « {suppression.titre} » ?{' '}
               {suppression.nombre === null

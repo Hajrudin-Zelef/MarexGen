@@ -61,3 +61,27 @@ def test_compter_souvenirs(tmp_path):
         "aimer les chats\n\n  \nparler français\n", encoding="utf-8")
     assert m.compter("sess_a") == 2
     assert m.compter("sess_absente") == 0
+
+
+def test_supprimer_reessaie_sur_verrou_transitoire(tmp_path, monkeypatch):
+    """Verrou Windows transitoire (PermissionError) : 3e tentative réussit."""
+    import bridge_memoires
+    import os as _os
+
+    m = store(tmp_path)
+    m.creer("sess_a")
+    appels = []
+    vrai_supprimer = _os.remove
+
+    def verrouille(chemin):
+        appels.append(chemin)
+        if len(appels) < 3:
+            raise PermissionError("verrou transitoire")
+        return vrai_supprimer(chemin)
+
+    monkeypatch.setattr(bridge_memoires.os, "remove", verrouille)
+    monkeypatch.setattr(bridge_memoires.time, "sleep", lambda s: None)
+    m.supprimer("sess_a")
+
+    assert len(appels) == 3
+    assert not (tmp_path / "memoires" / "sess_a.txt").exists()

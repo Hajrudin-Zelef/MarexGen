@@ -536,7 +536,7 @@ func (a *App) CompterMemos(id string) {
 // pont:tour_fin (ou pont:ligne_propre « refusée » puis tour_fin).
 func (a *App) Autoriser(autoriser, session, elever bool) {
 	a.envoyer(map[string]any{
-		"name": "autorisation_reponse",
+		"name":      "autorisation_reponse",
 		"autoriser": autoriser, "session": session, "elever": elever,
 	})
 }
