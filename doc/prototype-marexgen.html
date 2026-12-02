@@ -32,6 +32,10 @@
   /* ---------- Chat (clair) ---------- */
   #chat{display:none;height:100%;background:var(--clair-fond);color:var(--clair-texte)}
   #chat.actif{display:flex}
+  .barre-mobile{display:none;align-items:center;gap:10px;background:var(--clair-surface);border-bottom:1px solid var(--clair-bord);padding:10px 12px}
+  .barre-mobile button{border:1px solid var(--clair-bord);background:#f2f4f8;border-radius:8px;padding:6px 10px;font-family:var(--mono);font-size:15px;cursor:pointer}
+  .barre-mobile b{font-size:14px}
+  .barre-mobile .modele{margin-left:auto;font-size:11px;color:var(--accent);font-weight:700}
   .colonne{width:250px;min-width:210px;background:var(--clair-surface);border-right:1px solid var(--clair-bord);display:flex;flex-direction:column}
   .colonne .logo-mini{display:flex;align-items:center;gap:8px;padding:14px}
   .logo-mini .robot{font-size:26px}
@@ -94,6 +98,34 @@
   .panneau h3{font-size:13px;margin-bottom:10px}
   .panneau .ligne-p{display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid #f1f3f7}
   .panneau .fermer{float:right;cursor:pointer;color:#8a90a0}
+
+  /* ---------- Responsive (mobile / tablette) ---------- */
+  @media (max-width: 780px){
+    .barre-mobile{display:flex}
+    #chat.actif{flex-direction:column}
+    .colonne{position:fixed;top:0;left:0;height:100%;z-index:20;transform:translateX(-100%);transition:transform .25s;box-shadow:4px 0 24px #0003;width:min(260px,84vw);min-width:0}
+    .colonne.ouvert{transform:translateX(0)}
+    .voile{display:none;position:fixed;inset:0;background:#0006;z-index:15}
+    .voile.actif{display:block}
+    .zone-principale{flex:1;min-height:0}
+    .interieur{padding:16px 14px 8px}
+    .accueil{padding-top:3vh}
+    .accueil h2{font-size:21px}
+    .cartes{grid-template-columns:repeat(2,1fr);gap:10px;margin-top:22px;max-width:100%}
+    .carte{padding:14px 8px;font-size:11.5px}
+    .carte .ico{font-size:18px;margin-bottom:5px}
+    .barre-zone{padding:8px 10px 14px}
+    .barre textarea{height:36px;font-size:13px}
+    .selecteur span:first-child{display:none}
+    .btn-envoyer{width:38px;height:38px}
+    .ligne-meta{font-size:10px;flex-wrap:wrap;line-height:1.5}
+    .panneau{width:min(290px,calc(100vw - 20px));right:8px}
+    .saut-bas{bottom:10px}
+  }
+  @media (max-width: 420px){
+    .cartes{grid-template-columns:1fr 1fr}
+    .badge-file{display:none !important}
+  }
 </style>
 </head>
 <body>
@@ -115,6 +147,12 @@
 
 <!-- ================= CHAT ================= -->
 <div id="chat">
+  <div class="barre-mobile">
+    <button id="btn-menu">☰</button>
+    <b>MarexGen</b>
+    <span class="modele">DeepSeek Chat</span>
+  </div>
+  <div class="voile" id="voile"></div>
   <div class="colonne">
     <div class="logo-mini"><span class="robot">🤖</span><b>MarexGen</b></div>
     <nav>
@@ -191,6 +229,13 @@ $('btn-connexion').onclick=()=>{ if(!$('mdp').value){$('err').style.display='blo
   $('btn-connexion').disabled=true;$('btn-connexion').textContent='Connexion au pont…';
   setTimeout(()=>{ $('login').style.opacity=0; setTimeout(()=>{ $('login').style.display='none'; $('chat').classList.add('actif'); },400); },700); };
 $('mdp').addEventListener('keydown',e=>{ if(e.key==='Enter')$('btn-connexion').click(); });
+
+/* ============ Tiroir mobile ============ */
+$('btn-menu').onclick=()=>{ $('voile').classList.add('actif'); document.querySelector('.colonne').classList.add('ouvert'); };
+$('voile').onclick=()=>{ $('voile').classList.remove('actif'); document.querySelector('.colonne').classList.remove('ouvert'); };
+document.querySelectorAll('.item-col,.session').forEach(x=>x.addEventListener('click',()=>{
+  $('voile').classList.remove('actif'); document.querySelector('.colonne').classList.remove('ouvert');
+}));
 
 /* ============ Panneaux ============ */
 $('item-memoire').onclick=()=>bascule('panneau-memoire');
