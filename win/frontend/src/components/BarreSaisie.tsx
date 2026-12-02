@@ -248,7 +248,7 @@ export default function BarreSaisie({
       const choisie = suggestions[positionSuggestion]
       if (choisie) {
         evenement.preventDefault()
-        surTexte(`/${choisie.nom} `)
+        auTexte(`/${choisie.nom} `)
       }
     } else if (evenement.key === 'Escape') {
       evenement.preventDefault()
@@ -286,7 +286,7 @@ export default function BarreSaisie({
               onMouseDown={(e) => {
                 // mousedown (avant le blur) : complète sans envoyer
                 e.preventDefault()
-                surTexte(`/${suggestion.nom} `)
+                auTexte(`/${suggestion.nom} `)
               }}
               onMouseEnter={() => setIndexSuggestion(index)}
             >
