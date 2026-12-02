@@ -8,12 +8,19 @@ Un fichier JSON par session dans ``data/sessions`` (ou le dossier fourni).
 
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timezone
 
 
 def _maintenant_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+# Retries du replace (retour test Win11) : verrous transitoires de lecteurs/
+# sync — 4 tentatives espacées de 100 ms (~300 ms au pire, invisible à l'usage).
+RETRY_REPLACE = 4
+RETRY_PAUSE = 0.1
 
 
 class Sessions:
@@ -38,13 +45,29 @@ class Sessions:
         return os.path.join(self.dossier, f"{sid}.json")
 
     def sauver(self, session: dict) -> None:
-        """Écrit la session sur disque, atomiquement (.tmp puis os.replace)."""
+        """Écrit la session sur disque, atomiquement (.tmp puis os.replace).
+
+        Retour test Win11 (2026-12-02) : ``os.replace`` échoue sur Windows avec
+        WinError 5 (Accès refusé) quand un lecteur tient le fichier final —
+        rafraîchissement de la liste par l'UI pendant l'écriture — ou qu'un
+        sync (OneDrive/antivirus) verrouille un instant. Retries courts sur
+        PermissionError absorbent ces verrous transitoires ; l'erreur qui
+        persiste remonte (l'événement « checkpoint impossible » reste l'ultime
+        filet, jamais un crash muet).
+        """
         session["modifié"] = _maintenant_iso()
         cible = self._chemin(session["id"])
         tmp = cible + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(session, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, cible)
+        for essai in range(RETRY_REPLACE):
+            try:
+                os.replace(tmp, cible)
+                return
+            except PermissionError:
+                if essai == RETRY_REPLACE - 1:
+                    raise
+                time.sleep(RETRY_PAUSE)
 
     def lister(self) -> list[dict]:
         """Liste {id, titre, modifié}, triée par modifié décroissant."""

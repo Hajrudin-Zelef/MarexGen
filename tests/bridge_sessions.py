@@ -7,12 +7,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 import pytest
 
-from bridge_sessions import Sessions
+from bridge_sessions import RETRY_PAUSE, RETRY_REPLACE, Sessions
 
 
 @pytest.fixture
 def sessions(tmp_path):
     return Sessions(dossier=str(tmp_path / "sessions"))
+
+
+# Retours test Win11 : os.replace échoue avec WinError 5 (Accès refusé) quand
+# un lecteur tient le fichier final pendant l'écriture — sauver() retente.
+def test_sauver_retenant_les_lecteurs(sessions, tmp_path, monkeypatch):
+    appels = []
+    vrai_replace = __import__("os").replace
+
+    def replace_fuyant(src, dst):
+        appels.append(dst)
+        if len(appels) < 3:  # 2 verrous transitoires puis succès
+            raise PermissionError(5, "Accès refusé")
+        vrai_replace(src, dst)
+
+    monkeypatch.setattr("bridge_sessions.os.replace", replace_fuyant)
+    monkeypatch.setattr("bridge_sessions.time.sleep", lambda s: None)  # pas d'attente en test
+
+    session = sessions.creer()
+    sessions.sauver(session)
+
+    assert len(appels) == 3
+    assert sessions.lire(session["id"]) is not None  # le fichier final existe
+
+
+def test_sauver_echec_persistant_remonte(sessions, tmp_path, monkeypatch):
+    appels = []
+    monkeypatch.setattr("bridge_sessions.os.replace", lambda s, d: appels.append(d) or (_ for _ in ()).throw(PermissionError(5, "Accès refusé")))
+    monkeypatch.setattr("bridge_sessions.time.sleep", lambda s: None)
+
+    session = sessions.creer()
+    with pytest.raises(PermissionError):
+        sessions.sauver(session)
+
+    assert len(appels) == RETRY_REPLACE  # toutes les tentatives épuisées
+    assert sessions.lire(session["id"]) is None  # rien de corrompu sur disque
+    assert appels[0].endswith(".json.tmp") is False  # la cible est bien le fichier final
 
 
 def test_creer_session_complete(sessions):

@@ -18,7 +18,9 @@ d'annulation que le Surveillant du CLI) atteigne le tour en cours.
   que /modeles du CLI) — jamais de réordonnancement ni d'effet sur les tours ;
   lu depuis le thread lecteur comme ``context_info`` (course bénigne : cf.
   commentaire de ``commande_list_models``).
-- Après chaque tour terminé (``tour_fin``), la session active est checkpointée
+- À la fin de chaque tour, la session active est checkpointée AVANT l'émission
+  de ``tour_fin`` (retour test Win11 : l'UI rafraîchit sa liste à tour_fin —
+  lire pendant le replace donnait WinError 5) ; le checkpoint porte
   (``interpreter.messages`` + ``historique`` + ``SESSION_OPENCODE``, spec §7.7) ;
   au démarrage, la session ouverte est rechargée et signalée (``session_chargee``).
 - ``tour_fin`` porte ``meta`` (spec §4.2) : ``repondu``, ``code_execute``,
@@ -491,8 +493,12 @@ class Pont:
             agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                      self.voyant, self.historique)
             repondu = len(self.historique) > avant
-            self.emettre({"name": "tour_fin", "meta": self.meta_tour(repondu)})
+            # Ordre (retour test Win11) : le checkpoint est écrit AVANT
+            # l'émission de tour_fin — l'UI rafraîchit la liste des sessions à
+            # tour_fin et relisait les fichiers pendant le replace (WinError 5,
+            # Accès refusé). Checkpoint d'abord : aucun lecteur pendant l'écriture.
             self.checkpointer(texte)
+            self.emettre({"name": "tour_fin", "meta": self.meta_tour(repondu)})
         finally:
             self.tour_actif = False
 

@@ -158,6 +158,44 @@ def exiger_non_traite_pendant_tour(p, predicat, dwell=0.3):
         time.sleep(0.005)
 
 
+# ── ordre checkpoint ↔ tour_fin (retour test Win11 : WinError 5) ─────────────
+# Un checkpoint qui se produit APRÈS l'émission de tour_fin fait courir le
+# replace pendant que l'UI relit les fichiers de sessions → Accès refusé.
+def test_checkpoint_avant_tour_fin(tmp_path):
+    ordre = []  # liste partagée : le store et l'écrivain y notent leur passage
+
+    class StoreOrdre(Sessions):
+        def sauver(self, session):
+            ordre.append(("sauver", session["id"]))
+            super().sauver(session)
+
+    p = Pont(tmp_path, sessions=StoreOrdre(tmp_path))
+    original = p.ecrivain
+
+    def ecrivain_ordre(evenement):
+        ordre.append(("emettre", evenement.get("name")))
+        original(evenement)
+
+    p.ecrivain = ecrivain_ordre
+    p.demarrer()
+    cid = p.push({"name": "authenticate", "password": "op"})
+    p.reponse(cid)
+
+    cid = p.push({"name": "send", "texte": "bonjour"})
+    p.reponse(cid)
+
+    echeance = time.monotonic() + 5.0
+    while not any(ev.get("name") == "tour_fin" for ev in p.evenements()):
+        if time.monotonic() > echeance:
+            pytest.fail(f"timeout tour_fin — ORDRE={ordre} EVENTS={[ev.get('name') for ev in p.evenements()]}")
+        time.sleep(0.005)
+    p.fermer()  # EOF → desappliquer : les patches ne fuient pas dans les tests suivants
+
+    sauvegardes = [i for i, (genre, _) in enumerate(ordre) if genre == "sauver"]
+    assert sauvegardes, "aucun checkpoint enregistré"
+    tour_fin = ordre.index(("emettre", "tour_fin"))
+    assert sauvegardes[-1] < tour_fin, f"checkpoint ({ordre[sauvegardes[-1]]}) APRÈS tour_fin (index {tour_fin})"
+
 class Pont:
     """Harnais : boucle dans un thread, commandes par file, événements listés."""
 

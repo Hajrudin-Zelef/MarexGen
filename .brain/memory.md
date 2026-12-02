@@ -29,6 +29,15 @@ pas tout seul (contrats croisés, pièges, procédures).
   bloc profil (avatar SAM + déconnexion, style Cetas) en bas de colonne ;
   déconnexion = oubli du mot de passe retenu (le pont reste authentifié,
   choix documenté) + retour à l'écran de connexion.
+- **WinError 5 au checkpoint (réel, corrigé)** : l'UI rafraîchissait sa liste
+  de sessions à tour_fin pendant que le pont écrivait le replace → Accès
+  refusé. Corrigé en double : checkpoint AVANT l'émission de tour_fin
+  (src/bridge.py) + retries PermissionError dans Sessions.sauver
+  (4 × 100 ms, src/bridge_sessions.py). L'événement « checkpoint impossible »
+  reste l'ultime filet.
+- **Leçon test** : un test de harnais `Pont` qui ne ferme pas le pont
+  (`p.fermer()` = EOF) laisse les patches appliqués (leak vers
+  bridge_patches) — toujours fermer, même si les tests passent.
 - **Paramètres** : module souhaité par le propriétaire, calqué sur celui de
   Cetas Lite (source à récupérer depuis sa machine Windows) — phase à venir.
 
