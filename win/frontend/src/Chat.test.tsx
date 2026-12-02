@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from './App'
 import { app, souscrire } from './wails'
 import type { SessionInfo } from './wails'
@@ -281,42 +281,43 @@ describe('sélecteur de modèle (ListerModeles → pont:ok {modeles})', () => {
 
     expect(app.ChoisirModele).toHaveBeenCalledWith(1)
   })
+})
 
-  it('le panneau Modèles liste labels/fournisseurs et le slot prioritaire', async () => {
+describe('menu « + » (retour test Win11 : fichiers/skills/contexte/recherche web)', () => {
+  async function ouvrirMenuPlus(): Promise<HTMLElement> {
     await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    const declencheur = screen.getByText('Ajouter des fichiers…')
+    return declencheur.closest('.menu-plus') as HTMLElement
+  }
 
-    fireEvent.click(screen.getByRole('button', { name: 'Modèles' }))
-    await waitFor(() => expect(app.ListerModeles).toHaveBeenCalled())
+  it('le menu s\'ouvre avec ses 4 entrées, la recherche web bascule (globe actif)', async () => {
+    const menu = await ouvrirMenuPlus()
 
-    emettre('ok', { name: 'ok', id: 3, modeles })
+    expect(menu).toBeTruthy()
+    expect(menu.textContent).toContain('Ajouter des fichiers…')
+    expect(menu.textContent).toContain('Skills')
+    expect(menu.textContent).toContain('Contexte')
+    expect(menu.textContent).toContain('Recherche web')
 
-    expect(await screen.findByText('prioritaire')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Choisir Kimi K2' }))
+    fireEvent.click(within(menu).getByText('Recherche web'))
 
-    expect(app.ChoisirModele).toHaveBeenCalledWith(1)
+    expect(within(menu).getByText('activée ✓')).toBeTruthy()
+    const globe = screen.getByRole('button', { name: 'Recherche web' })
+    expect(globe.getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('groupage par fournisseur (retour test Win11) : titres MAJUSCULES, un par fournisseur', async () => {
-    await connecter()
+  it('sous-menu Contexte : les tailles se cochent/décochent', async () => {
+    const menu = await ouvrirMenuPlus()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Modèles' }))
-    await waitFor(() => expect(app.ListerModeles).toHaveBeenCalled())
+    fireEvent.click(within(menu).getByText('Contexte'))
 
-    emettre('ok', {
-      name: 'ok',
-      id: 4,
-      modeles: [
-        { label: 'DeepSeek Chat', fournisseur: 'DeepSeek', prioritaire: true },
-        { label: 'DeepSeek R1', fournisseur: 'DeepSeek', prioritaire: false },
-        { label: 'Kimi K2', fournisseur: 'OpenRouter', prioritaire: false },
-      ],
-    })
+    const sousMenu = document.querySelector('.menu-plus') as HTMLElement
+    fireEvent.click(within(sousMenu).getByText('64K'))
+    expect(within(sousMenu).getByText('✓')).toBeTruthy()
 
-    const deepseek = await screen.findByText('DEEPSEEK')
-    expect(deepseek).toBeTruthy()
-    expect(screen.getByText('OPENROUTER')).toBeTruthy()
-    // le label existe en double (item du panneau + option du sélecteur de la barre)
-    expect(screen.getAllByText('DeepSeek R1').length).toBeGreaterThanOrEqual(1)
+    fireEvent.click(within(sousMenu).getByText('64K')) // re-clic → décoche (auto)
+    expect(within(sousMenu).queryByText('✓')).toBeNull()
   })
 })
 
@@ -543,7 +544,7 @@ describe('sessions récentes', () => {
   })
 })
 
-describe('retour test Win11 : sessions + profil', () => {
+describe('retour test Win11 : profil + déconnexion (menu avatar)', () => {
   it('tour_fin rafraîchit la liste des sessions (checkpoint sur disque)', async () => {
     await connecter()
     expect(app.ListerSessions).toHaveBeenCalledTimes(1) // montage
@@ -553,18 +554,37 @@ describe('retour test Win11 : sessions + profil', () => {
     await waitFor(() => expect(app.ListerSessions).toHaveBeenCalledTimes(2))
   })
 
-  it('l\'avatar SAM et le bouton de déconnexion sont affichés', async () => {
+  async function ouvrirMenuAvatar(): Promise<HTMLElement> {
     await connecter()
-
     expect(screen.getByAltText('Avatar SAM')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeTruthy()
+    // le nom accessible du déclencheur contient l'alt de l'avatar + le nom SAM
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const declencheur = await screen.findByText('Paramètres')
+    return declencheur.closest('.menu-avatar') as HTMLElement
+  }
+
+  it('l\'avatar SAM déclenche le menu avec Paramètres/Profil/Préférences/À propos', async () => {
+    const menu = await ouvrirMenuAvatar()
+
+    expect(menu.textContent).toContain('Paramètres')
+    expect(menu.textContent).toContain('Profil')
+    expect(menu.textContent).toContain('Préférences')
+    expect(menu.textContent).toContain('À propos de MarexGen')
+  })
+
+  it('menu → À propos ouvre le panneau correspondant', async () => {
+    const menu = await ouvrirMenuAvatar()
+
+    fireEvent.click(within(menu).getByText('À propos de MarexGen'))
+
+    expect(await screen.findByRole('dialog', { name: 'À propos de MarexGen' })).toBeTruthy()
   })
 
   it('Déconnexion → Deconnecter appelé et retour à l\'écran de connexion', async () => {
     vi.mocked(app.Deconnecter).mockResolvedValue(undefined)
-    await connecter()
+    const menu = await ouvrirMenuAvatar()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Se déconnecter' }))
+    fireEvent.click(within(menu).getByText('Déconnexion'))
 
     await screen.findByLabelText('Mot de passe') // écran Login de retour
     expect(app.Deconnecter).toHaveBeenCalledTimes(1)

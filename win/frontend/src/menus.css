@@ -1,0 +1,63 @@
+/* Menus avatar + « + », globe, puces — chargé après chat.css */
+.profil-pied { position: relative; }
+.profil-declencheur {
+  width: 100%; background: none; border: 0; font: inherit; color: inherit;
+  text-align: left; cursor: pointer; border-radius: 10px; padding: 6px;
+  transition: background 0.15s;
+}
+.profil-declencheur:hover { background: var(--bordure-fine); }
+.avatar-cadre { position: relative; display: inline-flex; }
+.pastille {
+  position: absolute; right: 0; bottom: 0; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--succes); border: 2px solid var(--surface);
+}
+.pastille.alerte { background: var(--alerte); }
+.chevron { margin-left: auto; color: var(--texte-secondaire); transition: transform 0.15s; }
+.profil-declencheur[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+
+.menu-avatar, .menu-plus {
+  position: absolute; z-index: 30; padding: 6px;
+  background: var(--surface-elevee); border: 1px solid var(--bordure);
+  border-radius: 12px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  animation: menu-in 0.12s ease-out;
+}
+.menu-avatar { left: 8px; right: 8px; bottom: calc(100% + 6px); }
+.menu-plus { left: 0; bottom: calc(100% + 14px); width: 260px; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(4px); } }
+
+.menu-entree {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; font: inherit; color: var(--texte); background: none; border: 0;
+  border-radius: 8px; padding: 8px 10px; text-align: left; cursor: pointer;
+}
+.menu-entree:hover, .menu-entree:focus-visible { background: var(--surface); outline: none; }
+.menu-entree.danger { color: var(--erreur); }
+.menu-entree.retour { font-weight: 700; }
+.menu-entree .valeur { color: var(--texte-secondaire); font-size: 12px; }
+.menu-separateur { border: 0; border-top: 1px solid var(--bordure-fine); margin: 4px 0; }
+.menu-vide { margin: 6px 10px; color: var(--texte-secondaire); font-size: 12px; }
+
+.zone-plus { position: relative; display: inline-flex; }
+.bouton-plus:not(:disabled) { cursor: pointer; }
+.bouton-globe {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: none; cursor: pointer;
+  color: var(--texte-secondaire); background: var(--surface-elevee);
+  border: 1px solid var(--bordure); border-radius: 8px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.bouton-globe:hover { background: var(--surface); }
+.bouton-globe.actif {
+  color: var(--accent); border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.puces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.puce {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
+  font-size: 12px; background: var(--surface); border: 1px solid var(--bordure);
+  border-radius: 999px;
+}
+.puce button { background: none; border: 0; padding: 0; cursor: pointer; color: var(--texte-secondaire); font: inherit; }
+.puce button:hover { color: var(--erreur); }
+.panneau-texte { padding: 16px; color: var(--texte-secondaire); }

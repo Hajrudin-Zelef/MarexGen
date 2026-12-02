@@ -1,9 +1,16 @@
-// Barre de saisie bas-centrée (spec §4.2, référence chat.png) : champ, bouton
-// « + », sélecteur de modèle à droite, bouton Envoyer — remplacé par Arrêter
-// pendant un tour (spec §7.4) —, prompt « continuer ou non » sur
-// pont:suite_proposee (v2.1) et badge de file d'attente (spec §7.5).
+// Barre de saisie : menu « + » (fichiers, skills, contexte, recherche web),
+// globe recherche web, champ, sélecteur de modèle, Envoyer/Arrêter, prompt
+// « continuer ou non » (v2.1) et badge de file d'attente (spec §7.5).
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import type { Modele } from './panneaux/Modeles'
+
+export const TAILLES_CONTEXTE = ['32K', '64K', '128K', '256K', '512K', '1M'] as const
+export type TailleContexte = (typeof TAILLES_CONTEXTE)[number]
+export interface Fichier {
+  nom: string
+  taille: number
+}
 
 interface BarreSaisieProps {
   texte: string
@@ -17,6 +24,151 @@ interface BarreSaisieProps {
   modeles: Modele[] | null
   modeleActif: string | null
   surChoisirModele: (index: number) => void
+  webSearch: boolean
+  surWebSearch: (actif: boolean) => void
+  contexteTaille: TailleContexte | null
+  surContexteTaille: (taille: TailleContexte | null) => void
+  fichiers: Fichier[]
+  surFichiers: (fichiers: Fichier[]) => void
+  skillsDispo: string[]
+  skillsActifs: string[]
+  surSkills: (skills: string[]) => void
+}
+
+function formaterTaille(n: number): string {
+  if (n < 1024) return `${n} o`
+  if (n < 1048576) return `${Math.round(n / 1024)} Ko`
+  return `${(n / 1048576).toFixed(1)} Mo`
+}
+
+function IconeGlobe() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18" />
+      <path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+    </svg>
+  )
+}
+
+type Vue = 'racine' | 'skills' | 'contexte'
+
+function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | 'contexteTaille' | 'surContexteTaille' | 'fichiers' | 'surFichiers' | 'skillsDispo' | 'skillsActifs' | 'surSkills'>) {
+  const { webSearch, surWebSearch, contexteTaille, surContexteTaille, fichiers, surFichiers, skillsDispo, skillsActifs, surSkills } = props
+  const [ouvert, setOuvert] = useState(false)
+  const [vue, setVue] = useState<Vue>('racine')
+  const zone = useRef<HTMLDivElement>(null)
+  const entree = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!ouvert) return
+    const dehors = (e: MouseEvent) => {
+      if (!zone.current?.contains(e.target as Node)) {
+        setOuvert(false)
+        setVue('racine')
+      }
+    }
+    const clavier = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOuvert(false)
+        setVue('racine')
+      }
+    }
+    document.addEventListener('mousedown', dehors)
+    document.addEventListener('keydown', clavier)
+    return () => {
+      document.removeEventListener('mousedown', dehors)
+      document.removeEventListener('keydown', clavier)
+    }
+  }, [ouvert])
+
+  function auxFichiers(evenement: ChangeEvent<HTMLInputElement>) {
+    const ajout = Array.from(evenement.target.files ?? []).map((f) => ({ nom: f.name, taille: f.size }))
+    if (ajout.length > 0) surFichiers([...fichiers, ...ajout])
+    evenement.target.value = ''
+    setOuvert(false)
+    setVue('racine')
+  }
+
+  function basculerSkill(nom: string) {
+    surSkills(skillsActifs.includes(nom) ? skillsActifs.filter((s) => s !== nom) : [...skillsActifs, nom])
+  }
+
+  return (
+    <div className="zone-plus" ref={zone}>
+      <button
+        type="button"
+        className="bouton-plus"
+        aria-label="Ajouter"
+        aria-haspopup="menu"
+        aria-expanded={ouvert}
+        title="Ajouter"
+        onClick={() => {
+          setOuvert((o) => !o)
+          setVue('racine')
+        }}
+      >
+        +
+      </button>
+      <input ref={entree} type="file" multiple hidden onChange={auxFichiers} />
+      {ouvert && (
+        <div className="menu-plus">
+          {vue === 'racine' && (
+            <>
+              <button type="button" className="menu-entree" onClick={() => entree.current?.click()}>
+                <span>Ajouter des fichiers…</span>
+              </button>
+              <button type="button" className="menu-entree" onClick={() => setVue('skills')}>
+                <span>Skills</span>
+                <span className="valeur">{skillsActifs.length > 0 ? `${skillsActifs.length} ›` : '›'}</span>
+              </button>
+              <button type="button" className="menu-entree" onClick={() => setVue('contexte')}>
+                <span>Contexte</span>
+                <span className="valeur">{contexteTaille ?? 'auto'} ›</span>
+              </button>
+              <button type="button" className="menu-entree" onClick={() => surWebSearch(!webSearch)}>
+                <span>Recherche web</span>
+                <span className="valeur">{webSearch ? 'activée ✓' : 'désactivée'}</span>
+              </button>
+            </>
+          )}
+          {vue === 'skills' && (
+            <>
+              <button type="button" className="menu-entree retour" onClick={() => setVue('racine')}>‹ Skills</button>
+              <hr className="menu-separateur" />
+              {skillsDispo.length === 0 ? (
+                <p className="menu-vide">Aucun skill disponible pour l’instant.</p>
+              ) : (
+                skillsDispo.map((nom) => (
+                  <button key={nom} type="button" className="menu-entree" onClick={() => basculerSkill(nom)}>
+                    <span>{nom}</span>
+                    <span className="valeur">{skillsActifs.includes(nom) ? '✓' : ''}</span>
+                  </button>
+                ))
+              )}
+            </>
+          )}
+          {vue === 'contexte' && (
+            <>
+              <button type="button" className="menu-entree retour" onClick={() => setVue('racine')}>‹ Contexte</button>
+              <hr className="menu-separateur" />
+              {TAILLES_CONTEXTE.map((taille) => (
+                <button
+                  key={taille}
+                  type="button"
+                  className="menu-entree"
+                  onClick={() => surContexteTaille(contexteTaille === taille ? null : taille)}
+                >
+                  <span>{taille}</span>
+                  <span className="valeur">{contexteTaille === taille ? '✓' : ''}</span>
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export default function BarreSaisie({
@@ -31,6 +183,15 @@ export default function BarreSaisie({
   modeles,
   modeleActif,
   surChoisirModele,
+  webSearch,
+  surWebSearch,
+  contexteTaille,
+  surContexteTaille,
+  fichiers,
+  surFichiers,
+  skillsDispo,
+  skillsActifs,
+  surSkills,
 }: BarreSaisieProps) {
   function soumettre(evenement: FormEvent) {
     evenement.preventDefault()
@@ -42,7 +203,6 @@ export default function BarreSaisie({
     if (!Number.isNaN(index)) surChoisirModele(index)
   }
 
-  // valeur du select : index du modèle actif dans l'ordre courant des slots
   const indexActif = modeles?.findIndex((m) => m.label === modeleActif) ?? -1
   const valeurSelect = modeles && indexActif >= 0 ? String(indexActif) : ''
 
@@ -64,9 +224,47 @@ export default function BarreSaisie({
           {file} en file
         </div>
       )}
+      {(fichiers.length > 0 || skillsActifs.length > 0) && (
+        <div className="puces">
+          {fichiers.map((f, i) => (
+            <span key={`${f.nom}-${i}`} className="puce">
+              {f.nom} · {formaterTaille(f.taille)}
+              <button type="button" aria-label={`Retirer ${f.nom}`} onClick={() => surFichiers(fichiers.filter((_, j) => j !== i))}>
+                ✕
+              </button>
+            </span>
+          ))}
+          {skillsActifs.map((s) => (
+            <span key={s} className="puce">
+              {s}
+              <button type="button" aria-label={`Désactiver ${s}`} onClick={() => surSkills(skillsActifs.filter((x) => x !== s))}>
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
       <form className="barre-saisie" onSubmit={soumettre}>
-        <button type="button" className="bouton-plus" disabled title="Pièces jointes — phase 2">
-          +
+        <PlusMenu
+          webSearch={webSearch}
+          surWebSearch={surWebSearch}
+          contexteTaille={contexteTaille}
+          surContexteTaille={surContexteTaille}
+          fichiers={fichiers}
+          surFichiers={surFichiers}
+          skillsDispo={skillsDispo}
+          skillsActifs={skillsActifs}
+          surSkills={surSkills}
+        />
+        <button
+          type="button"
+          className={`bouton-globe${webSearch ? ' actif' : ''}`}
+          aria-label="Recherche web"
+          aria-pressed={webSearch}
+          title={webSearch ? 'Recherche web activée' : 'Recherche web désactivée'}
+          onClick={() => surWebSearch(!webSearch)}
+        >
+          <IconeGlobe />
         </button>
         <input
           className="champ-message"
@@ -79,10 +277,18 @@ export default function BarreSaisie({
           {modeles === null || modeles.length === 0 ? (
             <option value="">Modèles…</option>
           ) : (
-            modeles.map((modele, index) => (
-              <option key={`${modele.label}-${index}`} value={String(index)}>
-                {modele.label}
-              </option>
+            // Groupage par fournisseur (demande propriétaire) : un optgroup par
+            // fournisseur, ordre d'essai des slots conservé dans chaque groupe.
+            [...new Set(modeles.map((m) => m.fournisseur))].map((fournisseur) => (
+              <optgroup key={fournisseur} label={fournisseur.toUpperCase()}>
+                {modeles.map((modele, index) => ({ modele, index }))
+                  .filter(({ modele }) => modele.fournisseur === fournisseur)
+                  .map(({ modele, index }) => (
+                    <option key={`${modele.label}-${index}`} value={String(index)}>
+                      {modele.label}
+                    </option>
+                  ))}
+              </optgroup>
             ))
           )}
         </select>

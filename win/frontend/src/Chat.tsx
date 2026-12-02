@@ -19,15 +19,28 @@ import type { MetaTour } from './scrollback/reducteur'
 import Sidebar from './components/Sidebar'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
+import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
-import Modeles from './components/panneaux/Modeles'
 import type { Modele } from './components/panneaux/Modeles'
 import Contexte from './components/panneaux/Contexte'
 import type { InfoContexte } from './components/panneaux/Contexte'
 import './chat.css'
+import './menus.css'
 import 'highlight.js/styles/github.css'
 
-export type Panneau = 'memoire' | 'modeles' | 'contexte' | null
+export type Panneau = 'memoire' | 'contexte' | 'parametres' | 'profil' | 'preferences' | 'apropos' | null
+
+const TITRES: Record<Exclude<Panneau, null>, string> = {
+  memoire: 'Mémoire',
+  contexte: 'Contexte',
+  parametres: 'Paramètres',
+  profil: 'Profil',
+  preferences: 'Préférences',
+  apropos: 'À propos de MarexGen',
+}
+
+// Liste des skills : à brancher sur le pont (lot 5)
+const SKILLS_DISPO: string[] = []
 
 // séquences ANSI du backend (Sortie.write Brut : ligne/ligne_propre/statut
 // partent avec DIM/BYELLOW… — RenduBrut, lui, envoie du markdown sans ANSI).
@@ -51,6 +64,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [memoire, setMemoire] = useState<string[]>([])
   const [contexte, setContexte] = useState<InfoContexte | null>(null)
   const [texteSaisi, setTexteSaisi] = useState('')
+  const [webSearch, setWebSearch] = useState(false)
+  const [contexteTaille, setContexteTaille] = useState<TailleContexte | null>(null)
+  const [fichiers, setFichiers] = useState<Fichier[]>([])
+  const [skillsActifs, setSkillsActifs] = useState<string[]>([])
 
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
@@ -233,7 +250,6 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   // ouverture d'un panneau → son listing est demandé (réponse via pont:ok)
   useEffect(() => {
     if (panneau === 'memoire') app.ListerMemoire()
-    else if (panneau === 'modeles') app.ListerModeles()
     else if (panneau === 'contexte') app.ContexteInfo()
   }, [panneau])
 
@@ -320,16 +336,24 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surContexte={() => setPanneau('contexte')}
         />
         {panneau !== null && (
-          <aside className="panneau" role="dialog" aria-label={panneau === 'memoire' ? 'Mémoire' : panneau === 'modeles' ? 'Modèles' : 'Contexte'}>
+          <aside className="panneau" role="dialog" aria-label={TITRES[panneau]}>
             <div className="panneau-entete">
-              <h2>{panneau === 'memoire' ? 'Mémoire' : panneau === 'modeles' ? 'Modèles' : 'Contexte'}</h2>
+              <h2>{TITRES[panneau]}</h2>
               <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
                 ✕
               </button>
             </div>
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
-            {panneau === 'modeles' && <Modeles modeles={modeles} surChoisir={choisirModele} />}
             {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
+            {panneau === 'apropos' && (
+              <div className="panneau-texte">
+                <p>MarexGen — Chat · Code · Build · Innovate</p>
+                <p>© Marexsoft Corporation</p>
+              </div>
+            )}
+            {(panneau === 'parametres' || panneau === 'profil' || panneau === 'preferences') && (
+              <p className="panneau-texte">Bientôt disponible.</p>
+            )}
           </aside>
         )}
         <BarreSaisie
@@ -347,6 +371,15 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           modeles={modeles}
           modeleActif={modeleActif}
           surChoisirModele={choisirModele}
+          webSearch={webSearch}
+          surWebSearch={setWebSearch}
+          contexteTaille={contexteTaille}
+          surContexteTaille={setContexteTaille}
+          fichiers={fichiers}
+          surFichiers={setFichiers}
+          skillsDispo={SKILLS_DISPO}
+          skillsActifs={skillsActifs}
+          surSkills={setSkillsActifs}
         />
       </main>
     </div>

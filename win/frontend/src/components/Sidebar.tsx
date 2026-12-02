@@ -7,6 +7,7 @@ import type { KeyboardEvent } from 'react'
 import type { SessionInfo } from '../wails'
 import logo from '../assets/logo-marexgen.png'
 import type { Panneau } from '../Chat'
+import AvatarMenu from './AvatarMenu'
 
 interface SidebarProps {
   sessions: SessionInfo[]
@@ -23,7 +24,6 @@ interface SidebarProps {
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
   { nom: 'Mémoire', cible: 'memoire' },
-  { nom: 'Modèles', cible: 'modeles' },
   { nom: 'Contexte', cible: 'contexte' },
 ]
 
@@ -152,28 +152,12 @@ export default function Sidebar({
           ))}
         </ul>
       )}
-      <footer className="profil-pied">
-        <div className="profil-ligne">
-          <img src={logo} alt="Avatar SAM" className="avatar-profil" />
-          <div className="profil-noms">
-            <span className="profil-nom">SAM</span>
-            <span className="profil-role">Agent personnel</span>
-          </div>
-          <button
-            type="button"
-            className="bouton-deconnexion"
-            aria-label="Se déconnecter"
-            title="Se déconnecter"
-            onClick={surDeconnexion}
-          >
-            ⏻
-          </button>
-        </div>
-        <div className="statut-pont">
-          <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
-          <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
-        </div>
-      </footer>
+      <AvatarMenu
+        modeleActif={modeleActif}
+        relance={relance}
+        surPanneau={surPanneau}
+        surDeconnexion={surDeconnexion}
+      />
     </aside>
   )
 }

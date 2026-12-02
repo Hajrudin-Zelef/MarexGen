@@ -1,0 +1,93 @@
+// Pied de sidebar : avatar cliquable + menu déroulant (s'ouvre vers le haut).
+import { useEffect, useRef, useState } from 'react'
+import logo from '../assets/logo-marexgen.png'
+import type { Panneau } from '../Chat'
+
+interface AvatarMenuProps {
+  modeleActif: string | null
+  relance: number | null
+  surPanneau: (panneau: Panneau) => void
+  surDeconnexion: () => void
+}
+
+const ENTREES: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
+  { nom: 'Paramètres', cible: 'parametres' },
+  { nom: 'Profil', cible: 'profil' },
+  { nom: 'Préférences', cible: 'preferences' },
+  { nom: 'À propos de MarexGen', cible: 'apropos' },
+]
+
+export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion }: AvatarMenuProps) {
+  const [ouvert, setOuvert] = useState(false)
+  const zone = useRef<HTMLElement>(null)
+
+  useEffect(() => {
+    if (!ouvert) return
+    const dehors = (e: MouseEvent) => {
+      if (!zone.current?.contains(e.target as Node)) setOuvert(false)
+    }
+    const clavier = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOuvert(false)
+    }
+    document.addEventListener('mousedown', dehors)
+    document.addEventListener('keydown', clavier)
+    return () => {
+      document.removeEventListener('mousedown', dehors)
+      document.removeEventListener('keydown', clavier)
+    }
+  }, [ouvert])
+
+  return (
+    <footer className="profil-pied" ref={zone}>
+      {ouvert && (
+        <div className="menu-avatar">
+          {ENTREES.map((entree) => (
+            <button
+              key={entree.cible}
+              type="button"
+              className="menu-entree"
+              onClick={() => {
+                setOuvert(false)
+                surPanneau(entree.cible)
+              }}
+            >
+              {entree.nom}
+            </button>
+          ))}
+          <hr className="menu-separateur" />
+          <button
+            type="button"
+            className="menu-entree danger"
+            onClick={() => {
+              setOuvert(false)
+              surDeconnexion()
+            }}
+          >
+            Déconnexion
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className="profil-ligne profil-declencheur"
+        aria-haspopup="menu"
+        aria-expanded={ouvert}
+        onClick={() => setOuvert((o) => !o)}
+      >
+        <span className="avatar-cadre">
+          <img src={logo} alt="Avatar SAM" className="avatar-profil" />
+          <span className={`pastille${relance === null ? '' : ' alerte'}`} />
+        </span>
+        <span className="profil-noms">
+          <span className="profil-nom">SAM</span>
+          <span className="profil-role">Agent personnel</span>
+        </span>
+        <span className="chevron" aria-hidden="true">⌃</span>
+      </button>
+      <div className="statut-pont">
+        <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
+        <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
+      </div>
+    </footer>
+  )
+}
