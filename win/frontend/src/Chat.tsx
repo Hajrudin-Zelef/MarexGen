@@ -21,6 +21,7 @@ import {
   memoriserTheme,
   parametresAmorce,
 } from './parametres'
+import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar from './components/Sidebar'
@@ -94,6 +95,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [coffre, setCoffre] = useState<boolean | null>(null)
   const [navigateurs, setNavigateurs] = useState<string[] | null>(null)
   const [browse, setBrowse] = useState<BrowseStatut | null>(null)
+  const [partage, setPartage] = useState<PartageInfo | null>(null)
   const [sessionActive, setSessionActive] = useState<string | null>(null)
   const [suppression, setSuppression] = useState<{
     id: string
@@ -413,6 +415,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.ListerCompetences()
     app.ListerNavigateurs()
     app.BrowseStatut()
+    app.StatutPartage().then(setPartage).catch(() => {
+      setPartage({ disponible: false, actif: false })
+    })
   }, [rafraichirSessions])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
@@ -688,6 +693,29 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.Compacter()
   }, [])
 
+  const partager = useCallback(() => {
+    void app
+      .Partager()
+      .then(setPartage)
+      .catch((e: unknown) => {
+        setPartage({
+          disponible: true,
+          actif: false,
+          erreur: e instanceof Error ? e.message : 'partage impossible',
+        })
+      })
+  }, [])
+
+  const arreterPartage = useCallback(() => {
+    void app
+      .ArreterPartage()
+      .then(() => app.StatutPartage())
+      .then(setPartage)
+      .catch(() => {
+        setPartage({ disponible: true, actif: false })
+      })
+  }, [])
+
 
   // M5 : bascule depuis la ref synchrone — deux clics rapides avant re-render
   // calculent depuis la même valeur fraîche, pas depuis une prop périmée.
@@ -808,6 +836,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 coffre={coffre}
                 navigateurs={navigateurs}
                 browse={browse}
+                partage={partage}
+                surPartager={partager}
+                surArreterPartage={arreterPartage}
                 section={sectionParametres}
                 surSection={setSectionParametres}
               />

@@ -59,6 +59,16 @@ export interface NavigateurInfo {
   nom: string
 }
 
+// État du partage téléphone (commandes Partager/StatutPartage, phase 2) :
+// binaire détecté ? partage actif ? URL publique + jeton à recopier.
+export interface PartageInfo {
+  disponible: boolean
+  actif: boolean
+  url?: string
+  jeton?: string
+  erreur?: string
+}
+
 // Statut du vrai navigateur (commande browse_statut, phase 2) : binaire
 // `browse` présent ? relais local joignable ? navigateurs appairés ?
 export interface BrowseStatut {

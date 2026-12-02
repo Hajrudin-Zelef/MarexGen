@@ -1,0 +1,187 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"marexgen/win/partage"
+)
+
+// Tunnel-1 : partage du chat vers le téléphone via OpenTunnel.
+//
+// Principe : l'App expose un mini-serveur HTTP loopback (127.0.0.1, port
+// éphémère, token Bearer régénéré à chaque partage) et demande au binaire
+// `opentunnel` d'y router une URL publique E2E (`route add`). Le téléphone
+// affiche une page chat minimale (servie par le binaire, sans CDN) ; chaque
+// message est injecté comme un tour normal (send + attente du tour_fin) et la
+// réponse du tour lui revient.
+//
+// Sécurité (docs OpenTunnel, trust-boundary) :
+// - l'URL n'est PAS une authentification (route devinable) : sans token, 401
+//   avant tout contact avec le pont ;
+// - le serveur n'écoute que 127.0.0.1 : seul le relais local (qui termine TLS)
+//   le joint — jamais le réseau ;
+// - `route remove` (pas `down`) à l'arrêt : on ne coupe que notre route ;
+// - le binaire n'existe pas pour Windows à ce jour : Disponible() faux, l'UI
+//   affiche le repli honnête (rien ne part, rien ne plante).
+
+// nomRoutePartage : route fixe du partage (un seul partage à la fois).
+const nomRoutePartage = "marexgen"
+
+// delaiTourDefaut : un tour dure des minutes (LLM + exécutions) — bien au-delà
+// de delaiAppel (10 s, réponses IPC immédiates).
+const delaiTourDefaut = 10 * time.Minute
+
+// tunnelPartage : contrat réduit de *partage.Tunnel (faux injecté en tests).
+type tunnelPartage interface {
+	Disponible() bool
+	Partager(portLocal, nom string) (string, error)
+	Retirer(nom string) error
+}
+
+// ResultatPartage : état sérialisé vers le frontend (section Remote).
+type ResultatPartage struct {
+	Disponible bool   `json:"disponible"`
+	Actif      bool   `json:"actif"`
+	URL        string `json:"url,omitempty"`
+	Jeton      string `json:"jeton,omitempty"`
+	Erreur     string `json:"erreur,omitempty"`
+}
+
+// reponseTour : texte accumulé d'un tour + erreur éventuelle (timeout, tour
+// refusé, second message pendant un tour — le téléphone est séquentiel).
+type reponseTour struct {
+	texte string
+	err   error
+}
+
+// attenteTour : destinataire unique du tour demandé par le téléphone.
+type attenteTour struct {
+	buf  strings.Builder
+	fini chan reponseTour
+}
+
+// L'App porte l'état du partage (champs ajoutés ici, pas dans app.go pour ne
+// pas noyer la structure) :
+//   - partageMu protège tout ce bloc ;
+//   - serveurPartage + ecoutePartage : HTTP loopback actif ou nil ;
+//   - urlPartage/jetonPartage : à afficher une fois dans l'UI ;
+//   - tourTel : attente en cours du téléphone (nil hors tour téléphone).
+
+// Partager démarre le serveur local + la route publique. Idempotent : un
+// partage actif est rendu tel quel (même URL, même jeton). Sans binaire :
+// {Disponible:false}, aucune erreur technique — l'UI explique.
+func (a *App) Partager() ResultatPartage {
+	a.partageMu.Lock()
+	defer a.partageMu.Unlock()
+	if a.serveurPartage != nil {
+		return ResultatPartage{Disponible: true, Actif: true, URL: a.urlPartage, Jeton: a.jetonPartage}
+	}
+	if !a.tunnelPartage.Disponible() {
+		return ResultatPartage{}
+	}
+	serveur := partage.NouveauServeur(a.repondreTelephone)
+	adresse, err := serveur.Demarrer()
+	if err != nil {
+		return ResultatPartage{Disponible: true, Erreur: "serveur local : " + err.Error()}
+	}
+	url, err := a.tunnelPartage.Partager(adresse, nomRoutePartage)
+	if err != nil {
+		serveur.Arreter()
+		return ResultatPartage{Disponible: true, Erreur: err.Error()}
+	}
+	a.serveurPartage = serveur
+	a.urlPartage = url
+	a.jetonPartage = serveur.Jeton()
+	return ResultatPartage{Disponible: true, Actif: true, URL: url, Jeton: a.jetonPartage}
+}
+
+// ArreterPartage coupe la route puis le serveur local. Idempotent.
+func (a *App) ArreterPartage() {
+	a.partageMu.Lock()
+	defer a.partageMu.Unlock()
+	if a.serveurPartage == nil {
+		return
+	}
+	_ = a.tunnelPartage.Retirer(nomRoutePartage)
+	a.serveurPartage.Arreter()
+	a.serveurPartage = nil
+	a.urlPartage = ""
+	a.jetonPartage = ""
+}
+
+// StatutPartage : état courant (le jeton n'est visible que pendant un partage
+// actif — le propriétaire recopie sur son téléphone).
+func (a *App) StatutPartage() ResultatPartage {
+	a.partageMu.Lock()
+	defer a.partageMu.Unlock()
+	res := ResultatPartage{Disponible: a.tunnelPartage.Disponible()}
+	if a.serveurPartage != nil {
+		res.Actif = true
+		res.URL = a.urlPartage
+		res.Jeton = a.jetonPartage
+	}
+	return res
+}
+
+// repondreTelephone : branché au Serveur — envoie le texte comme un tour
+// normal puis attend son texte (deltas accumulés jusqu'à tour_fin) ou
+// l'erreur, avec delaiTour. Un seul tour téléphone à la fois.
+func (a *App) repondreTelephone(texte string) (string, error) {
+	a.partageMu.Lock()
+	if a.tourTel != nil {
+		a.partageMu.Unlock()
+		return "", fmt.Errorf("un message du téléphone est déjà en cours")
+	}
+	attente := &attenteTour{fini: make(chan reponseTour, 1)}
+	a.tourTel = attente
+	a.partageMu.Unlock()
+
+	a.envoyer(map[string]any{"name": "send", "texte": texte})
+
+	delai := a.delaiTour
+	if delai == 0 {
+		delai = delaiTourDefaut
+	}
+	select {
+	case rep := <-attente.fini:
+		return rep.texte, rep.err
+	case <-time.After(delai):
+		a.partageMu.Lock()
+		if a.tourTel == attente {
+			a.tourTel = nil
+		}
+		a.partageMu.Unlock()
+		return "", fmt.Errorf("SAM ne répond pas (délai dépassé)")
+	}
+}
+
+// nourrirTourTelephone : appelé par distribuer sur le chemin chaud des
+// événements — ne fait rien hors tour téléphone (un test de pointeur).
+func (a *App) nourrirTourTelephone(nom string, ev map[string]any) {
+	a.partageMu.Lock()
+	attente := a.tourTel
+	if attente == nil {
+		a.partageMu.Unlock()
+		return
+	}
+	switch nom {
+	case "texte_delta":
+		if texte, _ := ev["texte"].(string); texte != "" {
+			attente.buf.WriteString(texte)
+		}
+		a.partageMu.Unlock()
+	case "tour_fin":
+		a.tourTel = nil
+		a.partageMu.Unlock()
+		attente.fini <- reponseTour{texte: attente.buf.String()}
+	case "erreur":
+		a.tourTel = nil
+		a.partageMu.Unlock()
+		message, _ := ev["message"].(string)
+		attente.fini <- reponseTour{err: fmt.Errorf("tour en erreur : %s", message)}
+	default:
+		a.partageMu.Unlock()
+	}
+}

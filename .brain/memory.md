@@ -220,9 +220,19 @@ pas tout seul (contrats croisés, pièges, procédures).
    Smart App Control (binaire non signé, repli Chromium). Limite connue : pas
    d'allowlist persistée côté pont (la consigne impose `allowedOrigins` par appel).
    (b) complet (pont = client MCP direct) : non requis — le CLI couvre le besoin.
-2. **Hex** — dictée vocale locale, bouton micro (installateur
-   Windows existe). 3. **OpenTunnel** — bouton « Partager » → URL publique E2E,
-   tunnel démarré/arrêté depuis l'app Go. Modèle local (Ollama/LM Studio) :
+2. **OpenTunnel — livré Tunnel-1 (2026-12-02)** : partage du
+   chat vers le téléphone. `win/partage/` (Tunnel : détection binaire + `route
+   add/remove` + parse URL, exécuteur injectable ; Serveur : HTTP 127.0.0.1
+   seul, port éphémère, token Bearer 32 octets régénéré par partage, page chat
+   minimale embarquée, 401 avant tout contact pont) + `win/app_partage.go`
+   (bindings Partager/ArreterPartage/StatutPartage, tour téléphone via waiter
+   dans distribuer : texte_delta accumulés → tour_fin, timeout 10 min, erreur
+   sur erreur de tour) + section Remote (Partager/URL+jeton/Arrêter, repli
+   honnête sans binaire). Contraintes assumées : pas de binaire Windows à ce
+   jour (le partage reste inactif, prêt le jour où il sort) ; un seul tour
+   téléphone à la fois ; le jeton est affiché une fois dans l'UI.
+3. **Hex** — dictée vocale locale, bouton micro (installateur
+   Windows existe). Modèle local (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.
 

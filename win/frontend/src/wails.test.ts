@@ -15,6 +15,9 @@ const appGo = {
   CoffreStatut: vi.fn(),
   ListerNavigateurs: vi.fn(),
   BrowseStatut: vi.fn(),
+  Partager: vi.fn(),
+  ArreterPartage: vi.fn(),
+  StatutPartage: vi.fn(),
   CompterMemos: vi.fn(),
 }
 const runtime = {
@@ -240,5 +243,34 @@ describe('browse_statut (phase 2)', () => {
     await app.BrowseStatut()
 
     expect(appGo.BrowseStatut).toHaveBeenCalledOnce()
+  })
+})
+
+describe('partage téléphone (phase 2)', () => {
+  it('Partager délègue au binding Go et transmet le résultat', async () => {
+    installerRuntime()
+    const info = { disponible: true, actif: true, url: 'https://a.opentunnel.xyz', jeton: 'j' }
+    appGo.Partager.mockResolvedValue(info)
+
+    await expect(app.Partager()).resolves.toEqual(info)
+    expect(appGo.Partager).toHaveBeenCalledOnce()
+  })
+
+  it('StatutPartage délègue au binding Go', async () => {
+    installerRuntime()
+    appGo.StatutPartage.mockResolvedValue({ disponible: false, actif: false })
+
+    await app.StatutPartage()
+
+    expect(appGo.StatutPartage).toHaveBeenCalledOnce()
+  })
+
+  it('ArreterPartage délègue au binding Go (envoi sec)', async () => {
+    installerRuntime()
+    appGo.ArreterPartage.mockResolvedValue(undefined)
+
+    await app.ArreterPartage()
+
+    expect(appGo.ArreterPartage).toHaveBeenCalledOnce()
   })
 })

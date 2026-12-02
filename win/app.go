@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"marexgen/win/partage"
 )
 
 // App : couche Wails de MarexGen — bindings exposés au frontend (Task 8+) et
@@ -74,6 +76,14 @@ type App struct {
 	motDePasse    string                      // §7.6 : mot de passe validé (auth_ok), jamais argv ni log
 	reAuthEnCours bool                        // une seule boucle de re-authentification à la fois
 
+	partageMu      sync.Mutex       // protège tout le bloc partage (app_partage.go)
+	tunnelPartage  tunnelPartage    // binaire opentunnel (défaut : partage.NouveauTunnel)
+	serveurPartage *partage.Serveur // HTTP loopback actif ou nil
+	urlPartage     string
+	jetonPartage   string
+	tourTel        *attenteTour // tour demandé par le téléphone, nil hors tour
+	delaiTour      time.Duration
+
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
 	finRelais  chan struct{} // fermé à la mort du goroutine relais
@@ -142,6 +152,8 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		ferme:       make(chan struct{}),
 		finRelais:   make(chan struct{}),
 
+		tunnelPartage: partage.NouveauTunnel(),
+
 		delaiReprise:  delaiRepriseDefaut,
 		essaisReprise: essaisRepriseDefaut,
 
@@ -194,6 +206,7 @@ func (a *App) relais() {
 func (a *App) distribuer(ev map[string]any) {
 	nom, _ := ev["name"].(string)
 	a.emetteur.Emit("pont:"+nom, ev)
+	a.nourrirTourTelephone(nom, ev)
 	if id, ok := idDeCorrelation(ev); ok {
 		a.mu.Lock()
 		dest := a.enAttente[id]

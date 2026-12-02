@@ -11,7 +11,7 @@
 // `app` et `souscrire` lisent window À CHAQUE appel : les tests injectent
 // leurs doubles via vi.stubGlobal('window', …) et le code reste mince.
 
-import type { Parametres } from './parametres'
+import type { Parametres, PartageInfo } from './parametres'
 
 // Reponse : miroir exact du struct Go (win/app.go) — tags JSON `nom` /
 // `message,omitempty`. nom ∈ { auth_ok, auth_erreur, erreur } (erreur = délai
@@ -57,6 +57,9 @@ interface AppWails {
   CoffreStatut(): Promise<void>
   ListerNavigateurs(): Promise<void>
   BrowseStatut(): Promise<void>
+  Partager(): Promise<PartageInfo>
+  ArreterPartage(): Promise<void>
+  StatutPartage(): Promise<PartageInfo>
   CompterMemos(id: string): Promise<void>
   quitter(): void
 }
@@ -127,6 +130,9 @@ export const app: AppWails = {
   CoffreStatut: () => bindings().CoffreStatut(),
   ListerNavigateurs: () => bindings().ListerNavigateurs(),
   BrowseStatut: () => bindings().BrowseStatut(),
+  Partager: () => bindings().Partager(),
+  ArreterPartage: () => bindings().ArreterPartage(),
+  StatutPartage: () => bindings().StatutPartage(),
   CompterMemos: (id) => bindings().CompterMemos(id),
   quitter: () => {
     const runtime = window.runtime

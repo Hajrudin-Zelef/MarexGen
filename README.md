@@ -108,16 +108,20 @@ dans `.brain/`.
 
 - Le mot de passe du coffre ne passe **jamais** par argv ni dans les logs — uniquement
   dans le canal local entre l'app et le pont.
-- Aucun port réseau ouvert ; tout circule en local entre l'exe et son pont.
+- Aucun port exposé au réseau : le partage téléphone n'écoute qu'en loopback
+  (127.0.0.1, port éphémère) avec token Bearer régénéré à chaque partage — sans
+  token, 401 avant tout contact avec SAM. Seul le tunnel chiffré E2E sort ; l'URL
+  publique n'est pas un mot de passe (route devinable) : arrête le partage après usage.
 - Les clés API restent dans le coffre chiffré ; l'app ne fait que déchiffrer en mémoire.
 - Le backend n'a pas été modifié : ce qui marchait en CLI marche à l'identique.
 
 ## 🗺️ Feuille de route
 
 - [x] **Phase 1** — chat, sessions, scrollback, multi-modèles, sécurité
-- [ ] **Phase 2** — [Browse](https://opencode.ai/product/browse) (l'agent pilote ton
+- [x] **Phase 2 (partiel)** — [Browse](https://opencode.ai/product/browse) (l'agent pilote ton
   vrai navigateur avec tes logins, handoff 2FA), [OpenTunnel](https://opentunnel.xyz)
-  (discuter avec SAM depuis ton téléphone), [Hex](https://anoma.ly/hex) (dictée vocale locale)
+  (discuter avec SAM depuis ton téléphone — actif dès qu'un binaire Windows existe)
+- [ ] **Phase 2 (reste)** — [Hex](https://anoma.ly/hex) (dictée vocale locale)
 - [ ] Paramètres (thème, modèle par défaut, gestion du coffre)
 
 ---

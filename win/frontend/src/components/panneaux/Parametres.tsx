@@ -1,7 +1,7 @@
 // Panneau Paramètres — navigation par sections (lots 1–3). Présentationnel :
 // la lecture/écriture des réglages et leur application passent par Chat.tsx
 // et le pont (settings_get / settings_set, list_models, skills_list).
-import type { BrowseStatut, Competence, Depenses, Parametres, SectionParametres } from '../../parametres'
+import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, SectionParametres } from '../../parametres'
 import { NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
@@ -18,6 +18,9 @@ interface ParametresProps {
   coffre: boolean | null
   navigateurs: string[] | null
   browse: BrowseStatut | null
+  partage: PartageInfo | null
+  surPartager: () => void
+  surArreterPartage: () => void
   section: SectionParametres
   surSection: (section: SectionParametres) => void
 }
@@ -38,16 +41,7 @@ function Note({ children }: { children: string }) {
   return <p className="parametres-note">{children}</p>
 }
 
-function AVenir({ children }: { children: string }) {
-  return (
-    <div className="parametres-a-venir">
-      <span className="badge-a-venir">À venir</span>
-      <p>{children}</p>
-    </div>
-  )
-}
-
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, browse, section, surSection }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, browse, partage, surPartager, surArreterPartage, section, surSection }: ParametresProps) {
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -439,14 +433,55 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'connecteurs' && (
           <section>
             <h3>Connecteurs</h3>
-            <AVenir>Browse et MCP arrivent en phase 2 — aucune connexion n’est active aujourd’hui.</AVenir>
+            <Note>
+              Browse (vrai navigateur) : statut dans la section Agent ci-dessus.
+              Autres connecteurs MCP à venir.
+            </Note>
           </section>
         )}
 
         {section === 'remote' && (
           <section>
             <h3>Remote</h3>
-            <AVenir>Accès distant (OpenTunnel) prévu en phase 2.</AVenir>
+            <Note>
+              Discute avec SAM depuis ton téléphone : un tunnel chiffré de bout
+              en bout expose une page chat minimale. L’URL n’est pas un mot de
+              passe — le jeton affiché ci-dessous est le seul secret, recopie-le
+              sur ton téléphone. Arrête le partage dès que tu as fini.
+            </Note>
+            {!partage ? (
+              <p className="panneau-vide">Chargement du statut…</p>
+            ) : !partage.disponible ? (
+              <p className="detail-contexte">
+                opentunnel non détecté — installe-le :{' '}
+                <code>curl -fsSL https://opentunnel.xyz/install | sh</code>{' '}
+                (Linux/macOS) ou <code>npm install -g opentunnel</code>. Pas de
+                binaire Windows pour l’instant : le partage reste inactif.
+              </p>
+            ) : partage.actif ? (
+              <>
+                <div className="parametres-champ">
+                  <span className="parametres-label">URL publique</span>
+                  <p className="detail-contexte"><code>{partage.url}</code></p>
+                </div>
+                <div className="parametres-champ">
+                  <span className="parametres-label">Jeton téléphone</span>
+                  <p className="detail-contexte"><code>{partage.jeton}</code></p>
+                </div>
+                <button type="button" onClick={surArreterPartage}>
+                  Arrêter le partage
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={surPartager}>
+                  Partager
+                </button>
+                {partage.erreur && (
+                  <p className="detail-contexte">{partage.erreur}</p>
+                )}
+              </>
+            )}
           </section>
         )}
       </div>

@@ -30,6 +30,9 @@ vi.mock('./wails', () => ({
     CoffreStatut: vi.fn(),
     ListerNavigateurs: vi.fn(),
     BrowseStatut: vi.fn(),
+    Partager: vi.fn(),
+    ArreterPartage: vi.fn(),
+    StatutPartage: vi.fn(),
     quitter: vi.fn(),
     CompterMemos: vi.fn(),
     ListerModeles: vi.fn(),
@@ -61,6 +64,7 @@ beforeEach(() => {
   })
   vi.mocked(app.ListerSessions).mockResolvedValue([])
   vi.mocked(app.ListerModeles).mockResolvedValue(undefined)
+  vi.mocked(app.StatutPartage).mockResolvedValue({ disponible: false, actif: false })
   vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT })
   vi.mocked(app.ParametresEcrire).mockResolvedValue({ nom: 'ok' })
 })
@@ -1173,12 +1177,12 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     }
   })
 
-  it('Connecteurs et Remote annoncent la phase 2', async () => {
+  it('Connecteurs et Remote : phase 2 en cours (Browse en Agent, tunnel en Remote)', async () => {
     const panneau = await ouvrirParametresSectionLot3('Connecteurs')
-    expect(within(panneau).getByText(/phase 2/)).toBeTruthy()
+    expect(within(panneau).getByText(/Browse/)).toBeTruthy()
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Remote' }))
-    expect(within(panneau).getByText(/OpenTunnel/)).toBeTruthy()
+    expect(within(panneau).getByText(/téléphone/)).toBeTruthy()
   })
 
   it('Agent : navigateur Chrome détecté puis choisi', async () => {
@@ -1678,5 +1682,48 @@ describe('browse (phase 2 : vrai navigateur)', () => {
       expect(panneau.textContent).toContain('Browse non installé'),
     )
     expect(panneau.textContent).toContain('browse pair')
+  })
+})
+
+describe('partage téléphone (phase 2 : OpenTunnel)', () => {
+  async function ouvrirSectionRemote(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Remote' }))
+    return panneau
+  }
+
+  it('Remote : binaire absent → repli honnête, pas de bouton Partager actif', async () => {
+    vi.mocked(app.StatutPartage).mockResolvedValue({ disponible: false, actif: false })
+    const panneau = await ouvrirSectionRemote()
+
+    await waitFor(() =>
+      expect(panneau.textContent).toContain('opentunnel non détecté'),
+    )
+    // Pas de partage possible : ni bouton Partager, ni URL publique affichée.
+    expect(within(panneau).queryByRole('button', { name: 'Partager' })).toBeNull()
+    expect(panneau.textContent).not.toContain('URL publique')
+  })
+
+  it('Remote : Partager affiche URL + jeton, Arrêter coupe', async () => {
+    vi.mocked(app.StatutPartage).mockResolvedValue({ disponible: true, actif: false })
+    vi.mocked(app.Partager).mockResolvedValue({
+      disponible: true, actif: true,
+      url: 'https://abc.opentunnel.xyz', jeton: 'jeton-secret',
+    })
+    const panneau = await ouvrirSectionRemote()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Partager' }))
+    await waitFor(() =>
+      expect(panneau.textContent).toContain('https://abc.opentunnel.xyz'),
+    )
+    expect(panneau.textContent).toContain('jeton-secret')
+
+    vi.mocked(app.ArreterPartage).mockResolvedValue(undefined)
+    fireEvent.click(within(panneau).getByRole('button', { name: /Arrêter/ }))
+    await waitFor(() => expect(app.ArreterPartage).toHaveBeenCalledOnce())
   })
 })
