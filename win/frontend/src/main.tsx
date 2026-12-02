@@ -6,6 +6,7 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/500.css'
 import '@fontsource/jetbrains-mono/700.css'
 import './theme.css'
+import './effets.css'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(

@@ -1,0 +1,140 @@
+/*
+ * Effets premium MarexGen — couche visuelle globale (transitions, entrées,
+ * floutage), chargée après theme.css. CSS pur, aucun JS : aucun impact sur la
+ * logique, les contrats IPC ou les tests.
+ * Accessibilité : `prefers-reduced-motion` coupe tout (animations + transitions).
+ */
+
+/* ── apparition douce des blocs de conversation (montage uniquement) ── */
+@keyframes fondu-monte {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+.bloc-message,
+.bloc-statut,
+.bloc-console,
+.bloc-meta,
+.bloc-erreur,
+.bloc-crash,
+.bloc-suite {
+  animation: fondu-monte 0.18s ease-out;
+}
+
+/* ── changement de thème adouci (bascule Clair/Sombre + palettes) ── */
+.ecran-chat,
+.colonne-gauche,
+.zone-chat {
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* ── micro-interactions : boutons, navigation, menus, cartes ── */
+button {
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    color 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease;
+}
+
+@media (hover: hover) {
+  .nav-item:hover,
+  .menu-entree:hover,
+  .bouton-panneau:hover,
+  .bouton-choisir-modele:hover {
+    transform: translateY(-1px);
+  }
+
+  .carte-raccourci:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 18px rgb(23 24 28 / 12%);
+  }
+}
+
+button:active {
+  transform: translateY(0) scale(0.98);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── panneau latéral : glisse depuis la droite ── */
+@keyframes glisse-gauche {
+  from { opacity: 0; transform: translateX(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+.panneau {
+  animation: glisse-gauche 0.16s ease-out;
+}
+
+/* ── modale Paramètres : overlay flouté + carte à l'échelle ── */
+@keyframes fondu {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes echelle-ouverte {
+  from { opacity: 0; transform: scale(0.96) translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.modale-overlay {
+  animation: fondu 0.15s ease-out;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.modale-carte {
+  animation: echelle-ouverte 0.16s ease-out;
+}
+
+/* ── volets (autorisation, suppression) : montent depuis la barre ── */
+.volet-autorisation {
+  animation: fondu-monte 0.16s ease-out;
+}
+
+/* ── menus déroulants : déjà animés (menu-in), on adoucit l'ombre ── */
+.menu-avatar,
+.menu-plus {
+  box-shadow: 0 12px 32px rgb(23 24 28 / 16%);
+}
+
+/* ── chargement : pulsation douce au lieu d'un texte figé ── */
+@keyframes pulsation {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.panneau-vide {
+  animation: pulsation 1.6s ease-in-out infinite;
+}
+
+/* ── pastille d'état : respiration discrète quand tout va bien ── */
+@keyframes respiration {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(26 127 55 / 45%); }
+  50% { box-shadow: 0 0 0 4px rgb(26 127 55 / 0%); }
+}
+
+.pastille:not(.alerte) {
+  animation: respiration 2.4s ease-out infinite;
+}
+
+/* ── login : entrée en scène ── */
+@keyframes carte-ouverte {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to { opacity: 1; transform: none; }
+}
+
+.carte-login {
+  animation: carte-ouverte 0.25s ease-out;
+}
+
+/* ── mouvement réduit : tout est coupé, l'info reste ── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
