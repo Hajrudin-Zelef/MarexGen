@@ -96,13 +96,25 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     expect(meta.textContent).toContain('↑ 120 ↓ 45 ⇅ 165 tokens')
   })
 
-  it('bloc de code markdown rendu avec coloration (pre>code)', async () => {
+  it('bloc de code markdown rendu avec coloration (pre>code) — au gel (tour_fin)', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: "Voici :\n```python\nprint('x')\n```" })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+
+    await screen.findByText('Voici :')
+    expect(document.querySelector('pre code')).toBeTruthy()
+  })
+
+  it('bloc VIVANT rendu en texte brut mono (revue finale : pas de re-parse markdown par delta)', async () => {
     await connecter()
 
     emettre('texte_delta', { texte: "Voici :\n```python\nprint('x')\n```" })
-    await screen.findByText('Voici :')
 
-    expect(document.querySelector('pre code')).toBeTruthy()
+    const vivant = await screen.findByText(/Voici :/)
+    expect(vivant.closest('.bloc-vivant')).toBeTruthy() // rendu sans react-markdown
+    expect(document.querySelector('pre code')).toBeNull() // pas de coloration avant le gel
   })
 
   it('statut périodique affiché sans ANSI, puis retiré par statut_efface', async () => {
@@ -135,6 +147,38 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     emettre('erreur', { message: 'coffre verrouillé' })
 
     expect(await screen.findByText('coffre verrouillé')).toBeTruthy()
+  })
+
+  it('revue finale : pont:erreur pendant un tour débloque la barre (tour avorté sans tour_fin)', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    await screen.findByRole('button', { name: 'Arrêter' })
+
+    emettre('erreur', { message: 'Erreur pendant le traitement : boom' })
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Arrêter' })).toBeNull())
+  })
+
+  it('revue finale : tour_fin SANS meta → pas de crash, le tour se termine, conversation intacte', async () => {
+    await connecter()
+
+    emettre('texte_delta', { texte: 'réponse en cours' })
+    emettre('tour_fin', {})
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Arrêter' })).toBeNull())
+    // pas de crash : la conversation reste rendue (l'ancien code plantait le
+    // rendu dans formaterMeta sur meta.temps) et pas de ligne méta « ↳ »
+    expect(screen.queryByText('réponse en cours')).toBeTruthy()
+    expect(screen.queryByText(/↳/)).toBeNull()
+  })
+
+  it('revue finale : re-authentification du pont échouée → signalée dans la conversation', async () => {
+    await connecter()
+
+    emettre('auth_erreur', { message: 'coffre indisponible : fichier absent' })
+
+    expect(await screen.findByText(/Reconnexion automatique au pont échouée/)).toBeTruthy()
   })
 })
 
@@ -244,6 +288,12 @@ describe('panneau Mémoire', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Oublier 1' }))
     expect(app.Oublier).toHaveBeenCalledWith('1')
+
+    // Revue finale : la réponse porte supprime_memo (numéro) — la liste
+    // mémoire se rafraîchit à la réception ; une chaîne (supprime de session)
+    // ne touche plus la mémoire.
+    emettre('ok', { name: 'ok', id: 12, supprime_memo: 1 })
+    await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(2))
   })
 })
 
@@ -407,6 +457,37 @@ describe('sessions récentes', () => {
       return trouves
     })
     expect(blocs2[blocs2.length - 1]!.textContent).toContain('réponse du nouveau tour')
+  })
+
+  it('Rouverture : le replay ne gonfle pas le compteur « nouveau contenu » (retourAuBas après rejouage)', async () => {
+    await connecter()
+
+    const log = screen.getByRole('log', { name: 'Déroulé de la conversation' })
+    // jsdom ne calcule pas la mise en page : simule un transcript plus haut que
+    // la vue, scrollTop manipulable (le suivi auto le recolle au bas = 900).
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 900 })
+    Object.defineProperty(log, 'clientHeight', { configurable: true, value: 300 })
+    Object.defineProperty(log, 'scrollTop', { configurable: true, writable: true, value: 0 })
+
+    fireEvent.scroll(log) // remontée utilisateur (auBas faux) → gel du suivi
+
+    emettre('session_chargee', {
+      titre: 'Reprise',
+      messages: [
+        { role: 'user', content: 'question de départ' },
+        { role: 'assistant', content: 'réponse initiale' },
+        { role: 'user', content: 'relance' },
+      ],
+    })
+    // le rejouage est rendu (effet de suivi passé : scroll « programmé » posé)
+    await screen.findByText('réponse initiale')
+
+    // l'utilisateur remonte de nouveau après le chargement : le compteur doit
+    // être à zéro (le transcript rejoué a déjà été lu), pas gonflé par le replay
+    log.scrollTop = 0
+    fireEvent.scroll(log) // consommé : scroll programmatique du suivi auto
+    fireEvent.scroll(log) // geste réel : remontée
+    await waitFor(() => expect(screen.queryByText(/Nouveau contenu/)).toBeNull())
   })
 })
 

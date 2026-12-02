@@ -210,6 +210,14 @@
   line-height: 1.55;
 }
 
+/* Bloc vivant (revue finale) : texte brut mono, retours à la ligne conservés —
+   le markdown + coloration ne sont appliqués qu'au gel (tour_fin). */
+.bloc-message.bloc-vivant {
+  font-family: var(--police-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
 .bloc-message p {
   margin: 0.35em 0;
 }

@@ -1,8 +1,11 @@
 // Rendu de la conversation (spec §4.2 + §5.4) : les blocs du réducteur Task 9
 // sont affichés dans AutoFollow (suivi auto OpenCode). Les blocs « message »
-// sont rendus en markdown riche (react-markdown + remark-gfm +
-// rehype-highlight, thème clair github) ; les blocs d'activité/meta en texte
-// mono dense. Présentationnel : l'état et le dispatch viennent de Chat.tsx.
+// FIGÉS sont rendus en markdown riche (react-markdown + remark-gfm +
+// rehype-highlight, thème clair github) ; le bloc VIVANT du tour en cours se
+// rend en texte brut mono (revue finale : re-parser markdown + coloration à
+// ~20 deltas/s ferait janker les longues réponses — le rendu riche s'applique
+// au gel, tour_fin). Les blocs d'activité/meta restent en texte mono dense.
+// Présentationnel : l'état et le dispatch viennent de Chat.tsx.
 import { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -29,9 +32,9 @@ function classeActivite(bloc: Bloc): string {
   return 'bloc-suite'
 }
 
-// BlocMessage : markdown riche. memo — les blocs figés gardent leur identité
-// d'objet, seul le bloc vivant du tour en cours est re-rendu à chaque delta.
-const BlocMessage = memo(function BlocMessage({ contenu }: { contenu: string }) {
+// BlocMessageFige : markdown riche — UNIQUEMENT pour les blocs figés. memo —
+// les blocs figés gardent leur identité d'objet, ils ne se re-rendent jamais.
+const BlocMessageFige = memo(function BlocMessageFige({ contenu }: { contenu: string }) {
   return (
     <div className="bloc-message">
       <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]}>
@@ -41,8 +44,21 @@ const BlocMessage = memo(function BlocMessage({ contenu }: { contenu: string }) 
   )
 })
 
+// BlocMessageVivant : le bloc en cours de rédaction (deltas à ~20/s + sortie
+// d'exécution) se rend en texte brut mono, sans react-markdown. Le rendu
+// markdown + coloration est appliqué au gel (tour_fin → fige=true).
+function BlocMessageVivant({ contenu }: { contenu: string }) {
+  return <div className="bloc-message bloc-vivant">{contenu}</div>
+}
+
 function BlocVue({ bloc }: { bloc: Bloc }) {
-  if (bloc.genre === 'message') return <BlocMessage contenu={bloc.contenu} />
+  if (bloc.genre === 'message') {
+    return bloc.fige ? (
+      <BlocMessageFige contenu={bloc.contenu} />
+    ) : (
+      <BlocMessageVivant contenu={bloc.contenu} />
+    )
+  }
   if (bloc.genre === 'meta') return <div className="bloc-meta">{bloc.contenu}</div>
   return <div className={classeActivite(bloc)}>{bloc.contenu}</div>
 }

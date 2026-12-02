@@ -62,9 +62,10 @@ export default function Chat() {
   // faire_new_session n'émet PAS session_chargee), compacte (compact),
   // renomme (rename_session) / supprime STRING (delete_session) → refresh de
   // la liste (Fix A revue : bindings secs, refresh à la réponse du pont),
-  // ajoute / supprime NOMBRE (memory_add/delete) → refresh mémoire,
-  // modele (set_model). Attention au typage : supprime est un numéro de
-  // mémo (number) côté mémoire, un id de session (string) côté sessions.
+  // ajoute / supprime_memo NOMBRE (memory_add/memory_delete) → refresh
+  // mémoire. Revue finale : memory_delete répond supprime_memo (le numéro) et
+  // non plus le TEXTE du mémo — une chaîne serait routée comme une session,
+  // laissant le panneau Mémoire périmé. supprime reste exclusivement session.
   // L'ok vide (send direct, stop, continue) : rien à faire.
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
@@ -104,7 +105,7 @@ export default function Chat() {
         app.ContexteInfo() // rafraîchit les compteurs du panneau ouvert
         return
       }
-      if (d.ajoute !== undefined || (d.supprime !== undefined && typeof d.supprime === 'number')) {
+      if (d.ajoute !== undefined || d.supprime_memo !== undefined) {
         app.ListerMemoire()
         return
       }
@@ -150,16 +151,34 @@ export default function Chat() {
       ),
       souscrire('pont:statut_efface', () => envoyer({ type: 'statutEfface' })),
       souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
-        envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
+        // Revue finale : tour_fin SANS meta (garde) — formaterMeta planterait
+        // sur meta.temps ; le tour se termine quand même (bouton Arrêter,
+        // suite), seul le pied de page méta est absent.
         setEnTour(false)
         setSuiteProposee(false)
+        if (d.meta) {
+          envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
+        }
       }),
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
         setSuiteProposee(true)
       }),
-      souscrire('pont:erreur', (d: Record<string, unknown>) =>
-        envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) }),
+      souscrire('pont:erreur', (d: Record<string, unknown>) => {
+        envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
+        // Revue finale : un tour avorté par exception émet erreur SANS tour_fin
+        // — sans ce reset, la barre reste bloquée sur « Arrêter ».
+        setEnTour(false)
+      }),
+      // §7.6 : l'App Go ré-authentifie automatiquement le pont relancé après
+      // crash (pont:crash ci-dessous) avec le mot de passe retenu — l'utilisateur
+      // n'a rien à faire. Si la reprise échoue (coffre indisponible…), le signal
+      // est visible ici, jamais muet.
+      souscrire('pont:auth_erreur', (d: Record<string, unknown>) =>
+        envoyer({
+          type: 'erreur',
+          message: `Reconnexion automatique au pont échouée : ${propre(String(d.message ?? ''))}`,
+        }),
       ),
       souscrire('pont:crash', (d: Record<string, unknown>) => {
         envoyer({ type: 'crash', tentative: Number(d.tentative ?? 0) })
@@ -189,6 +208,10 @@ export default function Chat() {
             envoyer({ type: 'tourDebut' })
           }
         }
+        // Revue finale : le replay crée des blocs (arrivées de contenu) — sans
+        // retourAuBas, le compteur nonVus sort gonflé du chargement et la
+        // première remontée affiche des « nouveaux » contenus déjà lus.
+        envoyer({ type: 'retourAuBas' })
       }),
       souscrire('pont:ok', surOK),
     ]
