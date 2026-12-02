@@ -154,7 +154,16 @@ button:active {
   color: transparent;
   -webkit-text-fill-color: transparent;
   text-shadow: 0 1px 8px rgb(0 0 0 / 22%);
-  animation: aurore 2.2s ease-in-out infinite;
+  animation:
+    aurore 2.2s ease-in-out infinite,
+    fondu-generation 1.6s ease-in-out infinite;
+}
+
+/* Tokens en fondu : le texte vivant respire en transparence pendant la
+   génération, puis revient opaque au gel (fin du tour). */
+@keyframes fondu-generation {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.95; }
 }
 
 /* ── mouvement réduit : tout est coupé, l'info reste ── */
