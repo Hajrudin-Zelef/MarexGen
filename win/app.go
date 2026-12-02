@@ -41,6 +41,17 @@ type EmetteurEvenements interface {
 // silencieux) — l'appelant reçoit une réponse d'erreur, jamais un hang.
 const delaiAppelDefaut = 10 * time.Second
 
+// delaiRepriseDefaut : intervalle entre deux tentatives de re-authentification
+// après crash (§7.6) — le superviseur relance le pont après un backoff 1 s →
+// 4 s, la boucle repart donc régulièrement jusqu'à ce que le nouveau pont
+// réponde (l'écriture stdin le précède : elle est bufferisée par la pipe).
+const delaiRepriseDefaut = time.Second
+
+// essaisRepriseDefaut : plafond de tentatives de re-authentification (~30 s).
+// Au-delà : abandon silencieux — le pont est peut-être mort pour de bon
+// (surveillant épuisé) ; l'utilisateur peut toujours se reconnecter via Login.
+const essaisRepriseDefaut = 30
+
 // App, voir la doc du type ci-dessus.
 type App struct {
 	pont        ConnexionPont
@@ -51,8 +62,13 @@ type App struct {
 
 	compteur intID // ids de corrélation posés par l'App
 
-	mu        sync.Mutex
-	enAttente map[int]chan map[string]any // id → destinataire de la réponse
+	delaiReprise  time.Duration // intervalle re-authentification après crash (injectable : tests)
+	essaisReprise int           // plafond de tentatives (injectable : tests)
+
+	mu            sync.Mutex                  // protège enAttente, motDePasse et reAuthEnCours
+	enAttente     map[int]chan map[string]any // id → destinataire de la réponse
+	motDePasse    string                      // §7.6 : mot de passe validé (auth_ok), jamais argv ni log
+	reAuthEnCours bool                        // une seule boucle de re-authentification à la fois
 
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
@@ -99,6 +115,9 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		enAttente:   map[int]chan map[string]any{},
 		ferme:       make(chan struct{}),
 		finRelais:   make(chan struct{}),
+
+		delaiReprise:  delaiRepriseDefaut,
+		essaisReprise: essaisRepriseDefaut,
 	}
 }
 
@@ -134,6 +153,7 @@ func (a *App) relais() {
 			a.distribuer(ev)
 		case tentative := <-crashes:
 			a.emetteur.Emit("pont:crash", map[string]any{"tentative": tentative})
+			a.reauthentifierSiPossible()
 		case <-a.ferme:
 			return
 		}
@@ -171,6 +191,53 @@ func idDeCorrelation(ev map[string]any) (int, bool) {
 	}
 }
 
+// reauthentifierSiPossible : §7.6 (choix (a) validé par le propriétaire) — le
+// mot de passe validé (auth_ok) est gardé en mémoire par l'App et ré-injecté
+// au pont relancé UNIQUEMENT via le canal IPC (jamais en argv, jamais loggué :
+// Review Focus). Sans mot de passe stocké — crash avant toute authentification
+// réussie — rien à ré-injecter : l'utilisateur est alors sur Login (Chat n'est
+// monté qu'après auth_ok) et se reconnecte lui-même ; choix documenté : pas de
+// retour forcé à Login, un événement supplémentaire n'aurait aucun destinataire.
+//
+// Une seule boucle à la fois (crashes rapprochés) ; le nouveau pont n'existe
+// peut-être pas encore (backoff du superviseur ≤ 4 s) — chaque tentative part
+// à intervalle delaiReprise et attend une réponse courte : une écriture sans
+// réponse (pont pas encore relancé, Envoyer silencieux) → nouvelle tentative.
+// auth_ok comme auth_erreur terminent la boucle : la réponse est relayée au
+// frontend par le relais direct (distribuer) dans tous les cas.
+func (a *App) reauthentifierSiPossible() {
+	a.mu.Lock()
+	mdp := a.motDePasse
+	if mdp != "" && !a.reAuthEnCours {
+		a.reAuthEnCours = true
+	} else {
+		mdp = ""
+	}
+	a.mu.Unlock()
+	if mdp == "" {
+		return
+	}
+	go func() {
+		defer func() {
+			a.mu.Lock()
+			a.reAuthEnCours = false
+			a.mu.Unlock()
+		}()
+		for essai := 0; essai < a.essaisReprise; essai++ {
+			select {
+			case <-a.ferme:
+				return
+			default:
+			}
+			time.Sleep(a.delaiReprise)
+			cmd := map[string]any{"name": "authenticate", "password": mdp}
+			if rep := a.appelerAvecDelai(cmd, a.delaiReprise); rep != nil {
+				return
+			}
+		}
+	}()
+}
+
 // Fermer arrête le relais (contrat de fermeture, voir en tête d'App). Bloque
 // jusqu'à la mort du goroutine — sans effet de hang si le relais n'a jamais
 // été démarré. Idempotent.
@@ -192,6 +259,13 @@ func (a *App) Fermer() {
 // auth_erreur) ; les événements purs du pont ne portent pas d'id et ne
 // peuvent donc pas intercepter une réponse.
 func (a *App) appeler(cmd map[string]any) map[string]any {
+	return a.appelerAvecDelai(cmd, a.delaiAppel)
+}
+
+// appelerAvecDelai : variante à délai injecté — la re-authentification après
+// crash attend court (le pont n'existe peut-être pas encore), les appels
+// utilisateurs gardent delaiAppel.
+func (a *App) appelerAvecDelai(cmd map[string]any, delai time.Duration) map[string]any {
 	id := a.poserID(cmd)
 	dest := make(chan map[string]any, 1)
 	a.mu.Lock()
@@ -207,7 +281,7 @@ func (a *App) appeler(cmd map[string]any) map[string]any {
 	select {
 	case ev := <-dest:
 		return ev
-	case <-time.After(a.delaiAppel):
+	case <-time.After(delai):
 		return nil
 	}
 }
@@ -234,6 +308,8 @@ func (a *App) envoyer(cmd map[string]any) int {
 // Authentifier envoie authenticate et attend auth_ok/auth_erreur (10 s).
 // Délai dépassé : Reponse d'erreur locale — le pont est mort ou la commande
 // perdue (Envoyer sans pont est silencieux, choix de Task 6).
+// §7.6 : un auth_ok est retenu — le mot de passe passe dans le champ privé de
+// l'App pour être ré-injecté au pont relancé après crash (reauthentifierSiPossible).
 func (a *App) Authentifier(motDePasse string) Reponse {
 	rep := a.appeler(map[string]any{"name": "authenticate", "password": motDePasse})
 	if rep == nil {
@@ -241,6 +317,11 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 	}
 	nom, _ := rep["name"].(string)
 	message, _ := rep["message"].(string)
+	if nom == "auth_ok" {
+		a.mu.Lock()
+		a.motDePasse = motDePasse
+		a.mu.Unlock()
+	}
 	return Reponse{Nom: nom, Message: message}
 }
 

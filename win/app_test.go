@@ -244,6 +244,139 @@ func TestAuthentifierTimeout(t *testing.T) {
 	}
 }
 
+// ── re-authentification automatique après crash (§7.6) ──────────────────────
+
+// authentifierDirectement : passe auth_ok sans passer par la goroutine de
+// résultat (l'App retiendra le mot de passe pour la reprise).
+func authentifierDirectement(t *testing.T, app *App, pont *pontFactice, mdp string) {
+	t.Helper()
+	resultat := make(chan Reponse, 1)
+	go func() { resultat <- app.Authentifier(mdp) }()
+	cmd := pont.attendreCommande(t)
+	pont.events <- map[string]any{"name": "auth_ok", "id": cmd["id"]}
+	select {
+	case r := <-resultat:
+		if r.Nom != "auth_ok" {
+			t.Fatalf("Reponse = %+v, veux auth_ok", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Authentifier bloqué")
+	}
+}
+
+// Crash + relance : le pont relancé repart non authentifié — l'App doit
+// ré-émettre authenticate avec le mot de passe retenu, via le canal IPC (le
+// mot de passe ne part jamais en argv ni en log). L'auth_ok de la reprise est
+// relayé au frontend (relais direct) : l'utilisateur n'a rien à faire.
+func TestReAuthAutomatiqueApresCrash(t *testing.T) {
+	app, pont, surv, emi := nouvelleAppDeTest(t)
+	app.delaiReprise = 2 * time.Millisecond
+	app.delaiAppel = 5 * time.Second // la réponse de reprise ne doit pas expirer
+
+	authentifierDirectement(t, app, pont, "secret")
+	nAuth := pont.compte()
+
+	surv.crashes <- 1 // crash simulé → le superviseur relance le pont
+
+	// la re-authentification part automatiquement, avec le bon mot de passe
+	var reAuth map[string]any
+	echeance := time.After(time.Second)
+	for {
+		pont.mu.Lock()
+		n := len(pont.envoyees)
+		if n > nAuth {
+			reAuth = pont.envoyees[n-1]
+		}
+		pont.mu.Unlock()
+		if reAuth != nil {
+			break
+		}
+		select {
+		case <-echeance:
+			t.Fatal("aucune re-authentification automatique après crash")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if reAuth["name"] != "authenticate" || reAuth["password"] != "secret" {
+		t.Fatalf("cmd de reprise = %v, veux authenticate/password", reAuth)
+	}
+
+	// le pont relancé répond auth_ok → relais direct au frontend
+	nEmissions := func(nom string) int {
+		emi.mu.Lock()
+		defer emi.mu.Unlock()
+		c := 0
+		for _, n := range emi.noms {
+			if n == nom {
+				c++
+			}
+		}
+		return c
+	}
+	pont.repondre("auth_ok", nil)
+	echeance2 := time.After(time.Second)
+	for nEmissions("pont:auth_ok") < 2 {
+		select {
+		case <-echeance2:
+			t.Fatalf("émissions pont:auth_ok = %d, veux 2 (initiale + reprise)", nEmissions("pont:auth_ok"))
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	// la boucle de reprise est terminée (réponse reçue) : aucune commande
+	// authenticate supplémentaire ne doit partir
+	time.Sleep(10 * app.delaiReprise)
+	if n := pont.compte(); n != nAuth+1 {
+		t.Fatalf("commandes envoyées = %d, veux exactement %d (re-auth en double ?)", n, nAuth+1)
+	}
+}
+
+// Crash sans authentification préalable (l'utilisateur est sur Login) : rien à
+// ré-injecter — aucune commande authenticate automatique (choix documenté).
+func TestReAuthApresCrashSansMotDePasseRien(t *testing.T) {
+	app, pont, surv, _ := nouvelleAppDeTest(t)
+	app.delaiReprise = time.Millisecond
+
+	surv.crashes <- 1
+	time.Sleep(20 * app.delaiReprise)
+	if n := pont.compte(); n != 0 {
+		t.Fatalf("commandes envoyées = %d, veux 0 (re-auth sans mot de passe retenu ?)", n)
+	}
+}
+
+// Crashes rapprochés : une seule boucle de re-authentification en vol — le
+// pont relancé ne reçoit pas une rafale d'authenticate.
+func TestReAuthUneSeuleBouclePourCrashesRapproches(t *testing.T) {
+	app, pont, surv, _ := nouvelleAppDeTest(t)
+	app.delaiReprise = 2 * time.Millisecond
+	app.delaiAppel = 5 * time.Second
+
+	authentifierDirectement(t, app, pont, "secret")
+	nAuth := pont.compte()
+
+	surv.crashes <- 1
+	surv.crashes <- 2
+	surv.crashes <- 3
+
+	// attendre la première re-auth puis laisser la boucle se terminer (réponse)
+	echeance := time.After(time.Second)
+	for pont.compte() <= nAuth {
+		select {
+		case <-echeance:
+			t.Fatal("aucune re-authentification après les crashes")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	pont.repondre("auth_ok", nil)
+	time.Sleep(20 * app.delaiReprise)
+	if n := pont.compte(); n != nAuth+1 {
+		t.Fatalf("commandes envoyées = %d, veux %d (boucles de reprise concurrentes ?)", n, nAuth+1)
+	}
+}
+
 // ── méthodes à envoi sec ─────────────────────────────────────────────────────
 
 func TestMethodesEnvoiSec(t *testing.T) {
