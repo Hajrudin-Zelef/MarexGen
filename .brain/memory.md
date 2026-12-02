@@ -40,9 +40,9 @@ pas tout seul (contrats croisés, pièges, procédures).
   bridge_patches) — toujours fermer, même si les tests passent.
 - **Paramètres** : plan dans `doc/2026-12-02-marexgen-parametres-plan.md`
   (source d'inspiration validée : `internal/web/settings.go` de Cetas Lite,
-  copie locale `/home/sam/cetas-lite/`). 11 modules, 3 lots ; permissions =
-  consigne stricte par tour (pas de sandbox OS sans toucher au backend —
-  honnêteté requise dans l'UI et la FAQ).
+  copie locale `/home/sam/cetas-lite/`). 11 modules, 4 lots + slash ;
+  permissions = consigne stricte par tour (pas de sandbox OS sans toucher au
+  backend — honnêteté requise dans l'UI et la FAQ). Module terminé.
   - **Lot 1 livré (2026-12-02)** : socle `src/bridge_settings.py`
     (`data/parametres.json`, défauts si absent/corrompu/non-UTF-8, liste blanche,
     valeurs hors liste → défaut, atomique + retries), IPC `settings_get` /
@@ -63,6 +63,15 @@ pas tout seul (contrats croisés, pièges, procédures).
     écritures `settings_set` sérialisées (la dernière action gagne) ; les
     `pont:erreur` de commande (avec `id`) ne débloquent pas la barre d'un tour
     en cours (seules les erreurs de tour sans id le font).
+  - **Lot 2 livré** : consignes APP injectées à chaque tour (mode Chat, permission,
+    web, skills) ; modèle prioritaire réordonné à l'auth (sans écraser un choix
+    manuel `set_model`) ; volet de confirmation d'écriture (porte `RenduBrut`
+    AVANT exécution — prouvé sur open-interpreter 0.4.3 : chunks code pendant le
+    stream, `confirmation`, puis `computer.run` — `semble_ecriture`, élévation
+    lecture/chat → écriture/agent persistée côté lecteur, « autoriser cette
+    session » en RAM) ; sections API (fournisseurs/clés/prioritaire) et Compétences
+    réelles (`skills_list`) ; menu « + » alimenté par les skills du pont.
+    Échecs/hangout du gate couverts par tests (refus, session, reset, élévation).
   - **Lot 3 livré** : suivi local des dépenses (`depenses`, total + session) ;
     section Crédit API ; Coffre (`coffre_statut`, jamais les clés) + FAQ statique
     (volet, permissions, navigateur, prompt) ; réglage Navigateur (chromium =
@@ -83,22 +92,18 @@ pas tout seul (contrats croisés, pièges, procédures).
     `memory_count` + binding `CompterMemos`. UI : Oublier en deux temps
     (Échap/blur annulent), volet suppression avec compteur (nouvelle vierge si
     active supprimée), Paramètres en modale centrée (overlay/Échap/clic).
+  - **UI premium** (`win/frontend/src/effets.css`, chargé après `theme.css`) :
+    couche CSS pure — transitions, entrées (blocs, panneau, modale, carte login),
+    overlay modale flouté, micro-interactions boutons/cartes, pastille qui respire,
+    halo de génération sur le texte vivant (dégradé blanc ↔ `--accent` animé +
+    fondu d'opacité, `en-generation` sur `.flux` pendant le tour),
+    `prefers-reduced-motion` coupe tout. Convention : effets globaux ici, jamais
+    dans les CSS de composants.
   - `data/parametres.json` et `data/memoires/` sont des fichiers d'exécution
     (gitignorés), jamais des secrets : aucune valeur du coffre n'y transite.
     `skills_disponibles()` rend `None` si le dossier est momentanément illisible
     (verrou Windows) — jamais `[]` — pour ne pas effacer les skills actifs à
     l'écriture d'une autre clé.
-  - **Lot 2 livré** : consignes APP injectées à chaque tour (mode Chat, permission,
-    web, skills) ; modèle prioritaire réordonné à l'auth ; volet de confirmation
-    d'écriture (porte `RenduBrut` AVANT exécution, `semble_ecriture`, élévation
-    lecture/chat → écriture/agent persistée côté lecteur, « autoriser cette
-    session » en RAM) ; sections API (fournisseurs/clés/prioritaire) et Compétences
-    réelles (`skills_list`) ; menu « + » alimenté par les skills du pont.
-    Échecs/hangout du gate couverts par tests (refus, session, reset, élévation).
-  - Reste lot 2 : injection des consignes par tour (mode Chat, permission,
-    web, skills) et section API/Compétences réelle ; lot 3 : dépenses, Coffre,
-    FAQ, Connecteurs/Remote. Le menu « + » (fichiers/contexte/skills) reste
-    partiellement UI-only : web_defaut et permission sont maintenant persistés.
 
 ## Contrats clés
 
