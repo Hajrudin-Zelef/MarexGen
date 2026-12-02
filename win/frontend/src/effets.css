@@ -129,9 +129,10 @@ button:active {
   animation: carte-ouverte 0.25s ease-out;
 }
 
-/* ── halo de génération (aurore blanc + accent) : le bloc vivant, pendant
-   que SAM génère — dégradé animé flouté derrière le texte, teinté de la
-   palette active. Coupé avec le reste sous prefers-reduced-motion. ── */
+/* ── texte de génération (aurore blanc + accent) : le texte que SAM écrit
+   porte un dégradé blanc ↔ couleur de la palette, animé en boucle —
+   lisible sur fond clair comme sombre grâce à une ombre douce.
+   Coupé avec le reste sous prefers-reduced-motion. ── */
 @keyframes aurore {
   0% { background-position: 0% 50%; }
   50% { background-position: 100% 50%; }
@@ -139,30 +140,21 @@ button:active {
 }
 
 .flux.en-generation .bloc-vivant {
-  position: relative;
-  isolation: isolate;
-  border-radius: 10px;
-}
-
-.flux.en-generation .bloc-vivant::before {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border-radius: 13px;
-  z-index: -1;
   background: linear-gradient(
     110deg,
-    #ffffff,
-    var(--accent),
-    #ffffff,
-    var(--accent),
-    #ffffff
+    #ffffff 10%,
+    var(--accent) 35%,
+    #ffffff 55%,
+    var(--accent) 80%,
+    #ffffff 95%
   );
-  background-size: 300% 300%;
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 1px 8px rgb(0 0 0 / 22%);
   animation: aurore 2.2s ease-in-out infinite;
-  filter: blur(10px);
-  opacity: 0.55;
-  pointer-events: none;
 }
 
 /* ── mouvement réduit : tout est coupé, l'info reste ── */
