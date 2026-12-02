@@ -62,8 +62,11 @@ export function analyserSlash(texte: string): AnalyseSlash | null {
   return { nom: commande.nom, args: ligneArgs ? ligneArgs.split(/\s+/) : [] }
 }
 
-/** Suggestions pour l'autocomplétion : préfixe insensible à la casse. */
+/** Suggestions pour l'autocomplétion : préfixe insensible à la casse, sur le
+nom comme sur les aliases (/summ → /compact). */
 export function suggestionsSlash(fragment: string): CommandeSlash[] {
   const f = fragment.toLowerCase()
-  return COMMANDES_SLASH.filter((c) => c.nom.startsWith(f))
+  return COMMANDES_SLASH.filter(
+    (c) => c.nom.startsWith(f) || (c.alias ?? []).some((a) => a.startsWith(f)),
+  )
 }

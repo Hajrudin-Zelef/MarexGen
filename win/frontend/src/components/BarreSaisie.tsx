@@ -222,11 +222,19 @@ export default function BarreSaisie({
 
   // ── autocomplétion slash (lot 4) : « /… » sans espace → menu filtré ──
   const fragmentSlash = /^\//.test(texte) && !/\s/.test(texte) ? texte.slice(1) : null
-  const suggestions = fragmentSlash === null ? [] : suggestionsSlash(fragmentSlash)
+  const [slashMasque, setSlashMasque] = useState(false) // Échap : menu fermé, texte gardé
+  const suggestions =
+    fragmentSlash === null || slashMasque ? [] : suggestionsSlash(fragmentSlash)
   const [indexSuggestion, setIndexSuggestion] = useState(0)
   // Position dérivée pendant le rendu (pas d'effet) : reste dans la liste
   // quand elle rétrécit au fil de la frappe.
   const positionSuggestion = suggestions.length === 0 ? 0 : indexSuggestion % suggestions.length
+
+  function auTexte(valeur: string) {
+    surTexte(valeur)
+    setSlashMasque(false)
+    setIndexSuggestion(0)
+  }
 
   function auClavier(evenement: ClavierReact<HTMLInputElement>) {
     if (suggestions.length === 0) return
@@ -244,7 +252,7 @@ export default function BarreSaisie({
       }
     } else if (evenement.key === 'Escape') {
       evenement.preventDefault()
-      surTexte('')
+      setSlashMasque(true)
     }
   }
 
@@ -344,7 +352,7 @@ export default function BarreSaisie({
           aria-label="Message"
           placeholder="Envoyer un message…"
           value={texte}
-          onChange={(e) => surTexte(e.target.value)}
+          onChange={(e) => auTexte(e.target.value)}
           onKeyDown={auClavier}
         />
         <select className="select-modele" aria-label="Modèle" value={valeurSelect} onChange={auChangementModele}>

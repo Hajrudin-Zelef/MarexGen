@@ -1239,8 +1239,44 @@ describe('slash (lot 4 : registre + exécution)', () => {
     fireEvent.keyDown(champ, { key: 'Enter' })
     expect((champ as HTMLInputElement).value).toBe('/models ')
 
+    // Échap sur menu déjà fermé (espace tapé) : ne touche à rien
     fireEvent.keyDown(champ, { key: 'Escape' })
+    expect((champ as HTMLInputElement).value).toBe('/models ')
     await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Commandes' })).toBeNull())
+  })
+
+  it('autocomplétion : Échap ferme le menu sans effacer la frappe', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message')
+
+    fireEvent.change(champ, { target: { value: '/mod' } })
+    expect(await screen.findByRole('listbox', { name: 'Commandes' })).toBeTruthy()
+
+    fireEvent.keyDown(champ, { key: 'Escape' })
+    expect((champ as HTMLInputElement).value).toBe('/mod')
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Commandes' })).toBeNull())
+  })
+
+  it('autocomplétion : les aliases sont suggérés (/summ → /compact)', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message')
+
+    fireEvent.change(champ, { target: { value: '/summ' } })
+
+    expect(await screen.findByRole('option', { name: /\/compact/ })).toBeTruthy()
+  })
+
+  it('autocomplétion : la frappe réinitialise la position', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message')
+
+    fireEvent.change(champ, { target: { value: '/m' } })
+    await screen.findByRole('listbox', { name: 'Commandes' })
+    fireEvent.keyDown(champ, { key: 'ArrowDown' })
+    fireEvent.change(champ, { target: { value: '/mo' } })
+
+    const options = await screen.findAllByRole('option')
+    expect(options[0]?.getAttribute('aria-selected')).toBe('true')
   })
 
   it('/compact et /summarize → Compacter, rien envoyé au pont', async () => {
@@ -1269,6 +1305,14 @@ describe('slash (lot 4 : registre + exécution)', () => {
 
     expect(await screen.findByText(/Titre Test/)).toBeTruthy()
     expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('/sessions en panne → erreur visible, pas de rejet muet', async () => {
+    vi.mocked(app.ListerSessions).mockRejectedValue(new Error('pont coupé'))
+    await connecter()
+    await envoyerSlash('/sessions')
+
+    expect(await screen.findByText(/Sessions indisponibles/)).toBeTruthy()
   })
 
   it('/models → panneau Paramètres section API', async () => {
@@ -1327,6 +1371,19 @@ describe('slash (lot 4 : registre + exécution)', () => {
     expect(await screen.findByRole('heading', { name: 'Crédit API' })).toBeTruthy()
   })
 
+  it('menu avatar → Paramètres rouvre sur Apparence (pas la dernière section)', async () => {
+    await connecter()
+    await envoyerSlash('/credit')
+    expect(await screen.findByRole('heading', { name: 'Crédit API' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+
+    expect(await screen.findByRole('heading', { name: 'Apparence' })).toBeTruthy()
+  })
+
   it('/theme sombre → thème appliqué et persisté', async () => {
     await connecter()
     await envoyerSlash('/theme sombre')
@@ -1359,7 +1416,16 @@ describe('slash (lot 4 : registre + exécution)', () => {
     expect(app.Oublier).toHaveBeenCalledWith('2')
 
     await envoyerSlash('/oublier x')
-    expect(await screen.findByText(/Numéro invalide/)).toBeTruthy()
+    await envoyerSlash('/oublier 0')
+    await waitFor(() => expect(screen.getAllByText(/Numéro invalide/).length).toBe(2))
+  })
+
+  it('args excédentaires → erreur (permission, web, theme)', async () => {
+    await connecter()
+    await envoyerSlash('/permission lecture now')
+    await envoyerSlash('/theme sombre clair')
+    await waitFor(() => expect(screen.getAllByText(/Trop d’arguments/).length).toBe(2))
+    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', 'lecture')
   })
 
   it('/help → panneau Aide listant les commandes', async () => {
@@ -1379,6 +1445,16 @@ describe('slash (lot 4 : registre + exécution)', () => {
     await envoyerSlash('/sortir')
     expect(app.quitter).toHaveBeenCalledTimes(2)
     expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('/exit hors WebView2 → erreur visible au lieu d’un crash', async () => {
+    vi.mocked(app.quitter).mockImplementation(() => {
+      throw new Error('Runtime Wails indisponible')
+    })
+    await connecter()
+    await envoyerSlash('/exit')
+
+    expect(await screen.findByText(/Runtime Wails indisponible/)).toBeTruthy()
   })
 
   it('/inconnu → erreur visible, rien envoyé', async () => {

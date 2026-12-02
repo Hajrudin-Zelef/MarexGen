@@ -54,8 +54,6 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
   aide: 'Aide',
 }
 
-// Liste des skills : à brancher sur le pont (lot 5)
-
 // séquences ANSI du backend (Sortie.write Brut : ligne/ligne_propre/statut
 // partent avec DIM/BYELLOW… — RenduBrut, lui, envoie du markdown sans ANSI).
 // oxlint-disable-next-line no-control-regex : \u001b est le but même de ce filtre
@@ -418,6 +416,16 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     setPanneau('parametres')
   }, [])
 
+  // Le menu avatar rouvre toujours sur Apparence (la section est un état de
+  // navigation interne, pas une préférence persistée).
+  const ouvrirPanneauMenu = useCallback(
+    (panneau: Panneau) => {
+      if (panneau === 'parametres') setSectionParametres('apparence')
+      setPanneau(panneau)
+    },
+    [],
+  )
+
   const executerSlash = useCallback(
     (analyse: AnalyseSlash) => {
       const erreur = (message: string) => envoyer({ type: 'erreur', message })
@@ -426,27 +434,42 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           app.NouvelleSession()
           return
         case 'sessions': {
-          void app.ListerSessions().then((sessions) => {
-            if (sessions.length === 0) {
-              envoyer({ type: 'execOutput', texte: 'Aucune session.\n' })
-              return
-            }
-            for (const session of sessions) {
-              envoyer({ type: 'execOutput', texte: `• ${session.titre || 'Sans titre'}\n` })
-            }
-          })
+          void app
+            .ListerSessions()
+            .then((sessions) => {
+              if (sessions.length === 0) {
+                envoyer({ type: 'execOutput', texte: 'Aucune session.\n' })
+                return
+              }
+              for (const session of sessions) {
+                envoyer({ type: 'execOutput', texte: `• ${session.titre || 'Sans titre'}\n` })
+              }
+            })
+            .catch((e: unknown) => {
+              erreur(
+                `Sessions indisponibles : ${e instanceof Error ? e.message : 'pont injoignable'}.`,
+              )
+            })
           return
         }
         case 'compact':
           app.Compacter()
           return
         case 'exit':
-          app.quitter()
+          try {
+            app.quitter()
+          } catch (e: unknown) {
+            erreur(e instanceof Error ? e.message : 'Quitter impossible.')
+          }
           return
         case 'models':
           ouvrirSectionParametres('api')
           return
         case 'permission': {
+          if (analyse.args.length > 1) {
+            erreur(`Trop d’arguments : /permission [auto|lecture|ecriture].`)
+            return
+          }
           const valeur = (analyse.args[0] ?? '').toLowerCase()
           if (!valeur) {
             ouvrirSectionParametres('agent')
@@ -466,6 +489,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           changerParametre('mode_agent', 'agent')
           return
         case 'web': {
+          if (analyse.args.length > 1) {
+            erreur(`Trop d’arguments : /web [on|off].`)
+            return
+          }
           const valeur = (analyse.args[0] ?? '').toLowerCase()
           if (!valeur) {
             changerParametre('web_defaut', !webSearch)
@@ -486,6 +513,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           ouvrirSectionParametres('competences')
           return
         case 'theme': {
+          if (analyse.args.length > 1) {
+            erreur(`Trop d’arguments : /theme [clair|sombre].`)
+            return
+          }
           const valeur = (analyse.args[0] ?? '').toLowerCase()
           if (!valeur) {
             changerParametre('theme', parametres.theme === 'sombre' ? 'clair' : 'sombre')
@@ -518,8 +549,8 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           return
         case 'oublier': {
           const numero = analyse.args[0] ?? ''
-          if (!/^\d+$/.test(numero)) {
-            erreur(`Numéro invalide : ${numero || '—'} (/oublier <n>).`)
+          if (analyse.args.length > 1 || !/^[1-9]\d*$/.test(numero)) {
+            erreur(`Numéro invalide : ${numero || '—'} (/oublier <n>, n ≥ 1).`)
             return
           }
           app.Oublier(numero)
@@ -625,7 +656,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       <Sidebar
         sessions={sessions}
         panneauActif={panneau}
-        surPanneau={setPanneau}
+        surPanneau={ouvrirPanneauMenu}
         surNouvelleSession={nouvelleSession}
         surOuvrirSession={ouvrirSession}
         surSupprimerSession={supprimerSession}
