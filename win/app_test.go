@@ -632,3 +632,145 @@ func TestFermerTermineLeRelaisSansFermerLeCanal(t *testing.T) {
 		t.Fatal("Fermer bloqué : le relais attend un canal d'événements jamais fermé")
 	}
 }
+
+// ── paramètres (settings_get / settings_set, lot 1) ─────────────────────────
+
+func TestParametresLireParseLaReponse(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan *Parametres, 1)
+	go func() { resultat <- app.ParametresLire() }()
+
+	cmd := pont.attendreCommande(t)
+	if cmd["name"] != "settings_get" {
+		t.Fatalf("cmd = %v, veux settings_get", cmd)
+	}
+	pont.repondre("ok", map[string]any{"parametres": map[string]any{
+		"theme":              "sombre",
+		"palette":            "violet",
+		"modele_prioritaire": "a-mini",
+		"web_defaut":         false,
+		"mode_agent":         "chat",
+		"permission":         "lecture",
+		"skills_actifs":      []any{"code-review", "tdd-workflow"},
+	}})
+
+	select {
+	case lu := <-resultat:
+		if lu == nil {
+			t.Fatal("ParametresLire = nil, veux l'objet parsé")
+		}
+		p := *lu
+		veu := Parametres{
+			Theme: "sombre", Palette: "violet", ModelePrioritaire: "a-mini",
+			WebDefaut: false, ModeAgent: "chat", Permission: "lecture",
+			SkillsActifs: []string{"code-review", "tdd-workflow"},
+		}
+		if !reflect.DeepEqual(p, veu) {
+			t.Fatalf("ParametresLire = %+v, veux %+v", p, veu)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ParametresLire bloqué sans réponse")
+	}
+}
+
+func TestParametresLireTimeoutRendNil(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 50 * time.Millisecond
+
+	p := app.ParametresLire()
+
+	if p != nil {
+		t.Fatalf("ParametresLire timeout = %+v, veux nil (pas de faux défauts)", p)
+	}
+}
+
+func TestParametresLireErreurDuPontRendNil(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan *Parametres, 1)
+	go func() { resultat <- app.ParametresLire() }()
+
+	pont.attendreCommande(t)
+	pont.repondre("erreur", map[string]any{"message": "non authentifié"})
+
+	select {
+	case p := <-resultat:
+		if p != nil {
+			t.Fatalf("ParametresLire erreur = %+v, veux nil", p)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ParametresLire bloqué sans réponse")
+	}
+}
+
+func TestParametresEcrireEnvoieCleEtValeur(t *testing.T) {
+	cas := []struct {
+		nom    string
+		cle    string
+		valeur any
+	}{
+		{"chaîne", "theme", "sombre"},
+		{"booléen", "web_defaut", false},
+		{"liste", "skills_actifs", []string{"code-review"}},
+		// chemin réel Wails : un tableau JS arrive en []any (pas []string)
+		{"liste any (Wails)", "skills_actifs", []any{"code-review"}},
+	}
+	for _, c := range cas {
+		t.Run(c.nom, func(t *testing.T) {
+			app, pont, _, _ := nouvelleAppDeTest(t)
+
+			resultat := make(chan Reponse, 1)
+			go func() { resultat <- app.ParametresEcrire(c.cle, c.valeur) }()
+
+			cmd := pont.attendreCommande(t)
+			if cmd["name"] != "settings_set" || cmd["cle"] != c.cle {
+				t.Fatalf("cmd = %v, veux settings_set/%s", cmd, c.cle)
+			}
+			if !reflect.DeepEqual(cmd["valeur"], c.valeur) {
+				t.Fatalf("valeur envoyée = %v (%T), veux %v (%T)",
+					cmd["valeur"], cmd["valeur"], c.valeur, c.valeur)
+			}
+			pont.repondre("ok", map[string]any{"parametres": map[string]any{"theme": "clair"}})
+
+			select {
+			case r := <-resultat:
+				if r.Nom != "ok" {
+					t.Fatalf("Reponse = %+v, veux ok", r)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("ParametresEcrire bloqué sans réponse")
+			}
+		})
+	}
+}
+
+func TestParametresEcrireErreurDuPont(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan Reponse, 1)
+	go func() { resultat <- app.ParametresEcrire("pirate", 1) }()
+
+	pont.attendreCommande(t)
+	pont.repondre("erreur", map[string]any{"message": "clé inconnue"})
+
+	select {
+	case r := <-resultat:
+		if r.Nom != "erreur" || r.Message != "clé inconnue" {
+			t.Fatalf("Reponse = %+v, veux erreur/clé inconnue", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ParametresEcrire bloqué sans réponse")
+	}
+}
+
+func TestParametresEcrireTimeoutRendErreur(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 50 * time.Millisecond
+
+	r := app.ParametresEcrire("theme", "sombre")
+
+	if r.Nom != "erreur" || r.Message == "" {
+		t.Fatalf("Reponse = %+v, veux erreur avec message", r)
+	}
+}

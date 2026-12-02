@@ -54,6 +54,26 @@ from bridge_events import SortieEvenements
 from bridge_patches import appliquer_patches
 from bridge_protocol import decoder_ligne, encoder_ligne
 from bridge_sessions import Sessions, _maintenant_iso
+from bridge_settings import CLES as CLES_PARAMETRES
+from bridge_settings import Parametres
+
+
+DOSSIER_SKILLS = os.path.join(RACINE, ".agent", "skills")
+
+
+def skills_disponibles():
+    """Noms des skills réels (dossier avec un SKILL.md) — liste blanche de
+    ``skills_actifs``. ``None`` si le dossier est INCONNU (OSError : verrou
+    transitoire Windows) : ne jamais confondre avec ``[]`` (dossier vide), sous
+    peine d'effacer les skills actifs à la première écriture d'une autre clé."""
+    try:
+        noms = os.listdir(DOSSIER_SKILLS)
+    except OSError:
+        return None
+    return sorted(
+        nom for nom in noms
+        if os.path.isfile(os.path.join(DOSSIER_SKILLS, nom, "SKILL.md"))
+    )
 
 
 def identifiant_valide(sid):
@@ -81,6 +101,8 @@ class Pont:
         self.historique = []
         self.session_active = None
         self.sessions = self.injection.get("sessions") or Sessions()
+        self.parametres_store = self.injection.get("parametres") or Parametres()
+        self.parametres = self.parametres_store.charger(skills=skills_disponibles())
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
         self.tour_actif = False             # un tour tourne sur le thread principal
                                             # (lecture lecteur, écriture thread principal :
@@ -201,6 +223,10 @@ class Pont:
             self.commande_list_models(commande)
         elif nom == "set_model":
             self.commande_set_model(commande)
+        elif nom == "settings_get":
+            self.repondre(commande, parametres=self.parametres, source="lecture")
+        elif nom == "settings_set":
+            self.commande_settings_set(commande)
         else:
             self.repondre(commande, "erreur", message=f"commande inconnue : {nom}")
 
@@ -264,7 +290,27 @@ class Pont:
             self.repondre(commande, "auth_erreur", message="Aucune clé API dans le coffre")
             return
         self.authentifie = True
+        self.normaliser_modele_prioritaire()
         self.repondre(commande, "auth_ok")
+
+    def normaliser_modele_prioritaire(self):
+        """Plan §3 : le modèle prioritaire doit être "" ou un label réel des
+        slots. Une valeur posée avant l'auth (slots inconnus) est revalidée ici
+        et purgée/persistée si le fournisseur ne la propose plus."""
+        if self.etat is None:
+            return
+        valeur = self.parametres.get("modele_prioritaire") or ""
+        labels = [s.label for s in self.etat.slots]
+        if not valeur or valeur in labels:
+            return
+        try:
+            self.parametres = self.parametres_store.definir(
+                "modele_prioritaire", "", labels_modeles=labels,
+                skills=skills_disponibles())
+        except Exception as e:      # noqa : un disque en échec ne bloque pas l'auth
+            self.parametres["modele_prioritaire"] = ""
+            self.emettre({"name": "erreur",
+                          "message": f"paramètres non enregistrés : {e}"})
 
     def construire_moteur(self, secrets):
         """Slots, Etat, Voyant réel (ses statuts périodiques sont acceptés par l'UI),
@@ -423,6 +469,28 @@ class Pont:
             return
         slots.insert(0, slots.pop(index))       # comme /modeles du CLI
         self.repondre(commande, modele=slots[0].label)
+
+    def commande_settings_set(self, commande):
+        """settings_set {cle, valeur} : clé inconnue → erreur ; valeur hors
+        liste → défaut (validation bridge_settings) ; écriture atomique puis
+        retour de l'objet complet (l'UI se recale sur la vérité validée)."""
+        cle = commande.get("cle")
+        if cle not in CLES_PARAMETRES:
+            self.repondre(commande, "erreur", message=f"clé de paramètre inconnue : {cle}")
+            return
+        labels = None
+        if self.authentifie and self.etat is not None:
+            labels = [s.label for s in self.etat.slots]
+        try:
+            self.parametres = self.parametres_store.definir(
+                cle, commande.get("valeur"),
+                labels_modeles=labels,
+                skills=skills_disponibles(),
+            )
+        except Exception as e:      # noqa : une commande reçoit toujours une réponse
+            self.repondre(commande, "erreur", message=str(e))
+            return
+        self.repondre(commande, parametres=self.parametres, source="ecriture")
 
     def commande_list_models(self, commande):
         """Read-only (ruling Task 5-fix2) : instantané des slots pour le

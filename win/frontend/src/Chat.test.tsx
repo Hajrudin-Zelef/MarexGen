@@ -3,8 +3,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import App from './App'
 import { app, souscrire } from './wails'
 import type { SessionInfo } from './wails'
+import { PARAMETRES_DEFAUT } from './parametres'
 
-// Double du seam Task 8 : les 16 bindings en vi.fn() et un `souscrire` qui
+// Double du seam Task 8 : les bindings en vi.fn() et un `souscrire` qui
 // enregistre UN callback par nom d'événement (contrat wails.ts : EventsOff
 // retire tous les listeners du nom — un abonné par nom et par écran).
 vi.mock('./wails', () => ({
@@ -26,6 +27,8 @@ vi.mock('./wails', () => ({
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
     Deconnecter: vi.fn(),
+    ParametresLire: vi.fn(),
+    ParametresEcrire: vi.fn(),
   },
   souscrire: vi.fn(),
 }))
@@ -40,6 +43,7 @@ function emettre(nomPont: string, data: Record<string, unknown> = {}): void {
 }
 
 beforeEach(() => {
+  localStorage.clear()
   ecouteurs.clear()
   vi.mocked(souscrire).mockImplementation((nom: string, cb: (data: unknown) => void) => {
     ecouteurs.set(nom, cb)
@@ -49,6 +53,8 @@ beforeEach(() => {
   })
   vi.mocked(app.ListerSessions).mockResolvedValue([])
   vi.mocked(app.ListerModeles).mockResolvedValue(undefined)
+  vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT })
+  vi.mocked(app.ParametresEcrire).mockResolvedValue({ nom: 'ok' })
 })
 
 afterEach(() => {
@@ -67,6 +73,11 @@ async function connecter(): Promise<void> {
   // leur enregistrement, sinon le premier emettre() du test peut courir avant
   // que l'effet n'ait flushé (flocon observé au hasard selon la machine).
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
+  // Les paramètres sont lus dans le même effet de montage : attendre leur
+  // application pour que les bascules de la barre soient initialisées avant
+  // toute interaction du test (thème, palette, web, permission).
+  await waitFor(() => expect(app.ParametresLire).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(document.querySelector('.ecran-chat')).toBeTruthy())
 }
 
 describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
@@ -292,7 +303,16 @@ describe('menu « + » (retour test Win11 : fichiers/skills/contexte/recherche w
   }
 
   it('le menu s\'ouvre avec ses 4 entrées, la recherche web bascule (globe actif)', async () => {
+    // défaut persistant désactivé : le clic active la recherche (sinon il la couperait)
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, web_defaut: false })
     const menu = await ouvrirMenuPlus()
+
+    // la lecture a appliqué web_defaut=false (l'amorce locale était true)
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Recherche web' }).getAttribute('aria-pressed')).toBe(
+        'false',
+      ),
+    )
 
     expect(menu).toBeTruthy()
     expect(menu.textContent).toContain('Ajouter des fichiers…')
@@ -305,6 +325,7 @@ describe('menu « + » (retour test Win11 : fichiers/skills/contexte/recherche w
     expect(within(menu).getByText('activée ✓')).toBeTruthy()
     const globe = screen.getByRole('button', { name: 'Recherche web' })
     expect(globe.getAttribute('aria-pressed')).toBe('true')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('web_defaut', true))
   })
 
   it('sous-menu Contexte : les tailles se cochent/décochent', async () => {
@@ -603,5 +624,215 @@ describe('(c) mot de passe faux → retour à la connexion avec erreur inline', 
     expect(alerte.textContent).toContain('Mot de passe refusé.')
     expect(alerte.closest('.carte-login')).toBeTruthy()
     expect(screen.queryByText('Sessions récentes')).toBeNull()
+  })
+})
+
+describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
+  async function ouvrirParametres(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    const menu = entree.closest('.menu-avatar') as HTMLElement
+    fireEvent.click(within(menu).getByText('Paramètres'))
+    return document.querySelector('.panneau-parametres') as HTMLElement
+  }
+
+  it('le panneau Paramètres expose ses 9 sections, Apparence par défaut', async () => {
+    const panneau = await ouvrirParametres()
+
+    for (const nom of [
+      'Apparence',
+      'Agent',
+      'API et Modèles',
+      'Compétences',
+      'Crédit API',
+      'Coffre',
+      'FAQ',
+      'Connecteurs',
+      'Remote',
+    ]) {
+      expect(within(panneau).getByRole('button', { name: nom })).toBeTruthy()
+    }
+    expect(within(panneau).getByRole('heading', { name: 'Apparence' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Clair' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('thème Sombre → data-theme immédiat + persistance settings_set', async () => {
+    const panneau = await ouvrirParametres()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Sombre' }))
+
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('theme', 'sombre'))
+    // miroir local : permet d'appliquer le thème avant la réponse du pont au
+    // prochain lancement (pas de flash clair → sombre).
+    expect(localStorage.getItem('marexgen:theme')).toBe('sombre')
+  })
+
+  it('amorce le thème depuis localStorage avant la réponse du pont (pas de flash)', async () => {
+    localStorage.setItem('marexgen:theme', 'sombre')
+    localStorage.setItem('marexgen:palette', 'violet')
+    vi.mocked(app.ParametresLire).mockImplementation(() => new Promise(() => {}))
+    vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
+
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+    await screen.findByText('Sessions récentes')
+
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-palette')).toBe('violet')
+    // bascules initialisées depuis la même amorce (web_defaut=true par défaut)
+    expect(screen.getByRole('button', { name: 'Recherche web' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+  })
+
+  it('palette Violet → data-palette immédiat + persistance settings_set', async () => {
+    const panneau = await ouvrirParametres()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Violet' }))
+
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-palette')).toBe('violet')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('palette', 'violet'))
+  })
+
+  it('au montage : thème/palette persistés appliqués et globe initialisé depuis web_defaut', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({
+      ...PARAMETRES_DEFAUT,
+      theme: 'sombre',
+      palette: 'vert',
+      web_defaut: true,
+    })
+    await connecter()
+
+    await waitFor(() => expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre'))
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-palette')).toBe('vert')
+    expect(screen.getByRole('button', { name: 'Recherche web' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('icône Permissions : cycle Auto → Lecture seule → Écriture → Auto, persisté', async () => {
+    await connecter()
+
+    const bouton = screen.getByRole('button', { name: /Permissions/ })
+    expect(bouton.getAttribute('aria-label')).toBe('Permissions : Auto')
+
+    fireEvent.click(bouton)
+    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Lecture seule' }))
+    expect(screen.getByRole('button', { name: 'Permissions : Écriture' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Écriture' }))
+    expect(screen.getByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
+  })
+
+  it('section Agent : mode, permission et recherche web par défaut persistés', async () => {
+    const panneau = await ouvrirParametres()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Chat' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_agent', 'chat'))
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Lecture seule' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'lecture'))
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Recherche web par défaut' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('web_defaut', false))
+  })
+
+  it('réconciliation : une réponse pont:ok {parametres} recale l’UI (thème)', async () => {
+    const panneau = await ouvrirParametres()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Sombre' }))
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
+
+    // le pont répond avec sa vérité validée (ex. thème clair)
+    emettre('ok', { parametres: { ...PARAMETRES_DEFAUT, theme: 'clair' } })
+
+    await waitFor(() =>
+      expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('clair'),
+    )
+  })
+
+  it('course au montage : une action utilisateur n’est pas écrasée par la lecture initiale', async () => {
+    let resoudre!: (p: typeof PARAMETRES_DEFAUT) => void
+    vi.mocked(app.ParametresLire).mockImplementation(
+      () => new Promise((resolve) => { resoudre = resolve }),
+    )
+    await connecter()
+
+    const globe = screen.getByRole('button', { name: 'Recherche web' })
+    fireEvent.click(globe) // action utilisateur avant la réponse de lecture
+    expect(globe.getAttribute('aria-pressed')).toBe('false')
+
+    // lecture initiale périmée (web=true, l'amorce) : ne doit PAS écraser le clic
+    emettre('ok', { source: 'lecture', parametres: { ...PARAMETRES_DEFAUT, web_defaut: true } })
+    resoudre({ ...PARAMETRES_DEFAUT, web_defaut: true })
+    await Promise.resolve()
+
+    expect(globe.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('une réponse d’écriture est appliquée même reçue avant la résolution de la lecture', async () => {
+    let resoudre!: (p: typeof PARAMETRES_DEFAUT) => void
+    vi.mocked(app.ParametresLire).mockImplementation(
+      () => new Promise((resolve) => { resoudre = resolve }),
+    )
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recherche web' }))
+    // réponse du settings_set (source écriture) avant que la lecture ne résolve
+    emettre('ok', {
+      source: 'ecriture',
+      parametres: { ...PARAMETRES_DEFAUT, theme: 'sombre', web_defaut: false },
+    })
+    await waitFor(() =>
+      expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre'),
+    )
+
+    // la lecture périmée arrive ensuite : elle ne doit rien écraser
+    resoudre({ ...PARAMETRES_DEFAUT, theme: 'clair', web_defaut: true })
+    await Promise.resolve()
+
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
+    expect(screen.getByRole('button', { name: 'Recherche web' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    )
+  })
+
+  it('écritures settings_set sérialisées : la dernière action est la dernière écrite', async () => {
+    const panneau = await ouvrirParametres()
+    const evenements: string[] = []
+    vi.mocked(app.ParametresEcrire).mockImplementation(async (_cle, valeur) => {
+      evenements.push(`debut:${String(valeur)}`)
+      // la première écriture est lente : sans sérialisation, la seconde la
+      // dépasserait et le fichier finirait sur le clic perdant.
+      if (valeur === 'violet') await new Promise((r) => setTimeout(r, 20))
+      evenements.push(`fin:${String(valeur)}`)
+      return { nom: 'ok' }
+    })
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Violet' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Rouge' }))
+
+    await waitFor(() =>
+      expect(evenements).toEqual(['debut:violet', 'fin:violet', 'debut:rouge', 'fin:rouge']),
+    )
+  })
+
+  it('pont:erreur de COMMANDE (avec id) ne termine pas le tour en cours', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    await screen.findByRole('button', { name: 'Arrêter' })
+
+    emettre('erreur', { id: 42, message: 'clé de paramètre inconnue' })
+
+    expect(screen.getByRole('button', { name: 'Arrêter' })).toBeTruthy()
   })
 })

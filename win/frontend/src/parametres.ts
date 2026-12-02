@@ -1,0 +1,118 @@
+// Modèle des paramètres MarexGen — miroir de src/bridge_settings.py et
+// win/app.go (struct Parametres). Une seule source pour les types, les
+// défauts, les libellés et les palettes d'accent.
+
+export interface Parametres {
+  theme: string
+  palette: string
+  modele_prioritaire: string
+  web_defaut: boolean
+  mode_agent: string
+  permission: string
+  skills_actifs: string[]
+}
+
+export const PARAMETRES_DEFAUT: Parametres = {
+  theme: 'clair',
+  palette: 'bleu',
+  modele_prioritaire: '',
+  web_defaut: true,
+  mode_agent: 'agent',
+  permission: 'auto',
+  skills_actifs: [],
+}
+
+export interface PaletteInfo {
+  id: string
+  nom: string
+  // Couleur d'aperçu de la pastille (thème clair ; le CSS ajuste en sombre).
+  couleur: string
+}
+
+// Mêmes identifiants que PALETTES dans src/bridge_settings.py.
+export const PALETTES: PaletteInfo[] = [
+  { id: 'bleu', nom: 'Bleu', couleur: '#1e6feb' },
+  { id: 'violet', nom: 'Violet', couleur: '#7c3aed' },
+  { id: 'vert', nom: 'Vert', couleur: '#0e9f6e' },
+  { id: 'vert_pur', nom: 'Vert pur', couleur: '#16a34a' },
+  { id: 'bleu_ocean', nom: 'Bleu océan', couleur: '#0e7490' },
+  { id: 'jaune_or', nom: 'Jaune or', couleur: '#b45309' },
+  { id: 'rouge', nom: 'Rouge', couleur: '#dc2626' },
+]
+
+export type Permission = 'auto' | 'lecture' | 'ecriture'
+
+export const PERMISSIONS: Array<{ id: Permission; nom: string; description: string }> = [
+  { id: 'auto', nom: 'Auto', description: 'SAM décide quand exécuter du code.' },
+  {
+    id: 'lecture',
+    nom: 'Lecture seule',
+    description: 'Consulter et lire, sans écrire ni modifier de fichiers.',
+  },
+  { id: 'ecriture', nom: 'Écriture', description: 'Toutes les actions sont autorisées.' },
+]
+
+export function libellePermission(permission: string): string {
+  return PERMISSIONS.find((p) => p.id === permission)?.nom ?? 'Auto'
+}
+
+// Miroir local du thème : permet d'appliquer la bonne couleur AVANT la réponse
+// IPC (settings_get) au lancement, donc sans flash clair → sombre. La source de
+// vérité reste data/parametres.json ; ce miroir est réécrit à chaque lecture.
+const CLE_THEME_LOCAL = 'marexgen:theme'
+
+export function themeAmorce(): string {
+  try {
+    return localStorage.getItem(CLE_THEME_LOCAL) === 'sombre' ? 'sombre' : 'clair'
+  } catch {
+    return 'clair' // stockage indisponible : défaut
+  }
+}
+
+export function memoriserTheme(theme: string): void {
+  try {
+    localStorage.setItem(CLE_THEME_LOCAL, theme === 'sombre' ? 'sombre' : 'clair')
+  } catch {
+    // stockage indisponible (WebView restreinte) : le pont reste la vérité
+  }
+}
+
+// Même miroir pour la palette : évite un flash bleu → palette persistée.
+const CLE_PALETTE_LOCAL = 'marexgen:palette'
+
+export function paletteAmorce(): string {
+  try {
+    const valeur = localStorage.getItem(CLE_PALETTE_LOCAL)
+    if (PALETTES.some((p) => p.id === valeur)) return valeur as string
+    return 'bleu'
+  } catch {
+    return 'bleu'
+  }
+}
+
+export function memoriserPalette(palette: string): void {
+  try {
+    localStorage.setItem(CLE_PALETTE_LOCAL, palette)
+  } catch {
+    // stockage indisponible : le pont reste la vérité
+  }
+}
+
+// parametresAmorce : état utilisable dès le premier rendu, avant toute réponse
+// IPC (thème/palette mémorisés localement, le reste aux défauts). Le pont
+// remplace ensuite par la vérité validée ; un pont muet laisse cet état.
+export function parametresAmorce(): Parametres {
+  return {
+    ...PARAMETRES_DEFAUT,
+    theme: themeAmorce(),
+    palette: paletteAmorce(),
+    skills_actifs: [],
+  }
+}
+
+// cyclePermission : Auto → Lecture seule → Écriture → Auto (icône de la barre).
+export function cyclePermission(permission: string): Permission {
+  const index = PERMISSIONS.findIndex((p) => p.id === permission)
+  const suivant = PERMISSIONS[(index + 1) % PERMISSIONS.length]
+  return suivant?.id ?? 'auto'
+}

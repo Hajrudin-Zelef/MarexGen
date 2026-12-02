@@ -109,6 +109,28 @@ type SessionInfo struct {
 	Modifie string `json:"modifié"`
 }
 
+// Parametres : miroir exact de l'objet settings de src/bridge_settings.py.
+// Champs à clés plates (accent inclus) ; SkillsActifs jamais nil (Wails
+// sérialiserait null côté JS).
+type Parametres struct {
+	Theme             string   `json:"theme"`
+	Palette           string   `json:"palette"`
+	ModelePrioritaire string   `json:"modele_prioritaire"`
+	WebDefaut         bool     `json:"web_defaut"`
+	ModeAgent         string   `json:"mode_agent"`
+	Permission        string   `json:"permission"`
+	SkillsActifs      []string `json:"skills_actifs"`
+}
+
+// parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
+// si le pont ne répond pas (l'UI reste utilisable, jamais un null).
+func parametresDefaut() Parametres {
+	return Parametres{
+		Theme: "clair", Palette: "bleu", WebDefaut: true,
+		ModeAgent: "agent", Permission: "auto", SkillsActifs: []string{},
+	}
+}
+
 // NouvelleApp prépare l'app : bindings, relais non démarré.
 func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur EmetteurEvenements) *App {
 	return &App{
@@ -476,4 +498,72 @@ func (a *App) ListerModeles() {
 // réponse pont:ok {modele}).
 func (a *App) ChoisirModele(index int) {
 	a.envoyer(map[string]any{"name": "set_model", "index": index})
+}
+
+// ── paramètres (settings_get / settings_set) ─────────────────────────────────
+
+// ParametresLire lit les paramètres persistés (réponse corrélée
+// pont:ok {parametres}). nil si le pont ne répond pas ou répond erreur :
+// l'UI garde alors son amorçage local au lieu de traiter des défauts
+// fabriqués comme une vérité.
+func (a *App) ParametresLire() *Parametres {
+	rep := a.appeler(map[string]any{"name": "settings_get"})
+	if rep == nil {
+		return nil
+	}
+	if nom, _ := rep["name"].(string); nom != "ok" {
+		return nil
+	}
+	p := parametresDepuis(rep["parametres"])
+	return &p
+}
+
+// parametresDepuis : conversion tolérante de la carte JSON du pont (types
+// absents ou inattendus → défauts champ par champ).
+func parametresDepuis(brut any) Parametres {
+	p := parametresDefaut()
+	d, _ := brut.(map[string]any)
+	if d == nil {
+		return p
+	}
+	if v, ok := d["theme"].(string); ok && v != "" {
+		p.Theme = v
+	}
+	if v, ok := d["palette"].(string); ok && v != "" {
+		p.Palette = v
+	}
+	if v, ok := d["modele_prioritaire"].(string); ok {
+		p.ModelePrioritaire = v
+	}
+	if v, ok := d["web_defaut"].(bool); ok {
+		p.WebDefaut = v
+	}
+	if v, ok := d["mode_agent"].(string); ok && v != "" {
+		p.ModeAgent = v
+	}
+	if v, ok := d["permission"].(string); ok && v != "" {
+		p.Permission = v
+	}
+	if brut, ok := d["skills_actifs"].([]any); ok {
+		skills := make([]string, 0, len(brut))
+		for _, item := range brut {
+			if nom, ok := item.(string); ok && nom != "" {
+				skills = append(skills, nom)
+			}
+		}
+		p.SkillsActifs = skills
+	}
+	return p
+}
+
+// ParametresEcrire envoie settings_set {cle, valeur} (valeur JSON quelconque :
+// booléen, chaîne, liste) et attend la réponse validée du pont.
+func (a *App) ParametresEcrire(cle string, valeur any) Reponse {
+	rep := a.appeler(map[string]any{"name": "settings_set", "cle": cle, "valeur": valeur})
+	if rep == nil {
+		return Reponse{Nom: "erreur", Message: "le pont ne répond pas"}
+	}
+	nom, _ := rep["name"].(string)
+	message, _ := rep["message"].(string)
+	return Reponse{Nom: nom, Message: message}
 }

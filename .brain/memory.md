@@ -1,6 +1,6 @@
 # Mémoire MarexGen — notes consolidées (implémentation phase 1)
 
-Dernière mise à jour : revue finale + fixes (2026-12-02). Sources de vérité : le code
+Dernière mise à jour : lot 1 Paramètres livré (2026-12-02). Sources de vérité : le code
 (`src/bridge*.py`, `win/`), la conception (`doc/2026-12-01-marexgen-chat-design.md`,
 décisions §2/§5/§7 font foi) et ce fichier. Ce document = ce que le code ne dit
 pas tout seul (contrats croisés, pièges, procédures).
@@ -38,8 +38,39 @@ pas tout seul (contrats croisés, pièges, procédures).
 - **Leçon test** : un test de harnais `Pont` qui ne ferme pas le pont
   (`p.fermer()` = EOF) laisse les patches appliqués (leak vers
   bridge_patches) — toujours fermer, même si les tests passent.
-- **Paramètres** : module souhaité par le propriétaire, calqué sur celui de
-  Cetas Lite (source à récupérer depuis sa machine Windows) — phase à venir.
+- **Paramètres** : plan dans `doc/2026-12-02-marexgen-parametres-plan.md`
+  (source d'inspiration validée : `internal/web/settings.go` de Cetas Lite,
+  copie locale `/home/sam/cetas-lite/`). 11 modules, 3 lots ; permissions =
+  consigne stricte par tour (pas de sandbox OS sans toucher au backend —
+  honnêteté requise dans l'UI et la FAQ).
+  - **Lot 1 livré (2026-12-02)** : socle `src/bridge_settings.py`
+    (`data/parametres.json`, défauts si absent/corrompu/non-UTF-8, liste blanche,
+    valeurs hors liste → défaut, atomique + retries), IPC `settings_get` /
+    `settings_set` (clé inconnue → erreur, skills filtrés/élagués sur
+    `.agent/skills`, modèle prioritaire revalidé/persisté à l'auth), bindings Go
+    `ParametresLire` / `ParametresEcrire`, panneau multi-sections
+    (`Parametres.tsx`), thème sombre complet du chat + 7 palettes + hljs dark,
+    barre : globe et bouclier de permission initialisés depuis les réglages et
+    persistés. Contrat de lecture : `settings_get` répond même sans
+    authentification et porte `source="lecture"` (les réponses `settings_set`
+    portent `source="ecriture"` — l'UI distingue une lecture périmée d'une
+    écriture validée) ; côté Go, `ParametresLire` rend `nil` si le pont ne
+    répond pas (jamais des défauts fabriqués), l'UI démarre sur
+    `parametresAmorce()` (défauts + miroirs localStorage).
+  - **Frontend, pièges traités** : miroirs localStorage `marexgen:theme` /
+    `marexgen:palette` pour peindre avant la réponse IPC (pas de flash) ;
+    une lecture initiale périmée n'écrase jamais une action utilisateur ;
+    écritures `settings_set` sérialisées (la dernière action gagne) ; les
+    `pont:erreur` de commande (avec `id`) ne débloquent pas la barre d'un tour
+    en cours (seules les erreurs de tour sans id le font).
+  - `data/parametres.json` est un fichier d'exécution (gitignoré), jamais un
+    secret : aucune valeur du coffre n'y transite. `skills_disponibles()` rend
+    `None` si le dossier est momentanément illisible (verrou Windows) — jamais
+    `[]` — pour ne pas effacer les skills actifs à l'écriture d'une autre clé.
+  - Reste lot 2 : injection des consignes par tour (mode Chat, permission,
+    web, skills) et section API/Compétences réelle ; lot 3 : dépenses, Coffre,
+    FAQ, Connecteurs/Remote. Le menu « + » (fichiers/contexte/skills) reste
+    partiellement UI-only : web_defaut et permission sont maintenant persistés.
 
 ## Contrats clés
 

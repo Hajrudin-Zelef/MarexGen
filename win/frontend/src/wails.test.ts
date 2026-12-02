@@ -7,6 +7,8 @@ import { app, souscrire } from './wails'
 const appGo = {
   Authentifier: vi.fn(),
   ListerSessions: vi.fn(),
+  ParametresLire: vi.fn(),
+  ParametresEcrire: vi.fn(),
 }
 const runtime = {
   EventsOn: vi.fn(),
@@ -82,5 +84,66 @@ describe('souscrire (événements pont:*)', () => {
     desabonner()
 
     expect(runtime.EventsOff).toHaveBeenCalledWith('pont:texte_delta')
+  })
+})
+
+describe('paramètres (bindings lot 1)', () => {
+  it('ParametresLire délègue au binding Go et transmet l’objet', async () => {
+    installerRuntime()
+    const reglages = {
+      theme: 'sombre',
+      palette: 'violet',
+      modele_prioritaire: '',
+      web_defaut: false,
+      mode_agent: 'agent',
+      permission: 'lecture',
+      skills_actifs: ['code-review'],
+    }
+    appGo.ParametresLire.mockResolvedValue(reglages)
+
+    const lus = await app.ParametresLire()
+
+    expect(appGo.ParametresLire).toHaveBeenCalledOnce()
+    expect(lus).toEqual(reglages)
+  })
+
+  it('ParametresLire transmet le null Go (pont muet) sans fabriquer de défauts', async () => {
+    installerRuntime()
+    appGo.ParametresLire.mockResolvedValue(null)
+
+    const lus = await app.ParametresLire()
+
+    expect(lus).toBeNull() // l'UI garde son amorçage local
+  })
+
+  it('ParametresEcrire transmet la clé et la valeur au binding Go', async () => {
+    installerRuntime()
+    appGo.ParametresEcrire.mockResolvedValue({ nom: 'ok' })
+
+    const rep = await app.ParametresEcrire('web_defaut', false)
+
+    expect(appGo.ParametresEcrire).toHaveBeenCalledWith('web_defaut', false)
+    expect(rep).toEqual({ nom: 'ok' })
+  })
+})
+
+describe('paramètres (robustesse du seam)', () => {
+  it('ParametresLire retourne null si le binding rejette', async () => {
+    installerRuntime()
+    appGo.ParametresLire.mockRejectedValue(new Error('pont mort'))
+
+    const lus = await app.ParametresLire()
+
+    expect(lus).toBeNull()
+  })
+
+  it('ParametresEcrire normalise un rejet Wails en réponse erreur', async () => {
+    installerRuntime()
+    appGo.ParametresEcrire.mockRejectedValue(new Error('IPC fermé'))
+
+    const rep = await app.ParametresEcrire('theme', 'sombre')
+
+    expect(rep.nom).toBe('erreur')
+    expect(rep.message).toContain('IPC fermé')
   })
 })

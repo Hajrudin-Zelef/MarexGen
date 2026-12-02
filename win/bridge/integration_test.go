@@ -23,6 +23,7 @@ import (
 //  4. kill du processus → le superviseur relance → session_chargee arrive avec
 //     le MÊME titre (Review Focus 2/5) et le transcript (rejeu) ;
 //  5. list_models → ok {modeles} à travers le fil.
+//  6. settings_get / settings_set → persistance réelle (chaîne, booléen, clé inconnue).
 //
 // Déterministe, sans réseau (faux moteur, slots à fenêtre pré-posée, coffre de
 // test généré avec agent_chat.gen_key + Fernet — setup_coffre.py est
@@ -173,6 +174,37 @@ func TestIntegrationPontReel(t *testing.T) {
 	premier, _ := modeles[0].(map[string]any)
 	if premier["label"] != "integ-mini" || premier["prioritaire"] != true {
 		t.Fatalf("modeles[0] = %v, veux integ-mini prioritaire (index 0)", premier)
+	}
+
+	// ── (6) paramètres à travers le fil : chaîne, booléen, persistance ──
+	cmdGet := map[string]any{"name": "settings_get"}
+	p.Envoyer(cmdGet)
+	repGet := integReponse(t, evs, integIdDe(cmdGet), "ok", "réponse settings_get")
+	params, _ := repGet["parametres"].(map[string]any)
+	if params == nil || params["theme"] != "clair" || params["web_defaut"] != true {
+		t.Fatalf("settings_get = %v, veux défauts (clair/web=true)", repGet)
+	}
+
+	cmdSet := map[string]any{"name": "settings_set", "cle": "theme", "valeur": "sombre"}
+	p.Envoyer(cmdSet)
+	repSet := integReponse(t, evs, integIdDe(cmdSet), "ok", "réponse settings_set")
+	params, _ = repSet["parametres"].(map[string]any)
+	if params == nil || params["theme"] != "sombre" {
+		t.Fatalf("settings_set theme = %v, veux sombre", repSet)
+	}
+	cmdSetBool := map[string]any{"name": "settings_set", "cle": "web_defaut", "valeur": false}
+	p.Envoyer(cmdSetBool)
+	repBool := integReponse(t, evs, integIdDe(cmdSetBool), "ok", "réponse settings_set bool")
+	params, _ = repBool["parametres"].(map[string]any)
+	if params == nil || params["web_defaut"] != false {
+		t.Fatalf("settings_set web_defaut = %v, veux false (booléen JSON)", repBool)
+	}
+
+	// clé inconnue → erreur corrélée (jamais une écriture silencieuse)
+	cmdBad := map[string]any{"name": "settings_set", "cle": "pirate", "valeur": 1}
+	p.Envoyer(cmdBad)
+	if rep := integReponse(t, evs, integIdDe(cmdBad), "erreur", "réponse settings_set invalide"); rep["name"] != "erreur" {
+		t.Fatalf("settings_set clé inconnue = %v, veux erreur", rep)
 	}
 }
 

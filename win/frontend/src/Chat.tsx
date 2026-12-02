@@ -11,9 +11,16 @@
 // la réponse du pont arrive en événement pont:ok {modeles: [{label,
 // fournisseur, prioritaire}]} — le frontend consomme donc souscrire, jamais
 // la valeur de retour (idem mémoire/contexte/compact/set_model/send).
-import { useCallback, useEffect, useReducer, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { app, souscrire } from './wails'
 import type { SessionInfo } from './wails'
+import type { Parametres as Reglages } from './parametres'
+import {
+  cyclePermission,
+  memoriserPalette,
+  memoriserTheme,
+  parametresAmorce,
+} from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar from './components/Sidebar'
@@ -21,6 +28,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
+import Parametres from './components/panneaux/Parametres'
 import type { Modele } from './components/panneaux/Modeles'
 import Contexte from './components/panneaux/Contexte'
 import type { InfoContexte } from './components/panneaux/Contexte'
@@ -64,13 +72,55 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [memoire, setMemoire] = useState<string[]>([])
   const [contexte, setContexte] = useState<InfoContexte | null>(null)
   const [texteSaisi, setTexteSaisi] = useState('')
-  const [webSearch, setWebSearch] = useState(false)
+  const [parametres, setParametres] = useState<Reglages>(parametresAmorce)
+  const [webSearch, setWebSearch] = useState(parametres.web_defaut)
+  const [permission, setPermission] = useState(parametres.permission)
+  const parametresInitialises = useRef(false)
+  const actionUtilisateur = useRef(false) // une action précède une réponse de lecture
+  const lectureInitiale = useRef(true)    // ParametresLire pas encore résolu
+  const ecritureParametres = useRef<Promise<unknown>>(Promise.resolve())
   const [contexteTaille, setContexteTaille] = useState<TailleContexte | null>(null)
   const [fichiers, setFichiers] = useState<Fichier[]>([])
   const [skillsActifs, setSkillsActifs] = useState<string[]>([])
 
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
+  }, [])
+
+  // ── paramètres (socle lot 1) ──
+  // appliquerParametres : recale l'UI sur l'objet validé par le pont ; les
+  // bascules de session (web/permission) ne prennent leur valeur qu'à la
+  // PREMIÈRE application — ensuite elles suivent les actions de l'utilisateur.
+  // Le miroir localStorage du thème/palette n'est écrit QUE par une action
+  // utilisateur (une lecture en timeout renvoyant les défauts ne l'écrase pas).
+  const appliquerParametres = useCallback((p: Reglages) => {
+    setParametres(p)
+    // Mirroirs locaux : uniquement depuis une VRAIE réponse du pont (jamais
+    // les défauts de timeout — ParametresLire rend null en cas d'échec).
+    memoriserTheme(p.theme)
+    memoriserPalette(p.palette)
+    if (!parametresInitialises.current) {
+      parametresInitialises.current = true
+      setWebSearch(Boolean(p.web_defaut))
+      setPermission(String(p.permission || 'auto'))
+    }
+  }, [])
+
+  // changerParametre : application optimiste immédiate (thème/palette sans
+  // attendre l'aller-retour) puis persistance pont SÉRIALISÉE (deux clics
+  // rapides ne peuvent pas arriver dans le désordre : chaque écriture attend
+  // la précédente). La réponse settings_set recale sur la vérité validée.
+  const changerParametre = useCallback((cle: string, valeur: unknown) => {
+    actionUtilisateur.current = true
+    setParametres((prec) => (prec ? ({ ...prec, [cle]: valeur } as Reglages) : prec))
+    if (cle === 'web_defaut' && typeof valeur === 'boolean') setWebSearch(valeur)
+    if (cle === 'permission' && typeof valeur === 'string') setPermission(valeur)
+    if (cle === 'theme' && typeof valeur === 'string') memoriserTheme(valeur)
+    if (cle === 'palette' && typeof valeur === 'string') memoriserPalette(valeur)
+    ecritureParametres.current = ecritureParametres.current
+      .catch(() => undefined)
+      .then(() => app.ParametresEcrire(cle, valeur))
+      .catch(() => undefined)
   }, [])
 
   // ── routage des réponses de commandes (pont:ok, corrélées par id côté Go) ──
@@ -86,6 +136,20 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   // L'ok vide (send direct, stop, continue) : rien à faire.
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
+      if (d.parametres && typeof d.parametres === 'object') {
+        if (d.source === 'lecture') {
+          // Lecture initiale : son payload peut être périmé si l'utilisateur a
+          // déjà agi. On la marque résolue, puis on ne l'applique que sans action.
+          lectureInitiale.current = false
+          if (!actionUtilisateur.current) {
+            appliquerParametres(d.parametres as Reglages)
+          }
+        } else {
+          // Réponse d'écriture (settings_set) : vérité validée, toujours appliquée.
+          appliquerParametres(d.parametres as Reglages)
+        }
+        return
+      }
       if (Array.isArray(d.modeles)) {
         const liste = d.modeles as Modele[]
         setModeles(liste)
@@ -135,7 +199,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         app.ListerModeles() // les slots ont été réordonnés : liste à jour
       }
     },
-    [rafraichirSessions],
+    [rafraichirSessions, appliquerParametres],
   )
 
   // ── souscriptions (une fois pour la vie de l'écran) ──
@@ -187,9 +251,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
-        // Revue finale : un tour avorté par exception émet erreur SANS tour_fin
-        // — sans ce reset, la barre reste bloquée sur « Arrêter ».
-        setEnTour(false)
+        // Les erreurs de TOUR n'ont pas d'id ; celles de COMMANDE (settings_set,
+        // mémoire, compact…) en ont un et ne doivent pas débloquer la barre
+        // pendant qu'un tour continue.
+        if (d.id === undefined) setEnTour(false)
       }),
       // §7.6 : l'App Go ré-authentifie automatiquement le pont relancé après
       // crash (pont:crash ci-dessous) avec le mot de passe retenu — l'utilisateur
@@ -247,6 +312,24 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.ListerModeles()
   }, [rafraichirSessions])
 
+  // réglages persistés : lus une fois au montage, appliqués avant les
+  // interactions (thème/palette + bascules web/permission pré-remplies).
+  useEffect(() => {
+    let vivant = true
+    void app
+      .ParametresLire()
+      .then((p) => {
+        lectureInitiale.current = false
+        if (vivant && p && !actionUtilisateur.current) appliquerParametres(p)
+      })
+      .catch(() => {
+        lectureInitiale.current = false
+      })
+    return () => {
+      vivant = false
+    }
+  }, [appliquerParametres])
+
   // ouverture d'un panneau → son listing est demandé (réponse via pont:ok)
   useEffect(() => {
     if (panneau === 'memoire') app.ListerMemoire()
@@ -303,7 +386,11 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   }, [])
 
   return (
-    <div className="ecran-chat">
+    <div
+      className="ecran-chat"
+      data-theme={parametres.theme}
+      data-palette={parametres.palette}
+    >
       <Sidebar
         sessions={sessions}
         panneauActif={panneau}
@@ -336,13 +423,16 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surContexte={() => setPanneau('contexte')}
         />
         {panneau !== null && (
-          <aside className="panneau" role="dialog" aria-label={TITRES[panneau]}>
+          <aside className={`panneau${panneau === 'parametres' ? ' panneau-parametres' : ''}`} role="dialog" aria-label={TITRES[panneau]}>
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
               <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
                 ✕
               </button>
             </div>
+            {panneau === 'parametres' && (
+              <Parametres parametres={parametres} surParametre={changerParametre} />
+            )}
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
             {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
             {panneau === 'apropos' && (
@@ -351,7 +441,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 <p>© Marexsoft Corporation</p>
               </div>
             )}
-            {(panneau === 'parametres' || panneau === 'profil' || panneau === 'preferences') && (
+            {(panneau === 'profil' || panneau === 'preferences') && (
               <p className="panneau-texte">Bientôt disponible.</p>
             )}
           </aside>
@@ -372,7 +462,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           modeleActif={modeleActif}
           surChoisirModele={choisirModele}
           webSearch={webSearch}
-          surWebSearch={setWebSearch}
+          surWebSearch={(actif) => changerParametre('web_defaut', actif)}
+          permission={permission}
+          surPermission={() => changerParametre('permission', cyclePermission(permission))}
           contexteTaille={contexteTaille}
           surContexteTaille={setContexteTaille}
           fichiers={fichiers}

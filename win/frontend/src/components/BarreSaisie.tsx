@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ChangeEvent } from 'react'
 import type { Modele } from './panneaux/Modeles'
+import { PERMISSIONS, libellePermission } from '../parametres'
 
 export const TAILLES_CONTEXTE = ['32K', '64K', '128K', '256K', '512K', '1M'] as const
 export type TailleContexte = (typeof TAILLES_CONTEXTE)[number]
@@ -26,6 +27,8 @@ interface BarreSaisieProps {
   surChoisirModele: (index: number) => void
   webSearch: boolean
   surWebSearch: (actif: boolean) => void
+  permission: string
+  surPermission: () => void
   contexteTaille: TailleContexte | null
   surContexteTaille: (taille: TailleContexte | null) => void
   fichiers: Fichier[]
@@ -47,6 +50,14 @@ function IconeGlobe() {
       <circle cx="12" cy="12" r="9" />
       <path d="M3 12h18" />
       <path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+    </svg>
+  )
+}
+
+function IconeBouclier() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z" />
     </svg>
   )
 }
@@ -185,6 +196,8 @@ export default function BarreSaisie({
   surChoisirModele,
   webSearch,
   surWebSearch,
+  permission,
+  surPermission,
   contexteTaille,
   surContexteTaille,
   fichiers,
@@ -265,6 +278,15 @@ export default function BarreSaisie({
           onClick={() => surWebSearch(!webSearch)}
         >
           <IconeGlobe />
+        </button>
+        <button
+          type="button"
+          className={`bouton-permission ${permission}`}
+          aria-label={`Permissions : ${libellePermission(permission)}`}
+          title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? 'Permissions'} — préparation : consigne active au lot 2`}
+          onClick={surPermission}
+        >
+          <IconeBouclier />
         </button>
         <input
           className="champ-message"

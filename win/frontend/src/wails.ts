@@ -3,13 +3,15 @@
 //
 // Contrat Task 7 (win/app.go, win/main.go) :
 // - les bindings Go sont exposés sur window.go.main.App (package main, struct
-//   App) ; les méthodes sont les 16 bindings PascalCase exacts ;
+//   App) ; les méthodes sont les bindings PascalCase exacts ;
 // - les événements du pont partent en « pont: » + nom IPC (pont:texte_delta,
 //   pont:statut, pont:tour_fin {meta}, pont:erreur, pont:crash {tentative},
 //   pont:suite_proposee, pont:session_chargee, …) via window.runtime.
 //
 // `app` et `souscrire` lisent window À CHAQUE appel : les tests injectent
 // leurs doubles via vi.stubGlobal('window', …) et le code reste mince.
+
+import type { Parametres } from './parametres'
 
 // Reponse : miroir exact du struct Go (win/app.go) — tags JSON `nom` /
 // `message,omitempty`. nom ∈ { auth_ok, auth_erreur, erreur } (erreur = délai
@@ -28,7 +30,7 @@ export interface SessionInfo {
   'modifié': string
 }
 
-// Contrat des 16 bindings exposés par win/app.go (noms et signatures exacts).
+// Contrat des bindings exposés par win/app.go (noms et signatures exacts).
 interface AppWails {
   Authentifier(motDePasse: string): Promise<Reponse>
   EnvoyerMessage(texte: string): Promise<void>
@@ -47,6 +49,8 @@ interface AppWails {
   ListerModeles(): Promise<void>
   ChoisirModele(index: number): Promise<void>
   Deconnecter(): Promise<void>
+  ParametresLire(): Promise<Parametres | null>
+  ParametresEcrire(cle: string, valeur: unknown): Promise<Reponse>
 }
 
 declare global {
@@ -94,6 +98,20 @@ export const app: AppWails = {
   ListerModeles: () => bindings().ListerModeles(),
   ChoisirModele: (index) => bindings().ChoisirModele(index),
   Deconnecter: () => bindings().Deconnecter(),
+  ParametresLire: async () => {
+    try {
+      return (await bindings().ParametresLire()) ?? null
+    } catch {
+      return null
+    }
+  },
+  ParametresEcrire: async (cle, valeur) => {
+    try {
+      return await bindings().ParametresEcrire(cle, valeur)
+    } catch (e) {
+      return { nom: 'erreur', message: e instanceof Error ? e.message : 'écriture impossible' }
+    }
+  },
 }
 
 // souscrire : abonnement à un événement « pont:* » ; renvoie la fonction de

@@ -6,6 +6,8 @@ Le faux ``interpreter`` tient le rôle d'open-interpreter (absent de cette machi
 """
 
 import _thread
+import json
+import os
 import queue
 import sys
 import threading
@@ -21,6 +23,7 @@ sys.path.insert(0, str(RACINE / "src"))
 
 import agent_chat
 from bridge_sessions import Sessions
+from bridge_settings import Parametres
 from cryptography.fernet import InvalidToken
 from bridge import Pont as PontReel, boucle
 
@@ -208,6 +211,7 @@ class Pont:
             "interpreter": FauxInterpreter(),
             "slots": slots_faux(),
             "sessions": Sessions(str(dossier_sessions)),
+            "parametres": Parametres(str(Path(dossier_sessions).parent / "parametres.json")),
             "configurer": False,          # configurer_interpreter exige open-interpreter
         }
         self.injection.update(surcharge)
@@ -1058,3 +1062,175 @@ def test_m_session_chargee_transcript_contenu_liste_chunks(pont, tmp_path):
         {"role": "user", "content": "montre le code"},
         {"role": "assistant", "content": "Voici le code : print('x')"},
     ]
+
+
+# ═════════════════════════════════════════════════════════════════
+#  (n) paramètres — settings_get / settings_set (socle, lot 1)
+# ═════════════════════════════════════════════════════════════════
+def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
+    """L'UI lit les paramètres après auth, mais la lecture ne dépend pas du
+    moteur : settings_get répond même sans authentification, toujours complet."""
+    p = pont()
+
+    p.push({"name": "settings_get", "id": 1})
+    rep = p.reponse(1)
+
+    assert rep["name"] == "ok"
+    assert rep["source"] == "lecture"
+    assert rep["parametres"] == {
+        "theme": "clair",
+        "palette": "bleu",
+        "modele_prioritaire": "",
+        "web_defaut": True,
+        "mode_agent": "agent",
+        "permission": "auto",
+        "skills_actifs": [],
+    }
+
+
+def test_n2_settings_set_valide_persiste_et_est_relu(pont):
+    p = pont()
+
+    p.push({"name": "settings_set", "id": 2, "cle": "theme", "valeur": "sombre"})
+    rep = p.reponse(2)
+    assert rep["name"] == "ok"
+    assert rep["source"] == "ecriture"
+    assert rep["parametres"]["theme"] == "sombre"
+    assert rep["parametres"]["palette"] == "bleu"  # le reste intact
+
+    p.push({"name": "settings_set", "id": 3, "cle": "palette", "valeur": "violet"})
+    assert p.reponse(3)["parametres"]["palette"] == "violet"
+
+    p.push({"name": "settings_get", "id": 4})
+    relu = p.reponse(4)["parametres"]
+    assert relu["theme"] == "sombre"
+    assert relu["palette"] == "violet"
+
+    # persistance réelle dans le fichier injecté
+    assert p.injection["parametres"].charger()["theme"] == "sombre"
+
+
+def test_n3_settings_set_invalide_retombe_sur_le_defaut(pont):
+    p = pont()
+
+    p.push({"name": "settings_set", "id": 2, "cle": "theme", "valeur": "turquoise"})
+    rep = p.reponse(2)
+
+    assert rep["name"] == "ok"
+    assert rep["parametres"]["theme"] == "clair"
+
+
+def test_n4_settings_set_cle_inconnue_est_une_erreur(pont):
+    p = pont()
+    store = p.injection["parametres"]
+
+    p.push({"name": "settings_set", "id": 2, "cle": "pirate", "valeur": 1})
+    rep = p.reponse(2)
+
+    assert rep["name"] == "erreur"
+    assert "pirate" in rep["message"]
+    assert not os.path.exists(store.chemin)  # rien écrit
+
+
+def test_n5_settings_set_skills_filtre_les_inconnus(pont, monkeypatch):
+    monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+    p = pont()
+
+    p.push({"name": "settings_set", "id": 2, "cle": "skills_actifs",
+            "valeur": ["code-review", "inconnu"]})
+    rep = p.reponse(2)
+
+    assert rep["parametres"]["skills_actifs"] == ["code-review"]
+
+
+def test_n6_modele_prioritaire_verifie_les_slots_apres_auth(pont):
+    p = pont()
+
+    # avant auth : slots inconnus, la valeur posée est conservée
+    p.push({"name": "settings_set", "id": 1, "cle": "modele_prioritaire",
+            "valeur": "absent"})
+    assert p.reponse(1)["parametres"]["modele_prioritaire"] == "absent"
+
+    authentifier(p, 2)
+
+    # l'auth revalide le réglage contre les slots réels : l'invalide est purgé
+    p.push({"name": "settings_get", "id": 20})
+    assert p.reponse(20)["parametres"]["modele_prioritaire"] == ""
+
+    p.push({"name": "settings_set", "id": 3, "cle": "modele_prioritaire",
+            "valeur": "absent"})
+    assert p.reponse(3)["parametres"]["modele_prioritaire"] == ""
+
+    p.push({"name": "settings_set", "id": 4, "cle": "modele_prioritaire",
+            "valeur": "b-midi"})
+    assert p.reponse(4)["parametres"]["modele_prioritaire"] == "b-midi"
+
+
+def test_n7_parametres_survivent_au_redemarrage_du_pont(pont):
+    p = pont()
+    p.push({"name": "settings_set", "id": 1, "cle": "mode_agent", "valeur": "chat"})
+    assert p.reponse(1)["name"] == "ok"
+    p.fermer()
+
+    p2 = pont()
+    p2.push({"name": "settings_get", "id": 2})
+    assert p2.reponse(2)["parametres"]["mode_agent"] == "chat"
+
+
+def test_n8_chargement_elague_les_skills_disparus(pont, tmp_path, monkeypatch):
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"skills_actifs": ["disparu", "code-review"]}),
+                      encoding="utf-8")
+    monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+
+    p = pont()
+    p.push({"name": "settings_get", "id": 1})
+
+    assert p.reponse(1)["parametres"]["skills_actifs"] == ["code-review"]
+
+
+def test_n9_une_ecriture_autre_cle_ne_ressuscite_pas_un_skill_disparu(
+        pont, tmp_path, monkeypatch):
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"skills_actifs": ["disparu", "code-review"]}),
+                      encoding="utf-8")
+    monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+
+    p = pont()
+    assert p.injection["parametres"].charger(skills=["code-review"])["skills_actifs"] == [
+        "code-review"]
+
+    p.push({"name": "settings_set", "id": 1, "cle": "theme", "valeur": "sombre"})
+    rep = p.reponse(1)
+
+    assert rep["parametres"]["skills_actifs"] == ["code-review"]
+    assert p.injection["parametres"].charger(skills=["code-review"])["skills_actifs"] == [
+        "code-review"]
+    assert json.loads(chemin.read_text(encoding="utf-8"))["skills_actifs"] == [
+        "code-review"]
+
+
+def test_n10_skills_disponibles_indisponible_rend_none(monkeypatch):
+    """Dossier verrouillé (antivirus/Windows) ≠ dossier vide : None = inconnu,
+    [] = aucun skill. Confondre les deux effacerait les skills actifs."""
+    import bridge
+
+    def boom(_chemin):
+        raise OSError("dossier verrouillé")
+
+    monkeypatch.setattr(bridge.os, "listdir", boom)
+
+    assert bridge.skills_disponibles() is None
+
+
+def test_n11_skills_indisponibles_ne_suppriment_rien(pont, tmp_path, monkeypatch):
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"skills_actifs": ["code-review"]}), encoding="utf-8")
+    monkeypatch.setattr("bridge.skills_disponibles", lambda: None)
+
+    p = pont()
+    p.push({"name": "settings_set", "id": 1, "cle": "theme", "valeur": "sombre"})
+    rep = p.reponse(1)
+
+    assert rep["parametres"]["skills_actifs"] == ["code-review"]
+    assert json.loads(chemin.read_text(encoding="utf-8"))["skills_actifs"] == ["code-review"]

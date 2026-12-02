@@ -42,7 +42,166 @@
   --surface-elevee: var(--champ-sombre);
   --texte: var(--texte-sombre);
   --texte-secondaire: var(--texte-sombre-secondaire);
-  --bordure: var(--bordure-sombre);
+  --bordure: #2c2c35;
+  --bordure-fine: #23232b;
+  --code-fond: #161b22;
+  --succes: #3fb950;
+  --alerte: #d29922;
+  --erreur: #f85149;
+}
+
+/* ── palettes d'accent (theme clair) — mêmes identifiants que bridge_settings ── */
+[data-palette='bleu'] {
+  --accent: #1e6feb;
+  --accent-fonce: #1759c4;
+  --accent-contraste: #ffffff;
+}
+
+[data-palette='violet'] {
+  --accent: #7c3aed;
+  --accent-fonce: #6429c9;
+  --accent-contraste: #ffffff;
+}
+
+[data-palette='vert'] {
+  --accent: #0e9f6e;
+  --accent-fonce: #0b7f58;
+  --accent-contraste: #ffffff;
+}
+
+[data-palette='vert_pur'] {
+  --accent: #16a34a;
+  --accent-fonce: #12823c;
+  --accent-contraste: #ffffff;
+}
+
+[data-palette='bleu_ocean'] {
+  --accent: #0e7490;
+  --accent-fonce: #0b5d73;
+  --accent-contraste: #ffffff;
+}
+
+[data-palette='jaune_or'] {
+  --accent: #b45309;
+  --accent-fonce: #92420a;
+  --accent-contraste: #ffffff;
+}
+
+[data-palette='rouge'] {
+  --accent: #dc2626;
+  --accent-fonce: #b91c1c;
+  --accent-contraste: #ffffff;
+}
+
+/* ── palettes d'accent (theme sombre) — teintes plus claires, contraste adapté ── */
+[data-theme='sombre'][data-palette='bleu'] {
+  --accent: #4f8ff7;
+  --accent-fonce: #6ba2fa;
+  --accent-contraste: #08111f;
+}
+
+[data-theme='sombre'][data-palette='violet'] {
+  --accent: #a78bfa;
+  --accent-fonce: #bda6fc;
+  --accent-contraste: #140b26;
+}
+
+[data-theme='sombre'][data-palette='vert'] {
+  --accent: #34d399;
+  --accent-fonce: #5ce0b0;
+  --accent-contraste: #062016;
+}
+
+[data-theme='sombre'][data-palette='vert_pur'] {
+  --accent: #4ade80;
+  --accent-fonce: #74e79a;
+  --accent-contraste: #052312;
+}
+
+[data-theme='sombre'][data-palette='bleu_ocean'] {
+  --accent: #22d3ee;
+  --accent-fonce: #5ce1f4;
+  --accent-contraste: #042127;
+}
+
+[data-theme='sombre'][data-palette='jaune_or'] {
+  --accent: #fbbf24;
+  --accent-fonce: #fcd34d;
+  --accent-contraste: #241a03;
+}
+
+[data-theme='sombre'][data-palette='rouge'] {
+  --accent: #f87171;
+  --accent-fonce: #fca5a5;
+  --accent-contraste: #280808;
+}
+
+/* ── coloration syntaxique en thème sombre (équivalent github-dark) ──
+   Les règles highlight.js/github.css (thème clair) restent chargées ; ces
+   sélecteurs plus spécifiques les remplacent sous [data-theme='sombre']. */
+[data-theme='sombre'] pre code.hljs {
+  background: #161b22;
+  color: #c9d1d9;
+}
+
+[data-theme='sombre'] .hljs-comment,
+[data-theme='sombre'] .hljs-quote {
+  color: #8b949e;
+}
+
+[data-theme='sombre'] .hljs-keyword,
+[data-theme='sombre'] .hljs-selector-tag,
+[data-theme='sombre'] .hljs-doctag,
+[data-theme='sombre'] .hljs-template-tag {
+  color: #ff7b72;
+}
+
+[data-theme='sombre'] .hljs-string,
+[data-theme='sombre'] .hljs-regexp,
+[data-theme='sombre'] .hljs-addition {
+  color: #a5d6ff;
+}
+
+[data-theme='sombre'] .hljs-number,
+[data-theme='sombre'] .hljs-literal,
+[data-theme='sombre'] .hljs-meta,
+[data-theme='sombre'] .hljs-attr,
+[data-theme='sombre'] .hljs-attribute,
+[data-theme='sombre'] .hljs-selector-attr,
+[data-theme='sombre'] .hljs-selector-pseudo {
+  color: #79c0ff;
+}
+
+[data-theme='sombre'] .hljs-title,
+[data-theme='sombre'] .hljs-title.function_,
+[data-theme='sombre'] .hljs-section,
+[data-theme='sombre'] .hljs-name {
+  color: #d2a8ff;
+}
+
+[data-theme='sombre'] .hljs-built_in,
+[data-theme='sombre'] .hljs-type,
+[data-theme='sombre'] .hljs-variable,
+[data-theme='sombre'] .hljs-template-variable {
+  color: #ffa657;
+}
+
+[data-theme='sombre'] .hljs-symbol,
+[data-theme='sombre'] .hljs-bullet,
+[data-theme='sombre'] .hljs-link {
+  color: #a5d6ff;
+}
+
+[data-theme='sombre'] .hljs-deletion {
+  color: #ffdcd7;
+}
+
+[data-theme='sombre'] .hljs-emphasis {
+  font-style: italic;
+}
+
+[data-theme='sombre'] .hljs-strong {
+  font-weight: 700;
 }
 
 /* ── base ── */

@@ -1,0 +1,173 @@
+/* Panneau Paramètres — navigation par sections + contrôles (chargé après chat.css) */
+
+.panneau.panneau-parametres {
+  width: 560px;
+}
+
+.parametres-corps {
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.parametres-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--bordure-fine);
+  overflow-y: auto;
+}
+
+.parametres-nav-item {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--texte);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.parametres-nav-item:hover {
+  background: var(--surface);
+  border-color: var(--bordure-fine);
+}
+
+.parametres-nav-item.actif {
+  background: var(--surface-elevee);
+  border-color: var(--bordure);
+  font-weight: 700;
+}
+
+.parametres-contenu {
+  padding: 14px 16px 20px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.parametres-contenu h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+
+.parametres-note {
+  margin: 0 0 8px;
+  color: var(--texte-secondaire);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.parametres-champ {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0;
+}
+
+.parametres-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--texte-secondaire);
+}
+
+.parametres-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.parametres-segments.vertical {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.parametres-segments button,
+.parametres-bascule {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.parametres-segments button:hover,
+.parametres-bascule:hover {
+  border-color: var(--accent);
+}
+
+.parametres-segments button[aria-pressed='true'],
+.parametres-bascule[aria-pressed='true'] {
+  font-weight: 700;
+  color: var(--accent);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.parametres-bascule {
+  align-self: flex-start;
+}
+
+.parametres-palettes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.parametres-palette {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px var(--bordure);
+  cursor: pointer;
+  padding: 0;
+}
+
+.parametres-palette:hover {
+  transform: scale(1.08);
+}
+
+.parametres-palette.actif {
+  border-color: var(--texte);
+  box-shadow: 0 0 0 2px var(--fond), 0 0 0 4px var(--bordure);
+}
+
+.parametres-a-venir {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px dashed var(--bordure);
+  border-radius: 9px;
+}
+
+.parametres-a-venir p {
+  margin: 0;
+  color: var(--texte-secondaire);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.badge-a-venir {
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--alerte);
+  border: 1px solid var(--alerte);
+  border-radius: 999px;
+  padding: 1px 8px;
+}

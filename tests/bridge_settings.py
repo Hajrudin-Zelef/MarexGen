@@ -1,0 +1,234 @@
+"""Tests du store de paramètres du pont (``src/bridge_settings.py``).
+
+Validation type Cetas Lite : clés inconnues ignorées, valeurs hors liste
+ramenées au défaut, fichier absent/corrompu → défauts, écriture atomique.
+"""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE))
+sys.path.insert(0, str(RACINE / "src"))
+
+from bridge_settings import (  # noqa: E402
+    CLES,
+    Parametres,
+    parametres_defaut,
+    valider_parametres,
+)
+
+
+def store(tmp_path):
+    return Parametres(str(tmp_path / "parametres.json"))
+
+
+# ── chargement ───────────────────────────────────────────────────────────────
+
+
+def test_fichier_absent_rend_les_defauts(tmp_path):
+    assert store(tmp_path).charger() == parametres_defaut()
+    assert not (tmp_path / "parametres.json").exists()  # charger n'écrit pas
+
+
+def test_fichier_corrompu_rend_les_defauts(tmp_path):
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text("{ pas du json", encoding="utf-8")
+
+    assert store(tmp_path).charger() == parametres_defaut()
+
+
+def test_fichier_non_objet_rend_les_defauts(tmp_path):
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text("[1, 2, 3]", encoding="utf-8")
+
+    assert store(tmp_path).charger() == parametres_defaut()
+
+
+def test_cles_inconnues_sont_ignorees(tmp_path):
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"theme": "sombre", "pirate": 1}), encoding="utf-8")
+
+    valeurs = store(tmp_path).charger()
+
+    assert valeurs["theme"] == "sombre"
+    assert "pirate" not in valeurs
+    assert set(valeurs) == set(CLES)
+
+
+# ── validation ───────────────────────────────────────────────────────────────
+
+
+def test_valeurs_hors_liste_retombent_sur_le_defaut():
+    valeurs = valider_parametres(
+        {
+            "theme": "rose",
+            "palette": "fluo",
+            "mode_agent": "super",
+            "permission": "root",
+            "web_defaut": "oui",
+        }
+    )
+
+    defauts = parametres_defaut()
+    assert valeurs["theme"] == defauts["theme"]
+    assert valeurs["palette"] == defauts["palette"]
+    assert valeurs["mode_agent"] == defauts["mode_agent"]
+    assert valeurs["permission"] == defauts["permission"]
+    assert valeurs["web_defaut"] == defauts["web_defaut"]
+
+
+def test_valeurs_valides_conservees():
+    valeurs = valider_parametres(
+        {
+            "theme": "sombre",
+            "palette": "violet",
+            "mode_agent": "chat",
+            "permission": "lecture",
+            "web_defaut": False,
+            "modele_prioritaire": "deepseek-chat",
+        }
+    )
+
+    assert valeurs == {
+        "theme": "sombre",
+        "palette": "violet",
+        "modele_prioritaire": "deepseek-chat",
+        "web_defaut": False,
+        "mode_agent": "chat",
+        "permission": "lecture",
+        "skills_actifs": [],
+    }
+
+
+def test_skills_actifs_filtre_types_doublons_et_inconnus():
+    valeurs = valider_parametres(
+        {"skills_actifs": ["code-review", "code-review", 42, "", "inconnu"]},
+        skills=["code-review", "tdd-workflow"],
+    )
+
+    assert valeurs["skills_actifs"] == ["code-review"]
+
+
+def test_skills_actifs_sans_liste_blanche_garde_les_chaines():
+    valeurs = valider_parametres({"skills_actifs": ["a", 1, "b"]})
+
+    assert valeurs["skills_actifs"] == ["a", "b"]
+
+
+def test_modele_prioritaire_verifie_les_slots_quand_fournis():
+    assert valider_parametres(
+        {"modele_prioritaire": "absent"}, labels_modeles=["a-mini"]
+    )["modele_prioritaire"] == ""
+
+    assert valider_parametres(
+        {"modele_prioritaire": "a-mini"}, labels_modeles=["a-mini"]
+    )["modele_prioritaire"] == "a-mini"
+
+
+def test_modele_prioritaire_sans_slots_garde_la_chaine():
+    # Avant authentification, les slots ne sont pas connus : on conserve la
+    # valeur posée (elle a été validée à l'écriture quand les slots existaient).
+    assert valider_parametres({"modele_prioritaire": "deepseek-chat"})[
+        "modele_prioritaire"
+    ] == "deepseek-chat"
+
+
+# ── écriture ─────────────────────────────────────────────────────────────────
+
+
+def test_ecrire_puis_charger_roundtrip(tmp_path):
+    p = store(tmp_path)
+    p.ecrire({"theme": "sombre", "palette": "vert", "web_defaut": False})
+
+    assert p.charger()["theme"] == "sombre"
+    assert p.charger()["palette"] == "vert"
+    assert p.charger()["web_defaut"] is False
+    # pas de fichier temporaire résiduel
+    assert sorted(os.listdir(tmp_path)) == ["parametres.json"]
+
+
+def test_definir_cle_inconnue_leve_une_erreur(tmp_path):
+    p = store(tmp_path)
+    try:
+        p.definir("pirate", 1)
+    except ValueError as e:
+        assert "pirate" in str(e)
+    else:  # pragma: no cover - échec explicite
+        raise AssertionError("clé inconnue acceptée")
+
+
+def test_definir_valide_et_persiste(tmp_path):
+    p = store(tmp_path)
+    p.ecrire({"theme": "sombre"})
+
+    valeurs = p.definir("theme", "clair")
+
+    assert valeurs["theme"] == "clair"
+    assert Parametres(str(tmp_path / "parametres.json")).charger()["theme"] == "clair"
+
+
+def test_definir_valeur_invalide_retombe_sur_le_defaut(tmp_path):
+    p = store(tmp_path)
+    p.ecrire({"theme": "sombre"})
+
+    valeurs = p.definir("theme", "turquoise")
+
+    assert valeurs["theme"] == "clair"  # défaut, pas l'ancienne valeur
+
+
+def test_definir_skills_actifs_filtre_les_inconnus(tmp_path):
+    p = store(tmp_path)
+
+    valeurs = p.definir("skills_actifs", ["code-review", "inconnu"], skills=["code-review"])
+
+    assert valeurs["skills_actifs"] == ["code-review"]
+
+
+def test_fichier_ecrit_en_utf8_sans_ascii_escape(tmp_path):
+    p = store(tmp_path)
+    p.ecrire({"modele_prioritaire": "modèle-éà"})
+
+    brut = (tmp_path / "parametres.json").read_text(encoding="utf-8")
+    assert "modèle-éà" in brut
+
+
+def test_fichier_non_utf8_rend_les_defauts(tmp_path):
+    """Corruption binaire (disque/antivirus/édition) : UnicodeDecodeError est
+    un ValueError, pas un JSONDecodeError — un charger qui ne l'attrape pas fait
+    planter le pont AVANT l'authentification (crash-loop du superviseur)."""
+    (tmp_path / "parametres.json").write_bytes(b"\xff\xfe\x00bad")
+
+    assert store(tmp_path).charger() == parametres_defaut()
+
+
+def test_charger_filtre_les_skills_disparus(tmp_path):
+    """Un skill retiré du disque ne doit pas rester actif éternellement."""
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"skills_actifs": ["encore-la", "parti"]}), encoding="utf-8")
+
+    valeurs = store(tmp_path).charger(skills=["encore-la"])
+
+    assert valeurs["skills_actifs"] == ["encore-la"]
+
+
+def test_skills_noms_tronques_a_la_longueur_max():
+    valeurs = valider_parametres({"skills_actifs": ["x" * 300]})
+
+    assert valeurs["skills_actifs"] == ["x" * 120]
+
+
+def test_definir_filtre_skills_meme_pour_une_autre_cle(tmp_path):
+    """Une écriture de `theme` ne doit pas ressusciter un skill disparu."""
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(
+        json.dumps({"skills_actifs": ["disparu", "encore-la"]}), encoding="utf-8"
+    )
+    p = store(tmp_path)
+
+    p.definir("theme", "sombre", skills=["encore-la"])
+
+    assert p.charger(skills=["encore-la"])["skills_actifs"] == ["encore-la"]
+    assert json.loads(chemin.read_text(encoding="utf-8"))["skills_actifs"] == ["encore-la"]

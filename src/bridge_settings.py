@@ -1,0 +1,159 @@
+"""Paramètres persistants du pont MarexGen (validation type Cetas Lite).
+
+Un seul objet JSON dans ``data/parametres.json``. Validation par listes
+blanches et bornes : toute clé inconnue est ignorée, toute valeur hors liste
+retombe sur son défaut. Écriture atomique (``.tmp`` puis ``os.replace``) avec
+les mêmes retries que ``bridge_sessions`` (verrous transitoires Windows).
+"""
+
+import json
+import os
+import time
+
+CHEMIN_DEFAUT = os.path.join("data", "parametres.json")
+
+THEMES = ("clair", "sombre")
+PALETTES = ("bleu", "violet", "vert", "vert_pur", "bleu_ocean", "jaune_or", "rouge")
+MODES_AGENT = ("agent", "chat")
+PERMISSIONS = ("auto", "lecture", "ecriture")
+
+CLES = (
+    "theme",
+    "palette",
+    "modele_prioritaire",
+    "web_defaut",
+    "mode_agent",
+    "permission",
+    "skills_actifs",
+)
+
+# Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
+RETRY_REPLACE = 4
+RETRY_PAUSE = 0.1
+
+LONGUEUR_MAX_LABEL = 120
+MAX_SKILLS = 50
+
+
+def parametres_defaut() -> dict:
+    """Valeurs par défaut, dict neuf à chaque appel (jamais partagé)."""
+    return {
+        "theme": "clair",
+        "palette": "bleu",
+        "modele_prioritaire": "",
+        "web_defaut": True,
+        "mode_agent": "agent",
+        "permission": "auto",
+        "skills_actifs": [],
+    }
+
+
+def _texte(valeur):
+    return valeur if isinstance(valeur, str) else None
+
+
+def _choix(valeur, autorisees, defaut):
+    return valeur if valeur in autorisees else defaut
+
+
+def _skills(valeur, skills):
+    """Liste de noms : chaînes non vides, dédoublonnées, ordre conservé,
+    filtrées par la liste blanche quand elle est fournie (None = pas de filtre)."""
+    if not isinstance(valeur, list):
+        return []
+    autorises = set(skills) if skills is not None else None
+    noms = []
+    for nom in valeur:
+        if not isinstance(nom, str):
+            continue
+        nom = nom.strip()[:LONGUEUR_MAX_LABEL]
+        if not nom or nom in noms:
+            continue
+        if autorises is not None and nom not in autorises:
+            continue
+        noms.append(nom)
+        if len(noms) >= MAX_SKILLS:
+            break
+    return noms
+
+
+def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
+    """Retourne un dict complet et valide, défauts compris.
+
+    ``labels_modeles`` : labels des slots disponibles — si fourni, un modèle
+    prioritaire absent est ramené à "". ``skills`` : noms de skills réels — si
+    fourni, ``skills_actifs`` est filtré dessus.
+    """
+    brut = brut if isinstance(brut, dict) else {}
+    defauts = parametres_defaut()
+
+    modele = _texte(brut.get("modele_prioritaire"))
+    if modele is None:
+        modele = defauts["modele_prioritaire"]
+    else:
+        modele = modele.strip()[:LONGUEUR_MAX_LABEL]
+        if labels_modeles is not None and modele and modele not in set(labels_modeles):
+            modele = ""
+
+    web = brut.get("web_defaut")
+    if not isinstance(web, bool):
+        web = defauts["web_defaut"]
+
+    return {
+        "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
+        "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
+        "modele_prioritaire": modele,
+        "web_defaut": web,
+        "mode_agent": _choix(brut.get("mode_agent"), MODES_AGENT, defauts["mode_agent"]),
+        "permission": _choix(brut.get("permission"), PERMISSIONS, defauts["permission"]),
+        "skills_actifs": _skills(brut.get("skills_actifs"), skills),
+    }
+
+
+class Parametres:
+    """Store fichier des paramètres (charger / valider / écrire)."""
+
+    def __init__(self, chemin: str = CHEMIN_DEFAUT):
+        self.chemin = chemin
+
+    def charger(self, skills=None) -> dict:
+        """Charge et valide ; fichier absent, illisible, non-UTF-8 ou corrompu →
+        défauts. ``skills`` (optionnel) élague les skills disparus du disque."""
+        try:
+            with open(self.chemin, encoding="utf-8") as f:
+                brut = json.load(f)
+        except (OSError, ValueError):
+            # ValueError couvre JSONDecodeError ET UnicodeDecodeError : un
+            # fichier d'octets invalides ne doit jamais faire tomber le pont.
+            return parametres_defaut()
+        return valider_parametres(brut, skills=skills)
+
+    def ecrire(self, valeurs: dict) -> dict:
+        """Valide puis écrit atomiquement ; retourne le dict réellement écrit."""
+        valides = valider_parametres(valeurs)
+        dossier = os.path.dirname(self.chemin)
+        if dossier:
+            os.makedirs(dossier, exist_ok=True)
+        tmp = self.chemin + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(valides, f, ensure_ascii=False, indent=2)
+        for essai in range(RETRY_REPLACE):
+            try:
+                os.replace(tmp, self.chemin)
+                return valides
+            except PermissionError:
+                if essai == RETRY_REPLACE - 1:
+                    raise
+                time.sleep(RETRY_PAUSE)
+        return valides  # pragma: no cover - boucle toujours retournée/levée
+
+    def definir(self, cle: str, valeur, labels_modeles=None, skills=None) -> dict:
+        """Modifie UNE clé (valide le tout) et persiste ; clé inconnue → ValueError."""
+        if cle not in CLES:
+            raise ValueError(f"clé de paramètre inconnue : {cle}")
+        valeurs = self.charger(skills=skills)
+        valeurs[cle] = valeur
+        modifiees = valider_parametres(
+            valeurs, labels_modeles=labels_modeles, skills=skills
+        )
+        return self.ecrire(modifiees)

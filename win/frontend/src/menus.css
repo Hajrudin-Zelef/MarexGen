@@ -52,6 +52,23 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
+.bouton-permission {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: none; cursor: pointer;
+  color: var(--texte-secondaire); background: var(--surface-elevee);
+  border: 1px solid var(--bordure); border-radius: 8px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.bouton-permission:hover { background: var(--surface); }
+.bouton-permission.lecture {
+  color: var(--alerte); border-color: var(--alerte);
+  background: color-mix(in srgb, var(--alerte) 10%, transparent);
+}
+.bouton-permission.ecriture {
+  color: var(--succes); border-color: var(--succes);
+  background: color-mix(in srgb, var(--succes) 10%, transparent);
+}
+
 .puces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .puce {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;
