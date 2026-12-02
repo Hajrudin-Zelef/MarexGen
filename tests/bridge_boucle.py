@@ -22,6 +22,7 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "src"))
 
 import agent_chat
+from bridge import SOUVENIRS_MAX_CHARS
 from bridge_sessions import Sessions
 from bridge_settings import Parametres
 from cryptography.fernet import InvalidToken
@@ -1082,6 +1083,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "palette": "bleu",
         "modele_prioritaire": "",
         "web_defaut": True,
+        "navigateur": "chromium",
+        "prompt_compact": True,
         "mode_agent": "agent",
         "permission": "auto",
         "skills_actifs": [],
@@ -1604,3 +1607,191 @@ def test_n18_description_skill_frontmatter_indente():
     assert bridge._description_skill(contenu) == "Fait des démos"
     assert bridge._description_skill("# Titre\ncorps") == "# Titre"
     assert bridge._description_skill("") == ""
+
+
+# ═════════════════════════════════════════════════════════════════
+#  (p) dépenses cumulées (T12)
+# ═════════════════════════════════════════════════════════════════
+def test_p1_depenses_zero_sans_auth_ni_tour(pont):
+    """Lecture seule, sans authentification : zéros, jamais d'erreur."""
+    p = pont()
+
+    p.push({"name": "depenses", "id": 1})
+    rep = p.reponse(1)
+
+    assert rep["name"] == "ok"
+    assert rep["total"] == 0
+    assert rep["session"] == 0
+
+
+def test_p2_depenses_cumulent_le_cout_des_tours(pont, monkeypatch):
+    """Chaque tour_fin avec un coût alimente le total et la session courante."""
+    monkeypatch.setattr(agent_chat, "cout_appel", lambda slot, e, s, c, co: 0.001)
+    original = agent_chat.executer_tour
+
+    def avec_cout(interpreter, texte, etat, sortie, voyant, historique):
+        resultat = original(interpreter, texte, etat, sortie, voyant, historique)
+        etat.appels.append({"slot": etat.slots[0], "t0": 0.0, "t1": 0.5, "t2": 1.4,
+                            "car": 0, "usage": None, "prompt_est": 100})
+        return resultat
+
+    monkeypatch.setattr(agent_chat, "executer_tour", avec_cout)
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    assert p.nom("tour_fin")["meta"]["cout"] == 0.001
+
+    p.push({"name": "depenses", "id": 3})
+    rep = p.reponse(3)
+    assert rep["total"] == 0.001
+    assert rep["session"] == 0.001
+
+    p.push({"name": "send", "id": 4, "texte": "encore"})
+    p.reponse(4)
+    p.nom("tour_fin")
+
+    p.push({"name": "depenses", "id": 5})
+    rep = p.reponse(5)
+    assert rep["total"] == 0.002
+    assert rep["session"] == 0.002
+
+
+def test_p3_nouvelle_session_remet_le_compteur_session_a_zero(pont, monkeypatch):
+    """Le total survit aux sessions ; le compteur de session repart à zéro."""
+    monkeypatch.setattr(agent_chat, "cout_appel", lambda slot, e, s, c, co: 0.001)
+    original = agent_chat.executer_tour
+
+    def avec_cout(interpreter, texte, etat, sortie, voyant, historique):
+        resultat = original(interpreter, texte, etat, sortie, voyant, historique)
+        etat.appels.append({"slot": etat.slots[0], "t0": 0.0, "t1": 0.5, "t2": 1.4,
+                            "car": 0, "usage": None, "prompt_est": 100})
+        return resultat
+
+    monkeypatch.setattr(agent_chat, "executer_tour", avec_cout)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+
+    p.push({"name": "new_session", "id": 3})
+    p.reponse(3)
+
+    p.push({"name": "depenses", "id": 4})
+    rep = p.reponse(4)
+    assert rep["total"] == 0.001
+    assert rep["session"] == 0
+
+
+def test_n19_navigateur_invalide_retombe_sur_chromium(pont):
+    p = pont()
+    p.push({"name": "settings_set", "id": 1, "cle": "navigateur",
+            "valeur": "safari"})
+    assert p.reponse(1)["parametres"]["navigateur"] == "chromium"
+    p.push({"name": "settings_set", "id": 2, "cle": "navigateur",
+            "valeur": "edge"})
+    assert p.reponse(2)["parametres"]["navigateur"] == "edge"
+
+
+def test_n20_navigateurs_disponibles_contient_toujours_chromium(pont, monkeypatch):
+    """Sans navigateur système, seul l'embarqué reste — jamais vide."""
+    import bridge
+    monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    p = pont()
+    p.push({"name": "navigateurs", "id": 1})
+    rep = p.reponse(1)
+
+    assert rep["name"] == "ok"
+    assert rep["navigateurs"] == ["chromium"]
+
+
+def test_n21_consignes_navigateur_selon_le_choix(pont):
+    """chromium → navigateur.py ; chrome → channel visible ; web coupée → rien."""
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "cherche"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    assert "navigateur.py" in p.interpreter().system_message
+    assert "channel=" not in p.interpreter().system_message
+
+    p.push({"name": "settings_set", "id": 3, "cle": "navigateur",
+            "valeur": "chrome"})
+    assert p.reponse(3)["name"] == "ok"
+    p.push({"name": "send", "id": 4, "texte": "cherche encore"})
+    p.reponse(4)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "channel='chrome'" in systeme
+    assert "headless=False" in systeme
+
+
+def test_n22_pas_de_consigne_navigateur_si_web_coupe(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "web_defaut",
+            "valeur": False})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "cherche"})
+    p.reponse(3)
+    p.nom("tour_fin")
+    assert "NAVIGATEUR" not in p.interpreter().system_message
+
+
+def test_n23_systeme_reel_mesure_dans_context_info(pont):
+    """T19 : context_info porte la mesure réelle du system_message effectif."""
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "context_info", "id": 2})
+    rep = p.reponse(2)
+
+    assert rep["name"] == "ok"
+    assert isinstance(rep["systeme_reel"], int) and rep["systeme_reel"] > 0
+    assert rep["tokens_systeme"] == agent_chat.TOKENS_SYSTEME  # estimation inchangée
+
+
+def test_n24_souvenirs_plafonnes_en_mode_compact(pont, monkeypatch):
+    """T19 : 50 gros souvenirs → partie souvenirs bornée + marqueur ; les
+    consignes APP restent présentes."""
+    monkeypatch.setattr(agent_chat, "memoire_lire",
+                        lambda: [f"souvenir numéro {i} : " + "détail " * 40
+                                 for i in range(50)])
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+
+    systeme = p.interpreter().system_message
+    i = systeme.find("Mémoire de l'utilisateur")
+    assert i >= 0
+    souvenirs = systeme[i:].split("CONSIGNES APP")[0]
+    assert len(souvenirs) <= SOUVENIRS_MAX_CHARS + 200
+    assert "tronqués" in systeme
+    assert "CONSIGNES APP" in systeme
+
+
+def test_n25_prompt_complet_desactive_le_plafond(pont, monkeypatch):
+    """Repli : prompt_compact=False → souvenirs intacts, pas de marqueur."""
+    monkeypatch.setattr(agent_chat, "memoire_lire",
+                        lambda: [f"souvenir numéro {i} : " + "détail " * 40
+                                 for i in range(50)])
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "prompt_compact",
+            "valeur": False})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "bonjour"})
+    p.reponse(3)
+    p.nom("tour_fin")
+
+    systeme = p.interpreter().system_message
+    assert "souvenir numéro 0" in systeme
+    assert "tronqués" not in systeme

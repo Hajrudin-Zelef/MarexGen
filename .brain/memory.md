@@ -63,6 +63,15 @@ pas tout seul (contrats croisés, pièges, procédures).
     écritures `settings_set` sérialisées (la dernière action gagne) ; les
     `pont:erreur` de commande (avec `id`) ne débloquent pas la barre d'un tour
     en cours (seules les erreurs de tour sans id le font).
+  - **Lot 3 livré** : suivi local des dépenses (`depenses`, total + session) ;
+    section Crédit API ; Coffre (`coffre_statut`, jamais les clés) + FAQ statique
+    (volet, permissions, navigateur, prompt) ; réglage Navigateur (chromium =
+    embarqué visible actuel / chrome / edge, détection `navigateurs`, consigne
+    « navigateur.py plutôt que scraping en code » — le kernel étant un processus
+    séparé, aucun patch runtime ne peut y injecter le canal : honnête) ;
+    prompt mesuré (`systeme_reel` dans Contexte) + souvenirs plafonnés
+    (`prompt_compact`, repli complet) — base open-interpreter et PROMPT_SYSTEME
+    intacts.
   - `data/parametres.json` est un fichier d'exécution (gitignoré), jamais un
     secret : aucune valeur du coffre n'y transite. `skills_disponibles()` rend
     `None` si le dossier est momentanément illisible (verrou Windows) — jamais

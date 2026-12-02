@@ -28,7 +28,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
-import type { Competence } from './parametres'
+import type { Competence, Depenses } from './parametres'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
@@ -87,6 +87,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const skillsRef = useRef<string[]>([]) // M5 : valeur fraîche synchrone (double-clic)
   const [competences, setCompetences] = useState<Competence[] | null>(null)
   const [autorisation, setAutorisation] = useState<DemandeAutorisation | null>(null)
+  const [depenses, setDepenses] = useState<Depenses | null>(null)
+  const [coffre, setCoffre] = useState<boolean | null>(null)
+  const [navigateurs, setNavigateurs] = useState<string[] | null>(null)
 
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
@@ -186,6 +189,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           plafond: Number(d.plafond),
           seuil: Number(d.seuil),
           tokens_systeme: Number(d.tokens_systeme),
+          systeme_reel: typeof d.systeme_reel === 'number' ? d.systeme_reel : undefined,
         })
         return
       }
@@ -205,6 +209,23 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       }
       if (Array.isArray(d.competences)) {
         setCompetences(d.competences as Competence[])
+        return
+      }
+      if (typeof d.total === 'number') {
+        setDepenses({
+          total: Number(d.total),
+          session: Number(d.session ?? 0),
+        })
+        return
+      }
+      if (typeof d.configure === 'boolean') {
+        setCoffre(Boolean(d.configure))
+        return
+      }
+      if (Array.isArray(d.navigateurs)) {
+        setNavigateurs((d.navigateurs as unknown[]).filter(
+          (n): n is string => typeof n === 'string',
+        ))
         return
       }
       if (d.compacte !== undefined) {
@@ -346,6 +367,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     void rafraichirSessions() // oxlint-disable-line react/set-state-in-effect
     app.ListerModeles()
     app.ListerCompetences()
+    app.ListerNavigateurs()
   }, [rafraichirSessions])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
@@ -370,11 +392,17 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     }
   }, [appliquerParametres])
 
-  // ouverture d'un panneau → son listing est demandé (réponse via pont:ok)
+  // ouverture d'un panneau → son listing est demandé (réponse via pont:ok).
+  // Le panneau Paramètres charge competences + depenses + coffre d'un coup :
+  // chaque section affiche son contenu dès qu'on clique dessus.
   useEffect(() => {
     if (panneau === 'memoire') app.ListerMemoire()
     else if (panneau === 'contexte') app.ContexteInfo()
-    else if (panneau === 'parametres') app.ListerCompetences()
+    else if (panneau === 'parametres') {
+      app.ListerCompetences()
+      app.ListerDepenses()
+      app.CoffreStatut()
+    }
   }, [panneau])
 
   // ── actions (bindings ; les réponses arrivent en pont:*) ──
@@ -500,6 +528,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 competences={competences}
                 surChoisirModele={choisirModele}
                 surBasculerSkill={basculerSkill}
+                depenses={depenses}
+                coffre={coffre}
+                navigateurs={navigateurs}
               />
             )}
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}

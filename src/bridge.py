@@ -37,6 +37,7 @@ d'autre sur stdout (les logs passent sur stderr).
 
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -118,6 +119,41 @@ def _description_skill(contenu):
     return ""
 
 
+# Budget souvenirs en mode compact (T19) : ~250 tokens, souvenirs récents gardés.
+SOUVENIRS_MAX_CHARS = 800
+
+# Navigateurs cibles (T18) : chromium = Chromium embarqué de Playwright via
+# navigateur.py (comportement actuel, déjà visible headless=False) ;
+# chrome/edge = navigateur installé, piloté en headless=False pour que
+# l'utilisateur voie la recherche (SAM ne scrape jamais en code aveugle).
+NAVIGATEURS = ("chromium", "chrome", "edge")
+CANAUX_PLAYWRIGHT = {"chrome": "chrome", "edge": "msedge"}
+
+
+def navigateurs_disponibles():
+    """T18 : navigateurs réellement lançables — chromium (embarqué) toujours ;
+    chrome/edge si installés (Windows : chemins standards, sinon PATH)."""
+    dispos = ["chromium"]
+    if os.name == "nt":
+        programmes = os.environ.get("ProgramFiles", "C:\\Program Files")
+        chemins = {
+            "chrome": [os.path.join(programmes, "Google", "Chrome", "Application", "chrome.exe")],
+            "edge": [os.path.join(programmes, "Microsoft", "Edge", "Application", "msedge.exe"),
+                     os.path.join(os.environ.get("ProgramFiles(x86)", "C:\\Program Files (x86)"),
+                                        "Microsoft", "Edge", "Application", "msedge.exe")],
+        }
+        for nom, candidats in chemins.items():
+            if any(os.path.isfile(c) for c in candidats) or shutil.which(
+                    "chrome" if nom == "chrome" else "msedge"):
+                dispos.append(nom)
+    else:
+        if shutil.which("google-chrome") or shutil.which("chrome"):
+            dispos.append("chrome")
+        if shutil.which("microsoft-edge") or shutil.which("msedge"):
+            dispos.append("edge")
+    return sorted(dispos, key=NAVIGATEURS.index)
+
+
 def identifiant_valide(sid):
     """Id de session venant de l'IPC (potentiellement hostile) : jamais un chemin."""
     return (isinstance(sid, str) and sid and sid not in (".", "..")
@@ -149,6 +185,8 @@ class Pont:
         self.autorisation_session = False   # volet (lot 2) : écritures autorisées
                                             # pour la session en cours (RAM, reset
                                             # nouvelle/ouverture de session)
+        self.depenses_total = 0.0           # lot 3 : cumul des coûts des tours
+        self.depenses_sessions = {}         # lot 3 : id session -> coût cumulé
         self.choix_modele_manuel = False    # set_model manuel post-auth : le
                                             # prioritaire ne l'écrase plus
         self.tour_actif = False             # un tour tourne sur le thread principal
@@ -268,6 +306,12 @@ class Pont:
             self.commande_memory_delete(commande)
         elif nom == "skills_list":
             self.repondre(commande, competences=lire_competences())
+        elif nom == "depenses":
+            self.commande_depenses(commande)
+        elif nom == "coffre_statut":
+            self.commande_coffre_statut(commande)
+        elif nom == "navigateurs":
+            self.repondre(commande, navigateurs=navigateurs_disponibles())
         elif nom == "context_info":
             self.commande_context_info(commande)
         elif nom == "compact":
@@ -616,7 +660,9 @@ class Pont:
         slot = chaine[0]
         fen = agent_chat.fenetre_utile(slot)
         utilise = agent_chat.estimer_tokens(self.interpreter.messages) + agent_chat.TOKENS_SYSTEME
+        systeme_reel = self.tokens_systeme_reel()
         self.repondre(commande, utilise=utilise, fenetre=fen,
+                      systeme_reel=systeme_reel,
                       pourcentage=100 * utilise // max(fen, 1), modele=slot.label,
                       plafond=agent_chat.CONTEXTE_MAX_UTILISE, seuil=agent_chat.SEUIL_COMPACTAGE,
                       tokens_systeme=agent_chat.TOKENS_SYSTEME)
@@ -631,6 +677,32 @@ class Pont:
         with self.verrou_file:
             self.en_attente += 1
             self.file_tours.put(("compact", None, commande.get("id")))
+
+    def commande_depenses(self, commande):
+        """T12 : suivi local des coûts (pas le solde fournisseurs) — total
+        depuis le lancement + compteur de la session active. Lecture seule."""
+        sid = self.session_active.get("id") if self.session_active else None
+        self.repondre(commande, total=round(self.depenses_total, 5),
+                      session=round(self.depenses_sessions.get(sid, 0.0), 5))
+
+    def cumuler_depense(self, meta):
+        """T12 : après chaque tour, le coût du méta alimente le total et la
+        session active (zéro coût tracé → rien à cumuler)."""
+        cout = meta.get("cout")
+        if not isinstance(cout, (int, float)):
+            return
+        self.depenses_total = round(self.depenses_total + cout, 5)
+        if self.session_active is not None:
+            sid = self.session_active.get("id")
+            self.depenses_sessions[sid] = round(
+                self.depenses_sessions.get(sid, 0.0) + cout, 5)
+
+    def commande_coffre_statut(self, commande):
+        """T14 : le coffre est-il configuré ? Jamais les clés, juste l'existence
+        du fichier chiffré. Lecture seule."""
+        chemin = agent_chat.COFFRE
+        configure = os.path.isfile(chemin)
+        self.repondre(commande, configure=bool(configure))
 
     def commande_set_model(self, commande):
         if not self.authentifie or self.etat is None:
@@ -724,6 +796,49 @@ class Pont:
                 with self.verrou_file:
                     self.en_attente -= 1
 
+    def tokens_systeme_reel(self):
+        """T19 : tokens réels du system_message effectif (base + prompt + souvenirs
+        + CONSIGNES APP) — à comparer à l'estimation TOKENS_SYSTEME (3000)."""
+        if self.interpreter is None:
+            return 0
+        try:
+            return agent_chat.estimer_tokens(
+                [{"role": "system", "content": self.interpreter.system_message or ""}])
+        except Exception:      # noqa : la mesure ne doit jamais casser context_info
+            return 0
+
+    def plafonner_souvenirs(self):
+        """T19 : en mode compact, les souvenirs sont plafonnés (lignes les plus
+        récentes dans le budget) — la base open-interpreter et PROMPT_SYSTEME
+        restent intacts. Repli : prompt_compact=False = message complet."""
+        if not self.parametres.get("prompt_compact", True):
+            return
+        if self.interpreter is None:
+            return
+        message = self.interpreter.system_message or ""
+        marqueur = "Mémoire de l'utilisateur"
+        i = message.find(marqueur)
+        if i < 0:
+            return
+        tete, souvenirs = message[:i], message[i:]
+        lignes = souvenirs.splitlines()
+        if not lignes:
+            return
+        # L'en-tête est toujours gardée ; les souvenirs sont pris par la fin
+        # (les plus récents) dans le budget.
+        entete, souvenirs_lignes = lignes[0], lignes[1:]
+        gardees = []
+        budget = SOUVENIRS_MAX_CHARS - len(entete) - 1
+        for ligne in reversed(souvenirs_lignes):
+            if budget - len(ligne) - 1 < 0:
+                break
+            gardees.append(ligne)
+            budget -= len(ligne) + 1
+        if len(gardees) < len(souvenirs_lignes):
+            gardees.append("…(souvenirs tronqués : mode compact, voir prompt_compact)")
+        self.interpreter.system_message = (tete + entete + "\n"
+                                           + "\n".join(reversed(gardees)))
+
     def consignes_app(self) -> list:
         """T8 : lignes de consigne déduites des réglages persistés (mode Chat,
         permission, recherche web, skills actifs). Permission auto → aucune
@@ -745,6 +860,18 @@ class Pont:
         else:
             lignes.append("RECHERCHE WEB : désactivée pour ce tour — "
                           "n'ouvre pas Chromium, reste sur ce qui est local.")
+        if self.parametres.get("web_defaut", True):
+            nav = self.parametres.get("navigateur", "chromium")
+            if nav in CANAUX_PLAYWRIGHT:
+                lignes.append("NAVIGATEUR : pilote " + ("Chrome" if nav == "chrome" else "Edge")
+                              + " en visible (playwright channel='"
+                              + CANAUX_PLAYWRIGHT[nav] + "', headless=False) pour que "
+                              + "l'utilisateur voie la recherche ; navigateur.py en repli. "
+                              + "Ne scrape jamais en code aveugle.")
+            else:
+                lignes.append("NAVIGATEUR : pour les recherches, utilise navigateur.py "
+                              "(ouvrir/cliquer) — fenêtre visible — plutôt que du "
+                              "scraping en code que l'utilisateur ne peut pas suivre.")
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             lignes.append("SKILLS ACTIFS : " + ", ".join(skills) +
@@ -774,6 +901,7 @@ class Pont:
             self.etat_pont.pop("autorisation_event", None)
             self.etat_pont.pop("autorisation_valeur", None)
             agent_chat.appliquer_prompt(self.interpreter)
+            self.plafonner_souvenirs()
             self.appliquer_consignes_app()
             avant = len(self.historique)
             agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
@@ -783,8 +911,10 @@ class Pont:
             # l'émission de tour_fin — l'UI rafraîchit la liste des sessions à
             # tour_fin et relisait les fichiers pendant le replace (WinError 5,
             # Accès refusé). Checkpoint d'abord : aucun lecteur pendant l'écriture.
+            meta = self.meta_tour(repondu)
+            self.cumuler_depense(meta)
             self.checkpointer(texte)
-            self.emettre({"name": "tour_fin", "meta": self.meta_tour(repondu)})
+            self.emettre({"name": "tour_fin", "meta": meta})
         finally:
             self.tour_actif = False
 

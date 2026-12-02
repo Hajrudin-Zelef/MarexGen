@@ -11,6 +11,9 @@ const appGo = {
   ParametresEcrire: vi.fn(),
   ListerCompetences: vi.fn(),
   Autoriser: vi.fn(),
+  ListerDepenses: vi.fn(),
+  CoffreStatut: vi.fn(),
+  ListerNavigateurs: vi.fn(),
 }
 const runtime = {
   EventsOn: vi.fn(),
@@ -167,5 +170,34 @@ describe('compétences et volet (bindings lot 2)', () => {
     await app.Autoriser(true, false, true)
 
     expect(appGo.Autoriser).toHaveBeenCalledWith(true, false, true)
+  })
+})
+
+describe('compte & info (bindings lot 3)', () => {
+  it('ListerDepenses délègue au binding Go (envoi sec)', async () => {
+    installerRuntime()
+    appGo.ListerDepenses.mockResolvedValue(undefined)
+
+    await app.ListerDepenses()
+
+    expect(appGo.ListerDepenses).toHaveBeenCalledOnce()
+  })
+
+  it('CoffreStatut délègue au binding Go (envoi sec)', async () => {
+    installerRuntime()
+    appGo.CoffreStatut.mockResolvedValue(undefined)
+
+    await app.CoffreStatut()
+
+    expect(appGo.CoffreStatut).toHaveBeenCalledOnce()
+  })
+
+  it('ListerNavigateurs délègue au binding Go (envoi sec)', async () => {
+    installerRuntime()
+    appGo.ListerNavigateurs.mockResolvedValue(undefined)
+
+    await app.ListerNavigateurs()
+
+    expect(appGo.ListerNavigateurs).toHaveBeenCalledOnce()
   })
 })

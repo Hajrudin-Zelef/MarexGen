@@ -12,6 +12,7 @@ export interface InfoContexte {
   plafond: number
   seuil: number
   tokens_systeme: number
+  systeme_reel?: number
 }
 
 interface ContexteProps {
@@ -41,6 +42,9 @@ export default function Contexte({ info, surCompacter }: ContexteProps) {
         Plafond {info.plafond.toLocaleString('fr-FR')} tokens · seuil de compactage{' '}
         {info.seuil.toLocaleString('fr-FR')} · prompt système {info.tokens_systeme.toLocaleString('fr-FR')}{' '}
         tokens
+        {info.systeme_reel !== undefined && (
+          <> (mesuré : {info.systeme_reel.toLocaleString('fr-FR')} tokens)</>
+        )}
       </p>
       <button type="button" className="bouton-panneau" onClick={surCompacter}>
         Compacter

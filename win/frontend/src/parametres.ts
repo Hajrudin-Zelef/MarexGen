@@ -7,6 +7,8 @@ export interface Parametres {
   palette: string
   modele_prioritaire: string
   web_defaut: boolean
+  navigateur: string
+  prompt_compact: boolean
   mode_agent: string
   permission: string
   skills_actifs: string[]
@@ -17,6 +19,8 @@ export const PARAMETRES_DEFAUT: Parametres = {
   palette: 'bleu',
   modele_prioritaire: '',
   web_defaut: true,
+  navigateur: 'chromium',
+  prompt_compact: true,
   mode_agent: 'agent',
   permission: 'auto',
   skills_actifs: [],
@@ -44,6 +48,23 @@ export interface Competence {
   nom: string
   description: string
 }
+
+export interface Depenses {
+  total: number
+  session: number
+}
+
+export interface NavigateurInfo {
+  id: string
+  nom: string
+}
+
+// Mêmes identifiants que NAVIGATEURS dans src/bridge.py.
+export const NAVIGATEURS: NavigateurInfo[] = [
+  { id: 'chromium', nom: 'Chromium (embarqué)' },
+  { id: 'chrome', nom: 'Chrome' },
+  { id: 'edge', nom: 'Edge' },
+]
 
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 

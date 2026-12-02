@@ -53,6 +53,9 @@ interface AppWails {
   ParametresEcrire(cle: string, valeur: unknown): Promise<Reponse>
   ListerCompetences(): Promise<void>
   Autoriser(autoriser: boolean, session: boolean, elever: boolean): Promise<void>
+  ListerDepenses(): Promise<void>
+  CoffreStatut(): Promise<void>
+  ListerNavigateurs(): Promise<void>
 }
 
 declare global {
@@ -116,6 +119,9 @@ export const app: AppWails = {
   },
   ListerCompetences: () => bindings().ListerCompetences(),
   Autoriser: (autoriser, session, elever) => bindings().Autoriser(autoriser, session, elever),
+  ListerDepenses: () => bindings().ListerDepenses(),
+  CoffreStatut: () => bindings().CoffreStatut(),
+  ListerNavigateurs: () => bindings().ListerNavigateurs(),
 }
 
 // souscrire : abonnement à un événement « pont:* » ; renvoie la fonction de

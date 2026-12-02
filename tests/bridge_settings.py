@@ -97,6 +97,8 @@ def test_valeurs_valides_conservees():
         "palette": "violet",
         "modele_prioritaire": "deepseek-chat",
         "web_defaut": False,
+        "navigateur": "chromium",
+        "prompt_compact": True,
         "mode_agent": "chat",
         "permission": "lecture",
         "skills_actifs": [],

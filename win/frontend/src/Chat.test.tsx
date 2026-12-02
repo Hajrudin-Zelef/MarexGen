@@ -26,6 +26,9 @@ vi.mock('./wails', () => ({
     Compacter: vi.fn(),
     ListerCompetences: vi.fn(),
     Autoriser: vi.fn(),
+    ListerDepenses: vi.fn(),
+    CoffreStatut: vi.fn(),
+    ListerNavigateurs: vi.fn(),
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
     Deconnecter: vi.fn(),
@@ -1108,5 +1111,105 @@ describe('compétences : double-clic rapide et état vide (revue lot 2)', () => 
     emettre('ok', { competences: [] })
 
     expect(await within(panneau).findByText('Aucune compétence trouvée.')).toBeTruthy()
+  })
+})
+
+describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () => {
+  async function ouvrirParametresSectionLot3(section: string): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: section }))
+    return panneau
+  }
+
+  it('Crédit : demande au pont et affiche total + session, avec la note honnête', async () => {
+    const panneau = await ouvrirParametresSectionLot3('Crédit API')
+
+    expect(app.ListerDepenses).toHaveBeenCalled()
+    emettre('ok', { total: 0.002, session: 0.001 })
+
+    expect(await within(panneau).findByText(/0,002/)).toBeTruthy()
+    expect(within(panneau).getByText(/solde des fournisseurs n’est pas consultable/)).toBeTruthy()
+  })
+
+  it('Coffre : configuré vs rappel setup, sans jamais les clés', async () => {
+    const panneau = await ouvrirParametresSectionLot3('Coffre')
+
+    expect(app.CoffreStatut).toHaveBeenCalled()
+    emettre('ok', { configure: true })
+    expect(await within(panneau).findByText(/Coffre configuré/)).toBeTruthy()
+    expect(panneau.textContent).not.toContain('sk-')
+
+    emettre('ok', { configure: false })
+    expect(await within(panneau).findByText(/setup_coffre/)).toBeTruthy()
+  })
+
+  it('FAQ : volet, permissions, navigateur et prompt documentés', async () => {
+    const panneau = await ouvrirParametresSectionLot3('FAQ')
+
+    for (const entree of [
+      'POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?',
+      'LECTURE SEULE, ÇA BLOQUE QUOI ?',
+      'OÙ SE PASSE LA RECHERCHE WEB ?',
+      'PROMPT COMPACT, ÇA CHANGE QUOI ?',
+    ]) {
+      expect(within(panneau).getByText(entree)).toBeTruthy()
+    }
+  })
+
+  it('Connecteurs et Remote annoncent la phase 2', async () => {
+    const panneau = await ouvrirParametresSectionLot3('Connecteurs')
+    expect(within(panneau).getByText(/phase 2/)).toBeTruthy()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Remote' }))
+    expect(within(panneau).getByText(/OpenTunnel/)).toBeTruthy()
+  })
+
+  it('Agent : navigateur Chrome détecté puis choisi', async () => {
+    const panneau = await ouvrirParametresSectionLot3('Agent')
+    emettre('ok', { navigateurs: ['chromium', 'chrome'] })
+
+    await waitFor(() =>
+      expect(within(panneau).getByRole('button', { name: /Chrome/ })).toBeTruthy(),
+    )
+    expect(
+      within(panneau).getByRole('button', { name: /Chrome/ }).textContent,
+    ).toContain('détecté')
+
+    fireEvent.click(within(panneau).getByRole('button', { name: /Chrome/ }))
+
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('navigateur', 'chrome'),
+    )
+  })
+
+  it('Agent : bascule prompt compact (repli vers complet)', async () => {
+    const panneau = await ouvrirParametresSectionLot3('Agent')
+
+    fireEvent.click(within(panneau).getByRole('button', { name: /Prompt compact/ }))
+
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('prompt_compact', false),
+    )
+  })
+
+  it('Contexte : tokens système réels affichés à côté de l’estimation', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Contexte' }))
+
+    emettre('ok', {
+      utilise: 5000, fenetre: 128000, pourcentage: 3, modele: 'a-mini',
+      plafond: 200000, seuil: 0.6, tokens_systeme: 3000, systeme_reel: 1842,
+    })
+
+    const panneauContexte = await screen.findByRole('dialog', { name: 'Contexte' })
+    const ligne = within(panneauContexte).getByText(
+      (_, element) => element?.tagName === 'P' && (element.textContent?.includes('mesuré') ?? false),
+    )
+    expect(ligne.textContent).toContain('prompt système')
+    expect(ligne.textContent).toMatch(/1\s?842/)
   })
 })

@@ -506,6 +506,18 @@ func (a *App) ListerCompetences() {
 	a.envoyer(map[string]any{"name": "skills_list"})
 }
 
+// ListerDepenses demande le suivi local des coûts (commande depenses, lot 3 ;
+// réponse pont:ok {total, session}).
+func (a *App) ListerDepenses() {
+	a.envoyer(map[string]any{"name": "depenses"})
+}
+
+// CoffreStatut demande si le coffre est configuré (commande coffre_statut,
+// lot 3 ; réponse pont:ok {configure} — jamais les clés).
+func (a *App) CoffreStatut() {
+	a.envoyer(map[string]any{"name": "coffre_statut"})
+}
+
 // Autoriser répond au volet de confirmation d'écriture (lot 2, §4bis) :
 // autorisation_reponse {autoriser, session, elever} — elever=true demande en
 // plus le passage en Écriture/Agent. Envoi sec, la reprise du tour arrive en

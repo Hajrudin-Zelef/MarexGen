@@ -4,8 +4,8 @@
 // écriture des réglages et leur application passent par Chat.tsx et le pont
 // (settings_get / settings_set, list_models, skills_list).
 import { useState } from 'react'
-import type { Competence, Parametres } from '../../parametres'
-import { PALETTES, PERMISSIONS } from '../../parametres'
+import type { Competence, Depenses, Parametres } from '../../parametres'
+import { NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
 import './parametres.css'
@@ -17,6 +17,9 @@ interface ParametresProps {
   competences: Competence[] | null
   surChoisirModele: (index: number) => void
   surBasculerSkill: (nom: string) => void
+  depenses: Depenses | null
+  coffre: boolean | null
+  navigateurs: string[] | null
 }
 
 type SectionId =
@@ -55,7 +58,7 @@ function AVenir({ children }: { children: string }) {
   )
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs }: ParametresProps) {
   const [section, setSection] = useState<SectionId>('apparence')
 
   if (!parametres) {
@@ -188,6 +191,52 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 Recherche web par défaut
               </button>
             </div>
+
+            <div className="parametres-champ">
+              <span className="parametres-label">Navigateur</span>
+              <Note>
+                Chromium = navigateur embarqué (repli sûr). Chrome/Edge = ton
+                navigateur visible : tu vois la recherche en direct. Attention :
+                en visible sur ton profil, SAM voit tes sessions connectées.
+              </Note>
+              <div className="parametres-segments vertical">
+                {NAVIGATEURS.map((nav) => {
+                  const detecte = nav.id === 'chromium' || (navigateurs?.includes(nav.id) ?? false)
+                  return (
+                    <button
+                      key={nav.id}
+                      type="button"
+                      aria-pressed={parametres.navigateur === nav.id}
+                      title={
+                        nav.id === 'chromium'
+                          ? 'Playwright + navigateur.py, fenêtre visible'
+                          : 'Piloté en visible (channel playwright), navigateur.py en repli'
+                      }
+                      onClick={() => surParametre('navigateur', nav.id)}
+                    >
+                      {nav.nom}
+                      {detecte && navigateurs !== null ? ' · détecté' : ''}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div className="parametres-champ">
+              <span className="parametres-label">Prompt système</span>
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.prompt_compact}
+                onClick={() => surParametre('prompt_compact', !parametres.prompt_compact)}
+              >
+                Prompt compact
+              </button>
+              <Note>
+                Compact = souvenirs plafonnés (~800 caractères récents). Décoché =
+                souvenirs complets (repli si un cas coince).
+              </Note>
+            </div>
           </section>
         )}
 
@@ -271,26 +320,91 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'credit' && (
           <section>
             <h3>Crédit API</h3>
-            <AVenir>
-              Suivi local des coûts cumulés par le pont. Le solde des fournisseurs n’est pas
-              consultable ici — lot 3.
-            </AVenir>
+            <Note>
+              Suivi local des coûts estimés cumulés par le pont (chaque tour
+              additionne son coût). Le solde des fournisseurs n’est pas
+              consultable ici.
+            </Note>
+            {!depenses ? (
+              <p className="panneau-vide">Chargement des dépenses…</p>
+            ) : (
+              <>
+                <p className="item-texte">
+                  Session :{' '}
+                  {depenses.session.toLocaleString('fr-FR', { minimumFractionDigits: 5 })} $
+                </p>
+                <p className="item-texte">
+                  Total : {depenses.total.toLocaleString('fr-FR', { minimumFractionDigits: 5 })} $
+                </p>
+              </>
+            )}
           </section>
         )}
 
         {section === 'coffre' && (
           <section>
             <h3>Coffre</h3>
-            <AVenir>
-              Statut du coffre chiffré et rappel de configuration, sans jamais afficher les clés — lot 3.
-            </AVenir>
+            {coffre === null ? (
+              <p className="panneau-vide">Vérification du coffre…</p>
+            ) : coffre ? (
+              <>
+                <p className="item-texte">Coffre configuré ✓</p>
+                <Note>
+                  Les clés ne sont jamais affichées. Pour ajouter un fournisseur,
+                  lance setup_coffre.py. Le mot de passe n’est gardé qu’en mémoire,
+                  oublié à la déconnexion.
+                </Note>
+              </>
+            ) : (
+              <>
+                <p className="item-texte">Coffre non configuré.</p>
+                <Note>
+                  Lance setup_coffre.py pour créer le coffre chiffré (clés API +
+                  mot de passe), puis reconnecte-toi.
+                </Note>
+              </>
+            )}
           </section>
         )}
 
         {section === 'faq' && (
           <section>
             <h3>FAQ</h3>
-            <AVenir>Aide sur les mots de passe, sessions, erreurs courantes et permissions — lot 3.</AVenir>
+            <h4 className="titre-fournisseur">POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?</h4>
+            <Note>
+              C’est le volet de confirmation : en Écriture, SAM demande avant tout
+              code qui écrit ; en Lecture seule, il propose de passer en Écriture.
+              La détection est une heuristique (filet, pas une analyse parfaite).
+            </Note>
+            <h4 className="titre-fournisseur">LECTURE SEULE, ÇA BLOQUE QUOI ?</h4>
+            <Note>
+              En Lecture seule, SAM consulte et lit mais n’écrit rien sans le volet.
+              C’est une consigne stricte injectée à chaque tour, pas une sandbox
+              système : elle tient dans 99 % des cas, sans garantie matérielle.
+            </Note>
+            <h4 className="titre-fournisseur">OÙ SE PASSE LA RECHERCHE WEB ?</h4>
+            <Note>
+              Dans le navigateur visible (Chromium embarqué, Chrome ou Edge selon
+              ton réglage) — pas en code aveugle. En visible sur ton profil, SAM
+              voit tes sessions connectées.
+            </Note>
+            <h4 className="titre-fournisseur">PROMPT COMPACT, ÇA CHANGE QUOI ?</h4>
+            <Note>
+              Compact = souvenirs plafonnés aux plus récents (~800 caractères).
+              Le reste du prompt système est intact. En cas de comportement
+              bizarre, décoche pour revenir au complet.
+            </Note>
+            <h4 className="titre-fournisseur">D’OÙ VIENNENT MES SOUVENIRS ?</h4>
+            <Note>
+              Du panneau Mémoire (/memoriser) — relus à chaque tour. Les doublons
+              sont refusés, Oublier supprime par numéro.
+            </Note>
+            <h4 className="titre-fournisseur">LE PONT EST LENT AU DÉMARRAGE ?</h4>
+            <Note>
+              Normal au premier lancement (imports lourds + antivirus, 10 s et
+              plus) : l’app retente ~60 s avant d’échouer. Un crash relance le
+              pont et ré-authentifie automatiquement.
+            </Note>
           </section>
         )}
 

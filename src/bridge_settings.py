@@ -16,6 +16,7 @@ THEMES = ("clair", "sombre")
 PALETTES = ("bleu", "violet", "vert", "vert_pur", "bleu_ocean", "jaune_or", "rouge")
 MODES_AGENT = ("agent", "chat")
 PERMISSIONS = ("auto", "lecture", "ecriture")
+NAVIGATEURS = ("chromium", "chrome", "edge")
 
 CLES = (
     "theme",
@@ -25,6 +26,8 @@ CLES = (
     "mode_agent",
     "permission",
     "skills_actifs",
+    "navigateur",
+    "prompt_compact",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -42,6 +45,8 @@ def parametres_defaut() -> dict:
         "palette": "bleu",
         "modele_prioritaire": "",
         "web_defaut": True,
+        "navigateur": "chromium",
+        "prompt_compact": True,
         "mode_agent": "agent",
         "permission": "auto",
         "skills_actifs": [],
@@ -99,11 +104,17 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
     if not isinstance(web, bool):
         web = defauts["web_defaut"]
 
+    compact = brut.get("prompt_compact")
+    if not isinstance(compact, bool):
+        compact = defauts["prompt_compact"]
+
     return {
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,
         "web_defaut": web,
+        "prompt_compact": compact,
+        "navigateur": _choix(brut.get("navigateur"), NAVIGATEURS, defauts["navigateur"]),
         "mode_agent": _choix(brut.get("mode_agent"), MODES_AGENT, defauts["mode_agent"]),
         "permission": _choix(brut.get("permission"), PERMISSIONS, defauts["permission"]),
         "skills_actifs": _skills(brut.get("skills_actifs"), skills),
