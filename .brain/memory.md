@@ -1,10 +1,22 @@
 # Mémoire MarexGen — notes consolidées (implémentation phase 1)
 
-Dernière mise à jour : Task 12 (2026-12-01). Sources de vérité : le code
+Dernière mise à jour : revue finale + fixes (2026-12-02). Sources de vérité : le code
 (`src/bridge*.py`, `win/`), la conception (`doc/2026-12-01-marexgen-chat-design.md`,
 décisions §2/§5/§7 font foi) et ce fichier. Ce document = ce que le code ne dit
-pas tout seul (contrats croisés, pièges, procédures). Ledger des revues :
-`.superpowers/sdd/2026-12-01-marexgen-chat-plan/progress.md`.
+pas tout seul (contrats croisés, pièges, procédures).
+
+## État livraison phase 1 (2026-12-02)
+
+- Revue finale de branche : merge-ready (§7.6 ré-auth automatique implémentée, les 7
+  findings de la vague finale traités avec tests couvrants). Ledger des revues SDD
+  supprimé avec l'espace de travail ; l'historique des décisions vit dans les commits.
+- Dépôt : **git SHA-256** (aligné sur le remote GitHub 2026), branche `main`, remote
+  `origin = github.com/Hajrudin-Zelef/MarexGen` (privé). Conversion SHA-1→SHA-256 via
+  fast-export|fast-import ; le `.git` SHA-1 d'origine est en sécurité dans
+  `/tmp/opencode/git-sha1-backup` (jetable une fois le push validé sur Windows).
+- Prochaine étape = le build réel sur la machine Windows : `scripts/build-windows.ps1`
+  (détails dans `doc/2026-12-01-marexgen-notes-build.md`). Phase 2 : Browse → Hex →
+  OpenTunnel (modèle local écarté, §6 du design).
 
 ## Contrats clés
 
