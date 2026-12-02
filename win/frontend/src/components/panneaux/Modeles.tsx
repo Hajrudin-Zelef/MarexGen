@@ -33,14 +33,14 @@ function couleurFournisseur(nom: string): string {
   return `hsl(${teinte} 65% 45%)`
 }
 
-interface GroupeFournisseur {
+export interface GroupeFournisseur {
   nom: string
   couleur: string
   // index originaux dans la liste plate (sémantique set_model)
   entrees: Array<{ index: number; modele: Modele }>
 }
 
-function grouper(modeles: Modele[]): GroupeFournisseur[] {
+export function grouper(modeles: Modele[]): GroupeFournisseur[] {
   const groupes = new Map<string, GroupeFournisseur>()
   modeles.forEach((modele, index) => {
     let g = groupes.get(modele.fournisseur)

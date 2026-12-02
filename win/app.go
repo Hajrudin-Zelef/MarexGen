@@ -500,6 +500,23 @@ func (a *App) ChoisirModele(index int) {
 	a.envoyer(map[string]any{"name": "set_model", "index": index})
 }
 
+// ListerCompetences demande la liste réelle des skills (commande skills_list,
+// réponse pont:ok {competences: [{nom, description}]}).
+func (a *App) ListerCompetences() {
+	a.envoyer(map[string]any{"name": "skills_list"})
+}
+
+// Autoriser répond au volet de confirmation d'écriture (lot 2, §4bis) :
+// autorisation_reponse {autoriser, session, elever} — elever=true demande en
+// plus le passage en Écriture/Agent. Envoi sec, la reprise du tour arrive en
+// pont:tour_fin (ou pont:ligne_propre « refusée » puis tour_fin).
+func (a *App) Autoriser(autoriser, session, elever bool) {
+	a.envoyer(map[string]any{
+		"name": "autorisation_reponse",
+		"autoriser": autoriser, "session": session, "elever": elever,
+	})
+}
+
 // ── paramètres (settings_get / settings_set) ─────────────────────────────────
 
 // ParametresLire lit les paramètres persistés (réponse corrélée

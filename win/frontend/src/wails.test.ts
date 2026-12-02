@@ -9,6 +9,8 @@ const appGo = {
   ListerSessions: vi.fn(),
   ParametresLire: vi.fn(),
   ParametresEcrire: vi.fn(),
+  ListerCompetences: vi.fn(),
+  Autoriser: vi.fn(),
 }
 const runtime = {
   EventsOn: vi.fn(),
@@ -145,5 +147,25 @@ describe('paramètres (robustesse du seam)', () => {
 
     expect(rep.nom).toBe('erreur')
     expect(rep.message).toContain('IPC fermé')
+  })
+})
+
+describe('compétences et volet (bindings lot 2)', () => {
+  it('ListerCompetences délègue au binding Go (envoi sec)', async () => {
+    installerRuntime()
+    appGo.ListerCompetences.mockResolvedValue(undefined)
+
+    await app.ListerCompetences()
+
+    expect(appGo.ListerCompetences).toHaveBeenCalledOnce()
+  })
+
+  it('Autoriser transmet les trois booléens au binding Go', async () => {
+    installerRuntime()
+    appGo.Autoriser.mockResolvedValue(undefined)
+
+    await app.Autoriser(true, false, true)
+
+    expect(appGo.Autoriser).toHaveBeenCalledWith(true, false, true)
   })
 })

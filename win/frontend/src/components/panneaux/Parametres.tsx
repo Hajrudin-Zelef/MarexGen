@@ -1,15 +1,22 @@
 // Panneau Paramètres — navigation par sections (lot 1 : Apparence + Agent
-// réellement branchés ; les autres sections annoncent leur lot). Présentationnel :
-// la lecture/écriture des réglages et leur application passent par Chat.tsx et
-// le pont (settings_get / settings_set).
+// réellement branchés ; lot 2 : API et Compétences réelles ; lot 3 : Crédit,
+// Coffre, FAQ ; Connecteurs/Remote = phase 2). Présentationnel : la lecture /
+// écriture des réglages et leur application passent par Chat.tsx et le pont
+// (settings_get / settings_set, list_models, skills_list).
 import { useState } from 'react'
-import type { Parametres } from '../../parametres'
+import type { Competence, Parametres } from '../../parametres'
 import { PALETTES, PERMISSIONS } from '../../parametres'
+import type { Modele } from './Modeles'
+import { grouper } from './Modeles'
 import './parametres.css'
 
 interface ParametresProps {
   parametres: Parametres | null
   surParametre: (cle: string, valeur: unknown) => void
+  modeles: Modele[] | null
+  competences: Competence[] | null
+  surChoisirModele: (index: number) => void
+  surBasculerSkill: (nom: string) => void
 }
 
 type SectionId =
@@ -48,7 +55,7 @@ function AVenir({ children }: { children: string }) {
   )
 }
 
-export default function Parametres({ parametres, surParametre }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill }: ParametresProps) {
   const [section, setSection] = useState<SectionId>('apparence')
 
   if (!parametres) {
@@ -125,9 +132,12 @@ export default function Parametres({ parametres, surParametre }: ParametresProps
           <section>
             <h3>Agent</h3>
             <Note>
-              Ces réglages préparent la consigne de tour (lot 2). Tant que ce lot n’est pas
-              livré, ils n’agissent pas encore sur l’exécution de SAM. La protection restera
-              une consigne stricte, pas une sandbox système.
+              Ces consignes sont injectées à chaque tour : en Chat, SAM répond
+              sans exécuter de code ; en Lecture seule, il ne peut ni écrire ni
+              modifier sans le volet de confirmation ; la protection reste une
+              consigne stricte, pas une sandbox système. Le volet, lui, bloque
+              réellement l’exécution — mais sa détection est une heuristique à
+              patterns (filet, pas une analyse parfaite).
             </Note>
 
             <div className="parametres-champ">
@@ -184,19 +194,77 @@ export default function Parametres({ parametres, surParametre }: ParametresProps
         {section === 'api' && (
           <section>
             <h3>API et Modèles</h3>
-            <AVenir>
-              Statut des clés du coffre (jamais leur valeur), fournisseurs et modèle prioritaire —
-              branché au lot 2.
-            </AVenir>
+            <Note>
+              Un fournisseur listé a sa clé configurée dans le coffre (jamais
+              affichée). L’ordre d’essai suit les slots du pont : le prioritaire
+              répond d’abord, les autres restent en secours.
+            </Note>
+            {!modeles ? (
+              <p className="panneau-vide">Chargement des modèles…</p>
+            ) : (
+              grouper(modeles).map((groupe) => (
+                <section key={groupe.nom} className="groupe-fournisseur">
+                  <h4 className="titre-fournisseur" style={{ color: groupe.couleur }}>
+                    {groupe.nom.toUpperCase()}
+                  </h4>
+                  <p className="detail-contexte">
+                    {groupe.entrees.length} modèle{groupe.entrees.length > 1 ? 's' : ''} ·
+                    clé configurée
+                  </p>
+                  <ul>
+                    {groupe.entrees.map(({ index, modele }) => (
+                      <li key={`${modele.label}-${index}`}>
+                        <span className="item-texte">{modele.label}</span>
+                        {modele.prioritaire && <span className="prioritaire">prioritaire</span>}
+                        <button
+                          type="button"
+                          className="bouton-choisir-modele"
+                          onClick={() => surChoisirModele(index)}
+                        >
+                          Choisir {modele.label}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))
+            )}
           </section>
         )}
 
         {section === 'competences' && (
           <section>
             <h3>Compétences</h3>
-            <AVenir>
-              Liste réelle des skills de .agent/skills et activation par session — branchée au lot 2.
-            </AVenir>
+            <Note>
+              Skills réels de .agent/skills, injectés comme consigne à chaque tour
+              quand ils sont cochés.
+            </Note>
+            {competences === null ? (
+              <p className="panneau-vide">Chargement des compétences…</p>
+            ) : competences.length === 0 ? (
+              <p className="panneau-vide">Aucune compétence trouvée.</p>
+            ) : (
+              <ul>
+                {competences.map((competence) => {
+                  const actif = parametres.skills_actifs.includes(competence.nom)
+                  return (
+                    <li key={competence.nom}>
+                      <span className="item-texte">{competence.nom}</span>
+                      <span className="detail-contexte">{competence.description}</span>
+                      <button
+                        type="button"
+                        className="bouton-choisir-modele"
+                        aria-pressed={actif}
+                        aria-label={`${actif ? 'Désactiver' : 'Activer'} ${competence.nom}`}
+                        onClick={() => surBasculerSkill(competence.nom)}
+                      >
+                        {actif ? '✓' : 'Activer'}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
           </section>
         )}
 

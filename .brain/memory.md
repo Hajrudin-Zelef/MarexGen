@@ -67,6 +67,13 @@ pas tout seul (contrats croisés, pièges, procédures).
     secret : aucune valeur du coffre n'y transite. `skills_disponibles()` rend
     `None` si le dossier est momentanément illisible (verrou Windows) — jamais
     `[]` — pour ne pas effacer les skills actifs à l'écriture d'une autre clé.
+  - **Lot 2 livré** : consignes APP injectées à chaque tour (mode Chat, permission,
+    web, skills) ; modèle prioritaire réordonné à l'auth ; volet de confirmation
+    d'écriture (porte `RenduBrut` AVANT exécution, `semble_ecriture`, élévation
+    lecture/chat → écriture/agent persistée côté lecteur, « autoriser cette
+    session » en RAM) ; sections API (fournisseurs/clés/prioritaire) et Compétences
+    réelles (`skills_list`) ; menu « + » alimenté par les skills du pont.
+    Échecs/hangout du gate couverts par tests (refus, session, reset, élévation).
   - Reste lot 2 : injection des consignes par tour (mode Chat, permission,
     web, skills) et section API/Compétences réelle ; lot 3 : dépenses, Coffre,
     FAQ, Connecteurs/Remote. Le menu « + » (fichiers/contexte/skills) reste

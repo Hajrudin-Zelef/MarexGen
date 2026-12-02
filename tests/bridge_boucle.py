@@ -1234,3 +1234,373 @@ def test_n11_skills_indisponibles_ne_suppriment_rien(pont, tmp_path, monkeypatch
 
     assert rep["parametres"]["skills_actifs"] == ["code-review"]
     assert json.loads(chemin.read_text(encoding="utf-8"))["skills_actifs"] == ["code-review"]
+
+
+def test_n12_modele_prioritaire_reordonne_les_slots_a_lauth(pont):
+    """T7 : un modèle prioritaire persisté (posé avant l'auth, slots inconnus)
+    devient tête des slots à l'authentification — même sémantique que set_model."""
+    p = pont()
+    p.push({"name": "settings_set", "id": 1, "cle": "modele_prioritaire",
+            "valeur": "b-midi"})
+    assert p.reponse(1)["parametres"]["modele_prioritaire"] == "b-midi"
+
+    authentifier(p, 2)
+
+    p.push({"name": "list_models", "id": 3})
+    rep = p.reponse(3)
+    assert [m["label"] for m in rep["modeles"]] == ["b-midi", "a-mini", "c-maxi"]
+    assert rep["modeles"][0]["prioritaire"] is True
+
+
+def test_n13_consignes_defaut_web_activee_seule(pont):
+    """T8 : avec les réglages par défaut, seul le bloc web (activée) est injecté —
+    pas de consigne permission/mode/skills."""
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.nom("tour_fin")
+
+    systeme = p.interpreter().system_message
+    assert "CONSIGNES APP" in systeme
+    assert "RECHERCHE WEB : activée" in systeme
+    assert "PERMISSION" not in systeme
+    assert "MODE CHAT" not in systeme
+    assert "SKILLS ACTIFS" not in systeme
+
+
+def test_n14_consignes_chat_lecture_web_coupe_skills(pont, monkeypatch):
+    """T8 : mode chat + lecture seule + web coupée + skills → les quatre lignes."""
+    monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review", "tdd"])
+    p = pont()
+    authentifier(p, 1)
+    for cle, valeur in [("mode_agent", "chat"), ("permission", "lecture"),
+                        ("web_defaut", False),
+                        ("skills_actifs", ["code-review", "inconnu"])]:
+        p.push({"name": "settings_set", "id": 10, "cle": cle, "valeur": valeur})
+        assert p.reponse(10)["name"] == "ok"
+
+    p.push({"name": "send", "id": 20, "texte": "lis le fichier"})
+    p.nom("tour_fin")
+
+    systeme = p.interpreter().system_message
+    assert "MODE CHAT" in systeme
+    assert "LECTURE SEULE" in systeme
+    assert "RECHERCHE WEB : désactivée" in systeme
+    assert "SKILLS ACTIFS : code-review" in systeme
+    assert "inconnu" not in systeme
+
+
+def test_n15_consignes_ecriture_seule(pont):
+    """T8 : permission écriture → consigne du volet, sans ligne lecture."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 10, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(10)["name"] == "ok"
+
+    p.push({"name": "send", "id": 20, "texte": "bonjour"})
+    p.nom("tour_fin")
+
+    systeme = p.interpreter().system_message
+    assert "PERMISSION : ÉCRITURE" in systeme
+    assert "LECTURE SEULE" not in systeme
+
+
+# ═════════════════════════════════════════════════════════════════
+#  (o) volet de confirmation d'écriture (T16)
+# ═════════════════════════════════════════════════════════════════
+class FauxInterpreterCode(FauxInterpreter):
+    """Faux open-interpreter qui propose un bloc de code puis une sortie console
+    (mêmes dicts que le vrai flux : le pont accumule le code et la porte du
+    volet peut bloquer à la fermeture du bloc, AVANT l'exécution)."""
+
+    def __init__(self, code="open('sortie.txt', 'w').write('x')", langage="python",
+                 console="ok"):
+        super().__init__()
+        self._code = code
+        self._langage = langage
+        self._console = console
+
+    def chat(self, texte, display=False, stream=True):
+        self.messages.append({"role": "user", "type": "message", "content": texte})
+        self.journal.append(("debut", texte))
+        try:
+            yield {"type": "code", "format": self._langage, "start": True}
+            yield {"type": "code", "format": self._langage, "content": self._code}
+            yield {"type": "code", "format": self._langage, "end": True}
+            if self._console is not None:
+                yield {"type": "console", "start": True}
+                yield {"type": "console", "content": self._console}
+                yield {"type": "console", "end": True}
+            self.messages.append({"role": "assistant", "type": "message",
+                                  "content": f"réponse à {texte}"})
+        finally:
+            self.journal.append(("fin", texte))
+
+
+def test_o1_ecriture_en_mode_ecriture_demande_puis_autorise(pont):
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "écris le fichier"})
+    assert p.reponse(3)["name"] == "ok"
+
+    demande = p.nom("autorisation_demandee")
+    assert "open('sortie.txt', 'w')" in demande["code"]
+    assert demande["permission"] == "ecriture"
+    assert compte(p, "tour_fin") == 0  # le tour est gelé, rien n'est exécuté
+
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True})
+    assert p.reponse(4)["name"] == "ok"
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is True
+    assert fin["meta"]["code_execute"] is True
+
+
+def test_o2_refus_interrompt_le_tour_sans_reponse(pont):
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "écris le fichier"})
+    p.reponse(3)
+    p.nom("autorisation_demandee")
+
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
+    assert p.reponse(4)["name"] == "ok"
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+    # le refus est visible dans le transcript, pas muet
+    assert any(ev.get("name") == "ligne_propre" and "refusée" in str(ev.get("texte"))
+               for ev in p.evenements())
+
+
+def test_o3_lecture_seule_eleve_en_ecriture(pont):
+    """En lecture seule, l'élévation persiste permission=ecriture et le tour continue."""
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "lecture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "écris le fichier"})
+    p.reponse(3)
+    demande = p.nom("autorisation_demandee")
+    assert demande["permission"] == "lecture"
+
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True, "elever": True})
+    assert p.reponse(4)["name"] == "ok"
+    assert p.nom("tour_fin")["meta"]["repondu"] is True
+
+    p.push({"name": "settings_get", "id": 5})
+    assert p.reponse(5)["parametres"]["permission"] == "ecriture"
+
+
+def test_o4_auto_ne_bloque_pas_une_ecriture(pont):
+    """En Auto, comportement actuel : aucune demande, exécution directe."""
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "écris le fichier"})
+    p.reponse(2)
+    assert p.nom("tour_fin")["meta"]["repondu"] is True
+    assert compte(p, "autorisation_demandee") == 0
+
+
+def test_o5_lecture_sans_ecriture_ne_bloque_pas(pont):
+    """En lecture seule, un code de lecture (pas d'écriture) passe sans volet."""
+    p = pont(interpreter=FauxInterpreterCode(
+        code="with open('notes.txt') as f:\n    print(f.read())"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "lecture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "lis le fichier"})
+    p.reponse(3)
+    assert p.nom("tour_fin")["meta"]["repondu"] is True
+    assert compte(p, "autorisation_demandee") == 0
+
+
+def test_o6_autoriser_session_ne_redemande_pas_puis_reset(pont):
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "premier"})
+    p.reponse(3)
+    p.nom("autorisation_demandee")
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True,
+            "session": True})
+    assert p.reponse(4)["name"] == "ok"
+    p.nom("tour_fin")
+
+    # deuxième tour : plus de demande (session autorisée)
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 5, "texte": "deuxième"})
+    p.reponse(5)
+    p.nom("tour_fin", depuis=depuis)
+    assert compte(p, "autorisation_demandee") == 1
+
+    # nouvelle session : le volet revient (autorisation en RAM seulement)
+    p.push({"name": "new_session", "id": 6})
+    p.reponse(6)
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 7, "texte": "troisième"})
+    p.reponse(7)
+    p.nom("autorisation_demandee", depuis=depuis)
+    assert compte(p, "autorisation_demandee") == 2
+    # répondre à la 2e demande : sinon le tour reste gelé et la boucle (EOF)
+    # ne se termine pas au teardown du harnais.
+    p.push({"name": "autorisation_reponse", "id": 8, "autoriser": True})
+    assert p.reponse(8)["name"] == "ok"
+    p.nom("tour_fin", depuis=depuis)
+
+
+def test_n16_skills_list_rend_nom_et_description(pont):
+    """T11 : la liste réelle des skills de .agent/skills (nom + description du
+    SKILL.md), triée — sans authentification requise (lecture seule)."""
+    p = pont()
+
+    p.push({"name": "skills_list", "id": 1})
+    rep = p.reponse(1)
+
+    assert rep["name"] == "ok"
+    competences = rep["competences"]
+    assert isinstance(competences, list) and len(competences) > 5
+    noms = [c["nom"] for c in competences]
+    assert noms == sorted(noms)
+    assert "test-driven-development" in noms
+    tdd = next(c for c in competences if c["nom"] == "test-driven-development")
+    assert "feature" in tdd["description"]
+    for c in competences:
+        assert isinstance(c["nom"], str) and c["nom"]
+        assert isinstance(c["description"], str)
+
+
+def test_o7_autorisation_reponse_renvoie_les_parametres(pont):
+    """L'élévation persiste puis est renvoyée : l'UI recale le bouclier sans
+    settings_get supplémentaire."""
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 10, "cle": "permission",
+            "valeur": "lecture"})
+    assert p.reponse(10)["name"] == "ok"
+    p.push({"name": "send", "id": 2, "texte": "écris"})
+    p.reponse(2)
+    p.nom("autorisation_demandee")
+
+    p.push({"name": "autorisation_reponse", "id": 3, "autoriser": True,
+            "elever": True})
+    rep = p.reponse(3)
+
+    assert rep["name"] == "ok"
+    assert rep["parametres"]["permission"] == "ecriture"
+    assert rep["parametres"]["mode_agent"] == "agent"
+    p.nom("tour_fin")
+
+
+def test_o8_autorisation_sans_demande_est_une_erreur(pont):
+    """B1 : une autorisation_reponse spontanée (aucun volet ouvert) ne doit
+    rien élever — erreur corrélée, paramètres inchangés."""
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "autorisation_reponse", "id": 2, "autoriser": True,
+            "elever": True})
+    rep = p.reponse(2)
+
+    assert rep["name"] == "erreur"
+    p.push({"name": "settings_get", "id": 3})
+    assert p.reponse(3)["parametres"]["permission"] == "auto"
+
+
+def test_o9_stop_pendant_le_volet_interrompt_le_tour(pont):
+    """B2 : Arrêter pendant l'attente du volet débloque le tour (refus propre),
+    sans hang — la file §7.5 repart ensuite."""
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "écris"})
+    p.reponse(3)
+    p.nom("autorisation_demandee")
+
+    p.push({"name": "stop", "id": 4})
+    assert p.reponse(4)["name"] == "ok"
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+
+    # la file n'est pas bloquée : un tour suivant repart normalement
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 5, "texte": "bonjour"})
+    assert p.reponse(5)["name"] == "ok"
+    p.push({"name": "autorisation_reponse", "id": 6, "autoriser": True})
+    assert p.reponse(6)["name"] == "ok"
+    assert p.nom("tour_fin", depuis=depuis)["meta"]["repondu"] is True
+
+
+def test_o10_code_long_tronque_dans_la_demande(pont):
+    """Le code de la demande est borné (4000 car. + marqueur), pas le bloc entier."""
+    p = pont(interpreter=FauxInterpreterCode(code="x = 1  # lecture\n" + "open('f','w').write('x')\n" * 500))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "écris"})
+    p.reponse(3)
+    demande = p.nom("autorisation_demandee")
+
+    assert len(demande["code"]) <= 4020
+    assert demande["code"].endswith("…(tronqué)")
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True})
+    assert p.reponse(4)["name"] == "ok"
+    p.nom("tour_fin")
+
+
+def test_n17_set_model_manuel_survit_a_la_reauth(pont):
+    """Choix manuel post-auth (set_model) : le prioritaire persisté ne l'écrase
+    plus à la ré-auth ; un nouveau settings_set prioritaire reprend la main."""
+    p = pont()
+    p.push({"name": "settings_set", "id": 1, "cle": "modele_prioritaire",
+            "valeur": "b-midi"})
+    assert p.reponse(1)["parametres"]["modele_prioritaire"] == "b-midi"
+    authentifier(p, 2)
+    p.push({"name": "list_models", "id": 3})
+    assert [m["label"] for m in p.reponse(3)["modeles"]][0] == "b-midi"
+
+    p.push({"name": "set_model", "id": 4, "index": 2})
+    assert p.reponse(4)["modele"] == "c-maxi"
+
+    authentifier(p, 5)  # ré-auth (ex. reprise après crash) : manuel conservé
+    p.push({"name": "list_models", "id": 6})
+    assert [m["label"] for m in p.reponse(6)["modeles"]][0] == "c-maxi"
+
+    p.push({"name": "settings_set", "id": 7, "cle": "modele_prioritaire",
+            "valeur": "a-mini"})
+    assert p.reponse(7)["name"] == "ok"
+    authentifier(p, 8)  # nouveau prioritaire : appliqué
+    p.push({"name": "list_models", "id": 9})
+    assert [m["label"] for m in p.reponse(9)["modeles"]][0] == "a-mini"
+
+
+def test_n18_description_skill_frontmatter_indente():
+    """M7 : `description:` indenté dans le frontmatter (YAML valide) → parsé,
+    pas la ligne `name:`."""
+    import bridge
+
+    contenu = "---\nname: demo\n  description: Fait des démos\n---\n# Demo\n"
+    assert bridge._description_skill(contenu) == "Fait des démos"
+    assert bridge._description_skill("# Titre\ncorps") == "# Titre"
+    assert bridge._description_skill("") == ""

@@ -471,6 +471,10 @@ func TestMethodesEnvoiSec(t *testing.T) {
 		{"ContexteInfo", app.ContexteInfo, map[string]any{"name": "context_info"}},
 		{"Compacter", app.Compacter, map[string]any{"name": "compact"}},
 		{"ListerModeles", app.ListerModeles, map[string]any{"name": "list_models"}},
+		{"ListerCompetences", app.ListerCompetences, map[string]any{"name": "skills_list"}},
+		{"Autoriser", func() { app.Autoriser(true, false, true) },
+			map[string]any{"name": "autorisation_reponse", "autoriser": true,
+				"session": false, "elever": true}},
 		{"ChoisirModele", func() { app.ChoisirModele(2) }, map[string]any{"name": "set_model", "index": 2}},
 	}
 	for _, c := range cas {

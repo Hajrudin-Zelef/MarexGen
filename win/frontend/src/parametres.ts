@@ -40,6 +40,11 @@ export const PALETTES: PaletteInfo[] = [
   { id: 'rouge', nom: 'Rouge', couleur: '#dc2626' },
 ]
 
+export interface Competence {
+  nom: string
+  description: string
+}
+
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 
 export const PERMISSIONS: Array<{ id: Permission; nom: string; description: string }> = [

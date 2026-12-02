@@ -33,7 +33,16 @@ from agent_chat import Rendu
 PERIODE_THROTTLE = 0.05      # fenêtre de 50 ms → max 20 événements/s (Review Focus 4)
 
 _EMETTEUR = None             # callback du pont, installé par appliquer_patches
+_GARDE_ECRITURE = None       # garde du volet (lot 2, §4bis) : (code, langage) -> None,
+                             # lève agent_chat.Annule() si l'utilisateur refuse
 _THROTTLES_ACTIFS = weakref.WeakSet()   # purge des minuteurs à desappliquer()
+
+
+def fixer_garde(fonction):
+    """Installe (ou retire avec None) la garde du volet, lue à chaque fermeture
+    de bloc de code par RenduBrut."""
+    global _GARDE_ECRITURE
+    _GARDE_ECRITURE = fonction
 
 
 class ThrottleTexte:
@@ -130,6 +139,8 @@ class RenduBrut(Rendu):
     def __init__(self, sortie, etat):
         super().__init__(sortie, etat)
         self.delta_texte = ThrottleTexte(sortie.ecrire)
+        self.code_en_cours = ""      # bloc de code accumulé (volet, lot 2)
+        self.code_langage = "python"
         emetteur = _EMETTEUR
         if emetteur is not None:
             self.delta_exec = ThrottleTexte(
@@ -142,6 +153,9 @@ class RenduBrut(Rendu):
         self.fermer()
         self.bloc = genre
         self.bloc_vide = True
+        if genre == "code":
+            self.code_en_cours = ""
+            self.code_langage = fmt or "python"
         self.etat.set_phase("reponse")
         # pas de fence ici : elle n'est posée qu'au premier contenu (bloc jamais
         # alimenté → aucune fence orpheline, cf. fermer/contenu)
@@ -153,6 +167,20 @@ class RenduBrut(Rendu):
         if genre == "message":
             self.delta_texte.vider()
         elif genre == "code":
+            code, langage = self.code_en_cours, self.code_langage
+            self.code_en_cours = ""
+            garde = _GARDE_ECRITURE
+            if garde is not None and code.strip():
+                # Volet (lot 2, §4bis) : bloque AVANT code_execute — prouvé dans
+                # la source d'open-interpreter 0.4.3 (interpreter/core/respond.py) :
+                # les chunks code (start/content/end) sont yieldés pendant le
+                # stream LLM (« for chunk in interpreter.llm.run(...) »), puis un
+                # chunk « confirmation » (« such that the user can stop code
+                # execution »), et SEULEMENT ENSUITE computer.run() exécute. Le
+                # générateur est donc suspendu à son yield — l'exécution n'a pas
+                # encore eu lieu. Un refus lève Annule (même chemin que le double
+                # Échap, sans annule.set() : rollback, pas de relance).
+                garde(code, langage)
             if not self.bloc_vide:
                 self.delta_texte.ajouter("\n```\n")
             self.delta_texte.vider()
@@ -181,6 +209,7 @@ class RenduBrut(Rendu):
             self.texte_agent += texte
             self.delta_texte.ajouter(texte)
         elif genre == "code":
+            self.code_en_cours += texte
             self.delta_texte.ajouter(texte)
         elif genre == "console":
             self.delta_exec.ajouter(texte)
@@ -238,17 +267,19 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         return bool(valeur)
 
     _EMETTEUR = emettre
+    _GARDE_ECRITURE = None               # le pont l'installe après les patches
     agent_chat.Rendu = RenduBrut
     agent_chat.proposer_suite = proposer_suite_pont
     agent_chat.Surveillant = SurveillantPont
     agent_chat.load_coffre = load_coffre_pont
 
     def desappliquer():
-        global _EMETTEUR
+        global _EMETTEUR, _GARDE_ECRITURE
         for throttle in list(_THROTTLES_ACTIFS):
             throttle.annuler()              # fermeture sûre : pas d'émission après coup
         for nom, original in originaux.items():
             setattr(agent_chat, nom, original)
         _EMETTEUR = None
+        _GARDE_ECRITURE = None
 
     return {"desappliquer": desappliquer}

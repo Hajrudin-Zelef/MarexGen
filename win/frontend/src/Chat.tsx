@@ -26,6 +26,9 @@ import type { MetaTour } from './scrollback/reducteur'
 import Sidebar from './components/Sidebar'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
+import VoletAutorisation from './components/VoletAutorisation'
+import type { DemandeAutorisation } from './components/VoletAutorisation'
+import type { Competence } from './parametres'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
@@ -48,7 +51,6 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
 }
 
 // Liste des skills : à brancher sur le pont (lot 5)
-const SKILLS_DISPO: string[] = []
 
 // séquences ANSI du backend (Sortie.write Brut : ligne/ligne_propre/statut
 // partent avec DIM/BYELLOW… — RenduBrut, lui, envoie du markdown sans ANSI).
@@ -82,6 +84,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [contexteTaille, setContexteTaille] = useState<TailleContexte | null>(null)
   const [fichiers, setFichiers] = useState<Fichier[]>([])
   const [skillsActifs, setSkillsActifs] = useState<string[]>([])
+  const skillsRef = useRef<string[]>([]) // M5 : valeur fraîche synchrone (double-clic)
+  const [competences, setCompetences] = useState<Competence[] | null>(null)
+  const [autorisation, setAutorisation] = useState<DemandeAutorisation | null>(null)
 
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
@@ -99,6 +104,8 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     // les défauts de timeout — ParametresLire rend null en cas d'échec).
     memoriserTheme(p.theme)
     memoriserPalette(p.palette)
+    setSkillsActifs(Array.isArray(p.skills_actifs) ? [...p.skills_actifs] : [])
+    skillsRef.current = Array.isArray(p.skills_actifs) ? [...p.skills_actifs] : []
     if (!parametresInitialises.current) {
       parametresInitialises.current = true
       setWebSearch(Boolean(p.web_defaut))
@@ -115,6 +122,11 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     setParametres((prec) => (prec ? ({ ...prec, [cle]: valeur } as Reglages) : prec))
     if (cle === 'web_defaut' && typeof valeur === 'boolean') setWebSearch(valeur)
     if (cle === 'permission' && typeof valeur === 'string') setPermission(valeur)
+    if (cle === 'skills_actifs' && Array.isArray(valeur)) {
+      const noms = (valeur as unknown[]).filter((s): s is string => typeof s === 'string')
+      setSkillsActifs(noms)
+      skillsRef.current = [...noms]
+    }
     if (cle === 'theme' && typeof valeur === 'string') memoriserTheme(valeur)
     if (cle === 'palette' && typeof valeur === 'string') memoriserPalette(valeur)
     ecritureParametres.current = ecritureParametres.current
@@ -137,16 +149,25 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
       if (d.parametres && typeof d.parametres === 'object') {
+        // Toute donnée du pont est plus fraîche que la lecture initiale en vol :
+        // la résolution tardive de ParametresLire ne doit pas l'écraser.
+        lectureInitiale.current = false
         if (d.source === 'lecture') {
           // Lecture initiale : son payload peut être périmé si l'utilisateur a
-          // déjà agi. On la marque résolue, puis on ne l'applique que sans action.
-          lectureInitiale.current = false
+          // déjà agi. On ne l'applique que sans action.
           if (!actionUtilisateur.current) {
             appliquerParametres(d.parametres as Reglages)
           }
         } else {
-          // Réponse d'écriture (settings_set) : vérité validée, toujours appliquée.
-          appliquerParametres(d.parametres as Reglages)
+          // Réponse d'écriture (settings_set) ou d'autorisation (élévation du
+          // volet) : vérité validée, toujours appliquée — y compris pendant la
+          // fenêtre de montage (M1 : sinon une lecture initiale tardive
+          // écraserait l'élévation, et le bouclier resterait stale).
+          actionUtilisateur.current = true
+          const p = d.parametres as Reglages
+          appliquerParametres(p)
+          setPermission(String(p.permission || 'auto'))
+          setWebSearch(Boolean(p.web_defaut))
         }
         return
       }
@@ -180,6 +201,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       }
       if (Array.isArray(d.items)) {
         setMemoire(d.items as string[])
+        return
+      }
+      if (Array.isArray(d.competences)) {
+        setCompetences(d.competences as Competence[])
         return
       }
       if (d.compacte !== undefined) {
@@ -237,6 +262,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         // suite), seul le pied de page méta est absent.
         setEnTour(false)
         setSuiteProposee(false)
+        setAutorisation(null) // filet : le volet ne survit jamais à la fin du tour
         if (d.meta) {
           envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
         }
@@ -248,6 +274,14 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
         setSuiteProposee(true)
+      }),
+      souscrire('pont:autorisation_demandee', (d: Record<string, unknown>) => {
+        setAutorisation({
+          code: String(d.code ?? ''),
+          langage: String(d.langage ?? 'python'),
+          permission: String(d.permission ?? 'auto'),
+          mode: String(d.mode ?? 'agent'),
+        })
       }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
@@ -304,12 +338,14 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     return () => desabonnements.forEach((desabonnement) => desabonnement())
   }, [surOK, rafraichirSessions])
 
-  // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur).
+  // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur) +
+  // compétences (menu « + », M6 : le menu ne dépend plus d'une ouverture du panneau).
   // Fetch initial dans un effet : synchronisation avec le système externe (pont).
   useEffect(() => {
     // fetch initial : synchronisation avec le pont (système externe)
     void rafraichirSessions() // oxlint-disable-line react/set-state-in-effect
     app.ListerModeles()
+    app.ListerCompetences()
   }, [rafraichirSessions])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
@@ -319,8 +355,12 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     void app
       .ParametresLire()
       .then((p) => {
+        // Donnée potentiellement périmée : un événement pont:ok {parametres}
+        // déjà reçu (lectureInitiale=false) ou une action utilisateur priment.
+        if (vivant && p && lectureInitiale.current && !actionUtilisateur.current) {
+          appliquerParametres(p)
+        }
         lectureInitiale.current = false
-        if (vivant && p && !actionUtilisateur.current) appliquerParametres(p)
       })
       .catch(() => {
         lectureInitiale.current = false
@@ -334,6 +374,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   useEffect(() => {
     if (panneau === 'memoire') app.ListerMemoire()
     else if (panneau === 'contexte') app.ContexteInfo()
+    else if (panneau === 'parametres') app.ListerCompetences()
   }, [panneau])
 
   // ── actions (bindings ; les réponses arrivent en pont:*) ──
@@ -385,6 +426,27 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.Compacter()
   }, [])
 
+  // M5 : bascule depuis la ref synchrone — deux clics rapides avant re-render
+  // calculent depuis la même valeur fraîche, pas depuis une prop périmée.
+  const basculerSkill = useCallback(
+    (nom: string) => {
+      const cur = skillsRef.current
+      changerParametre(
+        'skills_actifs',
+        cur.includes(nom) ? cur.filter((s) => s !== nom) : [...cur, nom],
+      )
+    },
+    [changerParametre],
+  )
+
+  const repondreAutorisation = useCallback(
+    (autoriser: boolean, session: boolean, elever: boolean) => {
+      void app.Autoriser(autoriser, session, elever)
+      setAutorisation(null) // le tour reprend (ou s'interrompt) côté pont
+    },
+    [],
+  )
+
   return (
     <div
       className="ecran-chat"
@@ -431,7 +493,14 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
               </button>
             </div>
             {panneau === 'parametres' && (
-              <Parametres parametres={parametres} surParametre={changerParametre} />
+              <Parametres
+                parametres={parametres}
+                surParametre={changerParametre}
+                modeles={modeles}
+                competences={competences}
+                surChoisirModele={choisirModele}
+                surBasculerSkill={basculerSkill}
+              />
             )}
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
             {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
@@ -469,10 +538,13 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surContexteTaille={setContexteTaille}
           fichiers={fichiers}
           surFichiers={setFichiers}
-          skillsDispo={SKILLS_DISPO}
+          skillsDispo={competences?.map((c) => c.nom) ?? []}
           skillsActifs={skillsActifs}
-          surSkills={setSkillsActifs}
+          surSkills={(skills) => changerParametre('skills_actifs', skills)}
         />
+        {autorisation && (
+          <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />
+        )}
       </main>
     </div>
   )

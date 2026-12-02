@@ -24,6 +24,8 @@ vi.mock('./wails', () => ({
     Oublier: vi.fn(),
     ContexteInfo: vi.fn(),
     Compacter: vi.fn(),
+    ListerCompetences: vi.fn(),
+    Autoriser: vi.fn(),
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
     Deconnecter: vi.fn(),
@@ -834,5 +836,277 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     emettre('erreur', { id: 42, message: 'clé de paramètre inconnue' })
 
     expect(screen.getByRole('button', { name: 'Arrêter' })).toBeTruthy()
+  })
+})
+
+describe('volet de confirmation d’écriture (T17)', () => {
+  const DEMANDE = {
+    code: "open('sortie.txt', 'w').write('x')",
+    langage: 'python',
+    permission: 'ecriture',
+    mode: 'agent',
+  }
+
+  it('autorisation_demandee affiche le volet ; Autoriser une fois débloque', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('autorisation_demandee', DEMANDE)
+
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    expect(volet.textContent).toContain("open('sortie.txt', 'w')")
+
+    fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser une fois' }))
+
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
+  })
+
+  it('Autoriser cette session retient pour la session', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+
+    emettre('autorisation_demandee', DEMANDE)
+
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser cette session' }))
+
+    expect(app.Autoriser).toHaveBeenCalledWith(true, true, false)
+  })
+
+  it('en lecture seule : Passer en Écriture et autoriser (elever)', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+
+    emettre('autorisation_demandee', { ...DEMANDE, permission: 'lecture' })
+
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    expect(volet.textContent).toContain('Lecture seule')
+    fireEvent.click(within(volet).getByRole('button', { name: 'Passer en Écriture et autoriser' }))
+
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, true)
+  })
+
+  it('Refuser bloque sans élever, le refus reste visible', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('autorisation_demandee', DEMANDE)
+
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    fireEvent.click(within(volet).getByRole('button', { name: 'Refuser' }))
+
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
+
+    // le pont écrit le refus dans le transcript (ligne_propre → console)
+    emettre('ligne_propre', { texte: '  ✗ Écriture refusée par la permission.' })
+    expect(await screen.findByText(/Écriture refusée par la permission/)).toBeTruthy()
+  })
+
+  it('le volet se referme à la fin du tour (filet : arrêt pendant l’attente)', async () => {
+    await connecter()
+
+    emettre('autorisation_demandee', DEMANDE)
+    await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+
+    emettre('tour_fin', { meta: { repondu: false, code_execute: false, temps: 1 } })
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
+  })
+})
+
+describe('sections API et Compétences (T10/T11)', () => {
+  const MODELES = [
+    { label: 'a-mini', fournisseur: 'Faux', prioritaire: true },
+    { label: 'b-midi', fournisseur: 'Faux', prioritaire: false },
+    { label: 'c-autre', fournisseur: 'Autre', prioritaire: false },
+  ]
+  const COMPETENCES = [
+    { nom: 'code-review', description: 'Revue indépendante du code' },
+    { nom: 'tdd-workflow', description: 'Écrire le test d’abord' },
+  ]
+
+  async function ouvrirParametresSection(section: string): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    const menu = entree.closest('.menu-avatar') as HTMLElement
+    fireEvent.click(within(menu).getByText('Paramètres'))
+    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: section }))
+    return panneau
+  }
+
+  it('ouverture du panneau demande les compétences ; la section les liste', async () => {
+    const panneau = await ouvrirParametresSection('Compétences')
+
+    // déjà demandé au montage (M6 : menu « + » indépendant du panneau)
+    expect(app.ListerCompetences).toHaveBeenCalled()
+    emettre('ok', { competences: COMPETENCES })
+
+    expect(await within(panneau).findByText('code-review')).toBeTruthy()
+    expect(within(panneau).getByText('Revue indépendante du code')).toBeTruthy()
+  })
+
+  it('cocher un skill persiste via settings_set skills_actifs', async () => {
+    const panneau = await ouvrirParametresSection('Compétences')
+    emettre('ok', { competences: COMPETENCES })
+    await within(panneau).findByText('code-review')
+
+    fireEvent.click(within(panneau).getByRole('button', { name: /Activer code-review/ }))
+
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('skills_actifs', ['code-review']),
+    )
+  })
+
+  it('section API : fournisseurs, comptes, clé configurée et prioritaire ; Choisir', async () => {
+    const panneau = await ouvrirParametresSection('API et Modèles')
+    emettre('ok', { modeles: MODELES })
+    await waitFor(() =>
+      expect(within(panneau).getByText('Faux', { exact: false })).toBeTruthy(),
+    )
+
+    expect(within(panneau).getByText(/2 modèles/)).toBeTruthy()
+    // 1 note + 1 ligne par fournisseur
+    expect(within(panneau).getAllByText(/clé configurée/).length).toBe(3)
+    expect(within(panneau).getByText('a-mini').closest('li')?.textContent).toContain('prioritaire')
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir b-midi' }))
+    expect(app.ChoisirModele).toHaveBeenCalledWith(1)
+  })
+
+  it('élévation via autorisation_reponse recale le bouclier (M1)', async () => {
+    // vérité initiale du pont : lecture seule
+    vi.mocked(app.ParametresLire).mockResolvedValue({
+      ...PARAMETRES_DEFAUT,
+      permission: 'lecture',
+    })
+    await connecter()
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Permissions/ }).getAttribute('aria-label')).toBe(
+        'Permissions : Lecture seule',
+      ),
+    )
+
+    // réponse du volet (élévation persistée côté pont)
+    emettre('ok', {
+      source: 'autorisation',
+      parametres: { ...PARAMETRES_DEFAUT, permission: 'ecriture' },
+    })
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Permissions/ }).getAttribute('aria-label')).toBe(
+        'Permissions : Écriture',
+      ),
+    )
+  })
+})
+
+describe('volet : navigation clavier et détails (revue lot 2)', () => {
+  it('le menu « + » propose les skills réels du pont', async () => {
+    await connecter()
+    emettre('ok', { competences: [
+      { nom: 'code-review', description: 'Revue indépendante du code' },
+      { nom: 'tdd-workflow', description: 'Écrire le test d’abord' },
+    ] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    fireEvent.click(screen.getByText('Skills'))
+
+    expect(await screen.findByText('code-review')).toBeTruthy()
+    expect(screen.getByText('tdd-workflow')).toBeTruthy()
+  })
+
+  it('Échap dans le volet = Refuser', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+
+    emettre('autorisation_demandee', {
+      code: 'rm x',
+      langage: 'bash',
+      permission: 'ecriture',
+      mode: 'agent',
+    })
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+
+    fireEvent.keyDown(volet, { key: 'Escape' })
+
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
+  })
+
+  it('en lecture seule : Autoriser une fois sans élever, et Autoriser cette session', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+
+    emettre('autorisation_demandee', {
+      code: 'rm x',
+      langage: 'bash',
+      permission: 'lecture',
+      mode: 'agent',
+    })
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+
+    fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser une fois' }))
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false)
+
+    emettre('autorisation_demandee', {
+      code: 'rm x',
+      langage: 'bash',
+      permission: 'lecture',
+      mode: 'agent',
+    })
+    const volet2 = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    fireEvent.click(within(volet2).getByRole('button', { name: 'Autoriser cette session' }))
+    expect(app.Autoriser).toHaveBeenCalledWith(true, true, false)
+  })
+})
+
+describe('compétences : double-clic rapide et état vide (revue lot 2)', () => {
+  const COMPETENCES = [
+    { nom: 'code-review', description: 'Revue indépendante du code' },
+    { nom: 'tdd-workflow', description: 'Écrire le test d’abord' },
+  ]
+
+  async function ouvrirCompetences(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Compétences' }))
+    emettre('ok', { competences: COMPETENCES })
+    await within(panneau).findByText('code-review')
+    return panneau
+  }
+
+  it('deux activations rapides : la 2e écriture contient les deux skills', async () => {
+    const panneau = await ouvrirCompetences()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Activer code-review' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Activer tdd-workflow' }))
+
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenLastCalledWith('skills_actifs', [
+        'code-review',
+        'tdd-workflow',
+      ]),
+    )
+  })
+
+  it('liste vide : message explicite, pas un chargement infini', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Compétences' }))
+
+    emettre('ok', { competences: [] })
+
+    expect(await within(panneau).findByText('Aucune compétence trouvée.')).toBeTruthy()
   })
 })

@@ -50,8 +50,9 @@ if RACINE not in sys.path:
 from cryptography.fernet import InvalidToken
 
 import agent_chat
+from bridge_autorisations import semble_ecriture
 from bridge_events import SortieEvenements
-from bridge_patches import appliquer_patches
+from bridge_patches import appliquer_patches, fixer_garde
 from bridge_protocol import decoder_ligne, encoder_ligne
 from bridge_sessions import Sessions, _maintenant_iso
 from bridge_settings import CLES as CLES_PARAMETRES
@@ -74,6 +75,47 @@ def skills_disponibles():
         nom for nom in noms
         if os.path.isfile(os.path.join(DOSSIER_SKILLS, nom, "SKILL.md"))
     )
+
+
+def lire_competences():
+    """T11 : [{nom, description}] depuis ``.agent/skills/*/SKILL.md`` — la
+    description vient du frontmatter ``description:`` (repli : première ligne
+    non vide). Dossier illisible → []."""
+    try:
+        noms = os.listdir(DOSSIER_SKILLS)
+    except OSError:
+        return []
+    competences = []
+    for nom in sorted(noms):
+        chemin = os.path.join(DOSSIER_SKILLS, nom, "SKILL.md")
+        if not os.path.isfile(chemin):
+            continue
+        try:
+            with open(chemin, encoding="utf-8") as f:
+                contenu = f.read()
+        except (OSError, ValueError):
+            continue
+        competences.append({"nom": nom, "description": _description_skill(contenu)})
+    return competences
+
+
+def _description_skill(contenu):
+    """Frontmatter ``description:`` (indenté ou non, guillemets retirés) sinon
+    première ligne."""
+    import re
+    lignes = contenu.splitlines()
+    if lignes and lignes[0].strip() == "---":
+        for ligne in lignes[1:]:
+            if ligne.strip() == "---":
+                break
+            m = re.match(r"\s*description\s*:\s*(.*)", ligne)
+            if m:
+                return m.group(1).strip().strip("\"'")
+    for ligne in lignes:
+        texte = ligne.strip()
+        if texte and texte != "---":
+            return texte
+    return ""
 
 
 def identifiant_valide(sid):
@@ -104,6 +146,11 @@ class Pont:
         self.parametres_store = self.injection.get("parametres") or Parametres()
         self.parametres = self.parametres_store.charger(skills=skills_disponibles())
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
+        self.autorisation_session = False   # volet (lot 2) : écritures autorisées
+                                            # pour la session en cours (RAM, reset
+                                            # nouvelle/ouverture de session)
+        self.choix_modele_manuel = False    # set_model manuel post-auth : le
+                                            # prioritaire ne l'écrase plus
         self.tour_actif = False             # un tour tourne sur le thread principal
                                             # (lecture lecteur, écriture thread principal :
                                             # lecture GIL-atome, cf. commande_stop)
@@ -119,6 +166,7 @@ class Pont:
     # ── cycle de vie ──
     def executer(self):
         patches = appliquer_patches(agent_chat, self.emettre, self.etat_pont)
+        fixer_garde(self.garde_ecriture)
         try:
             self.restaurer_session_ouverte()
             lecteur = threading.Thread(target=self.lire_commandes, daemon=True,
@@ -142,6 +190,7 @@ class Pont:
 
     def activer_session(self, session):
         """Charge une session : messages, historique, SESSION_OPENCODE réutilisé (§7.8)."""
+        self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
         self.session_active = session
         if self.interpreter is not None:
             self.interpreter.messages = list(session.get("messages") or [])
@@ -193,6 +242,8 @@ class Pont:
             self.commande_stop(commande)
         elif nom == "continue":
             self.commande_continue(commande)
+        elif nom == "autorisation_reponse":
+            self.commande_autorisation_reponse(commande)
         elif nom == "authenticate":
             self.commande_authenticate(commande)
         elif nom == "list_sessions":
@@ -215,6 +266,8 @@ class Pont:
             self.repondre(commande, items=agent_chat.memoire_lire())
         elif nom == "memory_delete":
             self.commande_memory_delete(commande)
+        elif nom == "skills_list":
+            self.repondre(commande, competences=lire_competences())
         elif nom == "context_info":
             self.commande_context_info(commande)
         elif nom == "compact":
@@ -265,6 +318,18 @@ class Pont:
             etat.annule.set()
             if etat.phase == "exec":
                 _thread.interrupt_main()
+        # B2 (volet, lot 2) : le pont peut être gelé dans la garde d'écriture
+        # (phase « reponse », pas « exec » — interrupt_main ne frapperait pas et
+        # Event.wait() ne voit pas annule). Stop = refus propre : le tour se
+        # termine, la file §7.5 repart — sans proposer de suite (l'utilisateur a
+        # fermé le volet, pas interrompu une génération : pas de second prompt).
+        refus = self.etat_pont.get("autorisation_event")
+        if refus is not None:
+            self.etat_pont["autorisation_valeur"] = {
+                "autoriser": False, "session": False, "elever": False,
+                "stop": True,
+            }
+            refus.set()
         self.repondre(commande)
 
     def commande_continue(self, commande):
@@ -273,6 +338,96 @@ class Pont:
             self.etat_pont["continuer_valeur"] = bool(commande.get("valeur", True))
             evenement.set()
         self.repondre(commande)
+
+    # ── volet de confirmation d'écriture (lot 2, §4bis) ──
+    # Borne du code joint à autorisation_demandee (le bloc complet transite
+    # déjà en deltas ; le volet n'a besoin que d'un aperçu).
+    CODE_DEMANDE_MAX = 4000
+
+    def garde_ecriture(self, code, langage):
+        """Porte appelée à chaque fermeture de bloc de code (RenduBrut), AVANT
+        l'exécution : bloque sur ``autorisation_event`` quand une écriture
+        probable rencontre une garde active (permission ≠ auto, ou mode chat).
+        Lève ``agent_chat.Annule`` sur refus (même chemin que le double Échap,
+        sans ``annule.set()`` : rollback, pas de relance)."""
+        if self.autorisation_session:
+            return
+        ecriture = semble_ecriture(code, langage)
+        permission = self.parametres.get("permission") or "auto"
+        mode = self.parametres.get("mode_agent") or "agent"
+        if mode == "chat":
+            besoin = bool(code.strip())
+        elif permission == "auto":
+            besoin = False
+        else:
+            besoin = ecriture
+        if not besoin:
+            return
+        apercu = code if len(code) <= self.CODE_DEMANDE_MAX else (
+            code[:self.CODE_DEMANDE_MAX] + "\n…(tronqué)")
+        self.emettre({"name": "autorisation_demandee", "code": apercu,
+                      "langage": langage, "permission": permission, "mode": mode})
+        evenement = threading.Event()
+        self.etat_pont["autorisation_event"] = evenement
+        self.etat_pont.pop("autorisation_valeur", None)
+        evenement.wait()
+        valeur = self.etat_pont.pop("autorisation_valeur",
+                                    {"autoriser": True, "session": False, "elever": False})
+        self.etat_pont.pop("autorisation_event", None)
+        if valeur.get("autoriser", True):
+            if valeur.get("elever"):
+                # Repli : élévation normalement déjà appliquée par le thread
+                # lecteur avant la réponse ; on la ré-applique par sécurité.
+                self.elever_permissions()
+            if valeur.get("session"):
+                self.autorisation_session = True
+            return
+        if valeur.get("stop") and self.etat is not None:
+            # Stop pendant le volet : on efface le flag posé par commande_stop
+            # pour ne PAS entrer dans le chemin « double Échap → proposer suite »
+            # (réservé aux générations interrompues) — arrêt net, tour terminé.
+            self.etat.annule.clear()
+        if self.sortie is not None:
+            self.sortie.ligne_propre("  ⛔ Écriture refusée par la permission — non exécutée.")
+        raise agent_chat.Annule()
+
+    def elever_permissions(self):
+        """Élévation du volet : permission → ecriture et mode → agent, persistés
+        en UNE écriture atomique (pas d'état mixte si le disque échoue)."""
+        try:
+            valeurs = self.parametres_store.charger(skills=skills_disponibles())
+            valeurs["permission"] = "ecriture"
+            valeurs["mode_agent"] = "agent"
+            self.parametres = self.parametres_store.ecrire(valeurs)
+        except Exception as e:      # noqa : un disque en échec n'annule pas l'autorisation
+            self.parametres["permission"] = "ecriture"
+            self.parametres["mode_agent"] = "agent"
+            self.emettre({"name": "erreur",
+                          "message": f"paramètres non enregistrés : {e}"})
+
+    def commande_autorisation_reponse(self, commande):
+        # B1 : sans demande en attente, la réponse est rejetée — jamais
+        # d'élévation spontanée. Défaut fail-closed : champ absent = refus.
+        evenement = self.etat_pont.get("autorisation_event")
+        if evenement is None:
+            self.repondre(commande, "erreur",
+                          message="aucune demande d'autorisation en attente")
+            return
+        # Élévation appliquée ICI (thread lecteur) avant la réponse : la réponse
+        # porte déjà les paramètres élevés et le tour reprend avec la bonne
+        # garde — pas de course entre la réponse et le réveil du tour.
+        autoriser = bool(commande.get("autoriser", False))
+        if autoriser and bool(commande.get("elever", False)):
+            self.elever_permissions()
+        self.etat_pont["autorisation_valeur"] = {
+            "autoriser": autoriser,
+            "session": bool(commande.get("session", False)),
+            "elever": False,  # déjà appliquée ci-dessus
+        }
+        evenement.set()
+        # L'UI recale permission/mode sur cette vérité (élévation persistée).
+        self.repondre(commande, parametres=self.parametres,
+                      source="autorisation")
 
     # ── authentification et moteur ──
     def commande_authenticate(self, commande):
@@ -291,6 +446,7 @@ class Pont:
             return
         self.authentifie = True
         self.normaliser_modele_prioritaire()
+        self.appliquer_modele_prioritaire()
         self.repondre(commande, "auth_ok")
 
     def normaliser_modele_prioritaire(self):
@@ -311,6 +467,23 @@ class Pont:
             self.parametres["modele_prioritaire"] = ""
             self.emettre({"name": "erreur",
                           "message": f"paramètres non enregistrés : {e}"})
+
+    def appliquer_modele_prioritaire(self):
+        """T7 : le modèle prioritaire persisté devient tête des slots à chaque
+        auth (même sémantique que ``set_model`` : le choisi passe en premier,
+        les autres restent en secours). Invalide → déjà purgé par normaliser.
+        Un choix manuel post-auth (set_model) n'est jamais écrasé."""
+        if self.etat is None or self.choix_modele_manuel:
+            return
+        valeur = self.parametres.get("modele_prioritaire") or ""
+        if not valeur:
+            return
+        slots = self.etat.slots
+        for i, s in enumerate(slots):
+            if s.label == valeur:
+                if i:
+                    slots.insert(0, slots.pop(i))
+                return
 
     def construire_moteur(self, secrets):
         """Slots, Etat, Voyant réel (ses statuts périodiques sont acceptés par l'UI),
@@ -411,6 +584,7 @@ class Pont:
             self.historique = []
             agent_chat.SESSION_OPENCODE = session["session_opencode"]
             self.session_active = session
+            self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
             self.repondre(commande, session=session["id"], titre="")
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))
@@ -468,6 +642,7 @@ class Pont:
             self.repondre(commande, "erreur", message="index invalide")
             return
         slots.insert(0, slots.pop(index))       # comme /modeles du CLI
+        self.choix_modele_manuel = True         # le prioritaire ne l'écrasera plus
         self.repondre(commande, modele=slots[0].label)
 
     def commande_settings_set(self, commande):
@@ -490,6 +665,8 @@ class Pont:
         except Exception as e:      # noqa : une commande reçoit toujours une réponse
             self.repondre(commande, "erreur", message=str(e))
             return
+        if cle == "modele_prioritaire":
+            self.choix_modele_manuel = False    # nouveau prioritaire = finit le manuel
         self.repondre(commande, parametres=self.parametres, source="ecriture")
 
     def commande_list_models(self, commande):
@@ -547,6 +724,44 @@ class Pont:
                 with self.verrou_file:
                     self.en_attente -= 1
 
+    def consignes_app(self) -> list:
+        """T8 : lignes de consigne déduites des réglages persistés (mode Chat,
+        permission, recherche web, skills actifs). Permission auto → aucune
+        ligne (comportement normal) ; web toujours explicite."""
+        lignes = []
+        if self.parametres.get("mode_agent") == "chat":
+            lignes.append("MODE CHAT : réponds directement, sans écrire ni exécuter de code.")
+        permission = self.parametres.get("permission") or "auto"
+        if permission == "lecture":
+            lignes.append("PERMISSION : LECTURE SEULE — tu peux consulter et lire, mais "
+                          "n'écris, ne modifie, ne supprime, n'installe, ne déplace rien. "
+                          "Si une écriture est nécessaire, demande le passage en écriture.")
+        elif permission == "ecriture":
+            lignes.append("PERMISSION : ÉCRITURE — avant toute écriture, demande "
+                          "l'autorisation (un volet de validation s'affichera).")
+        if self.parametres.get("web_defaut", True):
+            lignes.append("RECHERCHE WEB : activée pour ce tour — "
+                          "tu peux ouvrir Chromium quand c'est utile.")
+        else:
+            lignes.append("RECHERCHE WEB : désactivée pour ce tour — "
+                          "n'ouvre pas Chromium, reste sur ce qui est local.")
+        skills = self.parametres.get("skills_actifs") or []
+        if skills:
+            lignes.append("SKILLS ACTIFS : " + ", ".join(skills) +
+                          " — appuie-toi sur eux quand c'est pertinent.")
+        return lignes
+
+    def appliquer_consignes_app(self):
+        """T8 : étend le prompt système PAR-DESSUS ``appliquer_prompt`` (appelé
+        à chaque tour par le backend lui-même — le pont ajoute après, donc sans
+        modifier ``agent_chat.py``). ``appliquer_prompt`` reconstruit depuis sa
+        base à chaque tour : l'ajout ne s'accumule jamais."""
+        lignes = self.consignes_app()
+        if not lignes or self.interpreter is None:
+            return
+        self.interpreter.system_message += (
+            "\n\nCONSIGNES APP :\n" + "\n".join("- " + l for l in lignes))
+
     def faire_tour(self, texte):
         # Flag lu par commande_stop : interrupt_main n'est émis que pour un
         # tour réellement en cours (fenêtre de course stop/fin-de-tour).
@@ -556,7 +771,10 @@ class Pont:
             # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
             self.etat_pont["continuer_event"] = threading.Event()
             self.etat_pont.pop("continuer_valeur", None)
+            self.etat_pont.pop("autorisation_event", None)
+            self.etat_pont.pop("autorisation_valeur", None)
             agent_chat.appliquer_prompt(self.interpreter)
+            self.appliquer_consignes_app()
             avant = len(self.historique)
             agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                      self.voyant, self.historique)
