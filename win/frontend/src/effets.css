@@ -129,6 +129,42 @@ button:active {
   animation: carte-ouverte 0.25s ease-out;
 }
 
+/* ── halo de génération (aurore blanc + accent) : le bloc vivant, pendant
+   que SAM génère — dégradé animé flouté derrière le texte, teinté de la
+   palette active. Coupé avec le reste sous prefers-reduced-motion. ── */
+@keyframes aurore {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.flux.en-generation .bloc-vivant {
+  position: relative;
+  isolation: isolate;
+  border-radius: 10px;
+}
+
+.flux.en-generation .bloc-vivant::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 13px;
+  z-index: -1;
+  background: linear-gradient(
+    110deg,
+    #ffffff,
+    var(--accent),
+    #ffffff,
+    var(--accent),
+    #ffffff
+  );
+  background-size: 300% 300%;
+  animation: aurore 2.2s ease-in-out infinite;
+  filter: blur(10px);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 /* ── mouvement réduit : tout est coupé, l'info reste ── */
 @media (prefers-reduced-motion: reduce) {
   *,

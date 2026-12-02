@@ -1641,3 +1641,19 @@ describe('correctifs revue (M3 surOK, m4 doc)', () => {
     await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(2))
   })
 })
+
+describe('halo de génération (aurore blanc + accent)', () => {
+  it('le flux porte en-generation pendant le tour, plus après', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'génération en cours' })
+
+    const vivant = await screen.findByText(/génération en cours/)
+    expect(vivant.closest('.flux')?.classList.contains('en-generation')).toBe(true)
+
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+
+    await waitFor(() => expect(document.querySelector('.flux.en-generation')).toBeNull())
+  })
+})

@@ -732,6 +732,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surRaccourci={setTexteSaisi}
           surNouvelleSession={nouvelleSession}
           surContexte={() => setPanneau('contexte')}
+          enTour={enTour}
         />
         {panneau !== null && panneau !== 'parametres' && (
           <aside className="panneau" role="dialog" aria-label={TITRES[panneau]}>

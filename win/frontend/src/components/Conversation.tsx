@@ -20,6 +20,7 @@ interface ConversationProps {
   surRaccourci: (texte: string) => void
   surNouvelleSession: () => void
   surContexte: () => void
+  enTour: boolean
 }
 
 // classe CSS d'un bloc d'activité, déduite de son id sémantique (préfixes
@@ -115,11 +116,12 @@ export default function Conversation({
   surRaccourci,
   surNouvelleSession,
   surContexte,
+  enTour,
 }: ConversationProps) {
   return (
     <div className="conversation">
       <AutoFollow etat={etat} envoyer={envoyer}>
-        <div className="flux">
+        <div className={`flux${enTour ? ' en-generation' : ''}`}>
           {etat.blocs.length === 0 ? (
             <Accueil surRaccourci={surRaccourci} surNouvelleSession={surNouvelleSession} surContexte={surContexte} />
           ) : (
