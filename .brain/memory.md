@@ -18,6 +18,20 @@ pas tout seul (contrats croisés, pièges, procédures).
   (détails dans `doc/2026-12-01-marexgen-notes-build.md`). Phase 2, ordre du
   propriétaire (2026-12-02) : **Browse → OpenTunnel → Hex** (modèle local écarté, §6 du design).
 
+## Retours du premier test réel (Windows, 2026-12-02)
+
+- **Ça marche** : streaming, méta complète (tokens/cache/coût), pont réel, DeepSeek.
+- **Piège réel résolu** : `setuptools>=81` n'a plus `pkg_resources` (requis par
+  open-interpreter 0.4.x) → `setuptools<81` désormais dans requirements.txt.
+- **Le pont démarre LENTEMENT au 1er lancement** (>10 s, imports + antivirus) →
+  Authentifier retente ~60 s au lieu d'échouer à 10 s (app.go).
+- **Ajouts UI (passe post-test)** : refresh de la liste sessions au tour_fin ;
+  bloc profil (avatar SAM + déconnexion, style Cetas) en bas de colonne ;
+  déconnexion = oubli du mot de passe retenu (le pont reste authentifié,
+  choix documenté) + retour à l'écran de connexion.
+- **Paramètres** : module souhaité par le propriétaire, calqué sur celui de
+  Cetas Lite (source à récupérer depuis sa machine Windows) — phase à venir.
+
 ## Contrats clés
 
 ### IPC pont (JSON Lines, `src/bridge_protocol.py`, `win/bridge/proc.go`)
