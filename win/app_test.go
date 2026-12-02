@@ -473,6 +473,7 @@ func TestMethodesEnvoiSec(t *testing.T) {
 		{"ListerModeles", app.ListerModeles, map[string]any{"name": "list_models"}},
 		{"ListerCompetences", app.ListerCompetences, map[string]any{"name": "skills_list"}},
 		{"ListerDepenses", app.ListerDepenses, map[string]any{"name": "depenses"}},
+		{"ListerNavigateurs", app.ListerNavigateurs, map[string]any{"name": "navigateurs"}},
 		{"CoffreStatut", app.CoffreStatut, map[string]any{"name": "coffre_statut"}},
 		{"Autoriser", func() { app.Autoriser(true, false, true) },
 			map[string]any{"name": "autorisation_reponse", "autoriser": true,

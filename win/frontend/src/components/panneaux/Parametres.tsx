@@ -195,27 +195,33 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             <div className="parametres-champ">
               <span className="parametres-label">Navigateur</span>
               <Note>
-                Chromium = navigateur embarqué (repli sûr). Chrome/Edge = ton
-                navigateur visible : tu vois la recherche en direct. Attention :
-                en visible sur ton profil, SAM voit tes sessions connectées.
+                Chromium = navigateur embarqué (repli sûr, toujours disponible).
+                Chrome/Edge = ton navigateur en visible : tu vois la recherche en
+                direct. Ce n’est qu’une consigne pour SAM, pas une contrainte
+                technique. Attention : en visible sur ton profil, SAM voit tes
+                sessions connectées.
               </Note>
               <div className="parametres-segments vertical">
                 {NAVIGATEURS.map((nav) => {
-                  const detecte = nav.id === 'chromium' || (navigateurs?.includes(nav.id) ?? false)
+                  const detecte = nav.id === 'chromium' || (navigateurs?.includes(nav.id) ?? true)
                   return (
                     <button
                       key={nav.id}
                       type="button"
                       aria-pressed={parametres.navigateur === nav.id}
+                      disabled={!detecte}
                       title={
-                        nav.id === 'chromium'
-                          ? 'Playwright + navigateur.py, fenêtre visible'
-                          : 'Piloté en visible (channel playwright), navigateur.py en repli'
+                        detecte
+                          ? nav.id === 'chromium'
+                            ? 'Playwright + navigateur.py, fenêtre visible'
+                            : 'Piloté en visible (channel playwright), navigateur.py en repli'
+                          : 'Non détecté sur cette machine'
                       }
                       onClick={() => surParametre('navigateur', nav.id)}
                     >
                       {nav.nom}
-                      {detecte && navigateurs !== null ? ' · détecté' : ''}
+                      {detecte && navigateurs !== null && nav.id !== 'chromium' ? ' · détecté' : ''}
+                      {!detecte ? ' · non installé' : ''}
                     </button>
                   )
                 })}
@@ -321,9 +327,9 @@ export default function Parametres({ parametres, surParametre, modeles, competen
           <section>
             <h3>Crédit API</h3>
             <Note>
-              Suivi local des coûts estimés cumulés par le pont (chaque tour
-              additionne son coût). Le solde des fournisseurs n’est pas
-              consultable ici.
+              Suivi local des coûts estimés cumulés par le pont depuis son
+              lancement (chaque tour additionne son coût, remis à zéro par
+              session). Le solde des fournisseurs n’est pas consultable ici.
             </Note>
             {!depenses ? (
               <p className="panneau-vide">Chargement des dépenses…</p>
@@ -384,9 +390,11 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </Note>
             <h4 className="titre-fournisseur">OÙ SE PASSE LA RECHERCHE WEB ?</h4>
             <Note>
-              Dans le navigateur visible (Chromium embarqué, Chrome ou Edge selon
-              ton réglage) — pas en code aveugle. En visible sur ton profil, SAM
-              voit tes sessions connectées.
+              SAM a pour consigne d’utiliser le navigateur visible (réglage
+              ci-dessus) plutôt que du scraping en code — mais ce n’est pas une
+              garantie technique : le modèle peut l’ignorer. En cas de recherche
+              invisible, signale-le. En visible sur ton profil, SAM voit tes
+              sessions connectées.
             </Note>
             <h4 className="titre-fournisseur">PROMPT COMPACT, ÇA CHANGE QUOI ?</h4>
             <Note>

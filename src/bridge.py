@@ -611,7 +611,9 @@ class Pont:
 
     def faire_delete_session(self, commande):
         try:
-            self.sessions.supprimer(commande.get("session"))
+            sid = commande.get("session")
+            self.sessions.supprimer(sid)
+            self.depenses_sessions.pop(sid, None)  # m3 : pas de fuite lente
             if (self.session_active is not None
                     and self.session_active.get("id") == commande.get("session")):
                 self.session_active = None  # plus de checkpoint tant qu'une session n'est pas rouverte
@@ -661,8 +663,8 @@ class Pont:
         fen = agent_chat.fenetre_utile(slot)
         utilise = agent_chat.estimer_tokens(self.interpreter.messages) + agent_chat.TOKENS_SYSTEME
         systeme_reel = self.tokens_systeme_reel()
-        self.repondre(commande, utilise=utilise, fenetre=fen,
-                      systeme_reel=systeme_reel,
+        champs = {} if systeme_reel is None else {"systeme_reel": systeme_reel}
+        self.repondre(commande, utilise=utilise, fenetre=fen, **champs,
                       pourcentage=100 * utilise // max(fen, 1), modele=slot.label,
                       plafond=agent_chat.CONTEXTE_MAX_UTILISE, seuil=agent_chat.SEUIL_COMPACTAGE,
                       tokens_systeme=agent_chat.TOKENS_SYSTEME)
@@ -687,21 +689,24 @@ class Pont:
 
     def cumuler_depense(self, meta):
         """T12 : après chaque tour, le coût du méta alimente le total et la
-        session active (zéro coût tracé → rien à cumuler)."""
+        session active (zéro coût tracé → rien à cumuler). Accumulation brute,
+        arrondi à la lecture (pas de dérive) ; booléens et non-finis ignorés."""
+        import math
         cout = meta.get("cout")
-        if not isinstance(cout, (int, float)):
+        if isinstance(cout, bool) or not isinstance(cout, (int, float)):
             return
-        self.depenses_total = round(self.depenses_total + cout, 5)
+        if not math.isfinite(cout):
+            return
+        self.depenses_total += cout
         if self.session_active is not None:
             sid = self.session_active.get("id")
-            self.depenses_sessions[sid] = round(
-                self.depenses_sessions.get(sid, 0.0) + cout, 5)
+            self.depenses_sessions[sid] = self.depenses_sessions.get(sid, 0.0) + cout
 
     def commande_coffre_statut(self, commande):
         """T14 : le coffre est-il configuré ? Jamais les clés, juste l'existence
         du fichier chiffré. Lecture seule."""
         chemin = agent_chat.COFFRE
-        configure = os.path.isfile(chemin)
+        configure = os.path.isfile(chemin) and os.access(chemin, os.R_OK)
         self.repondre(commande, configure=bool(configure))
 
     def commande_set_model(self, commande):
@@ -800,12 +805,12 @@ class Pont:
         """T19 : tokens réels du system_message effectif (base + prompt + souvenirs
         + CONSIGNES APP) — à comparer à l'estimation TOKENS_SYSTEME (3000)."""
         if self.interpreter is None:
-            return 0
+            return None
         try:
             return agent_chat.estimer_tokens(
                 [{"role": "system", "content": self.interpreter.system_message or ""}])
         except Exception:      # noqa : la mesure ne doit jamais casser context_info
-            return 0
+            return None
 
     def plafonner_souvenirs(self):
         """T19 : en mode compact, les souvenirs sont plafonnés (lignes les plus
@@ -829,12 +834,18 @@ class Pont:
         entete, souvenirs_lignes = lignes[0], lignes[1:]
         gardees = []
         budget = SOUVENIRS_MAX_CHARS - len(entete) - 1
-        for ligne in reversed(souvenirs_lignes):
-            if budget - len(ligne) - 1 < 0:
-                break
-            gardees.append(ligne)
-            budget -= len(ligne) + 1
-        if len(gardees) < len(souvenirs_lignes):
+        tronque = False
+        if souvenirs_lignes and len(souvenirs_lignes[-1]) > budget:
+            gardees.append(souvenirs_lignes[-1][:max(budget - 1, 0)] + "…")
+            tronque = True
+        else:
+            for ligne in reversed(souvenirs_lignes):
+                if budget - len(ligne) - 1 < 0:
+                    break
+                gardees.append(ligne)
+                budget -= len(ligne) + 1
+            tronque = len(gardees) < len(souvenirs_lignes)
+        if tronque:
             gardees.append("…(souvenirs tronqués : mode compact, voir prompt_compact)")
         self.interpreter.system_message = (tete + entete + "\n"
                                            + "\n".join(reversed(gardees)))
@@ -862,6 +873,8 @@ class Pont:
                           "n'ouvre pas Chromium, reste sur ce qui est local.")
         if self.parametres.get("web_defaut", True):
             nav = self.parametres.get("navigateur", "chromium")
+            if nav not in navigateurs_disponibles():
+                nav = "chromium"  # M3 : choix indisponible → repli embarqué
             if nav in CANAUX_PLAYWRIGHT:
                 lignes.append("NAVIGATEUR : pilote " + ("Chrome" if nav == "chrome" else "Edge")
                               + " en visible (playwright channel='"

@@ -1178,6 +1178,9 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     expect(
       within(panneau).getByRole('button', { name: /Chrome/ }).textContent,
     ).toContain('détecté')
+    expect(
+      within(panneau).getByRole('button', { name: /Edge/ }).getAttribute('disabled'),
+    ).not.toBeNull() // non détecté : non cliquable, repli chromium
 
     fireEvent.click(within(panneau).getByRole('button', { name: /Chrome/ }))
 

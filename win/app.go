@@ -518,6 +518,12 @@ func (a *App) CoffreStatut() {
 	a.envoyer(map[string]any{"name": "coffre_statut"})
 }
 
+// ListerNavigateurs demande les navigateurs lançables (commande navigateurs,
+// lot 3 ; réponse pont:ok {navigateurs: [...]} — chromium toujours présent).
+func (a *App) ListerNavigateurs() {
+	a.envoyer(map[string]any{"name": "navigateurs"})
+}
+
 // Autoriser répond au volet de confirmation d'écriture (lot 2, §4bis) :
 // autorisation_reponse {autoriser, session, elever} — elever=true demande en
 // plus le passage en Écriture/Agent. Envoi sec, la reprise du tour arrive en

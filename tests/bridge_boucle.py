@@ -1707,8 +1707,11 @@ def test_n20_navigateurs_disponibles_contient_toujours_chromium(pont, monkeypatc
     assert rep["navigateurs"] == ["chromium"]
 
 
-def test_n21_consignes_navigateur_selon_le_choix(pont):
+def test_n21_consignes_navigateur_selon_le_choix(pont, monkeypatch):
     """chromium → navigateur.py ; chrome → channel visible ; web coupée → rien."""
+    import bridge
+    monkeypatch.setattr(bridge, "navigateurs_disponibles",
+                        lambda: ["chromium", "chrome"])
     p = pont()
     authentifier(p, 1)
 
@@ -1795,3 +1798,89 @@ def test_n25_prompt_complet_desactive_le_plafond(pont, monkeypatch):
     systeme = p.interpreter().system_message
     assert "souvenir numéro 0" in systeme
     assert "tronqués" not in systeme
+
+
+def test_n26_navigateur_indisponible_replie_sur_chromium(pont, monkeypatch):
+    """M3 : Chrome choisi mais absent de la machine → consigne de repli
+    (navigateur.py), pas un channel='chrome' voué à l'échec."""
+    import bridge
+    monkeypatch.setattr(bridge, "navigateurs_disponibles", lambda: ["chromium"])
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "navigateur",
+            "valeur": "chrome"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "cherche"})
+    p.reponse(3)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "navigateur.py" in systeme
+    assert "channel=" not in systeme
+
+
+def test_m1_cumuler_ignore_bool_et_nan():
+    """m1 : garde fragile — un coût booléen ou infini ne pollue pas le cumul."""
+    import math
+    from bridge import Pont as PontReel
+    emis = []
+    p = PontReel(lambda: None, emis.append,
+                 {"interpreter": FauxInterpreter(), "configurer": False})
+    p.cumuler_depense({"cout": True})
+    p.cumuler_depense({"cout": float("nan")})
+    p.cumuler_depense({"cout": float("inf")})
+    assert p.depenses_total == 0.0
+
+
+def test_m2_systeme_reel_absent_si_non_mesurable(pont, monkeypatch):
+    """m2 : mesure en échec → clé systeme_reel omise (pas un 0 mensonger)."""
+    original = agent_chat.estimer_tokens
+    appels = []
+
+    def estime_ou_plante(messages):
+        appels.append(messages)
+        if len(appels) >= 2:  # 1er appel = messages, 2e = system_message
+            raise RuntimeError("compteur indisponible")
+        return original(messages)
+
+    monkeypatch.setattr(agent_chat, "estimer_tokens", estime_ou_plante)
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "context_info", "id": 2})
+    rep = p.reponse(2)
+
+    assert rep["name"] == "ok"
+    assert "systeme_reel" not in rep
+
+
+def test_m4_souvenir_unique_geant_tronque_pas_jwete(pont, monkeypatch):
+    """m4 : un seul souvenir plus gros que le budget → début conservé (tronqué),
+    pas contexte mémoire vide."""
+    monkeypatch.setattr(agent_chat, "memoire_lire", lambda: ["X" * 2000])
+    p = pont()
+    authentifier(p, 1)
+
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+
+    systeme = p.interpreter().system_message
+    i = systeme.find("Mémoire de l'utilisateur")
+    assert i >= 0
+    assert "X" * 100 in systeme
+    assert "tronqués" in systeme
+
+
+def test_m5_coffre_illisible_non_configure(pont, tmp_path, monkeypatch):
+    """m5 : fichier présent mais illisible → configure False (pas de faux OK)."""
+    coffre = tmp_path / "coffre.enc"
+    coffre.write_bytes(b"0" * 16)
+    coffre.chmod(0o000)
+    monkeypatch.setattr(agent_chat, "COFFRE", str(coffre))
+    try:
+        p = pont()
+        p.push({"name": "coffre_statut", "id": 1})
+        assert p.reponse(1)["configure"] is False
+    finally:
+        coffre.chmod(0o600)
