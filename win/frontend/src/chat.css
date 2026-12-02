@@ -643,6 +643,19 @@
   font-size: 11px;
 }
 
+/* ── groupage par fournisseur (retour test Win11) ── */
+.groupe-fournisseur {
+  margin: 10px 0 2px;
+}
+
+.titre-fournisseur {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
 .contenu-panneau li .prioritaire {
   color: var(--succes);
   font-size: 10.5px;

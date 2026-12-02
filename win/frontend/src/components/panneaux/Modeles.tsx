@@ -1,7 +1,11 @@
 // Panneau Modèles (spec §4.2 : ports de /modeles, /providers). La liste
 // reflète l'ordre d'essai des slots du pont (pont:ok {modeles}, index 0 =
 // prioritaire — même sémantique que /modeles du CLI) ; les autres restent en
-// secours. Présentationnel : ChoisirModele est délégué à Chat.tsx.
+// secours. Groupage par fournisseur (retour test Win11) : le nom du
+// fournisseur est en MAJUSCULES gras avec une couleur par fournisseur —
+// palette déterministe par nom (hash), indépendante de l'ordre. Les index
+// passés à surChoisir restent ceux de la liste plate (sémantique set_model du
+// CLI). Présentationnel : ChoisirModele est délégué à Chat.tsx.
 
 // Modele : miroir exact de la réponse list_models de src/bridge.py
 // ({label, fournisseur, prioritaire}), consommé aussi par la barre de saisie.
@@ -9,6 +13,44 @@ export interface Modele {
   label: string
   fournisseur: string
   prioritaire: boolean
+}
+
+// PALETTE_PROVIDEURS : couleurs de distinction, fixes pour les fournisseurs
+// connus ; inconnus → couleur dérivée du nom (hash stable, pas d'ordre).
+const PALETTE_PROVIDEURS: Record<string, string> = {
+  DeepSeek: '#1e6feb',
+  OpenRouter: '#8b5cf6',
+  'OpenCode Go': '#0e9f6e',
+  OpenCode: '#0e9f6e',
+}
+
+function couleurFournisseur(nom: string): string {
+  const connue = PALETTE_PROVIDEURS[nom]
+  if (connue) return connue
+  let h = 0
+  for (let i = 0; i < nom.length; i++) h = (h * 31 + nom.charCodeAt(i)) >>> 0
+  const teinte = h % 360
+  return `hsl(${teinte} 65% 45%)`
+}
+
+interface GroupeFournisseur {
+  nom: string
+  couleur: string
+  // index originaux dans la liste plate (sémantique set_model)
+  entrees: Array<{ index: number; modele: Modele }>
+}
+
+function grouper(modeles: Modele[]): GroupeFournisseur[] {
+  const groupes = new Map<string, GroupeFournisseur>()
+  modeles.forEach((modele, index) => {
+    let g = groupes.get(modele.fournisseur)
+    if (!g) {
+      g = { nom: modele.fournisseur, couleur: couleurFournisseur(modele.fournisseur), entrees: [] }
+      groupes.set(modele.fournisseur, g)
+    }
+    g.entrees.push({ index, modele })
+  })
+  return [...groupes.values()] // ordre d'apparition = ordre d'essai des slots
 }
 
 interface ModelesProps {
@@ -26,18 +68,27 @@ export default function Modeles({ modeles, surChoisir }: ModelesProps) {
   }
   return (
     <div className="contenu-panneau">
-      <ul>
-        {modeles.map((modele, index) => (
-          <li key={`${modele.label}-${index}`}>
-            <span className="item-texte">{modele.label}</span>
-            <span className="fournisseur">{modele.fournisseur}</span>
-            {modele.prioritaire && <span className="prioritaire">prioritaire</span>}
-            <button type="button" className="bouton-choisir-modele" onClick={() => surChoisir(index)}>
-              Choisir {modele.label}
-            </button>
-          </li>
-        ))}
-      </ul>
+      {grouper(modeles).map((groupe) => (
+        <section key={groupe.nom} className="groupe-fournisseur">
+          <h4
+            className="titre-fournisseur"
+            style={{ color: groupe.couleur }}
+          >
+            {groupe.nom.toUpperCase()}
+          </h4>
+          <ul>
+            {groupe.entrees.map(({ index, modele }) => (
+              <li key={`${modele.label}-${index}`}>
+                <span className="item-texte">{modele.label}</span>
+                {modele.prioritaire && <span className="prioritaire">prioritaire</span>}
+                <button type="button" className="bouton-choisir-modele" onClick={() => surChoisir(index)}>
+                  Choisir {modele.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
       <p className="detail-contexte">
         Ordre d&apos;essai : le slot prioritaire répond d&apos;abord, les autres restent en secours.
       </p>

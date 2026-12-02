@@ -267,6 +267,29 @@ describe('sélecteur de modèle (ListerModeles → pont:ok {modeles})', () => {
 
     expect(app.ChoisirModele).toHaveBeenCalledWith(1)
   })
+
+  it('groupage par fournisseur (retour test Win11) : titres MAJUSCULES, un par fournisseur', async () => {
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Modèles' }))
+    await waitFor(() => expect(app.ListerModeles).toHaveBeenCalled())
+
+    emettre('ok', {
+      name: 'ok',
+      id: 4,
+      modeles: [
+        { label: 'DeepSeek Chat', fournisseur: 'DeepSeek', prioritaire: true },
+        { label: 'DeepSeek R1', fournisseur: 'DeepSeek', prioritaire: false },
+        { label: 'Kimi K2', fournisseur: 'OpenRouter', prioritaire: false },
+      ],
+    })
+
+    const deepseek = await screen.findByText('DEEPSEEK')
+    expect(deepseek).toBeTruthy()
+    expect(screen.getByText('OPENROUTER')).toBeTruthy()
+    // le label existe en double (item du panneau + option du sélecteur de la barre)
+    expect(screen.getAllByText('DeepSeek R1').length).toBeGreaterThanOrEqual(1)
+  })
 })
 
 describe('panneau Mémoire', () => {
