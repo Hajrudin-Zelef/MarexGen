@@ -39,6 +39,7 @@ func TestIntegrationPontReel(t *testing.T) {
 	tmp := t.TempDir()
 	coffre := filepath.Join(tmp, "coffre.enc")
 	sessions := filepath.Join(tmp, "sessions")
+	memoires := filepath.Join(tmp, "memoires")
 	const motDePasse = "ponte-integ-2026"
 
 	genererCoffre(t, python, racine, coffre, motDePasse)
@@ -50,7 +51,8 @@ func TestIntegrationPontReel(t *testing.T) {
 	p.DefinirEnv(
 		"PYTHONIOENCODING=utf-8",
 		"PONT_COFFRE="+coffre,
-		"PONT_SESSIONS="+sessions)
+		"PONT_SESSIONS="+sessions,
+		"PONT_MEMOIRES="+memoires)
 
 	sup := nouveauSuperviseur(p)
 	sup.delai = func(int) time.Duration { return 100 * time.Millisecond }

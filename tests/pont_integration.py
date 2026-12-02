@@ -22,6 +22,7 @@ parle le protocole réel. Variables d'environnement :
 
 - ``PONT_COFFRE``    : chemin du coffre de test (obligatoire) ;
 - ``PONT_SESSIONS``  : dossier du store de sessions (défaut ``data/sessions``).
+- ``PONT_MEMOIRES``  : dossier du store de mémoires par session (défaut ``data/memoires``).
 
 Lancé par ``win/bridge/integration_test.go`` (``go test -tags integration``).
 """
@@ -39,6 +40,7 @@ if os.path.join(RACINE, "src") not in sys.path:
 
 import agent_chat
 import bridge
+from bridge_memoires import Memoires
 from bridge_sessions import Sessions
 
 
@@ -85,6 +87,8 @@ def main():
         return 2
     dossier_sessions = os.environ.get("PONT_SESSIONS",
                                       os.path.join(RACINE, "data", "sessions"))
+    dossier_memoires = os.environ.get("PONT_MEMOIRES",
+                                      os.path.join(RACINE, "data", "memoires"))
 
     slots = [agent_chat.Slot(label, "x/" + label, "IntegFaux", "cle-integ")
              for label in ("integ-mini", "integ-maxi")]
@@ -96,6 +100,7 @@ def main():
         "load_coffre": charger_coffre(chemin_coffre),
         "slots": slots,
         "sessions": Sessions(dossier_sessions),
+        "memoires": Memoires(dossier_memoires),
         "configurer": False,
     }
 

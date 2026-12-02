@@ -1884,3 +1884,114 @@ def test_m5_coffre_illisible_non_configure(pont, tmp_path, monkeypatch):
         assert p.reponse(1)["configure"] is False
     finally:
         coffre.chmod(0o600)
+
+
+# ═════════════════════════════════════════════════════════════════
+#  (q) mémoire par session (M2-M4)
+# ═════════════════════════════════════════════════════════════════
+def _memoires(p, tmp_path):
+    from bridge_memoires import Memoires
+    return Memoires(str(tmp_path / "memoires"))
+
+
+def test_q1_memoire_isolee_par_session(pont, tmp_path, monkeypatch):
+    """Le cœur de la demande : un mémo ajouté en session A est invisible en
+    session B, et retrouvé en rouvrant A."""
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 100, "texte": "bonjour"})
+    p.reponse(100)
+    p.nom("tour_fin")  # checkpoint : la session existe sur disque
+
+    p.push({"name": "memory_add", "id": 2, "texte": "souvenir de A"})
+    assert p.reponse(2)["ajoute"] is True
+    p.push({"name": "list_sessions", "id": 3})
+    sid_a = p.reponse(3)["sessions"][0]["id"]
+
+    p.push({"name": "new_session", "id": 4})
+    assert p.reponse(4)["name"] == "ok"
+    p.push({"name": "memory_list", "id": 5})
+    assert p.reponse(5)["items"] == []  # B ne voit rien de A
+
+    p.push({"name": "memory_add", "id": 6, "texte": "souvenir de B"})
+    assert p.reponse(6)["ajoute"] is True
+
+    p.push({"name": "open_session", "id": 7, "session": sid_a})
+    assert p.reponse(7)["name"] == "ok"
+    p.nom("session_chargee", titre=p.reponse(7).get("titre", ""))
+    p.push({"name": "memory_list", "id": 8})
+    assert p.reponse(8)["items"] == ["souvenir de A"]  # A intact, sans B
+
+
+def test_q2_supprimer_session_supprime_sa_memoire(pont, tmp_path, monkeypatch):
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 100, "texte": "bonjour"})
+    p.reponse(100)
+    p.nom("tour_fin")  # checkpoint : la session existe sur disque
+
+    p.push({"name": "memory_add", "id": 2, "texte": "éphémère"})
+    assert p.reponse(2)["ajoute"] is True
+    p.push({"name": "list_sessions", "id": 3})
+    sid = p.reponse(3)["sessions"][0]["id"]
+    assert p.injection["memoires"].compter(sid) == 1
+
+    p.push({"name": "delete_session", "id": 4, "session": sid})
+    assert p.reponse(4)["name"] == "ok"
+    assert p.injection["memoires"].compter(sid) == 0
+    assert not os.path.exists(p.injection["memoires"].chemin(sid))
+
+
+def test_q3_memory_count(pont, tmp_path, monkeypatch):
+    import agent_chat
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 100, "texte": "bonjour"})
+    p.reponse(100)
+    p.nom("tour_fin")  # checkpoint : la session existe sur disque
+
+    p.push({"name": "memory_add", "id": 2, "texte": "un"})
+    assert p.reponse(2)["ajoute"] is True
+    p.push({"name": "memory_add", "id": 3, "texte": "deux"})
+    assert p.reponse(3)["ajoute"] is True
+    p.push({"name": "list_sessions", "id": 4})
+    sid = p.reponse(4)["sessions"][0]["id"]
+
+    p.push({"name": "memory_count", "id": 5, "session": sid})
+    rep = p.reponse(5)
+    assert rep["name"] == "ok"
+    assert rep["nombre"] == 2
+
+    p.push({"name": "memory_count", "id": 6, "session": "../evil"})
+    assert p.reponse(6)["name"] == "erreur"
+
+
+def test_q4_migration_archive_le_global_une_fois(pont, tmp_path, monkeypatch):
+    """Le memoire.txt global est archivé (daté, jamais relu), une seule fois."""
+    import agent_chat
+    import bridge
+    global_path = tmp_path / "memoire.txt"
+    global_path.write_text("vieux souvenir global\n", encoding="utf-8")
+    monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(global_path))
+
+    p = pont(memoires=_memoires(None, tmp_path))
+    authentifier(p, 1)
+
+    archives = [f for f in os.listdir(tmp_path)
+                if f.startswith("memoire-avant-sessions-")]
+    assert len(archives) == 1
+    assert open(os.path.join(tmp_path, archives[0]), encoding="utf-8").read() == \
+        "vieux souvenir global\n"
+    assert not global_path.exists()  # déplacé, pas copié
+    assert os.path.isfile(os.path.join(tmp_path, "memoires", ".migration_faite"))
+    p.fermer()
+
+    # second démarrage : pas de seconde archive
+    p2 = pont(memoires=_memoires(None, tmp_path))
+    assert len([f for f in os.listdir(tmp_path)
+                if f.startswith("memoire-avant-sessions-")]) == 1

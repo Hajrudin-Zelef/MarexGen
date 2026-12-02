@@ -93,6 +93,12 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [depenses, setDepenses] = useState<Depenses | null>(null)
   const [coffre, setCoffre] = useState<boolean | null>(null)
   const [navigateurs, setNavigateurs] = useState<string[] | null>(null)
+  const [sessionActive, setSessionActive] = useState<string | null>(null)
+  const [suppression, setSuppression] = useState<{
+    id: string
+    titre: string
+    nombre: number | null
+  } | null>(null)
 
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
@@ -200,9 +206,19 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         setFile((n) => n + 1)
         return
       }
+      // memory_count AVANT new_session : les deux portent {session} (string),
+      // seul le compteur porte en plus {nombre}.
+      if (typeof d.nombre === 'number' && typeof d.session === 'string') {
+        const { session: sid, nombre } = d as { session: string; nombre: number }
+        setSuppression((demande) =>
+          demande && demande.id === sid ? { ...demande, nombre } : demande,
+        )
+        return
+      }
       if (typeof d.session === 'string') {
         envoyer({ type: 'sessionChargee' })
         setRelance(null)
+        setSessionActive(d.session || null)
         void rafraichirSessions()
         return
       }
@@ -333,6 +349,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         envoyer({ type: 'sessionChargee' })
         setRelance(null)
+        if (typeof d.session === 'string' && d.session) setSessionActive(d.session)
         void rafraichirSessions()
         // Fix B (revue, spec §7.2) : le pont rejoue le transcript de la session
         // — les messages arrivent dans l'ordre (user, assistant…). Le réducteur
@@ -601,9 +618,26 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.OuvrirSession(id)
   }, [])
 
-  const supprimerSession = useCallback((id: string) => {
-    app.SupprimerSession(id) // envoi sec : refresh via pont:ok {supprime} (Fix A revue)
-  }, [])
+  // Garde-fou (plan mémoire-sessions) : la poubelle ne supprime plus directement.
+  // On demande d'abord le compteur au pont, le volet s'affiche à la réponse.
+  const demanderSuppression = useCallback(
+    (id: string) => {
+      const cible = sessions.find((s) => s.id === id)
+      setSuppression({ id, titre: cible?.titre || 'Sans titre', nombre: null })
+      app.CompterMemos(id)
+    },
+    [sessions],
+  )
+
+  const confirmerSuppression = useCallback(() => {
+    if (!suppression) return
+    const { id } = suppression
+    setSuppression(null)
+    app.SupprimerSession(id) // envoi sec : refresh via pont:ok {supprime}
+    if (id === sessionActive) {
+      app.NouvelleSession() // l'active est partie : repartir sur une vierge
+    }
+  }, [suppression, sessionActive])
 
   const renommerSession = useCallback((id: string, titre: string) => {
     app.RenommerSession(id, titre) // envoi sec : refresh via pont:ok {renomme} (Fix A revue)
@@ -659,7 +693,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         surPanneau={ouvrirPanneauMenu}
         surNouvelleSession={nouvelleSession}
         surOuvrirSession={ouvrirSession}
-        surSupprimerSession={supprimerSession}
+        surDemanderSuppression={demanderSuppression}
         surRenommerSession={renommerSession}
         modeleActif={modeleActif}
         relance={relance}
@@ -684,29 +718,14 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surNouvelleSession={nouvelleSession}
           surContexte={() => setPanneau('contexte')}
         />
-        {panneau !== null && (
-          <aside className={`panneau${panneau === 'parametres' ? ' panneau-parametres' : ''}`} role="dialog" aria-label={TITRES[panneau]}>
+        {panneau !== null && panneau !== 'parametres' && (
+          <aside className="panneau" role="dialog" aria-label={TITRES[panneau]}>
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
               <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
                 ✕
               </button>
             </div>
-            {panneau === 'parametres' && (
-              <Parametres
-                parametres={parametres}
-                surParametre={changerParametre}
-                modeles={modeles}
-                competences={competences}
-                surChoisirModele={choisirModele}
-                surBasculerSkill={basculerSkill}
-                depenses={depenses}
-                coffre={coffre}
-                navigateurs={navigateurs}
-                section={sectionParametres}
-                surSection={setSectionParametres}
-              />
-            )}
             {panneau === 'aide' && <Aide />}
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
             {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
@@ -720,6 +739,67 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
               <p className="panneau-texte">Bientôt disponible.</p>
             )}
           </aside>
+        )}
+        {panneau === 'parametres' && (
+          <div
+            className="modale-overlay"
+            data-testid="modale-parametres"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setPanneau(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setPanneau(null)
+            }}
+          >
+            <div
+              className="modale-carte"
+              role="dialog"
+              aria-modal="true"
+              aria-label={TITRES[panneau]}
+              tabIndex={-1}
+              ref={(carte) => carte?.focus()}
+            >
+              <div className="panneau-entete">
+                <h2>{TITRES[panneau]}</h2>
+                <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
+                  ✕
+                </button>
+              </div>
+              <Parametres
+                parametres={parametres}
+                surParametre={changerParametre}
+                modeles={modeles}
+                competences={competences}
+                surChoisirModele={choisirModele}
+                surBasculerSkill={basculerSkill}
+                depenses={depenses}
+                coffre={coffre}
+                navigateurs={navigateurs}
+                section={sectionParametres}
+                surSection={setSectionParametres}
+              />
+            </div>
+          </div>
+        )}
+        {suppression && (
+          <div className="volet-autorisation" role="dialog" aria-label={`Supprimer ${suppression.titre} ?`}>
+            <span className="volet-texte">
+              Supprimer « {suppression.titre} » ?{' '}
+              {suppression.nombre === null
+                ? 'Sa mémoire sera aussi effacée.'
+                : suppression.nombre === 1
+                  ? 'Sa mémoire (1 souvenir) sera aussi effacée.'
+                  : `Sa mémoire (${suppression.nombre} souvenirs) sera aussi effacée.`}
+            </span>
+            <div className="volet-boutons">
+              <button type="button" className="bouton-continuer" onClick={confirmerSuppression}>
+                Supprimer
+              </button>
+              <button type="button" onClick={() => setSuppression(null)}>
+                Annuler
+              </button>
+            </div>
+          </div>
         )}
         <BarreSaisie
           texte={texteSaisi}

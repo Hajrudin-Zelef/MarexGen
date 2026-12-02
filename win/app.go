@@ -524,6 +524,12 @@ func (a *App) ListerNavigateurs() {
 	a.envoyer(map[string]any{"name": "navigateurs"})
 }
 
+// CompterMemos demande le nombre de souvenirs d'une session (commande
+// memory_count, garde-fou suppression ; réponse pont:ok {session, nombre}).
+func (a *App) CompterMemos(id string) {
+	a.envoyer(map[string]any{"name": "memory_count", "session": id})
+}
+
 // Autoriser répond au volet de confirmation d'écriture (lot 2, §4bis) :
 // autorisation_reponse {autoriser, session, elever} — elever=true demande en
 // plus le passage en Écriture/Agent. Envoi sec, la reprise du tour arrive en

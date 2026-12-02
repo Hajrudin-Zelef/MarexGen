@@ -30,6 +30,7 @@ vi.mock('./wails', () => ({
     CoffreStatut: vi.fn(),
     ListerNavigateurs: vi.fn(),
     quitter: vi.fn(),
+    CompterMemos: vi.fn(),
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
     Deconnecter: vi.fn(),
@@ -367,6 +368,9 @@ describe('panneau Mémoire', () => {
     expect(app.Memoriser).toHaveBeenCalledWith('nouveau mémo')
 
     fireEvent.click(screen.getByRole('button', { name: 'Oublier 1' }))
+    // garde-fou : 1er clic = confirmation, pas d'envoi
+    expect(app.Oublier).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Confirmer/ }))
     expect(app.Oublier).toHaveBeenCalledWith('1')
 
     // Revue finale : la réponse porte supprime_memo (numéro) — la liste
@@ -478,7 +482,14 @@ describe('sessions récentes', () => {
     await connecter()
     expect(await screen.findByText('À supprimer')).toBeTruthy()
 
+    // garde-fou : clic poubelle → compteur, pas de suppression directe
     fireEvent.click(screen.getByRole('button', { name: 'Supprimer À supprimer' }))
+    expect(app.CompterMemos).toHaveBeenCalledWith('s1')
+    expect(app.SupprimerSession).not.toHaveBeenCalled()
+
+    emettre('ok', { session: 's1', nombre: 0 })
+    const volet = await screen.findByRole('dialog', { name: /Supprimer À supprimer/ })
+    fireEvent.click(within(volet).getByRole('button', { name: /^Supprimer$/ }))
     await waitFor(() => expect(app.SupprimerSession).toHaveBeenCalledWith('s1'))
     expect(app.ListerSessions).toHaveBeenCalledTimes(1) // montage seulement, pas de refresh prématuré
 
@@ -640,7 +651,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     const entree = await screen.findByText('Paramètres')
     const menu = entree.closest('.menu-avatar') as HTMLElement
     fireEvent.click(within(menu).getByText('Paramètres'))
-    return document.querySelector('.panneau-parametres') as HTMLElement
+    return document.querySelector('.modale-carte') as HTMLElement
   }
 
   it('le panneau Paramètres expose ses 9 sections, Apparence par défaut', async () => {
@@ -939,7 +950,7 @@ describe('sections API et Compétences (T10/T11)', () => {
     const entree = await screen.findByText('Paramètres')
     const menu = entree.closest('.menu-avatar') as HTMLElement
     fireEvent.click(within(menu).getByText('Paramètres'))
-    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
     fireEvent.click(within(panneau).getByRole('button', { name: section }))
     return panneau
   }
@@ -1080,7 +1091,7 @@ describe('compétences : double-clic rapide et état vide (revue lot 2)', () => 
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
-    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
     fireEvent.click(within(panneau).getByRole('button', { name: 'Compétences' }))
     emettre('ok', { competences: COMPETENCES })
     await within(panneau).findByText('code-review')
@@ -1106,7 +1117,7 @@ describe('compétences : double-clic rapide et état vide (revue lot 2)', () => 
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
-    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
     fireEvent.click(within(panneau).getByRole('button', { name: 'Compétences' }))
 
     emettre('ok', { competences: [] })
@@ -1121,7 +1132,7 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
-    const panneau = document.querySelector('.panneau-parametres') as HTMLElement
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
     fireEvent.click(within(panneau).getByRole('button', { name: section }))
     return panneau
   }
@@ -1470,5 +1481,94 @@ describe('slash (lot 4 : registre + exécution)', () => {
     await envoyerSlash('//test')
 
     expect(app.EnvoyerMessage).toHaveBeenCalledWith('/test')
+  })
+})
+
+describe('garde-fous suppression + modale (M6-M8)', () => {
+  async function ouvrirMemoire(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalled())
+    emettre('ok', { items: ['aimer les chats', 'parler français'] })
+    await screen.findByText('aimer les chats')
+    return document.querySelector('.panneau') as HTMLElement
+  }
+
+  it('Oublier en deux temps : confirmer envoie, Échap annule', async () => {
+    const panneau = await ouvrirMemoire()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Oublier 1' }))
+    expect(app.Oublier).not.toHaveBeenCalled()
+    expect(within(panneau).getByRole('button', { name: /Confirmer/ })).toBeTruthy()
+
+    fireEvent.keyDown(within(panneau).getByRole('button', { name: /Confirmer/ }), {
+      key: 'Escape',
+    })
+    expect(within(panneau).getByRole('button', { name: 'Oublier 1' })).toBeTruthy()
+    expect(app.Oublier).not.toHaveBeenCalled()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Oublier 2' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: /Confirmer/ }))
+    expect(app.Oublier).toHaveBeenCalledWith('2')
+  })
+
+  it('volet suppression : compteur puis Supprimer / Annuler', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 'sess_a', titre: 'Session A', 'modifié': '2026-12-02' },
+    ])
+    await connecter()
+    await screen.findByText('Session A')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Session A' }))
+    expect(app.CompterMemos).toHaveBeenCalledWith('sess_a')
+    expect(app.SupprimerSession).not.toHaveBeenCalled()
+
+    emettre('ok', { session: 'sess_a', nombre: 2 })
+    const volet = await screen.findByRole('dialog', { name: /Supprimer Session A/ })
+    expect(volet.textContent).toContain('2 souvenirs')
+
+    fireEvent.click(within(volet).getByRole('button', { name: 'Annuler' }))
+    expect(app.SupprimerSession).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Supprimer Session A/ })).toBeNull(),
+    )
+  })
+
+  it('volet suppression : Supprimer envoie, active supprimée → nouvelle vierge', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 'sess_a', titre: 'Session A', 'modifié': '2026-12-02' },
+    ])
+    await connecter()
+    await screen.findByText('Session A')
+    // la session restaurée au démarrage devient l'active (session_chargee)
+    emettre('session_chargee', { titre: 'Session A', session: 'sess_a', messages: [] })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Session A' }))
+    emettre('ok', { session: 'sess_a', nombre: 1 })
+    const volet = await screen.findByRole('dialog', { name: /Supprimer Session A/ })
+
+    fireEvent.click(within(volet).getByRole('button', { name: /^Supprimer$/ }))
+    expect(app.SupprimerSession).toHaveBeenCalledWith('sess_a')
+    await waitFor(() => expect(app.NouvelleSession).toHaveBeenCalled())
+  })
+
+  it('paramètres en modale : overlay et Échap ferment, aside intact pour mémoire', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+
+    const dialogue = await screen.findByRole('dialog', { name: 'Paramètres' })
+    expect(dialogue.closest('.modale-carte')).toBeTruthy()
+
+    fireEvent.keyDown(document.querySelector('.modale-overlay') as HTMLElement, {
+      key: 'Escape',
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Paramètres' })).toBeNull())
+
+    // la modale ne touche pas à l'aside des autres panneaux
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    const aside = await screen.findByRole('dialog', { name: 'Mémoire' })
+    expect(aside.tagName).toBe('ASIDE')
   })
 })

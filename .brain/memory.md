@@ -77,10 +77,17 @@ pas tout seul (contrats croisés, pièges, procédures).
     panneau Aide, erreur visible si inconnue, `//` littéral), sortie via
     `runtime.Quit` (aucun changement Go). `connect`/`thinking` hors périmètre
     (décision propriétaire).
-  - `data/parametres.json` est un fichier d'exécution (gitignoré), jamais un
-    secret : aucune valeur du coffre n'y transite. `skills_disponibles()` rend
-    `None` si le dossier est momentanément illisible (verrou Windows) — jamais
-    `[]` — pour ne pas effacer les skills actifs à l'écriture d'une autre clé.
+  - **Mémoire par session livrée** : `data/memoires/<id>.txt` (store
+    `bridge_memoires.py`), redirection FICHIER_MEMOIRE aux bascules, global
+    archivé daté (une fois, marqueur), suppression avec la session, commande
+    `memory_count` + binding `CompterMemos`. UI : Oublier en deux temps
+    (Échap/blur annulent), volet suppression avec compteur (nouvelle vierge si
+    active supprimée), Paramètres en modale centrée (overlay/Échap/clic).
+  - `data/parametres.json` et `data/memoires/` sont des fichiers d'exécution
+    (gitignorés), jamais des secrets : aucune valeur du coffre n'y transite.
+    `skills_disponibles()` rend `None` si le dossier est momentanément illisible
+    (verrou Windows) — jamais `[]` — pour ne pas effacer les skills actifs à
+    l'écriture d'une autre clé.
   - **Lot 2 livré** : consignes APP injectées à chaque tour (mode Chat, permission,
     web, skills) ; modèle prioritaire réordonné à l'auth ; volet de confirmation
     d'écriture (porte `RenduBrut` AVANT exécution, `semble_ecriture`, élévation

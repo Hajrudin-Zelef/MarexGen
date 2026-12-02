@@ -53,6 +53,7 @@ from cryptography.fernet import InvalidToken
 import agent_chat
 from bridge_autorisations import semble_ecriture
 from bridge_events import SortieEvenements
+from bridge_memoires import Memoires
 from bridge_patches import appliquer_patches, fixer_garde
 from bridge_protocol import decoder_ligne, encoder_ligne
 from bridge_sessions import Sessions, _maintenant_iso
@@ -179,6 +180,8 @@ class Pont:
         self.historique = []
         self.session_active = None
         self.sessions = self.injection.get("sessions") or Sessions()
+        self.memoires = self.injection.get("memoires") or Memoires()
+        self.memoire_globale = agent_chat.FICHIER_MEMOIRE  # repli (M2)
         self.parametres_store = self.injection.get("parametres") or Parametres()
         self.parametres = self.parametres_store.charger(skills=skills_disponibles())
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
@@ -203,6 +206,7 @@ class Pont:
 
     # ── cycle de vie ──
     def executer(self):
+        self.migrer_memoire_globale()
         patches = appliquer_patches(agent_chat, self.emettre, self.etat_pont)
         fixer_garde(self.garde_ecriture)
         try:
@@ -225,10 +229,12 @@ class Pont:
                 return
         self.session_active = self.sessions.creer()
         self.session_active["session_opencode"] = agent_chat.SESSION_OPENCODE
+        self.basculer_memoire(self.session_active)
 
     def activer_session(self, session):
         """Charge une session : messages, historique, SESSION_OPENCODE réutilisé (§7.8)."""
         self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
+        self.basculer_memoire(session)
         self.session_active = session
         if self.interpreter is not None:
             self.interpreter.messages = list(session.get("messages") or [])
@@ -239,6 +245,7 @@ class Pont:
         # Fix B (revue, spec §7.2) : le transcript rejouable part avec
         # session_chargee — rouvrir une session n'est plus un déroulé vide.
         self.emettre({"name": "session_chargee", "titre": session.get("titre", ""),
+                      "session": session.get("id", ""),
                       "messages": self.transcript_de(session)})
 
     @staticmethod
@@ -295,15 +302,19 @@ class Pont:
         elif nom == "new_session":
             self.commande_new_session(commande)
         elif nom == "memory_add":
+            self.basculer_memoire(self.session_active)
             texte = commande.get("texte")
             if not isinstance(texte, str) or not texte.strip():
                 self.repondre(commande, "erreur", message="texte manquant")
             else:
                 self.repondre(commande, ajoute=agent_chat.memoire_ajouter(texte))
         elif nom == "memory_list":
+            self.basculer_memoire(self.session_active)
             self.repondre(commande, items=agent_chat.memoire_lire())
         elif nom == "memory_delete":
             self.commande_memory_delete(commande)
+        elif nom == "memory_count":
+            self.commande_memory_count(commande)
         elif nom == "skills_list":
             self.repondre(commande, competences=lire_competences())
         elif nom == "depenses":
@@ -613,10 +624,12 @@ class Pont:
         try:
             sid = commande.get("session")
             self.sessions.supprimer(sid)
+            self.memoires.supprimer(sid)
             self.depenses_sessions.pop(sid, None)  # m3 : pas de fuite lente
             if (self.session_active is not None
                     and self.session_active.get("id") == commande.get("session")):
                 self.session_active = None  # plus de checkpoint tant qu'une session n'est pas rouverte
+                self.basculer_memoire(None)
             self.repondre(commande, supprime=commande.get("session"))  # Fix A (revue)
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))
@@ -631,12 +644,65 @@ class Pont:
             agent_chat.SESSION_OPENCODE = session["session_opencode"]
             self.session_active = session
             self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
+            self.basculer_memoire(session)
             self.repondre(commande, session=session["id"], titre="")
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))
 
     # ── mémoire / contexte / modèles ──
+    def chemin_memoire_active(self):
+        """M2 : fichier mémoire de la session active, repli global sinon."""
+        if self.session_active is not None:
+            try:
+                return self.memoires.chemin(self.session_active.get("id"))
+            except (ValueError, TypeError):
+                pass
+        return self.memoire_globale
+
+    def basculer_memoire(self, session):
+        """M2 : redirige FICHIER_MEMOIRE vers le fichier de la session (ou le
+        repli). Les fonctions memoire_* du backend suivent sans modification."""
+        if session is not None:
+            self.memoires.creer(session.get("id"))
+            agent_chat.FICHIER_MEMOIRE = self.memoires.chemin(session.get("id"))
+        else:
+            agent_chat.FICHIER_MEMOIRE = self.memoire_globale
+
+    def migrer_memoire_globale(self):
+        """M3 : archive le memoire.txt global (daté, jamais relu), une seule
+        fois (marqueur). Sessions existantes = mémoire vierge."""
+        marqueur = os.path.join(self.memoires.dossier, ".migration_faite")
+        if os.path.exists(marqueur):
+            return
+        try:
+            if os.path.isfile(self.memoire_globale):
+                from datetime import date
+                cible = os.path.join(os.path.dirname(self.memoire_globale),
+                                     f"memoire-avant-sessions-{date.today().isoformat()}.txt")
+                os.replace(self.memoire_globale, cible)
+        except OSError:
+            pass
+        try:
+            with open(marqueur, "w", encoding="utf-8") as f:
+                f.write("1")
+        except OSError:
+            pass
+
+    def commande_memory_count(self, commande):
+        """M4 : nombre de souvenirs d'une session (volet de suppression)."""
+        sid = commande.get("session")
+        if not identifiant_valide(sid):
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        try:
+            nombre = self.memoires.compter(sid)
+        except ValueError:
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        self.repondre(commande, session=sid, nombre=nombre)
+
     def commande_memory_delete(self, commande):
+        self.basculer_memoire(self.session_active)
         numero = commande.get("numero")
         if not isinstance(numero, int) or numero < 1:
             self.repondre(commande, "erreur", message="numéro invalide")
@@ -1005,7 +1071,11 @@ def boucle(lecteur, ecrivain, injection=None):
     de fournir un faux ``interpreter``, un faux ``load_coffre``, des ``slots`` et un
     ``sessions`` alternatif (``configurer: False`` pour sauter open-interpreter).
     """
-    Pont(lecteur, ecrivain, injection).executer()
+    avant = agent_chat.FICHIER_MEMOIRE
+    try:
+        Pont(lecteur, ecrivain, injection).executer()
+    finally:
+        agent_chat.FICHIER_MEMOIRE = avant
 
 
 def main():

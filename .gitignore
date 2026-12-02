@@ -4,6 +4,7 @@ node_modules/
 __pycache__/
 *.pyc
 data/sessions/
+data/memoires/
 data/parametres.json
 logs/
 coffre.enc

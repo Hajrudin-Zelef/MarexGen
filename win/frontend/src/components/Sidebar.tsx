@@ -15,7 +15,7 @@ interface SidebarProps {
   surPanneau: (panneau: Panneau) => void
   surNouvelleSession: () => void
   surOuvrirSession: (id: string) => void
-  surSupprimerSession: (id: string) => void
+  surDemanderSuppression: (id: string) => void
   surRenommerSession: (id: string, titre: string) => void
   modeleActif: string | null
   relance: number | null
@@ -97,7 +97,7 @@ export default function Sidebar({
   surPanneau,
   surNouvelleSession,
   surOuvrirSession,
-  surSupprimerSession,
+  surDemanderSuppression,
   surRenommerSession,
   modeleActif,
   relance,
@@ -146,7 +146,7 @@ export default function Sidebar({
               key={session.id}
               session={session}
               surOuvrir={surOuvrirSession}
-              surSupprimer={surSupprimerSession}
+              surSupprimer={surDemanderSuppression}
               surRenommer={surRenommerSession}
             />
           ))}

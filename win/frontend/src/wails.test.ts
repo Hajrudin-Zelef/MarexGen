@@ -14,6 +14,7 @@ const appGo = {
   ListerDepenses: vi.fn(),
   CoffreStatut: vi.fn(),
   ListerNavigateurs: vi.fn(),
+  CompterMemos: vi.fn(),
 }
 const runtime = {
   EventsOn: vi.fn(),
@@ -216,5 +217,16 @@ describe('quitter (lot 4)', () => {
     vi.stubGlobal('window', {})
 
     expect(() => app.quitter()).toThrow('Wails indisponible')
+  })
+})
+
+describe('garde-fou suppression (binding M5)', () => {
+  it('CompterMemos transmet l’id de session au binding Go', async () => {
+    installerRuntime()
+    appGo.CompterMemos.mockResolvedValue(undefined)
+
+    await app.CompterMemos('sess_1')
+
+    expect(appGo.CompterMemos).toHaveBeenCalledWith('sess_1')
   })
 })
