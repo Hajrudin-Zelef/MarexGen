@@ -123,7 +123,10 @@ backend ; l'interface devient le produit sur lequel on travaille désormais.
   ligne méta/coûts ; sélecteur de modèle ; mémoire ; contexte ; sessions sur disque
   (liste/reprise/titre auto/renommer/supprimer) ; gestion de crash du pont (relance auto
   + message dans l'UI).
-- **Phase 2 — intégrations** :
+- **Phase 2 — intégrations** (ordre du propriétaire, 2026-12-02) :
+  1. **Browse** (opencode.ai/product/browse)
+  2. **OpenTunnel** (opentunnel.xyz)
+  3. **Hex** (anoma.ly/hex)
   - **Browse** (opencode.ai/product/browse) : l'agent pilote le vrai navigateur de
     l'utilisateur (logins, extensions, onglets groupés, handoff login/2FA/paiement).
     Deux niveaux : (a) rapide — `navigateur.py` pointe vers le profil Chrome réel ;

@@ -15,8 +15,8 @@ pas tout seul (contrats croisés, pièges, procédures).
   fast-export|fast-import ; le `.git` SHA-1 d'origine est en sécurité dans
   `/tmp/opencode/git-sha1-backup` (jetable une fois le push validé sur Windows).
 - Prochaine étape = le build réel sur la machine Windows : `scripts/build-windows.ps1`
-  (détails dans `doc/2026-12-01-marexgen-notes-build.md`). Phase 2 : Browse → Hex →
-  OpenTunnel (modèle local écarté, §6 du design).
+  (détails dans `doc/2026-12-01-marexgen-notes-build.md`). Phase 2, ordre du
+  propriétaire (2026-12-02) : **Browse → OpenTunnel → Hex** (modèle local écarté, §6 du design).
 
 ## Contrats clés
 
