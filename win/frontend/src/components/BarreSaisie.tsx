@@ -2,9 +2,10 @@
 // globe recherche web, champ, sélecteur de modèle, Envoyer/Arrêter, prompt
 // « continuer ou non » (v2.1) et badge de file d'attente (spec §7.5).
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ChangeEvent } from 'react'
+import type { FormEvent, ChangeEvent, KeyboardEvent as ClavierReact } from 'react'
 import type { Modele } from './panneaux/Modeles'
 import { PERMISSIONS, libellePermission } from '../parametres'
+import { suggestionsSlash } from '../slash'
 
 export const TAILLES_CONTEXTE = ['32K', '64K', '128K', '256K', '512K', '1M'] as const
 export type TailleContexte = (typeof TAILLES_CONTEXTE)[number]
@@ -219,6 +220,34 @@ export default function BarreSaisie({
   const indexActif = modeles?.findIndex((m) => m.label === modeleActif) ?? -1
   const valeurSelect = modeles && indexActif >= 0 ? String(indexActif) : ''
 
+  // ── autocomplétion slash (lot 4) : « /… » sans espace → menu filtré ──
+  const fragmentSlash = /^\//.test(texte) && !/\s/.test(texte) ? texte.slice(1) : null
+  const suggestions = fragmentSlash === null ? [] : suggestionsSlash(fragmentSlash)
+  const [indexSuggestion, setIndexSuggestion] = useState(0)
+  // Position dérivée pendant le rendu (pas d'effet) : reste dans la liste
+  // quand elle rétrécit au fil de la frappe.
+  const positionSuggestion = suggestions.length === 0 ? 0 : indexSuggestion % suggestions.length
+
+  function auClavier(evenement: ClavierReact<HTMLInputElement>) {
+    if (suggestions.length === 0) return
+    if (evenement.key === 'ArrowDown') {
+      evenement.preventDefault()
+      setIndexSuggestion((i) => (i + 1) % suggestions.length)
+    } else if (evenement.key === 'ArrowUp') {
+      evenement.preventDefault()
+      setIndexSuggestion((i) => (i - 1 + suggestions.length) % suggestions.length)
+    } else if (evenement.key === 'Enter') {
+      const choisie = suggestions[positionSuggestion]
+      if (choisie) {
+        evenement.preventDefault()
+        surTexte(`/${choisie.nom} `)
+      }
+    } else if (evenement.key === 'Escape') {
+      evenement.preventDefault()
+      surTexte('')
+    }
+  }
+
   return (
     <div className="barre-zone">
       {suiteProposee && (
@@ -235,6 +264,28 @@ export default function BarreSaisie({
       {file > 0 && (
         <div className="badge-file" role="status">
           {file} en file
+        </div>
+      )}
+      {suggestions.length > 0 && (
+        <div className="menu-plus menu-slash" role="listbox" aria-label="Commandes">
+          {suggestions.map((suggestion, index) => (
+            <button
+              key={suggestion.nom}
+              type="button"
+              role="option"
+              aria-selected={index === positionSuggestion}
+              className={`menu-entree${index === positionSuggestion ? ' actif' : ''}`}
+              onMouseDown={(e) => {
+                // mousedown (avant le blur) : complète sans envoyer
+                e.preventDefault()
+                surTexte(`/${suggestion.nom} `)
+              }}
+              onMouseEnter={() => setIndexSuggestion(index)}
+            >
+              <span>/{suggestion.nom}</span>
+              <span className="valeur">{suggestion.description}</span>
+            </button>
+          ))}
         </div>
       )}
       {(fichiers.length > 0 || skillsActifs.length > 0) && (
@@ -294,6 +345,7 @@ export default function BarreSaisie({
           placeholder="Envoyer un message…"
           value={texte}
           onChange={(e) => surTexte(e.target.value)}
+          onKeyDown={auClavier}
         />
         <select className="select-modele" aria-label="Modèle" value={valeurSelect} onChange={auChangementModele}>
           {modeles === null || modeles.length === 0 ? (

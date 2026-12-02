@@ -72,6 +72,11 @@ pas tout seul (contrats croisés, pièges, procédures).
     prompt mesuré (`systeme_reel` dans Contexte) + souvenirs plafonnés
     (`prompt_compact`, repli complet) — base open-interpreter et PROMPT_SYSTEME
     intacts.
+  - **Lot 4 livré** : 17 commandes slash (`slash.ts` : registre + parseur),
+    autocomplétion clavier dans la barre, exécution locale (bindings existants,
+    panneau Aide, erreur visible si inconnue, `//` littéral), sortie via
+    `runtime.Quit` (aucun changement Go). `connect`/`thinking` hors périmètre
+    (décision propriétaire).
   - `data/parametres.json` est un fichier d'exécution (gitignoré), jamais un
     secret : aucune valeur du coffre n'y transite. `skills_disponibles()` rend
     `None` si le dossier est momentanément illisible (verrou Windows) — jamais

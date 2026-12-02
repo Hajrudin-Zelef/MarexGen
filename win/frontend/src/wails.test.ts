@@ -18,6 +18,7 @@ const appGo = {
 const runtime = {
   EventsOn: vi.fn(),
   EventsOff: vi.fn(),
+  Quit: vi.fn(),
 }
 
 function installerRuntime(): void {
@@ -199,5 +200,21 @@ describe('compte & info (bindings lot 3)', () => {
     await app.ListerNavigateurs()
 
     expect(appGo.ListerNavigateurs).toHaveBeenCalledOnce()
+  })
+})
+
+describe('quitter (lot 4)', () => {
+  it('quitter appelle le runtime Wails Quit', () => {
+    installerRuntime()
+
+    app.quitter()
+
+    expect(runtime.Quit).toHaveBeenCalledOnce()
+  })
+
+  it('quitter lève une erreur explicite hors WebView2', () => {
+    vi.stubGlobal('window', {})
+
+    expect(() => app.quitter()).toThrow('Wails indisponible')
   })
 })

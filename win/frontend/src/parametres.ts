@@ -66,6 +66,17 @@ export const NAVIGATEURS: NavigateurInfo[] = [
   { id: 'edge', nom: 'Edge' },
 ]
 
+export type SectionParametres =
+  | 'apparence'
+  | 'agent'
+  | 'api'
+  | 'competences'
+  | 'credit'
+  | 'coffre'
+  | 'faq'
+  | 'connecteurs'
+  | 'remote'
+
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 
 export const PERMISSIONS: Array<{ id: Permission; nom: string; description: string }> = [

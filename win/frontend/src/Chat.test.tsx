@@ -29,6 +29,7 @@ vi.mock('./wails', () => ({
     ListerDepenses: vi.fn(),
     CoffreStatut: vi.fn(),
     ListerNavigateurs: vi.fn(),
+    quitter: vi.fn(),
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
     Deconnecter: vi.fn(),
@@ -1214,5 +1215,184 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     )
     expect(ligne.textContent).toContain('prompt système')
     expect(ligne.textContent).toMatch(/1\s?842/)
+  })
+})
+
+describe('slash (lot 4 : registre + exécution)', () => {
+  async function envoyerSlash(commande: string): Promise<void> {
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: commande } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+  }
+
+  it('autocomplétion : / ouvre la liste, filtre, Entrée complète, Échap ferme', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message')
+
+    fireEvent.change(champ, { target: { value: '/' } })
+    expect(await screen.findByRole('listbox', { name: 'Commandes' })).toBeTruthy()
+    expect(screen.getByRole('option', { name: /\/models/ })).toBeTruthy()
+
+    fireEvent.change(champ, { target: { value: '/mod' } })
+    await waitFor(() => expect(screen.queryByRole('option', { name: /\/memoire/ })).toBeNull())
+    expect(screen.getByRole('option', { name: /\/models/ })).toBeTruthy()
+
+    fireEvent.keyDown(champ, { key: 'Enter' })
+    expect((champ as HTMLInputElement).value).toBe('/models ')
+
+    fireEvent.keyDown(champ, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('listbox', { name: 'Commandes' })).toBeNull())
+  })
+
+  it('/compact et /summarize → Compacter, rien envoyé au pont', async () => {
+    await connecter()
+    await envoyerSlash('/compact')
+    expect(app.Compacter).toHaveBeenCalledTimes(1)
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+
+    await envoyerSlash('/summarize')
+    expect(app.Compacter).toHaveBeenCalledTimes(2)
+  })
+
+  it('/nouvelle → NouvelleSession', async () => {
+    await connecter()
+    await envoyerSlash('/nouvelle')
+    expect(app.NouvelleSession).toHaveBeenCalledTimes(1)
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('/sessions → liste des sessions dans la conversation', async () => {
+    await connecter()
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 'a', titre: 'Titre Test', 'modifié': '2026-12-01' },
+    ])
+    await envoyerSlash('/sessions')
+
+    expect(await screen.findByText(/Titre Test/)).toBeTruthy()
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('/models → panneau Paramètres section API', async () => {
+    await connecter()
+    await envoyerSlash('/models')
+
+    expect(await screen.findByRole('dialog', { name: 'Paramètres' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'API et Modèles' })).toBeTruthy()
+  })
+
+  it('/permission lecture → bouclier persisté ; /permission bad → erreur', async () => {
+    await connecter()
+    await envoyerSlash('/permission lecture')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'lecture'))
+
+    await envoyerSlash('/permission root')
+    expect(await screen.findByText(/Valeur invalide/)).toBeTruthy()
+  })
+
+  it('/permission sans argument → section Agent', async () => {
+    await connecter()
+    await envoyerSlash('/permission')
+
+    expect(await screen.findByRole('dialog', { name: 'Paramètres' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Agent' })).toBeTruthy()
+  })
+
+  it('/chat et /agent → mode persisté', async () => {
+    await connecter()
+    await envoyerSlash('/chat')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_agent', 'chat'))
+
+    await envoyerSlash('/agent')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_agent', 'agent'))
+  })
+
+  it('/web off → globe coupé et persisté ; /web → toggle', async () => {
+    await connecter()
+    await envoyerSlash('/web off')
+
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('web_defaut', false))
+    expect(screen.getByRole('button', { name: 'Recherche web' }).getAttribute('aria-pressed')).toBe(
+      'false',
+    )
+
+    await envoyerSlash('/web')
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('web_defaut', true))
+  })
+
+  it('/skills → section Compétences ; /credit → section Crédit', async () => {
+    await connecter()
+    await envoyerSlash('/skills')
+    expect(await screen.findByRole('heading', { name: 'Compétences' })).toBeTruthy()
+
+    await envoyerSlash('/credit')
+    expect(await screen.findByRole('heading', { name: 'Crédit API' })).toBeTruthy()
+  })
+
+  it('/theme sombre → thème appliqué et persisté', async () => {
+    await connecter()
+    await envoyerSlash('/theme sombre')
+
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('theme', 'sombre'))
+    expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
+  })
+
+  it('/contexte → panneau Contexte ; /memoire → panneau Mémoire', async () => {
+    await connecter()
+    await envoyerSlash('/contexte')
+    expect(await screen.findByRole('dialog', { name: 'Contexte' })).toBeTruthy()
+
+    await envoyerSlash('/memoire')
+    expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
+  })
+
+  it('/memoriser texte → Memoriser ; sans texte → erreur', async () => {
+    await connecter()
+    await envoyerSlash('/memoriser retenir les chats')
+    expect(app.Memoriser).toHaveBeenCalledWith('retenir les chats')
+
+    await envoyerSlash('/memoriser')
+    expect(await screen.findByText(/Texte manquant/)).toBeTruthy()
+  })
+
+  it('/oublier 2 → Oublier ; /oublier x → erreur', async () => {
+    await connecter()
+    await envoyerSlash('/oublier 2')
+    expect(app.Oublier).toHaveBeenCalledWith('2')
+
+    await envoyerSlash('/oublier x')
+    expect(await screen.findByText(/Numéro invalide/)).toBeTruthy()
+  })
+
+  it('/help → panneau Aide listant les commandes', async () => {
+    await connecter()
+    await envoyerSlash('/help')
+
+    expect(await screen.findByRole('dialog', { name: 'Aide' })).toBeTruthy()
+    expect(screen.getByText('/models')).toBeTruthy()
+    expect(screen.getByText('/permission [auto|lecture|ecriture]')).toBeTruthy()
+  })
+
+  it('/exit et /sortir → quitter ; rien envoyé au pont', async () => {
+    await connecter()
+    await envoyerSlash('/exit')
+    expect(app.quitter).toHaveBeenCalledTimes(1)
+
+    await envoyerSlash('/sortir')
+    expect(app.quitter).toHaveBeenCalledTimes(2)
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('/inconnu → erreur visible, rien envoyé', async () => {
+    await connecter()
+    await envoyerSlash('/pirate')
+
+    expect(await screen.findByText(/Commande inconnue : \/pirate/)).toBeTruthy()
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('//test → envoyé littéralement comme /test', async () => {
+    await connecter()
+    await envoyerSlash('//test')
+
+    expect(app.EnvoyerMessage).toHaveBeenCalledWith('/test')
   })
 })

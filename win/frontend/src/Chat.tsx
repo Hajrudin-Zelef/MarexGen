@@ -28,10 +28,13 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
-import type { Competence, Depenses } from './parametres'
+import type { Competence, Depenses, SectionParametres } from './parametres'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
+import Aide from './components/panneaux/Aide'
+import { analyserSlash } from './slash'
+import type { AnalyseSlash } from './slash'
 import type { Modele } from './components/panneaux/Modeles'
 import Contexte from './components/panneaux/Contexte'
 import type { InfoContexte } from './components/panneaux/Contexte'
@@ -39,7 +42,7 @@ import './chat.css'
 import './menus.css'
 import 'highlight.js/styles/github.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'parametres' | 'profil' | 'preferences' | 'apropos' | null
+export type Panneau = 'memoire' | 'contexte' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
@@ -48,6 +51,7 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
   profil: 'Profil',
   preferences: 'Préférences',
   apropos: 'À propos de MarexGen',
+  aide: 'Aide',
 }
 
 // Liste des skills : à brancher sur le pont (lot 5)
@@ -69,6 +73,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [panneau, setPanneau] = useState<Panneau>(null)
+  const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
   const [modeles, setModeles] = useState<Modele[] | null>(null)
   const [modeleActif, setModeleActif] = useState<string | null>(null)
   const [memoire, setMemoire] = useState<string[]>([])
@@ -405,13 +410,148 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     }
   }, [panneau])
 
-  // ── actions (bindings ; les réponses arrivent en pont:*) ──
-  const envoyerMessage = useCallback((texte: string) => {
-    app.EnvoyerMessage(texte)
-    // §7.5 : le message mis en file s'affiche immédiatement (ruling Task 9 :
-    // ordre chronologique — bloc de l'agent vivant en haut, message en dessous).
-    envoyer({ type: 'messageUtilisateur', texte })
+  // ── slash (lot 4) : la barre ne connaît que le texte ; l'analyse et
+  // l'exécution vivent ici (bindings + panneaux + transcript). « //… »
+  // envoie le texte littéral (sans un slash).
+  const ouvrirSectionParametres = useCallback((section: SectionParametres) => {
+    setSectionParametres(section)
+    setPanneau('parametres')
   }, [])
+
+  const executerSlash = useCallback(
+    (analyse: AnalyseSlash) => {
+      const erreur = (message: string) => envoyer({ type: 'erreur', message })
+      switch (analyse.nom) {
+        case 'nouvelle':
+          app.NouvelleSession()
+          return
+        case 'sessions': {
+          void app.ListerSessions().then((sessions) => {
+            if (sessions.length === 0) {
+              envoyer({ type: 'execOutput', texte: 'Aucune session.\n' })
+              return
+            }
+            for (const session of sessions) {
+              envoyer({ type: 'execOutput', texte: `• ${session.titre || 'Sans titre'}\n` })
+            }
+          })
+          return
+        }
+        case 'compact':
+          app.Compacter()
+          return
+        case 'exit':
+          app.quitter()
+          return
+        case 'models':
+          ouvrirSectionParametres('api')
+          return
+        case 'permission': {
+          const valeur = (analyse.args[0] ?? '').toLowerCase()
+          if (!valeur) {
+            ouvrirSectionParametres('agent')
+            return
+          }
+          if (!['auto', 'lecture', 'ecriture'].includes(valeur)) {
+            erreur(`Valeur invalide : ${analyse.args[0]} (auto, lecture ou ecriture).`)
+            return
+          }
+          changerParametre('permission', valeur)
+          return
+        }
+        case 'chat':
+          changerParametre('mode_agent', 'chat')
+          return
+        case 'agent':
+          changerParametre('mode_agent', 'agent')
+          return
+        case 'web': {
+          const valeur = (analyse.args[0] ?? '').toLowerCase()
+          if (!valeur) {
+            changerParametre('web_defaut', !webSearch)
+            return
+          }
+          if (['on', 'oui', 'activer', 'true', '1'].includes(valeur)) {
+            changerParametre('web_defaut', true)
+            return
+          }
+          if (['off', 'non', 'desactiver', 'désactiver', 'false', '0'].includes(valeur)) {
+            changerParametre('web_defaut', false)
+            return
+          }
+          erreur(`Valeur invalide : ${analyse.args[0]} (on ou off).`)
+          return
+        }
+        case 'skills':
+          ouvrirSectionParametres('competences')
+          return
+        case 'theme': {
+          const valeur = (analyse.args[0] ?? '').toLowerCase()
+          if (!valeur) {
+            changerParametre('theme', parametres.theme === 'sombre' ? 'clair' : 'sombre')
+            return
+          }
+          if (valeur !== 'clair' && valeur !== 'sombre') {
+            erreur(`Valeur invalide : ${analyse.args[0]} (clair ou sombre).`)
+            return
+          }
+          changerParametre('theme', valeur)
+          return
+        }
+        case 'contexte':
+          setPanneau('contexte')
+          return
+        case 'credit':
+          ouvrirSectionParametres('credit')
+          return
+        case 'memoriser': {
+          const texte = analyse.args[0] ?? ''
+          if (!texte.trim()) {
+            erreur('Texte manquant : /memoriser <texte>.')
+            return
+          }
+          app.Memoriser(texte)
+          return
+        }
+        case 'memoire':
+          setPanneau('memoire')
+          return
+        case 'oublier': {
+          const numero = analyse.args[0] ?? ''
+          if (!/^\d+$/.test(numero)) {
+            erreur(`Numéro invalide : ${numero || '—'} (/oublier <n>).`)
+            return
+          }
+          app.Oublier(numero)
+          return
+        }
+        case 'help':
+          setPanneau('aide')
+          return
+        default:
+          erreur(`Commande inconnue : /${analyse.nom} — essaie /help.`)
+          return
+      }
+    },
+    [changerParametre, ouvrirSectionParametres, parametres.theme, webSearch],
+  )
+  // ── actions (bindings ; les réponses arrivent en pont:*) ──
+  const envoyerMessage = useCallback(
+    (texte: string) => {
+      const analyse = analyserSlash(texte.trim())
+      if (analyse?.litteral !== undefined) {
+        texte = analyse.litteral
+      } else if (analyse) {
+        executerSlash(analyse)
+        return
+      }
+      app.EnvoyerMessage(texte)
+      // §7.5 : le message mis en file s'affiche immédiatement (ruling Task 9 :
+      // ordre chronologique — bloc de l'agent vivant en haut, message en dessous).
+      envoyer({ type: 'messageUtilisateur', texte })
+    },
+    [executerSlash],
+  )
 
   const arreter = useCallback(() => {
     app.Arreter()
@@ -453,6 +593,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const compacter = useCallback(() => {
     app.Compacter()
   }, [])
+
 
   // M5 : bascule depuis la ref synchrone — deux clics rapides avant re-render
   // calculent depuis la même valeur fraîche, pas depuis une prop périmée.
@@ -531,8 +672,11 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 depenses={depenses}
                 coffre={coffre}
                 navigateurs={navigateurs}
+                section={sectionParametres}
+                surSection={setSectionParametres}
               />
             )}
+            {panneau === 'aide' && <Aide />}
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
             {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
             {panneau === 'apropos' && (

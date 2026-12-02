@@ -56,6 +56,7 @@ interface AppWails {
   ListerDepenses(): Promise<void>
   CoffreStatut(): Promise<void>
   ListerNavigateurs(): Promise<void>
+  quitter(): void
 }
 
 declare global {
@@ -68,6 +69,7 @@ declare global {
     runtime?: {
       EventsOn(nom: string, callback: (data: any) => void): void
       EventsOff(...noms: string[]): void
+      Quit(): void
     }
   }
 }
@@ -122,6 +124,13 @@ export const app: AppWails = {
   ListerDepenses: () => bindings().ListerDepenses(),
   CoffreStatut: () => bindings().CoffreStatut(),
   ListerNavigateurs: () => bindings().ListerNavigateurs(),
+  quitter: () => {
+    const runtime = window.runtime
+    if (!runtime?.Quit) {
+      throw new Error('Runtime Wails indisponible (window.runtime.Quit) — lancer l’app de bureau.')
+    }
+    runtime.Quit()
+  },
 }
 
 // souscrire : abonnement à un événement « pont:* » ; renvoie la fonction de

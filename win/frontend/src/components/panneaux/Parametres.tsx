@@ -1,10 +1,7 @@
-// Panneau Paramètres — navigation par sections (lot 1 : Apparence + Agent
-// réellement branchés ; lot 2 : API et Compétences réelles ; lot 3 : Crédit,
-// Coffre, FAQ ; Connecteurs/Remote = phase 2). Présentationnel : la lecture /
-// écriture des réglages et leur application passent par Chat.tsx et le pont
-// (settings_get / settings_set, list_models, skills_list).
-import { useState } from 'react'
-import type { Competence, Depenses, Parametres } from '../../parametres'
+// Panneau Paramètres — navigation par sections (lots 1–3). Présentationnel :
+// la lecture/écriture des réglages et leur application passent par Chat.tsx
+// et le pont (settings_get / settings_set, list_models, skills_list).
+import type { Competence, Depenses, Parametres, SectionParametres } from '../../parametres'
 import { NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
@@ -20,20 +17,11 @@ interface ParametresProps {
   depenses: Depenses | null
   coffre: boolean | null
   navigateurs: string[] | null
+  section: SectionParametres
+  surSection: (section: SectionParametres) => void
 }
 
-type SectionId =
-  | 'apparence'
-  | 'agent'
-  | 'api'
-  | 'competences'
-  | 'credit'
-  | 'coffre'
-  | 'faq'
-  | 'connecteurs'
-  | 'remote'
-
-const SECTIONS: Array<{ id: SectionId; nom: string }> = [
+const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'apparence', nom: 'Apparence' },
   { id: 'agent', nom: 'Agent' },
   { id: 'api', nom: 'API et Modèles' },
@@ -58,9 +46,7 @@ function AVenir({ children }: { children: string }) {
   )
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs }: ParametresProps) {
-  const [section, setSection] = useState<SectionId>('apparence')
-
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, section, surSection }: ParametresProps) {
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -78,7 +64,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             type="button"
             className={`parametres-nav-item${section === s.id ? ' actif' : ''}`}
             aria-current={section === s.id ? 'page' : undefined}
-            onClick={() => setSection(s.id)}
+            onClick={() => surSection(s.id)}
           >
             {s.nom}
           </button>
