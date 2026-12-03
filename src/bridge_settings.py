@@ -51,7 +51,7 @@ def parametres_defaut() -> dict:
         "prompt_compact": True,
         "mode_agent": "agent",
         "mode_audio": "dictee",
-        "permission": "auto",
+        "permission": "lecture",
         "skills_actifs": [],
     }
 

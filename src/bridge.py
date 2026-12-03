@@ -398,7 +398,7 @@ class Pont:
         if self.autorisation_session:
             return
         ecriture = semble_ecriture(code, langage)
-        permission = self.parametres.get("permission") or "auto"
+        permission = self.parametres.get("permission") or "lecture"
         mode = self.parametres.get("mode_agent") or "agent"
         if mode == "chat":
             besoin = bool(code.strip())

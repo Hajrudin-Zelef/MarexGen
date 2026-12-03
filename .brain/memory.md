@@ -268,7 +268,10 @@ pas tout seul (contrats croisés, pièges, procédures).
    `tour` distinct de `id` (tour_fin + erreur de boucle taggés ; le waiter ignore
    les autres tours ; refus de commande = échec immédiat sans attendre le délai) ;
    serveur durci (plafond corps 1 Mo → 413, ReadHeader/Read/Idle timeouts, comparaison
-   constante, pas de WriteTimeout — les tours durent des minutes). Modèle local
+   constante, pas de WriteTimeout — les tours durent des minutes). Lot C (2026-12-04) :
+   défaut `permission` passé à `lecture` partout (pont, Go, UI, fallbacks) — volet
+   sur toute écriture probable pour les installs neuves ; `auto` reste un choix
+   explicite. Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

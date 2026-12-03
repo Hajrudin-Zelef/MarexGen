@@ -654,7 +654,13 @@ func TestFermerTermineLeRelaisSansFermerLeCanal(t *testing.T) {
 	}
 }
 
-// ── paramètres (settings_get / settings_set, lot 1) ─────────────────────────
+// TestParametresDefautLecture : un stockage vide/absent donne la permission la
+// plus restrictive (défaut sûr), jamais auto.
+func TestParametresDefautLecture(t *testing.T) {
+	if got := parametresDefaut().Permission; got != "lecture" {
+		t.Fatalf("parametresDefaut().Permission = %q, veux lecture", got)
+	}
+}
 
 func TestParametresLireParseLaReponse(t *testing.T) {
 	app, pont, _, _ := nouvelleAppDeTest(t)

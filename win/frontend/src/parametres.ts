@@ -24,7 +24,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   prompt_compact: true,
   mode_agent: 'agent',
   mode_audio: 'dictee',
-  permission: 'auto',
+  permission: 'lecture',
   skills_actifs: [],
 }
 
@@ -194,9 +194,10 @@ export function parametresAmorce(): Parametres {
   }
 }
 
-// cyclePermission : Auto → Lecture seule → Écriture → Auto (icône de la barre).
+// cyclePermission : Lecture seule → Écriture → Auto → Lecture (icône de la barre).
+// Le défaut est la lecture seule : Auto reste un choix explicite, jamais l'option paresseuse.
 export function cyclePermission(permission: string): Permission {
   const index = PERMISSIONS.findIndex((p) => p.id === permission)
   const suivant = PERMISSIONS[(index + 1) % PERMISSIONS.length]
-  return suivant?.id ?? 'auto'
+  return suivant?.id ?? 'lecture'
 }

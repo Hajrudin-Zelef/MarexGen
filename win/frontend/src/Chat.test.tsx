@@ -741,23 +741,23 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     expect(screen.getByRole('button', { name: 'Recherche web' }).getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('icône Permissions : cycle Auto → Lecture seule → Écriture → Auto, persisté', async () => {
+  it('icône Permissions : Lecture seule (défaut) → Écriture → Auto → Lecture, persisté', async () => {
     await connecter()
 
     const bouton = screen.getByRole('button', { name: /Permissions/ })
-    expect(bouton.getAttribute('aria-label')).toBe('Permissions : Auto')
+    expect(bouton.getAttribute('aria-label')).toBe('Permissions : Lecture seule')
 
     fireEvent.click(bouton)
-    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
-
-    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Lecture seule' }))
     expect(screen.getByRole('button', { name: 'Permissions : Écriture' })).toBeTruthy()
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Permissions : Écriture' }))
     expect(screen.getByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Auto' }))
+    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
   })
 
   it('section Agent : mode et permission persistés ; recherche web en Navigateur', async () => {

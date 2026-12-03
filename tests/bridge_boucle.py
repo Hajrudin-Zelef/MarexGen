@@ -1135,7 +1135,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "prompt_compact": True,
         "mode_agent": "agent",
         "mode_audio": "dictee",
-        "permission": "auto",
+        "permission": "lecture",
         "skills_actifs": [],
     }
 
@@ -1304,9 +1304,10 @@ def test_n12_modele_prioritaire_reordonne_les_slots_a_lauth(pont):
     assert rep["modeles"][0]["prioritaire"] is True
 
 
-def test_n13_consignes_defaut_web_activee_seule(pont):
-    """T8 : avec les réglages par défaut, seul le bloc web (activée) est injecté —
-    pas de consigne permission/mode/skills."""
+def test_n13_consignes_defaut_web_activee_lecture_seule(pont):
+    """T8 (+ durcissement) : avec les réglages par défaut, le bloc web (activée)
+    et la consigne LECTURE SEULE (défaut sûr) sont injectés — pas de consigne
+    mode/skills."""
     p = pont()
     authentifier(p, 1)
 
@@ -1316,7 +1317,7 @@ def test_n13_consignes_defaut_web_activee_seule(pont):
     systeme = p.interpreter().system_message
     assert "CONSIGNES APP" in systeme
     assert "RECHERCHE WEB : activée" in systeme
-    assert "PERMISSION" not in systeme
+    assert "LECTURE SEULE" in systeme
     assert "MODE CHAT" not in systeme
     assert "SKILLS ACTIFS" not in systeme
 
@@ -1455,12 +1456,16 @@ def test_o3_lecture_seule_eleve_en_ecriture(pont):
 
 
 def test_o4_auto_ne_bloque_pas_une_ecriture(pont):
-    """En Auto, comportement actuel : aucune demande, exécution directe."""
+    """En Auto (choix explicite), comportement actuel : aucune demande,
+    exécution directe. Le défaut frais est lecture (volet systématique)."""
     p = pont(interpreter=FauxInterpreterCode())
     authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "auto"})
+    assert p.reponse(2)["name"] == "ok"
 
-    p.push({"name": "send", "id": 2, "texte": "écris le fichier"})
-    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "écris le fichier"})
+    p.reponse(3)
     assert p.nom("tour_fin")["meta"]["repondu"] is True
     assert compte(p, "autorisation_demandee") == 0
 
@@ -1572,7 +1577,7 @@ def test_o8_autorisation_sans_demande_est_une_erreur(pont):
 
     assert rep["name"] == "erreur"
     p.push({"name": "settings_get", "id": 3})
-    assert p.reponse(3)["parametres"]["permission"] == "auto"
+    assert p.reponse(3)["parametres"]["permission"] == "lecture"
 
 
 def test_o9_stop_pendant_le_volet_interrompt_le_tour(pont):

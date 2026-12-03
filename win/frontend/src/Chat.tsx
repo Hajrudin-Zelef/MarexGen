@@ -220,7 +220,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     if (!parametresInitialises.current) {
       parametresInitialises.current = true
       setWebSearch(Boolean(p.web_defaut))
-      setPermission(String(p.permission || 'auto'))
+      setPermission(String(p.permission || 'lecture'))
     }
   }, [])
 
@@ -277,7 +277,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           actionUtilisateur.current = true
           const p = d.parametres as Reglages
           appliquerParametres(p)
-          setPermission(String(p.permission || 'auto'))
+          setPermission(String(p.permission || 'lecture'))
           setWebSearch(Boolean(p.web_defaut))
         }
         return
@@ -433,7 +433,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         setAutorisation({
           code: String(d.code ?? ''),
           langage: String(d.langage ?? 'python'),
-          permission: String(d.permission ?? 'auto'),
+          permission: String(d.permission ?? 'lecture'),
           mode: String(d.mode ?? 'agent'),
         })
       }),

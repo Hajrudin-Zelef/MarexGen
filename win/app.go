@@ -141,7 +141,7 @@ type Parametres struct {
 func parametresDefaut() Parametres {
 	return Parametres{
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
-		ModeAgent: "agent", Permission: "auto", SkillsActifs: []string{},
+		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 	}
 }
 
