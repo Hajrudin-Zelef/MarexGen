@@ -239,7 +239,9 @@ pas tout seul (contrats croisés, pièges, procédures).
    (état pulsant, désactivé sans binaire, transcript inséré jamais envoyé) +
    section Agent (statut + install Windows + modèle français + 1re dictée lente).
    Contraintes assumées : transcript collé tel quel (fautes incluses, aucune
-   transformation côté MarexGen) ; langues/modèles gérés dans Hex. Modèle local
+   transformation côté MarexGen) ; langues/modèles gérés dans Hex.
+   Barre d'enregistrement style WhatsApp (chrono + onde décorative + Stop/Annuler ;
+   Annuler libère le micro mais jette le texte). Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

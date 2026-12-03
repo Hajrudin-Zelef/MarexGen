@@ -95,6 +95,46 @@
   color: var(--alerte); font-size: 0.85em; padding: 2px 4px;
 }
 
+/* ── barre d'enregistrement dictée (style WhatsApp) : remplace la saisie
+   pendant l'enregistrement ── */
+.barre-enregistrement {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure); border-radius: 12px;
+  padding: 6px 8px;
+}
+.onde-dictee {
+  display: flex; align-items: center; gap: 2px; flex: 1; height: 24px;
+  overflow: hidden;
+}
+.onde-dictee span {
+  width: 3px; height: 20px; border-radius: 2px;
+  background: var(--accent);
+  transform: scaleY(0.25);
+  animation: onde-dictee 1s ease-in-out infinite;
+}
+.chrono-dictee {
+  font-variant-numeric: tabular-nums; color: var(--texte-secondaire);
+  min-width: 3ch;
+}
+.bouton-stop-dictee {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: none; cursor: pointer;
+  color: var(--alerte); background: var(--surface);
+  border: 1px solid var(--alerte); border-radius: 8px;
+}
+.carre-stop {
+  display: block; width: 10px; height: 10px; border-radius: 2px;
+  background: currentColor;
+}
+.bouton-annuler-dictee {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: none; cursor: pointer;
+  color: var(--texte-secondaire); background: transparent;
+  border: 1px solid var(--bordure); border-radius: 8px;
+}
+.bouton-annuler-dictee:hover { background: var(--surface); }
+
 .puces { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .puce {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px;

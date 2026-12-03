@@ -171,6 +171,13 @@ button:active {
   animation: pulsation 1.2s ease-in-out infinite;
 }
 
+/* ── onde décorative de la barre d'enregistrement (pas de vraies données
+   audio : Hex enregistre, l'app n'a que du CSS) ── */
+@keyframes onde-dictee {
+  0%, 100% { transform: scaleY(0.2); }
+  50% { transform: scaleY(1); }
+}
+
 /* ── mouvement réduit : tout est coupé, l'info reste ── */
 @media (prefers-reduced-motion: reduce) {
   *,

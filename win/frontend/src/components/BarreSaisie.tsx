@@ -39,8 +39,10 @@ interface BarreSaisieProps {
   surSkills: (skills: string[]) => void
   dicteeDispo: boolean
   dicteeEnCours: boolean
+  debutDictee: number | null
   erreurDictee: string | null
   surDictee: () => void
+  surAnnulerDictee: () => void
 }
 
 function formaterTaille(n: number): string {
@@ -78,6 +80,52 @@ function IconeBouclier() {
 }
 
 type Vue = 'racine' | 'skills' | 'contexte'
+
+// Barre d'enregistrement (dictée style WhatsApp) : remplace la saisie pendant
+// l'enregistrement — Annuler jette, Stop insère. Les barres sont décoratives
+// (CSS pur) : Hex enregistre, le son ne passe jamais par l'app, on n'a donc
+// aucune donnée audio réelle à dessiner (assumption documentée, pas un bug).
+function BarreEnregistrement({ debut, surStop, surAnnuler }: {
+  debut: number | null
+  surStop: () => void
+  surAnnuler: () => void
+}) {
+  const [maintenant, setMaintenant] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setMaintenant(Date.now()), 500)
+    return () => clearInterval(id)
+  }, [])
+  const secondes = Math.max(0, Math.floor((maintenant - (debut ?? maintenant)) / 1000))
+  const chrono = `${Math.floor(secondes / 60)}:${String(secondes % 60).padStart(2, '0')}`
+  return (
+    <div className="barre-enregistrement" role="status" aria-label="Enregistrement en cours">
+      <button
+        type="button"
+        className="bouton-annuler-dictee"
+        aria-label="Annuler la dictée"
+        title="Jeter l'enregistrement (irrécupérable)"
+        onClick={surAnnuler}
+      >
+        ✕
+      </button>
+      <div className="onde-dictee" aria-hidden="true">
+        {Array.from({ length: 24 }, (_, i) => (
+          <span key={i} style={{ animationDelay: `${(i % 8) * 0.12}s` }} />
+        ))}
+      </div>
+      <span className="chrono-dictee">{chrono}</span>
+      <button
+        type="button"
+        className="bouton-stop-dictee"
+        aria-label="Arrêter la dictée"
+        title="Arrêter et insérer la transcription"
+        onClick={surStop}
+      >
+        <span className="carre-stop" aria-hidden="true" />
+      </button>
+    </div>
+  )
+}
 
 function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | 'contexteTaille' | 'surContexteTaille' | 'fichiers' | 'surFichiers' | 'skillsDispo' | 'skillsActifs' | 'surSkills'>) {
   const { webSearch, surWebSearch, contexteTaille, surContexteTaille, fichiers, surFichiers, skillsDispo, skillsActifs, surSkills } = props
@@ -222,8 +270,10 @@ export default function BarreSaisie({
   surSkills,
   dicteeDispo,
   dicteeEnCours,
+  debutDictee,
   erreurDictee,
   surDictee,
+  surAnnulerDictee,
 }: BarreSaisieProps) {
   function soumettre(evenement: FormEvent) {
     evenement.preventDefault()
@@ -334,6 +384,9 @@ export default function BarreSaisie({
           ))}
         </div>
       )}
+      {dicteeEnCours ? (
+        <BarreEnregistrement debut={debutDictee} surStop={surDictee} surAnnuler={surAnnulerDictee} />
+      ) : (
       <form className="barre-saisie" onSubmit={soumettre}>
         <PlusMenu
           webSearch={webSearch}
@@ -419,6 +472,7 @@ export default function BarreSaisie({
           </button>
         )}
       </form>
+      )}
       {erreurDictee && (
         <div className="erreur-dictee" role="status">
           Dictée : {erreurDictee}

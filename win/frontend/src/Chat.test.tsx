@@ -1767,3 +1767,46 @@ describe('dictée vocale (phase 2 : Hex)', () => {
     expect(micro.title).toMatch(/Hex/)
   })
 })
+
+describe('barre d’enregistrement (dictée style WhatsApp)', () => {
+  async function lancerDictee(): Promise<void> {
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+    vi.mocked(app.DicteeDemarrer).mockResolvedValue({})
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
+    await waitFor(() => expect(app.DicteeDemarrer).toHaveBeenCalledOnce())
+  }
+
+  it('enregistrement : barre visible (Stop + Annuler + chrono), champ masqué', async () => {
+    vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: '' })
+    await lancerDictee()
+
+    expect(screen.getByRole('button', { name: /Arrêter la dictée/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Annuler la dictée/ })).toBeTruthy()
+    expect(screen.getByText(/0:00/)).toBeTruthy()
+    expect(screen.queryByLabelText('Message')).toBeNull()
+  })
+
+  it('Annuler : texte jeté, champ inchangé, aucun envoi', async () => {
+    vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: 'à jeter' })
+    await lancerDictee()
+
+    fireEvent.click(screen.getByRole('button', { name: /Annuler la dictée/ }))
+    // DicteeArreter est quand même appelé (libère le micro Hex)…
+    await waitFor(() => expect(app.DicteeArreter).toHaveBeenCalledOnce())
+    // …mais le texte est jeté et on revient à la barre normale.
+    expect(screen.getByRole('button', { name: /Dicter/ })).toBeTruthy()
+    expect(screen.getByLabelText('Message')).toBeTruthy()
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('Stop : transcript inséré puis retour barre normale', async () => {
+    vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: 'note à moi-même' })
+    await lancerDictee()
+
+    fireEvent.click(screen.getByRole('button', { name: /Arrêter la dictée/ }))
+    const champ = await screen.findByLabelText('Message')
+    await waitFor(() => expect((champ as HTMLInputElement).value).toContain('note à moi-même'))
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+})

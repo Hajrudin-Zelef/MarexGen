@@ -98,6 +98,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [partage, setPartage] = useState<PartageInfo | null>(null)
   const [statutDictee, setStatutDictee] = useState<StatutDictee | null>(null)
   const [dicteeEnCours, setDicteeEnCours] = useState(false)
+  const [debutDictee, setDebutDictee] = useState<number | null>(null)
   const [erreurDictee, setErreurDictee] = useState<string | null>(null)
   const [sessionActive, setSessionActive] = useState<string | null>(null)
   const [suppression, setSuppression] = useState<{
@@ -706,6 +707,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         .DicteeArreter()
         .then((res: ResultatDictee) => {
           setDicteeEnCours(false)
+          setDebutDictee(null)
           if (res.erreur) {
             setErreurDictee(res.erreur)
           } else if (res.texte) {
@@ -717,22 +719,44 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         })
         .catch((e: unknown) => {
           setDicteeEnCours(false)
+          setDebutDictee(null)
           setErreurDictee(e instanceof Error ? e.message : 'dictée impossible')
         })
       return
     }
     setErreurDictee(null)
     setDicteeEnCours(true) // état affiché aussitôt (Hex peut être lent au 1er appel)
+    setDebutDictee(Date.now())
     void app
       .DicteeDemarrer()
       .then((res: ResultatDictee) => {
         if (res.erreur) {
           setDicteeEnCours(false)
+          setDebutDictee(null)
           setErreurDictee(res.erreur)
         }
       })
       .catch((e: unknown) => {
         setDicteeEnCours(false)
+        setDebutDictee(null)
+        setErreurDictee(e instanceof Error ? e.message : 'dictée impossible')
+      })
+  }, [dicteeEnCours])
+
+  const annulerDictee = useCallback(() => {
+    if (!dicteeEnCours) return
+    // Annuler libère quand même le micro côté Hex (stop), mais le texte est
+    // jeté : rien n'est inséré, rien n'est envoyé (cf. test « Annuler »).
+    void app
+      .DicteeArreter()
+      .then(() => {
+        setDicteeEnCours(false)
+        setDebutDictee(null)
+        setErreurDictee(null)
+      })
+      .catch((e: unknown) => {
+        setDicteeEnCours(false)
+        setDebutDictee(null)
         setErreurDictee(e instanceof Error ? e.message : 'dictée impossible')
       })
   }, [dicteeEnCours])
@@ -945,8 +969,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surSkills={(skills) => changerParametre('skills_actifs', skills)}
           dicteeDispo={statutDictee?.disponible ?? false}
           dicteeEnCours={dicteeEnCours}
+          debutDictee={debutDictee}
           erreurDictee={erreurDictee}
           surDictee={basculerDictee}
+          surAnnulerDictee={annulerDictee}
         />
         {autorisation && (
           <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />
