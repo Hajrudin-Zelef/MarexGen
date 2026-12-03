@@ -1,6 +1,6 @@
-# Mémoire MarexGen — notes consolidées (implémentation phase 1)
+# Mémoire MarexGen — notes consolidées (implémentation phases 1+2)
 
-Dernière mise à jour : lot 1 Paramètres livré (2026-12-02). Sources de vérité : le code
+Dernière mise à jour : phase 2 livrée (2026-12-04, commits jusqu'à `546f48e`). Sources de vérité : le code
 (`src/bridge*.py`, `win/`), la conception (`doc/2026-12-01-marexgen-chat-design.md`,
 décisions §2/§5/§7 font foi) et ce fichier. Ce document = ce que le code ne dit
 pas tout seul (contrats croisés, pièges, procédures).
