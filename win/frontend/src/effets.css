@@ -166,6 +166,11 @@ button:active {
   50% { opacity: 0.95; }
 }
 
+/* ── dictée : le micro pulse pendant l'enregistrement ── */
+.bouton-micro.en-cours {
+  animation: pulsation 1.2s ease-in-out infinite;
+}
+
 /* ── mouvement réduit : tout est coupé, l'info reste ── */
 @media (prefers-reduced-motion: reduce) {
   *,

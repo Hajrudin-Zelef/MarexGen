@@ -1,7 +1,7 @@
 // Panneau Paramètres — navigation par sections (lots 1–3). Présentationnel :
 // la lecture/écriture des réglages et leur application passent par Chat.tsx
 // et le pont (settings_get / settings_set, list_models, skills_list).
-import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, SectionParametres } from '../../parametres'
+import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, SectionParametres, StatutDictee } from '../../parametres'
 import { NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
@@ -18,6 +18,7 @@ interface ParametresProps {
   coffre: boolean | null
   navigateurs: string[] | null
   browse: BrowseStatut | null
+  dictee: StatutDictee | null
   partage: PartageInfo | null
   surPartager: () => void
   surArreterPartage: () => void
@@ -41,7 +42,7 @@ function Note({ children }: { children: string }) {
   return <p className="parametres-note">{children}</p>
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, browse, partage, surPartager, surArreterPartage, section, surSection }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection }: ParametresProps) {
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -256,6 +257,27 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 Compact = souvenirs plafonnés (~800 caractères récents). Décoché =
                 souvenirs complets (repli si un cas coince).
               </Note>
+            </div>
+
+            <div className="parametres-champ">
+              <span className="parametres-label">Dictée vocale (Hex)</span>
+              <Note>
+                Le bouton micro de la barre de saisie dicte via Hex (local, hors-ligne) :
+                la transcription s’insère dans la saisie, jamais envoyée directement.
+                Choisis un modèle français dans Hex ; la première dictée après
+                installation ou mise à jour est lente, c’est normal côté Hex.
+              </Note>
+              {!dictee ? (
+                <p className="panneau-vide">Chargement du statut Hex…</p>
+              ) : dictee.disponible ? (
+                <p className="detail-contexte">Hex détecté — le micro est actif.</p>
+              ) : (
+                <p className="detail-contexte">
+                  Hex non détecté — télécharge l’installeur Windows sur{' '}
+                  <code>https://anoma.ly/hex</code> puis relance l’app. En attendant,
+                  le micro reste désactivé.
+                </p>
+              )}
             </div>
           </section>
         )}

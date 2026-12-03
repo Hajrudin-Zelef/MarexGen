@@ -37,6 +37,10 @@ interface BarreSaisieProps {
   skillsDispo: string[]
   skillsActifs: string[]
   surSkills: (skills: string[]) => void
+  dicteeDispo: boolean
+  dicteeEnCours: boolean
+  erreurDictee: string | null
+  surDictee: () => void
 }
 
 function formaterTaille(n: number): string {
@@ -51,6 +55,16 @@ function IconeGlobe() {
       <circle cx="12" cy="12" r="9" />
       <path d="M3 12h18" />
       <path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
+    </svg>
+  )
+}
+
+function IconeMicro() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0" />
+      <path d="M12 18v3" />
     </svg>
   )
 }
@@ -206,6 +220,10 @@ export default function BarreSaisie({
   skillsDispo,
   skillsActifs,
   surSkills,
+  dicteeDispo,
+  dicteeEnCours,
+  erreurDictee,
+  surDictee,
 }: BarreSaisieProps) {
   function soumettre(evenement: FormEvent) {
     evenement.preventDefault()
@@ -347,6 +365,23 @@ export default function BarreSaisie({
         >
           <IconeBouclier />
         </button>
+        <button
+          type="button"
+          className={`bouton-micro${dicteeEnCours ? ' en-cours' : ''}`}
+          aria-label={dicteeEnCours ? 'Arrêter la dictée' : 'Dicter au micro'}
+          aria-pressed={dicteeEnCours}
+          title={
+            dicteeDispo
+              ? dicteeEnCours
+                ? 'Enregistrement en cours — cliquer pour insérer la transcription'
+                : 'Dicter au micro (Hex) — la transcription s’insère dans la saisie, jamais envoyée directement'
+              : 'Dictée indisponible : installe Hex (voir Paramètres → Agent)'
+          }
+          disabled={!dicteeDispo}
+          onClick={surDictee}
+        >
+          <IconeMicro />
+        </button>
         <input
           className="champ-message"
           aria-label="Message"
@@ -384,6 +419,11 @@ export default function BarreSaisie({
           </button>
         )}
       </form>
+      {erreurDictee && (
+        <div className="erreur-dictee" role="status">
+          Dictée : {erreurDictee}
+        </div>
+      )}
     </div>
   )
 }

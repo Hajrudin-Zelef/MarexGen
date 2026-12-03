@@ -231,8 +231,16 @@ pas tout seul (contrats croisés, pièges, procédures).
    honnête sans binaire). Contraintes assumées : pas de binaire Windows à ce
    jour (le partage reste inactif, prêt le jour où il sort) ; un seul tour
    téléphone à la fois ; le jeton est affiché une fois dans l'UI.
-3. **Hex** — dictée vocale locale, bouton micro (installateur
-   Windows existe). Modèle local (Ollama/LM Studio) :
+3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
+   `hex`. `win/dictee/` (Dictee : détection PATH, `hex start` puis `dictation
+   start`, `dictation stop --print` → transcript, code 4 no-speech → "" sans
+   erreur, exécuteur injectable) + `win/app_dictee.go` (bindings DicteeDemarrer/
+   DicteeArreter/StatutDictee, faux injectable) + bouton micro dans la barre
+   (état pulsant, désactivé sans binaire, transcript inséré jamais envoyé) +
+   section Agent (statut + install Windows + modèle français + 1re dictée lente).
+   Contraintes assumées : transcript collé tel quel (fautes incluses, aucune
+   transformation côté MarexGen) ; langues/modèles gérés dans Hex. Modèle local
+   (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.
 

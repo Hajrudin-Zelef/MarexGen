@@ -18,6 +18,9 @@ const appGo = {
   Partager: vi.fn(),
   ArreterPartage: vi.fn(),
   StatutPartage: vi.fn(),
+  DicteeDemarrer: vi.fn(),
+  DicteeArreter: vi.fn(),
+  StatutDictee: vi.fn(),
   CompterMemos: vi.fn(),
 }
 const runtime = {
@@ -272,5 +275,31 @@ describe('partage téléphone (phase 2)', () => {
     await app.ArreterPartage()
 
     expect(appGo.ArreterPartage).toHaveBeenCalledOnce()
+  })
+})
+
+describe('dictée vocale (phase 2)', () => {
+  it('StatutDictee délègue au binding Go', async () => {
+    installerRuntime()
+    appGo.StatutDictee.mockResolvedValue({ disponible: true })
+
+    await expect(app.StatutDictee()).resolves.toEqual({ disponible: true })
+    expect(appGo.StatutDictee).toHaveBeenCalledOnce()
+  })
+
+  it('DicteeDemarrer transmet le résultat du binding Go', async () => {
+    installerRuntime()
+    appGo.DicteeDemarrer.mockResolvedValue({})
+
+    await expect(app.DicteeDemarrer()).resolves.toEqual({})
+    expect(appGo.DicteeDemarrer).toHaveBeenCalledOnce()
+  })
+
+  it('DicteeArreter transmet la transcription', async () => {
+    installerRuntime()
+    appGo.DicteeArreter.mockResolvedValue({ texte: 'bonjour' })
+
+    await expect(app.DicteeArreter()).resolves.toEqual({ texte: 'bonjour' })
+    expect(appGo.DicteeArreter).toHaveBeenCalledOnce()
   })
 })

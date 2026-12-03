@@ -33,6 +33,9 @@ vi.mock('./wails', () => ({
     Partager: vi.fn(),
     ArreterPartage: vi.fn(),
     StatutPartage: vi.fn(),
+    DicteeDemarrer: vi.fn(),
+    DicteeArreter: vi.fn(),
+    StatutDictee: vi.fn(),
     quitter: vi.fn(),
     CompterMemos: vi.fn(),
     ListerModeles: vi.fn(),
@@ -65,6 +68,7 @@ beforeEach(() => {
   vi.mocked(app.ListerSessions).mockResolvedValue([])
   vi.mocked(app.ListerModeles).mockResolvedValue(undefined)
   vi.mocked(app.StatutPartage).mockResolvedValue({ disponible: false, actif: false })
+  vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: false })
   vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT })
   vi.mocked(app.ParametresEcrire).mockResolvedValue({ nom: 'ok' })
 })
@@ -1725,5 +1729,41 @@ describe('partage téléphone (phase 2 : OpenTunnel)', () => {
     vi.mocked(app.ArreterPartage).mockResolvedValue(undefined)
     fireEvent.click(within(panneau).getByRole('button', { name: /Arrêter/ }))
     await waitFor(() => expect(app.ArreterPartage).toHaveBeenCalledOnce())
+  })
+})
+
+describe('dictée vocale (phase 2 : Hex)', () => {
+  it('Dictee : micro insère la transcription, sans envoyer', async () => {
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+    vi.mocked(app.DicteeDemarrer).mockResolvedValue({})
+    vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: 'bonjour SAM' })
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
+    await waitFor(() => expect(app.DicteeDemarrer).toHaveBeenCalledOnce())
+
+    fireEvent.click(screen.getByRole('button', { name: /Arrêter la dictée/ }))
+    const champ = await screen.findByLabelText('Message')
+    await waitFor(() => expect((champ as HTMLInputElement).value).toContain('bonjour SAM'))
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+
+  it('Dictee : silence → retour au repos sans erreur', async () => {
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+    vi.mocked(app.DicteeDemarrer).mockResolvedValue({})
+    vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: '' })
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
+    await waitFor(() => expect(app.DicteeDemarrer).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: /Arrêter la dictée/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /Dicter/ })).toBeTruthy())
+  })
+
+  it('Dictee : sans binaire, micro désactivé avec explication', async () => {
+    await connecter()
+    const micro = screen.getByRole('button', { name: /Dicter/ })
+    expect(micro.getAttribute('disabled')).not.toBeNull()
+    expect(micro.title).toMatch(/Hex/)
   })
 })

@@ -29,7 +29,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
-import type { BrowseStatut, Competence, Depenses, SectionParametres } from './parametres'
+import type { BrowseStatut, Competence, Depenses, ResultatDictee, SectionParametres, StatutDictee } from './parametres'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
@@ -96,6 +96,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [navigateurs, setNavigateurs] = useState<string[] | null>(null)
   const [browse, setBrowse] = useState<BrowseStatut | null>(null)
   const [partage, setPartage] = useState<PartageInfo | null>(null)
+  const [statutDictee, setStatutDictee] = useState<StatutDictee | null>(null)
+  const [dicteeEnCours, setDicteeEnCours] = useState(false)
+  const [erreurDictee, setErreurDictee] = useState<string | null>(null)
   const [sessionActive, setSessionActive] = useState<string | null>(null)
   const [suppression, setSuppression] = useState<{
     id: string
@@ -418,6 +421,9 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.StatutPartage().then(setPartage).catch(() => {
       setPartage({ disponible: false, actif: false })
     })
+    app.StatutDictee().then(setStatutDictee).catch(() => {
+      setStatutDictee({ disponible: false })
+    })
   }, [rafraichirSessions])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
@@ -693,6 +699,44 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.Compacter()
   }, [])
 
+  const basculerDictee = useCallback(() => {
+    if (dicteeEnCours) {
+      // Arrêt : le transcript s'insère dans la saisie (jamais envoyé direct).
+      void app
+        .DicteeArreter()
+        .then((res: ResultatDictee) => {
+          setDicteeEnCours(false)
+          if (res.erreur) {
+            setErreurDictee(res.erreur)
+          } else if (res.texte) {
+            setErreurDictee(null)
+            setTexteSaisi((prev) => (prev ? `${prev.replace(/\s*$/, '')} ${res.texte}` : (res.texte ?? '')))
+          } else {
+            setErreurDictee(null) // silence : retour au repos, sans alerte
+          }
+        })
+        .catch((e: unknown) => {
+          setDicteeEnCours(false)
+          setErreurDictee(e instanceof Error ? e.message : 'dictée impossible')
+        })
+      return
+    }
+    setErreurDictee(null)
+    setDicteeEnCours(true) // état affiché aussitôt (Hex peut être lent au 1er appel)
+    void app
+      .DicteeDemarrer()
+      .then((res: ResultatDictee) => {
+        if (res.erreur) {
+          setDicteeEnCours(false)
+          setErreurDictee(res.erreur)
+        }
+      })
+      .catch((e: unknown) => {
+        setDicteeEnCours(false)
+        setErreurDictee(e instanceof Error ? e.message : 'dictée impossible')
+      })
+  }, [dicteeEnCours])
+
   const partager = useCallback(() => {
     void app
       .Partager()
@@ -836,6 +880,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 coffre={coffre}
                 navigateurs={navigateurs}
                 browse={browse}
+                dictee={statutDictee}
                 partage={partage}
                 surPartager={partager}
                 surArreterPartage={arreterPartage}
@@ -898,6 +943,10 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           skillsDispo={competences?.map((c) => c.nom) ?? []}
           skillsActifs={skillsActifs}
           surSkills={(skills) => changerParametre('skills_actifs', skills)}
+          dicteeDispo={statutDictee?.disponible ?? false}
+          dicteeEnCours={dicteeEnCours}
+          erreurDictee={erreurDictee}
+          surDictee={basculerDictee}
         />
         {autorisation && (
           <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />

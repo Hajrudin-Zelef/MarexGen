@@ -59,6 +59,17 @@ export interface NavigateurInfo {
   nom: string
 }
 
+// État de la dictée vocale (commande StatutDictee, phase 2 : Hex).
+export interface StatutDictee {
+  disponible: boolean
+}
+
+// Retour des bindings de dictée — le texte s'insère tel quel (fautes
+// incluses : Hex colle ce qu'il a entendu, MarexGen ne transforme rien).
+export interface ResultatDictee {
+  texte?: string
+  erreur?: string
+}
 // État du partage téléphone (commandes Partager/StatutPartage, phase 2) :
 // binaire détecté ? partage actif ? URL publique + jeton à recopier.
 export interface PartageInfo {

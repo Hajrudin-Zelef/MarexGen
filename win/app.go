@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"marexgen/win/dictee"
 	"marexgen/win/partage"
 )
 
@@ -84,6 +85,8 @@ type App struct {
 	tourTel        *attenteTour // tour demandé par le téléphone, nil hors tour
 	delaiTour      time.Duration
 
+	dicteeMoteur moteurDictee // binaire hex (défaut : dictee.NouveauDictee)
+
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
 	finRelais  chan struct{} // fermé à la mort du goroutine relais
@@ -153,6 +156,7 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		finRelais:   make(chan struct{}),
 
 		tunnelPartage: partage.NouveauTunnel(),
+		dicteeMoteur:  dictee.NouveauDictee(),
 
 		delaiReprise:  delaiRepriseDefaut,
 		essaisReprise: essaisRepriseDefaut,
