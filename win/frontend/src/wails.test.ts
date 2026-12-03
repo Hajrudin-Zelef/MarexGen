@@ -304,3 +304,15 @@ describe('dictée vocale (phase 2)', () => {
     expect(appGo.DicteeArreter).toHaveBeenCalledOnce()
   })
 })
+
+describe('actualiser (rechargement interface)', () => {
+  it('actualiser appelle le runtime Wails WindowReload', () => {
+    const recharger = vi.fn()
+    vi.stubGlobal('window', { runtime: { WindowReload: recharger } })
+
+    app.actualiser()
+
+    expect(recharger).toHaveBeenCalledOnce()
+    vi.unstubAllGlobals()
+  })
+})

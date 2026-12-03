@@ -66,6 +66,7 @@ interface AppWails {
   EnvoyerVocal(audioBase64: string, extension: string, dureeSec: number): Promise<ResultatVocal>
   CompterMemos(id: string): Promise<void>
   quitter(): void
+  actualiser(): void
 }
 
 declare global {
@@ -79,6 +80,7 @@ declare global {
       EventsOn(nom: string, callback: (data: any) => void): void
       EventsOff(...noms: string[]): void
       Quit(): void
+      WindowReload(): void
     }
   }
 }
@@ -148,6 +150,15 @@ export const app: AppWails = {
       throw new Error('Runtime Wails indisponible (window.runtime.Quit) — lancer l’app de bureau.')
     }
     runtime.Quit()
+  },
+  actualiser: () => {
+    // Recharge l'interface (sessions persistées sur disque : rien ne se perd ;
+    // le pont Python, processus séparé, n'est pas touché).
+    const runtime = window.runtime
+    if (!runtime?.WindowReload) {
+      throw new Error('Runtime Wails indisponible (window.runtime.WindowReload) — lancer l’app de bureau.')
+    }
+    runtime.WindowReload()
   },
 }
 

@@ -20,6 +20,7 @@ interface SidebarProps {
   modeleActif: string | null
   relance: number | null
   surDeconnexion: () => void
+  surActualiser: () => void
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
@@ -91,6 +92,17 @@ function SessionItem({
   )
 }
 
+function IconeActualiser() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 11A8 8 0 0 0 5.6 6.6L4 8" />
+      <path d="M4 3v5h5" />
+      <path d="M4 13a8 8 0 0 0 14.4 4.4L20 16" />
+      <path d="M20 21v-5h-5" />
+    </svg>
+  )
+}
+
 export default function Sidebar({
   sessions,
   panneauActif,
@@ -102,6 +114,7 @@ export default function Sidebar({
   modeleActif,
   relance,
   surDeconnexion,
+  surActualiser,
 }: SidebarProps) {
   return (
     <aside className="colonne-gauche">
@@ -158,6 +171,15 @@ export default function Sidebar({
         surPanneau={surPanneau}
         surDeconnexion={surDeconnexion}
       />
+      <button
+        type="button"
+        className="bouton-actualiser"
+        aria-label="Actualiser l’application"
+        title="Recharger l’interface (les sessions sont conservées)"
+        onClick={surActualiser}
+      >
+        <IconeActualiser />
+      </button>
     </aside>
   )
 }

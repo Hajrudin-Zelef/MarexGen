@@ -5,42 +5,49 @@
 }
 
 .parametres-corps {
-  display: grid;
-  grid-template-columns: 158px minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
 }
 
-.parametres-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 8px;
-  border-right: 1px solid var(--bordure-fine);
+/* Accueil : une carte par section (nom + rôle) — on sait qui fait quoi avant
+   d'entrer. Les noms restent les libellés exacts des sections. */
+.parametres-accueil {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+  padding: 14px 16px 20px;
   overflow-y: auto;
 }
 
-.parametres-nav-item {
+.parametres-accueil-entree {
   font: inherit;
-  font-size: 12px;
   text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   color: var(--texte);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 7px 9px;
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  padding: 12px;
   cursor: pointer;
 }
 
-.parametres-nav-item:hover {
-  background: var(--surface);
-  border-color: var(--bordure-fine);
+.parametres-accueil-entree:hover {
+  border-color: var(--accent);
 }
 
-.parametres-nav-item.actif {
-  background: var(--surface-elevee);
-  border-color: var(--bordure);
+.parametres-accueil-nom {
   font-weight: 700;
+  font-size: 13px;
+}
+
+.parametres-accueil-desc {
+  color: var(--texte-secondaire);
+  font-size: 11.5px;
+  line-height: 1.5;
 }
 
 .parametres-contenu {
@@ -140,34 +147,4 @@
 .parametres-palette.actif {
   border-color: var(--texte);
   box-shadow: 0 0 0 2px var(--fond), 0 0 0 4px var(--bordure);
-}
-
-.parametres-a-venir {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-  padding: 12px;
-  background: var(--surface);
-  border: 1px dashed var(--bordure);
-  border-radius: 9px;
-}
-
-.parametres-a-venir p {
-  margin: 0;
-  color: var(--texte-secondaire);
-  font-size: 11.5px;
-  line-height: 1.55;
-}
-
-.badge-a-venir {
-  align-self: flex-start;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--alerte);
-  border: 1px solid var(--alerte);
-  border-radius: 999px;
-  padding: 1px 8px;
 }

@@ -22,20 +22,20 @@ interface ParametresProps {
   partage: PartageInfo | null
   surPartager: () => void
   surArreterPartage: () => void
-  section: SectionParametres
-  surSection: (section: SectionParametres) => void
+  section: SectionParametres | null
+  surSection: (section: SectionParametres | null) => void
 }
 
-const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
-  { id: 'apparence', nom: 'Apparence' },
-  { id: 'agent', nom: 'Agent' },
-  { id: 'api', nom: 'API et Modèles' },
-  { id: 'competences', nom: 'Compétences' },
-  { id: 'credit', nom: 'Crédit API' },
-  { id: 'coffre', nom: 'Coffre' },
-  { id: 'faq', nom: 'FAQ' },
-  { id: 'connecteurs', nom: 'Connecteurs' },
-  { id: 'remote', nom: 'Remote' },
+const SECTIONS: Array<{ id: SectionParametres; nom: string; description: string }> = [
+  { id: 'apparence', nom: 'Apparence', description: 'Thème clair/sombre et palette d’accent.' },
+  { id: 'agent', nom: 'Agent', description: 'Mode, permissions, navigateur, audio : comment SAM travaille.' },
+  { id: 'api', nom: 'API et Modèles', description: 'Fournisseurs configurés et modèle prioritaire.' },
+  { id: 'competences', nom: 'Compétences', description: 'Skills actifs utilisés par SAM.' },
+  { id: 'credit', nom: 'Crédit API', description: 'Dépenses suivies par SAM, total et session.' },
+  { id: 'coffre', nom: 'Coffre', description: 'Clés chiffrées et mot de passe du coffre.' },
+  { id: 'faq', nom: 'FAQ', description: 'Permissions, navigateur, prompt : comment ça marche.' },
+  { id: 'connecteurs', nom: 'Connecteurs', description: 'Browse et autres connexions externes.' },
+  { id: 'remote', nom: 'Remote', description: 'Partager SAM sur ton téléphone (tunnel).' },
 ]
 
 function Note({ children }: { children: string }) {
@@ -53,20 +53,22 @@ export default function Parametres({ parametres, surParametre, modeles, competen
 
   return (
     <div className="parametres-corps">
-      <nav className="parametres-nav" aria-label="Sections des paramètres">
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className={`parametres-nav-item${section === s.id ? ' actif' : ''}`}
-            aria-current={section === s.id ? 'page' : undefined}
-            onClick={() => surSection(s.id)}
-          >
-            {s.nom}
-          </button>
-        ))}
-      </nav>
-
+      {section === null ? (
+        <nav className="parametres-accueil" aria-label="Sections des paramètres">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="parametres-accueil-entree"
+              aria-label={s.nom}
+              onClick={() => surSection(s.id)}
+            >
+              <span className="parametres-accueil-nom">{s.nom}</span>
+              <span className="parametres-accueil-desc">{s.description}</span>
+            </button>
+          ))}
+        </nav>
+      ) : (
       <div className="parametres-contenu">
         {section === 'apparence' && (
           <section>
@@ -529,6 +531,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
           </section>
         )}
       </div>
+      )}
     </div>
   )
 }

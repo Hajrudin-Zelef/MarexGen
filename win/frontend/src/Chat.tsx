@@ -72,7 +72,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [panneau, setPanneau] = useState<Panneau>(null)
-  const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
+  const [sectionParametres, setSectionParametres] = useState<SectionParametres | null>(null)
   const [modeles, setModeles] = useState<Modele[] | null>(null)
   const [modeleActif, setModeleActif] = useState<string | null>(null)
   const [memoire, setMemoire] = useState<string[]>([])
@@ -474,11 +474,11 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     setPanneau('parametres')
   }, [])
 
-  // Le menu avatar rouvre toujours sur Apparence (la section est un état de
-  // navigation interne, pas une préférence persistée).
+  // Le menu avatar rouvre toujours sur l'accueil des sections (la section est
+  // un état de navigation interne, pas une préférence persistée).
   const ouvrirPanneauMenu = useCallback(
     (panneau: Panneau) => {
-      if (panneau === 'parametres') setSectionParametres('apparence')
+      if (panneau === 'parametres') setSectionParametres(null)
       setPanneau(panneau)
     },
     [],
@@ -873,6 +873,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
           surDeconnexion()        // retour à l'écran de connexion
         }}
+        surActualiser={() => app.actualiser()}
       />
       <main className="zone-chat">
         {relance !== null && (
@@ -927,7 +928,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
             }}
           >
             <div
-              className="modale-carte"
+              className="modale-carte plein-ecran"
               role="dialog"
               aria-modal="true"
               aria-label={TITRES[panneau]}
@@ -935,6 +936,16 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
               ref={refCarteModale}
             >
               <div className="panneau-entete">
+                {sectionParametres && (
+                  <button
+                    type="button"
+                    onClick={() => setSectionParametres(null)}
+                    aria-label="Retour aux sections"
+                    title="Retour à la liste des sections"
+                  >
+                    ←
+                  </button>
+                )}
                 <h2>{TITRES[panneau]}</h2>
                 <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
                   ✕

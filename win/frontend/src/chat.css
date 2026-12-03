@@ -179,6 +179,18 @@
   color: var(--texte);
 }
 
+/* ── actualiser (bas de sidebar) : recharge l'interface, discret ── */
+.bouton-actualiser {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; margin: 6px 8px 10px; flex: none; cursor: pointer;
+  color: var(--texte-secondaire); background: transparent;
+  border: 1px solid var(--bordure-fine); border-radius: 8px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.bouton-actualiser:hover {
+  color: var(--texte); background: var(--surface); border-color: var(--bordure);
+}
+
 /* ── bloc profil (bas de colonne, style Cetas) ── */
 .profil-pied {
   margin-top: auto;
@@ -401,6 +413,20 @@
 
 .modale-carte .parametres-contenu {
   overflow-y: auto;
+}
+
+/* Paramètres plein écran : la carte remplit la fenêtre (plus de dialogue
+   centré) ; Retour et X vivent dans l'en-tête (Chat.tsx). */
+.modale-overlay:has(.plein-ecran) {
+  padding: 0;
+}
+
+.modale-carte.plein-ecran {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: none;
+  border-radius: 0;
 }
 
 /* ── volet de confirmation d'écriture (lot 2, §4bis) ── */
