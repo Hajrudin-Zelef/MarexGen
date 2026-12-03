@@ -276,8 +276,12 @@ pas tout seul (contrats croisés, pièges, procédures).
    (auto-détection, `load_coffre_pont` branché dessus, CLI inchangé ne lit que
    v1) ; `scripts/convertir-coffre-v2.py` (getpass, backup .v1.bak refusé si
    présent, vérification par relecture ; testé : exit 0/2, fichier intact si
-   mdp faux). Question CLI ouverte : défaut v2 pour les nouveaux coffres +
-   `agent_chat.py` à toucher, ou pont seule voie. Modèle local
+   mdp faux). EXCEPTION à la règle « backend inchangé » (GO propriétaire 2026-12-04) :
+   `agent_chat.py` seul, dual-read v1+v2 additif (`gen_key_v2`/`chiffrer_coffre_v2`/
+   `dechiffrer_coffre`/`_lire_enveloppe_v2` + `load_coffre` qui délègue ; v1 à
+   l'octet près, testé), `setup_coffre.py` (non versionné) écrit v2 via l'agent ;
+   tout le reste du backend intouché. v2 par défaut acté pour les nouveaux
+   coffres ; pont et CLI lisent les deux formats. Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

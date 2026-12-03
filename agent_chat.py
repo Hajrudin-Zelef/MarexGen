@@ -257,20 +257,105 @@ def gen_key(password: str) -> bytes:
     return base64.urlsafe_b64encode(hashlib.sha256(password.encode()).digest())
 
 
+# ── COFFRE v2 (lot D, exception documentée à la règle « backend inchangé » :
+# GO propriétaire 2026-12-04) ──────────────────────────────────────────────
+# Même enveloppe que src/bridge_coffre.py (scrypt n=2**15, r=8, p=1 + sel 16 o,
+# JSON {"v": 2, ...}) ; load_coffre() ci-dessous lit v1 ET v2 (auto-détection).
+# MIROIR : toute modification ici doit être reportée dans src/bridge_coffre.py
+# et inversement — les tests croisés tests/agent_chat_coffre_v2.py verrouillent
+# la compatibilité dans les deux sens. Le chemin v1 n'est PAS modifié.
+COFFRE_V2_N = 2 ** 15
+COFFRE_V2_R = 8
+COFFRE_V2_P = 1
+COFFRE_V2_SEL_OCTETS = 16
+
+
+def gen_key_v2(password: str, sel: bytes) -> bytes:
+    """Clé Fernet (base64) dérivée par scrypt — déterministe à sel fixé."""
+    return base64.urlsafe_b64encode(hashlib.scrypt(
+        password.encode(), salt=sel,
+        n=COFFRE_V2_N, r=COFFRE_V2_R, p=COFFRE_V2_P, dklen=32,
+        maxmem=64 * 1024 * 1024))
+
+
+def chiffrer_coffre_v2(secrets: dict, password: str, sel: bytes | None = None) -> bytes:
+    """Chiffre en v2 (utilisé par setup_coffre.py pour les nouveaux coffres)."""
+    import os as _os
+    if sel is None:
+        sel = _os.urandom(COFFRE_V2_SEL_OCTETS)
+    from cryptography.fernet import Fernet as _Fernet
+    enveloppe = {
+        "v": 2,
+        "kdf": "scrypt",
+        "n": COFFRE_V2_N,
+        "r": COFFRE_V2_R,
+        "p": COFFRE_V2_P,
+        "salt": base64.b64encode(sel).decode("ascii"),
+        "token": _Fernet(gen_key_v2(password, sel)).encrypt(
+            json.dumps(secrets).encode("utf-8")).decode("ascii"),
+    }
+    return json.dumps(enveloppe).encode("utf-8")
+
+
+def _lire_enveloppe_v2(brut: bytes):
+    """Dict de l'enveloppe si le contenu en est une, None si c'est du v1
+    historique (jamais du JSON). Lève ValueError si le contenu prétend être
+    v2 (champ "v") mais est malformé."""
+    contenu = bytes(brut).strip()
+    if not contenu.startswith(b"{"):
+        return None
+    try:
+        enveloppe = json.loads(contenu.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return None  # pas du JSON : le chemin v1 tranchera (mot de passe incorrect)
+    if not isinstance(enveloppe, dict) or "v" not in enveloppe:
+        return None  # JSON non-coffre : chemin historique
+    if enveloppe.get("v") != 2:
+        raise ValueError(f"version de coffre non prise en charge : {enveloppe.get('v')!r}")
+    for cle in ("salt", "token"):
+        if not isinstance(enveloppe.get(cle), str):
+            raise ValueError(f"enveloppe v2 incomplète (clé {cle!r} manquante)")
+    return enveloppe
+
+
+def dechiffrer_coffre(brut: bytes, password: str) -> dict:
+    """Déchiffre v1/v2 (auto-détection, même logique que src/bridge_coffre.py).
+
+    Mauvais mot de passe → ``cryptography.fernet.InvalidToken`` (comme avant) ;
+    enveloppe v2 malformée → ``ValueError``. Non interactif (pas de getpass ni
+    de sys.exit) : utilisable par setup_coffre.py et les tests.
+    """
+    from cryptography.fernet import Fernet as _Fernet
+    contenu = bytes(brut).strip()
+    enveloppe = _lire_enveloppe_v2(contenu)
+    if enveloppe is not None:
+        sel = base64.b64decode(enveloppe["salt"])
+        return json.loads(_Fernet(gen_key_v2(password, sel)).decrypt(
+            enveloppe["token"].encode("ascii")).decode())
+    return json.loads(_Fernet(gen_key(password)).decrypt(contenu).decode())
+
+
 def load_coffre():
     if not os.path.exists(COFFRE):
         print("\033[1;31m  ✗ Coffre introuvable. Lancez: python setup_coffre.py\033[0m")
         sys.exit(1)
     try:
-        from cryptography.fernet import Fernet
+        from cryptography.fernet import Fernet  # noqa: F401 (dépendance requise, comme avant)
     except ImportError:
         print("\033[1;31m  ✗ Lancez: pip install cryptography\033[0m")
         sys.exit(1)
     pwd = getpass.getpass("  Mot de passe coffre : ")
-    f = Fernet(gen_key(pwd))
     try:
         with open(COFFRE, "rb") as fp:
-            return json.loads(f.decrypt(fp.read()).decode())
+            brut = fp.read()
+    except OSError:
+        print("\033[1;31m  ✗ Coffre illisible.\033[0m")
+        sys.exit(1)
+    try:
+        return dechiffrer_coffre(brut, pwd)
+    except ValueError as e:
+        print(f"\033[1;31m  ✗ Coffre illisible ({e}).\033[0m")
+        sys.exit(1)
     except Exception:
         print("\033[1;31m  ✗ Mot de passe coffre incorrect.\033[0m")
         sys.exit(1)
