@@ -5,49 +5,42 @@
 }
 
 .parametres-corps {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 158px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
 
-/* Accueil : une carte par section (nom + rôle) — on sait qui fait quoi avant
-   d'entrer. Les noms restent les libellés exacts des sections. */
-.parametres-accueil {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 10px;
-  padding: 14px 16px 20px;
+.parametres-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--bordure-fine);
   overflow-y: auto;
 }
 
-.parametres-accueil-entree {
+.parametres-nav-item {
   font: inherit;
+  font-size: 12px;
   text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   color: var(--texte);
-  background: var(--surface-elevee);
-  border: 1px solid var(--bordure);
-  border-radius: 10px;
-  padding: 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 7px 9px;
   cursor: pointer;
 }
 
-.parametres-accueil-entree:hover {
-  border-color: var(--accent);
+.parametres-nav-item:hover {
+  background: var(--surface);
+  border-color: var(--bordure-fine);
 }
 
-.parametres-accueil-nom {
+.parametres-nav-item.actif {
+  background: var(--surface-elevee);
+  border-color: var(--bordure);
   font-weight: 700;
-  font-size: 13px;
-}
-
-.parametres-accueil-desc {
-  color: var(--texte-secondaire);
-  font-size: 11.5px;
-  line-height: 1.5;
 }
 
 .parametres-contenu {

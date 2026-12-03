@@ -72,7 +72,29 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [panneau, setPanneau] = useState<Panneau>(null)
-  const [sectionParametres, setSectionParametres] = useState<SectionParametres | null>(null)
+  const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
+  // Historique des sections visitées (pile bornée) : Retour revient à la
+  // précédente sans toucher à la disposition en onglets.
+  const [historiqueSections, setHistoriqueSections] = useState<SectionParametres[]>([])
+
+  const allerSection = useCallback(
+    (section: SectionParametres, raz = false) => {
+      if (raz) {
+        setHistoriqueSections([])
+      } else if (sectionParametres !== section) {
+        setHistoriqueSections((h) => [...h.slice(-19), sectionParametres])
+      }
+      setSectionParametres(section)
+    },
+    [sectionParametres],
+  )
+
+  const retourSection = useCallback(() => {
+    const precedent = historiqueSections[historiqueSections.length - 1]
+    if (precedent === undefined) return
+    setSectionParametres(precedent)
+    setHistoriqueSections(historiqueSections.slice(0, -1))
+  }, [historiqueSections])
   const [modeles, setModeles] = useState<Modele[] | null>(null)
   const [modeleActif, setModeleActif] = useState<string | null>(null)
   const [memoire, setMemoire] = useState<string[]>([])
@@ -470,18 +492,18 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   // l'exécution vivent ici (bindings + panneaux + transcript). « //… »
   // envoie le texte littéral (sans un slash).
   const ouvrirSectionParametres = useCallback((section: SectionParametres) => {
-    setSectionParametres(section)
+    allerSection(section, true)
     setPanneau('parametres')
-  }, [])
+  }, [allerSection])
 
-  // Le menu avatar rouvre toujours sur l'accueil des sections (la section est
-  // un état de navigation interne, pas une préférence persistée).
+  // Le menu avatar rouvre toujours sur Apparence (la section est un état de
+  // navigation interne, pas une préférence persistée).
   const ouvrirPanneauMenu = useCallback(
     (panneau: Panneau) => {
-      if (panneau === 'parametres') setSectionParametres(null)
+      if (panneau === 'parametres') allerSection('apparence', true)
       setPanneau(panneau)
     },
-    [],
+    [allerSection],
   )
 
   const executerSlash = useCallback(
@@ -936,12 +958,12 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
               ref={refCarteModale}
             >
               <div className="panneau-entete">
-                {sectionParametres && (
+                {historiqueSections.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setSectionParametres(null)}
-                    aria-label="Retour aux sections"
-                    title="Retour à la liste des sections"
+                    onClick={retourSection}
+                    aria-label="Retour à la section précédente"
+                    title="Revenir à la section précédente"
                   >
                     ←
                   </button>
@@ -967,7 +989,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
                 surPartager={partager}
                 surArreterPartage={arreterPartage}
                 section={sectionParametres}
-                surSection={setSectionParametres}
+                surSection={(section) => allerSection(section)}
               />
             </div>
           </div>

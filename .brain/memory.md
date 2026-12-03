@@ -246,9 +246,10 @@ pas tout seul (contrats croisés, pièges, procédures).
    (blob MediaRecorder → Go sauve en data/vocaux + tour qui ordonne `hex transcribe`,
    repli honnête si illisible ; ogg préféré, webm/mp4 ensuite ; consigne impose
    text=True, encoding='utf-8', errors='replace' — mojibake Windows sinon).
-   Paramètres remaniés (2026-12-04) : modale plein écran avec X + Retour, accueil des
-   9 sections avec rôle annoncé (maître-détail, nav latérale supprimée) ; icône
-   Actualiser en bas de sidebar (WindowReload, pont non touché). Modèle local
+   Paramètres (2026-12-04) : modale plein écran avec X + Retour à la section
+   précédente (historique borné, masqué sans historique) ; disposition en onglets
+   d'origine conservée ; icône Actualiser en bas de sidebar (WindowReload, pont
+   non touché). Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

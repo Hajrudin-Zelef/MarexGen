@@ -668,7 +668,6 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
   it('le panneau Paramètres expose ses 9 sections, Apparence par défaut', async () => {
     const panneau = await ouvrirParametres()
 
-    // Accueil : les 9 sections avec leur rôle annoncé.
     for (const nom of [
       'Apparence',
       'Agent',
@@ -682,17 +681,12 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     ]) {
       expect(within(panneau).getByRole('button', { name: nom })).toBeTruthy()
     }
-    expect(within(panneau).getByText(/palette d’accent/i)).toBeTruthy()
-
-    // Entrée dans Apparence : réglages immédiats.
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Apparence' }))
     expect(within(panneau).getByRole('heading', { name: 'Apparence' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: 'Clair' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('thème Sombre → data-theme immédiat + persistance settings_set', async () => {
     const panneau = await ouvrirParametres()
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Apparence' }))
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Sombre' }))
 
@@ -724,7 +718,6 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
 
   it('palette Violet → data-palette immédiat + persistance settings_set', async () => {
     const panneau = await ouvrirParametres()
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Apparence' }))
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Violet' }))
 
@@ -782,7 +775,6 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
 
   it('réconciliation : une réponse pont:ok {parametres} recale l’UI (thème)', async () => {
     const panneau = await ouvrirParametres()
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Apparence' }))
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Sombre' }))
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
@@ -843,7 +835,6 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
 
   it('écritures settings_set sérialisées : la dernière action est la dernière écrite', async () => {
     const panneau = await ouvrirParametres()
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Apparence' }))
     const evenements: string[] = []
     vi.mocked(app.ParametresEcrire).mockImplementation(async (_cle, valeur) => {
       evenements.push(`debut:${String(valeur)}`)
@@ -1196,7 +1187,6 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     const panneau = await ouvrirParametresSectionLot3('Connecteurs')
     expect(within(panneau).getByText(/Browse/)).toBeTruthy()
 
-    fireEvent.click(within(panneau).getByRole('button', { name: /Retour/ }))
     fireEvent.click(within(panneau).getByRole('button', { name: 'Remote' }))
     expect(within(panneau).getByText(/téléphone/)).toBeTruthy()
   })
@@ -1403,7 +1393,7 @@ describe('slash (lot 4 : registre + exécution)', () => {
     expect(await screen.findByRole('heading', { name: 'Crédit API' })).toBeTruthy()
   })
 
-  it('menu avatar → Paramètres rouvre sur l’accueil (pas la dernière section)', async () => {
+  it('menu avatar → Paramètres rouvre sur Apparence (pas la dernière section)', async () => {
     await connecter()
     await envoyerSlash('/credit')
     expect(await screen.findByRole('heading', { name: 'Crédit API' })).toBeTruthy()
@@ -1413,8 +1403,7 @@ describe('slash (lot 4 : registre + exécution)', () => {
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
 
-    expect(await screen.findByRole('button', { name: 'Apparence' })).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: 'Crédit API' })).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'Apparence' })).toBeTruthy()
   })
 
   it('/theme sombre → thème appliqué et persisté', async () => {
@@ -1961,11 +1950,11 @@ describe('paramètres plein écran + accueil (navigation propre)', () => {
     return document.querySelector('.modale-carte') as HTMLElement
   }
 
-  it('modale plein écran : carte plein écran, X ferme depuis l’accueil', async () => {
+  it('modale plein écran : carte plein écran, X ferme', async () => {
     const panneau = await ouvrirAccueil()
 
     expect(panneau.classList.contains('plein-ecran')).toBe(true)
-    // L’accueil annonce les 9 sections ET leur rôle.
+    // Les 9 sections sont listées (onglets d’origine, disposition inchangée).
     for (const nom of [
       'Apparence',
       'Agent',
@@ -1977,31 +1966,10 @@ describe('paramètres plein écran + accueil (navigation propre)', () => {
       'Connecteurs',
       'Remote',
     ]) {
-      expect(within(panneau).getByRole('button', { name: new RegExp(nom) })).toBeTruthy()
+      expect(within(panneau).getByRole('button', { name: nom })).toBeTruthy()
     }
+    expect(within(panneau).getByRole('heading', { name: 'Apparence' })).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
-    await waitFor(() => expect(document.querySelector('.modale-carte')).toBeNull())
-  })
-
-  it('section → détail → Retour → accueil (X ferme aussi depuis le détail)', async () => {
-    const panneau = await ouvrirAccueil()
-
-    fireEvent.click(within(panneau).getByRole('button', { name: /^Agent/ }))
-    await waitFor(() =>
-      expect(within(panneau).getByRole('heading', { name: 'Agent' })).toBeTruthy(),
-    )
-
-    fireEvent.click(within(panneau).getByRole('button', { name: /Retour/ }))
-    await waitFor(() =>
-      expect(within(panneau).getByRole('button', { name: /^Apparence/ })).toBeTruthy(),
-    )
-    expect(within(panneau).queryByRole('heading', { name: 'Agent' })).toBeNull()
-
-    fireEvent.click(within(panneau).getByRole('button', { name: /^Remote/ }))
-    await waitFor(() =>
-      expect(within(panneau).getByRole('heading', { name: 'Remote' })).toBeTruthy(),
-    )
     fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
     await waitFor(() => expect(document.querySelector('.modale-carte')).toBeNull())
   })
@@ -2014,5 +1982,44 @@ describe('sidebar : icône actualiser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actualiser l’application' }))
 
     expect(app.actualiser).toHaveBeenCalledOnce()
+  })
+})
+
+describe('paramètres : bouton Retour (historique des sections)', () => {
+  async function ouvrirAccueil(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    return document.querySelector('.modale-carte') as HTMLElement
+  }
+
+  it('Retour masqué au départ, remonte l’historique puis disparaît', async () => {
+    const panneau = await ouvrirAccueil()
+
+    // Ouverture sur Apparence, sans historique : pas de Retour.
+    expect(within(panneau).getByRole('heading', { name: 'Apparence' })).toBeTruthy()
+    expect(within(panneau).queryByRole('button', { name: /Retour/ })).toBeNull()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+    await waitFor(() =>
+      expect(within(panneau).getByRole('heading', { name: 'Agent' })).toBeTruthy(),
+    )
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Remote' }))
+    await waitFor(() =>
+      expect(within(panneau).getByRole('heading', { name: 'Remote' })).toBeTruthy(),
+    )
+
+    fireEvent.click(within(panneau).getByRole('button', { name: /Retour/ }))
+    await waitFor(() =>
+      expect(within(panneau).getByRole('heading', { name: 'Agent' })).toBeTruthy(),
+    )
+
+    fireEvent.click(within(panneau).getByRole('button', { name: /Retour/ }))
+    await waitFor(() =>
+      expect(within(panneau).getByRole('heading', { name: 'Apparence' })).toBeTruthy(),
+    )
+    // Historique épuisé : Retour redisparaît.
+    expect(within(panneau).queryByRole('button', { name: /Retour/ })).toBeNull()
   })
 })
