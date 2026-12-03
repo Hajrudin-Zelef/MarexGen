@@ -665,12 +665,14 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     return document.querySelector('.modale-carte') as HTMLElement
   }
 
-  it('le panneau Paramètres expose ses 9 sections, Apparence par défaut', async () => {
+  it('le panneau Paramètres expose ses 11 sections, Apparence par défaut', async () => {
     const panneau = await ouvrirParametres()
 
     for (const nom of [
       'Apparence',
       'Agent',
+      'Navigateur',
+      'Dictée vocale',
       'API et Modèles',
       'Compétences',
       'Crédit API',
@@ -758,7 +760,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
   })
 
-  it('section Agent : mode, permission et recherche web par défaut persistés', async () => {
+  it('section Agent : mode et permission persistés ; recherche web en Navigateur', async () => {
     const panneau = await ouvrirParametres()
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
@@ -769,6 +771,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     fireEvent.click(within(panneau).getByRole('button', { name: 'Lecture seule' }))
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'lecture'))
 
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Navigateur' }))
     fireEvent.click(within(panneau).getByRole('button', { name: 'Recherche web par défaut' }))
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('web_defaut', false))
   })
@@ -1191,8 +1194,8 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     expect(within(panneau).getByText(/téléphone/)).toBeTruthy()
   })
 
-  it('Agent : navigateur Chrome détecté puis choisi', async () => {
-    const panneau = await ouvrirParametresSectionLot3('Agent')
+  it('Navigateur : Chrome détecté puis choisi', async () => {
+    const panneau = await ouvrirParametresSectionLot3('Navigateur')
     emettre('ok', { navigateurs: ['chromium', 'chrome'] })
 
     await waitFor(() =>
@@ -1676,11 +1679,11 @@ describe('browse (phase 2 : vrai navigateur)', () => {
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
     const panneau = document.querySelector('.modale-carte') as HTMLElement
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Navigateur' }))
     return panneau
   }
 
-  it('Agent : statut Browse non installé + piste installation', async () => {
+  it('Navigateur : statut Browse non installé + piste installation', async () => {
     const panneau = await ouvrirSectionAgent()
     emettre('ok', { installe: false, relais: false, navigateurs: [] })
 
@@ -1820,11 +1823,11 @@ describe('réglage audio (dicter vs vocal)', () => {
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
     const panneau = document.querySelector('.modale-carte') as HTMLElement
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Dictée vocale' }))
     return panneau
   }
 
-  it('Agent : champ Audio propose Dicter et Vocal, Vocal persiste', async () => {
+  it('Dictée vocale : champ Audio propose Dicter et Vocal, Vocal persiste', async () => {
     const panneau = await ouvrirSectionAgent()
 
     expect(within(panneau).getByText(/Audio/)).toBeTruthy()
@@ -1941,8 +1944,8 @@ describe('vocal (mode_audio vocal : SAM transcrit)', () => {
   })
 })
 
-describe('paramètres plein écran + accueil (navigation propre)', () => {
-  async function ouvrirAccueil(): Promise<HTMLElement> {
+describe('paramètres plein écran', () => {
+  async function ouvrirModale(): Promise<HTMLElement> {
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     const entree = await screen.findByText('Paramètres')
@@ -1951,13 +1954,15 @@ describe('paramètres plein écran + accueil (navigation propre)', () => {
   }
 
   it('modale plein écran : carte plein écran, X ferme', async () => {
-    const panneau = await ouvrirAccueil()
+    const panneau = await ouvrirModale()
 
     expect(panneau.classList.contains('plein-ecran')).toBe(true)
-    // Les 9 sections sont listées (onglets d’origine, disposition inchangée).
+    // Les 11 sections sont listées (onglets : Agent allégé + Navigateur + Dictée vocale).
     for (const nom of [
       'Apparence',
       'Agent',
+      'Navigateur',
+      'Dictée vocale',
       'API et Modèles',
       'Compétences',
       'Crédit API',
@@ -2096,5 +2101,126 @@ describe('colonnes redimensionnables (sidebar + panneau)', () => {
 
     expect((panneau as HTMLElement).style.width).toBe('440px')
     expect(localStorage.getItem('marexgen:panneau-largeur')).toBe('440')
+  })
+})
+
+describe('paramètres réorganisés (Agent allégé + Navigateur + Dictée vocale)', () => {
+  async function ouvrirSection(section: string): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: section }))
+    return panneau
+  }
+
+  it('11 sections listées avec Navigateur et Dictée vocale', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+
+    for (const nom of [
+      'Apparence', 'Agent', 'Navigateur', 'Dictée vocale', 'API et Modèles',
+      'Compétences', 'Crédit API', 'Coffre', 'FAQ', 'Connecteurs', 'Remote',
+    ]) {
+      expect(within(panneau).getByRole('button', { name: nom })).toBeTruthy()
+    }
+  })
+
+  it('Agent allégé : mode, permission, prompt — sans navigateur ni dictée', async () => {
+    const panneau = await ouvrirSection('Agent')
+
+    expect(within(panneau).getByRole('heading', { name: 'Agent' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Chat' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Lecture seule' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: /Prompt compact/ })).toBeTruthy()
+    expect(within(panneau).queryByRole('button', { name: /Chrome/ })).toBeNull()
+    expect(within(panneau).queryByText(/Browse/)).toBeNull()
+    expect(within(panneau).queryByText(/Hex/)).toBeNull()
+    expect(within(panneau).queryByRole('button', { name: 'Vocal' })).toBeNull()
+    expect(within(panneau).queryByText(/Recherche web par défaut/)).toBeNull()
+  })
+
+  it('Navigateur regroupe recherche web, choix et Browse', async () => {
+    const panneau = await ouvrirSection('Navigateur')
+
+    expect(within(panneau).getByRole('heading', { name: 'Navigateur' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: /Recherche web par défaut/ })).toBeTruthy()
+    emettre('ok', { navigateurs: ['chromium', 'chrome'] })
+    await waitFor(() =>
+      expect(within(panneau).getByRole('button', { name: /Chrome/ })).toBeTruthy(),
+    )
+    emettre('ok', { installe: false, relais: false, navigateurs: [] })
+    await waitFor(() =>
+      expect(within(panneau).getByText(/Browse non installé/)).toBeTruthy(),
+    )
+  })
+
+  it('Dictée vocale regroupe Hex et Audio', async () => {
+    const panneau = await ouvrirSection('Dictée vocale')
+
+    expect(within(panneau).getByRole('heading', { name: 'Dictée vocale' })).toBeTruthy()
+    emettre('ok', { installe: false, relais: false, navigateurs: [] })
+    expect(app.StatutDictee).toHaveBeenCalled()
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Vocal' }))
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_audio', 'vocal'),
+    )
+  })
+})
+
+describe('garde-fou réorganisation : aucun réglage perdu', () => {
+  it('chaque clé de parametres_defaut a son contrôle visible dans la bonne section', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    const aller = (nom: string) =>
+      fireEvent.click(within(panneau).getByRole('button', { name: nom }))
+
+    // theme, palette
+    aller('Apparence')
+    expect(within(panneau).getByRole('button', { name: 'Sombre' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Violet' })).toBeTruthy()
+
+    // mode_agent, permission, prompt_compact
+    aller('Agent')
+    expect(within(panneau).getByRole('button', { name: 'Chat' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Lecture seule' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: /Prompt compact/ })).toBeTruthy()
+
+    // web_defaut, navigateur
+    aller('Navigateur')
+    expect(within(panneau).getByRole('button', { name: /Recherche web par défaut/ })).toBeTruthy()
+    emettre('ok', { navigateurs: ['chromium', 'chrome'] })
+    await waitFor(() =>
+      expect(within(panneau).getByRole('button', { name: /Chrome/ })).toBeTruthy(),
+    )
+
+    // mode_audio
+    aller('Dictée vocale')
+    expect(within(panneau).getByRole('button', { name: 'Vocal' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Dicter' })).toBeTruthy()
+
+    // modele_prioritaire
+    aller('API et Modèles')
+    emettre('ok', { modeles: [
+      { label: 'a-mini', fournisseur: 'Faux', prioritaire: true },
+      { label: 'b-midi', fournisseur: 'Faux', prioritaire: false },
+    ] })
+    await waitFor(() =>
+      expect(within(panneau).getByRole('button', { name: 'Choisir b-midi' })).toBeTruthy(),
+    )
+
+    // skills_actifs
+    aller('Compétences')
+    emettre('ok', { competences: [{ nom: 'code-review', description: 'Revue' }] })
+    await waitFor(() =>
+      expect(within(panneau).getByRole('button', { name: /Activer code-review/ })).toBeTruthy(),
+    )
   })
 })

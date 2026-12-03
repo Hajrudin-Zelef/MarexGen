@@ -29,6 +29,8 @@ interface ParametresProps {
 const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'apparence', nom: 'Apparence' },
   { id: 'agent', nom: 'Agent' },
+  { id: 'navigateur', nom: 'Navigateur' },
+  { id: 'dictee', nom: 'Dictée vocale' },
   { id: 'api', nom: 'API et Modèles' },
   { id: 'competences', nom: 'Compétences' },
   { id: 'credit', nom: 'Crédit API' },
@@ -122,7 +124,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               modifier sans le volet de confirmation ; la protection reste une
               consigne stricte, pas une sandbox système. Le volet, lui, bloque
               réellement l’exécution — mais sa détection est une heuristique à
-              patterns (filet, pas une analyse parfaite).
+              patterns (filet, pas une analyse parfaite). La navigation vit dans
+              l’onglet Navigateur, la voix dans Dictée vocale.
             </Note>
 
             <div className="parametres-champ">
@@ -163,6 +166,34 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </div>
 
             <div className="parametres-champ">
+              <span className="parametres-label">Prompt système</span>
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.prompt_compact}
+                onClick={() => surParametre('prompt_compact', !parametres.prompt_compact)}
+              >
+                Prompt compact
+              </button>
+              <Note>
+                Compact = souvenirs plafonnés (~800 caractères récents). Décoché =
+                souvenirs complets (repli si un cas coince).
+              </Note>
+            </div>
+          </section>
+        )}
+
+        {section === 'navigateur' && (
+          <section>
+            <h3>Navigateur</h3>
+            <Note>
+              Comment SAM navigue : recherche web et navigateur visible par
+              défaut, vrai navigateur avec tes logins via Browse quand il est
+              installé. Ce ne sont que des consignes pour SAM, pas des
+              contraintes techniques.
+            </Note>
+
+            <div className="parametres-champ">
               <span className="parametres-label">Recherche web</span>
               <button
                 type="button"
@@ -175,34 +206,11 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </div>
 
             <div className="parametres-champ">
-              <span className="parametres-label">Audio</span>
-              <div className="parametres-segments">
-                {MODES_AUDIO.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    aria-pressed={parametres.mode_audio === m.id}
-                    title={m.description}
-                    onClick={() => surParametre('mode_audio', m.id)}
-                  >
-                    {m.nom}
-                  </button>
-                ))}
-              </div>
-              <Note>
-                Dicter = la transcription s’insère dans la saisie (tu relis avant
-                d’envoyer). Vocal = le message audio est envoyé, SAM le transcrit
-                lui-même avec Hex pendant son tour.
-              </Note>
-            </div>
-
-            <div className="parametres-champ">
               <span className="parametres-label">Navigateur</span>
               <Note>
                 Chromium = navigateur embarqué (repli sûr, toujours disponible).
                 Chrome/Edge = ton navigateur en visible : tu vois la recherche en
-                direct. Ce n’est qu’une consigne pour SAM, pas une contrainte
-                technique. Attention : en visible sur ton profil, SAM voit tes
+                direct. Attention : en visible sur ton profil, SAM voit tes
                 sessions connectées.
               </Note>
               <div className="parametres-segments vertical">
@@ -230,54 +238,71 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                   )
                 })}
               </div>
-
-              <div className="parametres-champ">
-                <span className="parametres-label">Browse (vrai navigateur)</span>
-                <Note>
-                  Browse pilote ton vrai navigateur (tes onglets, tes logins,
-                  tes extensions) : SAM ouvre ses onglets en fond, groupés hors
-                  de ton chemin. Login, 2FA, paiement, captcha : SAM te passe
-                  la main dans le navigateur, tu cliques Continuer, il reprend.
-                </Note>
-                {!browse ? (
-                  <p className="panneau-vide">Chargement du statut Browse…</p>
-                ) : !browse.installe ? (
-                  <p className="detail-contexte">
-                    Browse non installé. Dans PowerShell :{' '}
-                    <code>irm https://opencode.ai/browse/install.ps1 | iex</code>{' '}
-                    puis extension Chrome et <code>browse pair</code>. Si
-                    Windows bloque le binaire (Smart App Control, signature en
-                    attente côté Browse) : repli Chromium ci-dessus en attendant.
-                  </p>
-                ) : !browse.relais ? (
-                  <p className="detail-contexte">
-                    Browse installé, relais injoignable — relance ton navigateur
-                    (l’extension reconnecte en ~30 s) ou <code>browse restart</code>.
-                  </p>
-                ) : (
-                  <p className="detail-contexte">
-                    Browse installé et relais joignable
-                    {browse.navigateurs.length > 0
-                      ? ` · ${browse.navigateurs.length} navigateur(s) appairé(s)`
-                      : ' · aucun navigateur appairé : ouvre les options de l’extension et entre le code de `browse pair`'}.
-                  </p>
-                )}
-              </div>
             </div>
 
             <div className="parametres-champ">
-              <span className="parametres-label">Prompt système</span>
-              <button
-                type="button"
-                className="parametres-bascule"
-                aria-pressed={parametres.prompt_compact}
-                onClick={() => surParametre('prompt_compact', !parametres.prompt_compact)}
-              >
-                Prompt compact
-              </button>
+              <span className="parametres-label">Browse (vrai navigateur)</span>
               <Note>
-                Compact = souvenirs plafonnés (~800 caractères récents). Décoché =
-                souvenirs complets (repli si un cas coince).
+                Browse pilote ton vrai navigateur (tes onglets, tes logins,
+                tes extensions) : SAM ouvre ses onglets en fond, groupés hors
+                de ton chemin. Login, 2FA, paiement, captcha : SAM te passe
+                la main dans le navigateur, tu cliques Continuer, il reprend.
+              </Note>
+              {!browse ? (
+                <p className="panneau-vide">Chargement du statut Browse…</p>
+              ) : !browse.installe ? (
+                <p className="detail-contexte">
+                  Browse non installé. Dans PowerShell :{' '}
+                  <code>irm https://opencode.ai/browse/install.ps1 | iex</code>{' '}
+                  puis extension Chrome et <code>browse pair</code>. Si
+                  Windows bloque le binaire (Smart App Control, signature en
+                  attente côté Browse) : repli Chromium ci-dessus en attendant.
+                </p>
+              ) : !browse.relais ? (
+                <p className="detail-contexte">
+                  Browse installé, relais injoignable — relance ton navigateur
+                  (l’extension reconnecte en ~30 s) ou <code>browse restart</code>.
+                </p>
+              ) : (
+                <p className="detail-contexte">
+                  Browse installé et relais joignable
+                  {browse.navigateurs.length > 0
+                    ? ` · ${browse.navigateurs.length} navigateur(s) appairé(s)`
+                    : ' · aucun navigateur appairé : ouvre les options de l’extension et entre le code de `browse pair`'}.
+                </p>
+              )}
+            </div>
+          </section>
+        )}
+
+        {section === 'dictee' && (
+          <section>
+            <h3>Dictée vocale</h3>
+            <Note>
+              Parler à SAM : dicte dans la barre (tu relis avant d’envoyer) ou
+              envoie un vocal (SAM le transcrit lui-même). Le micro de la barre
+              reste désactivé tant qu’Hex est absent.
+            </Note>
+
+            <div className="parametres-champ">
+              <span className="parametres-label">Audio</span>
+              <div className="parametres-segments">
+                {MODES_AUDIO.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={parametres.mode_audio === m.id}
+                    title={m.description}
+                    onClick={() => surParametre('mode_audio', m.id)}
+                  >
+                    {m.nom}
+                  </button>
+                ))}
+              </div>
+              <Note>
+                Dicter = la transcription s’insère dans la saisie (tu relis avant
+                d’envoyer). Vocal = le message audio est envoyé, SAM le transcrit
+                lui-même avec Hex pendant son tour.
               </Note>
             </div>
 
@@ -448,11 +473,18 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </Note>
             <h4 className="titre-fournisseur">OÙ SE PASSE LA RECHERCHE WEB ?</h4>
             <Note>
-              SAM a pour consigne d’utiliser le navigateur visible (réglage
-              ci-dessus) plutôt que du scraping en code — mais ce n’est pas une
+              SAM a pour consigne d’utiliser le navigateur visible (onglet
+              Navigateur) plutôt que du scraping en code — mais ce n’est pas une
               garantie technique : le modèle peut l’ignorer. En cas de recherche
               invisible, signale-le. En visible sur ton profil, SAM voit tes
               sessions connectées.
+            </Note>
+            <h4 className="titre-fournisseur">OÙ EST LA DICTÉE VOCALE ?</h4>
+            <Note>
+              Onglet Dictée vocale : Dicter insère la transcription dans la
+              saisie (tu relis avant d’envoyer), Vocal envoie l’audio et SAM le
+              transcrit lui-même avec Hex pendant son tour. Sans Hex, le micro
+              reste désactivé.
             </Note>
             <h4 className="titre-fournisseur">PROMPT COMPACT, ÇA CHANGE QUOI ?</h4>
             <Note>
@@ -478,7 +510,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
           <section>
             <h3>Connecteurs</h3>
             <Note>
-              Browse (vrai navigateur) : statut dans la section Agent ci-dessus.
+              Browse (vrai navigateur) : statut dans la section Navigateur.
               Autres connecteurs MCP à venir.
             </Note>
           </section>

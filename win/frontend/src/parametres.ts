@@ -114,6 +114,8 @@ export const NAVIGATEURS: NavigateurInfo[] = [
 export type SectionParametres =
   | 'apparence'
   | 'agent'
+  | 'navigateur'
+  | 'dictee'
   | 'api'
   | 'competences'
   | 'credit'

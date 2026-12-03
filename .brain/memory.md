@@ -253,7 +253,10 @@ pas tout seul (contrats croisés, pièges, procédures).
    `SessionRetenue()` (mot de passe jamais exposé) → Chat direct sans ressaisie ;
    session active persistée et rouverte → on reste sur la page en cours.
    Colonnes redimensionnables : poignée `PoigneeRedim` (souris + clavier, bornes
-   180–420 sidebar / 260–640 panneau, largeurs persistées). Modèle local
+   180–420 sidebar / 260–640 panneau, largeurs persistées). Paramètres réorganisés :
+   Agent allégé (mode, permission, prompt) + 2 sections Navigateur (web, choix,
+   Browse) et Dictée vocale (Hex, Audio) ; test garde-fou « chaque clé a son
+   contrôle ». Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.
