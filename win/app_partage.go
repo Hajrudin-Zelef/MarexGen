@@ -57,9 +57,26 @@ type reponseTour struct {
 }
 
 // attenteTour : destinataire unique du tour demandé par le téléphone.
+// `tour` = id de la commande send (le pont le recopie dans tour_fin et dans
+// l'erreur de CE tour via le champ `tour`) — jamais le `id` de corrélation
+// (distribuer livre tout message à `id` aux waiters : collision garantie).
 type attenteTour struct {
+	tour int
 	buf  strings.Builder
 	fini chan reponseTour
+}
+
+// tourDe : le tour revendiqué par un événement (float64 du JSON décodé en
+// prod, int des messages construits en tests).
+func tourDe(ev map[string]any) (int, bool) {
+	switch v := ev["tour"].(type) {
+	case float64:
+		return int(v), true
+	case int:
+		return v, true
+	default:
+		return 0, false
+	}
 }
 
 // L'App porte l'état du partage (champs ajoutés ici, pas dans app.go pour ne
@@ -138,7 +155,15 @@ func (a *App) repondreTelephone(texte string) (string, error) {
 	a.tourTel = attente
 	a.partageMu.Unlock()
 
-	a.envoyer(map[string]any{"name": "send", "texte": texte})
+	// L'id de corrélation posé par envoyer() devient l'identité du tour : le
+	// pont le recopie dans tour_fin / l'erreur de CE tour (champ `tour`).
+	// Écrit sous verrou : distribuer lit sous le même verrou (pas de course).
+	id := a.envoyer(map[string]any{"name": "send", "texte": texte})
+	a.partageMu.Lock()
+	if a.tourTel == attente {
+		attente.tour = id
+	}
+	a.partageMu.Unlock()
 
 	delai := a.delaiTour
 	if delai == 0 {
@@ -158,11 +183,33 @@ func (a *App) repondreTelephone(texte string) (string, error) {
 }
 
 // nourrirTourTelephone : appelé par distribuer sur le chemin chaud des
-// événements — ne fait rien hors tour téléphone (un test de pointeur).
+// événements — ne fait rien hors tour téléphone (un test de pointeur), et ne
+// touche QUE son propre tour (champ `tour`) : le tour_fin d'un tour du bureau
+// est ignoré, sinon le téléphone recevrait la réponse d'un autre.
 func (a *App) nourrirTourTelephone(nom string, ev map[string]any) {
 	a.partageMu.Lock()
 	attente := a.tourTel
 	if attente == nil {
+		a.partageMu.Unlock()
+		return
+	}
+	if attente.tour == 0 {
+		// Send pas encore parti : aucun événement ne peut être le sien.
+		a.partageMu.Unlock()
+		return
+	}
+	mien := false
+	if t, ok := tourDe(ev); ok && t == attente.tour {
+		mien = true
+	}
+	// Erreur de COMMANDE corrélée (send refusé : non authentifié, texte vide…)
+	// : échec immédiat au lieu d'attendre le délai.
+	if !mien && nom == "erreur" {
+		if id, ok := idDeCorrelation(ev); ok && id == attente.tour {
+			mien = true
+		}
+	}
+	if !mien {
 		a.partageMu.Unlock()
 		return
 	}

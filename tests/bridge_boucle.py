@@ -2337,3 +2337,34 @@ def test_r10_fermeture_tour_bloque_sans_polluer_le_suivant(pont):
     q.push({"name": "send", "id": 2, "texte": "salut"})
     q.reponse(2)
     assert q.nom("tour_fin")["meta"]["repondu"] is True
+
+
+def test_b2_tour_fin_porte_le_tour_sans_id(pont):
+    """Corrélation téléphone (lot B) : tour_fin porte l'id de la commande dans
+    le champ `tour` — jamais dans `id` (le relais Go distribue `id` aux
+    waiters corrélés ; `tour` reste hors corrélation)."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 7, "texte": "bonjour"})
+    p.reponse(7)
+    # depuis le début : le premier tour_fin venu est celui de ce tour
+    fin = p.nom("tour_fin")
+    assert fin.get("tour") == 7
+    assert "id" not in fin
+
+
+def test_b3_erreur_de_tour_taggee_avec_le_tour(pont, monkeypatch):
+    """Un tour qui plante : l'erreur générique de boucle_tours porte le tour —
+    le waiter téléphone sait que C'EST SON tour qui a échoué (pas d'attente
+    de 10 min), sans débloquer la barre (pas de champ `id`)."""
+    def _plante(interpreter, texte, etat, sortie, voyant, historique):
+        raise RuntimeError("moteur en panne")
+
+    monkeypatch.setattr(agent_chat, "executer_tour", _plante)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 9, "texte": "bonjour"})
+    p.reponse(9)
+    erreur = p.nom("erreur", depuis=0)
+    assert erreur.get("tour") == 9
+    assert "id" not in erreur

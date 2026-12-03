@@ -86,3 +86,40 @@ func TestMessageRelaye(t *testing.T) {
 		t.Fatalf("réponse absente du corps : %s", corps)
 	}
 }
+
+func TestMessageTropGrosRefuseSansToucherAuPont(t *testing.T) {
+	appele := false
+	s, base := serveurDeTest(t, func(st string) (string, error) { appele = true; return "x", nil })
+	gros := `{"texte":"` + strings.Repeat("x", 2*1024*1024) + `"}`
+
+	req, err := http.NewRequest("POST", base+"/message", strings.NewReader(gros))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+s.Jeton())
+	req.Header.Set("Content-Type", "application/json")
+	rep, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rep.Body.Close()
+	io.Copy(io.Discard, rep.Body)
+
+	if rep.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("corps énorme : 413 attendu, eu %d", rep.StatusCode)
+	}
+	if appele {
+		t.Fatal("corps rejeté : la conversation ne doit pas être appelée")
+	}
+}
+
+func TestServeurBornesTimeouts(t *testing.T) {
+	s := NouveauServeur(func(string) (string, error) { return "x", nil })
+	defer s.Arreter()
+	if _, err := s.Demarrer(); err != nil {
+		t.Fatal(err)
+	}
+	if s.mux.ReadHeaderTimeout <= 0 {
+		t.Fatal("ReadHeaderTimeout doit borner la lecture des en-têtes")
+	}
+}

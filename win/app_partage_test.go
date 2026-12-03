@@ -74,7 +74,7 @@ func TestPartagerErreurTunnel(t *testing.T) {
 }
 
 func TestTelephoneRecoitLeTour(t *testing.T) {
-	app, _, _, _ := nouvelleAppDeTest(t)
+	app, pont, _, _ := nouvelleAppDeTest(t)
 	app.delaiTour = 2 * time.Second
 	fini := make(chan reponseTour, 1)
 	go func() {
@@ -82,9 +82,10 @@ func TestTelephoneRecoitLeTour(t *testing.T) {
 		fini <- reponseTour{texte: texte, err: err}
 	}()
 	time.Sleep(50 * time.Millisecond) // l'envoi send part avant les événements
-	app.distribuer(map[string]any{"name": "texte_delta", "texte": "réponse "})
-	app.distribuer(map[string]any{"name": "texte_delta", "texte": "de SAM"})
-	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}})
+	idTel, _ := pont.dernier()["id"].(int)
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "réponse ", "tour": idTel})
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "de SAM", "tour": idTel})
+	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}, "tour": idTel})
 	select {
 	case r := <-fini:
 		if r.err != nil {
@@ -103,5 +104,66 @@ func TestTelephoneTimeout(t *testing.T) {
 	app.delaiTour = 50 * time.Millisecond
 	if _, err := app.repondreTelephone("bonjour"); err == nil {
 		t.Fatal("sans tour_fin, timeout attendu")
+	}
+}
+
+func TestTelephoneIgnoreUnAutreTour(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.delaiTour = 2 * time.Second
+	fini := make(chan reponseTour, 1)
+	go func() {
+		texte, err := app.repondreTelephone("bonjour")
+		fini <- reponseTour{texte: texte, err: err}
+	}()
+	time.Sleep(50 * time.Millisecond) // l'envoi send part avant les événements
+	idTel, _ := pont.dernier()["id"].(int)
+
+	// Tour du bureau (autre id, ou sans tag) : ignoré par le téléphone.
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "réponse bureau", "tour": idTel + 100})
+	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}, "tour": idTel + 100})
+	select {
+	case <-fini:
+		t.Fatal("le tour d'un autre id ne doit pas clore l'attente téléphone")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	// Puis SON tour, taggé : texte accumulé, réponse rendue.
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "réponse ", "tour": idTel})
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "téléphone", "tour": idTel})
+	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}, "tour": idTel})
+	select {
+	case r := <-fini:
+		if r.err != nil {
+			t.Fatalf("tour : %v", r.err)
+		}
+		if r.texte != "réponse téléphone" {
+			t.Fatalf("seul son tour compte : %q", r.texte)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tour tagué sans réponse en 2 s")
+	}
+}
+
+func TestTelephoneErreurCommandeEchoueVite(t *testing.T) {
+	// send refusé (pont non authentifié, texte vide…) : l'erreur corrélée
+	// par id termine l'attente aussitôt — pas de hang jusqu'au délai.
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.delaiTour = 5 * time.Second
+	fini := make(chan reponseTour, 1)
+	go func() {
+		texte, err := app.repondreTelephone("bonjour")
+		fini <- reponseTour{texte: texte, err: err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	idTel, _ := pont.dernier()["id"].(int)
+
+	app.distribuer(map[string]any{"name": "erreur", "id": idTel, "message": "non authentifié"})
+	select {
+	case r := <-fini:
+		if r.err == nil {
+			t.Fatal("erreur de commande : erreur attendue, pas de texte")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("erreur corrélée ignorée : attente jusqu'au délai")
 	}
 }

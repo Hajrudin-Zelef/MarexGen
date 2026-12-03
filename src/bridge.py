@@ -862,7 +862,7 @@ class Pont:
                 break
             try:
                 if genre == "tour":
-                    self.faire_tour(charge)
+                    self.faire_tour(charge, cid)
                 elif genre == "memory":
                     self.faire_memory(charge)
                 elif genre == "compact":
@@ -874,14 +874,25 @@ class Pont:
                 elif genre == "delete_session":
                     self.faire_delete_session(charge)
             except Exception as e:      # noqa : crash-reprise (f) — jamais de propagation
-                self.emettre({"name": "erreur",
-                              "message": f"Erreur pendant le traitement : {e}"})
+                # Lot B : l'erreur d'un tour porte son tour (le waiter téléphone
+                # sait que C'EST SON tour qui a échoué). Champ `tour` distinct
+                # de `id` : la barre UI ne se débloque que sur les erreurs
+                # sans `id` — comportement inchangé pour elle.
+                erreur = {"name": "erreur",
+                          "message": f"Erreur pendant le traitement : {e}"}
+                if genre == "tour":
+                    erreur["tour"] = cid
+                self.emettre(erreur)
             except KeyboardInterrupt:
                 # interrupt_main frappé HORS de la zone protégée d'agent_chat
                 # (fin de tour, entre deux items de la file) : la tâche avorte
                 # mais le pont survit — même traitement qu'un crash (f).
-                self.emettre({"name": "erreur",
-                              "message": "Traitement interrompu (arrêt demandé)."})
+                # Lot B : tagué du tour comme l'erreur générique ci-dessus.
+                interruption = {"name": "erreur",
+                                "message": "Traitement interrompu (arrêt demandé)."}
+                if genre == "tour":
+                    interruption["tour"] = cid
+                self.emettre(interruption)
             finally:
                 with self.verrou_file:
                     self.en_attente -= 1
@@ -984,7 +995,7 @@ class Pont:
         self.interpreter.system_message += (
             "\n\nCONSIGNES APP :\n" + "\n".join("- " + l for l in lignes))
 
-    def faire_tour(self, texte):
+    def faire_tour(self, texte, cid=None):
         # Flag lu par commande_stop : interrupt_main n'est émis que pour un
         # tour réellement en cours (fenêtre de course stop/fin-de-tour).
         self.tour_actif = True
@@ -1010,7 +1021,10 @@ class Pont:
             meta = self.meta_tour(repondu)
             self.cumuler_depense(meta)
             self.checkpointer(texte)
-            self.emettre({"name": "tour_fin", "meta": meta})
+            # Lot B : le tour porte l'id de sa commande d'origine (champ
+            # `tour`, jamais `id` — le relais Go distribue `id` aux waiters
+            # corrélés ; voir nourrirTourTelephone dans win/app_partage.go).
+            self.emettre({"name": "tour_fin", "meta": meta, "tour": cid})
         finally:
             self.tour_actif = False
 

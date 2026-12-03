@@ -264,7 +264,11 @@ pas tout seul (contrats croisés, pièges, procédures).
    avant le send (pas après la réponse : le tour peut déjà être fini), harnais
    anti-cascade (`liberer` + restauration des symboles + échec fort et isolé),
    `trouverPython` par exécution (adieu shim Store) + venv Windows, ReAuth par
-   quiescence au lieu d'un sleep fixe. Modèle local
+   quiescence au lieu d'un sleep fixe. Lot B (2026-12-04) : tour corrélé par champ
+   `tour` distinct de `id` (tour_fin + erreur de boucle taggés ; le waiter ignore
+   les autres tours ; refus de commande = échec immédiat sans attendre le délai) ;
+   serveur durci (plafond corps 1 Mo → 413, ReadHeader/Read/Idle timeouts, comparaison
+   constante, pas de WriteTimeout — les tours durent des minutes). Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

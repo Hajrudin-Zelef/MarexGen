@@ -2,12 +2,15 @@ package partage
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Serveur : mini-HTTP local pour le téléphone — écoute 127.0.0.1 uniquement
@@ -49,7 +52,14 @@ func (s *Serveur) Demarrer() (string, error) {
 		return "", err
 	}
 	s.ecoute = ecoute
-	s.mux = &http.Server{Handler: mux}
+	// Pas de WriteTimeout : la réponse n'est écrite qu'après la fin du tour
+	// (minutes possibles) ; on borne la lecture (en-têtes + corps).
+	s.mux = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
 	go s.mux.Serve(ecoute) //nolint:errcheck // Arreter() ferme l'écoute
 	return ecoute.Addr().String(), nil
 }
@@ -65,11 +75,17 @@ func (s *Serveur) Arreter() {
 }
 
 func (s *Serveur) autorise(r *http.Request) bool {
+	if s.jeton == "" {
+		return false
+	}
 	auth := r.Header.Get("Authorization")
 	if !strings.HasPrefix(auth, "Bearer ") {
 		return false
 	}
-	return strings.TrimPrefix(auth, "Bearer ") == s.jeton && s.jeton != ""
+	// Comparaison à temps constant : la durée ne doit pas fuir la position
+	// du premier octet faux (attaque par canal temporel sur le réseau local).
+	return subtle.ConstantTimeCompare([]byte(strings.TrimPrefix(auth, "Bearer ")),
+		[]byte(s.jeton)) == 1
 }
 
 func (s *Serveur) servirAccueil(w http.ResponseWriter, r *http.Request) {
@@ -93,8 +109,14 @@ func (s *Serveur) servirMessage(w http.ResponseWriter, r *http.Request) {
 	var corps struct {
 		Texte string `json:"texte"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, plafondCorps)
 	if err := json.NewDecoder(r.Body).Decode(&corps); err != nil {
-		http.Error(w, "JSON invalide", http.StatusBadRequest)
+		var tropGros *http.MaxBytesError
+		if errors.As(err, &tropGros) {
+			http.Error(w, "message trop gros", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "JSON invalide", http.StatusBadRequest)
+		}
 		return
 	}
 	if strings.TrimSpace(corps.Texte) == "" {
@@ -109,6 +131,10 @@ func (s *Serveur) servirMessage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	json.NewEncoder(w).Encode(map[string]string{"reponse": reponse}) //nolint:errcheck
 }
+
+// plafondCorps : un message vocal tient en quelques centaines de Ko ; au-delà,
+// c'est une erreur ou une attaque — refusé AVANT tout décodage/traitement.
+const plafondCorps = 1 << 20
 
 // pageAccueil : chat minimal pour le téléphone — le jeton se saisit une fois
 // (champ mot de passe), les messages partent en Bearer. Aucune dépendance,
