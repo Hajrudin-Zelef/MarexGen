@@ -1,11 +1,14 @@
 # Dépendances du pont MarexGen (SAM Agent v2 côté app Windows).
-# À installer sur la machine Windows (Task 12, scripts/build-windows.ps1) —
-# ce fichier liste, il n'installe rien. La machine de dev Linux n'a que
-# cryptography + pytest (venv/) : open-interpreter/litellm/playwright n'y
-# sont PAS requis (l'intégration Task 11 roule le pont avec un faux moteur).
+# Versions ÉPINGLÉES (audit 2026-12-04) : le pont s'appuie sur des internes
+# d'open-interpreter — une mise à jour peut le casser sans bruit. Pour geler
+# l'état exact d'une machine : dans un .venv FRAIS après install,
+# `pip freeze > requirements-win.txt` (jamais depuis le Python global).
+# La machine de dev Linux n'a que cryptography + pytest (venv/) :
+# open-interpreter/litellm/playwright n'y sont PAS requis (l'intégration
+# Task 11 roule le pont avec un faux moteur).
 
-open-interpreter
-litellm
+open-interpreter==0.4.3
+litellm==1.83.0
 playwright
 cryptography
 # open-interpreter 0.4.x importe pkg_resources (supprimé de setuptools >= 81) —

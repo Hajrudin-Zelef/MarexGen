@@ -2166,3 +2166,20 @@ def test_b3_consigne_repli_sans_binaire(pont, monkeypatch):
     systeme = p.interpreter().system_message
     assert "browse navigate" not in systeme
     assert "Browse" in systeme
+
+
+def test_b4_consignes_skills_donnent_le_chemin(pont, monkeypatch):
+    """Le modèle ne peut pas deviner où vivent les skills : la consigne donne
+    le chemin du SKILL.md de chaque skill actif (audit : noms seuls insuffisants)."""
+    monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 10, "cle": "skills_actifs",
+            "valeur": ["code-review"]})
+    assert p.reponse(10)["name"] == "ok"
+
+    p.push({"name": "send", "id": 20, "texte": "utilise tes skills"})
+    p.reponse(20)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert ".agent/skills/code-review/SKILL.md" in systeme

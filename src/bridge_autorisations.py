@@ -37,6 +37,20 @@ def _subprocess_a_risque(texte):
         return False
     return bool(_BLOCS_RISQUE.search(texte))
 
+# PowerShell : verbes-noms à mutation (Remove-Item & co, alias courts inclus),
+# utilitaires Windows à effet de bord et exécution de code. Get-* (lecture) et
+# Write-Host (affichage) n'y sont PAS — cf. test_lecture_powershell_pas_une_ecriture.
+_COMMANDES_POWERSHELL = re.compile(
+    r"(?<![\w/.-])(Remove-Item|\bri\b|Set-Content|\bsc\b|Add-Content|\bac\b|"
+    r"Clear-Content|Out-File|New-Item|\bcopy\b|Move-Item|\bmove\b|"
+    r"robocopy|xcopy|Stop-\w+|Start-Process|Invoke-Expression|\biex\b|Install-\w+|"
+    r"Enable-\w+|Disable-\w+|reg\s+(add|delete|copy|save|restore|load|unload|import)|"
+    r"schtasks)\b", re.IGNORECASE)
+
+_PATTERNS_SQL = re.compile(
+    r"(?<![\w])(insert|update|delete|drop|create|alter|truncate|grant|revoke)\b", re.IGNORECASE)
+
+
 # Autres langages : écritures de fichiers explicites (M4).
 _PATTERNS_AUTRES_LANGAGES = [
     re.compile(r"""\b(writeFileSync|writeFile)\s*\("""),
@@ -81,7 +95,8 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     if lang == "sql":
         return bool(_PATTERNS_SQL.search(texte))
     if lang in ("bash", "sh", "shell", "powershell", "ps1", "cmd", "console"):
-        return bool(_REDIRECTION_SHELL.search(texte) or _COMMANDES_SHELL.search(texte))
+        return bool(_REDIRECTION_SHELL.search(texte) or _COMMANDES_SHELL.search(texte)
+                    or (lang in ("powershell", "ps1") and _COMMANDES_POWERSHELL.search(texte)))
     if lang.startswith("py") or lang in ("python", ""):
         if any(p.search(texte) for p in _PATTERNS_PYTHON):
             return True

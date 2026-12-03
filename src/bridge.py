@@ -967,8 +967,10 @@ class Pont:
                         "relais": False, "navigateurs": []}))
         skills = self.parametres.get("skills_actifs") or []
         if skills:
-            lignes.append("SKILLS ACTIFS : " + ", ".join(skills) +
-                          " — appuie-toi sur eux quand c'est pertinent.")
+            details = ", ".join(
+                f"{nom} (.agent/skills/{nom}/SKILL.md)" for nom in skills)
+            lignes.append("SKILLS ACTIFS : " + details +
+                          " — lis le SKILL.md avant usage, appuie-toi dessus quand c'est pertinent.")
         return lignes
 
     def appliquer_consignes_app(self):

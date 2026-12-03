@@ -90,3 +90,44 @@ def test_langage_inconnu_analyse_large():
     assert semble_ecriture("open('f', 'w')") is True
     assert semble_ecriture("rm f") is True
     assert semble_ecriture("print('bonjour')") is False
+
+
+def test_cmdlets_powershell_detectes():
+    """Noms longs PowerShell + alias courts + utilitaires Windows : une écriture
+    ou une exécution, jamais une simple lecture (audit : Remove-Item & co)."""
+    for code in [
+        "Remove-Item vieux.txt -Recurse",
+        "ri vieux.txt",
+        "Set-Content sortie.txt 'x'",
+        "sc sortie.txt 'x'",
+        "Add-Content journal.txt 'x'",
+        "ac journal.txt 'x'",
+        "Clear-Content journal.txt",
+        "Out-File sortie.txt",
+        "New-Item dossier -ItemType Directory",
+        "Copy-Item a.txt b.txt",
+        "copy a.txt b.txt",
+        "Move-Item a.txt b.txt",
+        "move a.txt b.txt",
+        "robocopy src dst",
+        "xcopy a.txt b.txt",
+        "Stop-Process -Name notepad",
+        "Start-Process notepad.exe",
+        "Invoke-Expression $cmd",
+        "iex $cmd",
+        "Install-Module Az",
+        "Enable-WindowsOptionalFeature -FeatureName X",
+        "Disable-ComputerRestore C:",
+        "reg add HKCU\\Test /v X",
+        "reg delete HKCU\\Test",
+        "schtasks /create /tn T",
+    ]:
+        assert semble_ecriture(code, langage="powershell") is True, code
+
+
+def test_lecture_powershell_pas_une_ecriture():
+    assert semble_ecriture("Get-Content notes.txt", langage="powershell") is False
+    assert semble_ecriture("Get-ChildItem .", langage="powershell") is False
+    assert semble_ecriture("Write-Host 'bonjour'", langage="powershell") is False
+    # Le mot français « ni » ne doit pas déclencher (alias ni sacrifié) :
+    assert semble_ecriture("# ne touche ni à X ni à Y", langage="powershell") is False

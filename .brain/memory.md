@@ -256,7 +256,10 @@ pas tout seul (contrats croisés, pièges, procédures).
    180–420 sidebar / 260–640 panneau, largeurs persistées). Paramètres réorganisés :
    Agent allégé (mode, permission, prompt) + 2 sections Navigateur (web, choix,
    Browse) et Dictée vocale (Hex, Audio) ; test garde-fou « chaque clé a son
-   contrôle ». Modèle local
+   contrôle ». Lot A audit (2026-12-04) : `.gitignore` vocaux + `.venv`,
+   `open-interpreter==0.4.3` + `litellm==1.83.0`, patterns cmdlet PowerShell
+   (noms longs + alias courts ; `ni` sacrifié — mot français), chemins SKILL.md
+   dans la consigne. Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.
