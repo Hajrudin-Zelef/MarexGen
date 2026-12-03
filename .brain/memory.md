@@ -271,7 +271,13 @@ pas tout seul (contrats croisés, pièges, procédures).
    constante, pas de WriteTimeout — les tours durent des minutes). Lot C (2026-12-04) :
    défaut `permission` passé à `lecture` partout (pont, Go, UI, fallbacks) — volet
    sur toute écriture probable pour les installs neuves ; `auto` reste un choix
-   explicite. Modèle local
+   explicite. Lot D-core (2026-12-04) : KDF scrypt (n=2**15, r=8, p=1, stdlib,
+   ~85 ms) + sel 16 o + enveloppe JSON versionnée ; pont lit v1+v2
+   (auto-détection, `load_coffre_pont` branché dessus, CLI inchangé ne lit que
+   v1) ; `scripts/convertir-coffre-v2.py` (getpass, backup .v1.bak refusé si
+   présent, vérification par relecture ; testé : exit 0/2, fichier intact si
+   mdp faux). Question CLI ouverte : défaut v2 pour les nouveaux coffres +
+   `agent_chat.py` à toucher, ou pont seule voie. Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

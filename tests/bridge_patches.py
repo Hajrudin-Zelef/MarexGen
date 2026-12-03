@@ -358,3 +358,26 @@ def test_load_coffre_pont_dechiffre_et_leve_invalidtoken(tmp_path, capsys):
     capté = capsys.readouterr()
     assert capté.out == ""
     assert capté.err == ""
+
+
+def test_load_coffre_pont_lit_le_format_v2(tmp_path, capsys):
+    """Lot D : le pont déchiffre un coffre v2 (scrypt + sel) comme un v1 —
+    sans getpass ni sys.exit ni print, mauvais mot de passe → InvalidToken."""
+    from cryptography.fernet import InvalidToken
+    from bridge_coffre import chiffrer_coffre
+
+    secrets = {"app_password": "op", "deepseek_api_key": "sk-test"}
+    chemin = tmp_path / "coffre.enc"
+    chemin.write_bytes(chiffrer_coffre(secrets, "mot-de-passe"))
+
+    ancien_coffre = agent_chat.COFFRE
+    agent_chat.COFFRE = str(chemin)
+    patches = appliquer_patches(agent_chat, lambda evenement: None, {})
+    try:
+        assert agent_chat.load_coffre("mot-de-passe") == secrets
+        with pytest.raises(InvalidToken):
+            agent_chat.load_coffre("mauvais mot de passe")
+    finally:
+        agent_chat.COFFRE = ancien_coffre
+        patches["desappliquer"]()
+    assert capsys.readouterr().out == ""

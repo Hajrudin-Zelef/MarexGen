@@ -14,15 +14,15 @@
 - ``Surveillant`` → ``SurveillantPont`` : no-op — l'arrêt passe par la commande ``stop``
   du pont (Task 5), pas par le clavier.
 - ``load_coffre`` → ``load_coffre_pont(mot_de_passe)`` : déchiffre ``agent_chat.COFFRE``
-  avec ``Fernet(agent_chat.gen_key(mot_de_passe))`` ; lève ``InvalidToken`` si le mot de
-  passe est faux ; ni ``getpass``, ni ``sys.exit``, ni impression (Task 5 : ``auth_erreur``).
+  (v1 historique comme v2 scrypt + sel, auto-détection — lot D) ; lève ``InvalidToken``
+  si le mot de passe est faux ; ni ``getpass``, ni ``sys.exit``, ni impression
+  (Task 5 : ``auth_erreur``).
 
 ``appliquer_patches(agent_chat, emettre, etat_pont)`` remplace les 4 symboles et renvoie
 ``{"desappliquer": ...}`` qui restaure les originaux (identité ``is``) et ferme sans flush
 les ``ThrottleTexte`` restants (aucun minuteur orphelin, aucune émission après coup).
 """
 
-import json
 import threading
 import time
 import weakref
@@ -237,13 +237,16 @@ class SurveillantPont:
 def load_coffre_pont(mot_de_passe):
     """Déchiffre ``agent_chat.COFFRE`` — sans getpass, sans sys.exit, sans impression.
 
+    Formats v1 (historique) et v2 (scrypt + sel, lot D) lus indifféremment
+    (auto-détection au contenu) — le CLI historique, lui, ne lit que v1.
+
     Lève ``cryptography.fernet.InvalidToken`` si le mot de passe est faux (Task 5 :
-    ``auth_erreur``), ``OSError`` si le coffre est absent.
+    ``auth_erreur``), ``OSError`` si le coffre est absent, ``ValueError`` si le
+    contenu est illisible ou d'une version inconnue.
     """
-    from cryptography.fernet import Fernet
+    from bridge_coffre import dechiffrer_coffre
     with open(agent_chat.COFFRE, "rb") as fp:
-        return json.loads(
-            Fernet(agent_chat.gen_key(mot_de_passe)).decrypt(fp.read()).decode("utf-8"))
+        return dechiffrer_coffre(fp.read(), mot_de_passe)
 
 
 def appliquer_patches(agent_chat, emettre, etat_pont):
