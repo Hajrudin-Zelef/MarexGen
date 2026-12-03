@@ -36,3 +36,14 @@ def test_decoder_ligne_leve_valueerror_sans_name():
 
 def test_version_protocole():
     assert VERSION_PROTOCOLE == 1
+
+
+def test_accents_traversent_intacts_sans_echappement():
+    """Régression mojibake (vocal : 'Allô' devenu 'AllÃ´') : le JSON sort en
+    UTF-8 brut (ensure_ascii=False), jamais en \\uXXXX, et le round-trip est
+    byte-identique."""
+    objet = {"name": "texte_delta", "texte": "Allô, crème brûlée — ô"}
+    ligne = encoder_ligne(objet)
+    assert "Allô".encode("utf-8") in ligne
+    assert b"\\u" not in ligne
+    assert decoder_ligne(ligne) == objet

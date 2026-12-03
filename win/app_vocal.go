@@ -69,7 +69,9 @@ func (a *App) EnvoyerVocal(audioBase64, extension string, dureeSec int) Resultat
 	a.envoyer(map[string]any{
 		"name": "send",
 		"texte": fmt.Sprintf("[message vocal joint : %s (%ds, .%s) — transcris-le avec "+
-			"`hex transcribe \"%s\"` puis traite la transcription comme mon message. "+
+			"`hex transcribe \"%s\"` en précisant text=True, encoding='utf-8', errors='replace' "+
+			"(sans ça, Windows décode en cp1252 et les accents deviennent du mojibake) "+
+			"puis traite la transcription comme mon message. "+
 			"Si le fichier est illisible, dis-le au lieu d'inventer.]",
 			absolu, dureeSec, extension, absolu),
 	})

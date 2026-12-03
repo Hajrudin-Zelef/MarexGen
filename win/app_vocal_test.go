@@ -42,6 +42,9 @@ func TestVocalSauveEtEnvoieTour(t *testing.T) {
 	if !strings.Contains(texte, "hex transcribe") || !strings.Contains(texte, res.Fichier) {
 		t.Fatalf("le tour doit ordonner la transcription du fichier : %q", texte)
 	}
+	if !strings.Contains(texte, "encoding") {
+		t.Fatalf("la consigne doit imposer l'UTF-8 explicite (mojibake Windows sinon) : %q", texte)
+	}
 	if !strings.Contains(texte, "dis-le au lieu d'inventer") {
 		t.Fatalf("repli honnête exigé : %q", texte)
 	}

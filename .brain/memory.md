@@ -244,7 +244,8 @@ pas tout seul (contrats croisés, pièges, procédures).
    Annuler libère le micro mais jette le texte).
    Réglage Audio (Agent) : `mode_audio` dictee (défaut, transcript inséré) ou vocal
    (blob MediaRecorder → Go sauve en data/vocaux + tour qui ordonne `hex transcribe`,
-   repli honnête si illisible ; ogg préféré, webm/mp4 ensuite). Modèle local
+   repli honnête si illisible ; ogg préféré, webm/mp4 ensuite ; consigne impose
+   text=True, encoding='utf-8', errors='replace' — mojibake Windows sinon). Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.
