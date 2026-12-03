@@ -13,6 +13,50 @@
   color: var(--texte);
 }
 
+/* ── poignée de redimensionnement (sidebar + panneau) ── */
+.colonne-gauche {
+  position: relative;
+}
+
+.poignee-redim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+  z-index: 5;
+  touch-action: none;
+}
+
+.poignee-redim.droite {
+  right: -5px;
+}
+
+.poignee-redim.gauche {
+  left: -5px;
+}
+
+.poignee-redim::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 0.15s;
+}
+
+.poignee-redim:hover::after,
+.poignee-redim:focus-visible::after {
+  background: var(--accent);
+}
+
+.poignee-redim:focus {
+  outline: none;
+}
+
 /* ── colonne gauche ── */
 .colonne-gauche {
   display: flex;

@@ -8,6 +8,7 @@ import type { SessionInfo } from '../wails'
 import logo from '../assets/logo-marexgen.png'
 import type { Panneau } from '../Chat'
 import AvatarMenu from './AvatarMenu'
+import PoigneeRedim from './PoigneeRedim'
 
 interface SidebarProps {
   sessions: SessionInfo[]
@@ -21,6 +22,8 @@ interface SidebarProps {
   relance: number | null
   surDeconnexion: () => void
   surActualiser: () => void
+  largeur: number
+  surLargeur: (largeur: number) => void
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
@@ -115,9 +118,20 @@ export default function Sidebar({
   relance,
   surDeconnexion,
   surActualiser,
+  largeur,
+  surLargeur,
 }: SidebarProps) {
   return (
     <aside className="colonne-gauche">
+      <PoigneeRedim
+        label="Redimensionner la colonne"
+        largeur={largeur}
+        min={180}
+        max={420}
+        sens={1}
+        cote="droite"
+        surLargeur={surLargeur}
+      />
       <img src={logo} alt="Logo MarexGen" className="logo-colonne" />
       <nav>
         <button
@@ -175,7 +189,7 @@ export default function Sidebar({
         type="button"
         className="bouton-actualiser"
         aria-label="Actualiser l’application"
-        title="Recharger l’interface (les sessions sont conservées)"
+        title="Recharger l’interface (les sessions sont conservées — la page en cours est rouverte)"
         onClick={surActualiser}
       >
         <IconeActualiser />

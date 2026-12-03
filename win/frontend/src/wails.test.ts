@@ -16,6 +16,7 @@ const appGo = {
   ListerNavigateurs: vi.fn(),
   BrowseStatut: vi.fn(),
   Partager: vi.fn(),
+  SessionRetenue: vi.fn(),
   ArreterPartage: vi.fn(),
   StatutPartage: vi.fn(),
   DicteeDemarrer: vi.fn(),
@@ -314,5 +315,15 @@ describe('actualiser (rechargement interface)', () => {
 
     expect(recharger).toHaveBeenCalledOnce()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('session retenue (rechargement interface)', () => {
+  it('SessionRetenue délègue au binding Go', async () => {
+    installerRuntime()
+    appGo.SessionRetenue.mockResolvedValue(true)
+
+    await expect(app.SessionRetenue()).resolves.toBe(true)
+    expect(appGo.SessionRetenue).toHaveBeenCalledOnce()
   })
 })

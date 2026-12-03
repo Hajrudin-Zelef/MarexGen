@@ -57,6 +57,7 @@ interface AppWails {
   CoffreStatut(): Promise<void>
   ListerNavigateurs(): Promise<void>
   BrowseStatut(): Promise<void>
+  SessionRetenue(): Promise<boolean>
   Partager(): Promise<PartageInfo>
   ArreterPartage(): Promise<void>
   StatutPartage(): Promise<PartageInfo>
@@ -136,6 +137,13 @@ export const app: AppWails = {
   CoffreStatut: () => bindings().CoffreStatut(),
   ListerNavigateurs: () => bindings().ListerNavigateurs(),
   BrowseStatut: () => bindings().BrowseStatut(),
+  SessionRetenue: async () => {
+    try {
+      return await bindings().SessionRetenue()
+    } catch {
+      return false // pont injoignable : retour Login, jamais de faux connecté
+    }
+  },
   Partager: () => bindings().Partager(),
   ArreterPartage: () => bindings().ArreterPartage(),
   StatutPartage: () => bindings().StatutPartage(),

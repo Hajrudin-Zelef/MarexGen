@@ -249,7 +249,11 @@ pas tout seul (contrats croisés, pièges, procédures).
    Paramètres (2026-12-04) : modale plein écran avec X + Retour à la section
    précédente (historique borné, masqué sans historique) ; disposition en onglets
    d'origine conservée ; icône Actualiser en bas de sidebar (WindowReload, pont
-   non touché). Modèle local
+   non touché). Reprise après actualisation : marque locale + binding Go
+   `SessionRetenue()` (mot de passe jamais exposé) → Chat direct sans ressaisie ;
+   session active persistée et rouverte → on reste sur la page en cours.
+   Colonnes redimensionnables : poignée `PoigneeRedim` (souris + clavier, bornes
+   180–420 sidebar / 260–640 panneau, largeurs persistées). Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

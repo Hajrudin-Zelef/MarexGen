@@ -2023,3 +2023,78 @@ describe('paramètres : bouton Retour (historique des sections)', () => {
     expect(within(panneau).queryByRole('button', { name: /Retour/ })).toBeNull()
   })
 })
+
+describe('reprise de session après actualisation', () => {
+  it('ouvrir une session la mémorise (reste sur la page au rechargement)', async () => {
+    const liste: SessionInfo[] = [
+      { id: 's1', titre: 'Première session', 'modifié': '2026-12-01T10:00:00Z' },
+    ]
+    vi.mocked(app.ListerSessions).mockResolvedValue(liste)
+    await connecter()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Première session' }))
+    await waitFor(() => expect(app.OuvrirSession).toHaveBeenCalledWith('s1'))
+    expect(localStorage.getItem('marexgen:session_active')).toBe('s1')
+  })
+
+  it('le pont qui annonce une session (new_session) la mémorise', async () => {
+    await connecter()
+
+    emettre('ok', { session: 'sess_nouvelle' })
+    await waitFor(() =>
+      expect(localStorage.getItem('marexgen:session_active')).toBe('sess_nouvelle'),
+    )
+  })
+
+  it('rouvre la session mémorisée au montage, sans ressaisie', async () => {
+    localStorage.setItem('marexgen:session_active', 's9')
+    vi.mocked(app.ListerSessions).mockResolvedValue([])
+    await connecter()
+
+    await waitFor(() => expect(app.OuvrirSession).toHaveBeenCalledWith('s9'))
+  })
+})
+
+describe('colonnes redimensionnables (sidebar + panneau)', () => {
+  it('sidebar : glisser la poignée change la largeur et la persiste', async () => {
+    await connecter()
+
+    const poignee = screen.getByRole('separator', { name: /colonne/i })
+    fireEvent.mouseDown(poignee, { clientX: 250 })
+    fireEvent.mouseMove(window, { clientX: 310 })
+    fireEvent.mouseUp(window)
+
+    const ecran = document.querySelector('.ecran-chat') as HTMLElement
+    expect(ecran.style.gridTemplateColumns).toContain('310px')
+    expect(localStorage.getItem('marexgen:sidebar-largeur')).toBe('310')
+  })
+
+  it('sidebar : bornée (min 180, max 420) et clavier', async () => {
+    await connecter()
+
+    const poigneeClavier = screen.getByRole('separator', { name: /colonne/i })
+    ;(poigneeClavier as HTMLElement).focus()
+    fireEvent.keyDown(poigneeClavier, { key: 'ArrowLeft' })
+    const ecran = document.querySelector('.ecran-chat') as HTMLElement
+    expect(ecran.style.gridTemplateColumns).toContain('240px')
+
+    fireEvent.mouseDown(poigneeClavier, { clientX: 240 })
+    fireEvent.mouseMove(window, { clientX: 10 })
+    fireEvent.mouseUp(window)
+    expect(localStorage.getItem('marexgen:sidebar-largeur')).toBe('180')
+  })
+
+  it('panneau latéral : glisser élargit vers la gauche et persiste', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Mémoire' })
+
+    const poignee = within(panneau).getByRole('separator', { name: /panneau/i })
+    fireEvent.mouseDown(poignee, { clientX: 900 })
+    fireEvent.mouseMove(window, { clientX: 800 })
+    fireEvent.mouseUp(window)
+
+    expect((panneau as HTMLElement).style.width).toBe('440px')
+    expect(localStorage.getItem('marexgen:panneau-largeur')).toBe('440')
+  })
+})

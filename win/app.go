@@ -391,6 +391,16 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 	}
 }
 
+// SessionRetenue : le pont est-il encore authentifié côté Go ? Utilisé au
+// démarrage du frontend après un rechargement (WindowReload) : le processus Go
+// survit au reload, donc un mot de passe retenu signifie une session toujours
+// valide — sans jamais exposer le mot de passe (booléen seul).
+func (a *App) SessionRetenue() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.motDePasse != ""
+}
+
 // Deconnecter oublie le mot de passe retenu (§7.6) : la re-authentification
 // automatique après crash ne re-ouvrira pas la session sans le propriétaire.
 // Le pont reste authentifié jusqu'à son prochain redémarrage — déconnexion

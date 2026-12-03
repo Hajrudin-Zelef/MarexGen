@@ -25,6 +25,7 @@ import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar from './components/Sidebar'
+import PoigneeRedim from './components/PoigneeRedim'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
@@ -139,6 +140,68 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const rafraichirSessions = useCallback(async () => {
     setSessions(await app.ListerSessions())
   }, [])
+
+  const ouvrirSession = useCallback((id: string) => {
+    memoriserSession(id)
+    app.OuvrirSession(id)
+  }, [])
+
+  // ── largeurs redimensionnables (persistées) : colonne + panneau latéral ──
+  function lireLargeur(cle: string, defaut: number, min: number, max: number): number {
+    try {
+      const brut = localStorage.getItem(cle)
+      if (brut === null || brut.trim() === '') return defaut
+      const v = Number(brut)
+      return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : defaut
+    } catch {
+      return defaut
+    }
+  }
+
+  function ecrireLargeur(cle: string, valeur: number, min: number, max: number): number {
+    const bornee = Math.min(max, Math.max(min, Math.round(valeur)))
+    try {
+      localStorage.setItem(cle, String(bornee))
+    } catch {
+      // Stockage indisponible : largeur de session seulement.
+    }
+    return bornee
+  }
+
+  const [largeurSidebar, setLargeurSidebar] = useState(() =>
+    lireLargeur('marexgen:sidebar-largeur', 250, 180, 420),
+  )
+  const [largeurPanneau, setLargeurPanneau] = useState(() =>
+    lireLargeur('marexgen:panneau-largeur', 340, 260, 640),
+  )
+
+  const changerLargeurSidebar = useCallback((n: number) => {
+    setLargeurSidebar(ecrireLargeur('marexgen:sidebar-largeur', n, 180, 420))
+  }, [])
+
+  const changerLargeurPanneau = useCallback((n: number) => {
+    setLargeurPanneau(ecrireLargeur('marexgen:panneau-largeur', n, 260, 640))
+  }, [])
+
+  // ── reprise après actualisation : la session active est mémorisée en local
+  // (id seul, jamais de contenu) et rouverte au montage — avec la connexion
+  // retenue côté Go (App.tsx), l'actualisation reste sur la page en cours.
+  function memoriserSession(id: string | null) {
+    try {
+      if (id) localStorage.setItem('marexgen:session_active', id)
+      else localStorage.removeItem('marexgen:session_active')
+    } catch {
+      // Stockage indisponible : pas de reprise, sans crash.
+    }
+  }
+
+  function sessionMemorisee(): string | null {
+    try {
+      return localStorage.getItem('marexgen:session_active')
+    } catch {
+      return null
+    }
+  }
 
   // ── paramètres (socle lot 1) ──
   // appliquerParametres : recale l'UI sur l'objet validé par le pont ; les
@@ -255,6 +318,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         envoyer({ type: 'sessionChargee' })
         setRelance(null)
         setSessionActive(d.session || null)
+        memoriserSession(d.session || null)
         void rafraichirSessions()
         // M3 complet : comme session_chargee, la mémoire affichée suit la session.
         if (panneauRef.current === 'memoire') app.ListerMemoire()
@@ -447,7 +511,11 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.StatutDictee().then(setStatutDictee).catch(() => {
       setStatutDictee({ disponible: false })
     })
-  }, [rafraichirSessions])
+    // Reprise après actualisation : la session mémorisée est rouverte (le
+    // pont la recharge depuis le disque ; id inconnu → erreur pont, sans crash).
+    const reprise = sessionMemorisee()
+    if (reprise) ouvrirSession(reprise)
+  }, [rafraichirSessions, ouvrirSession])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
   // interactions (thème/palette + bascules web/permission pré-remplies).
@@ -677,10 +745,6 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     app.NouvelleSession()
   }, [])
 
-  const ouvrirSession = useCallback((id: string) => {
-    app.OuvrirSession(id)
-  }, [])
-
   // Garde-fou (plan mémoire-sessions) : la poubelle ne supprime plus directement.
   // On demande d'abord le compteur au pont, le volet s'affiche à la réponse.
   const demanderSuppression = useCallback(
@@ -698,6 +762,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     setSuppression(null)
     app.SupprimerSession(id) // envoi sec : refresh via pont:ok {supprime}
     if (id === sessionActive) {
+      memoriserSession(null) // l'id reviendra via la réponse new_session
       app.NouvelleSession() // l'active est partie : repartir sur une vierge
     }
   }, [suppression, sessionActive])
@@ -880,6 +945,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       className="ecran-chat"
       data-theme={parametres.theme}
       data-palette={parametres.palette}
+      style={{ gridTemplateColumns: `${largeurSidebar}px minmax(0, 1fr)` }}
     >
       <Sidebar
         sessions={sessions}
@@ -896,6 +962,8 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           surDeconnexion()        // retour à l'écran de connexion
         }}
         surActualiser={() => app.actualiser()}
+        largeur={largeurSidebar}
+        surLargeur={changerLargeurSidebar}
       />
       <main className="zone-chat">
         {relance !== null && (
@@ -915,7 +983,21 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           enTour={enTour}
         />
         {panneau !== null && panneau !== 'parametres' && (
-          <aside className="panneau" role="dialog" aria-label={TITRES[panneau]}>
+          <aside
+            className="panneau"
+            role="dialog"
+            aria-label={TITRES[panneau]}
+            style={{ width: largeurPanneau }}
+          >
+            <PoigneeRedim
+              label="Redimensionner le panneau"
+              largeur={largeurPanneau}
+              min={260}
+              max={640}
+              sens={-1}
+              cote="gauche"
+              surLargeur={changerLargeurPanneau}
+            />
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
               <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
