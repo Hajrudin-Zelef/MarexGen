@@ -434,9 +434,21 @@ func TestReAuthUneSeuleBouclePourCrashesRapproches(t *testing.T) {
 		}
 	}
 	pont.repondre("auth_ok", nil)
-	time.Sleep(20 * app.delaiReprise)
-	if n := pont.compte(); n != nAuth+1 {
-		t.Fatalf("commandes envoyées = %d, veux %d (boucles de reprise concurrentes ?)", n, nAuth+1)
+	// Quiescence plutôt que sleep fixe : le verdict attend que plus aucune
+	// commande ne parte pendant 10 intervalles d'affilée — robuste sous charge
+	// (un sleep fixe flanche quand l'ordonnanceur retarde la boucle), et un
+	// vrai redémarrage intempestif finit par faire échouer l'assertion finale.
+	stable, reference := 0, -1
+	for i := 0; i < 200 && stable < 10; i++ {
+		time.Sleep(app.delaiReprise)
+		if n := pont.compte(); n == reference {
+			stable++
+		} else {
+			reference, stable = n, 0
+		}
+	}
+	if got := pont.compte(); got != nAuth+1 {
+		t.Fatalf("commandes envoyées = %d, veux %d (boucles de reprise concurrentes ?)", got, nAuth+1)
 	}
 }
 

@@ -259,7 +259,12 @@ pas tout seul (contrats croisés, pièges, procédures).
    contrôle ». Lot A audit (2026-12-04) : `.gitignore` vocaux + `.venv`,
    `open-interpreter==0.4.3` + `litellm==1.83.0`, patterns cmdlet PowerShell
    (noms longs + alias courts ; `ni` sacrifié — mot français), chemins SKILL.md
-   dans la consigne. Modèle local
+   dans la consigne. Verte (2026-12-04) : n20 hermétique + simulation Windows
+   (branche nt couverte), m5 saute si chmod inopérant, p2/n21/r1 avec `depuis`
+   avant le send (pas après la réponse : le tour peut déjà être fini), harnais
+   anti-cascade (`liberer` + restauration des symboles + échec fort et isolé),
+   `trouverPython` par exécution (adieu shim Store) + venv Windows, ReAuth par
+   quiescence au lieu d'un sleep fixe. Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

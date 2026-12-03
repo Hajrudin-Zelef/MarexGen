@@ -53,6 +53,12 @@ class FauxInterpreter:
         self.en_cours = 0
         self.max_parallele = 0
 
+    def liberer(self):
+        """Libération de secours (fermeture avec tour en cours) : débloque
+        tous les chats retenus pour laisser la boucle terminer proprement."""
+        for evenement in list(self.retenir.values()):
+            evenement.set()
+
     def chat(self, texte, display=False, stream=True):
         self.messages.append({"role": "user", "type": "message", "content": texte})
         self.journal.append(("debut", texte))
@@ -82,6 +88,10 @@ class FauxInterpreterStop(FauxInterpreter):
         super().__init__()
         self.relacher = relacher
         self.code_ferme = threading.Event()
+
+    def liberer(self):
+        super().liberer()
+        self.relacher.set()
 
     def chat(self, texte, display=False, stream=True):
         self.messages.append({"role": "user", "type": "message", "content": texte})
@@ -217,6 +227,14 @@ class Pont:
         }
         self.injection.update(surcharge)
         self.fil = None
+        # symboles agent_chat au moment de la création : filet anti-cascade —
+        # si la boucle ne meurt pas (tour bloqué), fermer() les restaure pour
+        # que le test suivant ne voie pas un pont fantôme.
+        self.symboles_origine = {
+            nom: getattr(agent_chat, nom)
+            for nom in ("Rendu", "proposer_suite", "Surveillant", "load_coffre",
+                        "SESSION_OPENCODE", "FICHIER_MEMOIRE")
+        }
 
     def demarrer(self):
         self.fil = threading.Thread(
@@ -265,14 +283,44 @@ class Pont:
         return self.attendre(predicat, f"événement {nom} {filtres or ''}",
                              depuis=depuis)[0]
 
-    def fermer(self):
+    def fermer(self, delai=10.0):
         if self.fil is None:
             return
         self.file.put(None)               # EOF : la boucle s'arrête après le tour en cours
-        self.fil.join(timeout=5.0)
+        self.fil.join(timeout=delai)
+        if self.fil.is_alive():
+            # Tour encore bloqué (volet/continuer sans réponse, faux en
+            # attente) : libération de secours via l'interpréteur injecté,
+            # pour que la boucle termine et desapplique ses patches.
+            liberer = getattr(self.injection.get("interpreter"), "liberer", None)
+            if callable(liberer):
+                try:
+                    liberer()
+                except Exception:
+                    pass
+            self.fil.join(timeout=delai)
+        if self.fil.is_alive():
+            # Dernier filet : un thread bloqué à jamais ne doit pas polluer
+            # les tests suivants avec des symboles agent_chat remplacés.
+            self._restaurer_symboles()
         mort = not self.fil.is_alive()
         self.fil = None
-        assert mort, "la boucle ne s'est pas terminée après EOF"
+        assert mort, ("la boucle ne s'est pas terminée après EOF "
+                      "(tour bloqué : volet/continuer sans réponse ?)")
+
+    def _restaurer_symboles(self):
+        """Remet les symboles agent_chat d'origine (secours anti-cascade)."""
+        for nom, valeur in self.symboles_origine.items():
+            try:
+                setattr(agent_chat, nom, valeur)
+            except Exception:
+                pass
+        try:
+            import bridge_patches
+            bridge_patches._EMETTEUR = None
+            bridge_patches._GARDE_ECRITURE = None
+        except Exception:
+            pass
 
 
 @pytest.fixture
@@ -1649,9 +1697,12 @@ def test_p2_depenses_cumulent_le_cout_des_tours(pont, monkeypatch):
     assert rep["total"] == 0.001
     assert rep["session"] == 0.001
 
+    # Position prise AVANT l'envoi (pattern o9) : le tour peut se terminer
+    # avant que la réponse ok ne soit lue — après, ce serait trop tard.
+    depuis_second = len(p.evenements())
     p.push({"name": "send", "id": 4, "texte": "encore"})
     p.reponse(4)
-    p.nom("tour_fin")
+    assert p.nom("tour_fin", depuis=depuis_second)["meta"]["repondu"] is True
 
     p.push({"name": "depenses", "id": 5})
     rep = p.reponse(5)
@@ -1697,9 +1748,12 @@ def test_n19_navigateur_invalide_retombe_sur_chromium(pont):
 
 
 def test_n20_navigateurs_disponibles_contient_toujours_chromium(pont, monkeypatch):
-    """Sans navigateur système, seul l'embarqué reste — jamais vide."""
+    """Sans navigateur système, seul l'embarqué reste — jamais vide.
+    Hermétique : ne dépend ni du PATH ni des fichiers présents (Windows simulé
+    sans binaire — voir n20b/n20c pour la branche nt)."""
     import bridge
     monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    monkeypatch.setattr(os.path, "isfile", lambda p: False)
     p = pont()
     p.push({"name": "navigateurs", "id": 1})
     rep = p.reponse(1)
@@ -1725,9 +1779,10 @@ def test_n21_consignes_navigateur_selon_le_choix(pont, monkeypatch):
     p.push({"name": "settings_set", "id": 3, "cle": "navigateur",
             "valeur": "chrome"})
     assert p.reponse(3)["name"] == "ok"
+    depuis_second = len(p.evenements())
     p.push({"name": "send", "id": 4, "texte": "cherche encore"})
     p.reponse(4)
-    p.nom("tour_fin")
+    p.nom("tour_fin", depuis=depuis_second)
     systeme = p.interpreter().system_message
     assert "channel='chrome'" in systeme
     assert "headless=False" in systeme
@@ -1873,12 +1928,33 @@ def test_m4_souvenir_unique_geant_tronque_pas_jwete(pont, monkeypatch):
     assert "tronqués" in systeme
 
 
+def _fichier_illisible(chemin) -> bool:
+    """True si le fichier ne peut pas être ouvert en lecture (droits réels,
+    pas déclarés : chmod est un no-op sous Windows/ACL)."""
+    try:
+        with open(chemin, "rb"):
+            return False
+    except OSError:
+        return True
+
+
+def test_illisible_distincte_absent_et_lisible(tmp_path):
+    f = tmp_path / "f.txt"
+    f.write_text("x")
+    assert _fichier_illisible(f) is False
+    assert _fichier_illisible(tmp_path / "absent.txt") is True
+
+
 def test_m5_coffre_illisible_non_configure(pont, tmp_path, monkeypatch):
-    """m5 : fichier présent mais illisible → configure False (pas de faux OK)."""
+    """m5 : fichier présent mais illisible → configure False (pas de faux OK).
+    Si chmod est sans effet ici (Windows/ACL : le fichier reste lisible), le
+    test se retire au lieu de mentir."""
     coffre = tmp_path / "coffre.enc"
     coffre.write_bytes(b"0" * 16)
     coffre.chmod(0o000)
     monkeypatch.setattr(agent_chat, "COFFRE", str(coffre))
+    if not _fichier_illisible(coffre):
+        pytest.skip("chmod sans effet sur ce système : illisibilité non simulable")
     try:
         p = pont()
         p.push({"name": "coffre_statut", "id": 1})
@@ -2018,9 +2094,10 @@ def test_r1_tour_repointe_la_memoire_active(pont, tmp_path, monkeypatch):
     leurre.write_text("LEURRE du global orphelin\n", encoding="utf-8")
     monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(leurre))
 
+    depuis_second = len(p.evenements())
     p.push({"name": "send", "id": 4, "texte": "rebonjour"})
     p.reponse(4)
-    p.nom("tour_fin")
+    p.nom("tour_fin", depuis=depuis_second)
     systeme = p.interpreter().system_message
     assert "vrai souvenir" in systeme
     assert "LEURRE" not in systeme
@@ -2183,3 +2260,80 @@ def test_b4_consignes_skills_donnent_le_chemin(pont, monkeypatch):
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
     assert ".agent/skills/code-review/SKILL.md" in systeme
+
+
+def test_n20b_windows_simule_chrome_installe_sans_path(pont, monkeypatch):
+    """Simulation Windows : Chrome présent (Program Files) mais pas dans le
+    PATH — la branche os.name == 'nt' doit le détecter via isfile. Le pont est
+    créé AVANT de simuler nt : pathlib ne sait pas instancier WindowsPath ici."""
+    import bridge
+    p = pont()
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    monkeypatch.setattr(os.path, "isfile",
+                        lambda p: "Chrome" in p and p.endswith("chrome.exe"))
+    p.push({"name": "navigateurs", "id": 1})
+    rep = p.reponse(1)
+
+    assert rep["name"] == "ok"
+    assert rep["navigateurs"] == ["chromium", "chrome"]
+
+
+def test_n20c_sans_navigateur_meme_sous_windows(pont, monkeypatch):
+    """Miroir hermétique de n20 : même sur Windows simulé sans binaire ni
+    fichier, seul l'embarqué reste — le test ne dépend plus de la machine."""
+    import bridge
+    p = pont()
+    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    monkeypatch.setattr(os.path, "isfile", lambda p: False)
+    p.push({"name": "navigateurs", "id": 1})
+    rep = p.reponse(1)
+
+    assert rep["name"] == "ok"
+    assert rep["navigateurs"] == ["chromium"]
+
+
+def test_r9_fermeture_libere_un_tour_retenu(pont):
+    """Secours de fermeture : un tour bloqué sur un faux en attente est
+    libéré (pas 5 s d'attente au jugé) puis la boucle se termine proprement."""
+    retenue = threading.Event()  # jamais posée : le tour resterait coincé
+    p = pont(interpreter=FauxInterpreter(retenir={"bonjour": retenue}))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    time.sleep(0.2)  # le tour est bien coincé dans le faux
+
+    p.fermer(delai=0.3)  # pas d'AssertionError : secours puis fin propre
+
+
+def test_r10_fermeture_tour_bloque_sans_polluer_le_suivant(pont):
+    """Un tour qui ne finit jamais (aucun événement ne le libère) : fermer()
+    échoue FORT avec un message explicite, mais restaure les symboles
+    agent_chat — le test suivant ne voit pas un pont fantôme."""
+    import agent_chat
+
+    class InterpreteBloque:
+        def __init__(self):
+            self.messages = []
+            self.system_message = ""
+
+        def chat(self, texte, display=False, stream=True):
+            self.messages.append({"role": "user", "type": "message", "content": texte})
+            threading.Event().wait()  # jamais libéré
+            yield from ()
+
+    p = pont(interpreter=InterpreteBloque())
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+
+    with pytest.raises(AssertionError, match="bloqué"):
+        p.fermer(delai=0.3)
+    assert agent_chat.Rendu.__name__ == "Rendu"
+
+    q = pont()
+    authentifier(q, 1)
+    q.push({"name": "send", "id": 2, "texte": "salut"})
+    q.reponse(2)
+    assert q.nom("tour_fin")["meta"]["repondu"] is True

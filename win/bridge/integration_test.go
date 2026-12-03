@@ -227,16 +227,14 @@ func racineDepot(t *testing.T) string {
 	return racine
 }
 
-// trouverPython : venv du dépôt d'abord, python3 du système en repli.
+// trouverPython : venv du dépôt d'abord, python du système en repli — mais
+// seul un candidat qui S'EXÉCUTE vraiment (pas le shim du Windows Store).
 func trouverPython(t *testing.T, racine string) string {
 	t.Helper()
-	if venv := filepath.Join(racine, "venv", "bin", "python"); fichierExiste(venv) {
-		return venv
+	if python := choisirPython(exec.LookPath, pythonValide, candidatsPython(racine)); python != "" {
+		return python
 	}
-	if chemin, err := exec.LookPath("python3"); err == nil {
-		return chemin
-	}
-	t.Fatal("python introuvable (venv/bin/python ni python3)")
+	t.Fatal("python introuvable (venv du dépôt ni python3 ni python exécutables)")
 	return ""
 }
 
