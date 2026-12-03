@@ -100,6 +100,7 @@ def test_valeurs_valides_conservees():
         "navigateur": "chromium",
         "prompt_compact": True,
         "mode_agent": "chat",
+        "mode_audio": "dictee",
         "permission": "lecture",
         "skills_actifs": [],
     }
@@ -234,3 +235,15 @@ def test_definir_filtre_skills_meme_pour_une_autre_cle(tmp_path):
 
     assert p.charger(skills=["encore-la"])["skills_actifs"] == ["encore-la"]
     assert json.loads(chemin.read_text(encoding="utf-8"))["skills_actifs"] == ["encore-la"]
+
+
+def test_mode_audio_defaut_dictee():
+    assert parametres_defaut()["mode_audio"] == "dictee"
+
+
+def test_mode_audio_valide_conserve():
+    assert valider_parametres({"mode_audio": "vocal"})["mode_audio"] == "vocal"
+
+
+def test_mode_audio_hors_liste_retombe_sur_defaut():
+    assert valider_parametres({"mode_audio": "cri"})["mode_audio"] == "dictee"

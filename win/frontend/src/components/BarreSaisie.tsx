@@ -41,8 +41,13 @@ interface BarreSaisieProps {
   dicteeEnCours: boolean
   debutDictee: number | null
   erreurDictee: string | null
+  modeAudio: string
   surDictee: () => void
   surAnnulerDictee: () => void
+  surDemarrerVocal: () => void
+  surVocal: (blob: Blob, extension: string, dureeSec: number) => void
+  surAnnulerVocal: () => void
+  surErreurVocale: (message: string) => void
 }
 
 function formaterTaille(n: number): string {
@@ -80,6 +85,36 @@ function IconeBouclier() {
 }
 
 type Vue = 'racine' | 'skills' | 'contexte'
+
+// Formats d'enregistrement préférés : ogg d'abord (lu par `hex transcribe`),
+// webm/opus ensuite (Chrome), mp4 en dernier recours. Le tour exige un
+// repli honnête si Hex refuse le format (vérification Windows en cours).
+const CANDIDATS_AUDIO: Array<{ mime: string; ext: string }> = [
+  { mime: 'audio/ogg;codecs=opus', ext: 'ogg' },
+  { mime: 'audio/webm;codecs=opus', ext: 'webm' },
+  { mime: 'audio/webm', ext: 'webm' },
+  { mime: 'audio/mp4', ext: 'mp4' },
+]
+
+function choisirAudio(): { mime: string; ext: string } | null {
+  if (typeof MediaRecorder === 'undefined') return null
+  for (const candidat of CANDIDATS_AUDIO) {
+    try {
+      if (MediaRecorder.isTypeSupported(candidat.mime)) return candidat
+    } catch {
+      continue // isTypeSupported capricieux : on passe au suivant
+    }
+  }
+  return null
+}
+
+interface SessionVocale {
+  rec: MediaRecorder
+  morceaux: Blob[]
+  ignorer: boolean
+  debut: number
+  ext: string
+}
 
 // Barre d'enregistrement (dictée style WhatsApp) : remplace la saisie pendant
 // l'enregistrement — Annuler jette, Stop insère. Les barres sont décoratives
@@ -272,8 +307,13 @@ export default function BarreSaisie({
   dicteeEnCours,
   debutDictee,
   erreurDictee,
+  modeAudio,
   surDictee,
   surAnnulerDictee,
+  surDemarrerVocal,
+  surVocal,
+  surAnnulerVocal,
+  surErreurVocale,
 }: BarreSaisieProps) {
   function soumettre(evenement: FormEvent) {
     evenement.preventDefault()
@@ -287,6 +327,83 @@ export default function BarreSaisie({
 
   const indexActif = modeles?.findIndex((m) => m.label === modeleActif) ?? -1
   const valeurSelect = modeles && indexActif >= 0 ? String(indexActif) : ''
+
+  // ── enregistrement vocal (mode_audio vocal) : MediaRecorder du navigateur.
+  // En dictee, c'est Hex qui enregistre (pont Go) ; en vocal, c'est le
+  // navigateur qui capte et le blob part au pont (EnvoyerVocal) pour que SAM
+  // le transcrive lui-même. La barre d'enregistrement est commune aux 2 modes.
+  const sessionVocale = useRef<SessionVocale | null>(null)
+
+  async function gererMicro() {
+    if (dicteeEnCours) {
+      if (modeAudio === 'vocal') {
+        const session = sessionVocale.current
+        sessionVocale.current = null
+        try {
+          session?.rec.stop() // onstop → surVocal (envoi), on ignore sinon
+        } catch {
+          surErreurVocale('arrêt de l’enregistrement impossible')
+        }
+      } else {
+        surDictee()
+      }
+      return
+    }
+    if (modeAudio === 'vocal') {
+      const choix = choisirAudio()
+      if (!choix) {
+        surErreurVocale('enregistrement audio indisponible dans ce navigateur')
+        return
+      }
+      let flux: MediaStream
+      try {
+        flux = await navigator.mediaDevices.getUserMedia({ audio: true })
+      } catch {
+        surErreurVocale('micro du navigateur refusé ou indisponible')
+        return
+      }
+      const morceaux: Blob[] = []
+      const rec = new MediaRecorder(flux, { mimeType: choix.mime })
+      const session: SessionVocale = { rec, morceaux, ignorer: false, debut: Date.now(), ext: choix.ext }
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) morceaux.push(e.data)
+      }
+      rec.onstop = () => {
+        flux.getTracks().forEach((piste) => piste.stop())
+        if (session.ignorer) return
+        const duree = Math.max(0, Math.round((Date.now() - session.debut) / 1000))
+        surVocal(new Blob(morceaux, { type: choix.mime }), session.ext, duree)
+      }
+      sessionVocale.current = session
+      try {
+        rec.start()
+      } catch {
+        surErreurVocale('démarrage de l’enregistrement impossible')
+        return
+      }
+      surDemarrerVocal()
+      return
+    }
+    surDictee()
+  }
+
+  function annulerMicro() {
+    if (modeAudio === 'vocal') {
+      const session = sessionVocale.current
+      sessionVocale.current = null
+      if (session) {
+        session.ignorer = true // onstop ne doit rien envoyer
+        try {
+          session.rec.stop()
+        } catch {
+          // Déjà arrêté : tant mieux, rien à libérer.
+        }
+      }
+      surAnnulerVocal()
+      return
+    }
+    surAnnulerDictee()
+  }
 
   // ── autocomplétion slash (lot 4) : « /… » sans espace → menu filtré ──
   const fragmentSlash = /^\//.test(texte) && !/\s/.test(texte) ? texte.slice(1) : null
@@ -385,7 +502,7 @@ export default function BarreSaisie({
         </div>
       )}
       {dicteeEnCours ? (
-        <BarreEnregistrement debut={debutDictee} surStop={surDictee} surAnnuler={surAnnulerDictee} />
+        <BarreEnregistrement debut={debutDictee} surStop={gererMicro} surAnnuler={annulerMicro} />
       ) : (
       <form className="barre-saisie" onSubmit={soumettre}>
         <PlusMenu
@@ -425,13 +542,13 @@ export default function BarreSaisie({
           aria-pressed={dicteeEnCours}
           title={
             dicteeDispo
-              ? dicteeEnCours
-                ? 'Enregistrement en cours — cliquer pour insérer la transcription'
+              ? modeAudio === 'vocal'
+                ? 'Enregistrer un vocal — SAM le transcrira lui-même'
                 : 'Dicter au micro (Hex) — la transcription s’insère dans la saisie, jamais envoyée directement'
               : 'Dictée indisponible : installe Hex (voir Paramètres → Agent)'
           }
           disabled={!dicteeDispo}
-          onClick={surDictee}
+          onClick={gererMicro}
         >
           <IconeMicro />
         </button>

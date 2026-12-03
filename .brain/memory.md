@@ -241,7 +241,10 @@ pas tout seul (contrats croisés, pièges, procédures).
    Contraintes assumées : transcript collé tel quel (fautes incluses, aucune
    transformation côté MarexGen) ; langues/modèles gérés dans Hex.
    Barre d'enregistrement style WhatsApp (chrono + onde décorative + Stop/Annuler ;
-   Annuler libère le micro mais jette le texte). Modèle local
+   Annuler libère le micro mais jette le texte).
+   Réglage Audio (Agent) : `mode_audio` dictee (défaut, transcript inséré) ou vocal
+   (blob MediaRecorder → Go sauve en data/vocaux + tour qui ordonne `hex transcribe`,
+   repli honnête si illisible ; ogg préféré, webm/mp4 ensuite). Modèle local
    (Ollama/LM Studio) :
    **écarté 2026-12-01** (pas de matériel adapté) — le pont sait déjà construire
    un slot `api_base` local le moment venu.

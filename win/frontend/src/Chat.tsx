@@ -29,7 +29,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
-import type { BrowseStatut, Competence, Depenses, ResultatDictee, SectionParametres, StatutDictee } from './parametres'
+import type { BrowseStatut, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { Fichier, TailleContexte } from './components/BarreSaisie'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
@@ -761,6 +761,53 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       })
   }, [dicteeEnCours])
 
+  // ── vocal (mode_audio vocal : l'audio part, SAM transcrit) ──
+  function blobVersBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const lecteur = new FileReader()
+      lecteur.onload = () => {
+        const url = String(lecteur.result ?? '')
+        const virgule = url.indexOf(',')
+        resolve(virgule >= 0 ? url.slice(virgule + 1) : '')
+      }
+      lecteur.onerror = () => reject(new Error('lecture audio impossible'))
+      lecteur.readAsDataURL(blob)
+    })
+  }
+
+  const demarrerVocal = useCallback(() => {
+    setErreurDictee(null)
+    setDicteeEnCours(true)
+    setDebutDictee(Date.now())
+  }, [])
+
+  const envoyerVocal = useCallback((blob: Blob, extension: string, dureeSec: number) => {
+    setDicteeEnCours(false)
+    setDebutDictee(null)
+    void blobVersBase64(blob)
+      .then((b64) => app.EnvoyerVocal(b64, extension, dureeSec))
+      .then((res: ResultatVocal) => {
+        if (res.erreur) setErreurDictee(res.erreur)
+      })
+      .catch((e: unknown) => {
+        setErreurDictee(e instanceof Error ? e.message : 'vocal illisible')
+      })
+  }, [])
+
+  const annulerVocal = useCallback(() => {
+    // Enregistreur déjà jeté côté barre : on ne fait que retomber au repos.
+    // Surtout : aucun appel Hex ici (rien n'a été dicté).
+    setDicteeEnCours(false)
+    setDebutDictee(null)
+    setErreurDictee(null)
+  }, [])
+
+  const erreurVocale = useCallback((message: string) => {
+    setDicteeEnCours(false)
+    setDebutDictee(null)
+    setErreurDictee(message)
+  }, [])
+
   const partager = useCallback(() => {
     void app
       .Partager()
@@ -971,8 +1018,13 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
           dicteeEnCours={dicteeEnCours}
           debutDictee={debutDictee}
           erreurDictee={erreurDictee}
+          modeAudio={parametres.mode_audio ?? 'dictee'}
           surDictee={basculerDictee}
           surAnnulerDictee={annulerDictee}
+          surDemarrerVocal={demarrerVocal}
+          surVocal={envoyerVocal}
+          surAnnulerVocal={annulerVocal}
+          surErreurVocale={erreurVocale}
         />
         {autorisation && (
           <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />

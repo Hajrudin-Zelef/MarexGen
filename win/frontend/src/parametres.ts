@@ -10,6 +10,7 @@ export interface Parametres {
   navigateur: string
   prompt_compact: boolean
   mode_agent: string
+  mode_audio: string
   permission: string
   skills_actifs: string[]
 }
@@ -22,6 +23,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   navigateur: 'chromium',
   prompt_compact: true,
   mode_agent: 'agent',
+  mode_audio: 'dictee',
   permission: 'auto',
   skills_actifs: [],
 }
@@ -64,6 +66,12 @@ export interface StatutDictee {
   disponible: boolean
 }
 
+// Retour d'EnvoyerVocal : chemin du fichier sauvé ou erreur (jamais les octets).
+export interface ResultatVocal {
+  fichier?: string
+  erreur?: string
+}
+
 // Retour des bindings de dictée — le texte s'insère tel quel (fautes
 // incluses : Hex colle ce qu'il a entendu, MarexGen ne transforme rien).
 export interface ResultatDictee {
@@ -87,6 +95,14 @@ export interface BrowseStatut {
   relais: boolean
   navigateurs: string[]
 }
+
+// Mêmes identifiants que MODES_AUDIO dans src/bridge_settings.py.
+export type ModeAudio = 'dictee' | 'vocal'
+
+export const MODES_AUDIO: Array<{ id: ModeAudio; nom: string; description: string }> = [
+  { id: 'dictee', nom: 'Dicter', description: 'La transcription s’insère dans la saisie, tu relis avant d’envoyer.' },
+  { id: 'vocal', nom: 'Vocal', description: 'Le message audio est envoyé, SAM le transcrit lui-même.' },
+]
 
 // Mêmes identifiants que NAVIGATEURS dans src/bridge.py.
 export const NAVIGATEURS: NavigateurInfo[] = [

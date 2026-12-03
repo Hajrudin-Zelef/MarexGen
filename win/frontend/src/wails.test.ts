@@ -21,6 +21,7 @@ const appGo = {
   DicteeDemarrer: vi.fn(),
   DicteeArreter: vi.fn(),
   StatutDictee: vi.fn(),
+  EnvoyerVocal: vi.fn(),
   CompterMemos: vi.fn(),
 }
 const runtime = {

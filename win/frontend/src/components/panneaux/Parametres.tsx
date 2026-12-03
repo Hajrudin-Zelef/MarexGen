@@ -2,7 +2,7 @@
 // la lecture/écriture des réglages et leur application passent par Chat.tsx
 // et le pont (settings_get / settings_set, list_models, skills_list).
 import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, SectionParametres, StatutDictee } from '../../parametres'
-import { NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
+import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
 import './parametres.css'
@@ -172,6 +172,28 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               >
                 Recherche web par défaut
               </button>
+            </div>
+
+            <div className="parametres-champ">
+              <span className="parametres-label">Audio</span>
+              <div className="parametres-segments">
+                {MODES_AUDIO.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    aria-pressed={parametres.mode_audio === m.id}
+                    title={m.description}
+                    onClick={() => surParametre('mode_audio', m.id)}
+                  >
+                    {m.nom}
+                  </button>
+                ))}
+              </div>
+              <Note>
+                Dicter = la transcription s’insère dans la saisie (tu relis avant
+                d’envoyer). Vocal = le message audio est envoyé, SAM le transcrit
+                lui-même avec Hex pendant son tour.
+              </Note>
             </div>
 
             <div className="parametres-champ">

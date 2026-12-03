@@ -36,6 +36,7 @@ vi.mock('./wails', () => ({
     DicteeDemarrer: vi.fn(),
     DicteeArreter: vi.fn(),
     StatutDictee: vi.fn(),
+    EnvoyerVocal: vi.fn(),
     quitter: vi.fn(),
     CompterMemos: vi.fn(),
     ListerModeles: vi.fn(),
@@ -1808,5 +1809,133 @@ describe('barre d’enregistrement (dictée style WhatsApp)', () => {
     const champ = await screen.findByLabelText('Message')
     await waitFor(() => expect((champ as HTMLInputElement).value).toContain('note à moi-même'))
     expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+  })
+})
+
+describe('réglage audio (dicter vs vocal)', () => {
+  async function ouvrirSectionAgent(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+    return panneau
+  }
+
+  it('Agent : champ Audio propose Dicter et Vocal, Vocal persiste', async () => {
+    const panneau = await ouvrirSectionAgent()
+
+    expect(within(panneau).getByText(/Audio/)).toBeTruthy()
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Vocal' }))
+
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_audio', 'vocal'),
+    )
+  })
+})
+
+describe('vocal (mode_audio vocal : SAM transcrit)', () => {
+  class FauxEnregistreur {
+    static typesDemandes: string[] = []
+    ondataavailable: ((e: { data: Blob }) => void) | null = null
+    onstop: (() => void) | null = null
+    state = 'inactive'
+    constructor(
+      _flux: unknown,
+      options?: { mimeType?: string },
+    ) {
+      FauxEnregistreur.typesDemandes.push(options?.mimeType ?? '')
+    }
+    start() {
+      this.state = 'recording'
+    }
+    stop() {
+      this.state = 'inactive'
+      this.ondataavailable?.({ data: new Blob(['vocal-bytes'], { type: 'audio/webm' }) })
+      this.onstop?.()
+    }
+  }
+
+  function simulerMicro(refus = false) {
+    vi.stubGlobal(
+      'MediaRecorder',
+      Object.assign(FauxEnregistreur, {
+        isTypeSupported: (mime: string) => mime.includes('webm'),
+      }),
+    )
+    Object.defineProperty(window.navigator, 'mediaDevices', {
+      value: {
+        getUserMedia: refus
+          ? vi.fn().mockRejectedValue(new Error('refusé'))
+          : vi.fn().mockResolvedValue({ getTracks: () => [] }),
+      },
+      configurable: true,
+    })
+  }
+
+  async function passerEnVocal(): Promise<void> {
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+    await connecter()
+    emettre('ok', {
+      parametres: { ...PARAMETRES_DEFAUT, mode_audio: 'vocal' },
+      source: 'ecriture',
+    })
+    await waitFor(() => expect(app.StatutDictee).toHaveBeenCalled())
+  }
+
+  it('Vocal : Stop envoie l’audio, rien n’est inséré', async () => {
+    simulerMicro()
+    FauxEnregistreur.typesDemandes = []
+    vi.mocked(app.EnvoyerVocal).mockResolvedValue({})
+    await passerEnVocal()
+
+    fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Arrêter la dictée/ })).toBeTruthy(),
+    )
+    expect(FauxEnregistreur.typesDemandes.length).toBe(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Arrêter la dictée/ }))
+    await waitFor(() => expect(app.EnvoyerVocal).toHaveBeenCalledOnce())
+    const appels = vi.mocked(app.EnvoyerVocal).mock.calls
+    expect(appels).toHaveLength(1)
+    const [b64, ext, duree] = (appels[0] ?? []) as [unknown, unknown, unknown]
+    expect(typeof b64).toBe('string')
+    expect(atob(b64 as string)).toBe('vocal-bytes')
+    expect(ext).toBe('webm')
+    expect(duree as number).toBeGreaterThanOrEqual(0)
+    // Rien d'inséré dans la saisie, aucun envoi texte.
+    expect((screen.getByLabelText('Message') as HTMLInputElement).value).toBe('')
+    expect(app.EnvoyerMessage).not.toHaveBeenCalled()
+    expect(app.DicteeDemarrer).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('Vocal : Annuler ne rien envoie (ni Hex, ni tour)', async () => {
+    simulerMicro()
+    await passerEnVocal()
+
+    fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Annuler la dictée/ })).toBeTruthy(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Annuler la dictée/ }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /Dicter/ })).toBeTruthy())
+    expect(app.EnvoyerVocal).not.toHaveBeenCalled()
+    expect(app.DicteeArreter).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  it('Vocal : micro refusé → erreur visible, pas d’enregistrement', async () => {
+    simulerMicro(true)
+    await passerEnVocal()
+
+    fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
+    await waitFor(() => expect(screen.getByRole('status')).toBeTruthy())
+    expect(app.DicteeDemarrer).not.toHaveBeenCalled()
+    expect(app.EnvoyerVocal).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
   })
 })

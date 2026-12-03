@@ -15,6 +15,7 @@ CHEMIN_DEFAUT = os.path.join("data", "parametres.json")
 THEMES = ("clair", "sombre")
 PALETTES = ("bleu", "violet", "vert", "vert_pur", "bleu_ocean", "jaune_or", "rouge")
 MODES_AGENT = ("agent", "chat")
+MODES_AUDIO = ("dictee", "vocal")
 PERMISSIONS = ("auto", "lecture", "ecriture")
 NAVIGATEURS = ("chromium", "chrome", "edge")
 
@@ -24,6 +25,7 @@ CLES = (
     "modele_prioritaire",
     "web_defaut",
     "mode_agent",
+    "mode_audio",
     "permission",
     "skills_actifs",
     "navigateur",
@@ -48,6 +50,7 @@ def parametres_defaut() -> dict:
         "navigateur": "chromium",
         "prompt_compact": True,
         "mode_agent": "agent",
+        "mode_audio": "dictee",
         "permission": "auto",
         "skills_actifs": [],
     }
@@ -116,6 +119,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "prompt_compact": compact,
         "navigateur": _choix(brut.get("navigateur"), NAVIGATEURS, defauts["navigateur"]),
         "mode_agent": _choix(brut.get("mode_agent"), MODES_AGENT, defauts["mode_agent"]),
+        "mode_audio": _choix(brut.get("mode_audio"), MODES_AUDIO, defauts["mode_audio"]),
         "permission": _choix(brut.get("permission"), PERMISSIONS, defauts["permission"]),
         "skills_actifs": _skills(brut.get("skills_actifs"), skills),
     }

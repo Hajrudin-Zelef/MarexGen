@@ -1086,6 +1086,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "navigateur": "chromium",
         "prompt_compact": True,
         "mode_agent": "agent",
+        "mode_audio": "dictee",
         "permission": "auto",
         "skills_actifs": [],
     }

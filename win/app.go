@@ -85,7 +85,8 @@ type App struct {
 	tourTel        *attenteTour // tour demandé par le téléphone, nil hors tour
 	delaiTour      time.Duration
 
-	dicteeMoteur moteurDictee // binaire hex (défaut : dictee.NouveauDictee)
+	dicteeMoteur  moteurDictee // binaire hex (défaut : dictee.NouveauDictee)
+	dossierVocaux string       // vocaux reçus (défaut : data/vocaux)
 
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
