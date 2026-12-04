@@ -17,6 +17,8 @@ import (
 	"embed"
 	"flag"
 	"log"
+	"os"
+	"path/filepath"
 	"sync"
 
 	"github.com/wailsapp/wails/v2"
@@ -25,6 +27,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"marexgen/win/bridge"
+	"marexgen/win/chemins"
 )
 
 //go:embed all:frontend/dist
@@ -35,9 +38,27 @@ func main() {
 		cmdPython  string
 		travailDir string
 	)
-	flag.StringVar(&cmdPython, "python", "python src/bridge.py",
+	// Défauts portables (Task 1) : appliqués UNIQUEMENT quand src/bridge.py est
+	// à côté de l'exe (dossier portable). Sinon (wails dev, go run, exe seul
+	// dans win/build/bin) : historiques verbatim, le dev ne bouge pas. Les
+	// flags explicites restent toujours prioritaires.
+	dossierExe := chemins.DossierExe()
+	defautPython, defautTravail := "python src/bridge.py", "."
+	if chemins.EstBundle(dossierExe) {
+		pythonBin := "python"
+		if embarque, err := os.Stat(filepath.Join(dossierExe, "python-embarqué", "python.exe")); err == nil && !embarque.IsDir() {
+			pythonBin = filepath.Join(dossierExe, "python-embarqué", "python.exe")
+		}
+		defautPython = "\"" + pythonBin + "\" \"" + filepath.Join(dossierExe, "src", "bridge.py") + "\""
+		if data, err := chemins.DossierData(); err != nil {
+			log.Fatalf("dossier de données inaccessible : %v", err)
+		} else {
+			defautTravail = data
+		}
+	}
+	flag.StringVar(&cmdPython, "python", defautPython,
 		"commande du pont Python, forme quotée shell — ex. `\"C:\\Python\\python.exe\" src/bridge.py`")
-	flag.StringVar(&travailDir, "travail", ".", "répertoire de travail du pont (racine du projet)")
+	flag.StringVar(&travailDir, "travail", defautTravail, "répertoire de travail du pont (données : sessions, coffre, paramètres)")
 	flag.Parse()
 
 	pont := bridge.NouveauPont(cmdPython, travailDir)
