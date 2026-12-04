@@ -18,6 +18,8 @@ venv/
 # Fichiers personnels / de travail hors repo (demande propriétaire 2026-12-02)
 chat.png
 login.png
-doc/
+# doc/ : conception et plans restent privés, SAUF la note de build (option A,
+# 2026-12-04 : un clone frais doit pouvoir builder sans demander les docs).
+doc/*
+!doc/2026-12-01-marexgen-notes-build.md
 AGENTS.md
-setup_coffre.py

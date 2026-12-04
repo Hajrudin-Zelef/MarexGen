@@ -237,6 +237,9 @@ pas tout seul (contrats croisés, pièges, procédures).
    désinstallé ensuite ; code conservé sur décision propriétaire, prêt le jour
    où l'amont sort) ; un seul tour
    téléphone à la fois ; le jeton est affiché une fois dans l'UI.
+  Distribuable (option A, 2026-12-04) : `setup_coffre.py` + la note de build
+  versionnés (scannés : aucun secret) — un clone frais peut builder et créer
+  son coffre ; le reste de `doc/` (conception, plans) reste privé.
 3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
    `hex`. `win/dictee/` (Dictee : détection PATH, `hex start` puis `dictation
    start`, `dictation stop --print` → transcript, code 4 no-speech → "" sans
