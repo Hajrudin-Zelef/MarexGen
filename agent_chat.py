@@ -262,7 +262,7 @@ def gen_key(password: str) -> bytes:
 # Même enveloppe que src/bridge_coffre.py (scrypt n=2**15, r=8, p=1 + sel 16 o,
 # JSON {"v": 2, ...}) ; load_coffre() ci-dessous lit v1 ET v2 (auto-détection).
 # MIROIR : toute modification ici doit être reportée dans src/bridge_coffre.py
-# et inversement — les tests croisés tests/agent_chat_coffre_v2.py verrouillent
+# et inversement — les tests croisés tests/test_agent_chat_coffre.py verrouillent
 # la compatibilité dans les deux sens. Le chemin v1 n'est PAS modifié.
 COFFRE_V2_N = 2 ** 15
 COFFRE_V2_R = 8

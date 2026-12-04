@@ -272,7 +272,11 @@ pas tout seul (contrats croisés, pièges, procédures).
    (2026-12-04) : `tour_debut` tagué aussi ; waiter Go amorcé uniquement par SON
    début (deltas non taggés d'avant ignorés, post-début accumulés — corrige les
    réponses vides) ; o9 déterministe (attend la vraie 2e demande) ; consigne
-   repli `or 'lecture'` ; `*.bak` ignorés. Lot C (2026-12-04) :
+   repli `or 'lecture'` ; `*.bak` ignorés. Rebuttal-2 (2026-12-04) : test KDF enfin
+   collecté (`test_agent_chat_coffre.py` renommé — pytest.ini ignorait l'ancien nom,
+   6 tests manquants) ; id du tour réservé AVANT l'envoi dans la même section
+   critique (fenêtre de course fermée par construction, `go test -race` vert).
+   Lot C (2026-12-04) :
    défaut `permission` passé à `lecture` partout (pont, Go, UI, fallbacks) — volet
    sur toute écriture probable pour les installs neuves ; `auto` reste un choix
    explicite. Lot D-core (2026-12-04) : KDF scrypt (n=2**15, r=8, p=1, stdlib,

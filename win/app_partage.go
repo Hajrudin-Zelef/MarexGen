@@ -155,19 +155,17 @@ func (a *App) repondreTelephone(texte string) (string, error) {
 		a.partageMu.Unlock()
 		return "", fmt.Errorf("un message du téléphone est déjà en cours")
 	}
-	attente := &attenteTour{fini: make(chan reponseTour, 1)}
+	// L'id est réservé AVANT l'envoi et l'attente est armée avec, dans la même
+	// section critique : aucun tour_debut ne peut arriver entre les deux
+	// (fenêtre de course fermée par construction, pas par timing). Le pont
+	// recopie cet id dans tour_debut/tour_fin/l'erreur du tour (champ `tour`).
+	cmd := map[string]any{"name": "send", "texte": texte}
+	id := a.poserID(cmd) // compteur : verrou propre, jamais l'inverse → pas d'interblocage
+	attente := &attenteTour{tour: id, fini: make(chan reponseTour, 1)}
 	a.tourTel = attente
 	a.partageMu.Unlock()
 
-	// L'id de corrélation posé par envoyer() devient l'identité du tour : le
-	// pont le recopie dans tour_fin / l'erreur de CE tour (champ `tour`).
-	// Écrit sous verrou : distribuer lit sous le même verrou (pas de course).
-	id := a.envoyer(map[string]any{"name": "send", "texte": texte})
-	a.partageMu.Lock()
-	if a.tourTel == attente {
-		attente.tour = id
-	}
-	a.partageMu.Unlock()
+	a.pont.Envoyer(cmd)
 
 	delai := a.delaiTour
 	if delai == 0 {
@@ -197,11 +195,8 @@ func (a *App) nourrirTourTelephone(nom string, ev map[string]any) {
 		a.partageMu.Unlock()
 		return
 	}
-	if attente.tour == 0 {
-		// Send pas encore parti : aucun événement ne peut être le sien.
-		a.partageMu.Unlock()
-		return
-	}
+	// `tour` est toujours posé à l'armement (même section critique que
+	// `tourTel`, voir repondreTelephone) : pas de cas « en attente d'id ».
 	mien := false
 	if t, ok := tourDe(ev); ok && t == attente.tour {
 		mien = true
