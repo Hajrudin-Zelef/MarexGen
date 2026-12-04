@@ -240,6 +240,11 @@ pas tout seul (contrats croisés, pièges, procédures).
   Distribuable (option A, 2026-12-04) : `setup_coffre.py` + la note de build
   versionnés (scannés : aucun secret) — un clone frais peut builder et créer
   son coffre ; le reste de `doc/` (conception, plans) reste privé.
+  Portable plug-and-play (2026-12-04, plan `.opencode/plan/2026-12-04-portable-marexgen.md`,
+  4 tâches) : Task 1 livrée — `win/chemins/` (`ChoisirDossierData`, `EstBundle`,
+  `DossierData`+`MkdirAll`, TDD avec preuve FAIL/SANS-MkdirAll) + `win/main.go`
+  (défauts portables UNIQUEMENT si `src/bridge.py` à côté de l'exe, sinon
+  historiques verbatim — `wails dev`/`go run` inchangés).
 3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
    `hex`. `win/dictee/` (Dictee : détection PATH, `hex start` puis `dictation
    start`, `dictation stop --print` → transcript, code 4 no-speech → "" sans
