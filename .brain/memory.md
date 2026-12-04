@@ -244,7 +244,7 @@ pas tout seul (contrats croisés, pièges, procédures).
   4 tâches) : Task 1 livrée — `win/chemins/` (`ChoisirDossierData`, `EstBundle`,
   `DossierData`+`MkdirAll`, TDD avec preuve FAIL/SANS-MkdirAll) + `win/main.go`
   (défauts portables UNIQUEMENT si `src/bridge.py` à côté de l'exe, sinon
-  historiques verbatim — `wails dev`/`go run` inchangés).
+  historiques verbatim — `wails dev`/`go run` inchangés). Task 2 livrée : `MAREXGEN_DATA`/`MAREXGEN_COFFRE` (coffre explicite prioritaire), patch `agent_chat.COFFRE`/`FICHIER_MEMOIRE` à l'exécution, injection prioritaire, `main.go` pose l'env en mode bundle — 5 tests, suite 181 verte.
 3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
    `hex`. `win/dictee/` (Dictee : détection PATH, `hex start` puis `dictation
    start`, `dictation stop --print` → transcript, code 4 no-speech → "" sans
