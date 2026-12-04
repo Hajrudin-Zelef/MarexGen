@@ -62,6 +62,27 @@ from bridge_sessions import Sessions, _maintenant_iso, identifiant_valide
 from bridge_settings import CLES as CLES_PARAMETRES
 from bridge_settings import Parametres
 
+# ── portable (Task 2) : redirection AppData via env, backend inchangé ──
+# MAREXGEN_DATA : racine des données (sessions/mémoires/paramètres/mémoire).
+# MAREXGEN_COFFRE : chemin du coffre explicite (prioritaire sur la base).
+# Absents ou vides → défauts CWD historiques (dev). Le patch de
+# agent_chat.COFFRE/FICHIER_MEMOIRE se fait à l'exécution (même pattern que
+# bridge_patches), jamais dans agent_chat.py.
+ENV_DONNEES = "MAREXGEN_DATA"
+ENV_COFFRE = "MAREXGEN_COFFRE"
+
+
+def base_donnees():
+    """Racine des données (env) ou None (défauts CWD, dev)."""
+    base = os.environ.get(ENV_DONNEES, "").strip()
+    return base or None
+
+
+def chemin_coffre_explicite():
+    """Chemin du coffre (env) ou None."""
+    chemin = os.environ.get(ENV_COFFRE, "").strip()
+    return chemin or None
+
 
 DOSSIER_SKILLS = os.path.join(RACINE, ".agent", "skills")
 
@@ -175,10 +196,33 @@ class Pont:
         self.interpreter = self.injection.get("interpreter")
         self.historique = []
         self.session_active = None
-        self.sessions = self.injection.get("sessions") or Sessions()
-        self.memoires = self.injection.get("memoires") or Memoires()
-        self.memoire_globale = agent_chat.FICHIER_MEMOIRE  # repli (M2)
-        self.parametres_store = self.injection.get("parametres") or Parametres()
+        self.sessions = self.injection.get("sessions")
+        self.memoires = self.injection.get("memoires")
+        self.parametres_store = self.injection.get("parametres")
+        base = base_donnees()
+        if base is None:
+            if self.sessions is None:
+                self.sessions = Sessions()
+            if self.memoires is None:
+                self.memoires = Memoires()
+            self.memoire_globale = agent_chat.FICHIER_MEMOIRE  # repli (M2)
+            if self.parametres_store is None:
+                self.parametres_store = Parametres()
+        else:
+            # Portable : tout sous la base ; le backend est patché à
+            # l'exécution (l'injection explicite garde la priorité).
+            os.makedirs(base, exist_ok=True)
+            if self.sessions is None:
+                self.sessions = Sessions(os.path.join(base, "sessions"))
+            if self.memoires is None:
+                self.memoires = Memoires(os.path.join(base, "memoires"))
+            self.memoire_globale = os.path.join(base, "memoire.txt")
+            agent_chat.FICHIER_MEMOIRE = self.memoire_globale
+            agent_chat.COFFRE = (chemin_coffre_explicite()
+                                 or os.path.join(base, "coffre.enc"))
+            if self.parametres_store is None:
+                self.parametres_store = Parametres(
+                    os.path.join(base, "parametres.json"))
         self.parametres = self.parametres_store.charger(skills=skills_disponibles())
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
         self.autorisation_session = False   # volet (lot 2) : écritures autorisées

@@ -44,6 +44,7 @@ func main() {
 	// flags explicites restent toujours prioritaires.
 	dossierExe := chemins.DossierExe()
 	defautPython, defautTravail := "python src/bridge.py", "."
+	donneesPortables := "" // vide hors bundle : aucun env posé (dev intact)
 	if chemins.EstBundle(dossierExe) {
 		pythonBin := "python"
 		if embarque, err := os.Stat(filepath.Join(dossierExe, "python-embarqué", "python.exe")); err == nil && !embarque.IsDir() {
@@ -54,6 +55,7 @@ func main() {
 			log.Fatalf("dossier de données inaccessible : %v", err)
 		} else {
 			defautTravail = data
+			donneesPortables = data
 		}
 	}
 	flag.StringVar(&cmdPython, "python", defautPython,
@@ -66,6 +68,12 @@ func main() {
 	// écrire dans la codepage locale (surtout sous Windows). Le protocole est
 	// du JSON UTF-8 — forcer l'encodage.
 	pont.DefinirEnv("PYTHONIOENCODING=utf-8")
+	if donneesPortables != "" {
+		// Portable (Task 2) : le pont redirige sessions/mémoires/paramètres
+		// et coffre vers AppData (contrat MAREXGEN_DATA/MAREXGEN_COFFRE).
+		pont.DefinirEnv("MAREXGEN_DATA="+donneesPortables,
+			"MAREXGEN_COFFRE="+filepath.Join(donneesPortables, "coffre.enc"))
+	}
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
