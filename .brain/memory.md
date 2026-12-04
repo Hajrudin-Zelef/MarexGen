@@ -23,6 +23,8 @@ pas tout seul (contrats croisés, pièges, procédures).
 - **Ça marche** : streaming, méta complète (tokens/cache/coût), pont réel, DeepSeek.
 - **Piège réel résolu** : `setuptools>=81` n'a plus `pkg_resources` (requis par
   open-interpreter 0.4.x) → `setuptools<81` désormais dans requirements.txt.
+  Épinglage complet (2026-12-04) : `playwright==1.65.3` + `cryptography==51.0.1`
+  aux côtés de `open-interpreter==0.4.3` / `litellm==1.83.0`.
 - **Le pont démarre LENTEMENT au 1er lancement** (>10 s, imports + antivirus) →
   Authentifier retente ~60 s au lieu d'échouer à 10 s (app.go).
 - **Ajouts UI (passe post-test)** : refresh de la liste sessions au tour_fin ;
