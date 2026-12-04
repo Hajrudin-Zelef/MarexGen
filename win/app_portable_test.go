@@ -1,0 +1,128 @@
+package main
+
+import (
+	"testing"
+	"time"
+)
+
+// Task 4 portable : premier lancement — création du coffre via le pont.
+
+// CreerCoffre envoie coffre_creer {password, app_password, cles} et attend
+// la réponse corrélée (comme Authentifier, sans retenir le mot de passe :
+// l'écran enchaîne avec Authentifier).
+func TestCreerCoffreEnvoieCommandeEtRetourneOk(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan Reponse, 1)
+	go func() {
+		resultat <- app.CreerCoffre("secret-coffre", "secret-app",
+			map[string]string{"deepseek_api_key": "sk-test"})
+	}()
+
+	cmd := pont.attendreCommande(t)
+	if cmd["name"] != "coffre_creer" {
+		t.Fatalf("commande = %v, veux coffre_creer", cmd["name"])
+	}
+	if cmd["password"] != "secret-coffre" || cmd["app_password"] != "secret-app" {
+		t.Fatalf("mots de passe absents de la commande : %v", cmd)
+	}
+	cles, _ := cmd["cles"].(map[string]string)
+	if cles["deepseek_api_key"] != "sk-test" {
+		t.Fatalf("clés absentes de la commande : %v", cmd)
+	}
+	pont.events <- map[string]any{"name": "ok", "id": cmd["id"]}
+
+	select {
+	case r := <-resultat:
+		if r.Nom != "ok" {
+			t.Fatalf("Reponse = %+v, veux ok", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("CreerCoffre bloqué malgré la réponse ok")
+	}
+}
+
+// Refus du pont (coffre existant) : l'erreur remonte telle quelle, sans
+// mot de passe retenu (rien à retenir : la création a échoué).
+func TestCreerCoffreErreurRemontee(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan Reponse, 1)
+	go func() { resultat <- app.CreerCoffre("s", "a", nil) }()
+
+	cmd := pont.attendreCommande(t)
+	pont.events <- map[string]any{"name": "erreur", "id": cmd["id"], "message": "un coffre existe déjà"}
+
+	select {
+	case r := <-resultat:
+		if r.Nom != "erreur" || r.Message != "un coffre existe déjà" {
+			t.Fatalf("Reponse = %+v, veux l'erreur du pont", r)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("CreerCoffre bloqué malgré la réponse erreur")
+	}
+	if app.SessionRetenue() {
+		t.Fatal("mot de passe retenu après un refus de création, veux rien")
+	}
+}
+
+// Timeout : pas de spinner infini sur l'écran de création.
+func TestCreerCoffreTimeout(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 50 * time.Millisecond
+	app.essaisAuth = 1
+
+	depuis := time.Now()
+	r := app.CreerCoffre("s", "a", nil)
+	if r.Nom != "erreur" || r.Message == "" {
+		t.Fatalf("Reponse = %+v, veux erreur avec message", r)
+	}
+	if d := time.Since(depuis); d > time.Second {
+		t.Fatalf("CreerCoffre a mis %v, veux ~delaiAppel", d)
+	}
+}
+
+// CoffreExiste : requête corrélée coffre_statut pour le routage premier
+// lancement (vrai/faux/erreur → false, jamais d'exception).
+func TestCoffreExiste(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	interroger := func(reponse map[string]any) bool {
+		fini := make(chan bool, 1)
+		go func() { fini <- app.CoffreExiste() }()
+		cmd := pont.attendreCommande(t)
+		if cmd["name"] != "coffre_statut" {
+			t.Fatalf("commande = %v, veux coffre_statut", cmd["name"])
+		}
+		rep := map[string]any{"name": "ok", "id": cmd["id"]}
+		for k, v := range reponse {
+			rep[k] = v
+		}
+		pont.events <- rep
+		select {
+		case v := <-fini:
+			return v
+		case <-time.After(2 * time.Second):
+			t.Fatal("CoffreExiste bloqué")
+			return false
+		}
+	}
+
+	if !interroger(map[string]any{"configure": true}) {
+		t.Fatal("CoffreExiste = false avec configure:true, veux true")
+	}
+	if interroger(map[string]any{"configure": false}) {
+		t.Fatal("CoffreExiste = true avec configure:false, veux false")
+	}
+	if interroger(map[string]any{"name": "erreur"}) {
+		t.Fatal("CoffreExiste = true sur erreur, veux false")
+	}
+}
+
+func TestCoffreExisteTimeout(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 50 * time.Millisecond
+	if app.CoffreExiste() {
+		t.Fatal("CoffreExiste = true sans réponse du pont, veux false")
+	}
+}

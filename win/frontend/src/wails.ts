@@ -21,6 +21,13 @@ export interface Reponse {
   message?: string
 }
 
+// ClesCoffre : les 3 volets du setup (Task 4) — chaînes vides = volet passé.
+export interface ClesCoffre {
+  openrouter_api_key: string
+  deepseek_api_key: string
+  opencode_go_api_key: string
+}
+
 // SessionInfo : miroir exact du struct Go — ATTENTION : la clé JSON du champ
 // date est ACCENTUÉE (`json:"modifié"` dans win/app.go, champ de
 // Sessions.lister(), src/bridge_sessions.py) ; accès via session['modifié'].
@@ -55,6 +62,8 @@ interface AppWails {
   Autoriser(autoriser: boolean, session: boolean, elever: boolean): Promise<void>
   ListerDepenses(): Promise<void>
   CoffreStatut(): Promise<void>
+  CreerCoffre(motDePasse: string, motDePasseApp: string, cles: ClesCoffre): Promise<Reponse>
+  CoffreExiste(): Promise<boolean>
   ListerNavigateurs(): Promise<void>
   BrowseStatut(): Promise<void>
   SessionRetenue(): Promise<boolean>
@@ -135,6 +144,8 @@ export const app: AppWails = {
   Autoriser: (autoriser, session, elever) => bindings().Autoriser(autoriser, session, elever),
   ListerDepenses: () => bindings().ListerDepenses(),
   CoffreStatut: () => bindings().CoffreStatut(),
+  CreerCoffre: (motDePasse, motDePasseApp, cles) => bindings().CreerCoffre(motDePasse, motDePasseApp, cles),
+  CoffreExiste: () => bindings().CoffreExiste(),
   ListerNavigateurs: () => bindings().ListerNavigateurs(),
   BrowseStatut: () => bindings().BrowseStatut(),
   SessionRetenue: async () => {

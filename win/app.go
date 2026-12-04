@@ -361,21 +361,15 @@ func (a *App) envoyer(cmd map[string]any) int {
 // revue finale). Délai réellement dépassé : Reponse d'erreur locale explicite.
 // §7.6 : un auth_ok est retenu — le mot de passe passe dans le champ privé de
 // l'App pour être ré-injecté au pont relancé après crash (reauthentifierSiPossible).
-func (a *App) Authentifier(motDePasse string) Reponse {
-	var dernierMessage string
+// reessayer : Authentifier et CreerCoffre partagent la fenêtre de démarrage
+// lent du pont (essaisAuth × delaiAppel) — le premier appel a lieu avant que
+// les imports Python soient chargés. Première réponse non-nulle gagnante,
+// nil si le pont n'a jamais répondu.
+func (a *App) reessayer(cmd map[string]any) map[string]any {
 	for essai := 0; essai < a.essaisAuth; essai++ {
-		rep := a.appeler(map[string]any{"name": "authenticate", "password": motDePasse})
-		if rep != nil {
-			nom, _ := rep["name"].(string)
-			message, _ := rep["message"].(string)
-			if nom == "auth_ok" {
-				a.mu.Lock()
-				a.motDePasse = motDePasse
-				a.mu.Unlock()
-			}
-			return Reponse{Nom: nom, Message: message}
+		if rep := a.appeler(cmd); rep != nil {
+			return rep
 		}
-		dernierMessage = "le pont ne répond pas encore (démarrage en cours ?)"
 		if essai < a.essaisAuth-1 {
 			select {
 			case <-a.ferme:
@@ -385,10 +379,25 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 			time.Sleep(a.delaiEntreEssais)
 		}
 	}
-	return Reponse{
-		Nom:     "erreur",
-		Message: dernierMessage + " — " + fmt.Sprintf("%d tentatives sans réponse. Vérifie python et les dépendances (doc/2026-12-01-marexgen-notes-build.md).", a.essaisAuth),
+	return nil
+}
+
+func (a *App) Authentifier(motDePasse string) Reponse {
+	rep := a.reessayer(map[string]any{"name": "authenticate", "password": motDePasse})
+	if rep == nil {
+		return Reponse{
+			Nom:     "erreur",
+			Message: "le pont ne répond pas encore (démarrage en cours ?)" + " — " + fmt.Sprintf("%d tentatives sans réponse. Vérifie python et les dépendances (doc/2026-12-01-marexgen-notes-build.md).", a.essaisAuth),
+		}
 	}
+	nom, _ := rep["name"].(string)
+	message, _ := rep["message"].(string)
+	if nom == "auth_ok" {
+		a.mu.Lock()
+		a.motDePasse = motDePasse
+		a.mu.Unlock()
+	}
+	return Reponse{Nom: nom, Message: message}
 }
 
 // SessionRetenue : le pont est-il encore authentifié côté Go ? Utilisé au
@@ -544,6 +553,40 @@ func (a *App) ListerDepenses() {
 // lot 3 ; réponse pont:ok {configure} — jamais les clés).
 func (a *App) CoffreStatut() {
 	a.envoyer(map[string]any{"name": "coffre_statut"})
+}
+
+// CreerCoffre envoie coffre_creer {password, app_password, cles} (premier
+// lancement portable, Task 4) avec la même fenêtre de démarrage lent
+// qu'Authentifier. Le mot de passe N'EST PAS retenu : l'écran enchaîne avec
+// Authentifier (chemin éprouvé, §7.6).
+func (a *App) CreerCoffre(motDePasse, motDePasseApp string, cles map[string]string) Reponse {
+	rep := a.reessayer(map[string]any{
+		"name": "coffre_creer", "password": motDePasse,
+		"app_password": motDePasseApp, "cles": cles,
+	})
+	if rep == nil {
+		return Reponse{
+			Nom:     "erreur",
+			Message: fmt.Sprintf("le pont ne répond pas encore (démarrage en cours ?) — %d tentatives sans réponse.", a.essaisAuth),
+		}
+	}
+	nom, _ := rep["name"].(string)
+	message, _ := rep["message"].(string)
+	return Reponse{Nom: nom, Message: message}
+}
+
+// CoffreExiste : le coffre est-il configuré ? Requête corrélée coffre_statut
+// pour le routage premier lancement — absence de réponse ou erreur vaut false.
+func (a *App) CoffreExiste() bool {
+	rep := a.appeler(map[string]any{"name": "coffre_statut"})
+	if rep == nil {
+		return false
+	}
+	if nom, _ := rep["name"].(string); nom != "ok" {
+		return false
+	}
+	configure, _ := rep["configure"].(bool)
+	return configure
 }
 
 // ListerNavigateurs demande les navigateurs lançables (commande navigateurs,

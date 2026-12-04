@@ -2389,3 +2389,89 @@ def test_b4_tour_debut_tagge_aussi(pont):
     p.push({"name": "send", "id": 7, "texte": "bonjour"})
     p.reponse(7)
     assert p.nom("tour_debut")["tour"] == 7
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Task 4 portable : premier lancement — création du coffre (coffre_creer)
+# ═════════════════════════════════════════════════════════════════
+def _base_portable(tmp_path, monkeypatch):
+    """Redirige le pont vers un dossier jetable (jamais le repo)."""
+    monkeypatch.chdir(tmp_path)
+    base = str(tmp_path / "appdata")
+    monkeypatch.setenv("MAREXGEN_DATA", base)
+    monkeypatch.delenv("MAREXGEN_COFFRE", raising=False)
+    avant = (agent_chat.COFFRE, agent_chat.FICHIER_MEMOIRE)
+    return base, avant
+
+
+def _restaurer_coffre(avant):
+    agent_chat.COFFRE, agent_chat.FICHIER_MEMOIRE = avant
+
+
+def _creer(p, cid, mdp="secret-coffre", app="secret-app",
+           cles=None, attente=True):
+    if cles is None:
+        cles = {"deepseek_api_key": "sk-test"}
+    p.push({"name": "coffre_creer", "id": cid, "password": mdp,
+            "app_password": app, "cles": cles})
+    return p.reponse(cid)
+
+
+def test_c1_creer_refuse_si_coffre_existant(pont, tmp_path, monkeypatch):
+    base, avant = _base_portable(tmp_path, monkeypatch)
+    try:
+        os.makedirs(base, exist_ok=True)
+        with open(os.path.join(base, "coffre.enc"), "wb") as f:
+            f.write(b"ancien")
+        p = pont()
+        rep = _creer(p, 21)
+        assert rep["name"] == "erreur"
+        assert "existe déjà" in rep.get("message", "")
+    finally:
+        _restaurer_coffre(avant)
+
+
+def test_c2_creer_mot_de_passe_vide(pont, tmp_path, monkeypatch):
+    base, avant = _base_portable(tmp_path, monkeypatch)
+    try:
+        p = pont()
+        rep = _creer(p, 22, mdp="")
+        assert rep["name"] == "erreur"
+        assert "vide" in rep.get("message", "")
+        assert not os.path.exists(os.path.join(base, "coffre.enc"))
+    finally:
+        _restaurer_coffre(avant)
+
+
+def test_c3_creer_sans_cles(pont, tmp_path, monkeypatch):
+    base, avant = _base_portable(tmp_path, monkeypatch)
+    try:
+        p = pont()
+        rep = _creer(p, 23, cles={})
+        assert rep["name"] == "erreur"
+        assert not os.path.exists(os.path.join(base, "coffre.enc"))
+    finally:
+        _restaurer_coffre(avant)
+
+
+def test_c4_creer_ok_puis_mauvais_mot_de_passe(pont, tmp_path, monkeypatch):
+    """Création réelle (fichier déchiffrable) puis auth : le vrai coffre est
+    lu — le faux chargeur est écarté pour ce test."""
+    from bridge_coffre import dechiffrer_coffre
+    base, avant = _base_portable(tmp_path, monkeypatch)
+    try:
+        p = pont(load_coffre=None)
+        rep = _creer(p, 24)
+        assert rep["name"] == "ok", rep
+        chemin = os.path.join(base, "coffre.enc")
+        with open(chemin, "rb") as f:
+            secrets = dechiffrer_coffre(f.read(), "secret-coffre")
+        assert secrets["app_password"] == "secret-app"
+        assert secrets["deepseek_api_key"] == "sk-test"
+        # Le vrai coffre est en place : statut configuré, mauvais mdp refusé.
+        p.push({"name": "coffre_statut", "id": 25})
+        assert p.reponse(25)["configure"] is True
+        p.push({"name": "authenticate", "id": 26, "password": "faux"})
+        assert p.reponse(26)["name"] == "auth_erreur"
+    finally:
+        _restaurer_coffre(avant)

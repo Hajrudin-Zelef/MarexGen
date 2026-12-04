@@ -17,6 +17,8 @@ const appGo = {
   BrowseStatut: vi.fn(),
   Partager: vi.fn(),
   SessionRetenue: vi.fn(),
+  CreerCoffre: vi.fn(),
+  CoffreExiste: vi.fn(),
   ArreterPartage: vi.fn(),
   StatutPartage: vi.fn(),
   DicteeDemarrer: vi.fn(),
@@ -201,6 +203,23 @@ describe('compte & info (bindings lot 3)', () => {
     await app.CoffreStatut()
 
     expect(appGo.CoffreStatut).toHaveBeenCalledOnce()
+  })
+
+  it('CreerCoffre transmet mots de passe et clés au binding Go', async () => {
+    installerRuntime()
+    appGo.CreerCoffre.mockResolvedValue({ nom: 'ok' })
+    const cles = { openrouter_api_key: '', deepseek_api_key: 'sk-test', opencode_go_api_key: '' }
+
+    await expect(app.CreerCoffre('secret-coffre', 'secret-app', cles)).resolves.toEqual({ nom: 'ok' })
+    expect(appGo.CreerCoffre).toHaveBeenCalledWith('secret-coffre', 'secret-app', cles)
+  })
+
+  it('CoffreExiste transmet le booléen du binding Go', async () => {
+    installerRuntime()
+    appGo.CoffreExiste.mockResolvedValue(false)
+
+    await expect(app.CoffreExiste()).resolves.toBe(false)
+    expect(appGo.CoffreExiste).toHaveBeenCalledOnce()
   })
 
   it('ListerNavigateurs délègue au binding Go (envoi sec)', async () => {

@@ -11,8 +11,13 @@ vi.mock('./Login', () => ({
     <button type="button" onClick={onReussite}>Se connecter</button>
   ),
 }))
+vi.mock('./PremierLancement', () => ({
+  default: ({ onReussite }: { onReussite: () => void }) => (
+    <button type="button" onClick={onReussite}>Créer mon coffre</button>
+  ),
+}))
 vi.mock('./wails', () => ({
-  app: { SessionRetenue: vi.fn() },
+  app: { SessionRetenue: vi.fn(), CoffreExiste: vi.fn() },
   souscrire: vi.fn(),
 }))
 
@@ -23,7 +28,9 @@ afterEach(() => {
 })
 
 describe('reprise après actualisation (reste sur la page)', () => {
-  it('sans marque de connexion : écran Login', async () => {
+  it('sans marque et coffre configuré : écran Login', async () => {
+    vi.mocked(app.CoffreExiste).mockResolvedValue(true)
+
     render(<App />)
 
     expect(await screen.findByRole('button', { name: 'Se connecter' })).toBeTruthy()
@@ -39,12 +46,50 @@ describe('reprise après actualisation (reste sur la page)', () => {
     expect(await screen.findByText('Chat monté')).toBeTruthy()
   })
 
-  it('marque mais Go redémarré : retour Login', async () => {
+  it('marque mais Go redémarré : retour Login (coffre présent)', async () => {
     localStorage.setItem('marexgen:connecte', '1')
     vi.mocked(app.SessionRetenue).mockResolvedValue(false)
+    vi.mocked(app.CoffreExiste).mockResolvedValue(true)
 
     render(<App />)
 
     expect(await screen.findByRole('button', { name: 'Se connecter' })).toBeTruthy()
+  })
+})
+
+describe('premier lancement (coffre absent → écran de création)', () => {
+  it('sans marque et coffre configuré : écran Login', async () => {
+    vi.mocked(app.CoffreExiste).mockResolvedValue(true)
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: 'Se connecter' })).toBeTruthy()
+  })
+
+  it('sans marque et coffre absent : écran de création', async () => {
+    vi.mocked(app.CoffreExiste).mockResolvedValue(false)
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: 'Créer mon coffre' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Se connecter' })).toBeNull()
+  })
+
+  it('sans marque et pont injoignable : écran Login (erreur inline existante)', async () => {
+    vi.mocked(app.CoffreExiste).mockRejectedValue(new Error('pont absent'))
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: 'Se connecter' })).toBeTruthy()
+  })
+
+  it('reprise : pas de requête coffre (le Chat suffit)', async () => {
+    localStorage.setItem('marexgen:connecte', '1')
+    vi.mocked(app.SessionRetenue).mockResolvedValue(true)
+
+    render(<App />)
+
+    expect(await screen.findByText('Chat monté')).toBeTruthy()
+    expect(app.CoffreExiste).not.toHaveBeenCalled()
   })
 })

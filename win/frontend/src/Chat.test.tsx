@@ -28,6 +28,8 @@ vi.mock('./wails', () => ({
     Autoriser: vi.fn(),
     ListerDepenses: vi.fn(),
     CoffreStatut: vi.fn(),
+    CreerCoffre: vi.fn(),
+    CoffreExiste: vi.fn(),
     ListerNavigateurs: vi.fn(),
     BrowseStatut: vi.fn(),
     Partager: vi.fn(),
@@ -69,6 +71,7 @@ beforeEach(() => {
   })
   vi.mocked(app.ListerSessions).mockResolvedValue([])
   vi.mocked(app.ListerModeles).mockResolvedValue(undefined)
+  vi.mocked(app.CoffreExiste).mockResolvedValue(true) // scénario existant : coffre configuré → Login
   vi.mocked(app.StatutPartage).mockResolvedValue({ disponible: false, actif: false })
   vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: false })
   vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT })
@@ -84,7 +87,9 @@ afterEach(() => {
 async function connecter(): Promise<void> {
   vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
   render(<App />)
-  fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
+  // Routage premier lancement (Task 4) : attendre la réponse CoffreExiste
+  // (coffre configuré ici → Login) avant de remplir le formulaire.
+  fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
   fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
   await screen.findByText('Sessions récentes')
   // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
@@ -645,7 +650,7 @@ describe('(c) mot de passe faux → retour à la connexion avec erreur inline', 
     vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_erreur', message: 'Mot de passe refusé.' })
     render(<App />)
 
-    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'faux' } })
+    fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'faux' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
 
     const alerte = await screen.findByRole('alert')
@@ -706,7 +711,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
 
     render(<App />)
-    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
+    fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
     await screen.findByText('Sessions récentes')
 

@@ -54,6 +54,7 @@ import agent_chat
 from bridge_autorisations import semble_ecriture
 from bridge_browse import consignes_browse as consignes_browse_navigateur
 from bridge_browse import statut_browse
+from bridge_coffre import chiffrer_coffre
 from bridge_events import SortieEvenements
 from bridge_memoires import Memoires
 from bridge_patches import appliquer_patches, fixer_garde
@@ -353,6 +354,8 @@ class Pont:
             self.commande_depenses(commande)
         elif nom == "coffre_statut":
             self.commande_coffre_statut(commande)
+        elif nom == "coffre_creer":
+            self.commande_coffre_creer(commande)
         elif nom == "navigateurs":
             self.repondre(commande, navigateurs=navigateurs_disponibles())
         elif nom == "browse_statut":
@@ -835,6 +838,62 @@ class Pont:
         chemin = agent_chat.COFFRE
         configure = os.path.isfile(chemin) and os.access(chemin, os.R_OK)
         self.repondre(commande, configure=bool(configure))
+
+    def commande_coffre_creer(self, commande):
+        """Task 4 portable : premier lancement — crée le coffre chiffré
+        (jamais d'écrasement silencieux : existant → erreur). Le mot de passe
+        et les clés ne transitent que par ce canal IPC local, jamais argv/logs.
+        Répond « ok » ; l'UI enchaîne avec authenticate (chemin éprouvé)."""
+        mot_de_passe = commande.get("password") or ""
+        mot_de_passe_app = commande.get("app_password") or ""
+        cles = commande.get("cles") or {}
+        if not isinstance(cles, dict):
+            cles = {}
+        chemin = (chemin_coffre_explicite()
+                  or (os.path.join(base_donnees(), "coffre.enc")
+                      if base_donnees() else agent_chat.COFFRE))
+        if os.path.exists(chemin):
+            self.repondre(commande, "erreur",
+                          message="un coffre existe déjà (supprime-le pour recommencer)")
+            return
+        if not mot_de_passe:
+            self.repondre(commande, "erreur",
+                          message="le mot de passe du coffre ne peut pas être vide")
+            return
+        if not mot_de_passe_app:
+            self.repondre(commande, "erreur",
+                          message="le mot de passe app ne peut pas être vide")
+            return
+        secrets = {"app_password": mot_de_passe_app}
+        for nom in ("openrouter_api_key", "deepseek_api_key", "opencode_go_api_key"):
+            valeur = cles.get(nom)
+            if isinstance(valeur, str) and valeur.strip():
+                secrets[nom] = valeur.strip()
+        # Compat ancien agent : champ historique 'api_key' (cf. setup_coffre).
+        secrets["api_key"] = (secrets.get("openrouter_api_key")
+                              or secrets.get("deepseek_api_key") or "")
+        if not secrets["api_key"] and not secrets.get("opencode_go_api_key"):
+            self.repondre(commande, "erreur",
+                          message="aucune clé saisie : le coffre ne servirait à rien")
+            return
+        try:
+            dossier = os.path.dirname(os.path.abspath(chemin))
+            if dossier:
+                os.makedirs(dossier, exist_ok=True)
+            tmp = chemin + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(chiffrer_coffre(secrets, mot_de_passe))
+            os.replace(tmp, chemin)
+        except Exception as e:      # noqa : disque en échec → erreur explicite, pas de demi-coffre
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            self.repondre(commande, "erreur",
+                          message=f"coffre non créé : {e}")
+            return
+        self.repondre(commande)
 
     def commande_set_model(self, commande):
         if not self.authentifie or self.etat is None:

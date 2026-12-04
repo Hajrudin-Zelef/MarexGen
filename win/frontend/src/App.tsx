@@ -2,9 +2,12 @@
 // actualisation : si une connexion était établie (marque locale) et que Go
 // retient encore le mot de passe (processus survivant au reload), on revient
 // directement au Chat — sinon Login. La marque seule ne prouve rien : seule
-// la réponse Go fait foi.
+// la réponse Go fait foi. Portable (Task 4) : sans marque, on interroge le
+// coffre — absent → écran de création, présent/injoignable → Login (son
+// erreur inline couvre le pont absent).
 import { useEffect, useState } from 'react'
 import Login from './Login'
+import PremierLancement from './PremierLancement'
 import Chat from './Chat'
 import { app } from './wails'
 
@@ -30,6 +33,8 @@ function marqueConnue(): boolean {
 export default function App() {
   const [connecte, setConnecte] = useState(false)
   const [reprise, setReprise] = useState(() => marqueConnue())
+  // Premier lancement : null = question posée au pont, true = coffre absent.
+  const [sansCoffre, setSansCoffre] = useState<boolean | null>(null)
 
   useEffect(() => {
     if (!reprise) return
@@ -48,7 +53,44 @@ export default function App() {
     }
   }, [reprise])
 
+  useEffect(() => {
+    // Pas de reprise en cours/validée : le pont dit si un coffre existe.
+    // Rejet (pont injoignable) → Login, dont l'erreur inline est prévue.
+    if (reprise || connecte) return
+    let vivant = true
+    app
+      .CoffreExiste()
+      .then((existe) => {
+        if (vivant) setSansCoffre(!existe)
+      })
+      .catch(() => {
+        if (vivant) setSansCoffre(false)
+      })
+    return () => {
+      vivant = false
+    }
+  }, [reprise, connecte])
+
   if (!connecte) {
+    if (sansCoffre === null) {
+      return (
+        <div className="ecran-login" data-theme="sombre">
+          <div className="carte-login">
+            <p className="sous-titre-login">Chargement…</p>
+          </div>
+        </div>
+      )
+    }
+    if (sansCoffre) {
+      return (
+        <PremierLancement
+          onReussite={() => {
+            marquerConnexion()
+            setConnecte(true)
+          }}
+        />
+      )
+    }
     return (
       <Login
         onReussite={() => {
