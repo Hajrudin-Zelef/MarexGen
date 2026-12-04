@@ -250,7 +250,9 @@ pas tout seul (contrats croisés, pièges, procédures).
 partagé avec `Authentifier`, prouvé sans régression), écran
 `PremierLancement` + routage App (création/login/chargement) — régression
 Chat.test trouvée et réparée (mock `CoffreExiste` + attente du gate async),
-suites 185 pytest / 217 Vitest vertes, gate complète OK.
+suites 185 pytest / 217 Vitest vertes, gate complète OK. Relais session :
+`/tmp/opencode/2026-12-04-portable-handoff.md` (saga Windows 3.1→3.4 + 21
+problèmes/solutions + reste Task 3 + commits locaux Windows non poussés).
 3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
    `hex`. `win/dictee/` (Dictee : détection PATH, `hex start` puis `dictation
    start`, `dictation stop --print` → transcript, code 4 no-speech → "" sans
