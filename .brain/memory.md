@@ -250,7 +250,12 @@ pas tout seul (contrats croisés, pièges, procédures).
 partagé avec `Authentifier`, prouvé sans régression), écran
 `PremierLancement` + routage App (création/login/chargement) — régression
 Chat.test trouvée et réparée (mock `CoffreExiste` + attente du gate async),
-suites 185 pytest / 217 Vitest vertes, gate complète OK. Relais session :
+suites 185 pytest / 217 Vitest vertes, gate complète OK. Correctif course au
+démarrage (constat Windows réel > 10 s) : `CoffreExiste` en tir unique
+tranchait « pas de coffre » à tort → écran de création fantôme ; passé sur
+`reessayer` (copie de commande par tentative : id indépendant, data race
+`--race` trouvée et fermée, réponses tardives ignorées) + test qui force un
+vrai 2ᵉ tour. Relais session :
 `/tmp/opencode/2026-12-04-portable-handoff.md` (saga Windows 3.1→3.4 + 21
 problèmes/solutions + reste Task 3 + commits locaux Windows non poussés).
 3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
