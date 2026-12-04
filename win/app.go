@@ -361,13 +361,21 @@ func (a *App) envoyer(cmd map[string]any) int {
 // revue finale). Délai réellement dépassé : Reponse d'erreur locale explicite.
 // §7.6 : un auth_ok est retenu — le mot de passe passe dans le champ privé de
 // l'App pour être ré-injecté au pont relancé après crash (reauthentifierSiPossible).
-// reessayer : Authentifier et CreerCoffre partagent la fenêtre de démarrage
-// lent du pont (essaisAuth × delaiAppel) — le premier appel a lieu avant que
-// les imports Python soient chargés. Première réponse non-nulle gagnante,
-// nil si le pont n'a jamais répondu.
+// reessayer : Authentifier, CreerCoffre et CoffreExiste partagent la fenêtre
+// de démarrage lent du pont (essaisAuth × delaiAppel) — le premier appel a
+// lieu avant que les imports Python soient chargés. Première réponse non-nulle
+// gagnante, nil si le pont n'a jamais répondu. Chaque tentative a sa PROPRE
+// copie de la commande (id de corrélation indépendant) : réutiliser la même
+// map écraserait l'id pendant qu'un lecteur la tient encore (data race), et
+// une réponse tardive d'une vieille tentative ne doit pas satisfaire la
+// suivante.
 func (a *App) reessayer(cmd map[string]any) map[string]any {
 	for essai := 0; essai < a.essaisAuth; essai++ {
-		if rep := a.appeler(cmd); rep != nil {
+		tentative := make(map[string]any, len(cmd)+1)
+		for k, v := range cmd {
+			tentative[k] = v
+		}
+		if rep := a.appeler(tentative); rep != nil {
 			return rep
 		}
 		if essai < a.essaisAuth-1 {
@@ -576,9 +584,12 @@ func (a *App) CreerCoffre(motDePasse, motDePasseApp string, cles map[string]stri
 }
 
 // CoffreExiste : le coffre est-il configuré ? Requête corrélée coffre_statut
-// pour le routage premier lancement — absence de réponse ou erreur vaut false.
+// pour le routage premier lancement — avec la même fenêtre de démarrage lent
+// que Authentifier/CreerCoffre (un tir unique trancherait « pas de coffre » à
+// tort quand le pont met > delaiAppel à se lever, constaté réel > 10 s).
+// Absence de réponse ou erreur vaut false.
 func (a *App) CoffreExiste() bool {
-	rep := a.appeler(map[string]any{"name": "coffre_statut"})
+	rep := a.reessayer(map[string]any{"name": "coffre_statut"})
 	if rep == nil {
 		return false
 	}

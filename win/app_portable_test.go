@@ -88,9 +88,21 @@ func TestCoffreExiste(t *testing.T) {
 	app, pont, _, _ := nouvelleAppDeTest(t)
 
 	interroger := func(reponse map[string]any) bool {
+		avant := pont.compte()
 		fini := make(chan bool, 1)
 		go func() { fini <- app.CoffreExiste() }()
-		cmd := pont.attendreCommande(t)
+		// Attendre une commande NOUVELLE (dernier() seul relit la précédente,
+		// dont le destinataire est parti — réponse perdue et faux timeout).
+		limite := time.After(2 * time.Second)
+		for pont.compte() <= avant {
+			select {
+			case <-limite:
+				t.Fatal("aucune commande envoyée")
+			default:
+				time.Sleep(time.Millisecond)
+			}
+		}
+		cmd := pont.dernier()
 		if cmd["name"] != "coffre_statut" {
 			t.Fatalf("commande = %v, veux coffre_statut", cmd["name"])
 		}
@@ -122,7 +134,51 @@ func TestCoffreExiste(t *testing.T) {
 func TestCoffreExisteTimeout(t *testing.T) {
 	app, _, _, _ := nouvelleAppDeTest(t)
 	app.delaiAppel = 50 * time.Millisecond
+	app.essaisAuth = 1 // une seule tentative : le test mesure UN délai
 	if app.CoffreExiste() {
 		t.Fatal("CoffreExiste = true sans réponse du pont, veux false")
+	}
+}
+
+// Le pont est lent à démarrer (même cause que TestAuthentifierRetentePendantLe
+// Demarrage, constaté réel > 10 s) : CoffreExiste doit RETENTER au lieu de
+// trancher « pas de coffre » au premier délai dépassé.
+func TestCoffreExisteRetentePendantLeDemarrage(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.delaiAppel = 40 * time.Millisecond
+	app.essaisAuth = 3
+	app.delaiEntreEssais = 5 * time.Millisecond
+
+	avant := pont.compte()
+	fini := make(chan bool, 1)
+	go func() { fini <- app.CoffreExiste() }()
+
+	// Laisser la 1ʳᵉ tentative expirer SANS répondre (démarrage lent) : une
+	// 2ᵉ interrogation doit partir avec son propre id de corrélation.
+	limite := time.After(2 * time.Second)
+	for pont.compte() < avant+2 {
+		select {
+		case <-limite:
+			t.Fatal("aucune 2ᵉ interrogation après le 1ᵉʳ délai (pas de réessai)")
+			return
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	cmd2 := pont.dernier()
+	if cmd2["name"] != "coffre_statut" {
+		t.Fatalf("commande = %v, veux coffre_statut", cmd2["name"])
+	}
+	// La map de la tentative n'est plus jamais mutée après son envoi
+	// (copie par tentative) : lecture sans course possible.
+	pont.events <- map[string]any{"name": "ok", "id": cmd2["id"], "configure": true}
+
+	select {
+	case v := <-fini:
+		if !v {
+			t.Fatal("CoffreExiste = false malgré la réponse du pont, veux true")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("CoffreExiste bloqué malgré la reprise du pont")
 	}
 }
