@@ -23,8 +23,9 @@ import (
 // - le serveur n'écoute que 127.0.0.1 : seul le relais local (qui termine TLS)
 //   le joint — jamais le réseau ;
 // - `route remove` (pas `down`) à l'arrêt : on ne coupe que notre route ;
-// - le binaire n'existe pas pour Windows à ce jour : Disponible() faux, l'UI
-//   affiche le repli honnête (rien ne part, rien ne plante).
+// - le binaire n'existe pas pour Windows (amont v0.7.0 Unix-only, vérifié
+//   2026-12-04) : Disponible() faux, l'UI affiche le repli honnête (rien ne
+//   part, rien ne plante). Code conservé (décision propriétaire).
 
 // nomRoutePartage : route fixe du partage (un seul partage à la fois).
 const nomRoutePartage = "marexgen"

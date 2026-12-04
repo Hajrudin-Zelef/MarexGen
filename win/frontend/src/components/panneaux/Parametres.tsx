@@ -529,10 +529,10 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               <p className="panneau-vide">Chargement du statut…</p>
             ) : !partage.disponible ? (
               <p className="detail-contexte">
-                opentunnel non détecté — installe-le :{' '}
-                <code>curl -fsSL https://opentunnel.xyz/install | sh</code>{' '}
-                (Linux/macOS) ou <code>npm install -g opentunnel</code>. Pas de
-                binaire Windows pour l’instant : le partage reste inactif.
+                opentunnel non détecté — partage inactif sur Windows : l’amont
+                ne publie aucun binaire Windows (v0.7.0 vérifiée : npm =
+                Linux/macOS uniquement, cargo refuse — « Unix platforms only »).
+                Code conservé, prêt le jour où il sort.
               </p>
             ) : partage.actif ? (
               <>

@@ -120,7 +120,8 @@ dans `.brain/`.
 - [x] **Phase 1** — chat, sessions, scrollback, multi-modèles, sécurité
 - [x] **Phase 2 (partiel)** — [Browse](https://opencode.ai/product/browse) (l'agent pilote ton
   vrai navigateur avec tes logins, handoff 2FA), [OpenTunnel](https://opentunnel.xyz)
-  (discuter avec SAM depuis ton téléphone — actif dès qu'un binaire Windows existe),
+  (partage téléphone : code conservé mais **inactif sur Windows** — amont v0.7.0
+  Unix-only vérifiée 2026-12-04 : aucun binaire Windows via npm/cargo/GitHub),
   [Hex](https://anoma.ly/hex) (dictée vocale locale : bouton micro, transcription insérée)
 - [ ] **Phase 2 (reste)** — rien : phase 2 livrée (Browse-1 + Tunnel-1 + Hex-1)
 - [ ] Paramètres (thème, modèle par défaut, gestion du coffre)

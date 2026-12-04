@@ -8,8 +8,11 @@ import (
 
 // Tunnel pilote le binaire `opentunnel` (routes vers un port local).
 // Chercher/Executer sont injectables : les tests n'exigent aucun binaire.
-// Le binaire n'existe pas pour Windows à ce jour — Disponible() rend faux et
-// l'UI affiche le repli honnête au lieu d'un ordre voué à l'échec.
+// L'amont ne publie AUCUN binaire Windows (v0.7.0 vérifiée 2026-12-04 : npm
+// = linux/darwin uniquement, cargo = `compile_error!("... Unix platforms
+// only")`, releases GitHub = 4 assets linux/darwin) — Disponible() rend faux
+// sur Windows et l'UI affiche le repli honnête au lieu d'un ordre voué à l'échec.
+// Code conservé tel quel (décision propriétaire) : prêt le jour où l'amont sort.
 type Tunnel struct {
 	Chercher func(string) (string, error)
 	Executer func(nom string, args ...string) ([]byte, error)

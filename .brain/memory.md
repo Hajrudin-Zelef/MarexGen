@@ -230,8 +230,12 @@ pas tout seul (contrats croisés, pièges, procédures).
    (bindings Partager/ArreterPartage/StatutPartage, tour téléphone via waiter
    dans distribuer : texte_delta accumulés → tour_fin, timeout 10 min, erreur
    sur erreur de tour) + section Remote (Partager/URL+jeton/Arrêter, repli
-   honnête sans binaire). Contraintes assumées : pas de binaire Windows à ce
-   jour (le partage reste inactif, prêt le jour où il sort) ; un seul tour
+   honnête sans binaire). Contraintes assumées : pas de binaire Windows —
+   amont v0.7.0 Unix-only VÉRIFIÉ 2026-12-04 (npm = linux/darwin uniquement,
+   cargo = compile_error explicite, releases GitHub = 4 assets linux/darwin ;
+   `npm install -g` et `cargo install` testés en échec sur Windows, Rust
+   désinstallé ensuite ; code conservé sur décision propriétaire, prêt le jour
+   où l'amont sort) ; un seul tour
    téléphone à la fois ; le jeton est affiché une fois dans l'UI.
 3. **Hex — livré Hex-1 (2026-12-03)** : dictée vocale locale via le binaire
    `hex`. `win/dictee/` (Dictee : détection PATH, `hex start` puis `dictation
