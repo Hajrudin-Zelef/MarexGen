@@ -83,6 +83,7 @@ func TestTelephoneRecoitLeTour(t *testing.T) {
 	}()
 	time.Sleep(50 * time.Millisecond) // l'envoi send part avant les événements
 	idTel, _ := pont.dernier()["id"].(int)
+	app.distribuer(map[string]any{"name": "tour_debut", "tour": idTel})
 	app.distribuer(map[string]any{"name": "texte_delta", "texte": "réponse ", "tour": idTel})
 	app.distribuer(map[string]any{"name": "texte_delta", "texte": "de SAM", "tour": idTel})
 	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}, "tour": idTel})
@@ -128,6 +129,7 @@ func TestTelephoneIgnoreUnAutreTour(t *testing.T) {
 	}
 
 	// Puis SON tour, taggé : texte accumulé, réponse rendue.
+	app.distribuer(map[string]any{"name": "tour_debut", "tour": idTel})
 	app.distribuer(map[string]any{"name": "texte_delta", "texte": "réponse ", "tour": idTel})
 	app.distribuer(map[string]any{"name": "texte_delta", "texte": "téléphone", "tour": idTel})
 	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}, "tour": idTel})
@@ -138,6 +140,36 @@ func TestTelephoneIgnoreUnAutreTour(t *testing.T) {
 		}
 		if r.texte != "réponse téléphone" {
 			t.Fatalf("seul son tour compte : %q", r.texte)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("tour tagué sans réponse en 2 s")
+	}
+}
+
+func TestTelephoneIgnoreLeBruitAvantSonDebut(t *testing.T) {
+	// Deltas non taggés d'un tour bureau encore en vol quand le téléphone
+	// envoie : ignorés (pas d'amorce), seul le texte post-début compte.
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.delaiTour = 2 * time.Second
+	fini := make(chan reponseTour, 1)
+	go func() {
+		texte, err := app.repondreTelephone("bonjour")
+		fini <- reponseTour{texte: texte, err: err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	idTel, _ := pont.dernier()["id"].(int)
+
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "bruit bureau"})
+	app.distribuer(map[string]any{"name": "tour_debut", "tour": idTel})
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "à moi"})
+	app.distribuer(map[string]any{"name": "tour_fin", "meta": map[string]any{}, "tour": idTel})
+	select {
+	case r := <-fini:
+		if r.err != nil {
+			t.Fatalf("tour : %v", r.err)
+		}
+		if r.texte != "à moi" {
+			t.Fatalf("seul le post-début compte : %q", r.texte)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("tour tagué sans réponse en 2 s")

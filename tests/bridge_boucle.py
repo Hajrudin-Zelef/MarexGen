@@ -1602,6 +1602,12 @@ def test_o9_stop_pendant_le_volet_interrompt_le_tour(pont):
     depuis = len(p.evenements())
     p.push({"name": "send", "id": 5, "texte": "bonjour"})
     assert p.reponse(5)["name"] == "ok"
+    # Le tour 2 rejoue le même code d'écriture : attendre SA demande (pas
+    # de réponse avant la demande — envoyer la réponse avant que le tour
+    # n'atteigne la porte est une course gagnée d'avance sur machine rapide
+    # et perdue sous charge/Windows).
+    p.nom("autorisation_demandee", depuis=depuis)
+    assert compte(p, "autorisation_demandee") == 2
     p.push({"name": "autorisation_reponse", "id": 6, "autoriser": True})
     assert p.reponse(6)["name"] == "ok"
     assert p.nom("tour_fin", depuis=depuis)["meta"]["repondu"] is True
@@ -2373,3 +2379,13 @@ def test_b3_erreur_de_tour_taggee_avec_le_tour(pont, monkeypatch):
     erreur = p.nom("erreur", depuis=0)
     assert erreur.get("tour") == 9
     assert "id" not in erreur
+
+
+def test_b4_tour_debut_tagge_aussi(pont):
+    """Le début de tour porte le même tag que sa fin : le consommateur peut
+    n'accumuler qu'à partir du début de SON tour."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 7, "texte": "bonjour"})
+    p.reponse(7)
+    assert p.nom("tour_debut")["tour"] == 7

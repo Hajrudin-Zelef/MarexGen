@@ -9,6 +9,8 @@ data/vocaux/
 data/parametres.json
 logs/
 coffre.enc
+coffre.enc.v1.bak
+*.bak
 .superpowers/
 .operator/
 venv/

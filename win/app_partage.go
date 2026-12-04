@@ -57,13 +57,17 @@ type reponseTour struct {
 }
 
 // attenteTour : destinataire unique du tour demandé par le téléphone.
-// `tour` = id de la commande send (le pont le recopie dans tour_fin et dans
-// l'erreur de CE tour via le champ `tour`) — jamais le `id` de corrélation
-// (distribuer livre tout message à `id` aux waiters : collision garantie).
+// `tour` = id de la commande send (le pont le recopie dans tour_debut,
+// tour_fin et l'erreur de CE tour via le champ `tour`) — jamais le `id` de
+// corrélation (distribuer livre tout message à `id` aux waiters : collision
+// garantie). `amorce` : le tour_debut tagué a été vu — seuls les deltas reçus
+// après sont accumulés (ceux d'un tour précédent, encore en vol à l'envoi, sont
+// ignorés ; le pont sérialise les tours, donc tout delta post-début est le sien).
 type attenteTour struct {
-	tour int
-	buf  strings.Builder
-	fini chan reponseTour
+	tour   int
+	amorce bool
+	buf    strings.Builder
+	fini   chan reponseTour
 }
 
 // tourDe : le tour revendiqué par un événement (float64 du JSON décodé en
@@ -209,14 +213,31 @@ func (a *App) nourrirTourTelephone(nom string, ev map[string]any) {
 			mien = true
 		}
 	}
-	if !mien {
+	if nom == "tour_debut" {
+		// Le début de MON tour : j'accumule désormais. Les débuts
+		// d'autres tours sont ignorés.
+		if mien {
+			attente.amorce = true
+		}
 		a.partageMu.Unlock()
 		return
 	}
+	if !mien && (nom != "texte_delta" || !attente.amorce) {
+		a.partageMu.Unlock()
+		return
+	}
+	if nom == "texte_delta" {
+		if t, ok := tourDe(ev); ok && t != attente.tour && t != 0 {
+			a.partageMu.Unlock() // tagué pour un autre tour : pas à moi
+			return
+		}
+	}
 	switch nom {
 	case "texte_delta":
-		if texte, _ := ev["texte"].(string); texte != "" {
-			attente.buf.WriteString(texte)
+		if attente.amorce {
+			if texte, _ := ev["texte"].(string); texte != "" {
+				attente.buf.WriteString(texte)
+			}
 		}
 		a.partageMu.Unlock()
 	case "tour_fin":

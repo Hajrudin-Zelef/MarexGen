@@ -268,7 +268,11 @@ pas tout seul (contrats croisés, pièges, procédures).
    `tour` distinct de `id` (tour_fin + erreur de boucle taggés ; le waiter ignore
    les autres tours ; refus de commande = échec immédiat sans attendre le délai) ;
    serveur durci (plafond corps 1 Mo → 413, ReadHeader/Read/Idle timeouts, comparaison
-   constante, pas de WriteTimeout — les tours durent des minutes). Lot C (2026-12-04) :
+   constante, pas de WriteTimeout — les tours durent des minutes). Rebuttal audit
+   (2026-12-04) : `tour_debut` tagué aussi ; waiter Go amorcé uniquement par SON
+   début (deltas non taggés d'avant ignorés, post-début accumulés — corrige les
+   réponses vides) ; o9 déterministe (attend la vraie 2e demande) ; consigne
+   repli `or 'lecture'` ; `*.bak` ignorés. Lot C (2026-12-04) :
    défaut `permission` passé à `lecture` partout (pont, Go, UI, fallbacks) — volet
    sur toute écriture probable pour les installs neuves ; `auto` reste un choix
    explicite. Lot D-core (2026-12-04) : KDF scrypt (n=2**15, r=8, p=1, stdlib,

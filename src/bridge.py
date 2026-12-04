@@ -953,7 +953,7 @@ class Pont:
         lignes = []
         if self.parametres.get("mode_agent") == "chat":
             lignes.append("MODE CHAT : réponds directement, sans écrire ni exécuter de code.")
-        permission = self.parametres.get("permission") or "auto"
+        permission = self.parametres.get("permission") or "lecture"
         if permission == "lecture":
             lignes.append("PERMISSION : LECTURE SEULE — tu peux consulter et lire, mais "
                           "n'écris, ne modifie, ne supprime, n'installe, ne déplace rien. "
@@ -1000,7 +1000,9 @@ class Pont:
         # tour réellement en cours (fenêtre de course stop/fin-de-tour).
         self.tour_actif = True
         try:
-            self.emettre({"name": "tour_debut"})
+            # Lot B : le début porte le même tag que la fin (même remarque
+            # sur le champ `tour` distinct de `id`).
+            self.emettre({"name": "tour_debut", "tour": cid})
             # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
             self.etat_pont["continuer_event"] = threading.Event()
             self.etat_pont.pop("continuer_valeur", None)
