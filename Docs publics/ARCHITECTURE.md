@@ -112,7 +112,12 @@ coût de `lister()` ne dépend plus de la taille des historiques.
 5. `tour_fin {meta}` : checkpoint de la session **puis** événement (ordre
    critique) → UI met à jour sessions et méta.
 6. Si un modèle échoue (timeout, solde, refus) → pause + bascule automatique
-   sur le modèle suivant (`agent_chat.py`, slots).
+   sur le modèle suivant (`agent_chat.py`, slots). **Durée maximale d'un
+   tour** : au-delà de 5 min sans réponse (`BUDGET_REPONSE_TOUR`), la chaîne
+   s'arrête avec un message clair (« délai maximal du tour atteint ») ;
+   un modèle qui a **déjà commencé à répondre** n'est jamais coupé. Le
+   calcul des messages compacts est fait **en une passe** (tailles calculées
+   une fois, total mis à jour par soustraction — pas de recalcul en boucle).
 
 ## 7. Sécurité et limites structurelles
 

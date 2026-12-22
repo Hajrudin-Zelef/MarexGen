@@ -57,6 +57,7 @@ MarexGen.exe -python "C:\Users\Nom Composé\MarexGen\.venv\Scripts\python.exe" s
 |---|---|---|
 | Modèle indisponible / « not a valid model » | Slug périmé ou clé refusée | Vérifie le fournisseur dans Paramètres → API et Modèles ; modèle DeepSeek actuel : `deepseek-flash` (DeepSeek V4.1 Flash 1214), OpenRouter : `deepseek/deepseek-v4.1-flash-1214` |
 | « solde insuffisant » | Crédit épuisé côté fournisseur | Recharge ou laisse la bascule automatique passer au suivant |
+| « Aucun modèle n'a répondu en 5 minutes : délai maximal du tour atteint » | Aucun fournisseur n'a répondu dans le temps alloué | Arrêt propre du tour (les modèles qui avaient commencé à répondre ne sont jamais coupés) ; vérifie tes clés/soldes, réessaie plus tard |
 | Réponse vide / timeout | Modèle lent ou débit limité | L'agent bascule automatiquement (pause + modèle suivant) ; réessaie plus tard |
 | « contexte trop long » | Fenêtre atteinte | `compact` (ou bouton Compacter) pour résumer l'historique |
 

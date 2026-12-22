@@ -1,7 +1,8 @@
 # État du projet & feuille de route — MarexGen
 
 Dernière mise à jour : **2026-12-22** (docs restructurés, portable scripté,
-sidebar repliable, modèle DeepSeek 1214, **lots stabilité + rapidité appliqués**).
+sidebar repliable, modèle DeepSeek 1214, **lots stabilité, rapidité et moteur/navigateur
+appliqués**).
 Ce document reflète l'état livré et les limites connues ; l'architecture est
 dans `ARCHITECTURE.md`.
 
@@ -24,12 +25,13 @@ dans `ARCHITECTURE.md`.
 | **Coffre v2 (scrypt)** | ✅ livré | KDF scrypt + sel, lecture v1+v2, script de conversion |
 | **Lot stabilité** | ✅ livré | timeouts 10 min (volet + « Continuer ») avec **refus explicite**, purges de clics obsolètes, troncature des flux à 64 Ko, sessions durables (tmp unique + fsync), superviseur : compteur remis après vie saine + bouton **Relancer l'agent**, `pont.log` avec rotation |
 | **Lot rapidité** | ✅ livré | import Open Interpreter en arrière-plan (délai 120 s, import tardif débloque la connexion, session restaurée **une seule fois**), statuts limités à 1/s, sessions : JSON compact + cache `lister()`, transcript chargé en **un seul dispatch** (`chargerTranscript`), police réduite au latin |
+| **Lot moteur + navigateur** | ✅ livré | calcul des messages en **une passe** (3 000 conversations comparées : résultat identique), **durée max d'un tour 5 min** (`BUDGET_REPONSE_TOUR`) avec message clair — un modèle déjà répondu n'est jamais coupé ; navigateur : pilote Playwright réutilisé, page/contexte fermés détectés et relancés, réessai unique |
 
 ## 2. Santé (vérifications automatisées, dernier passage)
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **201 passed** |
+| `venv/bin/pytest -q` | **210 passed** |
 | `go test ./...` | **ok** (5 packages) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` | **clean** |

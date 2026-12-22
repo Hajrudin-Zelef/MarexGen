@@ -97,7 +97,9 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   OpenCode Go (`deepseek-v4.1-flash`) — tarifs affichés par ligne méta.
   Bascule automatique en cas d'échec (timeout, solde, refus…).
 - **Browse** : l'agent pilote ton vrai navigateur (logins, handoff 2FA) via le
-  binaire `browse` ; sinon repli Chromium (voir `DEPANNAGE-FAQ.md`).
+  binaire `browse` ; sinon repli Chromium (voir `DEPANNAGE-FAQ.md`). Si tu
+  fermes la fenêtre du navigateur, il se **relance tout seul** (page puis
+  contexte, puis une nouvelle fenêtre) ; la prochaine action réessaie une fois.
 - **Dictée / Vocal** : tout local via le binaire `hex` ; transcription insérée
   ou envoi du vocal à SAM.
 - **Partage téléphone (Remote)** : le chat part sur un serveur loopback avec
