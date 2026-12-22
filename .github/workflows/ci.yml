@@ -1,0 +1,87 @@
+# Contrôle automatique MarexGen : les trois suites de tests du dépôt,
+# en parallèle, sur Linux. Aucun secret requis, aucun réseau applicatif :
+# les tests tournent avec de faux moteurs (voir requirements.txt).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Un nouveau push annule le run en cours sur la même branche/PR.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python (pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Rien d'autre : open-interpreter/litellm/playwright ne sont pas
+      # requis par les tests (faux moteur injecté).
+      - name: Installer les dépendances de test
+        run: pip install cryptography==51.0.1 pytest
+      - name: pytest
+        run: pytest -q
+
+  go:
+    name: Go (vet + test + race + intégration)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: win/go.mod
+          cache-dependency-path: win/go.sum
+      # Le test d'intégration (-tags integration) lance le vrai pont
+      # Python : il lui faut Python + cryptography (coffre Fernet).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer cryptography pour le pont d'intégration
+        run: pip install cryptography==51.0.1
+      - name: go vet
+        working-directory: win
+        run: go vet ./...
+      - name: go test
+        working-directory: win
+        run: go test ./...
+      - name: go test -race (bridge)
+        working-directory: win
+        run: go test -race ./bridge/
+      - name: go test -tags integration (bridge, vrai pont Python)
+        working-directory: win
+        run: go test -tags integration ./bridge/
+
+  frontend:
+    name: Frontend (Vitest + lint + build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # "22" = dernier 22.x : jsdom 31 exige Node ^22.22.2 (un 22.14
+          # casse les tests Vitest, vérifié).
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: win/frontend/package-lock.json
+      - name: npm ci
+        working-directory: win/frontend
+        run: npm ci
+      - name: npm test
+        working-directory: win/frontend
+        run: npm test -- run
+      - name: npm run lint
+        working-directory: win/frontend
+        run: npm run lint
+      - name: npm run build
+        working-directory: win/frontend
+        run: npm run build

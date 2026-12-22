@@ -79,6 +79,12 @@ cd win/frontend && npm test -- run && npm run build && npm run lint
 L'ensemble doit être vert. Un échec préexistant doit être signalé par nom dans
 le rapport de fin de tâche (jamais ignoré).
 
+Le même contrôle tourne **automatiquement sur GitHub** à chaque push sur `main`
+(Actions, `.github/workflows/ci.yml`) : pytest, `go vet` / `go test` /
+`go test -race` / intégration, et Vitest + lint + build frontend. Si un run échoue
+en apparence sur un test de délai du package `win`, relance-le une fois avant de
+conclure à un bug.
+
 ## 5. Arborescence
 
 | Chemin | Rôle |
@@ -88,6 +94,7 @@ le rapport de fin de tâche (jamais ignoré).
 | `win/` | app Wails : Go (supervision, bindings, partage, dictée) + `frontend/` React |
 | `tests/` | tests Python du pont |
 | `scripts/` | `build-windows.ps1`, `assembler-portable.ps1`, `dev-bridge.py`, `convertir-coffre-v2.py` |
+| `.github/workflows/ci.yml` | contrôle automatique GitHub (pytest, Go, Vitest) |
 | `Docs publics/` | docs publiques (installation, guide, architecture…) |
 | `Docs Prive/` | docs internes (ignoré de git) |
 | `.brain/` | mémoire projet de l'agent (public) ; détails internes dans `Docs Prive/` |

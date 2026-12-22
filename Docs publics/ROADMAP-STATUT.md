@@ -26,6 +26,7 @@ dans `ARCHITECTURE.md`.
 | **Lot stabilité** | ✅ livré | timeouts 10 min (volet + « Continuer ») avec **refus explicite**, purges de clics obsolètes, troncature des flux à 64 Ko, sessions durables (tmp unique + fsync), superviseur : compteur remis après vie saine + bouton **Relancer l'agent**, `pont.log` avec rotation |
 | **Lot rapidité** | ✅ livré | import Open Interpreter en arrière-plan (délai 120 s, import tardif débloque la connexion, session restaurée **une seule fois**), statuts limités à 1/s, sessions : JSON compact + cache `lister()`, transcript chargé en **un seul dispatch** (`chargerTranscript`), police réduite au latin |
 | **Lot moteur + navigateur** | ✅ livré | calcul des messages en **une passe** (3 000 conversations comparées : résultat identique), **durée max d'un tour 5 min** (`BUDGET_REPONSE_TOUR`) avec message clair — un modèle déjà répondu n'est jamais coupé ; navigateur : pilote Playwright réutilisé, page/contexte fermés détectés et relancés, réessai unique |
+| **Contrôle automatique** | ✅ livré | `.github/workflows/ci.yml` : pytest + Go (vet/test/race/intégration) + Vitest/lint/build à chaque push sur `main` |
 
 ## 2. Santé (vérifications automatisées, dernier passage)
 
