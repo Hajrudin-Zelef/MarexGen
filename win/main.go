@@ -33,6 +33,20 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// envPont : variables d'environnement du pont en mode portable (Task 3).
+// Vide hors bundle (dev intact) ; en bundle, redirige données + coffre vers
+// AppData et pointe Playwright sur le Chromium embarqué du bundle.
+func envPont(dossierExe, donneesPortables string) []string {
+	if donneesPortables == "" {
+		return nil
+	}
+	return []string{
+		"MAREXGEN_DATA=" + donneesPortables,
+		"MAREXGEN_COFFRE=" + filepath.Join(donneesPortables, "coffre.enc"),
+		"PLAYWRIGHT_BROWSERS_PATH=" + filepath.Join(dossierExe, "ms-playwright"),
+	}
+}
+
 func main() {
 	var (
 		cmdPython  string
@@ -68,12 +82,7 @@ func main() {
 	// écrire dans la codepage locale (surtout sous Windows). Le protocole est
 	// du JSON UTF-8 — forcer l'encodage.
 	pont.DefinirEnv("PYTHONIOENCODING=utf-8")
-	if donneesPortables != "" {
-		// Portable (Task 2) : le pont redirige sessions/mémoires/paramètres
-		// et coffre vers AppData (contrat MAREXGEN_DATA/MAREXGEN_COFFRE).
-		pont.DefinirEnv("MAREXGEN_DATA="+donneesPortables,
-			"MAREXGEN_COFFRE="+filepath.Join(donneesPortables, "coffre.enc"))
-	}
+	pont.DefinirEnv(envPont(dossierExe, donneesPortables)...)
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
