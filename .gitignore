@@ -11,15 +11,20 @@ logs/
 coffre.enc
 coffre.enc.v1.bak
 *.bak
+# Artefacts d'assemblage portable (scripts/assembler-portable.ps1)
+MarexGen-portable/
+MarexGen-portable.zip
+get-pip.py
+python-3.12.10-embed-amd64.zip
+python-embarqu*/
+ms-playwright/
 .superpowers/
 .operator/
 venv/
 .venv/
+# Zone privée : docs internes, images et archives — JAMAIS sur git.
+Docs Prive/
 # Fichiers personnels / de travail hors repo (demande propriétaire 2026-12-02)
 chat.png
 login.png
-# doc/ : conception et plans restent privés, SAUF la note de build (option A,
-# 2026-12-04 : un clone frais doit pouvoir builder sans demander les docs).
-doc/*
-!doc/2026-12-01-marexgen-notes-build.md
 AGENTS.md

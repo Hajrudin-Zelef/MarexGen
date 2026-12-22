@@ -395,7 +395,7 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 	if rep == nil {
 		return Reponse{
 			Nom:     "erreur",
-			Message: "le pont ne répond pas encore (démarrage en cours ?)" + " — " + fmt.Sprintf("%d tentatives sans réponse. Vérifie python et les dépendances (doc/2026-12-01-marexgen-notes-build.md).", a.essaisAuth),
+			Message: "le pont ne répond pas encore (démarrage en cours ?)" + " — " + fmt.Sprintf("%d tentatives sans réponse. Vérifie python et les dépendances (Docs publics/INSTALLATION.md).", a.essaisAuth),
 		}
 	}
 	nom, _ := rep["name"].(string)

@@ -1,4 +1,4 @@
-# <img src="logo MarexGen (1).png" alt="MarexGen" width="280"/>
+# <img src="Docs publics/assets/logo-marexgen.png" alt="MarexGen" width="280"/>
 
 **MarexGen** — Chat · Code · Build · Innovate
 
@@ -15,9 +15,9 @@ MarexGen ne le réinvente pas — **il l'enveloppe** :
 
 ```
 ┌──────────────────────────────┐        ┌─────────────────────────┐
-│  MarexGen.exe                │  JSON  │  bridge.py (pont)       │
+│  MarexGen.exe                │  JSON  │  src/bridge.py (pont)   │
 │  Go + Wails (WebView2)       │ ◄────► │  importe le backend     │
-│  interface de chat React/TS  │  Lines │  INCHANGÉ               │
+│  interface de chat React/TS  │  Lines │  quasi inchangé         │
 └──────────────────────────────┘        └───────────┬─────────────┘
                                                     │ import
                                           ┌─────────▼─────────────┐
@@ -28,103 +28,107 @@ MarexGen ne le réinvente pas — **il l'enveloppe** :
 ```
 
 - **Un seul `.exe`** à lancer — le pont Python démarre, est surveillé et relancé
-  automatiquement par l'app en cas de crash (conversation restaurée, jamais perdue).
+  automatiquement en cas de crash (conversation restaurée, jamais perdue).
 - Le CLI reste utilisable à l'identique, en parallèle.
+- Exception documentée : la lecture dual v1+v2 du coffre est la seule zone où
+  `agent_chat.py` est différent du CLI (testée octet-à-octet pour v1).
 
 ## ✨ Ce que tu as dans la fenêtre
 
 | | |
 |---|---|
-| 💬 **Chat streaming** | réponses en direct, code écrit sous tes yeux, sortie d'exécution intégrée, ligne de méta sous chaque réponse (modèle · temps · tokens · cache · coût) |
-| 🧵 **Scrollback façon OpenCode** | blocs d'activité mis à jour sur place, suivi auto du bas, gel de la vue si tu remontes pendant que l'agent travaille, indicateur « nouveau contenu ↓ » |
-| 🗂️ **Sessions persistées** | sauvegardées après chaque tour sur disque, listées, **rouvrables avec tout le contexte**, renommables, supprimables |
-| 🧠 **Mémoire** | les souvenirs de l'agent, consultables et modifiables depuis l'app |
-| 🤖 **Multi-modèles avec bascule auto** | choisis le modèle prioritaire, les autres restent en secours — groupés par fournisseur |
-| 🔐 **Coffre chiffré** | tes clés API et ton mot de passe dans un coffre Fernet local ; jamais en ligne de commande, jamais dans les logs |
+| 💬 **Chat streaming** | réponses en direct, code écrit sous tes yeux, sortie d'exécution intégrée, ligne méta (modèle · temps · tokens · cache · coût) |
+| 🧵 **Scrollback façon OpenCode** | blocs d'activité mis à jour sur place, suivi auto, gel de la vue si tu remontes, indicateur « nouveau contenu ↓ », blocs de code longs pliables |
+| 🗂️ **Sessions persistées** | sauvegardées après chaque tour, rouvrables avec tout le contexte, renommables, supprimables ; reprise après actualisation |
+| 🧠 **Mémoire** | mémoire **par session**, consultable et modifiable depuis l'app |
+| 🤖 **Multi-modèles avec bascule auto** | prioritaire choisi, les autres en secours — groupés par fournisseur (OpenRouter / DeepSeek / OpenCode Go) |
+| ⚙️ **Paramètres** | 11 sections : thème + 7 palettes, permissions, navigateur, dictée/vocal, API et modèles, compétences, crédit, coffre, FAQ, connecteurs, remote |
+| 🗣️ **Dictée & vocal** | transcription locale via Hex (bouton micro) ou envoi du vocal à SAM |
+| 🌐 **Browse** | l'agent pilote ton vrai navigateur (logins, handoff 2FA) quand le binaire `browse` est installé |
+| 📱 **Partage téléphone** | serveur loopback + jeton ; **limité à Windows à cause d'OpenTunnel Unix-only** |
+| 🔐 **Coffre chiffré** | clés API dans un coffre Fernet local (v2 scrypt) ; jamais en ligne de commande, jamais dans les logs |
 | 🖥️ **Zéro terminal** | le pont est invisible ; Chromium s'ouvre quand une tâche le demande |
 
-## 🚀 Installation (Windows 11)
+## 🚀 Installation
 
-### 1. Outils (une fois)
+Deux parcours documentés à la main dans **[`Docs publics/INSTALLATION.md`](Docs%20publics/INSTALLATION.md)** :
 
-```powershell
-winget install Git.Git
-winget install GoLang.Go
-winget install Python.Python.3.12
-go install github.com/wailsapp/wails/v2/cmd/wails@latest
-winget install GitHub.cli        # auth : gh auth login
-```
+1. **Build depuis les sources** (Git, Go ≥ 1.27, Wails, Python 3.10–3.12,
+   Node.js LTS) → `scripts\build-windows.ps1` → `win\build\bin\MarexGen.exe`.
+2. **Bundle portable** (PC destinataire sans toolchain) :
+   `scripts\assembler-portable.ps1` → dossier autonome à copier et lancer.
 
-### 2. Récupérer le projet
+Raccourci de la voie A :
 
 ```powershell
 gh repo clone Hajrudin-Zelef/MarexGen
 cd MarexGen
-```
-
-> **Ton coffre et ta mémoire ne sont pas dans le repo** (par conception).
-> Copie `coffre.enc` (et `memoire.txt` si tu en as un) à la racine du clone,
-> à côté de `agent_chat.py`. Pas de coffre ? Lance `python setup_coffre.py`.
-
-### 3. Construire et lancer
-
-```powershell
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
+cd "C:\chemin\MarexGen"            # racine du projet comme répertoire courant
 .\win\build\bin\MarexGen.exe
 ```
 
-Le script vérifie tout (messages en français), installe les dépendances Python et
-Chromium, puis produit le `.exe`. Des notes de build complètes (prérequis détaillés,
-dépannage : état « épuisé », chemins Python avec espaces, Chromium absent) sont
-fournies dans le dossier `doc/` du projet.
+Premier lancement : création du coffre dans l'UI + saisie d'au moins une clé API.
+
+## 🗂️ Documentation
+
+| Document | Rôle |
+|---|---|
+| [`Docs publics/INSTALLATION.md`](Docs%20publics/INSTALLATION.md) | Installer / builder / mettre à jour / désinstaller |
+| [`Docs publics/GUIDE-UTILISATEUR.md`](Docs%20publics/GUIDE-UTILISATEUR.md) | Fonctionnalités, panneaux, commandes slash |
+| [`Docs publics/ARCHITECTURE.md`](Docs%20publics/ARCHITECTURE.md) | Composants, IPC, flux de données |
+| [`Docs publics/DEVELOPPEMENT.md`](Docs%20publics/DEVELOPPEMENT.md) | Contribuer : tests, build, conventions |
+| [`Docs publics/SECURITE.md`](Docs%20publics/SECURITE.md) | Coffre, clés, partage, limites |
+| [`Docs publics/DEPANNAGE-FAQ.md`](Docs%20publics/DEPANNAGE-FAQ.md) | Erreurs classiques et solutions |
+| [`Docs publics/ROADMAP-STATUT.md`](Docs%20publics/ROADMAP-STATUT.md) | État livré / limites connues / suite |
+
+> Les docs internes (conception, plans, runbooks, mémoire d'implémentation)
+> vivent dans `Docs Prive/`, **ignoré de git** — jamais publié.
 
 ## 🗂️ Structure du dépôt
 
 | Dossier | Rôle |
 |---|---|
-| `agent_chat.py`, `navigateur.py` | le backend CLI (INCHANGÉ — le pont l'importe) |
-| `src/` | le pont Python : protocole IPC, événements, monkeypatchs, sessions |
-| `win/` | l'app Windows : Go (supervision + bindings Wails) et `frontend/` (React/TS) |
-| `tests/` | tests Python du pont (+ harnais d'intégration Go : `win/bridge/`) |
-| `data/sessions/` | les conversations sauvegardées (local, non versionné) |
-| `coffre.enc` | tes secrets chiffrés (local, **jamais versionné**) |
-| `scripts/` | build Windows, pont en mode debug |
-| `doc/` | conception, plan, notes de build, prototype visuel |
+| `agent_chat.py`, `navigateur.py` | backend CLI (gelé — le pont l'importe) |
+| `src/` | le pont Python : IPC, événements, monkeypatchs, sessions, mémoire, réglages |
+| `win/` | app Windows : Go (supervision, bindings, partage, dictée) + `frontend/` React/TS |
+| `tests/` | tests Python du pont (+ intégration Go dans `win/bridge/`) |
+| `scripts/` | build Windows, assemblage portable, outils coffre/pont |
+| `Docs publics/` | documentation publique (versionnée) |
+| `Docs Prive/` | documentation interne (ignorée) |
+| `data/` | sessions, mémoire, réglages, vocaux (locaux, non versionnés) |
+| `coffre.enc` | secrets chiffrés (local, **jamais versionné**) |
 
 ## 🛠️ Développement
 
-```powershell
-venv/bin/pytest              # tests du pont (machine de dev)
-go test ./...                # supervision + bindings (dans win/)
-go test -tags integration ./...   # intégration bout-en-bout (pont réel)
-npm test -- run              # frontend (dans win/frontend/)
+```bash
+venv/bin/pytest                     # tests du pont (machine de dev)
+cd win && go test ./...             # supervision + bindings
+cd win && go test -tags integration ./...
+cd win/frontend && npm test -- run  # frontend
+cd win/frontend && npm run build && npm run lint
 ```
 
-Le mode de travail : chaque brique est revue indépendamment avant d'être intégrée ;
-les décisions de conception vivent dans [`doc/`](doc/) et les retours de terrain
-dans `.brain/`.
+Le mode de travail : chaque brique est revue indépendamment avant intégration ;
+les décisions vivent dans `Docs Prive/historique/`, l'état dans
+`Docs publics/ROADMAP-STATUT.md`.
 
 ## 🔒 Sécurité
 
-- Le mot de passe du coffre ne passe **jamais** par argv ni dans les logs — uniquement
-  dans le canal local entre l'app et le pont.
-- Aucun port exposé au réseau : le partage téléphone n'écoute qu'en loopback
-  (127.0.0.1, port éphémère) avec token Bearer régénéré à chaque partage — sans
-  token, 401 avant tout contact avec SAM. Seul le tunnel chiffré E2E sort ; l'URL
-  publique n'est pas un mot de passe (route devinable) : arrête le partage après usage.
-- Les clés API restent dans le coffre chiffré ; l'app ne fait que déchiffrer en mémoire.
-- Le backend n'a pas été modifié : ce qui marchait en CLI marche à l'identique.
+- Le mot de passe du coffre ne passe **jamais** par argv ni dans les logs —
+  uniquement le canal local entre l'app et le pont.
+- Clés API dans le coffre chiffré (Fernet, v2 scrypt + sel, lecture v1/v2) ;
+  jamais affichées dans l'application.
+- Aucun port exposé au réseau : partage loopback + jeton régénéré ; sans jeton,
+  401 avant tout contact avec l'agent.
+- Les permissions sont des **consignes par tour**, pas un sandbox OS — détail
+  et limites dans `Docs publics/SECURITE.md`.
 
-## 🗺️ Feuille de route
+## 🗺️ État du projet
 
-- [x] **Phase 1** — chat, sessions, scrollback, multi-modèles, sécurité
-- [x] **Phase 2 (partiel)** — [Browse](https://opencode.ai/product/browse) (l'agent pilote ton
-  vrai navigateur avec tes logins, handoff 2FA), [OpenTunnel](https://opentunnel.xyz)
-  (partage téléphone : code conservé mais **inactif sur Windows** — amont v0.7.0
-  Unix-only vérifiée 2026-12-04 : aucun binaire Windows via npm/cargo/GitHub),
-  [Hex](https://anoma.ly/hex) (dictée vocale locale : bouton micro, transcription insérée)
-- [ ] **Phase 2 (reste)** — rien : phase 2 livrée (Browse-1 + Tunnel-1 + Hex-1)
-- [ ] Paramètres (thème, modèle par défaut, gestion du coffre)
+L'état livré, les limites connues (OpenTunnel Unix-only, Browse optionnel,
+exe non signé) et la suite sont dans
+[`Docs publics/ROADMAP-STATUT.md`](Docs%20publics/ROADMAP-STATUT.md).
 
 ---
 

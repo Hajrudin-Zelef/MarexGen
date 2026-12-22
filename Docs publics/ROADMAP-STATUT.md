@@ -1,0 +1,61 @@
+# État du projet & feuille de route — MarexGen
+
+Dernière mise à jour : **2026-12-22** (commits `a4f9da2` → `5c79aec` + docs).
+Ce document reflète l'état livré et les limites connues ; l'architecture est
+dans `ARCHITECTURE.md`.
+
+---
+
+## 1. Livré
+
+| Bloc | État | Détails |
+|---|---|---|
+| **Phase 1 — chat** | ✅ livré | streaming, scrollback OpenCode, sessions persistées, méta complète, modèles multi-fournisseurs + bascule auto, coffre, sécurité |
+| **Paramètres & capacités** | ✅ livré | 11 sections (thème/palettes, agent, navigateur, dictée, API, compétences, crédit, coffre, FAQ, connecteurs, remote), permissions, volet d'écriture |
+| **Mémoire par session** | ✅ livré | store `data/memoires/`, garde-fous de suppression, global archivé |
+| **Commandes slash** | ✅ livré | 17 commandes + autocomplétion + panneau Aide |
+| **Browse (navigateur réel)** | ✅ livré | binaire `browse` + repli Chromium honnête (Windows : pas de Smart App Control signé) |
+| **Hex (dictée/vocal)** | ✅ livré | micro, barre d'enregistrement, mode Dicter/Vocal |
+| **Remote (partage téléphone)** | ⚠️ livré mais inactif sur Windows | OpenTunnel amont **Unix-only** (aucun binaire Windows) — UI repli honnête |
+| **Portable plug-and-play** | ✅ livré | bundle avec Python/Chromium embarqués, `scripts/assembler-portable.ps1`, données → `%APPDATA%\MarexGen`, premier lancement crée le coffre |
+| **DeepSeek V4.1 Flash 1214** | ✅ livré | OpenRouter `deepseek/deepseek-v4.1-flash-1214` + tarifs, DeepSeek direct `deepseek-flash`, OpenCode Go `deepseek-v4.1-flash` |
+| **Repliage de la sidebar** | ✅ livré | bouton discret + mini-bouton de rouverture, état mémorisé |
+| **Coffre v2 (scrypt)** | ✅ livré | KDF scrypt + sel, lecture v1+v2, script de conversion |
+
+## 2. Santé (vérifications automatisées, dernier passage)
+
+| Suite | Résultat |
+|---|---|
+| `venv/bin/pytest -q` | **186 passed** |
+| `go test ./...` | **ok** (5 packages) |
+| `go test -tags integration ./...` | **ok** |
+| `go vet ./...` | **clean** |
+| `npm test -- run` | **219 passed**, exit 0 |
+| `npm run build` | **exit 0** |
+| `npm run lint` (oxlint) | **exit 0** (2 warnings préexistants : fast-refresh dans `Modeles.tsx` / `BarreSaisie.tsx`) |
+
+## 3. Limites connues (assumées)
+
+- **OpenTunnel** : amont v0.7.0 Unix-only — pas de partage téléphone actif sur
+  Windows jusqu'à une release Windows de l'amont (code conservé).
+- **Browse** : binaire externe non signé ; Smart App Control peut bloquer →
+  repli Chromium (documenté dans `DEPANNAGE-FAQ.md`).
+- **Permissions** : consignes par tour, **pas un sandbox OS** (`SECURITE.md`).
+- **Exe non signé** : SmartScreen peut demander « Exécuter quand même ».
+- **Tests Go portables** : `scripts/assembler-portable.ps1` est validé sur la
+  machine Windows (pas de PowerShell sur la machine de dev Linux).
+
+## 4. Suite envisagée (priorité indicative)
+
+1. **Setup.exe / installateur** (aujourd'hui : bundle portable à copier).
+2. Revue de code finale des « deferred » mineurs (teardown patches non-LIFO,
+   fsync des écritures, drain EOF…). Détails dans `Docs Prive/STATUT.md`.
+3. OpenTunnel : suivre l'amont pour une éventuelle release Windows.
+4. Améliorations UI selon retours (le repliage sidebar vient d'arriver).
+
+## 5. Comment lire le reste
+
+- Installation / usage : `INSTALLATION.md`, `GUIDE-UTILISATEUR.md`.
+- Dépannage : `DEPANNAGE-FAQ.md`.
+- Détails internes, historique, runbooks : `Docs Prive/` (hors git, jamais
+  publié) — voir `Docs Prive/STATUT.md`.

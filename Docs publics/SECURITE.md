@@ -1,0 +1,84 @@
+# Sécurité de MarexGen
+
+Ce document décrit les garanties, les limites et les bonnes pratiques. Il ne
+contient **aucun secret** : uniquement des procédures et des noms de
+variables.
+
+---
+
+## 1. Le coffre chiffré
+
+- Toutes les clés API et le mot de passe applicatif vivent dans **`coffre.enc`**,
+  un fichier chiffré Fernet local (jamais dans le dépôt, jamais synchronisé).
+- **Format v2 (défaut actuel)** : KDF `scrypt` (n=2¹⁵, r=8, p=1, stdlib
+  Python), sel de 16 octets, enveloppe JSON versionnée `{"v": 2, …}`.
+- **Format v1 (historique)** : encore lu automatiquement (dual-read, exception
+  documentée testée octet-à-octet). Convertir avec
+  `python scripts/convertir-coffre-v2.py` (fait un backup `.v1.bak`).
+- Le mot de passe n'est **jamais** passé en argument de ligne de commande, ni
+  écrit dans les logs : uniquement le canal IPC local entre l'app et le pont.
+- Le déchiffrement se fait **en mémoire uniquement** ; l'application n'affiche
+  jamais les clés (le panneau Coffre ne montre que le statut).
+
+## 2. Clés API des fournisseurs
+
+| Fournisseur | Variable / forme | Stockage |
+|---|---|---|
+| OpenRouter | `OPENROUTER_API_KEY`, clé `sk-or-…` | coffre |
+| DeepSeek | `DEEPSEEK_API_KEY`, clé `sk-…` | coffre |
+| OpenCode Go | clé console OpenCode | coffre |
+
+Bonne pratique : une clé par fournisseur, rotation possible sans toucher au
+code (saisie dans l'UI ou `python setup_coffre.py`).
+
+## 3. Partage téléphone (Remote)
+
+- Serveur HTTP en **loopback uniquement** (127.0.0.1, port éphémère), jamais
+  exposé au réseau.
+- Jeton **Bearer de 32 octets régénéré à chaque partage** ; sans jeton → 401
+  avant tout contact avec l'agent.
+- Le tunnel chiffré OpenTunnel a une URL publique : ce n'est **pas** un mot de
+  passe (route devinable) — **arrête le partage après usage**.
+- **Limite Windows** : OpenTunnel amont v0.7.0 est Unix-only (aucun binaire
+  Windows npm/cargo/GitHub, vérifié 2026-12-04) ; sur Windows, le partage est
+  inactif et l'UI affiche un repli honnête.
+
+## 4. Permissions : des consignes, pas un sandbox
+
+- Les permissions (`auto` / `lecture` / `écriture`) sont des **consignes
+  injectées à chaque tour** dans le prompt de l'agent — pas un sandbox OS.
+- En mode écriture, un **volet de confirmation** s'ouvre avant toute écriture
+  probable (fichiers, commandes destructives) ; « autoriser cette session » est
+  en RAM seulement.
+- Le défaut pour un nouvel install est **lecture seule** ; `auto` est un choix
+  explicite.
+- Conséquence honnête : l'agent reste un processus Python de confiance — ne
+  lancez pas l'application si vous ne faites pas confiance aux clés/API que vous
+  y configurez.
+
+## 5. Données et vie privée
+
+- Sessions, mémoire, réglages et vocaux restent **localement** (mode dev :
+  `data/` ; portable : `%APPDATA%\MarexGen`). Aucun envoi réseau de ces
+  données, sauf les requêtes explicites vers les fournisseurs de modèles.
+- Le frontend utilise `localStorage` uniquement pour des miroirs d'interface
+  (thème, palette, largeurs, session active, repli sidebar) — **jamais de
+  secret**.
+- Aucun secret dans les documents publics (`Docs publics/`, `README.md`) :
+  uniquement des noms de variables et des procédures.
+
+## 6. Supply chain / build
+
+- Dépendances Python **épinglées** (`requirements.txt`) — notamment
+  `open-interpreter==0.4.3` (internes utilisés) et `setuptools<81`
+  (`pkg_resources` requis).
+- `win/go.mod` épingle Wails `v2.17.1` ; frontend épinglé via `package-lock.json`.
+- Le `.exe` est **non signé** (pas de certificat) : Windows SmartScreen peut
+  demander « Exécuter quand même » au premier lancement — normal pour un
+  projet local. Le binaire Browse (navigateur réel) a le même cas de figure.
+- Le dépôt est privé GitHub ; `coffre.enc`, `data/`, les clés et les docs
+  internes (`Docs Prive/`) ne sont jamais commités.
+
+---
+
+*Voir aussi : `INSTALLATION.md`, `ARCHITECTURE.md`, `DEPANNAGE-FAQ.md`.*

@@ -1,0 +1,120 @@
+# Architecture de MarexGen
+
+Vue d'ensemble des composants, du flux de données et des contrats. Cette page
+est une carte : les détails canoniques vivent dans le code et les contrats
+testés (`tests/`, `win/*_test.go`).
+
+---
+
+## 1. Le principe
+
+MarexGen n'est **pas** un agent réécrit : c'est une **enveloppe** autour du
+backend CLI existant (`agent_chat.py` + `navigateur.py`), qui reste le cerveau
+(Open Interpreter + litellm). Le frontend ne parle jamais au backend
+directement : tout passe par un pont Python supervisé.
+
+```
+┌──────────────────────────────┐        ┌─────────────────────────┐
+│  MarexGen.exe                │  JSON  │  src/bridge.py (pont)   │
+│  Go + Wails (WebView2)       │ ◄────► │  importe le backend     │
+│  interface React/TS          │  Lines │  INCHANGÉ (sauf dual-   │
+└──────────────────────────────┘        │  read coffre, exception)│
+                                        └───────────┬─────────────┘
+                                                    │ import
+                                          ┌─────────▼─────────────┐
+                                          │  agent_chat.py        │
+                                          │  navigateur.py        │
+                                          └───────────────────────┘
+```
+
+- **`agent_chat.py` / `navigateur.py`** : backend CLI. Jamais modifiés, sauf
+  l'exception documentée (lecture dual v1+v2 du coffre) — voir `DEVELOPPEMENT.md`.
+- **`src/`** : le pont. Il importe le backend et **monkeypatche** à l'exécution
+  ses symboles terminal (`Rendu`, `proposer_suite`, `Surveillant`,
+  `load_coffre`) pour émettre des événements JSON Lines au lieu d'afficher
+  dans un terminal.
+- **`win/`** : l'app de bureau Wails. Elle supervise le pont (relance avec
+  backoff, état « épuisé » après 5 échecs), expose les bindings au frontend et
+  relaie les événements `pont:*` en 1:1.
+
+## 2. Protocole IPC (JSON Lines)
+
+- Une ligne = `{"name": str, **args}` UTF-8, `\n` final. Version de protocole : 1.
+- Commandes Go → pont : `authenticate`, `send`, `set_model`, `list_models`,
+  `open_session`, `new_session`, `delete_session`, `stop`, `continue`,
+  `compact`, `memory_*`, `contexte_info`, `settings_get/set`, `browse_statut`,
+  `coffre_statut`, `coffre_creer`… — chacune avec un `id` posé par l'app Go
+  (corrélation ; le pont ne crée jamais d'id).
+- Réponses : `{"name": "ok"/"erreur", "id": …, …}`. Événements purs (sans id) :
+  `tour_debut`, `texte_delta`, `exec_output`, `statut`, `tour_fin {meta}`,
+  `session_chargee {titre, messages}`, `suite_proposee`, `erreur`,
+  `autorisation_demandee`, `pont:crash {tentative}`…
+- `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
+  backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
+
+## 3. Composants Go (`win/`)
+
+| Package | Rôle |
+|---|---|
+| `win/` (main, app.go) | bootstrap Wails, bindings, relais `pont:*`, ré-auth après crash |
+| `win/bridge/` | `Pont` (spawn du pont, IPC, kill sur ligne trop longue), `Superviseur` (5 tentatives, backoff 1→2→4 s, état épuisé), tests d'intégration sur pipes |
+| `win/chemins/` | mode bundle : détection `EstBundle` (`src/bridge.py` à côté de l'exe), données → `%APPDATA%\MarexGen`, env `MAREXGEN_DATA`/`MAREXGEN_COFFRE` |
+| `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
+| `win/dictee/` | détection binaire `hex`, dictée `start/stop --print`, code 4 = silence |
+| `win/frontend/` | React/TS strict, Vite, Vitest ; `wails.ts` = seam typé des bindings |
+
+## 4. Frontend (`win/frontend/src/`)
+
+- **`Chat.tsx`** : seul propriétaire des souscriptions `pont:*`, état global,
+  grille (sidebar + zone de chat + panneau), repliage sidebar, sélecteur de
+  modèles, volet de permission.
+- **`scrollback/`** : réducteur pur + `AutoFollow` (verrou d'événements pur).
+- **`components/`** : Sidebar, Conversation, BarreSaisie, VoletAutorisation,
+  panneaux (Mémoire, Contexte, Paramètres…), PoigneeRedim.
+- **`slash.ts`** : registre des 17 commandes slash (autocomplétion + Aide).
+- **`parametres.ts`** : types/défauts/palettes/permissions/modes audio.
+- **CSS** : `theme.css` (clair/sombre + 7 palettes), `chat.css`, `menus.css`,
+  `effets.css` (transitions + `prefers-reduced-motion`).
+
+## 5. Données et état
+
+| Donnée | Emplacement | Propriétaire |
+|---|---|---|
+| Sessions | `data/sessions/*.json` (mode dev) / `%APPDATA%\MarexGen\sessions` (portable) | pont (`bridge_sessions.py`) |
+| Mémoire par session | `data/memoires/*.txt` | pont (`bridge_memoires.py`) |
+| Réglages | `data/parametres.json` | pont (`bridge_settings.py`, listes blanches) |
+| Coffre chiffré | `coffre.enc` (dev) / `coffre.enc` dans le dossier data (portable) | pont (`bridge_coffre.py`) |
+| Frontend (miroirs) | `localStorage` (thème, palette, largeurs, session active, repli sidebar) | frontend, jamais de secret |
+
+Écritures atomiques (`.tmp` → `os.replace`) avec retries Windows (WinError 5) ;
+checkpoint **avant** l'émission de `tour_fin` (le point le plus sensible, prouvé
+par tests).
+
+## 6. Flux d'un tour
+
+1. L'utilisateur envoie un message → commande `send` (id posé par l'app).
+2. Le pont injecte le message (file d'attente si un tour est en cours) et
+   appelle `executer_tour` (backend inchangé).
+3. Les chunks deviennent des événements : `texte_delta` / `exec_output`
+   (throttlés à 20/s) → relais Go → frontend (réducteur scrollback).
+4. Le bloc de code est analysé : si écriture probable → volet de confirmation
+   **avant** exécution (permission = consigne par tour, pas un sandbox OS).
+5. `tour_fin {meta}` : checkpoint de la session **puis** événement (ordre
+   critique) → UI met à jour sessions et méta.
+6. Si un modèle échoue (timeout, solde, refus) → pause + bascule automatique
+   sur le modèle suivant (`agent_chat.py`, slots).
+
+## 7. Sécurité et limites structurelles
+
+- Clés API dans un coffre chiffré Fernet (v2 par défaut : scrypt + sel,
+  lecture v1/v2) ; mot de passe jamais en argv ni dans les logs.
+- Partage téléphone : loopback + jeton Bearer régénéré ; OpenTunnel amont
+  Unix-only → inactif sur Windows (repli honnête dans l'UI).
+- Permissions = consignes injectées dans le prompt, pas un sandbox OS.
+- Navigateur : Chromium Playwright embarqué (bundle) ou système ; Browse
+  (vrai navigateur avec logins) = binaire externe optionnel.
+
+---
+
+*Voir aussi : `INSTALLATION.md`, `GUIDE-UTILISATEUR.md`, `DEVELOPPEMENT.md`,
+`SECURITE.md`.*
