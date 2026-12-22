@@ -57,8 +57,8 @@ directement : tout passe par un pont Python supervisé.
 
 | Package | Rôle |
 |---|---|
-| `win/` (main, app.go) | bootstrap Wails, bindings, relais `pont:*`, ré-auth après crash |
-| `win/bridge/` | `Pont` (spawn du pont, IPC, kill sur ligne trop longue), `Superviseur` (5 tentatives, backoff 1→2→4 s, état épuisé), tests d'intégration sur pipes |
+| `win/` (main, app.go) | bootstrap Wails, bindings, relais `pont:*`, ré-auth après crash, **détection d'un pont gelé** (ping toutes les 30 s après auth_ok, réponse attendue 15 s, 3 échecs → kill, sauf si événement récent < 90 s) |
+| `win/bridge/` | `Pont` (spawn du pont, IPC, kill sur ligne trop longue, `Tuer()` sans grâce), `Superviseur` (5 tentatives, backoff 1→2→4 s, état épuisé), **kill d'arbre de processus** (`tuerArbre` : groupe POSIX / `taskkill /T` Windows → Chromium/Playwright ne deviennent jamais orphelins), tests d'intégration sur pipes |
 | `win/chemins/` | mode bundle : détection `EstBundle` (`src/bridge.py` à côté de l'exe), données → `%APPDATA%\MarexGen`, env `MAREXGEN_DATA`/`MAREXGEN_COFFRE` |
 | `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
 | `win/dictee/` | détection binaire `hex`, dictée `start/stop --print`, code 4 = silence |
@@ -118,6 +118,11 @@ coût de `lister()` ne dépend plus de la taille des historiques.
    un modèle qui a **déjà commencé à répondre** n'est jamais coupé. Le
    calcul des messages compacts est fait **en une passe** (tailles calculées
    une fois, total mis à jour par soustraction — pas de recalcul en boucle).
+7. **Vigie du pont** : après le premier `auth_ok`, une commande `ping` part
+   toutes les 30 s (réponse attendue en 15 s ; jamais pendant un
+   `authenticate` en attente). 3 échecs d'affilée **et** aucun événement du
+   pont depuis 90 s → kill de tout l'arbre de processus, le superviseur
+   relance et l'app se ré-authentifie (comme après un crash).
 
 ## 7. Sécurité et limites structurelles
 

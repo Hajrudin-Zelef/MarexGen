@@ -26,6 +26,7 @@ répertoire de travail ; rotation à 5 Mo, un ancien `pont.log.1` conservé).
 | Dépendances manquantes | `pip install -r requirements.txt` (ou relance `build-windows.ps1`) |
 | Mauvais répertoire courant | La racine du projet doit être le CWD ; sinon `-travail` explicite |
 | WebView2 absent | Installe le runtime WebView2 (lien dans `INSTALLATION.md`) |
+| L'app ne répond plus (aucun texte, boutons inertes) | pont gelé | Détecté automatiquement (ping toutes les 30 s, 3 échecs → kill de l'arbre + relance) ; si le bandeau propose **Relancer l'agent**, clique dessus |
 
 ## 2. « go build » ne produit qu'un stub
 

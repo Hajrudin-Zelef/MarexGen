@@ -38,7 +38,9 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
 - Sous chaque réponse : ligne méta (modèle · temps · tokens · cache · coût).
 - **Bandeau de crash** : si le pont est relancé, la session est rechargée et
   le bandeau propose de le fermer ; après 5 échecs rapprochés, un bouton
-  **Relancer l'agent** relance la supervision manuellement.
+  **Relancer l'agent** relance la supervision manuellement. Un pont **gelé**
+  (plus aucune réponse) est aussi détecté automatiquement (ping toutes les
+  30 s) puis tué et relancé — aucun réglage de ta part.
 - **Volet de confirmation** : s'il reste sans réponse 10 minutes, il est fermé
   avec un **refus explicite** (jamais un tour gelé ni une action continuée à
   ta place).
