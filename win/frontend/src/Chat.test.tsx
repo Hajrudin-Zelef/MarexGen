@@ -84,14 +84,20 @@ afterEach(() => {
 })
 
 // connecter : passe l'écran de connexion (auth_ok) et attend le chat.
-async function connecter(): Promise<void> {
+// `sansSidebar` : la colonne est repliée au montage (état localStorage) — on
+// attend alors le bouton de dépliage au lieu du titre de la liste de sessions.
+async function connecter(options: { sansSidebar?: boolean } = {}): Promise<void> {
   vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
   render(<App />)
   // Routage premier lancement (Task 4) : attendre la réponse CoffreExiste
   // (coffre configuré ici → Login) avant de remplir le formulaire.
   fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
   fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-  await screen.findByText('Sessions récentes')
+  if (options.sansSidebar) {
+    await screen.findByRole('button', { name: 'Déplier la barre latérale' })
+  } else {
+    await screen.findByText('Sessions récentes')
+  }
   // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
   // leur enregistrement, sinon le premier emettre() du test peut courir avant
   // que l'effet n'ait flushé (flocon observé au hasard selon la machine).
@@ -1992,6 +1998,44 @@ describe('sidebar : icône actualiser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actualiser l’application' }))
 
     expect(app.actualiser).toHaveBeenCalledOnce()
+  })
+})
+
+describe('sidebar : repliage (bouton discret)', () => {
+  it('bouton replie la colonne, persiste l’état, petit bouton rouvre', async () => {
+    await connecter()
+
+    const replier = screen.queryByRole('button', { name: 'Replier la barre latérale' })
+    expect(replier).toBeTruthy()
+    fireEvent.click(replier as HTMLElement)
+
+    expect(document.querySelector('.colonne-gauche')).toBeNull()
+    const ecran = document.querySelector('.ecran-chat') as HTMLElement
+    expect(ecran.style.gridTemplateColumns).toContain('0px')
+    expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('1')
+
+    const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
+    expect(deplier).toBeTruthy()
+    fireEvent.click(deplier as HTMLElement)
+
+    expect(document.querySelector('.colonne-gauche')).not.toBeNull()
+    expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('0')
+  })
+
+  it('état replié restauré au montage avec la largeur d’origine', async () => {
+    localStorage.setItem('marexgen:sidebar-repliee', '1')
+    localStorage.setItem('marexgen:sidebar-largeur', '310')
+    await connecter({ sansSidebar: true })
+
+    expect(document.querySelector('.colonne-gauche')).toBeNull()
+    const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
+    expect(deplier).toBeTruthy()
+
+    fireEvent.click(deplier as HTMLElement)
+    expect(document.querySelector('.colonne-gauche')).not.toBeNull()
+    const ecran = document.querySelector('.ecran-chat') as HTMLElement
+    expect(ecran.style.gridTemplateColumns).toContain('310px')
+    expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('0')
   })
 })
 

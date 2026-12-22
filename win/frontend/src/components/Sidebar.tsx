@@ -24,6 +24,7 @@ interface SidebarProps {
   surActualiser: () => void
   largeur: number
   surLargeur: (largeur: number) => void
+  surReplier: () => void
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
@@ -120,6 +121,7 @@ export default function Sidebar({
   surActualiser,
   largeur,
   surLargeur,
+  surReplier,
 }: SidebarProps) {
   return (
     <aside className="colonne-gauche">
@@ -132,6 +134,15 @@ export default function Sidebar({
         cote="droite"
         surLargeur={surLargeur}
       />
+      <button
+        type="button"
+        className="bouton-replier-sidebar"
+        aria-label="Replier la barre latérale"
+        title="Replier la barre latérale"
+        onClick={surReplier}
+      >
+        «
+      </button>
       <img src={logo} alt="Logo MarexGen" className="logo-colonne" />
       <nav>
         <button

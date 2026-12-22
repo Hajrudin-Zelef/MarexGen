@@ -168,12 +168,40 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
     return bornee
   }
 
+  function lireRepli(cle: string): boolean {
+    try {
+      return localStorage.getItem(cle) === '1'
+    } catch {
+      return false
+    }
+  }
+
+  function ecrireRepli(cle: string, replie: boolean): void {
+    try {
+      localStorage.setItem(cle, replie ? '1' : '0')
+    } catch {
+      // Stockage indisponible : repli de session seulement.
+    }
+  }
+
   const [largeurSidebar, setLargeurSidebar] = useState(() =>
     lireLargeur('marexgen:sidebar-largeur', 250, 180, 420),
   )
   const [largeurPanneau, setLargeurPanneau] = useState(() =>
     lireLargeur('marexgen:panneau-largeur', 340, 260, 640),
   )
+  // Repli de la colonne gauche (bouton discret) : état mémorisé, la largeur
+  // choisie est conservée et restaurée au dépliage.
+  const [sidebarRepliee, setSidebarRepliee] = useState(() =>
+    lireRepli('marexgen:sidebar-repliee'),
+  )
+
+  const basculerSidebar = useCallback(() => {
+    setSidebarRepliee((v) => {
+      ecrireRepli('marexgen:sidebar-repliee', !v)
+      return !v
+    })
+  }, [])
 
   const changerLargeurSidebar = useCallback((n: number) => {
     setLargeurSidebar(ecrireLargeur('marexgen:sidebar-largeur', n, 180, 420))
@@ -945,27 +973,45 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       className="ecran-chat"
       data-theme={parametres.theme}
       data-palette={parametres.palette}
-      style={{ gridTemplateColumns: `${largeurSidebar}px minmax(0, 1fr)` }}
+      style={{
+        gridTemplateColumns: sidebarRepliee
+          ? '0px minmax(0, 1fr)'
+          : `${largeurSidebar}px minmax(0, 1fr)`,
+      }}
     >
-      <Sidebar
-        sessions={sessions}
-        panneauActif={panneau}
-        surPanneau={ouvrirPanneauMenu}
-        surNouvelleSession={nouvelleSession}
-        surOuvrirSession={ouvrirSession}
-        surDemanderSuppression={demanderSuppression}
-        surRenommerSession={renommerSession}
-        modeleActif={modeleActif}
-        relance={relance}
-        surDeconnexion={async () => {
-          await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
-          surDeconnexion()        // retour à l'écran de connexion
-        }}
-        surActualiser={() => app.actualiser()}
-        largeur={largeurSidebar}
-        surLargeur={changerLargeurSidebar}
-      />
+      {!sidebarRepliee && (
+        <Sidebar
+          sessions={sessions}
+          panneauActif={panneau}
+          surPanneau={ouvrirPanneauMenu}
+          surNouvelleSession={nouvelleSession}
+          surOuvrirSession={ouvrirSession}
+          surDemanderSuppression={demanderSuppression}
+          surRenommerSession={renommerSession}
+          modeleActif={modeleActif}
+          relance={relance}
+          surDeconnexion={async () => {
+            await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
+            surDeconnexion()        // retour à l'écran de connexion
+          }}
+          surActualiser={() => app.actualiser()}
+          largeur={largeurSidebar}
+          surLargeur={changerLargeurSidebar}
+          surReplier={basculerSidebar}
+        />
+      )}
       <main className="zone-chat">
+        {sidebarRepliee && (
+          <button
+            type="button"
+            className="bouton-deplier-sidebar"
+            aria-label="Déplier la barre latérale"
+            title="Déplier la barre latérale"
+            onClick={basculerSidebar}
+          >
+            »
+          </button>
+        )}
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
             <span>Pont relancé (tentative {relance}) — la session a été rechargée automatiquement.</span>

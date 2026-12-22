@@ -75,6 +75,58 @@
   margin-bottom: 14px;
 }
 
+/* ── repliage discret de la colonne gauche (bouton « en haut, » au retour) ── */
+.bouton-replier-sidebar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 7px;
+  cursor: pointer;
+}
+
+.bouton-replier-sidebar:hover {
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border-color: var(--bordure-fine);
+}
+
+.bouton-deplier-sidebar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  color: var(--texte-secondaire);
+  background: var(--surface);
+  border: 1px solid var(--bordure-fine);
+  border-radius: 6px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+
+.bouton-deplier-sidebar:hover {
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border-color: var(--bordure);
+}
+
+.bouton-replier-sidebar:focus-visible,
+.bouton-deplier-sidebar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  color: var(--texte);
+}
+
 .colonne-gauche nav {
   display: flex;
   flex-direction: column;
