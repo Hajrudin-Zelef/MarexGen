@@ -17,6 +17,9 @@
   (v1 historique comme v2 scrypt + sel, auto-détection — lot D) ; lève ``InvalidToken``
   si le mot de passe est faux ; ni ``getpass``, ni ``sys.exit``, ni impression
   (Task 5 : ``auth_erreur``).
+- surcharge de modèles (``bridge_modeles``) : ``appliquer_patches`` pose aussi le slug
+  OpenRouter V4.1 Flash 1214 + tarif dans ``OPENROUTER_MODELES``/``PRIX`` — le backend
+  ``agent_chat.py`` reste inchangé, ``desappliquer`` restaure liste et tarifs.
 
 ``appliquer_patches(agent_chat, emettre, etat_pont)`` remplace les 4 symboles et renvoie
 ``{"desappliquer": ...}`` qui restaure les originaux (identité ``is``) et ferme sans flush
@@ -29,6 +32,7 @@ import weakref
 
 import agent_chat
 from agent_chat import Rendu
+from bridge_modeles import appliquer as appliquer_modeles
 
 PERIODE_THROTTLE = 0.05      # fenêtre de 50 ms → max 20 événements/s (Review Focus 4)
 
@@ -275,6 +279,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     agent_chat.proposer_suite = proposer_suite_pont
     agent_chat.Surveillant = SurveillantPont
     agent_chat.load_coffre = load_coffre_pont
+    restaurer_modeles = appliquer_modeles(agent_chat)   # slug OpenRouter 1214 + tarif
 
     def desappliquer():
         global _EMETTEUR, _GARDE_ECRITURE
@@ -282,6 +287,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
             throttle.annuler()              # fermeture sûre : pas d'émission après coup
         for nom, original in originaux.items():
             setattr(agent_chat, nom, original)
+        restaurer_modeles()
         _EMETTEUR = None
         _GARDE_ECRITURE = None
 

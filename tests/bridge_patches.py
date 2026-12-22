@@ -259,6 +259,31 @@ def test_desappliquer_restaure_les_4_symboles_par_identite(capsys):
     assert capté.err == ""
 
 
+def test_appliquer_patches_sert_le_deepseek_1214_openrouter(capsys):
+    """(d) Le pont sert le modèle OpenRouter V4.1 Flash 1214 sans toucher
+    à agent_chat.py : liste remplace l'ancien slug, tarif complété,
+    desappliquer() restaure l'état d'origine à l'octet près."""
+    liste_avant = agent_chat.OPENROUTER_MODELES
+    prix_avant = dict(agent_chat.PRIX)
+
+    patches = appliquer_patches(agent_chat, lambda evenement: None, {})
+    try:
+        assert "deepseek/deepseek-v4.1-flash-1214" in agent_chat.OPENROUTER_MODELES
+        assert "deepseek/deepseek-v4.1-flash" not in agent_chat.OPENROUTER_MODELES
+        assert "deepseek/deepseek-flash-latest" in agent_chat.OPENROUTER_MODELES   # secours conservé
+        assert agent_chat.PRIX["deepseek/deepseek-v4.1-flash-1214"] == (0.034, 0.009, 0.46)
+        assert agent_chat.PRIX["deepseek/deepseek-flash-latest"] == (0.034, 0.009, 0.46)
+    finally:
+        patches["desappliquer"]()
+
+    assert agent_chat.OPENROUTER_MODELES == liste_avant
+    assert agent_chat.PRIX == prix_avant
+
+    capté = capsys.readouterr()
+    assert capté.out == ""
+    assert capté.err == ""
+
+
 def test_proposer_suite_pont_bloque_et_renvoie_la_valeur(capsys):
     """Émet suite_proposee, bloque sur continuer_event, renvoie continuer_valeur (défaut True)."""
     evenements = []
