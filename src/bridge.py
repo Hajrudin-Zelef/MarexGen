@@ -436,6 +436,12 @@ class Pont:
     # déjà en deltas ; le volet n'a besoin que d'un aperçu).
     CODE_DEMANDE_MAX = 4000
 
+    # Délai maximal d'attente d'une réponse au volet (lot stabilité) : au-delà,
+    # REFUS explicite et l'UI est prévenue (attente_expiree) pour fermer le
+    # volet — jamais un tour gelé pour toujours. Injectable en test
+    # (monkeypatch de l'attribut de classe).
+    DELAI_AUTORISATION = 600.0   # 10 min
+
     def garde_ecriture(self, code, langage):
         """Porte appelée à chaque fermeture de bloc de code (RenduBrut), AVANT
         l'exécution : bloque sur ``autorisation_event`` quand une écriture
@@ -462,10 +468,18 @@ class Pont:
         evenement = threading.Event()
         self.etat_pont["autorisation_event"] = evenement
         self.etat_pont.pop("autorisation_valeur", None)
-        evenement.wait()
-        valeur = self.etat_pont.pop("autorisation_valeur",
-                                    {"autoriser": True, "session": False, "elever": False})
-        self.etat_pont.pop("autorisation_event", None)
+        if not evenement.wait(timeout=self.DELAI_AUTORISATION):
+            # Délai dépassé : REFUS explicite — le défaut autoriser=True du
+            # pop() ci-dessous ne doit JAMAIS s'appliquer sur un délai.
+            self.etat_pont.pop("autorisation_event", None)
+            self.etat_pont.pop("autorisation_valeur", None)
+            self.emettre({"name": "attente_expiree", "genre": "autorisation"})
+            valeur = {"autoriser": False, "session": False, "elever": False}
+        else:
+            valeur = self.etat_pont.pop(
+                "autorisation_valeur",
+                {"autoriser": True, "session": False, "elever": False})
+            self.etat_pont.pop("autorisation_event", None)
         if valeur.get("autoriser", True):
             if valeur.get("elever"):
                 # Repli : élévation normalement déjà appliquée par le thread

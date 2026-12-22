@@ -6,6 +6,7 @@ protocole). Jamais de print, jamais d'écriture stdout, jamais de code ANSI.
 """
 
 from agent_chat import Sortie
+from bridge_protocol import tronquer_texte_evenement
 
 
 class SortieEvenements(Sortie):
@@ -18,7 +19,8 @@ class SortieEvenements(Sortie):
     def ecrire(self, texte):
         if not texte:
             return
-        self.emettre({"name": "texte_delta", "texte": texte})
+        self.emettre({"name": "texte_delta",
+                      "texte": tronquer_texte_evenement(texte)})
 
     def ligne(self, texte=""):
         self.emettre({"name": "ligne", "texte": texte})

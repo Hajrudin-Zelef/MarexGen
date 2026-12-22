@@ -83,6 +83,21 @@ func main() {
 	// du JSON UTF-8 — forcer l'encodage.
 	pont.DefinirEnv("PYTHONIOENCODING=utf-8")
 	pont.DefinirEnv(envPont(dossierExe, donneesPortables)...)
+	// Logs du pont (lot stabilité) : stderr du pont dans pont.log du dossier
+	// de données (AppData en bundle, répertoire de travail en dev) au lieu
+	// d'os.Stderr, perdu dans l'exe GUI sans console. Rotation > 5 Mo au
+	// démarrage (bridge.OuvrirLogPont) ; échec d'ouverture = repli os.Stderr.
+	dossierLog := donneesPortables
+	if dossierLog == "" {
+		dossierLog = travailDir
+	}
+	logPont, errLog := bridge.OuvrirLogPont(dossierLog)
+	if errLog != nil {
+		log.Printf("pont.log inaccessible (%v) : stderr du pont sur la console", errLog)
+	} else {
+		pont.DefinirStderr(logPont)
+		defer logPont.Close()
+	}
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)

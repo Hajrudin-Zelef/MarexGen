@@ -28,10 +28,11 @@ type ConnexionPont interface {
 }
 
 // SurveillantPont : contrat réduit de *bridge.Superviseur — l'App consomme les
-// crashes (relais pont:crash) et l'état ; aucun autre accès.
+// crashes (relais pont:crash), l'état et la relance manuelle (lot stabilité).
 type SurveillantPont interface {
 	Crashes() <-chan int
 	Etat() string
+	Relancer() bool
 }
 
 // EmetteurEvenements : sortie d'événements vers le frontend. En prod, une
@@ -198,7 +199,13 @@ func (a *App) relais() {
 		case ev := <-a.pont.Evenements():
 			a.distribuer(ev)
 		case tentative := <-crashes:
-			a.emetteur.Emit("pont:crash", map[string]any{"tentative": tentative})
+			// etat porte "epuise" au 5e échec rapproché : le frontend
+			// affiche alors le bouton « Relancer l'agent » (lot stabilité).
+			etat := ""
+			if a.surveillant != nil {
+				etat = a.surveillant.Etat()
+			}
+			a.emetteur.Emit("pont:crash", map[string]any{"tentative": tentative, "etat": etat})
 			a.reauthentifierSiPossible()
 		case <-a.ferme:
 			return
@@ -439,6 +446,16 @@ func (a *App) EnvoyerMessage(texte string) {
 // Arreter interrompt le tour en cours (commande stop du pont).
 func (a *App) Arreter() {
 	a.envoyer(map[string]any{"name": "stop"})
+}
+
+// RelancerPont relance manuellement le pont depuis l'état épuisé du
+// superviseur (bouton « Relancer l'agent », lot stabilité) puis ré-authentifie
+// le nouveau pont comme après un crash. Sans effet si la supervision est
+// déjà active.
+func (a *App) RelancerPont() {
+	if a.surveillant != nil && a.surveillant.Relancer() {
+		a.reauthentifierSiPossible()
+	}
 }
 
 // Continuer répond à la proposition de suite (pont:suite_proposee).

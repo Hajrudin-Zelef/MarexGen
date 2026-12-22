@@ -33,8 +33,14 @@ import weakref
 import agent_chat
 from agent_chat import Rendu
 from bridge_modeles import appliquer as appliquer_modeles
+from bridge_protocol import tronquer_texte_evenement
 
 PERIODE_THROTTLE = 0.05      # fenêtre de 50 ms → max 20 événements/s (Review Focus 4)
+
+# Délai maximal d'attente d'une réponse « continuer ? » (lot stabilité) :
+# au-delà, on ne continue pas (False) et l'UI est prévenue (attente_expiree)
+# pour fermer les boutons — jamais un tour gelé pour toujours.
+DELAI_CONTINUER = 600.0      # 10 min ; injectable en test (monkeypatch)
 
 _EMETTEUR = None             # callback du pont, installé par appliquer_patches
 _GARDE_ECRITURE = None       # garde du volet (lot 2, §4bis) : (code, langage) -> None,
@@ -148,7 +154,9 @@ class RenduBrut(Rendu):
         emetteur = _EMETTEUR
         if emetteur is not None:
             self.delta_exec = ThrottleTexte(
-                lambda texte: emetteur({"name": "exec_output", "texte": texte}))
+                lambda texte: emetteur(
+                    {"name": "exec_output",
+                     "texte": tronquer_texte_evenement(texte)}))
         else:
             self.delta_exec = ThrottleTexte(sortie.ecrire)
 
@@ -264,11 +272,21 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     }
 
     def proposer_suite_pont():
-        emettre({"name": "suite_proposee"})
         evenement = etat_pont.get("continuer_event")
         if evenement is None:
+            emettre({"name": "suite_proposee"})
             return False                    # pas de mécanisme branché : ne jamais relancer en silence
-        evenement.wait()
+        # Purge AVANT de proposer : un clic « continuer » arrivé après un délai
+        # expiré laisserait l'event posé et ferait continuer la suite suivante
+        # sans que l'utilisateur l'ait vue.
+        evenement.clear()
+        etat_pont.pop("continuer_valeur", None)
+        emettre({"name": "suite_proposee"})
+        if not evenement.wait(timeout=DELAI_CONTINUER):
+            # Délai dépassé : on ne continue pas, et l'UI ferme ses boutons.
+            evenement.clear()
+            emettre({"name": "attente_expiree", "genre": "suite"})
+            return False
         valeur = etat_pont.get("continuer_valeur", True)
         evenement.clear()                   # consommé : un tour suivant rebloquera
         return bool(valeur)

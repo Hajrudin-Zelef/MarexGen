@@ -406,3 +406,66 @@ def test_load_coffre_pont_lit_le_format_v2(tmp_path, capsys):
         agent_chat.COFFRE = ancien_coffre
         patches["desappliquer"]()
     assert capsys.readouterr().out == ""
+
+
+
+def test_exec_output_geant_tronque_a_64_ko(capsys):
+    """Lot stabilité : un exec_output > 64 Ko est coupé à 64 Ko + suffixe
+    explicite (le throttle 20/s, lui, ne change pas)."""
+    from bridge_protocol import SUFFIXE_TRONCATURE, TEXTE_EVENEMENT_MAX
+
+    evenements = []
+    patches = appliquer_patches(agent_chat, evenements.append, {})
+    try:
+        rendu = agent_chat.Rendu(SortieEvenements(evenements.append),
+                                 agent_chat.Etat([]))
+        rendu.traiter({"type": "console", "format": "output", "start": True})
+        rendu.traiter({"type": "console", "format": "output",
+                       "content": "y" * (TEXTE_EVENEMENT_MAX + 5000)})
+        rendu.traiter({"type": "console", "format": "output", "end": True})
+        rendu.terminer()
+    finally:
+        patches["desappliquer"]()
+
+    sorties = [ev["texte"] for ev in evenements if ev["name"] == "exec_output"]
+    assert sorties == ["y" * TEXTE_EVENEMENT_MAX + SUFFIXE_TRONCATURE]
+    assert capsys.readouterr().out == ""
+
+
+def test_proposer_suite_delai_expire_renvoie_false(monkeypatch, capsys):
+    """Lot stabilité : sans réponse « continuer ? » dans le délai, retour
+    False (jamais un blocage sans fin) et événement attente_expiree émis
+    pour que l'UI ferme ses boutons."""
+    monkeypatch.setattr(bridge_patches, "DELAI_CONTINUER", 0.2)
+    evenements = []
+    etat_pont = {"continuer_event": threading.Event()}
+    patches = appliquer_patches(agent_chat, evenements.append, etat_pont)
+    try:
+        assert agent_chat.proposer_suite() is False
+    finally:
+        patches["desappliquer"]()
+
+    assert evenements == [
+        {"name": "suite_proposee"},
+        {"name": "attente_expiree", "genre": "suite"},
+    ]
+    assert capsys.readouterr().out == ""
+
+
+def test_proposer_suite_ignore_un_continuer_tardif(monkeypatch, capsys):
+    """Un « continuer » reçu après expiration ne doit pas valider la suite
+    suivante sans que l'utilisateur l'ait vue."""
+    monkeypatch.setattr(bridge_patches, "DELAI_CONTINUER", 0.2)
+    evenements = []
+    evenement = threading.Event()
+    etat_pont = {"continuer_event": evenement}
+    patches = appliquer_patches(agent_chat, evenements.append, etat_pont)
+    try:
+        assert agent_chat.proposer_suite() is False      # expire
+        etat_pont["continuer_valeur"] = True              # clic tardif
+        evenement.set()
+        assert agent_chat.proposer_suite() is False      # doit réexpirer
+    finally:
+        patches["desappliquer"]()
+    assert [e["name"] for e in evenements].count("attente_expiree") == 2
+    assert capsys.readouterr().out == ""

@@ -134,3 +134,63 @@ def test_session_opencode_conserve_round_trip(sessions):
     sessions.sauver(lu)
     relue = sessions.lire(s["id"])
     assert relue["session_opencode"] == s["session_opencode"]
+
+
+def test_renommer_et_sauver_en_parallele_json_final_valide(sessions):
+    """Lot stabilité : renommer() (thread lecteur) et sauver() (checkpoint,
+    thread principal) sur la même session en parallèle — tmp unique par
+    écriture, le fichier final reste un JSON valide, aucun tmp résiduel."""
+    import json
+    import threading
+
+    s = sessions.creer()
+    s["messages"] = [{"role": "user", "content": "x" * 5000}]
+    sessions.sauver(s)
+    erreurs = []
+
+    def renommer_en_boucle():
+        try:
+            for i in range(20):
+                sessions.renommer(s["id"], f"titre {i}")
+        except Exception as e:  # noqa : remontée au thread principal du test
+            erreurs.append(e)
+
+    def sauver_en_boucle():
+        try:
+            for _ in range(20):
+                sessions.sauver(dict(s))
+        except Exception as e:  # noqa
+            erreurs.append(e)
+
+    fils = [threading.Thread(target=renommer_en_boucle),
+            threading.Thread(target=sauver_en_boucle)]
+    for fil in fils:
+        fil.start()
+    for fil in fils:
+        fil.join(timeout=10.0)
+    assert not any(fil.is_alive() for fil in fils)
+    assert erreurs == []
+
+    chemin = Path(sessions.dossier) / f"{s['id']}.json"
+    final = json.loads(chemin.read_text(encoding="utf-8"))  # JSON valide
+    assert final["id"] == s["id"]
+    assert [p.name for p in Path(sessions.dossier).glob("*.tmp")] == []
+
+
+def test_sauver_fsync_avant_replace(sessions, monkeypatch):
+    """Lot stabilité : sauver() flush + fsync le tmp avant os.replace
+    (durabilité crash/coupure), dans cet ordre."""
+    import os as _os
+
+    ordre = []
+    vrai_fsync, vrai_replace = _os.fsync, _os.replace
+    monkeypatch.setattr("bridge_sessions.os.fsync",
+                        lambda fd: ordre.append("fsync") or vrai_fsync(fd))
+    monkeypatch.setattr("bridge_sessions.os.replace",
+                        lambda src, dst: ordre.append("replace") or vrai_replace(src, dst))
+
+    session = sessions.creer()
+    sessions.sauver(session)
+
+    assert ordre == ["fsync", "replace"]
+    assert sessions.lire(session["id"]) is not None

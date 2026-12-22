@@ -1,13 +1,15 @@
 """Store de sessions persistées du pont MarexGen.
 
 Un fichier JSON par session dans ``data/sessions`` (ou le dossier fourni).
-Écriture atomique : ``<id>.json.tmp`` puis ``os.replace``. Le champ
+Écriture atomique : tmp unique par écriture (pid + thread), fsync, puis
+``os.replace``. Le champ
 ``session_opencode`` fait partie de la session et est conservé tel quel
 à chaque sauvegarde/chargement.
 """
 
 import json
 import os
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -63,9 +65,14 @@ class Sessions:
         """
         session["modifié"] = _maintenant_iso()
         cible = self._chemin(session["id"])
-        tmp = cible + ".tmp"
+        # tmp unique par écriture : renommer() (thread lecteur) et le
+        # checkpoint (thread principal) peuvent sauver la même session en
+        # parallèle — un tmp partagé se marcherait dessus.
+        tmp = f"{cible}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(session, f, ensure_ascii=False, indent=2)
+            f.flush()
+            os.fsync(f.fileno())   # durable avant le replace (crash/coupure)
         for essai in range(RETRY_REPLACE):
             try:
                 os.replace(tmp, cible)

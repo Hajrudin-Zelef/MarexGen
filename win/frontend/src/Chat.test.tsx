@@ -13,6 +13,7 @@ vi.mock('./wails', () => ({
     Authentifier: vi.fn(),
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
+    RelancerPont: vi.fn(),
     Continuer: vi.fn(),
     NouvelleSession: vi.fn(),
     ListerSessions: vi.fn(),
@@ -302,6 +303,42 @@ describe('(d) pont:crash → bandeau d’information (jamais muet)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+
+  it('lot stabilité : pont épuisé → bouton « Relancer l’agent », absent sinon', async () => {
+    vi.mocked(app.RelancerPont).mockResolvedValue(undefined)
+    await connecter()
+
+    // Crash ordinaire : pas de bouton de relance manuelle.
+    emettre('crash', { tentative: 2, etat: 'actif' })
+    await screen.findByRole('alert')
+    expect(screen.queryByRole('button', { name: 'Relancer l’agent' })).toBeNull()
+
+    // Épuisement du superviseur : le bouton apparaît et appelle le binding.
+    emettre('crash', { tentative: 5, etat: 'epuise' })
+    const bouton = await screen.findByRole('button', { name: 'Relancer l’agent' })
+    fireEvent.click(bouton)
+    expect(app.RelancerPont).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Relancer l’agent' })).toBeNull())
+  })
+
+  it('lot stabilité : attente_expiree ferme le volet d’autorisation', async () => {
+    await connecter()
+
+    emettre('tour_debut')
+    emettre('autorisation_demandee', {
+      code: "open('sortie.txt', 'w').write('x')",
+      langage: 'python',
+      permission: 'ecriture',
+      mode: 'agent',
+    })
+    await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+
+    emettre('attente_expiree', { genre: 'autorisation' })
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull(),
+    )
   })
 })
 

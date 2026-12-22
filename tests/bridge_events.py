@@ -51,3 +51,18 @@ def test_ecrire_vide_n_emet_rien(capsys):
 
     assert evenements == []
     assert capsys.readouterr().out == ""
+
+
+def test_ecrire_texte_geant_tronque_a_64_ko(capsys):
+    """Lot stabilité : un texte_delta > 64 Ko est coupé à 64 Ko + suffixe
+    explicite — jamais une ligne IPC démesurée, jamais une coupe muette."""
+    from bridge_protocol import SUFFIXE_TRONCATURE, TEXTE_EVENEMENT_MAX
+
+    evenements = []
+    sortie = SortieEvenements(evenements.append)
+    sortie.ecrire("x" * (TEXTE_EVENEMENT_MAX + 5000))
+
+    assert len(evenements) == 1
+    texte = evenements[0]["texte"]
+    assert texte == "x" * TEXTE_EVENEMENT_MAX + SUFFIXE_TRONCATURE
+    assert capsys.readouterr().out == ""

@@ -70,9 +70,13 @@ func decoderLigne(brut []byte) (map[string]any, error) {
 }
 
 // newScannerLignes : scanner de lignes avec un buffer généreux — les lignes
-// du pont peuvent contenir de longues sorties d'agent.
+// du pont peuvent contenir de longues sorties d'agent et, surtout, le
+// transcript complet d'une session (session_chargee, une seule ligne) :
+// plafond à 64 Mo pour qu'une longue session se recharge sans tuer le pont.
+// Les textes de flux (texte_delta / exec_output) sont plafonnés à 64 Ko
+// côté pont (src/bridge_protocol.py), ce plafond-ci ne sert qu'au transcript.
 func newScannerLignes(r interface{ Read([]byte) (int, error) }) *bufio.Scanner {
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	sc.Buffer(make([]byte, 64*1024), 64*1024*1024)
 	return sc
 }

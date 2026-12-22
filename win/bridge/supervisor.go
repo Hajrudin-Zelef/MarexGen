@@ -14,21 +14,29 @@ const (
 // tentativesMax : nombre de tentatives de lancement avant épuisement.
 const tentativesMax = 5
 
+// seuilSainDefaut : durée de vie saine au-delà de laquelle un crash repart
+// du compteur 1 — 5 crashes étalés sur des semaines ne doivent pas épuiser
+// la supervision (lot stabilité).
+const seuilSainDefaut = 60 * time.Second
+
 // Superviseur relance le pont quand son processus meurt. Après chaque mort,
 // un événement de crash portant le compteur de tentatives (1..5) est publié
 // sur Crashes() et le pont est relancé après un backoff 1 s → 2 s → 4 s
-// (plafonné à 4 s). Après tentativesMax échecs, l'état passe à EtatEpuise et
-// la boucle s'arrête : c'est le signal pour l'UI d'afficher un échec
-// définitif. Un arrêt volontaire (Arreter) ne compte pas comme un crash.
+// (plafonné à 4 s). Un pont qui a tourné au moins seuilSain avant de mourir
+// repart du compteur 1. Après tentativesMax échecs rapprochés, l'état passe
+// à EtatEpuise et la boucle attend un Relancer() manuel (bouton UI) ou
+// l'arrêt. Un arrêt volontaire (Arreter) ne compte pas comme un crash.
 //
 // À la Task 7, la couche Wails s'abonnera à Crashes() pour émettre
 // `pont:crash` (avec le compteur) vers le frontend — tant que Wails n'est pas
 // là, Crashes() est le point d'abonnement.
 type Superviseur struct {
-	pont    ProcessusPont
-	delai   func(tentative int) time.Duration // backoff, injectable pour les tests
-	crashes chan int
-	stop    chan struct{}
+	pont      ProcessusPont
+	delai     func(tentative int) time.Duration // backoff, injectable pour les tests
+	seuilSain time.Duration                     // vie saine avant reset du compteur (tests)
+	crashes   chan int
+	stop      chan struct{}
+	relance   chan struct{} // Relancer() manuel depuis l'état épuisé
 
 	demarre    bool
 	fermerStop sync.Once
@@ -56,12 +64,14 @@ func NouveauSuperviseurPour(pont ProcessusPont) *Superviseur {
 // nouveauSuperviseur : variante interne à unité injectable, pour les tests.
 func nouveauSuperviseur(pont ProcessusPont) *Superviseur {
 	return &Superviseur{
-		pont:    pont,
-		delai:   delaiDefaut,
-		crashes: make(chan int, 16),
-		stop:    make(chan struct{}),
-		fini:    make(chan struct{}),
-		etat:    EtatActif,
+		pont:      pont,
+		delai:     delaiDefaut,
+		seuilSain: seuilSainDefaut,
+		crashes:   make(chan int, 16),
+		stop:      make(chan struct{}),
+		relance:   make(chan struct{}, 1),
+		fini:      make(chan struct{}),
+		etat:      EtatActif,
 	}
 }
 
@@ -90,10 +100,12 @@ func (s *Superviseur) Demarrer() {
 }
 
 // boucle : démarre le pont, attend sa mort, publie le crash, relance après
-// backoff — jusqu'à l'arrêt volontaire ou à l'épuisement des tentatives.
+// backoff — jusqu'à l'arrêt volontaire. À l'épuisement, elle attend un
+// Relancer() manuel (compteur reparti à 1) au lieu de mourir.
 func (s *Superviseur) boucle() {
 	defer s.fermerFini.Do(func() { close(s.fini) })
-	for tentative := 1; tentative <= tentativesMax; tentative++ {
+	tentative := 1
+	for {
 		if tentative > 1 {
 			select {
 			case <-time.After(s.delai(tentative - 1)):
@@ -106,10 +118,14 @@ func (s *Superviseur) boucle() {
 		}
 		// Une erreur de lancement (binaire absent…) est comptée comme un
 		// crash : Attendre renverra immédiatement sur un pont jamais démarré.
+		debut := time.Now()
 		_ = s.pont.Demarrer()
 		_ = s.pont.Attendre()
 		if s.estArrete() {
 			return
+		}
+		if time.Since(debut) >= s.seuilSain {
+			tentative = 1 // vie saine : ce crash repart du compteur 1
 		}
 		if tentative == tentativesMax {
 			s.mu.Lock()
@@ -118,9 +134,34 @@ func (s *Superviseur) boucle() {
 		}
 		s.emettreCrash(tentative)
 		if tentative == tentativesMax {
-			return
+			select {
+			case <-s.relance:
+				tentative = 1
+				continue
+			case <-s.stop:
+				return
+			}
 		}
+		tentative++
 	}
+}
+
+// Relancer relance manuellement la supervision depuis l'état épuisé :
+// repasse "actif", compteur à 1, la boucle repart sans backoff. Sans effet
+// (false) si la supervision est déjà active ou arrêtée.
+func (s *Superviseur) Relancer() bool {
+	s.mu.Lock()
+	if s.etat != EtatEpuise || s.arrete || !s.demarre {
+		s.mu.Unlock()
+		return false
+	}
+	s.etat = EtatActif
+	s.mu.Unlock()
+	select {
+	case s.relance <- struct{}{}:
+	default:
+	}
+	return true
 }
 
 // estArrete : arrêt volontaire déjà demandé ?

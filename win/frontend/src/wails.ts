@@ -42,6 +42,7 @@ interface AppWails {
   Authentifier(motDePasse: string): Promise<Reponse>
   EnvoyerMessage(texte: string): Promise<void>
   Arreter(): Promise<void>
+  RelancerPont(): Promise<void>
   Continuer(valeur: boolean): Promise<void>
   NouvelleSession(): Promise<void>
   ListerSessions(): Promise<SessionInfo[]>
@@ -112,6 +113,7 @@ export const app: AppWails = {
   Authentifier: (motDePasse) => bindings().Authentifier(motDePasse),
   EnvoyerMessage: (texte) => bindings().EnvoyerMessage(texte),
   Arreter: () => bindings().Arreter(),
+  RelancerPont: () => bindings().RelancerPont(),
   Continuer: (valeur) => bindings().Continuer(valeur),
   NouvelleSession: () => bindings().NouvelleSession(),
   ListerSessions: async () => (await bindings().ListerSessions()) ?? [],

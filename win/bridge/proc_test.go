@@ -16,11 +16,20 @@ import (
 func TestMain(m *testing.M) {
 	switch os.Getenv("PONT_FACTICE") {
 	case "ligne-longue":
-		// Émet une ligne de 2 Mo sans '\n' (le Scanner s'étouffe à 1 Mo),
+		// Émet une ligne de 65 Mo sans '\n' (le Scanner s'étouffe à 64 Mo),
 		// puis reste bloqué sur stdin : seul un kill côté Go peut terminer
 		// ce processus. Si le lecteur publiait la fin sans tuer, un
 		// superviseur relancerait un doublon pendant que celui-ci vit.
-		_, _ = os.Stdout.Write(bytes.Repeat([]byte("a"), 2<<20))
+		_, _ = os.Stdout.Write(bytes.Repeat([]byte("a"), 65<<20))
+		_ = os.Stdout.Sync()
+		_, _ = os.Stdin.Read(make([]byte, 1)) // bloque jusqu'au kill / EOF
+		os.Exit(0)
+	case "session-5mo":
+		// Émet un session_chargee d'environ 5 Mo en UNE ligne JSON (le
+		// transcript d'une longue session), puis reste bloqué sur stdin.
+		_, _ = os.Stdout.WriteString(`{"name":"session_chargee","texte":"`)
+		_, _ = os.Stdout.Write(bytes.Repeat([]byte("x"), 5_000_000))
+		_, _ = os.Stdout.WriteString("\"}\n")
 		_ = os.Stdout.Sync()
 		_, _ = os.Stdin.Read(make([]byte, 1)) // bloque jusqu'au kill / EOF
 		os.Exit(0)
@@ -67,7 +76,7 @@ func TestNouveauPontDecoupeGuillemets(t *testing.T) {
 	}
 }
 
-// Anomalie de revue (Important 1) : une ligne > 1 Mo fait sortir la boucle de
+// Anomalie de revue (Important 1) : une ligne > 64 Mo fait sortir la boucle de
 // lecture avec bufio.ErrTooLong alors que le processus est VIVANT. Le lecteur
 // doit tuer le pont AVANT de publier la fin : Attendre renvoie une erreur qui
 // enveloppe bufio.ErrTooLong, et le processus est mort à ce moment — le
@@ -92,8 +101,8 @@ func TestPontTueSurLigneTropLongue(t *testing.T) {
 		if !errors.Is(r.err, bufio.ErrTooLong) {
 			t.Fatalf("errFin = %v, veux une erreur enveloppant bufio.ErrTooLong", r.err)
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("Attendre bloqué 3 s : le lecteur n'a pas tué le pont sur la ligne trop longue")
+	case <-time.After(15 * time.Second):
+		t.Fatal("Attendre bloqué 15 s : le lecteur n'a pas tué le pont sur la ligne trop longue")
 	}
 
 	// Invariant anti-doublon : au moment où la fin est publiée (termine
@@ -119,18 +128,117 @@ func TestSuperviseurSurLigneTropLongue(t *testing.T) {
 	defer s.Arreter()
 
 	crashe := 0
-	deadline := time.After(3 * time.Second)
+	// 5 vies × 65 Mo à travers la pipe : deadline large (machine lente).
+	deadline := time.After(30 * time.Second)
 	for crashe < tentativesMax {
 		select {
 		case <-s.Crashes():
 			crashe++
 		case <-deadline:
-			t.Fatalf("%d crash(s) en 3 s, veux %d : la relance est bloquée ou l'ancien pont traîne", crashe, tentativesMax)
+			t.Fatalf("%d crash(s) en 30 s, veux %d : la relance est bloquée ou l'ancien pont traîne", crashe, tentativesMax)
 		}
 	}
 	// L'état epuise est posé avant l'émission du 5e crash (contrat §etat) :
 	// la réception du 5e crash garantit l'état lisible.
 	if s.Etat() != EtatEpuise {
 		t.Fatalf("etat = %q, veux %q", s.Etat(), EtatEpuise)
+	}
+}
+
+// Lot stabilité : une ligne session_chargee de ~5 Mo (transcript d'une
+// longue session) est lue intégralement, sans tuer le pont — le plafond du
+// scanner est passé de 1 Mo à 64 Mo.
+func TestPontSession5MoSansCrash(t *testing.T) {
+	t.Setenv("PONT_FACTICE", "session-5mo")
+	p := nouveauPont([]string{os.Args[0]}, "", &bytes.Buffer{})
+	if err := p.Demarrer(); err != nil {
+		t.Fatalf("Demarrer : %v", err)
+	}
+	defer p.Arreter()
+
+	e := attendreEvenement(t, p.Evenements())
+	if e["name"] != "session_chargee" {
+		t.Fatalf("name = %v, veux session_chargee", e["name"])
+	}
+	if texte, _ := e["texte"].(string); len(texte) != 5_000_000 {
+		t.Fatalf("texte = %d caractères, veux 5 000 000 (ligne tronquée ?)", len(texte))
+	}
+	// Le pont est toujours vivant : aucun crash, Attendre ne rend pas la main.
+	select {
+	case <-p.termine:
+		t.Fatal("pont mort après la ligne de 5 Mo")
+	default:
+	}
+}
+
+// Lot stabilité : pont.log tourne au démarrage quand il dépasse 5 Mo
+// (renommé pont.log.1, un seul ancien gardé), puis les écritures repartent
+// dans un pont.log neuf, en ajout.
+func TestOuvrirLogPontRotation(t *testing.T) {
+	dossier := t.TempDir()
+	chemin := dossier + string(os.PathSeparator) + "pont.log"
+	if err := os.WriteFile(chemin, bytes.Repeat([]byte("a"), 6<<20), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(chemin+".1", []byte("ancien"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := OuvrirLogPont(dossier)
+	if err != nil {
+		t.Fatalf("OuvrirLogPont : %v", err)
+	}
+	if _, err := f.WriteString("nouvelle ligne\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	ancien, err := os.Stat(chemin + ".1")
+	if err != nil {
+		t.Fatalf("pont.log.1 absent après rotation : %v", err)
+	}
+	if ancien.Size() != 6<<20 {
+		t.Fatalf("pont.log.1 = %d octets, veux %d (l'ancien log tourné)", ancien.Size(), 6<<20)
+	}
+	neuf, err := os.ReadFile(chemin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(neuf) != "nouvelle ligne\n" {
+		t.Fatalf("pont.log = %q, veux le nouveau contenu seul", neuf)
+	}
+}
+
+// Lot stabilité : sous le seuil, pas de rotation — l'ouverture ajoute au
+// fichier existant.
+func TestOuvrirLogPontSansRotation(t *testing.T) {
+	dossier := t.TempDir()
+	chemin := dossier + string(os.PathSeparator) + "pont.log"
+	if err := os.WriteFile(chemin, []byte("déjà là\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	f, err := OuvrirLogPont(dossier)
+	if err != nil {
+		t.Fatalf("OuvrirLogPont : %v", err)
+	}
+	if _, err := f.WriteString("en plus\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(chemin + ".1"); !os.IsNotExist(err) {
+		t.Fatalf("pont.log.1 créé sans rotation (err = %v)", err)
+	}
+	contenu, err := os.ReadFile(chemin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contenu) != "déjà là\nen plus\n" {
+		t.Fatalf("pont.log = %q, veux l'ajout sans rotation", contenu)
 	}
 }

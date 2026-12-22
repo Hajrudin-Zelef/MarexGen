@@ -2475,3 +2475,60 @@ def test_c4_creer_ok_puis_mauvais_mot_de_passe(pont, tmp_path, monkeypatch):
         assert p.reponse(26)["name"] == "auth_erreur"
     finally:
         _restaurer_coffre(avant)
+
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot stabilité 1 : ligne IPC géante + attente d'autorisation bornée
+# ═════════════════════════════════════════════════════════════════
+def test_lot1_session_5_mo_se_recharge_sans_crash(pont, tmp_path):
+    """Une session dont le transcript fait ~5 Mo part en UNE ligne
+    session_chargee : le pont l'émet intégralement (le scanner Go accepte
+    désormais 64 Mo, voir win/bridge/ipc_test.go) et reste vivant après."""
+    store = Sessions(str(tmp_path / "sessions"))
+    s = store.creer()
+    s["titre"] = "Énorme"
+    gros = "x" * 5_000_000
+    s["messages"] = [
+        {"role": "user", "type": "message", "content": gros},
+        {"role": "assistant", "type": "message", "content": "réponse"},
+    ]
+    s["historique"] = [{"user": "…", "agent": "réponse"}]
+    store.sauver(s)
+
+    p = pont(sessions=store)
+    authentifier(p, 1)
+    p.push({"name": "open_session", "id": 2, "session": s["id"]})
+    assert p.reponse(2)["name"] == "ok"
+    ev = p.nom("session_chargee", titre="Énorme")
+    assert len(ev["messages"][0]["content"]) == 5_000_000
+    assert ev["messages"][1]["content"] == "réponse"
+
+    # Le pont survit : un tour normal passe après le rechargement géant.
+    p.push({"name": "send", "id": 3, "texte": "bonjour"})
+    assert p.reponse(3)["name"] == "ok"
+    assert p.nom("tour_fin")["meta"]["repondu"] is True
+
+
+def test_lot1_autorisation_delai_expire_refus_explicite(pont, monkeypatch):
+    """Sans réponse au volet dans le délai : REFUS explicite (jamais le
+    défaut autoriser=True), attente_expiree émis pour fermer le volet côté
+    UI, tour terminé sans exécution."""
+    monkeypatch.setattr(PontReel, "DELAI_AUTORISATION", 0.2)
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission",
+            "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+
+    p.push({"name": "send", "id": 3, "texte": "écris le fichier"})
+    assert p.reponse(3)["name"] == "ok"
+    p.nom("autorisation_demandee")
+    # Aucune autorisation_reponse : le délai (0,2 s injecté) doit trancher.
+    expiree = p.nom("attente_expiree")
+    assert expiree["genre"] == "autorisation"
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+    assert fin["meta"]["code_execute"] is False
+    assert any(ev.get("name") == "ligne_propre" and "refusée" in str(ev.get("texte"))
+               for ev in p.evenements())

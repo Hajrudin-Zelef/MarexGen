@@ -81,12 +81,23 @@ func (p *pontFactice) repondre(nom string, champs map[string]any) {
 
 // surveillantFactice : SurveillantPont de test.
 type surveillantFactice struct {
-	crashes chan int
-	etat    string
+	crashes  chan int
+	etat     string
+	relances int
 }
 
 func (s *surveillantFactice) Crashes() <-chan int { return s.crashes }
 func (s *surveillantFactice) Etat() string        { return s.etat }
+
+// Relancer mime bridge.Superviseur.Relancer : sans effet hors état épuisé.
+func (s *surveillantFactice) Relancer() bool {
+	if s.etat != "epuise" {
+		return false
+	}
+	s.etat = "actif"
+	s.relances++
+	return true
+}
 
 // emetteurFactice : EmetteurEvenements de test — enregistre les émissions et
 // ferme pret à la première (pour attendre la fin d'un relais direct).
@@ -800,4 +811,37 @@ func TestParametresEcrireTimeoutRendErreur(t *testing.T) {
 	if r.Nom != "erreur" || r.Message == "" {
 		t.Fatalf("Reponse = %+v, veux erreur avec message", r)
 	}
+}
+
+// Lot stabilité : RelancerPont (bouton « Relancer l'agent ») relance le
+// superviseur épuisé et ré-authentifie le nouveau pont ; sans effet quand
+// la supervision est déjà active.
+func TestRelancerPontDepuisEpuise(t *testing.T) {
+	app, pont, surv, _ := nouvelleAppDeTest(t)
+	app.delaiReprise = 10 * time.Millisecond
+	app.mu.Lock()
+	app.motDePasse = "secret" // session déjà authentifiée avant l'épuisement
+	app.mu.Unlock()
+
+	// Actif : sans effet, aucune commande ne part.
+	app.RelancerPont()
+	if surv.relances != 0 {
+		t.Fatalf("relances = %d, veux 0 (supervision active)", surv.relances)
+	}
+	if n := pont.compte(); n != 0 {
+		t.Fatalf("commandes = %d, veux 0 (RelancerPont sans effet)", n)
+	}
+
+	// Épuisé : relance + ré-authentification automatique du nouveau pont.
+	surv.etat = "epuise"
+	app.RelancerPont()
+	if surv.relances != 1 {
+		t.Fatalf("relances = %d, veux 1", surv.relances)
+	}
+	cmd := pont.attendreCommande(t)
+	if cmd["name"] != "authenticate" || cmd["password"] != "secret" {
+		t.Fatalf("cmd = %v, veux authenticate/secret (ré-auth après relance)", cmd)
+	}
+	// Répondre pour clore la boucle de reprise proprement.
+	pont.repondre("auth_ok", nil)
 }

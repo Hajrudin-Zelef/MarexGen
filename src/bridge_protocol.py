@@ -10,6 +10,20 @@ import json
 
 VERSION_PROTOCOLE = 1
 
+# Plafond du texte d'un événement de flux (texte_delta / exec_output) : un
+# chunk géant (sortie d'exécution massive) ne doit pas produire une ligne IPC
+# démesurée. Le transcript de session_chargee n'est PAS concerné (le scanner
+# Go accepte 64 Mo, voir win/bridge/ipc.go).
+TEXTE_EVENEMENT_MAX = 64 * 1024
+SUFFIXE_TRONCATURE = "\n[… sortie tronquée]"
+
+
+def tronquer_texte_evenement(texte: str) -> str:
+    """Coupe un texte d'événement à 64 Ko + suffixe explicite (jamais muet)."""
+    if len(texte) <= TEXTE_EVENEMENT_MAX:
+        return texte
+    return texte[:TEXTE_EVENEMENT_MAX] + SUFFIXE_TRONCATURE
+
 
 def encoder_ligne(objet: dict) -> bytes:
     """Encode un objet en une ligne JSON terminée par ``\\n``."""

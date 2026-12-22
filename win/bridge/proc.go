@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,34 @@ func (a *atomicID) suivant() int {
 // travailDir. La commande ne porte jamais de mot de passe (Global Constraints).
 func NouveauPont(cmdPython, travailDir string) *Pont {
 	return nouveauPont(decouperCommande(cmdPython), travailDir, os.Stderr)
+}
+
+// DefinirStderr remplace la destination du stderr du pont (défaut :
+// os.Stderr, perdu dans l'exe GUI sans console — lot stabilité : main.go y
+// branche pont.log). À poser avant Demarrer ; chaque relance le réutilise.
+func (p *Pont) DefinirStderr(w io.Writer) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stderrIO = w
+}
+
+// tailleLogMax : au-delà, pont.log tourne au démarrage (un seul ancien,
+// pont.log.1, est gardé).
+const tailleLogMax = 5 << 20 // 5 Mo
+
+// OuvrirLogPont ouvre (en ajout) pont.log dans dossier, après rotation
+// simple si le fichier existant dépasse 5 Mo : renommé pont.log.1 (l'ancien
+// .1 est écrasé). Le dossier est créé au besoin.
+func OuvrirLogPont(dossier string) (*os.File, error) {
+	if err := os.MkdirAll(dossier, 0o755); err != nil {
+		return nil, err
+	}
+	chemin := filepath.Join(dossier, "pont.log")
+	if st, err := os.Stat(chemin); err == nil && st.Size() > tailleLogMax {
+		_ = os.Remove(chemin + ".1")
+		_ = os.Rename(chemin, chemin+".1") // échec = on continue en ajout
+	}
+	return os.OpenFile(chemin, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 }
 
 // DefinirEnv ajoute des variables d'environnement au processus du pont
@@ -181,7 +210,7 @@ func (p *Pont) Demarrer() error {
 // veut le contrat de StdoutPipe.
 //
 // Une erreur du scanner (p. ex. bufio.ErrTooLong : une ligne dépasse le
-// buffer max de 1 Mo) laisse le processus vivant — sans traitement, la fin
+// buffer max de 64 Mo) laisse le processus vivant — sans traitement, la fin
 // serait publiée comme une sortie propre et le superviseur relancerait un
 // DOUBLON. Le flux étant alors corrompu (ligne partiale, pas de
 // resynchronisation possible avec un Scanner), on tue le processus AVANT de

@@ -124,10 +124,12 @@ func TestSuperviseurEpuiseApres5Echecs(t *testing.T) {
 	if n := u.demarrages(); n != 5 {
 		t.Fatalf("démarrages = %d, veux exactement 5", n)
 	}
+	// Lot stabilité : la boucle ne meurt plus à l'épuisement, elle attend
+	// un Relancer() manuel (ou Arreter, via le defer).
 	select {
 	case <-s.fini:
+		t.Fatal("la boucle s'est terminée à l'épuisement : Relancer() ne pourrait plus la relancer")
 	default:
-		t.Fatal("la boucle de supervision tourne encore après épuisement")
 	}
 }
 
@@ -192,4 +194,117 @@ func TestSuperviseurReelProcessusSain(t *testing.T) {
 	default:
 	}
 	s.Arreter()
+}
+
+// uniteDelai : pont factice dont chaque vie meurt après un délai fixe —
+// simule un pont sain un moment puis crash (lot stabilité).
+type uniteDelai struct {
+	delai time.Duration
+
+	mu      sync.Mutex
+	nDem    int
+	termine chan struct{}
+	arrete  bool
+}
+
+func (u *uniteDelai) Demarrer() error {
+	u.mu.Lock()
+	u.nDem++
+	termine := make(chan struct{})
+	u.termine = termine
+	u.mu.Unlock()
+	go func() {
+		time.Sleep(u.delai)
+		u.mu.Lock()
+		defer u.mu.Unlock()
+		if !u.arrete && u.termine == termine {
+			close(termine)
+			u.termine = nil
+		}
+	}()
+	return nil
+}
+
+func (u *uniteDelai) Attendre() error {
+	u.mu.Lock()
+	termine := u.termine
+	u.mu.Unlock()
+	if termine == nil {
+		return errors.New("exit 1")
+	}
+	<-termine
+	return errors.New("exit 1")
+}
+
+func (u *uniteDelai) Arreter() {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.arrete = true
+	if u.termine != nil {
+		close(u.termine)
+		u.termine = nil
+	}
+}
+
+// Lot stabilité : un pont qui a tourné au moins seuilSain avant de mourir
+// repart du compteur 1 — des crashes étalés n'épuisent jamais la supervision.
+func TestSuperviseurCrashApresVieSaineCompteurRemisA1(t *testing.T) {
+	u := &uniteDelai{delai: 80 * time.Millisecond}
+	s := supRapide(u)
+	s.seuilSain = 50 * time.Millisecond // injecté court (prod : 60 s)
+	s.Demarrer()
+	defer s.Arreter()
+
+	for i := 1; i <= 3; i++ {
+		select {
+		case c := <-s.Crashes():
+			if c != 1 {
+				t.Fatalf("crash n°%d = %d, veux 1 (compteur remis après vie saine)", i, c)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("crash n°%d jamais publié", i)
+		}
+	}
+	if s.Etat() != EtatActif {
+		t.Fatalf("état = %q, veux %q (jamais épuisé après des vies saines)", s.Etat(), EtatActif)
+	}
+}
+
+// Lot stabilité : Relancer() depuis l'état épuisé repasse actif, compteur à
+// 1, et la boucle repart ; sans effet tant que la supervision est active.
+func TestSuperviseurRelancerDepuisEpuise(t *testing.T) {
+	u := uniteQuiMeurt(errors.New("exit 1"))
+	s := supRapide(u)
+	s.Demarrer()
+	defer s.Arreter()
+
+	if s.Relancer() {
+		t.Fatal("Relancer() = true alors que la supervision est active, veux sans effet")
+	}
+	for i := 1; i <= 5; i++ {
+		if c := <-s.Crashes(); c != i {
+			t.Fatalf("crash = %d, veux %d", c, i)
+		}
+	}
+	if s.Etat() != EtatEpuise {
+		t.Fatalf("état = %q, veux %q", s.Etat(), EtatEpuise)
+	}
+
+	if !s.Relancer() {
+		t.Fatal("Relancer() = false depuis l'état épuisé, veux true")
+	}
+	if s.Etat() != EtatActif {
+		t.Fatalf("état après Relancer = %q, veux %q", s.Etat(), EtatActif)
+	}
+	select {
+	case c := <-s.Crashes():
+		if c != 1 {
+			t.Fatalf("crash après relance = %d, veux 1 (compteur reparti)", c)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("aucun redémarrage après Relancer()")
+	}
+	if n := u.demarrages(); n < 6 {
+		t.Fatalf("démarrages = %d, veux au moins 6 (5 + relance manuelle)", n)
+	}
 }

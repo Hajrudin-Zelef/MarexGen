@@ -71,6 +71,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   const [suiteProposee, setSuiteProposee] = useState(false)
   const [file, setFile] = useState(0)
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
+  const [pontEpuise, setPontEpuise] = useState(false) // superviseur épuisé : bouton Relancer
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [panneau, setPanneau] = useState<Panneau>(null)
   const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
@@ -352,6 +353,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       if (typeof d.session === 'string') {
         envoyer({ type: 'sessionChargee' })
         setRelance(null)
+        setPontEpuise(false)
         setSessionActive(d.session || null)
         memoriserSession(d.session || null)
         void rafraichirSessions()
@@ -492,12 +494,23 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
       souscrire('pont:crash', (d: Record<string, unknown>) => {
         envoyer({ type: 'crash', tentative: Number(d.tentative ?? 0) })
         setRelance(Number(d.tentative ?? 0))
+        // Lot stabilité : état épuisé du superviseur → bouton de relance
+        // manuelle dans le bandeau (repli tentative ≥ 5 si payload ancien).
+        setPontEpuise(d.etat === 'epuise' || Number(d.tentative ?? 0) >= 5)
         setEnTour(false)
+        setSuiteProposee(false)
+      }),
+      // Lot stabilité : attente expirée côté pont (volet ou suite sans
+      // réponse en 10 min) — fermer le volet et les boutons, le tour est
+      // déjà terminé en refus côté pont.
+      souscrire('pont:attente_expiree', () => {
+        setAutorisation(null)
         setSuiteProposee(false)
       }),
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         envoyer({ type: 'sessionChargee' })
         setRelance(null)
+        setPontEpuise(false)
         if (typeof d.session === 'string' && d.session) setSessionActive(d.session)
         void rafraichirSessions()
         // M3 : le panneau Mémoire ouvert suivrait sinon l'ancienne session.
@@ -1021,7 +1034,23 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         )}
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
-            <span>Pont relancé (tentative {relance}) — la session a été rechargée automatiquement.</span>
+            {pontEpuise ? (
+              <>
+                <span>L’agent s’est arrêté après {relance} tentatives — la session est sauvegardée.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void app.RelancerPont()
+                    setPontEpuise(false)
+                    setRelance(null)
+                  }}
+                >
+                  Relancer l’agent
+                </button>
+              </>
+            ) : (
+              <span>Pont relancé (tentative {relance}) — la session a été rechargée automatiquement.</span>
+            )}
             <button type="button" onClick={() => setRelance(null)}>
               Fermer
             </button>
