@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from './App'
 import { app, souscrire } from './wails'
 import type { SessionInfo } from './wails'
@@ -16,6 +16,8 @@ vi.mock('./wails', () => ({
     RelancerPont: vi.fn(),
     BasculerCompact: vi.fn(),
     CacherFenetre: vi.fn(),
+    DefinirMode: vi.fn(),
+    DefinirOpacite: vi.fn(),
     Continuer: vi.fn(),
     NouvelleSession: vi.fn(),
     ListerSessions: vi.fn(),
@@ -2313,37 +2315,111 @@ describe('garde-fou réorganisation : aucun réglage perdu', () => {
   })
 })
 
-describe('mode compact (lot 7)', () => {
-  it('classe .compact sur fenetre:compact, boutons sur les bons bindings, Chat non démonté', async () => {
+describe('modes de fenêtre (lots 7/7b)', () => {
+  const mode = (m: string, opacite = 100) => {
+    const cb = ecouteurs.get('fenetre:mode')
+    expect(cb).toBeTruthy()
+    cb!({ mode: m, opacite })
+  }
+
+  it('compact : classe posée, Chat non démonté, toute la conversation visible, boutons', async () => {
     await connecter()
     const racine = document.querySelector('.ecran-chat')!
     expect(racine.classList.contains('compact')).toBe(false)
-
-    // Bouton de la fenêtre complète → BasculerCompact(true).
     fireEvent.click(screen.getByRole('button', { name: 'Mode compact' }))
     expect(app.BasculerCompact).toHaveBeenCalledWith(true)
 
-    // Go signale la bascule : même racine DOM (Chat non démonté), classe posée.
-    const cb = ecouteurs.get('fenetre:compact')
-    expect(cb).toBeTruthy()
-    cb!({ compact: true })
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Premier message' })
+    emettre('tour_fin', {})
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Second message' })
+
+    mode('compact')
     await waitFor(() => expect(racine.classList.contains('compact')).toBe(true))
     expect(document.querySelector('.ecran-chat')).toBe(racine)
+    // Plus aucune règle ne cache les anciens messages.
+    expect(screen.getByText(/Premier message/)).toBeTruthy()
+    expect(screen.getByText(/Second message/)).toBeTruthy()
 
+    const barre = within(document.querySelector('.barre-compacte') as HTMLElement)
+    const arreter = barre.getByRole('button', { name: 'Arrêter' }) as HTMLButtonElement
+    await waitFor(() => expect(arreter.disabled).toBe(false))
+    fireEvent.click(arreter)
+    expect(app.Arreter).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Agrandir' }))
     expect(app.BasculerCompact).toHaveBeenCalledWith(false)
     fireEvent.click(screen.getByRole('button', { name: 'Réduire' }))
     expect(app.CacherFenetre).toHaveBeenCalledTimes(1)
 
-    // Arrêter : actif pendant un tour, appelle Arreter.
-    emettre('tour_debut', {})
-    const arreter = screen.getByRole('button', { name: 'Arrêter' }) as HTMLButtonElement
-    await waitFor(() => expect(arreter.disabled).toBe(false))
-    fireEvent.click(arreter)
-    expect(app.Arreter).toHaveBeenCalled()
-
-    cb!({ compact: false })
+    mode('complet')
     await waitFor(() => expect(racine.classList.contains('compact')).toBe(false))
     expect(document.querySelector('.ecran-chat')).toBe(racine)
+  })
+
+  it('zoom borné 70–160 % et mémorisé', async () => {
+    localStorage.removeItem('marexgen:zoom-compact')
+    await connecter()
+    mode('compact')
+    const plus = await screen.findByRole('button', { name: 'Agrandir le texte' })
+    const moins = screen.getByRole('button', { name: 'Réduire le texte' })
+    for (let i = 0; i < 10; i++) fireEvent.click(plus)
+    await waitFor(() => expect(screen.getByLabelText('Zoom').textContent).toBe('160%'))
+    expect((plus as HTMLButtonElement).disabled).toBe(true)
+    expect(localStorage.getItem('marexgen:zoom-compact')).toBe('160')
+    for (let i = 0; i < 12; i++) fireEvent.click(moins)
+    await waitFor(() => expect(screen.getByLabelText('Zoom').textContent).toBe('70%'))
+    const racine = document.querySelector('.ecran-chat') as HTMLElement
+    expect(racine.style.getPropertyValue('--zoom-compact')).toBe('0.7')
+  })
+
+  it('jauge d’opacité → DefinirOpacite', async () => {
+    await connecter()
+    mode('compact', 80)
+    const jauge = (await screen.findByLabelText('Opacité')) as HTMLInputElement
+    expect(jauge.value).toBe('80')
+    fireEvent.change(jauge, { target: { value: '45' } })
+    expect(app.DefinirOpacite).toHaveBeenCalledWith(45)
+  })
+
+  it('mini : barre avec compteur, clic → compact', async () => {
+    await connecter()
+    mode('mini')
+    const barre = await screen.findByRole('button', { name: 'Ouvrir MarexGen' })
+    emettre('tour_debut', {})
+    emettre('tour_fin', {})
+    emettre('autorisation_demandee', { code: 'x' })
+    await waitFor(() => expect(screen.getByLabelText('2 notification(s)')).toBeTruthy())
+    expect(screen.getByText('Attend ton accord')).toBeTruthy()
+    fireEvent.click(barre)
+    expect(app.DefinirMode).toHaveBeenCalledWith('compact')
+    mode('compact')
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    mode('mini')
+    await screen.findByRole('button', { name: 'Ouvrir MarexGen' })
+    expect(screen.queryByLabelText(/notification\(s\)/)).toBeNull()
+  })
+
+  it('compact non utilisé 20 s → mini ; pas pendant un tour', async () => {
+    await connecter()
+    act(() => mode('compact'))
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        window.dispatchEvent(new Event('blur'))
+        document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))
+        emettre('tour_debut', {})
+      })
+      act(() => vi.advanceTimersByTime(25_000))
+      expect(app.DefinirMode).not.toHaveBeenCalledWith('mini')
+      act(() => emettre('tour_fin', {}))
+      act(() => vi.advanceTimersByTime(19_000))
+      expect(app.DefinirMode).not.toHaveBeenCalledWith('mini')
+      act(() => vi.advanceTimersByTime(2_000))
+      expect(app.DefinirMode).toHaveBeenCalledWith('mini')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

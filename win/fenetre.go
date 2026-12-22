@@ -21,7 +21,7 @@ type etatFenetre struct {
 	cache      bool
 	focus      bool
 	focusConnu bool
-	compact    bool
+	mode       string // "" = complet
 }
 
 func (e *etatFenetre) definirCache(cache bool) {
@@ -40,16 +40,24 @@ func (e *etatFenetre) definirFocus(focus bool) {
 	e.mu.Unlock()
 }
 
-func (e *etatFenetre) definirCompact(compact bool) {
+func (e *etatFenetre) definirMode(mode string) {
 	e.mu.Lock()
-	e.compact = compact
+	e.mode = mode
 	e.mu.Unlock()
 }
 
-func (e *etatFenetre) estCompact() bool {
+func (e *etatFenetre) modeActuel() string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.compact
+	if e.mode == "" {
+		return modeComplet
+	}
+	return e.mode
+}
+
+// estCompact : compact ou mini (fenêtre réduite, toujours devant).
+func (e *etatFenetre) estCompact() bool {
+	return e.modeActuel() != modeComplet
 }
 
 func (e *etatFenetre) estCache() bool {
@@ -58,12 +66,13 @@ func (e *etatFenetre) estCache() bool {
 	return e.cache
 }
 
-// auPremierPlan : visible ET (focus connu et présent, OU mode compact —
-// en compact visible, il voit déjà la réponse : pas de bulle). Sinon, bulle.
+// auPremierPlan : visible ET (focus connu et présent, OU compact/mini —
+// il voit déjà la réponse ou la barre : pas de bulle). Sinon, bulle.
 func (e *etatFenetre) auPremierPlan() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return !e.cache && (e.compact || (e.focusConnu && e.focus))
+	reduit := e.mode != "" && e.mode != modeComplet
+	return !e.cache && (reduit || (e.focusConnu && e.focus))
 }
 
 // Notifieur : bulle de notification système. Injectable pour les tests ;

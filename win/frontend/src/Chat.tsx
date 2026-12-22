@@ -65,9 +65,69 @@ function propre(texte: string): string {
   return texte.replace(ANSI, '')
 }
 
-export default function Chat({ surDeconnexion, compact = false }: { surDeconnexion: () => void; compact?: boolean }) {
+export type ModeFenetre = 'complet' | 'compact' | 'mini'
+
+// Zoom du mode compact : 70 à 160 %, pas de 10, mémorisé.
+const CLE_ZOOM = 'marexgen:zoom-compact'
+const ZOOM_MIN = 70
+const ZOOM_MAX = 160
+function lireZoom(): number {
+  try {
+    const n = Number(localStorage.getItem(CLE_ZOOM))
+    if (Number.isFinite(n) && n >= ZOOM_MIN && n <= ZOOM_MAX) return n
+  } catch {
+    /* stockage indisponible */
+  }
+  return 100
+}
+function bornerZoom(n: number): number {
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(n / 10) * 10))
+}
+// Fenêtre complète plus étroite que ça : barre latérale repliée d'office.
+const LARGEUR_ETROITE = 760
+// Compact non utilisé (souris dehors, pas de focus, pas de tour) → mini.
+const DELAI_MINI_MS = 20_000
+
+interface ProprietesChat {
+  surDeconnexion: () => void
+  modeFenetre?: ModeFenetre
+  opacite?: number
+  surOpacite?: (n: number) => void
+}
+
+export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite = 100, surOpacite }: ProprietesChat) {
+  const compact = modeFenetre !== 'complet'
+  const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
+  const [zoom, setZoom] = useState(lireZoom)
+  const changerZoom = useCallback((n: number) => {
+    const z = bornerZoom(n)
+    setZoom(z)
+    try {
+      localStorage.setItem(CLE_ZOOM, String(z))
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [])
+  const [etroit, setEtroit] = useState(() => window.innerWidth < LARGEUR_ETROITE)
+  // Barre mini : notifications arrivées pendant la mise en barre.
+  const [notifsMini, setNotifsMini] = useState(0)
+  const [derniereNotif, setDerniereNotif] = useState('')
+  const modeRef = useRef<ModeFenetre>(modeFenetre)
+  useEffect(() => {
+    modeRef.current = modeFenetre
+  }, [modeFenetre])
+  // Sortie du mode mini : compteur remis à zéro (ajustement pendant le
+  // rendu, sans effet en cascade).
+  const [modePrecedent, setModePrecedent] = useState<ModeFenetre>(modeFenetre)
+  if (modePrecedent !== modeFenetre) {
+    setModePrecedent(modeFenetre)
+    if (modeFenetre !== 'mini') {
+      setNotifsMini(0)
+      setDerniereNotif('')
+    }
+  }
   const [suiteProposee, setSuiteProposee] = useState(false)
   const [file, setFile] = useState(0)
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
@@ -454,6 +514,10 @@ export default function Chat({ surDeconnexion, compact = false }: { surDeconnexi
         setEnTour(false)
         setSuiteProposee(false)
         setAutorisation(null) // filet : le volet ne survit jamais à la fin du tour
+        if (modeRef.current === 'mini') {
+          setNotifsMini((n) => n + 1)
+          setDerniereNotif('Réponse terminée')
+        }
         if (d.meta) {
           envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
         }
@@ -467,6 +531,10 @@ export default function Chat({ surDeconnexion, compact = false }: { surDeconnexi
         setSuiteProposee(true)
       }),
       souscrire('pont:autorisation_demandee', (d: Record<string, unknown>) => {
+        if (modeRef.current === 'mini') {
+          setNotifsMini((n) => n + 1)
+          setDerniereNotif('Attend ton accord')
+        }
         setAutorisation({
           code: String(d.code ?? ''),
           langage: String(d.langage ?? 'python'),
@@ -984,18 +1052,115 @@ export default function Chat({ surDeconnexion, compact = false }: { surDeconnexi
     [],
   )
 
+  // Fenêtre complète étroite : barre latérale repliée d'office (surcouche
+  // au dépliage), sans toucher au choix mémorisé.
+  useEffect(() => {
+    const surRedim = () => setEtroit(window.innerWidth < LARGEUR_ETROITE)
+    window.addEventListener('resize', surRedim)
+    return () => window.removeEventListener('resize', surRedim)
+  }, [])
+  const [sidebarSurcouche, setSidebarSurcouche] = useState(false)
+  const sidebarCachee = etroit ? !sidebarSurcouche : sidebarRepliee
+  const basculerSidebarAdaptee = useCallback(() => {
+    if (etroit) setSidebarSurcouche((v) => !v)
+    else basculerSidebar()
+  }, [etroit, basculerSidebar])
+
+  // Compact non utilisé pendant DELAI_MINI_MS → barre mini. « Utilisé » =
+  // souris dans la fenêtre, focus, ou tour en cours.
+  const dedans = useRef(false)
+  const focus = useRef(typeof document !== 'undefined' && document.hasFocus())
+  const [activite, setActivite] = useState(0)
+  useEffect(() => {
+    if (modeFenetre !== 'compact') return
+    const touche = () => setActivite((n) => n + 1)
+    const entree = () => { dedans.current = true; touche() }
+    // Fenêtre apparue sous une souris immobile : pas de mouseenter.
+    const bouge = () => { if (!dedans.current) entree() }
+    const sortie = () => { dedans.current = false; touche() }
+    const surFocus = () => { focus.current = true; touche() }
+    const surBlur = () => { focus.current = false; touche() }
+    const racine = document.documentElement
+    racine.addEventListener('mouseenter', entree)
+    racine.addEventListener('mouseleave', sortie)
+    racine.addEventListener('mousemove', bouge)
+    window.addEventListener('focus', surFocus)
+    window.addEventListener('blur', surBlur)
+    return () => {
+      racine.removeEventListener('mouseenter', entree)
+      racine.removeEventListener('mouseleave', sortie)
+      racine.removeEventListener('mousemove', bouge)
+      window.removeEventListener('focus', surFocus)
+      window.removeEventListener('blur', surBlur)
+    }
+  }, [modeFenetre])
+  useEffect(() => {
+    if (modeFenetre !== 'compact' || enTour || dedans.current || focus.current) return
+    const minuteur = window.setTimeout(() => void app.DefinirMode('mini'), DELAI_MINI_MS)
+    return () => window.clearTimeout(minuteur)
+  }, [modeFenetre, enTour, activite])
+
+  // Zoom clavier/molette en compact : Ctrl + molette, Ctrl+0 = 100 %.
+  useEffect(() => {
+    if (modeFenetre !== 'compact') return
+    const molette = (e: WheelEvent) => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      changerZoom(zoom + (e.deltaY < 0 ? 10 : -10))
+    }
+    const touche = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.key === '0') {
+        e.preventDefault()
+        changerZoom(100)
+      }
+    }
+    window.addEventListener('wheel', molette, { passive: false })
+    window.addEventListener('keydown', touche)
+    return () => {
+      window.removeEventListener('wheel', molette)
+      window.removeEventListener('keydown', touche)
+    }
+  }, [modeFenetre, zoom, changerZoom])
+
+  if (mini) {
+    const etatMini = autorisation !== null ? 'accord' : enTour ? 'ecrit' : 'repos'
+    const libelleMini =
+      etatMini === 'accord' ? 'Attend ton accord' : etatMini === 'ecrit' ? 'En train d’écrire…' : 'Au repos'
+    return (
+      <div className="ecran-mini" data-theme={parametres.theme} data-palette={parametres.palette}>
+        <button
+          type="button"
+          className="barre-mini"
+          aria-label="Ouvrir MarexGen"
+          title="Ouvrir MarexGen"
+          onClick={() => void app.DefinirMode('compact')}
+        >
+          <span className="mini-robot" aria-hidden="true">◉</span>
+          <span className={`voyant-compact mini-${etatMini}`} role="status" aria-label={libelleMini} />
+          <span className="mini-texte">{derniereNotif || libelleMini}</span>
+          {notifsMini > 0 && (
+            <span className="mini-compteur" aria-label={`${notifsMini} notification(s)`}>
+              {notifsMini}
+            </span>
+          )}
+        </button>
+      </div>
+    )
+  }
+
   return (
     <div
-      className={`ecran-chat${compact ? ' compact' : ''}`}
+      className={`ecran-chat${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
-        gridTemplateColumns: sidebarRepliee
+        gridTemplateColumns: sidebarCachee || etroit
           ? '0px minmax(0, 1fr)'
           : `${largeurSidebar}px minmax(0, 1fr)`,
+        ['--zoom-compact' as string]: String(zoom / 100),
       }}
     >
-      {!sidebarRepliee && (
+      {!sidebarCachee && (
         <Sidebar
           sessions={sessions}
           panneauActif={panneau}
@@ -1013,17 +1178,17 @@ export default function Chat({ surDeconnexion, compact = false }: { surDeconnexi
           surActualiser={() => app.actualiser()}
           largeur={largeurSidebar}
           surLargeur={changerLargeurSidebar}
-          surReplier={basculerSidebar}
+          surReplier={basculerSidebarAdaptee}
         />
       )}
       <main className="zone-chat">
-        {sidebarRepliee && (
+        {sidebarCachee && (
           <button
             type="button"
             className="bouton-deplier-sidebar"
             aria-label="Déplier la barre latérale"
             title="Déplier la barre latérale"
-            onClick={basculerSidebar}
+            onClick={basculerSidebarAdaptee}
           >
             »
           </button>
@@ -1059,14 +1224,48 @@ export default function Chat({ surDeconnexion, compact = false }: { surDeconnexi
               role="status"
               aria-label={enTour ? 'MarexGen écrit' : 'MarexGen au repos'}
             />
-            <button type="button" onClick={() => void app.BasculerCompact(false)}>
-              Agrandir
+            <button
+              type="button"
+              aria-label="Réduire le texte"
+              title="Réduire le texte (Ctrl + molette)"
+              disabled={zoom <= ZOOM_MIN}
+              onClick={() => changerZoom(zoom - 10)}
+            >
+              A−
             </button>
-            <button type="button" onClick={arreter} disabled={!enTour}>
-              Arrêter
+            <span className="zoom-valeur" aria-label="Zoom">{zoom}%</span>
+            <button
+              type="button"
+              aria-label="Agrandir le texte"
+              title="Agrandir le texte (Ctrl + molette)"
+              disabled={zoom >= ZOOM_MAX}
+              onClick={() => changerZoom(zoom + 10)}
+            >
+              A+
             </button>
-            <button type="button" onClick={() => void app.CacherFenetre()}>
-              Réduire
+            <input
+              type="range"
+              className="jauge-opacite"
+              min={30}
+              max={100}
+              step={5}
+              value={opacite}
+              aria-label="Opacité"
+              title={`Opacité ${opacite} %`}
+              onChange={(e) => {
+                const v = Number(e.target.value)
+                surOpacite?.(v)
+                void app.DefinirOpacite(v)
+              }}
+            />
+            <button type="button" aria-label="Agrandir" title="Fenêtre complète" onClick={() => void app.BasculerCompact(false)}>
+              ⤢
+            </button>
+            <button type="button" aria-label="Arrêter" title="Arrêter l’agent" onClick={arreter} disabled={!enTour}>
+              ■
+            </button>
+            <button type="button" aria-label="Réduire" title="Ranger dans l’icône" onClick={() => void app.CacherFenetre()}>
+              —
             </button>
           </div>
         ) : (

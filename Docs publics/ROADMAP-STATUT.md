@@ -29,6 +29,7 @@ dans `ARCHITECTURE.md`.
 | **Lot robustesse** | ✅ livré | détection d'un pont **gelé** (commande `ping` toutes les 30 s, 3 échecs → kill + relance, sauf événement récent < 90 s), **kill d'arbre de processus** (groupe POSIX / `taskkill /T` : plus de Chromium orphelin), commande `ping` répondante même sans auth |
 | **Lot zone de notification** | ✅ livré | instance unique, fermer = cacher, icône près de l'horloge (menu Ouvrir / **Lancer au démarrage de Windows** / Quitter), démarrage caché `--cache` via HKCU `Run`, bulles Windows quand la fenêtre est cachée ou sans focus (réponse finie, accord attendu), infobulle « en train d'écrire… » pendant un tour |
 | **Lot mode compact** | ✅ livré | fenêtre 380×180 toujours au premier plan (coin bas-droit de la zone de travail, position mémorisée dans `fenetre.json`), dernier message + voyant + saisie + Agrandir/Arrêter/Réduire, bascule auto si cachée à `tour_debut`, restauration exacte (maximisé compris), Chat jamais démonté |
+| **Lot compact utilisable** | ✅ livré | panneau latéral pleine hauteur par défaut, taille/position mémorisées, conversation entière et adaptative (fenêtre étroite : barre latérale en surcouche), zoom 70–160 %, transparence 30–100 %, barre mini après 20 s d'inactivité avec compteur de notifications |
 | **Contrôle automatique** | ✅ livré | `.github/workflows/ci.yml` : pytest + Go (vet/test/race/intégration) + Vitest/lint/build à chaque push sur `main` |
 
 ## 2. Santé (vérifications automatisées, dernier passage)

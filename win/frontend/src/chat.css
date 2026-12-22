@@ -1015,7 +1015,7 @@
   line-height: 1.6;
 }
 
-/* ── mode compact (lot 7) : même arbre, mise en page réduite ── */
+/* ── modes de fenêtre (lots 7/7b) : même arbre, mise en page adaptée ── */
 .bouton-mode-compact {
   position: absolute;
   top: 10px;
@@ -1033,15 +1033,18 @@
 
 .barre-compacte {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px 0;
+  gap: 4px;
+  padding: 6px 8px 4px;
+  min-width: 0;
 }
 
 .barre-compacte button {
   font: inherit;
   font-size: 12px;
-  padding: 3px 9px;
+  min-width: 28px;
+  padding: 3px 7px;
   border: 1px solid var(--bordure-fine);
   border-radius: 999px;
   background: transparent;
@@ -1054,16 +1057,36 @@
   cursor: default;
 }
 
+.zoom-valeur {
+  font-size: 11px;
+  color: var(--texte-secondaire);
+  min-width: 34px;
+  text-align: center;
+}
+
+.jauge-opacite {
+  flex: 1 1 60px;
+  min-width: 50px;
+  max-width: 120px;
+  accent-color: var(--accent);
+}
+
 .voyant-compact {
   width: 9px;
   height: 9px;
+  flex: none;
   border-radius: 50%;
   background: var(--bordure-fine);
   margin-right: auto;
 }
 
-.voyant-compact.actif {
+.voyant-compact.actif,
+.voyant-compact.mini-ecrit {
   background: var(--accent);
+}
+
+.voyant-compact.mini-accord {
+  background: var(--alerte);
 }
 
 .ecran-chat.compact {
@@ -1073,22 +1096,24 @@
 .ecran-chat.compact .colonne-gauche,
 .ecran-chat.compact .bouton-deplier-sidebar,
 .ecran-chat.compact .panneau,
-.ecran-chat.compact .modale-overlay,
-.ecran-chat.compact .bandeau-crash {
+.ecran-chat.compact .bandeau-crash,
+.ecran-chat.compact .bouton-mode-compact {
   display: none !important;
 }
 
-/* Dernier message de l'agent + voyant de statut, rien d'autre. */
+/* Toute la conversation reste visible ; texte zoomable (--zoom-compact). */
 .ecran-chat.compact .flux {
   max-width: none;
   padding: 8px 12px;
+  font-size: calc(12.5px * var(--zoom-compact, 1));
 }
 
-.ecran-chat.compact .flux > *:not(:last-child):not(.bloc-statut) {
-  display: none;
+.ecran-chat.compact .bloc-message.bloc-vivant,
+.ecran-chat.compact .bloc-meta,
+.ecran-chat.compact .champ-message {
+  font-size: calc(12px * var(--zoom-compact, 1));
 }
 
-/* Champ de saisie sur une ligne : les extras de la barre disparaissent. */
 .ecran-chat.compact .barre-zone {
   padding: 0 8px 8px;
 }
@@ -1097,11 +1122,110 @@
 .ecran-chat.compact .bouton-globe,
 .ecran-chat.compact .bouton-permission,
 .ecran-chat.compact .bouton-micro,
-.ecran-chat.compact .puces,
-.ecran-chat.compact .badge-file {
+.ecran-chat.compact .puces {
   display: none !important;
 }
 
-.ecran-chat.compact .champ-message {
-  max-height: 1.6em;
+/* Rien ne déborde à droite, quelle que soit la largeur de la fenêtre. */
+.flux,
+.bloc-message,
+.bloc-meta,
+.bloc-statut,
+.bloc-console,
+.bloc-erreur {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.bloc-message pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.bloc-message table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.barre-zone,
+.barre-zone * {
+  min-width: 0;
+}
+
+.barre-zone select {
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+/* Fenêtre complète étroite : barre latérale en surcouche au dépliage. */
+.ecran-chat.sidebar-surcouche {
+  position: relative;
+}
+
+.ecran-chat.etroit .flux {
+  padding: 14px 14px 18px;
+}
+
+.ecran-chat.etroit .barre-zone {
+  padding: 0 12px 12px;
+}
+
+.ecran-chat.sidebar-surcouche .colonne-gauche {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 20;
+  box-shadow: 4px 0 18px rgba(0, 0, 0, 0.25);
+}
+
+/* Barre mini : toute la fenêtre est un bouton qui rouvre le compact. */
+.ecran-mini {
+  height: 100vh;
+  display: flex;
+  background: var(--fond);
+}
+
+.barre-mini {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.barre-mini .voyant-compact {
+  margin-right: 0;
+}
+
+.mini-robot {
+  color: var(--accent);
+  font-size: 18px;
+}
+
+.mini-texte {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-compteur {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--alerte);
+  color: #fff;
+  font-size: 11px;
+  line-height: 20px;
+  text-align: center;
 }

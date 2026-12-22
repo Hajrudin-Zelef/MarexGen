@@ -9,6 +9,7 @@ import { useEffect, useState } from 'react'
 import Login from './Login'
 import PremierLancement from './PremierLancement'
 import Chat from './Chat'
+import type { ModeFenetre } from './Chat'
 import { app, souscrire } from './wails'
 
 const CLE_CONNECTE = 'marexgen:connecte'
@@ -35,15 +36,21 @@ export default function App() {
   const [reprise, setReprise] = useState(() => marqueConnue())
   // Premier lancement : null = question posée au pont, true = coffre absent.
   const [sansCoffre, setSansCoffre] = useState<boolean | null>(null)
-  // Mode compact (lot 7) : état tenu par Go, signalé par fenetre:compact.
-  // Chat reste monté dans les deux modes : seule la mise en page change.
-  const [compact, setCompact] = useState(false)
+  // Modes de fenêtre (lots 7/7b) : état tenu par Go, signalé par
+  // fenetre:mode {mode, opacite}. Chat reste monté dans les trois modes :
+  // seule la mise en page change. UN seul abonnement ici (EventsOff retire
+  // tous les écouteurs d'un nom).
+  const [modeFenetre, setModeFenetre] = useState<ModeFenetre>('complet')
+  const [opacite, setOpacite] = useState(100)
 
   useEffect(() => {
     try {
-      return souscrire('fenetre:compact', (d: { compact?: boolean }) =>
-        setCompact(Boolean(d?.compact)),
-      )
+      return souscrire('fenetre:mode', (d: { mode?: string; opacite?: number }) => {
+        if (d?.mode === 'complet' || d?.mode === 'compact' || d?.mode === 'mini') {
+          setModeFenetre(d.mode)
+        }
+        if (typeof d?.opacite === 'number') setOpacite(d.opacite)
+      })
     } catch {
       return undefined // hors WebView2 (tests) : pas d'événements fenêtre
     }
@@ -116,7 +123,9 @@ export default function App() {
 
   return (
     <Chat
-      compact={compact}
+      modeFenetre={modeFenetre}
+      opacite={opacite}
+      surOpacite={setOpacite}
       surDeconnexion={() => {
         oublierConnexion()
         setConnecte(false)

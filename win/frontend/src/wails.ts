@@ -46,6 +46,8 @@ interface AppWails {
   DefinirFocus(focus: boolean): Promise<void>
   BasculerCompact(compact: boolean): Promise<void>
   CacherFenetre(): Promise<void>
+  DefinirMode(mode: string): Promise<void>
+  DefinirOpacite(pourcent: number): Promise<void>
   DefinirCache(cache: boolean): Promise<void>
   EstAuto(): Promise<boolean>
   PoserAuto(actif: boolean): Promise<void>
@@ -123,6 +125,8 @@ export const app: AppWails = {
   DefinirFocus: (focus) => bindings().DefinirFocus(focus),
   BasculerCompact: (compact) => bindings().BasculerCompact(compact),
   CacherFenetre: () => bindings().CacherFenetre(),
+  DefinirMode: (mode) => bindings().DefinirMode(mode),
+  DefinirOpacite: (pourcent) => bindings().DefinirOpacite(pourcent),
   DefinirCache: (cache) => bindings().DefinirCache(cache),
   EstAuto: () => bindings().EstAuto(),
   PoserAuto: (actif) => bindings().PoserAuto(actif),

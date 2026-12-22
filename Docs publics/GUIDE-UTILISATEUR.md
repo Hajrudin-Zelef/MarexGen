@@ -118,14 +118,18 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   un clic sur la bulle réaffiche la fenêtre. Le démarrage automatique
   (désactivé par défaut) lance MarexGen caché à l'ouverture de session.
 
-- **Mode compact** : petite fenêtre 380×180 toujours au premier plan, en bas
-  à droite au-dessus de la barre des tâches — dernier message de l'agent,
-  voyant, champ de saisie, boutons **Agrandir / Arrêter / Réduire**.
-  Entrée par le bouton **Mode compact** de la fenêtre complète ou le menu
-  de l'icône ; si la fenêtre est cachée quand un tour démarre, elle
-  réapparaît toute seule en compact. Déplaçable : la position est retrouvée
-  à la prochaine ouverture du mode. La conversation continue sans coupure
-  dans les deux modes.
+- **Mode compact** : panneau étroit toujours au premier plan, collé à droite
+  sur toute la hauteur de l'écran (la taille et la place choisies à la
+  souris sont retrouvées la fois suivante). Toute la conversation reste
+  visible et s'adapte à la largeur. Barre du haut : **A− / A+** (zoom du
+  texte, aussi Ctrl + molette, Ctrl+0 = 100 %), **jauge de transparence**
+  (30 à 100 %), **Agrandir / Arrêter / Réduire**. Entrée par le bouton
+  **Mode compact** ou le menu de l'icône ; si la fenêtre est cachée quand un
+  tour démarre, elle réapparaît en compact.
+- **Barre mini** : après 20 s sans utiliser le panneau (souris dehors, pas de
+  focus, aucun tour en cours), il se réduit en une petite barre au-dessus de
+  la barre des tâches : robot, voyant (repos / écrit / attend ton accord),
+  nombre de notifications et la dernière. Un clic la rouvre en panneau.
 
 ## 7. Sécurité au quotidien
 

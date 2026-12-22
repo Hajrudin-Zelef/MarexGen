@@ -7,18 +7,31 @@ import (
 	"path/filepath"
 )
 
-// Mode compact : la même fenêtre Wails bascule entre complet et compact
-// (380×180, toujours au premier plan, coin bas-droit de la zone de travail
-// ou dernière position mémorisée). Le frontend ne change que sa mise en
-// page (classe .compact) : Chat reste monté, aucun abonnement perdu.
+// Modes de la fenêtre unique Wails : complet (fenêtre normale), compact
+// (panneau latéral toujours devant, plein contenu du chat) et mini (barre
+// au-dessus de la barre des tâches quand le compact n'est pas utilisé).
+// Le frontend ne change que sa mise en page (événement fenetre:mode) : Chat
+// reste monté dans les trois modes, aucun abonnement perdu.
+//
+// Unités : Taille()/DefinirTaille() en pixels logiques ; Position(),
+// DefinirPosition() et ZoneTravail() en pixels physiques absolus (Wails v2
+// sous Windows). Echelle() convertit.
 
 const (
-	largeurCompacte = 380
-	hauteurCompacte = 180
+	modeComplet = "complet"
+	modeCompact = "compact"
+	modeMini    = "mini"
+
+	largeurCompacte = 420 // panneau latéral par défaut (logique)
 	margeCompacte   = 12
+	minCompactL     = 320
+	minCompactH     = 300
+	largeurMini     = 300
+	hauteurMini     = 56
+	opaciteMin      = 30
 )
 
-// FenetreRuntime : opérations fenêtre dont le mode compact a besoin.
+// FenetreRuntime : opérations fenêtre dont les modes ont besoin.
 // Injectable pour les tests ; en prod, enveloppe du runtime Wails (main.go).
 type FenetreRuntime interface {
 	Taille() (int, int)
@@ -30,100 +43,195 @@ type FenetreRuntime interface {
 	Maximisee() bool
 	Maximiser()
 	DeMaximiser()
-	// Echelle : facteur DPI (1 à 100 %, 1.5 à 150 %). Taille() et
-	// DefinirTaille() sont en pixels logiques, Position()/DefinirPosition()
-	// et ZoneTravail() en pixels physiques absolus.
 	Echelle() float64
 	// ZoneTravail : rectangle utile de l'écran principal (hors barre des
-	// tâches). ok=false si inconnu (repli coin bas-droit impossible :
-	// la fenêtre reste où elle est).
+	// tâches), en pixels physiques. ok=false si inconnu.
 	ZoneTravail() (x, y, largeur, hauteur int, ok bool)
+	// Opacite : 30..100 % (100 = opaque, transparence retirée).
+	Opacite(pourcent int)
 }
 
-// BasculerCompact : binding frontend + menu de l'icône + bascule auto.
+// geometrieCompacte : position (physique) + taille (logique) du compact.
+type geometrieCompacte struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+	L int `json:"l,omitempty"`
+	H int `json:"h,omitempty"`
+}
+
+// fichierFenetre : contenu de <données>/fenetre.json. Les anciens fichiers
+// {x,y} (lot 7) se relisent tels quels : taille absente = défaut.
+type fichierFenetre struct {
+	geometrieCompacte
+	Opacite int `json:"opacite,omitempty"`
+}
+
+// DefinirMode : binding frontend (« complet », « compact », « mini »).
+func (a *App) DefinirMode(mode string) {
+	switch mode {
+	case modeComplet, modeCompact, modeMini:
+		a.changerMode(mode)
+	}
+}
+
+// BasculerCompact : compatibilité (menu de l'icône, bascule auto, frontend).
 func (a *App) BasculerCompact(compact bool) {
-	// Appels concurrents possibles (bouton, menu de l'icône, tour_debut) :
-	// sans ce verrou, deux bascules simultanées mémoriseraient la taille
-	// compacte comme taille « complète ».
+	if compact {
+		a.changerMode(modeCompact)
+	} else {
+		a.changerMode(modeComplet)
+	}
+}
+
+// changerMode : une seule fonction de bascule, sérialisée. Sans le verrou,
+// deux bascules simultanées (bouton, menu, tour_debut, inactivité)
+// mémoriseraient la géométrie d'un mode comme celle d'un autre.
+func (a *App) changerMode(mode string) {
 	a.basculeMu.Lock()
 	defer a.basculeMu.Unlock()
-	if a.fenetre.estCompact() == compact {
+	avant := a.fenetre.modeActuel()
+	if avant == mode {
 		return
 	}
-	rt := a.fenetreRuntime
-	if compact {
-		if rt != nil {
-			a.mu.Lock()
-			a.tailleComplete = [2]int{}
-			a.tailleComplete[0], a.tailleComplete[1] = rt.Taille()
-			a.positionComplete = [2]int{}
-			a.positionComplete[0], a.positionComplete[1] = rt.Position()
-			a.maximiseComplete = rt.Maximisee()
-			maximise := a.maximiseComplete
-			a.mu.Unlock()
-			if maximise {
-				// SetSize sur une fenêtre agrandie ne la dés-agrandit pas.
-				rt.DeMaximiser()
-			}
-			rt.DefinirTailleMin(300, 140)
-			rt.DefinirTaille(largeurCompacte, hauteurCompacte)
-			rt.ToujoursDevant(true)
-			if x, y, ok := a.positionCompacteCible(rt); ok {
-				rt.DefinirPosition(x, y)
-			}
-		}
-	} else {
-		if rt != nil {
-			// Position compacte actuelle mémorisée (déplacement libre).
-			x, y := rt.Position()
-			a.mu.Lock()
-			a.positionCompacte = &[2]int{x, y}
-			a.mu.Unlock()
-			a.sauverPositionCompacte()
-			rt.ToujoursDevant(false)
-			rt.DefinirTailleMin(0, 0) // MinSize d'origine : aucune
-			a.mu.Lock()
-			taille, position, maximise := a.tailleComplete, a.positionComplete, a.maximiseComplete
-			a.mu.Unlock()
-			if taille[0] > 0 && taille[1] > 0 {
-				rt.DefinirTaille(taille[0], taille[1])
-				rt.DefinirPosition(position[0], position[1])
-			}
-			if maximise {
-				rt.Maximiser()
-			}
-		}
+	if rt := a.fenetreRuntime; rt != nil {
+		a.quitterMode(rt, avant)
+		a.entrerMode(rt, avant, mode)
 	}
-	a.fenetre.definirCompact(compact)
-	a.emetteur.Emit("fenetre:compact", map[string]any{"compact": compact})
+	a.fenetre.definirMode(mode)
+	a.mu.Lock()
+	opacite := a.opacite
+	a.mu.Unlock()
+	a.emetteur.Emit("fenetre:mode", map[string]any{"mode": mode, "opacite": opacite})
 }
 
-// positionCompacteCible : dernière position mémorisée si elle est encore
-// dans la zone de travail, sinon coin bas-droit avec marge.
-func (a *App) positionCompacteCible(rt FenetreRuntime) (int, int, bool) {
+// quitterMode mémorise la géométrie du mode qu'on quitte.
+func (a *App) quitterMode(rt FenetreRuntime, avant string) {
+	switch avant {
+	case modeComplet:
+		l, h := rt.Taille()
+		x, y := rt.Position()
+		max := rt.Maximisee()
+		a.mu.Lock()
+		a.tailleComplete = [2]int{l, h}
+		a.positionComplete = [2]int{x, y}
+		a.maximiseComplete = max
+		a.mu.Unlock()
+		if max {
+			// SetSize sur une fenêtre agrandie ne la dés-agrandit pas.
+			rt.DeMaximiser()
+		}
+	case modeCompact:
+		x, y := rt.Position()
+		l, h := rt.Taille()
+		a.mu.Lock()
+		a.geoCompacte = &geometrieCompacte{X: x, Y: y, L: l, H: h}
+		a.mu.Unlock()
+		a.sauverFenetre()
+	}
+}
+
+func (a *App) entrerMode(rt FenetreRuntime, avant, mode string) {
+	switch mode {
+	case modeComplet:
+		rt.ToujoursDevant(false)
+		rt.Opacite(100)
+		rt.DefinirTailleMin(0, 0) // MinSize d'origine : aucune
+		a.mu.Lock()
+		taille, position, maximise := a.tailleComplete, a.positionComplete, a.maximiseComplete
+		a.mu.Unlock()
+		if taille[0] > 0 && taille[1] > 0 {
+			rt.DefinirTaille(taille[0], taille[1])
+			rt.DefinirPosition(position[0], position[1])
+		}
+		if maximise {
+			rt.Maximiser()
+		}
+	case modeCompact:
+		rt.DefinirTailleMin(minCompactL, minCompactH)
+		if g, ok := a.geometrieCompacteCible(rt); ok {
+			rt.DefinirTaille(g.L, g.H)
+			rt.DefinirPosition(g.X, g.Y)
+		}
+		rt.ToujoursDevant(true)
+		a.mu.Lock()
+		op := a.opacite
+		a.mu.Unlock()
+		rt.Opacite(op)
+	case modeMini:
+		rt.DefinirTailleMin(0, 0) // sinon le minimum du compact bloque la barre
+		rt.DefinirTaille(largeurMini, hauteurMini)
+		if zx, zy, zl, zh, ok := rt.ZoneTravail(); ok {
+			e := echelleSure(rt)
+			l, h, m := phys(largeurMini, e), phys(hauteurMini, e), phys(margeCompacte, e)
+			rt.DefinirPosition(zx+zl-l-m, zy+zh-h-m)
+		}
+		rt.ToujoursDevant(true)
+		rt.Opacite(100) // la barre doit rester lisible
+	}
+}
+
+func echelleSure(rt FenetreRuntime) float64 {
+	if e := rt.Echelle(); e > 0 {
+		return e
+	}
+	return 1
+}
+
+func phys(logique int, e float64) int { return int(float64(logique)*e + 0.5) }
+
+// geometrieCompacteCible : géométrie mémorisée si elle tient encore dans la
+// zone de travail, sinon panneau latéral par défaut (420 de large, toute la
+// hauteur utile moins les marges, collé à droite).
+func (a *App) geometrieCompacteCible(rt FenetreRuntime) (geometrieCompacte, bool) {
 	zx, zy, zl, zh, ok := rt.ZoneTravail()
 	if !ok {
-		return 0, 0, false
+		return geometrieCompacte{}, false
 	}
-	// Positions et zone en pixels physiques : la taille compacte (logique)
-	// est convertie avec l'échelle DPI, sinon à 150 % la fenêtre déborde
-	// de l'écran d'un tiers.
-	e := rt.Echelle()
-	if e <= 0 {
-		e = 1
-	}
-	l := int(float64(largeurCompacte)*e + 0.5)
-	h := int(float64(hauteurCompacte)*e + 0.5)
-	m := int(float64(margeCompacte)*e + 0.5)
+	e := echelleSure(rt)
 	a.mu.Lock()
-	memo := a.positionCompacte
+	memo := a.geoCompacte
 	a.mu.Unlock()
-	if memo != nil &&
-		memo[0] >= zx && memo[1] >= zy &&
-		memo[0]+l <= zx+zl && memo[1]+h <= zy+zh {
-		return memo[0], memo[1], true
+	if memo != nil && memo.L >= minCompactL && memo.H >= minCompactH {
+		l, h := phys(memo.L, e), phys(memo.H, e)
+		if memo.X >= zx && memo.Y >= zy && memo.X+l <= zx+zl && memo.Y+h <= zy+zh {
+			return *memo, true
+		}
 	}
-	return zx + zl - l - m, zy + zh - h - m, true
+	m := phys(margeCompacte, e)
+	hl := int(float64(zh-2*m) / e) // hauteur utile en logique
+	if hl < minCompactH {
+		hl = minCompactH
+	}
+	return geometrieCompacte{
+		X: zx + zl - phys(largeurCompacte, e) - m,
+		Y: zy + m,
+		L: largeurCompacte,
+		H: hl,
+	}, true
+}
+
+// DefinirOpacite : binding frontend (jauge du mode compact), 30..100 %.
+func (a *App) DefinirOpacite(pourcent int) {
+	if pourcent < opaciteMin {
+		pourcent = opaciteMin
+	}
+	if pourcent > 100 {
+		pourcent = 100
+	}
+	a.mu.Lock()
+	a.opacite = pourcent
+	a.mu.Unlock()
+	if a.fenetre.modeActuel() == modeCompact && a.fenetreRuntime != nil {
+		a.fenetreRuntime.Opacite(pourcent)
+	}
+	a.sauverFenetre()
+}
+
+// Opacite : binding frontend (valeur initiale de la jauge).
+func (a *App) Opacite() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.opacite
 }
 
 // CacherFenetre : binding frontend (bouton Réduire du mode compact).
@@ -134,14 +242,8 @@ func (a *App) CacherFenetre() {
 	}
 }
 
-type positionFenetre struct {
-	X int `json:"x"`
-	Y int `json:"y"`
-}
-
-// chargerPositionCompacte : relit <données>/fenetre.json au démarrage.
-// Absent ou illisible : pas de position mémorisée, coin bas-droit.
-func (a *App) chargerPositionCompacte() {
+// chargerFenetre : relit <données>/fenetre.json au démarrage.
+func (a *App) chargerFenetre() {
 	if a.dossierFenetre == "" {
 		return
 	}
@@ -149,35 +251,40 @@ func (a *App) chargerPositionCompacte() {
 	if err != nil {
 		return
 	}
-	var pos positionFenetre
-	if err := json.Unmarshal(brut, &pos); err != nil {
+	var f fichierFenetre
+	if err := json.Unmarshal(brut, &f); err != nil {
 		return
 	}
 	a.mu.Lock()
-	a.positionCompacte = &[2]int{pos.X, pos.Y}
+	g := f.geometrieCompacte
+	a.geoCompacte = &g
+	if f.Opacite >= opaciteMin && f.Opacite <= 100 {
+		a.opacite = f.Opacite
+	}
 	a.mu.Unlock()
 }
 
-// sauverPositionCompacte : écriture atomique (tmp + rename) de la position
-// compacte mémorisée. Appelée en quittant le compact et à la fermeture.
-func (a *App) sauverPositionCompacte() {
+// sauverFenetre : écriture atomique (tmp + rename). Appelée en quittant le
+// compact, au changement d'opacité et à la fermeture de l'app.
+func (a *App) sauverFenetre() {
 	if a.dossierFenetre == "" {
 		return
 	}
-	// Fermeture de l'app en mode compact : la position actuelle fait foi.
-	if a.fenetre.estCompact() && a.fenetreRuntime != nil {
+	// Fermeture de l'app en mode compact : la géométrie actuelle fait foi.
+	if a.fenetre.modeActuel() == modeCompact && a.fenetreRuntime != nil {
 		x, y := a.fenetreRuntime.Position()
+		l, h := a.fenetreRuntime.Taille()
 		a.mu.Lock()
-		a.positionCompacte = &[2]int{x, y}
+		a.geoCompacte = &geometrieCompacte{X: x, Y: y, L: l, H: h}
 		a.mu.Unlock()
 	}
 	a.mu.Lock()
-	memo := a.positionCompacte
-	a.mu.Unlock()
-	if memo == nil {
-		return
+	f := fichierFenetre{Opacite: a.opacite}
+	if a.geoCompacte != nil {
+		f.geometrieCompacte = *a.geoCompacte
 	}
-	brut, err := json.Marshal(positionFenetre{X: memo[0], Y: memo[1]})
+	a.mu.Unlock()
+	brut, err := json.Marshal(f)
 	if err != nil {
 		return
 	}

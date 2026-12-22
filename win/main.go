@@ -24,6 +24,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"marexgen/win/bridge"
@@ -139,7 +140,7 @@ func main() {
 	// que pont.log), Réduire = même cacher() que l'icône, bascule auto.
 	app.fenetreRuntime = &fenetreWails{relais: relais}
 	app.dossierFenetre = dossierLog
-	app.chargerPositionCompacte()
+	app.chargerFenetre()
 	app.surCacher = cacher
 	app.surAfficherCompact = func() {
 		app.BasculerCompact(true) // réduire AVANT d'afficher : pas de flash plein écran
@@ -159,6 +160,8 @@ func main() {
 		// dans l'icône) ; quitter vraiment = menu de l'icône seulement.
 		HideWindowOnClose: true,
 		StartHidden:       cache,
+		// Classe de fenêtre propre : retrouver NOTRE HWND pour l'opacité.
+		Windows: &windows.Options{WindowClassName: classeFenetre},
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "marexgen",
 			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
@@ -177,14 +180,14 @@ func main() {
 				estAuto:   estAuto,
 				poserAuto: poserAuto,
 				basculerCompact: func() {
-					app.BasculerCompact(!app.fenetre.estCompact())
+					app.BasculerCompact(app.fenetre.modeActuel() != modeCompact)
 					afficher()
 				},
 			})
 		},
 		OnShutdown: func(ctx context.Context) {
-			app.sauverPositionCompacte() // si on quitte en mode compact
-			app.Fermer()                 // termine le relais (contrat de fermeture Evenements())
+			app.sauverFenetre() // si on quitte en mode compact
+			app.Fermer()        // termine le relais (contrat de fermeture Evenements())
 			surveillant.Arreter()
 		},
 	})
@@ -296,6 +299,12 @@ func (f *fenetreWails) DeMaximiser() {
 }
 
 func (f *fenetreWails) Echelle() float64 { return echellePlateforme() }
+
+func (f *fenetreWails) Opacite(pourcent int) {
+	if err := opacitePlateforme(pourcent); err != nil {
+		log.Printf("opacité : %v", err)
+	}
+}
 
 // ZoneTravail : SPI_GETWORKAREA sous Windows ; ailleurs, écran principal
 // (ScreenGetAll) moins 48 px pour la barre des tâches supposée en bas.

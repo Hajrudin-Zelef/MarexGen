@@ -116,7 +116,8 @@ type App struct {
 	tailleComplete     [2]int         // protégées par mu
 	positionComplete   [2]int
 	maximiseComplete   bool
-	positionCompacte   *[2]int
+	geoCompacte        *geometrieCompacte
+	opacite            int // 30..100 %, mode compact
 
 	partageMu      sync.Mutex       // protège tout le bloc partage (app_partage.go)
 	tunnelPartage  tunnelPartage    // binaire opentunnel (défaut : partage.NouveauTunnel)
@@ -207,6 +208,7 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		delaiEntreEssais: time.Second,
 
 		fenetre:   &etatFenetre{},
+		opacite:   100,
 		notifieur: nouveauNotifieur(),
 
 		delaiPing:            delaiPingDefaut,
