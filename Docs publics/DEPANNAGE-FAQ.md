@@ -49,6 +49,7 @@ MarexGen.exe -python "C:\Users\Nom Composé\MarexGen\.venv\Scripts\python.exe" s
 | « Aucune clé API dans le coffre » | Aucun fournisseur configuré | Crée le coffre (UI ou `python setup_coffre.py`), ajoute une clé |
 | Mot de passe refusé | Mauvais mot de passe | Réessaie ; il n'est jamais stocké en clair ni affiché |
 | « le pont ne répond pas encore » | Démarrage lent (>10 s normal la 1re fois) | Attends ; vérifie ensuite §1 si persiste |
+| Connexion refusée « Open Interpreter non installé (import toujours en cours après 120 s) » | Import lourd dépassant le délai sur un PC lent | Réessaie la connexion : l'import continue en arrière-plan et débloque la suivante |
 
 ## 5. Modèles
 

@@ -87,8 +87,11 @@ Avec un venv (`-Venv`), pointe explicitement le Python :
 
 1. Écran de connexion : crée le coffre (mot de passe principal) si absent.
 2. Saisis au moins **une** clé API de ton compte (voir tableau ci-dessous).
-3. L'écran de chat s'ouvre ; le pont démarre (premier démarrage peut prendre
-   10 s – 1 min à cause des imports Python et de l'antivirus).
+3. L'écran de chat s'ouvre ; le pont démarre immédiatement, l'import lourd
+   d'Open Interpreter part en arrière-plan (premier démarrage peut prendre
+   10 s – 1 min à cause des imports Python et de l'antivirus). `authenticate`
+   attend la fin de l'import (max 120 s) ; un import plus long n'est pas
+   une erreur définitive : la connexion suivante passe.
 
 | Fournisseur | Forme de clé | Où l'obtenir |
 |---|---|---|

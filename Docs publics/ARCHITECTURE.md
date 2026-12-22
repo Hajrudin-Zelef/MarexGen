@@ -89,15 +89,24 @@ directement : tout passe par un pont Python supervisé.
 
 Écritures atomiques (`.tmp` → `os.replace`) avec retries Windows (WinError 5) ;
 checkpoint **avant** l'émission de `tour_fin` (le point le plus sensible, prouvé
-par tests).
+par tests). Listes de sessions : JSON compact + cache `(mtime, taille)` → le
+coût de `lister()` ne dépend plus de la taille des historiques.
 
 ## 6. Flux d'un tour
 
+0. Le pont importe Open Interpreter **en arrière-plan** dès son démarrage :
+   les commandes sans interpréteur (`coffre_statut`, `settings_get`, listes…)
+   répondent pendant l'import ; seul `authenticate` attend la fin (max 120 s),
+   un import tardif débloque la connexion suivante et la session est
+   restaurée dans l'interpréteur **une seule fois**.
 1. L'utilisateur envoie un message → commande `send` (id posé par l'app).
 2. Le pont injecte le message (file d'attente si un tour est en cours) et
    appelle `executer_tour` (backend inchangé).
 3. Les chunks deviennent des événements : `texte_delta` / `exec_output`
-   (throttlés à 20/s) → relais Go → frontend (réducteur scrollback).
+   (throttlés à 20/s, tronqués à 64 Ko) → relais Go → frontend (réducteur
+   scrollback) ; les `statut` sont limités à 1/s et dé-doublonnés. À la
+   réouverture, tout le transcript part en **un seul** dispatch
+   (`chargerTranscript`) → un seul rendu pour tous les messages.
 4. Le bloc de code est analysé : si écriture probable → volet de confirmation
    **avant** exécution (permission = consigne par tour, pas un sandbox OS).
 5. `tour_fin {meta}` : checkpoint de la session **puis** événement (ordre
