@@ -337,6 +337,18 @@ def pont(tmp_path):
         p.fermer()
 
 
+@pytest.fixture(autouse=True)
+def _sans_browse_machine(monkeypatch):
+    """Tests déterministes : le binaire `browse` de la machine (ex.
+    /usr/bin/browse → xdg-open sur Debian/Ubuntu, runners CI compris) ne doit
+    pas changer les consignes. Un test qui veut Browse le simule lui-même
+    (son monkeypatch passe après celui-ci)."""
+    import shutil as _shutil
+    vrai_which = _shutil.which
+    monkeypatch.setattr(_shutil, "which",
+                        lambda cmd, *a, **k: None if cmd == "browse" else vrai_which(cmd, *a, **k))
+
+
 def authentifier(p, cid, mot_de_passe="op"):
     p.push({"name": "authenticate", "id": cid, "password": mot_de_passe})
     reponse = p.reponse(cid)
