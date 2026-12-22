@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -25,6 +26,7 @@ import (
 type ConnexionPont interface {
 	Envoyer(cmd map[string]any)
 	Evenements() <-chan map[string]any
+	Tuer() // tue le processus du pont (pont gelé) : le superviseur relance
 }
 
 // SurveillantPont : contrat réduit de *bridge.Superviseur — l'App consomme les
@@ -52,6 +54,17 @@ const delaiAppelDefaut = 10 * time.Second
 // réponde (l'écriture stdin le précède : elle est bufferisée par la pipe).
 const delaiRepriseDefaut = time.Second
 
+// Détection d'un pont gelé (lot robustesse) : ping toutes les 30 s après le
+// premier auth_ok, réponse attendue 15 s, 3 échecs d'affilée → relance —
+// sauf si le pont a émis un événement dans les 90 dernières secondes (un
+// pont qui parle n'est pas gelé, même en plein tour).
+const (
+	delaiPingDefaut         = 30 * time.Second
+	delaiReponsePingDefaut  = 15 * time.Second
+	seuilEvenementRecentDef = 90 * time.Second
+	echecsPingMax           = 3
+)
+
 // essaisRepriseDefaut : plafond de tentatives de re-authentification (~30 s).
 // Au-delà : abandon silencieux — le pont est peut-être mort pour de bon
 // (surveillant épuisé) ; l'utilisateur peut toujours se reconnecter via Login.
@@ -77,6 +90,14 @@ type App struct {
 	enAttente     map[int]chan map[string]any // id → destinataire de la réponse
 	motDePasse    string                      // §7.6 : mot de passe validé (auth_ok), jamais argv ni log
 	reAuthEnCours bool                        // une seule boucle de re-authentification à la fois
+
+	// Détection d'un pont gelé (délais injectables : tests).
+	delaiPing            time.Duration
+	delaiReponsePing     time.Duration
+	seuilEvenementRecent time.Duration
+	pingDemarre          bool      // une seule goroutine ping, après le premier auth_ok
+	authEnCours          int       // authenticate en attente de réponse : pas de ping
+	dernierEvenement     time.Time // dernier message émis par le pont (distribuer)
 
 	partageMu      sync.Mutex       // protège tout le bloc partage (app_partage.go)
 	tunnelPartage  tunnelPartage    // binaire opentunnel (défaut : partage.NouveauTunnel)
@@ -165,6 +186,10 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 
 		essaisAuth:       6,
 		delaiEntreEssais: time.Second,
+
+		delaiPing:            delaiPingDefaut,
+		delaiReponsePing:     delaiReponsePingDefaut,
+		seuilEvenementRecent: seuilEvenementRecentDef,
 	}
 }
 
@@ -216,6 +241,9 @@ func (a *App) relais() {
 // distribuer : réémission frontend + livraison corrélée (canal bufferisé de 1,
 // envoi non bloquant — un appelant déjà en timeout ne retient pas le relais).
 func (a *App) distribuer(ev map[string]any) {
+	a.mu.Lock()
+	a.dernierEvenement = time.Now()
+	a.mu.Unlock()
 	nom, _ := ev["name"].(string)
 	a.emetteur.Emit("pont:"+nom, ev)
 	a.nourrirTourTelephone(nom, ev)
@@ -285,7 +313,7 @@ func (a *App) reauthentifierSiPossible() {
 			}
 			time.Sleep(a.delaiReprise)
 			cmd := map[string]any{"name": "authenticate", "password": mdp}
-			if rep := a.appelerAvecDelai(cmd, a.delaiReprise); rep != nil {
+			if rep := a.appelerAuth(cmd, a.delaiReprise); rep != nil {
 				return
 			}
 		}
@@ -340,6 +368,78 @@ func (a *App) appelerAvecDelai(cmd map[string]any, delai time.Duration) map[stri
 	}
 }
 
+// appelerAuth : appelerAvecDelai pour un authenticate — compté dans
+// authEnCours pour que la goroutine ping ne pinge pas pendant qu'une
+// authentification attend sa réponse (le lecteur du pont y est occupé,
+// p. ex. import d'Open Interpreter en cours : un ping sans réponse n'y
+// prouverait rien).
+func (a *App) appelerAuth(cmd map[string]any, delai time.Duration) map[string]any {
+	a.mu.Lock()
+	a.authEnCours++
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		a.authEnCours--
+		a.mu.Unlock()
+	}()
+	return a.appelerAvecDelai(cmd, delai)
+}
+
+// demarrerPing lance l'unique goroutine de détection d'un pont gelé, après
+// le premier auth_ok. Idempotent ; s'arrête sur Fermer.
+func (a *App) demarrerPing() {
+	a.mu.Lock()
+	if a.pingDemarre {
+		a.mu.Unlock()
+		return
+	}
+	a.pingDemarre = true
+	a.mu.Unlock()
+	go a.bouclePing()
+}
+
+// bouclePing : ping toutes les delaiPing, réponse attendue delaiReponsePing.
+// echecsPingMax échecs d'affilée → log + tuer le processus du pont (via le
+// Pont, pas le Superviseur) : le superviseur le voit mourir, le relance et
+// l'app se ré-authentifie comme après un crash. Une réponse remet le
+// compteur à 0. Jamais de relance si le pont a émis un événement dans les
+// seuilEvenementRecent dernières secondes : un pont qui parle n'est pas gelé.
+func (a *App) bouclePing() {
+	echecs := 0
+	ticker := time.NewTicker(a.delaiPing)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-a.ferme:
+			return
+		case <-ticker.C:
+		}
+		a.mu.Lock()
+		authEnCours := a.authEnCours
+		a.mu.Unlock()
+		if authEnCours > 0 {
+			continue // pas de ping pendant un authenticate en attente
+		}
+		if rep := a.appelerAvecDelai(map[string]any{"name": "ping"}, a.delaiReponsePing); rep != nil {
+			echecs = 0
+			continue
+		}
+		echecs++
+		if echecs < echecsPingMax {
+			continue
+		}
+		a.mu.Lock()
+		recent := time.Since(a.dernierEvenement) < a.seuilEvenementRecent
+		a.mu.Unlock()
+		if recent {
+			continue // le pont parle : pas gelé, on réévaluera au prochain ping
+		}
+		log.Printf("pont gelé, relance (%d pings sans réponse)", echecs)
+		a.pont.Tuer()
+		echecs = 0
+	}
+}
+
 // envoyer : tout envoi à envoi sec passe ici — un id de corrélation unique est
 // posé par l'App pour TOUTES les commandes (à réponse comme à envoi sec).
 // poserID : pose l'id sans envoyer (appeler s'en sert pour enregistrer le
@@ -382,7 +482,7 @@ func (a *App) reessayer(cmd map[string]any) map[string]any {
 		for k, v := range cmd {
 			tentative[k] = v
 		}
-		if rep := a.appeler(tentative); rep != nil {
+		if rep := a.appelerAuth(tentative, a.delaiAppel); rep != nil {
 			return rep
 		}
 		if essai < a.essaisAuth-1 {
@@ -411,6 +511,7 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 		a.mu.Lock()
 		a.motDePasse = motDePasse
 		a.mu.Unlock()
+		a.demarrerPing()
 	}
 	return Reponse{Nom: nom, Message: message}
 }

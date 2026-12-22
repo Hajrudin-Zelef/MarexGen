@@ -2624,3 +2624,13 @@ def test_lot2_import_lent_delai_depasse_puis_reussit(pont, monkeypatch):
     time.sleep(0.1)
     p.push({"name": "authenticate", "id": 2, "password": "op"})
     assert p.reponse(2)["name"] == "auth_ok"
+
+
+
+def test_lot5_ping_repond_ok_meme_id(pont):
+    """Lot robustesse : ping → ok immédiat, même id, même sans authentification."""
+    p = pont()
+    p.push({"name": "ping", "id": 42})
+    reponse = p.reponse(42)
+    assert reponse["name"] == "ok"
+    assert reponse["id"] == 42

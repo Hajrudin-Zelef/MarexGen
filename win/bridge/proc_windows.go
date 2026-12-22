@@ -1,0 +1,25 @@
+package bridge
+
+import (
+	"os/exec"
+	"strconv"
+	"syscall"
+)
+
+// preparerArbre : rien à préparer sous Windows — taskkill /T retrouve
+// l'arbre des processus par les PID parents.
+func preparerArbre(cmd *exec.Cmd) {}
+
+// tuerArbre tue le processus du pont ET tout son arbre (pilote Playwright,
+// Chromium lancés par l'agent) : taskkill /T /F, Kill() en repli si
+// taskkill échoue (processus déjà mort, taskkill absent…).
+func tuerArbre(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	tk := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
+	tk.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	if err := tk.Run(); err != nil {
+		_ = cmd.Process.Kill()
+	}
+}

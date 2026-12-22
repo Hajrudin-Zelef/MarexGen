@@ -342,7 +342,10 @@ class Pont:
 
     def traiter_commande(self, commande):
         nom = commande.get("name")
-        if nom == "send":
+        if nom == "ping":
+            # Détection d'un agent gelé (lot robustesse) : réponse immédiate.
+            self.repondre(commande)
+        elif nom == "send":
             self.commande_send(commande)
         elif nom == "stop":
             self.commande_stop(commande)

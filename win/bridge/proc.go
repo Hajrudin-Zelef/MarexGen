@@ -173,6 +173,7 @@ func (p *Pont) Demarrer() error {
 		return errors.New("commande du pont vide")
 	}
 	cmd := exec.Command(p.argv[0], p.argv[1:]...)
+	preparerArbre(cmd) // groupe de processus (non-Windows) : tuerArbre vise tout l'arbre
 	cmd.Dir = p.dir
 	if len(p.env) > 0 {
 		cmd.Env = append(os.Environ(), p.env...)
@@ -230,9 +231,7 @@ func (p *Pont) lire(stdout io.Reader, cmd *exec.Cmd, termine chan struct{}) {
 
 	var errFin error
 	if errLecture := scanner.Err(); errLecture != nil {
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+		tuerArbre(cmd) // tout l'arbre : pas de Chromium orphelin non plus
 		errFin = fmt.Errorf("lecture du flux du pont (processus tué) : %w", errLecture)
 	}
 	errAttente := <-attente
@@ -283,12 +282,21 @@ func (p *Pont) Arreter() {
 	select {
 	case <-termine:
 	case <-time.After(2 * delaiGrace):
-		if cmd != nil && cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+		tuerArbre(cmd) // grâce écoulée : tout l'arbre, pas seulement le Python
 		select {
 		case <-termine:
 		case <-time.After(delaiGrace):
 		}
 	}
+}
+
+// Tuer tue immédiatement le processus courant et tout son arbre, sans délai
+// de grâce (détection d'un pont gelé par l'App, lot robustesse) : le
+// superviseur voit la mort, relance et l'app se ré-authentifie comme après
+// un crash. Sans effet si le pont ne tourne pas.
+func (p *Pont) Tuer() {
+	p.mu.Lock()
+	cmd := p.cmd
+	p.mu.Unlock()
+	tuerArbre(cmd)
 }

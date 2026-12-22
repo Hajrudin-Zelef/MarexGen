@@ -18,6 +18,7 @@ type pontFactice struct {
 	// surEnvoyer : crochet appelé SYNCHRONIQUEMENT dans Envoyer (après
 	// enregistrement) — simule un pont qui répond immédiatement.
 	surEnvoyer func(cmd map[string]any)
+	tues       int // appels à Tuer (détection pont gelé)
 }
 
 func nouveauPontFactice() *pontFactice {
@@ -34,6 +35,18 @@ func (p *pontFactice) Envoyer(cmd map[string]any) {
 }
 
 func (p *pontFactice) Evenements() <-chan map[string]any { return p.events }
+
+func (p *pontFactice) Tuer() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.tues++
+}
+
+func (p *pontFactice) nbTues() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.tues
+}
 
 func (p *pontFactice) dernier() map[string]any {
 	p.mu.Lock()
