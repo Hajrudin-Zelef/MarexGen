@@ -48,7 +48,8 @@ directement : tout passe par un pont Python supervisé.
 - Réponses : `{"name": "ok"/"erreur", "id": …, …}`. Événements purs (sans id) :
   `tour_debut`, `texte_delta`, `exec_output`, `statut`, `tour_fin {meta}`,
   `session_chargee {titre, messages}`, `suite_proposee`, `erreur`,
-  `autorisation_demandee`, `pont:crash {tentative}`…
+  `autorisation_demandee`, `attente_expiree {genre}` (volet ou suite sans
+  réponse en 10 min → refus explicite), `pont:crash {tentative, etat}`…
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
   backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
 

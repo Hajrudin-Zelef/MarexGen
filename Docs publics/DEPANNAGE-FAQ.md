@@ -7,13 +7,17 @@ Solutions classées par symptôme. Installation : `INSTALLATION.md`.
 ## 1. L'app ne démarre pas / état « épuisé »
 
 Le superviseur a essayé 5 fois de lancer le pont Python puis a arrêté de
-relancer (état `epuise`). **Lance l'exe depuis un terminal** pour voir les
-erreurs Python :
+relancer (état `epuise`). L'app affiche alors un bandeau avec un bouton
+**Relancer l'agent** (relance manuelle, sans redémarrer l'app). Sinon, lance
+l'exe depuis un terminal pour voir les erreurs Python :
 
 ```powershell
 cd "C:\chemin\MarexGen"
 .\win\build\bin\MarexGen.exe
 ```
+
+Les erreurs du pont sont aussi écrites dans `pont.log` (dossier de données ou
+répertoire de travail ; rotation à 5 Mo, un ancien `pont.log.1` conservé).
 
 | Cause probable | Vérification / correction |
 |---|---|

@@ -1,6 +1,7 @@
 # État du projet & feuille de route — MarexGen
 
-Dernière mise à jour : **2026-12-22** (commits `a4f9da2` → `5c79aec` + docs).
+Dernière mise à jour : **2026-12-22** (docs restructurés, portable scripté,
+sidebar repliable, modèle DeepSeek 1214, **lot stabilité appliqué**).
 Ce document reflète l'état livré et les limites connues ; l'architecture est
 dans `ARCHITECTURE.md`.
 
@@ -21,16 +22,17 @@ dans `ARCHITECTURE.md`.
 | **DeepSeek V4.1 Flash 1214** | ✅ livré | OpenRouter `deepseek/deepseek-v4.1-flash-1214` + tarifs, DeepSeek direct `deepseek-flash`, OpenCode Go `deepseek-v4.1-flash` |
 | **Repliage de la sidebar** | ✅ livré | bouton discret + mini-bouton de rouverture, état mémorisé |
 | **Coffre v2 (scrypt)** | ✅ livré | KDF scrypt + sel, lecture v1+v2, script de conversion |
+| **Lot stabilité** | ✅ livré | timeouts 10 min (volet + « Continuer ») avec **refus explicite**, purges de clics obsolètes, troncature des flux à 64 Ko, sessions durables (tmp unique + fsync), superviseur : compteur remis après vie saine + bouton **Relancer l'agent**, `pont.log` avec rotation |
 
 ## 2. Santé (vérifications automatisées, dernier passage)
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **186 passed** |
+| `venv/bin/pytest -q` | **194 passed** |
 | `go test ./...` | **ok** (5 packages) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` | **clean** |
-| `npm test -- run` | **219 passed**, exit 0 |
+| `npm test -- run` | **221 passed**, exit 0 |
 | `npm run build` | **exit 0** |
 | `npm run lint` (oxlint) | **exit 0** (2 warnings préexistants : fast-refresh dans `Modeles.tsx` / `BarreSaisie.tsx`) |
 

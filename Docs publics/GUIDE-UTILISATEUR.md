@@ -37,7 +37,11 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
  -delà de 12 lignes (bouton « tout afficher / réduire »).
 - Sous chaque réponse : ligne méta (modèle · temps · tokens · cache · coût).
 - **Bandeau de crash** : si le pont est relancé, la session est rechargée et
-  le bandeau propose de le fermer.
+  le bandeau propose de le fermer ; après 5 échecs rapprochés, un bouton
+  **Relancer l'agent** relance la supervision manuellement.
+- **Volet de confirmation** : s'il reste sans réponse 10 minutes, il est fermé
+  avec un **refus explicite** (jamais un tour gelé ni une action continuée à
+  ta place).
 
 ### Barre de saisie
 

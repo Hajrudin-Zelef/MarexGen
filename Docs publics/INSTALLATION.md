@@ -170,7 +170,8 @@ le dossier. Données dans `%APPDATA%\MarexGen`.
 
 | Symptôme | Cause probable | Action |
 |---|---|---|
-| État « épuisé » / pont relancé 5 fois | Python absent, chemin non trouvé, dépendances manquantes | Lance depuis un terminal pour voir l'erreur ; vérifie `-python` / `-travail` (§2.3) |
+| État « épuisé » / pont relancé 5 fois | Python absent, chemin non trouvé, dépendances manquantes | L'app propose le bouton **Relancer l'agent** ; sinon lance depuis un terminal pour voir l'erreur et vérifie `-python` / `-travail` (§2.3) |
+| Le volet d'autorisation ou « Continuer » disparaît | 10 min sans réponse → **refus explicite** (limite de sécurité, jamais un tour gelé) | Revois l'action si besoin, ou relance le tour |
 | `src\bridge.py` introuvable | Mauvais répertoire courant | Racine du projet comme CWD, ou `-travail` explicite |
 | Flash noir ~1 s au démarrage | Placeholder anti-flash voulu | Normal |
 | Fenêtre blanche / crash WebView2 | Runtime WebView2 absent | Installe WebView2 (lien §1) |
