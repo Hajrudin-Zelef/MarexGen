@@ -186,6 +186,12 @@ pas tout seul (contrats croisés, pièges, procédures).
   le backend et monkeypatch ses symboles terminal ; `cmd.Dir` = racine projet ;
   `PYTHONIOENCODING=utf-8` forcé (stdout = pipe → sinon codepage locale sous
   Windows). Coffre : mot de passe jamais en argv ni dans les logs.
+- Surcharge de modèles (`src/bridge_modeles.py`, branchée par `bridge_patches`) :
+  le pont remplace l'ancien slug OpenRouter `deepseek/deepseek-v4.1-flash` par
+  `deepseek/deepseek-v4.1-flash-1214` et pose le tarif 1214
+  (0,034 / 0,009 / 0,46 $/M) ; `desappliquer` restaure liste + `PRIX`.
+  DeepSeek direct (`deepseek-flash`) et OpenCode Go (`deepseek-v4.1-flash`)
+  servent déjà la version 1214 — inchangés.
 
 ## Contrat build (Task 12)
 
