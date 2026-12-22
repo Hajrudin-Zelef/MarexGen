@@ -1,0 +1,40 @@
+// Lot 9 : tâches de Koffi (miroir de src/bridge_taches.py) et détection des
+// propositions de l'agent dans sa réponse. Une proposition n'est JAMAIS
+// ajoutée seule : Chat l'affiche avec un bouton « Ajouter ».
+
+export interface Tache {
+  id: string
+  texte: string
+  fait: boolean
+}
+
+// lireTaches : charge pont:ok {taches} en ignorant toute entrée malformée.
+export function lireTaches(brut: unknown): Tache[] {
+  if (!Array.isArray(brut)) return []
+  return brut
+    .filter((t): t is Record<string, unknown> => typeof t === 'object' && t !== null)
+    .filter((t) => typeof t.id === 'string' && typeof t.texte === 'string')
+    .map((t) => ({ id: String(t.id), texte: String(t.texte), fait: Boolean(t.fait) }))
+}
+
+// Ligne « TÂCHE PROPOSÉE : … » (accents, casse, puces et gras markdown
+// tolérés : « - **Tâche proposée** : … »).
+const MOTIF = /^[\s>*_-]*t[aâ]che propos[ée]e[\s*_]*:[\s*_]*(.+?)[\s*_]*$/i
+export const PROPOSITIONS_MAX = 3
+
+export function extrairePropositions(texte: string, existantes: Tache[] = []): string[] {
+  const deja = new Set(existantes.filter((t) => !t.fait).map((t) => t.texte.toLocaleLowerCase('fr')))
+  const vues = new Set<string>()
+  const propositions: string[] = []
+  for (const ligne of texte.split(/\r?\n/)) {
+    const m = MOTIF.exec(ligne)
+    if (!m) continue
+    const proposition = (m[1] ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+    const cle = proposition.toLocaleLowerCase('fr')
+    if (!proposition || deja.has(cle) || vues.has(cle)) continue
+    vues.add(cle)
+    propositions.push(proposition)
+    if (propositions.length >= PROPOSITIONS_MAX) break
+  }
+  return propositions
+}

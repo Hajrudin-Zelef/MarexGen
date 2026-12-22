@@ -13,9 +13,37 @@
 
 import type { Parametres, PartageInfo, ResultatDictee, ResultatVocal, StatutDictee } from './parametres'
 
+// Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
+export interface InfoFichier {
+  nom: string
+  chemin?: string
+  taille: number
+  dossier?: boolean
+  erreur?: string
+}
+
+// Lot 10 : contenu du presse-papiers (LirePressePapiers).
+export interface ResultatPressePapiers {
+  genre?: 'texte' | 'image' | 'vide'
+  texte?: string
+  tronque?: boolean
+  fichier?: string
+  nom?: string
+  taille?: number
+  erreur?: string
+}
+
 // Reponse : miroir exact du struct Go (win/app.go) — tags JSON `nom` /
 // `message,omitempty`. nom ∈ { auth_ok, auth_erreur, erreur } (erreur = délai
 // dépassé côté Go, pont mort).
+// Lot 12 : rappel arrivé à l'heure (ou manqué pendant que l'app était fermée).
+export interface RappelDu {
+  id: string
+  quand: string
+  texte: string
+  manque?: boolean
+}
+
 export interface Reponse {
   nom: string
   message?: string
@@ -84,6 +112,24 @@ interface AppWails {
   StatutDictee(): Promise<StatutDictee>
   EnvoyerVocal(audioBase64: string, extension: string, dureeSec: number): Promise<ResultatVocal>
   CompterMemos(id: string): Promise<void>
+  ListerTaches(): Promise<void>
+  AjouterTache(texte: string): Promise<void>
+  BasculerTache(id: string): Promise<void>
+  SupprimerTache(id: string): Promise<void>
+  LancerResumeMatin(): Promise<void>
+  LirePressePapiers(): Promise<ResultatPressePapiers>
+  DecrireFichiers(chemins: string[]): Promise<InfoFichier[]>
+  ChoisirFichiers(): Promise<InfoFichier[]>
+  CorpusStatut(): Promise<void>
+  CorpusReindexer(): Promise<void>
+  CorpusChercher(question: string): Promise<void>
+  ChoisirDossierCorpus(): Promise<{ valeur?: string; erreur?: string }>
+  RappelsManques(): Promise<RappelDu[]>
+  ListerRappels(): Promise<void>
+  AjouterRappel(quand: string, texte: string): Promise<void>
+  SupprimerRappel(id: string): Promise<void>
+  Raccourci(): Promise<{ valeur?: string; erreur?: string }>
+  DefinirRaccourci(texte: string): Promise<{ valeur?: string; erreur?: string }>
   quitter(): void
   actualiser(): void
 }
@@ -98,6 +144,8 @@ declare global {
     runtime?: {
       EventsOn(nom: string, callback: (data: any) => void): void
       EventsOff(...noms: string[]): void
+      OnFileDrop?(callback: (x: number, y: number, chemins: string[]) => void, useDropTarget: boolean): void
+      OnFileDropOff?(): void
       Quit(): void
       WindowReload(): void
     }
@@ -181,6 +229,24 @@ export const app: AppWails = {
   StatutDictee: () => bindings().StatutDictee(),
   EnvoyerVocal: (audioBase64, extension, dureeSec) => bindings().EnvoyerVocal(audioBase64, extension, dureeSec),
   CompterMemos: (id) => bindings().CompterMemos(id),
+  ListerTaches: () => bindings().ListerTaches(),
+  AjouterTache: (texte) => bindings().AjouterTache(texte),
+  BasculerTache: (id) => bindings().BasculerTache(id),
+  SupprimerTache: (id) => bindings().SupprimerTache(id),
+  LancerResumeMatin: () => bindings().LancerResumeMatin(),
+  LirePressePapiers: () => bindings().LirePressePapiers(),
+  DecrireFichiers: async (chemins) => (await bindings().DecrireFichiers(chemins)) ?? [],
+  ChoisirFichiers: async () => (await bindings().ChoisirFichiers()) ?? [],
+  CorpusStatut: () => bindings().CorpusStatut(),
+  CorpusReindexer: () => bindings().CorpusReindexer(),
+  CorpusChercher: (question) => bindings().CorpusChercher(question),
+  ChoisirDossierCorpus: () => bindings().ChoisirDossierCorpus(),
+  RappelsManques: async () => (await bindings().RappelsManques()) ?? [],
+  ListerRappels: () => bindings().ListerRappels(),
+  AjouterRappel: (quand, texte) => bindings().AjouterRappel(quand, texte),
+  SupprimerRappel: (id) => bindings().SupprimerRappel(id),
+  Raccourci: () => bindings().Raccourci(),
+  DefinirRaccourci: (texte) => bindings().DefinirRaccourci(texte),
   quitter: () => {
     const runtime = window.runtime
     if (!runtime?.Quit) {
@@ -211,4 +277,19 @@ export function souscrire(nom: string, cb: (data: any) => void): () => void {
   return () => {
     runtime.EventsOff(nom)
   }
+}
+
+// surDepotFichiers (lot 10) : fichiers lâchés n'importe où sur la fenêtre
+// (sans cible CSS) → chemins absolus. Un seul abonnement pour toute l'app
+// (App.tsx) : OnFileDrop de Wails n'en accepte qu'un. Hors WebView2 : rien.
+export function surDepotFichiers(cb: (chemins: string[]) => void): () => void {
+  const runtime = window.runtime
+  if (!runtime?.OnFileDrop) return () => undefined
+  runtime.OnFileDrop((_x, _y, chemins) => {
+    const propres = (Array.isArray(chemins) ? chemins : []).filter(
+      (c): c is string => typeof c === 'string' && c.trim() !== '',
+    )
+    if (propres.length > 0) cb(propres)
+  }, false)
+  return () => runtime.OnFileDropOff?.()
 }

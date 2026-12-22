@@ -1,0 +1,124 @@
+"""Lot 9 : liste de tâches (bridge_taches) et données du résumé du matin
+(bridge_resume)."""
+
+import json
+import os
+import sys
+from datetime import datetime, timedelta
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+
+import bridge_resume  # noqa: E402
+from bridge_taches import Taches  # noqa: E402
+
+
+def test_ajouter_basculer_supprimer_et_ordre(tmp_path):
+    t = Taches(str(tmp_path / "taches.json"))
+    assert t.lister() == []
+    liste = t.ajouter("  Rappeler   le client\nSotaserv ")
+    assert [x["texte"] for x in liste] == ["Rappeler le client Sotaserv"]
+    t.ajouter("Envoyer la fiche Mediatec")
+    premier = t.lister()[0]["id"]
+    liste = t.basculer(premier)
+    assert [x["texte"] for x in liste] == ["Envoyer la fiche Mediatec", "Rappeler le client Sotaserv"]
+    assert liste[1]["fait"] is True and liste[1]["fait_le"]
+    assert [x["texte"] for x in t.a_faire()] == ["Envoyer la fiche Mediatec"]
+    liste = t.basculer(premier)  # décocher
+    assert all(not x["fait"] for x in liste)
+    liste = t.supprimer(premier)
+    assert [x["texte"] for x in liste] == ["Envoyer la fiche Mediatec"]
+    # relu depuis le disque, accents intacts
+    relu = json.loads((tmp_path / "taches.json").read_text(encoding="utf-8"))
+    assert relu[0]["texte"] == "Envoyer la fiche Mediatec"
+
+
+def test_doublon_vide_et_inconnue(tmp_path):
+    t = Taches(str(tmp_path / "taches.json"))
+    t.ajouter("Café")
+    assert len(t.ajouter("café")) == 1          # doublon d'une tâche ouverte
+    with pytest.raises(ValueError):
+        t.ajouter("   ")
+    with pytest.raises(ValueError):
+        t.ajouter(None)
+    with pytest.raises(ValueError):
+        t.basculer("inconnue")
+    with pytest.raises(ValueError):
+        t.supprimer("inconnue")
+    assert len(t.ajouter("x" * 900)[-1]["texte"]) == 300
+
+
+def test_fichier_illisible_mis_de_cote_jamais_ecrase(tmp_path):
+    chemin = tmp_path / "taches.json"
+    chemin.write_text("{abîmé", encoding="utf-8")
+    t = Taches(str(chemin))
+    with pytest.raises(ValueError, match="mis de côté"):
+        t.lister()
+    cotes = [p for p in os.listdir(tmp_path) if p.startswith("taches.json.illisible-")]
+    assert len(cotes) == 1
+    assert (tmp_path / cotes[0]).read_text(encoding="utf-8") == "{abîmé"
+    assert t.lister() == []   # on repart d'une liste vide, l'ancien fichier est gardé
+
+
+def test_limite_retire_la_plus_ancienne_faite(tmp_path, monkeypatch):
+    import bridge_taches
+    monkeypatch.setattr(bridge_taches, "TACHES_MAX", 3)
+    t = Taches(str(tmp_path / "taches.json"))
+    for n in "abc":
+        t.ajouter(n)
+    with pytest.raises(ValueError, match="trop de tâches"):
+        t.ajouter("d")
+    t.basculer(t.lister()[0]["id"])
+    assert [x["texte"] for x in t.ajouter("d")] == ["b", "c", "d"]
+
+
+# ── résumé du matin ──
+def _ecrire_lignes(chemin, objets):
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_text("".join(json.dumps(o, ensure_ascii=False) + "\n" for o in objets),
+                      encoding="utf-8")
+
+
+def test_doit_lancer_apres_6h_une_fois_par_jour(tmp_path):
+    d = str(tmp_path)
+    matin = datetime(2026, 12, 23, 5, 59)
+    assert not bridge_resume.doit_lancer(d, matin)
+    assert bridge_resume.doit_lancer(d, matin.replace(hour=6, minute=0))
+    bridge_resume.marquer_fait(d, matin.replace(hour=7))
+    assert not bridge_resume.doit_lancer(d, matin.replace(hour=23))
+    assert bridge_resume.doit_lancer(d, matin + timedelta(days=1, hours=1))
+
+
+def test_message_contient_les_donnees(tmp_path):
+    systeme = tmp_path / "systeme"
+    _ecrire_lignes(systeme / "activite" / "2026-12-22.jsonl",
+                   [{"titre": "Devis Sotaserv.xlsx - Excel", "processus": "EXCEL.EXE"}] * 3
+                   + [{"titre": "YouTube", "processus": "chrome.exe"}]
+                   + [{"titre": "", "processus": "explorer.exe"}]
+                   + ["pas un objet"])
+    (systeme / "activite" / "2026-12-22.jsonl").open("a", encoding="utf-8").write("{abîmé\n")
+    _ecrire_lignes(systeme / "alertes.jsonl", [
+        {"jour": "2026-12-10", "titre": "Vieux", "corps": "x"},
+        {"jour": "2026-12-22", "titre": "Disque C: presque plein", "corps": "Il reste 5 Go"},
+    ])
+    (systeme / "instantane.json").write_text(json.dumps({
+        "machine": {"allume_depuis": "2 h 5 min", "ram_libre_pourcent": 41.5},
+        "disques": [{"lecteur": "C:", "libre_go": 5, "libre_pourcent": 4.8}],
+    }), encoding="utf-8")
+    msg = bridge_resume.construire_message(
+        datetime(2026, 12, 23, 6, 30), [{"texte": "Fiche Mediatec"}], str(tmp_path),
+        ["15:00 Appeler Awa"])
+    assert "Fiche Mediatec" in msg
+    assert "- 3 min : Devis Sotaserv.xlsx - Excel (EXCEL.EXE)" in msg
+    assert msg.index("Devis Sotaserv") < msg.index("YouTube")
+    assert "Disque C: presque plein" in msg and "Vieux" not in msg
+    assert "PC allumé depuis 2 h 5 min" in msg and "disque C: : 5 Go" in msg
+    assert "15:00 Appeler Awa" in msg
+    assert "n'exécute aucun code" in msg
+
+
+def test_message_sans_aucune_donnee(tmp_path):
+    msg = bridge_resume.construire_message(datetime(2026, 12, 23, 6, 30), [], str(tmp_path))
+    for vide in ("(aucune)", "(aucune donnée d'activité)", "(pas de relevé)", "(aucun)"):
+        assert vide in msg

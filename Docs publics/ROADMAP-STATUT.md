@@ -30,17 +30,22 @@ dans `ARCHITECTURE.md`.
 | **Lot zone de notification** | ✅ livré | instance unique, fermer = cacher, icône près de l'horloge (menu Ouvrir / **Lancer au démarrage de Windows** / Quitter), démarrage caché `--cache` via HKCU `Run`, bulles Windows quand la fenêtre est cachée ou sans focus (réponse finie, accord attendu), infobulle « en train d'écrire… » pendant un tour |
 | **Lot mode compact** | ✅ livré | fenêtre 380×180 toujours au premier plan (coin bas-droit de la zone de travail, position mémorisée dans `fenetre.json`), dernier message + voyant + saisie + Agrandir/Arrêter/Réduire, bascule auto si cachée à `tour_debut`, restauration exacte (maximisé compris), Chat jamais démonté |
 | **Lot compact utilisable** | ✅ livré | panneau latéral pleine hauteur par défaut, taille/position mémorisées, conversation entière et adaptative (fenêtre étroite : barre latérale en surcouche), zoom 70–160 %, transparence 30–100 %, barre mini après 20 s d'inactivité avec compteur de notifications |
+| **Lot 8 — surveillance du PC** | ✅ codé (à tester sur Windows) | relevé lecture seule toutes les 5 min (`systeme/instantane.json`), activité chaque minute (7 jours), bulles d'alerte une fois par cause et par jour (disque < 10 %, service auto arrêté, nouveau programme au démarrage, CPU > 80 % 5 min, RAM libre < 10 %), consigne à l'agent |
+| **Lot 9 — tâches + résumé du matin** | ✅ codé (à tester sur Windows) | panneau Tâches (`taches.json`), propositions de l'agent ajoutées seulement au clic, résumé du matin une fois par jour après 6 h dans une session dédiée (bulle, pas de fenêtre qui surgit, aucun code exécuté), bouton « Faire le résumé maintenant » |
+| **Lot 10 — glisser-déposer + presse-papiers** | ✅ codé (à tester sur Windows) | fichiers lâchés sur la fenêtre (tous modes) et sélecteur Windows → pièces jointes envoyées par chemin ; presse-papiers : texte (bloc délimité) ou capture (PNG) avec consigne au choix |
+| **Lot 11 — corpus de documents** | ✅ codé (à tester sur Windows) | PDF/Word/Markdown/texte d'un dossier → index SQLite FTS5 (BM25, accents ignorés, incrémental, toutes les 10 min), panneau Corpus (dossier, état, erreurs, pages scannées, Réindexer, test de recherche), l'agent cherche d'abord et cite fichier + page ; dépendance ajoutée : `pypdf==7.4.2` |
+| **Lot 12 — raccourci global + rappels** | ✅ codé (à tester sur Windows) | Ctrl+Espace (réglable, désactivable) affiche/cache le panneau compact partout ; « rappelle-moi … à 15 h » → `rappels.json`, bulle à l'heure même fenêtre cachée, bandeau dans la conversation, rappels manqués signalés au démarrage, panneau Rappels (liste, ajout, suppression, raccourci) |
 | **Contrôle automatique** | ✅ livré | `.github/workflows/ci.yml` : pytest + Go (vet/test/race/intégration) + Vitest/lint/build à chaque push sur `main` |
 
 ## 2. Santé (vérifications automatisées, dernier passage)
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **211 passed** |
-| `go test ./...` | **ok** (5 packages) |
+| `venv/bin/pytest -q` | **256 passed**, 1 skipped |
+| `go test ./...` / `-race` | **ok** (6 packages) |
 | `go test -tags integration ./...` | **ok** |
-| `go vet ./...` | **clean** |
-| `npm test -- run` | **223 passed**, exit 0 |
+| `go vet ./...` + `GOOS=windows go vet/build` | **clean** |
+| `npm test -- run` | **256 passed**, exit 0 |
 | `npm run build` | **exit 0** |
 | `npm run lint` (oxlint) | **exit 0** (2 warnings préexistants : fast-refresh dans `Modeles.tsx` / `BarreSaisie.tsx`) |
 
@@ -52,6 +57,15 @@ dans `ARCHITECTURE.md`.
   repli Chromium (documenté dans `DEPANNAGE-FAQ.md`).
 - **Permissions** : consignes par tour, **pas un sandbox OS** (`SECURITE.md`).
 - **Exe non signé** : SmartScreen peut demander « Exécuter quand même ».
+- **Pièces jointes avant le lot 10** : le menu « + » ne transmettait que le
+  nom des fichiers (sans chemin). Corrigé : sélecteur Windows + chemins.
+- **Corpus** : pas d'OCR (PDF scannés non lus, signalés) ; ancien format
+  `.doc` non lu (enregistrer en `.docx`).
+- **Raccourci global** : Ctrl+Espace remplace la complétion de VS Code tant
+  que MarexGen tourne (réglable dans Rappels).
+- **Lots 8 à 12 non testables sur Linux** : appels Win32 (relevé du PC,
+  presse-papiers, raccourci, glisser-déposer natif, bulles) compilés et
+  vérifiés (`GOOS=windows go vet/build`) mais à essayer sur Windows 11.
 - **Tests Go portables** : `scripts/assembler-portable.ps1` est validé sur la
   machine Windows (pas de PowerShell sur la machine de dev Linux).
 

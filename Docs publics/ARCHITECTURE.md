@@ -60,6 +60,8 @@ directement : tout passe par un pont Python supervisé.
 | `win/` (main, app.go) | bootstrap Wails, bindings, relais `pont:*`, ré-auth après crash, **détection d'un pont gelé** (ping toutes les 30 s après auth_ok, réponse attendue 15 s, 3 échecs → kill, sauf si événement récent < 90 s) |
 | `win/bridge/` | `Pont` (spawn du pont, IPC, kill sur ligne trop longue, `Tuer()` sans grâce), `Superviseur` (5 tentatives, backoff 1→2→4 s, état épuisé), **kill d'arbre de processus** (`tuerArbre` : groupe POSIX / `taskkill /T` Windows → Chromium/Playwright ne deviennent jamais orphelins), tests d'intégration sur pipes |
 | `win/chemins/` | mode bundle : détection `EstBundle` (`src/bridge.py` à côté de l'exe), données → `%APPDATA%\MarexGen`, env `MAREXGEN_DATA`/`MAREXGEN_COFFRE` |
+| `win/systeme/` | **collecte du PC en lecture seule** (lot 8) : `Source` injectable (`source_windows.go` = Toolhelp32, gestionnaire de services en simple énumération, `GetDiskFreeSpaceEx`, clés `Run`/`Uninstall`, dossier `Recent`, `EnumWindows`, `GetSystemTimes`, `GlobalMemoryStatusEx`, sans droits admin) ; `Collecteur` : `instantane.json` toutes les 5 min (écriture atomique, sections en échec notées dans `erreurs`), `activite/AAAA-MM-JJ.jsonl` toutes les 60 s (7 jours), alertes une fois par cause et par jour (`alertes.jsonl`, `demarrage-connu.json`) ; le pont ajoute une consigne qui pointe l'agent vers ces fichiers |
+| `win/` (pressepapiers*.go) | **pièces jointes** (lot 10) : `DecrireFichiers` (chemins absolus seulement, 20 max, erreurs rendues), `ChoisirFichiers` (`OpenMultipleFilesDialog`), `LirePressePapiers` (Win32 `CF_UNICODETEXT` puis `CF_DIB` → PNG dans `captures/`, conversion DIB 24/32 bits testée) ; glisser-déposer = `DragAndDrop.EnableFileDrop` + `runtime.OnFileDrop` côté JS (un seul abonnement, App.tsx) ; le frontend envoie les chemins et le texte copié dans le message (`pieces.ts`) |
 | `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
 | `win/dictee/` | détection binaire `hex`, dictée `start/stop --print`, code 4 = silence |
 | `win/frontend/` | React/TS strict, Vite, Vitest ; `wails.ts` = seam typé des bindings |
@@ -87,12 +89,62 @@ directement : tout passe par un pont Python supervisé.
 | Mémoire par session | `data/memoires/*.txt` | pont (`bridge_memoires.py`) |
 | Réglages | `data/parametres.json` | pont (`bridge_settings.py`, listes blanches) |
 | Coffre chiffré | `coffre.enc` (dev) / `coffre.enc` dans le dossier data (portable) | pont (`bridge_coffre.py`) |
+| Relevé du PC (lot 8) | `<données>/systeme/` : `instantane.json`, `activite/*.jsonl`, `alertes.jsonl`, `demarrage-connu.json` | app Go (`win/systeme`), lu par l'agent |
+| Tâches (lot 9) | `<données>/taches.json` (atomique, fichier abîmé mis de côté) ; `resume-matin.json` (jour du dernier résumé) | pont (`bridge_taches.py`, `bridge_resume.py`) |
+| Corpus (lot 11) | `<données>/corpus.db` (SQLite FTS5, BM25, `unicode61 remove_diacritics 2`, WAL) ; dossier dans `parametres.json` (`corpus_dossier`) | pont (`src/corpus.py`, thread `pont-corpus`) ; l'agent lit via `corpus.py chercher` |
+| Rappels (lot 12) | `<données>/rappels.json` (écrit par le pont / `src/rappels.py`, verrou `rappels.json.lock`, atomique) ; `rappels-faits.json` (bulles déjà montrées, écrit par l'app Go seule) ; `raccourci.json` | pont + CLI `rappels.py` (écriture), app Go (`win/rappels.go` lecture, `win/raccourci*.go`) |
 | Frontend (miroirs) | `localStorage` (thème, palette, largeurs, session active, repli sidebar) | frontend, jamais de secret |
 
 Écritures atomiques (`.tmp` → `os.replace`) avec retries Windows (WinError 5) ;
 checkpoint **avant** l'émission de `tour_fin` (le point le plus sensible, prouvé
 par tests). Listes de sessions : JSON compact + cache `(mtime, taille)` → le
 coût de `lister()` ne dépend plus de la taille des historiques.
+
+### Corpus (lot 11)
+
+`src/corpus.py` (Python standard + `pypdf`) : lecture PDF (page par page,
+pages sans texte comptées comme scannées), `.docx` (XML du zip, paragraphes
+et tableaux, titres = sections), `.md` (sections `#`), `.txt` (UTF-8 puis
+cp1252) ; morceaux ≈ 800 caractères, chevauchement 150, coupés aux fins de
+paragraphe puis de phrase ; index incrémental (taille + date), une
+transaction par fichier. Requêtes : mots vides retirés, chaque mot entre
+guillemets (aucun opérateur FTS5 ne passe), pluriel simple en préfixe, OR,
+tri BM25. Le pont indexe dans un thread (jamais deux à la fois, jamais
+pendant l'authentification), commandes `corpus_statut` / `corpus_reindexer`
+/ `corpus_chercher`, événement `corpus_indexe` ; consigne `CORPUS` (chemins
+absolus et quotés : `sys.executable`, `corpus.py`, `corpus.db`) seulement si
+l'index contient des documents.
+
+### Raccourci global et rappels (lot 12)
+
+`win/raccourci_windows.go` : `RegisterHotKey` sans fenêtre (`hWnd` NULL)
+dans un thread système dédié (`runtime.LockOSThread`) qui boucle sur
+`GetMessage` et désenregistre lui-même ; `Retirer` poste `WM_QUIT` à ce
+thread. Le rappel part dans une goroutine (bascule caché/compact).
+`analyserRaccourci` n'accepte que Ctrl/Alt/Maj/Win + lettre, chiffre,
+F1–F12 ou Espace (Ctrl, Alt ou Win obligatoire). Un échec (combinaison
+déjà prise) remet l'ancien raccourci.
+
+Rappels : l'agent appelle `src/rappels.py ajouter "AAAA-MM-JJ HH:MM"
+"texte" --dossier <données>` (consigne `RAPPELS`, chemins absolus quotés) ;
+le panneau passe par les commandes `rappels_lister` / `rappel_ajouter` /
+`rappel_supprimer`. L'app Go relit `rappels.json` toutes les 15 s (sans
+jamais l'écrire) : rappel dû → bulle « Rappel MarexGen » + événement
+`rappels:du` ; un rappel antérieur au démarrage (−1 min) est « manqué » :
+une bulle groupée, et `RappelsManques()` les donne une fois à l'écran.
+Les rappels de plus de 7 jours sont purgés par le pont.
+
+### Planificateur du pont (lot 9)
+
+Thread `pont-planificateur` : toutes les minutes, il **met en file** (jamais
+d'exécution hors du thread principal) le résumé du matin s'il est dû —
+connecté, réglage `resume_matin` actif, après 6 h, pas encore fait ce jour,
+pont libre. Le tour porte `resume_matin` dans `tour_debut`/`tour_fin` : l'app
+Go ne fait pas surgir la fenêtre et sa bulle dit « Ton résumé du matin est
+prêt ». Pendant ce tour, la garde d'écriture refuse tout code (pas de volet
+d'accord laissé en attente sans personne). Les propositions de tâches de
+l'agent (« TÂCHE PROPOSÉE : … ») sont détectées par le frontend à `tour_fin`
+et ne sont ajoutées qu'au clic.
 
 ## 6. Flux d'un tour
 

@@ -15,6 +15,7 @@ package main
 import (
 	"context"
 	"embed"
+	"errors"
 	"flag"
 	"log"
 	"os"
@@ -29,6 +30,7 @@ import (
 
 	"marexgen/win/bridge"
 	"marexgen/win/chemins"
+	"marexgen/win/systeme"
 )
 
 //go:embed all:frontend/dist
@@ -46,6 +48,22 @@ func envPont(dossierExe, donneesPortables string) []string {
 		"MAREXGEN_COFFRE=" + filepath.Join(donneesPortables, "coffre.enc"),
 		"PLAYWRIGHT_BROWSERS_PATH=" + filepath.Join(dossierExe, "ms-playwright"),
 	}
+}
+
+// dossierDonneesApp : dossier des données ajoutées par les lots 8 à 12
+// (systeme/, captures/, rappels.json, raccourci.json). C'est le MÊME dossier
+// que les données du pont : AppData en bundle (MAREXGEN_DATA), sinon
+// <travail>/data comme les sessions du pont en dev. Chemin absolu : il est
+// passé au pont (MAREXGEN_APP) et écrit dans les consignes de l'agent.
+func dossierDonneesApp(travailDir, donneesPortables string) string {
+	dossier := donneesPortables
+	if dossier == "" {
+		dossier = filepath.Join(travailDir, "data")
+	}
+	if absolu, err := filepath.Abs(dossier); err == nil {
+		dossier = absolu
+	}
+	return dossier
 }
 
 func main() {
@@ -87,6 +105,8 @@ func main() {
 	// du JSON UTF-8 — forcer l'encodage.
 	pont.DefinirEnv("PYTHONIOENCODING=utf-8")
 	pont.DefinirEnv(envPont(dossierExe, donneesPortables)...)
+	dossierApp := dossierDonneesApp(travailDir, donneesPortables)
+	pont.DefinirEnv("MAREXGEN_APP=" + dossierApp)
 	// Logs du pont (lot stabilité) : stderr du pont dans pont.log du dossier
 	// de données (AppData en bundle, répertoire de travail en dev) au lieu
 	// d'os.Stderr, perdu dans l'exe GUI sans console. Rotation > 5 Mo au
@@ -142,6 +162,47 @@ func main() {
 	app.dossierFenetre = dossierLog
 	app.chargerFenetre()
 	app.surCacher = cacher
+	app.dossierApp = dossierApp
+	// Lot 10 : sélecteur de fichiers Windows (menu « + » de la saisie).
+	app.dialogueFichiers = func() ([]string, error) {
+		ctx := relais.contexte()
+		if ctx == nil {
+			return nil, errors.New("fenêtre pas encore prête")
+		}
+		return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{Title: "Joindre des fichiers"})
+	}
+	// Lot 11 : dossier des documents du corpus.
+	app.dialogueDossier = func() (string, error) {
+		ctx := relais.contexte()
+		if ctx == nil {
+			return "", errors.New("fenêtre pas encore prête")
+		}
+		return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "Dossier de tes documents"})
+	}
+
+	// Lot 12 : raccourci global (afficher/cacher le panneau compact) et
+	// rappels (bulles à l'heure dite, toujours affichées).
+	app.raccourci = nouveauRaccourciGlobal()
+	app.surRaccourci = func() {
+		if !app.fenetre.estCache() && app.fenetre.modeActuel() == modeCompact {
+			cacher()
+			return
+		}
+		app.surAfficherCompact() // caché, complet ou mini → panneau compact
+	}
+	app.rappels = nouveauSurveillantRappels(dossierApp,
+		func(titre, corps string) { app.notifieur.Notifier(titre, corps) }, relais.Emit)
+
+	// Lot 8 : collecte du système en lecture seule (Windows seulement ;
+	// NouvelleSource rend nil ailleurs). Alertes en bulles, toujours
+	// affichées (elles parlent du PC, pas de la conversation).
+	stopSysteme := make(chan struct{})
+	var stopSystemeOnce sync.Once
+	if source := systeme.NouvelleSource(); source != nil {
+		collecteur := systeme.NouveauCollecteur(source, filepath.Join(dossierApp, "systeme"),
+			func(titre, corps string) { app.notifieur.Notifier(titre, corps) })
+		collecteur.Demarrer(stopSysteme)
+	}
 	app.surAfficherCompact = func() {
 		app.BasculerCompact(true) // réduire AVANT d'afficher : pas de flash plein écran
 		afficher()
@@ -160,6 +221,11 @@ func main() {
 		// dans l'icône) ; quitter vraiment = menu de l'icône seulement.
 		HideWindowOnClose: true,
 		StartHidden:       cache,
+		// Lot 10 : fichiers lâchés sur la fenêtre → chemins absolus rendus au
+		// frontend (runtime.OnFileDrop côté JS, sans cible CSS : toute la
+		// fenêtre accepte le dépôt ; les écouteurs Wails empêchent aussi la
+		// WebView d'ouvrir elle-même le fichier lâché).
+		DragAndDrop: &options.DragAndDrop{EnableFileDrop: true},
 		// Classe de fenêtre propre : retrouver NOTRE HWND pour l'opacité.
 		Windows: &windows.Options{WindowClassName: classeFenetre},
 		SingleInstanceLock: &options.SingleInstanceLock{
@@ -172,6 +238,8 @@ func main() {
 			relais.regler(ctx)
 			surveillant.Demarrer() // lance le pont, le relance en cas de crash
 			app.Demarrer()         // relais des événements pont → frontend
+			app.demarrerRaccourci()
+			app.rappels.demarrer(stopSysteme)
 			demarrerTray(actionsTray{
 				afficher:  afficher,
 				cacher:    cacher,
@@ -186,6 +254,10 @@ func main() {
 			})
 		},
 		OnShutdown: func(ctx context.Context) {
+			stopSystemeOnce.Do(func() { close(stopSysteme) })
+			if app.raccourci != nil {
+				app.raccourci.Retirer()
+			}
 			app.sauverFenetre() // si on quitte en mode compact
 			app.Fermer()        // termine le relais (contrat de fermeture Evenements())
 			surveillant.Arreter()

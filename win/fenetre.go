@@ -124,8 +124,11 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 			a.surTour(true)
 		}
 		// Bascule automatique : fenêtre cachée + tour qui démarre →
-		// afficher en compact (callback posé par main).
-		if a.fenetre.estCache() && a.surAfficherCompact != nil {
+		// afficher en compact (callback posé par main). Sauf le résumé du
+		// matin (lot 9) : il tourne souvent PC inoccupé, seule la bulle
+		// de fin prévient (aucune fenêtre qui surgit à 6 h).
+		resume, _ := ev["resume_matin"].(bool)
+		if !resume && a.fenetre.estCache() && a.surAfficherCompact != nil {
 			a.surAfficherCompact()
 		}
 	case "texte_delta":
@@ -151,8 +154,12 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		a.mu.Lock()
 		ligne := nettoyerLigne(a.ligneReponse)
 		a.mu.Unlock()
+		titre := "MarexGen a fini"
+		if resume, _ := ev["resume_matin"].(bool); resume {
+			titre = "Ton résumé du matin est prêt"
+		}
 		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
-			a.notifieur.Notifier("MarexGen a fini", ligne)
+			a.notifieur.Notifier(titre, ligne)
 		}
 	case "autorisation_demandee":
 		if !a.fenetre.auPremierPlan() && a.notifieur != nil {

@@ -103,6 +103,8 @@ def test_valeurs_valides_conservees():
         "mode_audio": "dictee",
         "permission": "lecture",
         "skills_actifs": [],
+        "resume_matin": True,
+        "corpus_dossier": "",
     }
 
 

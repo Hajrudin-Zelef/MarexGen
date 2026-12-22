@@ -1229,3 +1229,139 @@
   line-height: 20px;
   text-align: center;
 }
+
+/* ── lot 9 : propositions de tâches de l'agent + panneau Tâches ── */
+.proposition-tache {
+  max-width: 760px;
+  width: calc(100% - 32px);
+  margin: 0 auto 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 12px;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  padding: 8px 12px;
+  box-sizing: border-box;
+}
+
+.proposition-tache > span {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+
+.panneau-taches li input[type='checkbox'] {
+  width: auto;
+  margin: 0;
+  flex: none;
+  cursor: pointer;
+}
+
+.panneau-taches li.tache-faite .item-texte {
+  text-decoration: line-through;
+  color: var(--texte-secondaire);
+}
+
+.taches-compte {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+}
+
+.panneau-taches .case-resume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.panneau-taches .case-resume input {
+  width: auto;
+  margin: 0;
+}
+
+/* ── lot 11 : panneau Corpus ── */
+.panneau-corpus .corpus-aide,
+.panneau-corpus .corpus-dossier {
+  font-size: 12px;
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.panneau-corpus .corpus-aide {
+  color: var(--texte-secondaire);
+}
+
+.panneau-corpus .volet-boutons {
+  margin-bottom: 10px;
+}
+
+.panneau-corpus .corpus-etat {
+  font-size: 12px;
+  margin-bottom: 10px;
+}
+
+.panneau-corpus .corpus-etat p {
+  margin: 4px 0;
+}
+
+.panneau-corpus details {
+  margin: 6px 0;
+}
+
+.panneau-corpus summary {
+  cursor: pointer;
+}
+
+.panneau-corpus .corpus-erreur {
+  color: var(--erreur);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.panneau-corpus .corpus-resultats {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.panneau-corpus .corpus-resultats li {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.panneau-corpus .corpus-extrait {
+  display: block;
+  margin-top: 3px;
+  white-space: pre-wrap;
+  color: var(--texte-secondaire);
+}
+
+/* ── lot 12 : panneau Rappels + bandeau des rappels dus ── */
+.panneau-rappels .rappel-heure {
+  flex: none;
+  font-size: 11px;
+  color: var(--texte-secondaire);
+  white-space: nowrap;
+}
+
+.panneau-rappels .rappel-aide,
+.panneau-rappels .rappel-erreur {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  overflow-wrap: anywhere;
+}
+
+.panneau-rappels .rappel-erreur {
+  color: var(--erreur);
+}
+
+.panneau-rappels form + form {
+  margin-top: 10px;
+}

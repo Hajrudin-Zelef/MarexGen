@@ -5,12 +5,12 @@
 // la réponse Go fait foi. Portable (Task 4) : sans marque, on interroge le
 // coffre — absent → écran de création, présent/injoignable → Login (son
 // erreur inline couvre le pont absent).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Login from './Login'
 import PremierLancement from './PremierLancement'
 import Chat from './Chat'
-import type { ModeFenetre } from './Chat'
-import { app, souscrire } from './wails'
+import type { DepotFichiers, ModeFenetre } from './Chat'
+import { app, souscrire, surDepotFichiers } from './wails'
 
 const CLE_CONNECTE = 'marexgen:connecte'
 
@@ -42,6 +42,22 @@ export default function App() {
   // tous les écouteurs d'un nom).
   const [modeFenetre, setModeFenetre] = useState<ModeFenetre>('complet')
   const [opacite, setOpacite] = useState(100)
+  // Lot 10 : glisser-déposer. UN abonnement pour toute l'app, posé dès le
+  // montage (même sur l'écran de connexion, où le dépôt est ignoré) : sans
+  // écouteur, la WebView ouvrirait elle-même le fichier lâché.
+  const [depot, setDepot] = useState<DepotFichiers | null>(null)
+  const connecteRef = useRef(false)
+  useEffect(() => {
+    connecteRef.current = connecte
+  }, [connecte])
+  useEffect(
+    () =>
+      surDepotFichiers((chemins) => {
+        if (!connecteRef.current) return
+        setDepot((avant) => ({ chemins, n: (avant?.n ?? 0) + 1 }))
+      }),
+    [],
+  )
 
   useEffect(() => {
     try {
@@ -123,11 +139,13 @@ export default function App() {
 
   return (
     <Chat
+      depot={depot}
       modeFenetre={modeFenetre}
       opacite={opacite}
       surOpacite={setOpacite}
       surDeconnexion={() => {
         oublierConnexion()
+        setDepot(null) // un dépôt ancien ne doit pas revenir à la reconnexion
         setConnecte(false)
       }}
     />

@@ -6,13 +6,13 @@ import type { FormEvent, ChangeEvent, KeyboardEvent as ClavierReact } from 'reac
 import type { Modele } from './panneaux/Modeles'
 import { PERMISSIONS, libellePermission } from '../parametres'
 import { suggestionsSlash } from '../slash'
+import { CONSIGNES_PRESSE_PAPIERS } from '../pieces'
+import type { Collage, Fichier } from '../pieces'
+
+export type { Fichier }
 
 export const TAILLES_CONTEXTE = ['32K', '64K', '128K', '256K', '512K', '1M'] as const
 export type TailleContexte = (typeof TAILLES_CONTEXTE)[number]
-export interface Fichier {
-  nom: string
-  taille: number
-}
 
 interface BarreSaisieProps {
   texte: string
@@ -34,6 +34,11 @@ interface BarreSaisieProps {
   surContexteTaille: (taille: TailleContexte | null) => void
   fichiers: Fichier[]
   surFichiers: (fichiers: Fichier[]) => void
+  surChoisirFichiers: () => void
+  surPressePapiers: (consigne: string) => void
+  collage: Collage | null
+  surRetirerCollage: () => void
+  avis: string | null
   skillsDispo: string[]
   skillsActifs: string[]
   surSkills: (skills: string[]) => void
@@ -84,7 +89,7 @@ function IconeBouclier() {
   )
 }
 
-type Vue = 'racine' | 'skills' | 'contexte'
+type Vue = 'racine' | 'skills' | 'contexte' | 'pressepapiers'
 
 // Formats d'enregistrement préférés : ogg d'abord (lu par `hex transcribe`),
 // webm/opus ensuite (Chrome), mp4 en dernier recours. Le tour exige un
@@ -162,12 +167,11 @@ function BarreEnregistrement({ debut, surStop, surAnnuler }: {
   )
 }
 
-function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | 'contexteTaille' | 'surContexteTaille' | 'fichiers' | 'surFichiers' | 'skillsDispo' | 'skillsActifs' | 'surSkills'>) {
-  const { webSearch, surWebSearch, contexteTaille, surContexteTaille, fichiers, surFichiers, skillsDispo, skillsActifs, surSkills } = props
+function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | 'contexteTaille' | 'surContexteTaille' | 'surChoisirFichiers' | 'surPressePapiers' | 'skillsDispo' | 'skillsActifs' | 'surSkills'>) {
+  const { webSearch, surWebSearch, contexteTaille, surContexteTaille, surChoisirFichiers, surPressePapiers, skillsDispo, skillsActifs, surSkills } = props
   const [ouvert, setOuvert] = useState(false)
   const [vue, setVue] = useState<Vue>('racine')
   const zone = useRef<HTMLDivElement>(null)
-  const entree = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!ouvert) return
@@ -191,12 +195,18 @@ function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | '
     }
   }, [ouvert])
 
-  function auxFichiers(evenement: ChangeEvent<HTMLInputElement>) {
-    const ajout = Array.from(evenement.target.files ?? []).map((f) => ({ nom: f.name, taille: f.size }))
-    if (ajout.length > 0) surFichiers([...fichiers, ...ajout])
-    evenement.target.value = ''
+  // Sélecteur Windows (Go) : les fichiers gardent leur chemin complet, que
+  // l'agent peut ouvrir (un <input type=file> ne donne que le nom).
+  function choisirFichiers() {
     setOuvert(false)
     setVue('racine')
+    surChoisirFichiers()
+  }
+
+  function pressePapiers(consigne: string) {
+    setOuvert(false)
+    setVue('racine')
+    surPressePapiers(consigne)
   }
 
   function basculerSkill(nom: string) {
@@ -219,13 +229,16 @@ function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | '
       >
         +
       </button>
-      <input ref={entree} type="file" multiple hidden onChange={auxFichiers} />
       {ouvert && (
         <div className="menu-plus">
           {vue === 'racine' && (
             <>
-              <button type="button" className="menu-entree" onClick={() => entree.current?.click()}>
+              <button type="button" className="menu-entree" onClick={choisirFichiers}>
                 <span>Ajouter des fichiers…</span>
+              </button>
+              <button type="button" className="menu-entree" onClick={() => setVue('pressepapiers')}>
+                <span>Analyser le presse-papiers</span>
+                <span className="valeur">›</span>
               </button>
               <button type="button" className="menu-entree" onClick={() => setVue('skills')}>
                 <span>Skills</span>
@@ -255,6 +268,18 @@ function PlusMenu(props: Pick<BarreSaisieProps, 'webSearch' | 'surWebSearch' | '
                   </button>
                 ))
               )}
+            </>
+          )}
+          {vue === 'pressepapiers' && (
+            <>
+              <button type="button" className="menu-entree retour" onClick={() => setVue('racine')}>‹ Presse-papiers</button>
+              <hr className="menu-separateur" />
+              <p className="menu-vide">Texte ou capture copié(e) : que faut-il en faire ?</p>
+              {CONSIGNES_PRESSE_PAPIERS.map((c) => (
+                <button key={c.id} type="button" className="menu-entree" onClick={() => pressePapiers(c.texte)}>
+                  <span>{c.libelle}</span>
+                </button>
+              ))}
             </>
           )}
           {vue === 'contexte' && (
@@ -300,6 +325,11 @@ export default function BarreSaisie({
   surContexteTaille,
   fichiers,
   surFichiers,
+  surChoisirFichiers,
+  surPressePapiers,
+  collage,
+  surRetirerCollage,
+  avis,
   skillsDispo,
   skillsActifs,
   surSkills,
@@ -481,11 +511,19 @@ export default function BarreSaisie({
           ))}
         </div>
       )}
-      {(fichiers.length > 0 || skillsActifs.length > 0) && (
+      {(fichiers.length > 0 || skillsActifs.length > 0 || collage !== null) && (
         <div className="puces">
+          {collage !== null && (
+            <span className="puce" title={collage.texte.slice(0, 400)}>
+              Texte copié · {collage.texte.split('\n').length} ligne(s){collage.tronque ? ' (coupé)' : ''}
+              <button type="button" aria-label="Retirer le texte copié" onClick={surRetirerCollage}>
+                ✕
+              </button>
+            </span>
+          )}
           {fichiers.map((f, i) => (
-            <span key={`${f.nom}-${i}`} className="puce">
-              {f.nom} · {formaterTaille(f.taille)}
+            <span key={`${f.chemin ?? f.nom}-${i}`} className="puce" title={f.chemin}>
+              {f.nom} · {f.dossier ? 'dossier' : formaterTaille(f.taille)}
               <button type="button" aria-label={`Retirer ${f.nom}`} onClick={() => surFichiers(fichiers.filter((_, j) => j !== i))}>
                 ✕
               </button>
@@ -510,8 +548,8 @@ export default function BarreSaisie({
           surWebSearch={surWebSearch}
           contexteTaille={contexteTaille}
           surContexteTaille={surContexteTaille}
-          fichiers={fichiers}
-          surFichiers={surFichiers}
+          surChoisirFichiers={surChoisirFichiers}
+          surPressePapiers={surPressePapiers}
           skillsDispo={skillsDispo}
           skillsActifs={skillsActifs}
           surSkills={surSkills}
@@ -593,6 +631,11 @@ export default function BarreSaisie({
       {erreurDictee && (
         <div className="erreur-dictee" role="status">
           Dictée : {erreurDictee}
+        </div>
+      )}
+      {avis && (
+        <div className="erreur-dictee" role="status">
+          {avis}
         </div>
       )}
     </div>

@@ -70,6 +70,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 | Panneau | Contenu |
 |---|---|
 | **Mémoire** | souvenirs de l'agent (ajout, suppression numérotée, mémoire par session) |
+| **Tâches / Corpus / Rappels** | voir §6 (lots 9, 11 et 12) |
 | **Contexte** | usage du contexte, taille du prompt mesuré, bouton **Compacter** (résume l'historique au-delà de 60 % de la fenêtre) |
 | **Paramètres** | 11 sections (voir §5) |
 | **Profil / Préférences / À propos / Aide** | informations et aides |
@@ -130,6 +131,76 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   focus, aucun tour en cours), il se réduit en une petite barre au-dessus de
   la barre des tâches : robot, voyant (repos / écrit / attend ton accord),
   nombre de notifications et la dernière. Un clic la rouvre en panneau.
+
+- **Surveillance du PC (lecture seule)** : toutes les 5 minutes, MarexGen
+  relève l'état du PC — machine (Windows, allumé depuis, mémoire, batterie),
+  processus qui prennent le plus de mémoire et de processeur, services,
+  disques, programmes lancés au démarrage, applis installées, 30 fichiers
+  récents, fenêtres ouvertes. Chaque minute, il note la fenêtre au premier
+  plan, la charge du processeur et la mémoire libre (gardé 7 jours). Rien
+  n'est modifié et rien ne quitte le PC. Pose simplement ta question
+  (« pourquoi mon PC rame ? », « quel disque est plein ? ») : l'agent lit ce
+  relevé. **Bulles d'alerte**, une fois par cause et par jour : disque à
+  moins de 10 % libre, service automatique qui s'arrête, nouveau programme
+  au démarrage, processeur au-dessus de 80 % pendant 5 min, mémoire libre
+  sous 10 %. Fichiers : `systeme/` dans le dossier de données.
+
+- **Tâches** (menu de gauche → **Tâches**) : ta liste de choses à faire —
+  coche quand c'est fait, ajoute, supprime (deux clics pour confirmer).
+  Quand l'agent repère une tâche dans sa réponse, il la **propose** : un
+  bandeau « SAM propose une tâche » apparaît avec **Ajouter aux tâches** ou
+  **Ignorer**. Rien n'est ajouté sans ton clic.
+- **Résumé du matin** : chaque jour, au premier moment après 6 h où MarexGen
+  est connecté et libre, il ouvre une session « Résumé du matin — date » et
+  te fait un point court : tâches à faire, travail sans doute pas fini hier
+  (d'après les fenêtres les plus utilisées — c'est une supposition), alertes
+  et état du PC, rappels du jour, priorité conseillée. Une bulle prévient
+  quand il est prêt ; la fenêtre ne surgit pas. Pendant ce résumé, l'agent
+  **n'exécute aucun code**. Réglage et bouton **Faire le résumé maintenant**
+  dans le panneau Tâches.
+
+- **Glisser-déposer** : lâche un ou plusieurs fichiers (ou un dossier) sur
+  la fenêtre — complète, panneau compact ou barre mini — ils s'ajoutent aux
+  pièces jointes de la barre de saisie. À l'envoi, l'agent reçoit leur
+  **chemin complet** et les ouvre lui-même ; un fichier introuvable est
+  signalé sous la barre. **+ → Ajouter des fichiers…** ouvre le sélecteur
+  de Windows (même résultat). 20 fichiers au plus par dépôt.
+- **Analyser le presse-papiers** (**+ → Analyser le presse-papiers**) :
+  choisis *Expliquer cette erreur*, *Résumer*, *Traduire en français* ou
+  *Joindre sans consigne*. Un **texte copié** devient une pièce « Texte
+  copié · N lignes » (retours à la ligne gardés, 50 000 caractères max) et
+  la consigne se met dans la saisie ; une **image copiée** (capture
+  Win+Maj+S, image copiée d'une page) est enregistrée en PNG dans
+  `captures/` (gardées 30 jours) et jointe. Des fichiers copiés dans
+  l'Explorateur ne sont pas lus : glisse-les plutôt sur la fenêtre.
+
+- **Corpus de documents** (menu de gauche → **Corpus**) : **Choisir un
+  dossier…** (par exemple tes fiches, rapports, procédures). MarexGen lit
+  les **PDF, Word (.docx), Markdown (.md) et textes (.txt)**, sous-dossiers
+  compris, et les range dans un index sur ton PC (`corpus.db`). Ensuite,
+  quand ta question parle de tes documents, l'agent cherche d'abord dedans
+  et **cite le fichier (et la page)** ; s'il ne trouve rien, il le dit.
+  L'index se met à jour tout seul (environ une minute après le démarrage,
+  puis toutes les 10 minutes : fichiers nouveaux, modifiés ou supprimés) ;
+  **Réindexer** relit tout. Limites : les **PDF scannés** (images, sans
+  texte) ne sont pas lus — ils sont comptés et listés ; les fichiers de plus
+  de 50 Mo, les anciens `.doc` et les PDF protégés par mot de passe sont
+  signalés comme non lus. Zone **Tester une recherche** pour vérifier.
+
+- **Raccourci clavier global** : **Ctrl+Espace** (par défaut) affiche le
+  panneau compact depuis n'importe quelle application, et le cache s'il est
+  déjà affiché. À changer ou désactiver dans **Rappels → Raccourci
+  clavier** (ex. `Ctrl+Alt+M`, `Win+Maj+K`, `Ctrl+F9` ; il faut Ctrl, Alt
+  ou Win). Si une autre application utilise déjà la combinaison, un message
+  le dit et l'ancien raccourci reste actif. Attention : Ctrl+Espace est
+  aussi la complétion de VS Code — change-le si tu codes.
+- **Rappels** : dis à SAM « rappelle-moi d'appeler Awa à 15 h » (ou
+  « demain à 8 h 30 ») : il enregistre le rappel. À l'heure dite, une
+  **bulle Windows** s'affiche même si MarexGen est caché, et un bandeau
+  apparaît dans la conversation (vérification toutes les 15 secondes).
+  Les rappels passés pendant que l'app était fermée sont signalés au
+  démarrage (« rappel manqué »). Menu de gauche → **Rappels** : la liste,
+  l'ajout à la main (date + texte) et la suppression (✕ puis Confirmer).
 
 ## 7. Sécurité au quotidien
 

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"errors"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -517,6 +519,18 @@ func TestMethodesEnvoiSec(t *testing.T) {
 			map[string]any{"name": "autorisation_reponse", "autoriser": true,
 				"session": false, "elever": true}},
 		{"ChoisirModele", func() { app.ChoisirModele(2) }, map[string]any{"name": "set_model", "index": 2}},
+		// Lot 9 : tâches + résumé du matin.
+		{"ListerTaches", app.ListerTaches, map[string]any{"name": "taches_lister"}},
+		{"AjouterTache", func() { app.AjouterTache("Relancer Awa") },
+			map[string]any{"name": "tache_ajouter", "texte": "Relancer Awa"}},
+		{"BasculerTache", func() { app.BasculerTache("t1") }, map[string]any{"name": "tache_basculer", "tache": "t1"}},
+		{"SupprimerTache", func() { app.SupprimerTache("t1") }, map[string]any{"name": "tache_supprimer", "tache": "t1"}},
+		{"LancerResumeMatin", app.LancerResumeMatin, map[string]any{"name": "resume_matin_lancer"}},
+		// Lot 11 : corpus.
+		{"CorpusStatut", app.CorpusStatut, map[string]any{"name": "corpus_statut"}},
+		{"CorpusReindexer", app.CorpusReindexer, map[string]any{"name": "corpus_reindexer"}},
+		{"CorpusChercher", func() { app.CorpusChercher("toner") },
+			map[string]any{"name": "corpus_chercher", "question": "toner"}},
 	}
 	for _, c := range cas {
 		c.appel()
@@ -704,6 +718,8 @@ func TestParametresLireParseLaReponse(t *testing.T) {
 		"mode_agent":         "chat",
 		"permission":         "lecture",
 		"skills_actifs":      []any{"code-review", "tdd-workflow"},
+		"resume_matin":       false,
+		"corpus_dossier":     `C:\Users\SAV MEDIATEC\Documents`,
 	}})
 
 	select {
@@ -716,6 +732,7 @@ func TestParametresLireParseLaReponse(t *testing.T) {
 			Theme: "sombre", Palette: "violet", ModelePrioritaire: "a-mini",
 			WebDefaut: false, ModeAgent: "chat", Permission: "lecture",
 			SkillsActifs: []string{"code-review", "tdd-workflow"},
+			ResumeMatin:  false, CorpusDossier: `C:\Users\SAV MEDIATEC\Documents`,
 		}
 		if !reflect.DeepEqual(p, veu) {
 			t.Fatalf("ParametresLire = %+v, veux %+v", p, veu)
@@ -857,4 +874,29 @@ func TestRelancerPontDepuisEpuise(t *testing.T) {
 	}
 	// Répondre pour clore la boucle de reprise proprement.
 	pont.repondre("auth_ok", nil)
+}
+
+func TestChoisirDossierCorpus(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	if r := app.ChoisirDossierCorpus(); r.Erreur == "" {
+		t.Fatal("sans dialogue : erreur attendue")
+	}
+	app.dialogueDossier = func() (string, error) { return `D:\Docs`, nil }
+	if r := app.ChoisirDossierCorpus(); r.Valeur != `D:\Docs` || r.Erreur != "" {
+		t.Fatalf("choix : %+v", r)
+	}
+	app.dialogueDossier = func() (string, error) { return "", nil }
+	if r := app.ChoisirDossierCorpus(); r.Valeur != "" || r.Erreur != "" {
+		t.Fatalf("annulé : %+v", r)
+	}
+	app.dialogueDossier = func() (string, error) { return "", errors.New("boum") }
+	if r := app.ChoisirDossierCorpus(); !strings.Contains(r.Erreur, "boum") {
+		t.Fatalf("erreur : %+v", r)
+	}
+}
+
+func TestParametresResumeMatinParDefaut(t *testing.T) {
+	if p := parametresDepuis(map[string]any{}); !p.ResumeMatin || p.CorpusDossier != "" {
+		t.Fatalf("défauts : %+v", p)
+	}
 }

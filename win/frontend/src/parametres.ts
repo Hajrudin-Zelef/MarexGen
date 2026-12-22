@@ -13,6 +13,8 @@ export interface Parametres {
   mode_audio: string
   permission: string
   skills_actifs: string[]
+  resume_matin?: boolean // lot 9 (absent = activé)
+  corpus_dossier?: string // lot 11 ('' = pas de corpus)
 }
 
 export const PARAMETRES_DEFAUT: Parametres = {
@@ -26,6 +28,8 @@ export const PARAMETRES_DEFAUT: Parametres = {
   mode_audio: 'dictee',
   permission: 'lecture',
   skills_actifs: [],
+  resume_matin: true,
+  corpus_dossier: '',
 }
 
 export interface PaletteInfo {

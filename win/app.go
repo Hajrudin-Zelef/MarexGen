@@ -127,6 +127,23 @@ type App struct {
 	tourTel        *attenteTour // tour demandé par le téléphone, nil hors tour
 	delaiTour      time.Duration
 
+	// Lots 8 à 12 : dossier absolu des données (systeme/, captures/,
+	// rappels.json, raccourci.json) — voir dossierDonneesApp (main.go).
+	dossierApp string
+
+	// Lot 10 : presse-papiers et sélecteur de fichiers (injectables : tests).
+	lirePressePapiers lecteurPressePapiers
+	dialogueFichiers  func() ([]string, error)
+	dialogueDossier   func() (string, error) // lot 11 : dossier du corpus
+
+	// Lot 12 : raccourci global et rappels.
+	raccourci       RaccourciGlobal
+	surRaccourci    func()     // afficher/cacher le panneau compact (main)
+	raccourciMu     sync.Mutex // sérialise DefinirRaccourci
+	raccourciActif  string     // protégés par mu
+	erreurRaccourci string
+	rappels         *surveillantRappels
+
 	dicteeMoteur  moteurDictee // binaire hex (défaut : dictee.NouveauDictee)
 	dossierVocaux string       // vocaux reçus (défaut : data/vocaux)
 
@@ -176,6 +193,8 @@ type Parametres struct {
 	ModeAgent         string   `json:"mode_agent"`
 	Permission        string   `json:"permission"`
 	SkillsActifs      []string `json:"skills_actifs"`
+	ResumeMatin       bool     `json:"resume_matin"`
+	CorpusDossier     string   `json:"corpus_dossier"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -184,6 +203,7 @@ func parametresDefaut() Parametres {
 	return Parametres{
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
+		ResumeMatin: true,
 	}
 }
 
@@ -773,6 +793,73 @@ func (a *App) Autoriser(autoriser, session, elever bool) {
 	})
 }
 
+// ── tâches + résumé du matin (lot 9) ─────────────────────────────────────────
+// Envois secs : la liste à jour revient en pont:ok {taches}.
+
+// ListerTaches demande la liste des tâches.
+func (a *App) ListerTaches() {
+	a.envoyer(map[string]any{"name": "taches_lister"})
+}
+
+// AjouterTache ajoute une tâche (clic de Koffi, jamais l'agent seul).
+func (a *App) AjouterTache(texte string) {
+	a.envoyer(map[string]any{"name": "tache_ajouter", "texte": texte})
+}
+
+// BasculerTache coche/décoche une tâche.
+func (a *App) BasculerTache(id string) {
+	a.envoyer(map[string]any{"name": "tache_basculer", "tache": id})
+}
+
+// SupprimerTache retire une tâche.
+func (a *App) SupprimerTache(id string) {
+	a.envoyer(map[string]any{"name": "tache_supprimer", "tache": id})
+}
+
+// LancerResumeMatin : bouton « Faire le résumé maintenant » (ignore
+// l'heure et le « déjà fait aujourd'hui »).
+func (a *App) LancerResumeMatin() {
+	a.envoyer(map[string]any{"name": "resume_matin_lancer"})
+}
+
+// ── corpus de documents (lot 11) ─────────────────────────────────────────────
+// Envois secs : réponses en pont:ok {corpus} / {corpus_resultats}, fin
+// d'indexation en pont:corpus_indexe.
+
+// CorpusStatut demande l'état de l'index.
+func (a *App) CorpusStatut() {
+	a.envoyer(map[string]any{"name": "corpus_statut"})
+}
+
+// CorpusReindexer relit tout le dossier (bouton Réindexer).
+func (a *App) CorpusReindexer() {
+	a.envoyer(map[string]any{"name": "corpus_reindexer"})
+}
+
+// CorpusChercher : zone « Tester une recherche » du volet.
+func (a *App) CorpusChercher(question string) {
+	a.envoyer(map[string]any{"name": "corpus_chercher", "question": question})
+}
+
+// ChoisirDossierCorpus ouvre le sélecteur de dossier Windows et rend le
+// chemin choisi ("" si annulé). L'écran l'enregistre ensuite (settings_set).
+func (a *App) ChoisirDossierCorpus() Resultat {
+	if a.dialogueDossier == nil {
+		return Resultat{Erreur: "sélecteur de dossier indisponible"}
+	}
+	dossier, err := a.dialogueDossier()
+	if err != nil {
+		return Resultat{Erreur: "sélecteur de dossier : " + err.Error()}
+	}
+	return Resultat{Valeur: dossier}
+}
+
+// Resultat : valeur texte ou erreur (bindings à retour simple).
+type Resultat struct {
+	Valeur string `json:"valeur,omitempty"`
+	Erreur string `json:"erreur,omitempty"`
+}
+
 // ── paramètres (settings_get / settings_set) ─────────────────────────────────
 
 // ParametresLire lit les paramètres persistés (réponse corrélée
@@ -816,6 +903,12 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["permission"].(string); ok && v != "" {
 		p.Permission = v
+	}
+	if v, ok := d["corpus_dossier"].(string); ok {
+		p.CorpusDossier = v
+	}
+	if v, ok := d["resume_matin"].(bool); ok {
+		p.ResumeMatin = v
 	}
 	if brut, ok := d["skills_actifs"].([]any); ok {
 		skills := make([]string, 0, len(brut))

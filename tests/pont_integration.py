@@ -102,6 +102,10 @@ def main():
         "sessions": Sessions(dossier_sessions),
         "memoires": Memoires(dossier_memoires),
         "configurer": False,
+        # Lots 8 à 12 : données à côté des sessions de test, pas de résumé
+        # du matin automatique (il ouvrirait une session pendant le test).
+        "dossier_app": os.path.join(os.path.dirname(dossier_sessions), "app"),
+        "planificateur": False,
     }
 
     verrou = threading.Lock()

@@ -19,6 +19,7 @@ vi.mock('./PremierLancement', () => ({
 vi.mock('./wails', () => ({
   app: { SessionRetenue: vi.fn(), CoffreExiste: vi.fn() },
   souscrire: vi.fn(),
+  surDepotFichiers: vi.fn(() => () => undefined),
 }))
 
 afterEach(() => {

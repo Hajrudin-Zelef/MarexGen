@@ -47,3 +47,17 @@ func TestEnvPontHorsBundleVide(t *testing.T) {
 		t.Fatalf("envPont hors bundle = %v, attendu vide", env)
 	}
 }
+
+// Lots 8-12 : le dossier des données ajoutées suit celui du pont — AppData
+// en bundle, <travail>/data en dev — et il est toujours absolu (il part
+// dans les consignes de l'agent et dans l'environnement du pont).
+func TestDossierDonneesApp(t *testing.T) {
+	bundle := filepath.Join(t.TempDir(), "MarexGen")
+	if got := dossierDonneesApp(".", bundle); got != bundle {
+		t.Errorf("bundle : %q, voulu %q", got, bundle)
+	}
+	got := dossierDonneesApp("depot", "")
+	if !filepath.IsAbs(got) || filepath.Base(got) != "data" || filepath.Base(filepath.Dir(got)) != "depot" {
+		t.Errorf("dev : %q, voulu <abs>/depot/data", got)
+	}
+}

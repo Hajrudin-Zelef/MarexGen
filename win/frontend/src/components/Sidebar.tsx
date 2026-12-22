@@ -30,6 +30,9 @@ interface SidebarProps {
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
   { nom: 'Mémoire', cible: 'memoire' },
   { nom: 'Contexte', cible: 'contexte' },
+  { nom: 'Tâches', cible: 'taches' },
+  { nom: 'Corpus', cible: 'corpus' },
+  { nom: 'Rappels', cible: 'rappels' },
 ]
 
 function SessionItem({

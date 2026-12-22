@@ -7,6 +7,9 @@ data/sessions/
 data/memoires/
 data/vocaux/
 data/parametres.json
+# Données locales de l'app (fenêtre, relevé du PC, tâches, corpus, rappels,
+# captures…) : propres à ce PC, jamais sur git.
+data/
 logs/
 coffre.enc
 coffre.enc.v1.bak

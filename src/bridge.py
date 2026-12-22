@@ -62,6 +62,10 @@ from bridge_protocol import decoder_ligne, encoder_ligne
 from bridge_sessions import Sessions, _maintenant_iso, identifiant_valide
 from bridge_settings import CLES as CLES_PARAMETRES
 from bridge_settings import Parametres
+from bridge_taches import Taches
+import bridge_resume
+import corpus
+from rappels import Rappels
 
 # ── portable (Task 2) : redirection AppData via env, backend inchangé ──
 # MAREXGEN_DATA : racine des données (sessions/mémoires/paramètres/mémoire).
@@ -77,6 +81,17 @@ def base_donnees():
     """Racine des données (env) ou None (défauts CWD, dev)."""
     base = os.environ.get(ENV_DONNEES, "").strip()
     return base or None
+
+
+ENV_APP = "MAREXGEN_APP"
+
+
+def dossier_app():
+    """Dossier des données des lots 8 à 12 (systeme/, taches.json, corpus,
+    rappels…) : posé par l'app Go (MAREXGEN_APP, absolu) ; repli = base
+    portable, sinon ``data`` du répertoire de travail (dev), en absolu."""
+    dossier = os.environ.get(ENV_APP, "").strip()
+    return os.path.abspath(dossier or base_donnees() or "data")
 
 
 def chemin_coffre_explicite():
@@ -245,6 +260,25 @@ class Pont:
                 self.parametres_store = Parametres(
                     os.path.join(base, "parametres.json"))
         self.parametres = self.parametres_store.charger(skills=skills_disponibles())
+        # Lots 8 à 12 : dossier des données de l'app (injection = tests).
+        self.dossier_app = os.path.abspath(
+            self.injection.get("dossier_app") or dossier_app())
+        # Lot 9 : tâches + résumé du matin.
+        self.taches = self.injection.get("taches") or Taches(
+            os.path.join(self.dossier_app, "taches.json"))
+        self.tour_resume = False            # tour « résumé du matin » en cours
+        self.resume_en_file = False         # un résumé est déjà en file
+        self.arret_planificateur = threading.Event()
+        # Lot 11 : corpus de documents (index dans <données>/corpus.db).
+        self.corpus_base = os.path.join(self.dossier_app, "corpus.db")
+        self.corpus_verrou = threading.Lock()   # jamais deux indexations à la fois
+        self.corpus_en_cours = False
+        self.corpus_derniere = None             # time.monotonic() de la dernière fin
+        self.corpus_erreur = ""
+        self.corpus_nb = None                   # documents indexés (cache des consignes)
+        self.auth_en_cours = False              # pas d'indexation pendant l'auth
+        # Lot 12 : rappels (les bulles sont affichées par l'app Go).
+        self.rappels = Rappels(self.dossier_app)
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
         self.autorisation_session = False   # volet (lot 2) : écritures autorisées
                                             # pour la session en cours (RAM, reset
@@ -275,8 +309,12 @@ class Pont:
             lecteur = threading.Thread(target=self.lire_commandes, daemon=True,
                                        name="pont-lecteur")
             lecteur.start()
+            if self.injection.get("planificateur", True):
+                threading.Thread(target=self.planificateur, daemon=True,
+                                 name="pont-planificateur").start()
             self.boucle_tours()             # thread principal : interrupt_main l'atteint
         finally:
+            self.arret_planificateur.set()
             patches["desappliquer"]()
 
     def restaurer_session_ouverte(self):
@@ -338,6 +376,7 @@ class Pont:
                 self.traiter_commande(commande)
             except Exception as e:      # noqa : une commande ne doit jamais tuer le lecteur
                 self.repondre(commande, "erreur", message=str(e))
+        self.arret_planificateur.set()
         self.file_tours.put(("fin", None, None))
 
     def traiter_commande(self, commande):
@@ -395,6 +434,33 @@ class Pont:
             self.repondre(commande, parametres=self.parametres, source="lecture")
         elif nom == "settings_set":
             self.commande_settings_set(commande)
+        elif nom in ("taches_lister", "tache_ajouter", "tache_basculer", "tache_supprimer"):
+            self.commande_taches(commande)
+        elif nom == "corpus_statut":
+            self.repondre(commande, corpus=self.statut_corpus())
+        elif nom == "corpus_reindexer":
+            if not self.corpus_dossier():
+                self.repondre(commande, "erreur", message="aucun dossier de corpus choisi")
+            else:
+                self.lancer_indexation(forcer=True)
+                self.repondre(commande, corpus=self.statut_corpus())
+        elif nom == "corpus_chercher":
+            question = str(commande.get("question") or "")
+            try:
+                resultats = corpus.chercher(question, 5, self.corpus_base)
+            except Exception as e:      # noqa : une commande reçoit toujours une réponse
+                self.repondre(commande, "erreur", message=f"recherche impossible : {e}")
+                return
+            self.repondre(commande, corpus_resultats=resultats, question=question)
+        elif nom in ("rappels_lister", "rappel_ajouter", "rappel_supprimer"):
+            self.commande_rappels(commande)
+        elif nom == "resume_matin_lancer":
+            if not self.authentifie:
+                self.repondre(commande, "erreur", message="non authentifié")
+            elif self.verifier_resume_matin(force=True):
+                self.repondre(commande, resume_matin=True)
+            else:
+                self.repondre(commande, "erreur", message="un résumé du matin est déjà en cours")
         else:
             self.repondre(commande, "erreur", message=f"commande inconnue : {nom}")
 
@@ -471,6 +537,12 @@ class Pont:
         probable rencontre une garde active (permission ≠ auto, ou mode chat).
         Lève ``agent_chat.Annule`` sur refus (même chemin que le double Échap,
         sans ``annule.set()`` : rollback, pas de relance)."""
+        if self.tour_resume:
+            # Résumé du matin (lot 9) : souvent sans personne devant l'écran —
+            # aucun code n'est exécuté, jamais de volet d'accord en attente.
+            if self.sortie is not None:
+                self.sortie.ligne_propre("  ⛔ Résumé du matin : code non exécuté (lecture seule).")
+            raise agent_chat.Annule()
         if self.autorisation_session:
             return
         ecriture = semble_ecriture(code, langage)
@@ -594,6 +666,13 @@ class Pont:
         return True
 
     def commande_authenticate(self, commande):
+        self.auth_en_cours = True
+        try:
+            self._authentifier(commande)
+        finally:
+            self.auth_en_cours = False
+
+    def _authentifier(self, commande):
         mot_de_passe = commande.get("password") or ""
         chargeur = self.injection.get("load_coffre") or agent_chat.load_coffre
         try:
@@ -619,6 +698,8 @@ class Pont:
         self.normaliser_modele_prioritaire()
         self.appliquer_modele_prioritaire()
         self.repondre(commande, "auth_ok")
+        if self.injection.get("planificateur", True):
+            self.verifier_resume_matin()
 
     def normaliser_modele_prioritaire(self):
         """Plan §3 : le modèle prioritaire doit être "" ou un label réel des
@@ -1009,7 +1090,218 @@ class Pont:
             return
         if cle == "modele_prioritaire":
             self.choix_modele_manuel = False    # nouveau prioritaire = finit le manuel
+        if cle == "corpus_dossier":
+            self.corpus_nb = None               # consigne recalculée
+            self.corpus_erreur = ""
+            self.lancer_indexation()            # nouveau dossier : index refait
         self.repondre(commande, parametres=self.parametres, source="ecriture")
+
+    # ── tâches (lot 9) : simples lectures/écritures de fichier, immédiates ──
+    def commande_taches(self, commande):
+        nom = commande.get("name")
+        try:
+            if nom == "tache_ajouter":
+                taches = self.taches.ajouter(commande.get("texte"))
+            elif nom == "tache_basculer":
+                taches = self.taches.basculer(commande.get("tache"))
+            elif nom == "tache_supprimer":
+                taches = self.taches.supprimer(commande.get("tache"))
+            else:
+                taches = self.taches.lister()
+        except Exception as e:      # noqa : une commande reçoit toujours une réponse
+            self.repondre(commande, "erreur", message=str(e))
+            return
+        self.repondre(commande, taches=taches)
+
+    # ── planificateur (lot 9, puis corpus lot 11) : thread annexe ──
+    INTERVALLE_PLANIFICATEUR = 60.0
+
+    def planificateur(self):
+        """Toutes les minutes : résumé du matin si c'est l'heure. Ne fait
+        que METTRE EN FILE : le travail se fait sur le thread principal."""
+        intervalle = self.injection.get("intervalle_planificateur",
+                                        self.INTERVALLE_PLANIFICATEUR)
+        while not self.arret_planificateur.wait(intervalle):
+            for tache in (self.verifier_resume_matin, self.verifier_corpus):
+                try:
+                    tache()
+                except Exception as e:      # noqa : le planificateur ne meurt jamais
+                    print(f"planificateur : {e}", file=sys.stderr)
+
+    def verifier_resume_matin(self, maintenant=None, force=False):
+        """Met le résumé du matin en file s'il est dû (connecté, réglage actif,
+        après 6 h, pas encore fait aujourd'hui) ET si le pont est libre —
+        sinon on réessaie à la minute suivante. ``force`` (bouton « Faire le
+        résumé maintenant ») ignore l'heure, le jour et l'occupation."""
+        if not self.authentifie:
+            return False
+        maintenant = maintenant or bridge_resume.maintenant_local()
+        if not force:
+            if not self.parametres.get("resume_matin", True):
+                return False
+            if not bridge_resume.doit_lancer(self.dossier_app, maintenant):
+                return False
+        with self.verrou_file:
+            if self.resume_en_file or (self.en_attente > 0 and not force):
+                return False
+            self.resume_en_file = True
+            self.en_attente += 1
+            self.file_tours.put(("resume_matin",
+                                 {"force": bool(force), "maintenant": maintenant}, None))
+        return True
+
+    def faire_resume_matin(self, charge):
+        """Thread principal : session dédiée, puis tour sans exécution de code."""
+        try:
+            force, maintenant = charge["force"], charge["maintenant"]
+            if not force and not bridge_resume.doit_lancer(self.dossier_app, maintenant):
+                return
+            try:
+                bridge_resume.marquer_fait(self.dossier_app, maintenant)
+            except OSError as e:
+                # Sans marque, il se relancerait chaque minute : on s'abstient.
+                self.emettre({"name": "erreur",
+                              "message": f"résumé du matin impossible : {e}"})
+                return
+            try:
+                a_faire = self.taches.a_faire()
+            except Exception:       # noqa : fichier abîmé → résumé sans tâches
+                a_faire = []
+            message = bridge_resume.construire_message(
+                maintenant, a_faire, self.dossier_app, self.rappels_du_jour(maintenant))
+            session = self.sessions.creer()
+            session["titre"] = "Résumé du matin — " + maintenant.strftime("%d/%m/%Y")
+            self.activer_session(session)
+            self.tour_resume = True
+            try:
+                self.faire_tour(message, None, resume=True)
+            finally:
+                self.tour_resume = False
+        finally:
+            self.resume_en_file = False
+
+    # ── corpus (lot 11) ──
+    INTERVALLE_CORPUS = 600.0   # réindexation de fond toutes les 10 min
+
+    def corpus_dossier(self):
+        return (self.parametres.get("corpus_dossier") or "").strip()
+
+    def verifier_corpus(self):
+        """Planificateur : indexation au démarrage (1re minute) puis toutes
+        les 10 min ; jamais pendant une authentification."""
+        if not self.corpus_dossier() or self.corpus_en_cours or self.auth_en_cours:
+            return False
+        if (self.corpus_derniere is not None
+                and time.monotonic() - self.corpus_derniere < self.injection.get(
+                    "intervalle_corpus", self.INTERVALLE_CORPUS)):
+            return False
+        return self.lancer_indexation()
+
+    def lancer_indexation(self, forcer=False):
+        """Indexation dans un thread de fond. False si aucun dossier ou si
+        une indexation tourne déjà (elle reprendra le nouveau dossier)."""
+        dossier = self.corpus_dossier()
+        if not dossier:
+            return False
+        if not self.corpus_verrou.acquire(blocking=False):
+            return False
+        self.corpus_en_cours = True
+
+        def travail():
+            try:
+                bilan = corpus.indexer(dossier, self.corpus_base, forcer=forcer,
+                                       arret=self.arret_planificateur)
+                self.corpus_erreur = ""
+                self.corpus_nb = bilan["fichiers"]
+            except Exception as e:      # noqa : rapportée au volet Corpus
+                self.corpus_erreur = f"indexation impossible : {e}"
+                print(f"corpus : {e}", file=sys.stderr)
+            finally:
+                self.corpus_derniere = time.monotonic()
+                self.corpus_en_cours = False
+                self.corpus_verrou.release()
+            try:
+                self.emettre({"name": "corpus_indexe", "corpus": self.statut_corpus()})
+            except Exception:           # noqa : pont en cours d'arrêt
+                pass
+            # Dossier changé pendant l'indexation : on enchaîne sur le nouveau.
+            if (not self.arret_planificateur.is_set()
+                    and self.corpus_dossier() and self.corpus_dossier() != dossier):
+                self.lancer_indexation()
+
+        threading.Thread(target=travail, daemon=True, name="pont-corpus").start()
+        return True
+
+    def statut_corpus(self):
+        try:
+            etat = corpus.statut(self.corpus_base)
+        except Exception as e:          # noqa : SQLite absent/abîmé → visible
+            etat = corpus.statut(os.path.join(self.dossier_app, "inexistant.db"))
+            etat["erreur_base"] = str(e)
+        dossier = self.corpus_dossier()
+        etat["dossier"] = dossier
+        etat["a_jour"] = bool(dossier) and etat.get("dossier_indexe") == os.path.abspath(dossier)
+        etat["en_cours"] = self.corpus_en_cours
+        etat["erreur"] = self.corpus_erreur or etat.pop("erreur_base", "")
+        return etat
+
+    def consignes_corpus(self):
+        dossier = self.corpus_dossier()
+        if not dossier:
+            return []
+        if self.corpus_nb is None:
+            try:
+                etat = corpus.statut(self.corpus_base)
+                self.corpus_nb = etat["fichiers"] if etat.get("dossier_indexe") == \
+                    os.path.abspath(dossier) else 0
+            except Exception:           # noqa
+                self.corpus_nb = 0
+        if not self.corpus_nb:
+            return []
+        script = os.path.join(RACINE, "src", "corpus.py")
+        return [
+            f"CORPUS : Koffi a {self.corpus_nb} documents personnels indexés (PDF, Word, "
+            f"Markdown, texte ; dossier \"{dossier}\"). Quand la question peut porter sur "
+            f"ses documents, cherche d'abord avec cette commande shell : "
+            f"\"{sys.executable}\" \"{script}\" chercher \"<mots-clés de la question>\" "
+            f"--base \"{self.corpus_base}\" (sortie en UTF-8), puis appuie-toi sur les "
+            f"extraits. Cite toujours le fichier (et la page ou la section). Si rien ne sort, "
+            f"dis-le au lieu d'inventer."
+        ]
+
+    def rappels_du_jour(self, maintenant):
+        """Rappels du jour pour le résumé du matin (« HH:MM texte »)."""
+        try:
+            return self.rappels.du_jour(maintenant)
+        except Exception:       # noqa : fichier abîmé → résumé sans rappels
+            return []
+
+    # ── rappels (lot 12) ──
+    def commande_rappels(self, commande):
+        nom = commande.get("name")
+        try:
+            if nom == "rappel_ajouter":
+                self.rappels.ajouter(commande.get("quand"), commande.get("texte"))
+            elif nom == "rappel_supprimer":
+                self.rappels.supprimer(str(commande.get("rappel") or ""))
+            self.repondre(commande, rappels=self.rappels.lister())
+        except Exception as e:      # noqa : une commande reçoit toujours une réponse
+            self.repondre(commande, "erreur", message=str(e))
+
+    JOURS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
+    def consignes_rappels(self):
+        script = os.path.join(RACINE, "src", "rappels.py")
+        maintenant = bridge_resume.maintenant_local()
+        return [
+            f"RAPPELS : quand Koffi demande « rappelle-moi … », enregistre le rappel avec "
+            f"cette commande shell : \"{sys.executable}\" \"{script}\" ajouter "
+            f"\"AAAA-MM-JJ HH:MM\" \"<texte court>\" --dossier \"{self.dossier_app}\" "
+            f"(heure locale du PC ; nous sommes {self.JOURS[maintenant.weekday()]} "
+            f"{maintenant.strftime('%Y-%m-%d %H:%M')}). MarexGen affichera une bulle Windows à l'heure "
+            f"dite. Confirme ensuite à Koffi la date et l'heure exactes. Si la commande "
+            f"répond « Erreur », dis-le."
+        ]
 
     def commande_list_models(self, commande):
         """Read-only (ruling Task 5-fix2) : instantané des slots pour le
@@ -1055,6 +1347,8 @@ class Pont:
                     self.faire_new_session(charge)
                 elif genre == "delete_session":
                     self.faire_delete_session(charge)
+                elif genre == "resume_matin":
+                    self.faire_resume_matin(charge)
             except Exception as e:      # noqa : crash-reprise (f) — jamais de propagation
                 # Lot B : l'erreur d'un tour porte son tour (le waiter téléphone
                 # sait que C'EST SON tour qui a échoué). Champ `tour` distinct
@@ -1133,6 +1427,9 @@ class Pont:
         permission, recherche web, skills actifs). Permission auto → aucune
         ligne (comportement normal) ; web toujours explicite."""
         lignes = []
+        if self.tour_resume:
+            lignes.append("RÉSUMÉ DU MATIN : réponds directement à partir des données du "
+                          "message, sans écrire ni exécuter de code.")
         if self.parametres.get("mode_agent") == "chat":
             lignes.append("MODE CHAT : réponds directement, sans écrire ni exécuter de code.")
         permission = self.parametres.get("permission") or "lecture"
@@ -1158,6 +1455,14 @@ class Pont:
                 web_defaut=True,
                 browse={"installe": shutil.which("browse") is not None,
                         "relais": False, "navigateurs": []}))
+        lignes.extend(self.consignes_systeme())
+        lignes.extend(self.consignes_corpus())
+        lignes.extend(self.consignes_rappels())
+        lignes.append(
+            f"TÂCHES : Koffi tient sa liste de tâches dans l'app (\"{self.taches.chemin}\", "
+            "lecture seule pour toi). Si ta réponse fait apparaître une tâche à suivre pour "
+            "lui, propose-la sur une ligne seule : « TÂCHE PROPOSÉE : <texte court> » "
+            "(3 au plus). Ne l'ajoute jamais toi-même : c'est Koffi qui décide d'un clic.")
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             details = ", ".join(
@@ -1165,6 +1470,25 @@ class Pont:
             lignes.append("SKILLS ACTIFS : " + details +
                           " — lis le SKILL.md avant usage, appuie-toi dessus quand c'est pertinent.")
         return lignes
+
+    def consignes_systeme(self) -> list:
+        """Lot 8 : l'app Go relève l'état du PC (lecture seule) dans
+        <données>/systeme. Consigne seulement si le relevé existe (Windows)."""
+        dossier = os.path.join(self.dossier_app, "systeme")
+        instantane = os.path.join(dossier, "instantane.json")
+        if not os.path.isfile(instantane):
+            return []
+        activite = os.path.join(dossier, "activite")
+        alertes = os.path.join(dossier, "alertes.jsonl")
+        return [
+            f"ÉTAT DU PC : un relevé en lecture seule de ce PC (machine, processus, "
+            f"services, disques, programmes au démarrage, applis installées, fichiers "
+            f"récents, fenêtres ouvertes) est dans \"{instantane}\" (mis à jour toutes "
+            f"les 5 min) ; l'activité minute par minute est dans \"{activite}\" (un "
+            f"fichier AAAA-MM-JJ.jsonl par jour) et les alertes dans \"{alertes}\". "
+            f"Pour une question sur l'état du PC, lis d'abord ces fichiers (en UTF-8). "
+            f"Ne change rien au système sans l'accord de Koffi."
+        ]
 
     def appliquer_consignes_app(self):
         """T8 : étend le prompt système PAR-DESSUS ``appliquer_prompt`` (appelé
@@ -1177,14 +1501,17 @@ class Pont:
         self.interpreter.system_message += (
             "\n\nCONSIGNES APP :\n" + "\n".join("- " + l for l in lignes))
 
-    def faire_tour(self, texte, cid=None):
+    def faire_tour(self, texte, cid=None, resume=False):
         # Flag lu par commande_stop : interrupt_main n'est émis que pour un
         # tour réellement en cours (fenêtre de course stop/fin-de-tour).
         self.tour_actif = True
         try:
             # Lot B : le début porte le même tag que la fin (même remarque
             # sur le champ `tour` distinct de `id`).
-            self.emettre({"name": "tour_debut", "tour": cid})
+            debut = {"name": "tour_debut", "tour": cid}
+            if resume:
+                debut["resume_matin"] = True    # Go : pas d'affichage auto, bulle dédiée
+            self.emettre(debut)
             # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
             self.etat_pont["continuer_event"] = threading.Event()
             self.etat_pont.pop("continuer_valeur", None)
@@ -1208,7 +1535,10 @@ class Pont:
             # Lot B : le tour porte l'id de sa commande d'origine (champ
             # `tour`, jamais `id` — le relais Go distribue `id` aux waiters
             # corrélés ; voir nourrirTourTelephone dans win/app_partage.go).
-            self.emettre({"name": "tour_fin", "meta": meta, "tour": cid})
+            fin = {"name": "tour_fin", "meta": meta, "tour": cid}
+            if resume:
+                fin["resume_matin"] = True
+            self.emettre(fin)
         finally:
             self.tour_actif = False
 

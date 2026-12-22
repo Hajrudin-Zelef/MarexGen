@@ -11,6 +11,8 @@ open-interpreter==0.4.3
 litellm==1.83.0
 playwright==1.65.3
 cryptography==51.0.1
+# Lot 11 (corpus) : lecture du texte des PDF — seule dépendance ajoutée.
+pypdf==7.4.2
 # open-interpreter 0.4.x importe pkg_resources (supprimé de setuptools >= 81) —
 # piégé réellement sur Python 3.12 / setuptools 84 (machine Windows, 2026-12-02).
 setuptools<81

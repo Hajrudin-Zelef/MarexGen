@@ -30,6 +30,8 @@ CLES = (
     "skills_actifs",
     "navigateur",
     "prompt_compact",
+    "resume_matin",
+    "corpus_dossier",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -37,6 +39,7 @@ RETRY_REPLACE = 4
 RETRY_PAUSE = 0.1
 
 LONGUEUR_MAX_LABEL = 120
+LONGUEUR_MAX_CHEMIN = 1000
 MAX_SKILLS = 50
 
 
@@ -53,6 +56,8 @@ def parametres_defaut() -> dict:
         "mode_audio": "dictee",
         "permission": "lecture",
         "skills_actifs": [],
+        "resume_matin": True,
+        "corpus_dossier": "",
     }
 
 
@@ -111,6 +116,15 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
     if not isinstance(compact, bool):
         compact = defauts["prompt_compact"]
 
+    corpus_dossier = _texte(brut.get("corpus_dossier"))
+    corpus_dossier = corpus_dossier.strip() if corpus_dossier is not None else ""
+    if len(corpus_dossier) > LONGUEUR_MAX_CHEMIN or "\x00" in corpus_dossier:
+        corpus_dossier = ""
+
+    resume = brut.get("resume_matin")
+    if not isinstance(resume, bool):
+        resume = defauts["resume_matin"]
+
     return {
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
@@ -122,6 +136,8 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "mode_audio": _choix(brut.get("mode_audio"), MODES_AUDIO, defauts["mode_audio"]),
         "permission": _choix(brut.get("permission"), PERMISSIONS, defauts["permission"]),
         "skills_actifs": _skills(brut.get("skills_actifs"), skills),
+        "resume_matin": resume,
+        "corpus_dossier": corpus_dossier,
     }
 
 

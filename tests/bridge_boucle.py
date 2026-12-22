@@ -223,6 +223,11 @@ class Pont:
             "slots": slots_faux(),
             "sessions": Sessions(str(dossier_sessions)),
             "parametres": Parametres(str(Path(dossier_sessions).parent / "parametres.json")),
+            # Lots 8 à 12 : jamais le data/ du dépôt pendant les tests.
+            "dossier_app": str(Path(dossier_sessions).parent / "app"),
+            # Lot 9 : pas de résumé du matin surprise après chaque auth ; les
+            # tests du planificateur l'activent eux-mêmes.
+            "planificateur": False,
             "configurer": False,          # configurer_interpreter exige open-interpreter
         }
         self.injection.update(surcharge)
@@ -1149,6 +1154,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "mode_audio": "dictee",
         "permission": "lecture",
         "skills_actifs": [],
+        "resume_matin": True,
+        "corpus_dossier": "",
     }
 
 
@@ -2634,3 +2641,263 @@ def test_lot5_ping_repond_ok_meme_id(pont):
     reponse = p.reponse(42)
     assert reponse["name"] == "ok"
     assert reponse["id"] == 42
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 8 : relevé du PC (écrit par l'app Go) → consigne à l'agent
+# ═════════════════════════════════════════════════════════════════
+def test_l8_consigne_systeme_seulement_si_le_releve_existe(pont, tmp_path):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.nom("tour_fin")
+    assert "ÉTAT DU PC" not in p.interpreter().system_message
+
+    dossier = tmp_path / "app" / "systeme"
+    dossier.mkdir(parents=True)
+    (dossier / "instantane.json").write_text("{}", encoding="utf-8")
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 3, "texte": "mon disque ?"})
+    p.nom("tour_fin", depuis=depuis)
+    systeme = p.interpreter().system_message
+    assert "ÉTAT DU PC" in systeme
+    assert str(dossier / "instantane.json") in systeme
+    assert "alertes.jsonl" in systeme
+
+
+def test_l8_dossier_app_env_puis_repli(monkeypatch, tmp_path):
+    import bridge
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path / "x"))
+    assert bridge.dossier_app() == str(tmp_path / "x")
+    monkeypatch.delenv("MAREXGEN_APP")
+    monkeypatch.setenv("MAREXGEN_DATA", str(tmp_path / "portable"))
+    assert bridge.dossier_app() == str(tmp_path / "portable")
+    monkeypatch.delenv("MAREXGEN_DATA")
+    assert bridge.dossier_app() == os.path.abspath("data")
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 9 : tâches + résumé du matin
+# ═════════════════════════════════════════════════════════════════
+def test_l9_commandes_taches_et_consigne(pont, tmp_path):
+    p = pont()
+    p.push({"name": "taches_lister", "id": 1})
+    assert p.reponse(1)["taches"] == []          # sans authentification aussi
+    p.push({"name": "tache_ajouter", "id": 2, "texte": "Relancer Sotaserv"})
+    taches = p.reponse(2)["taches"]
+    assert [t["texte"] for t in taches] == ["Relancer Sotaserv"]
+    p.push({"name": "tache_basculer", "id": 3, "tache": taches[0]["id"]})
+    assert p.reponse(3)["taches"][0]["fait"] is True
+    p.push({"name": "tache_supprimer", "id": 4, "tache": "inconnue"})
+    assert p.reponse(4)["name"] == "erreur"
+    p.push({"name": "tache_ajouter", "id": 5, "texte": "  "})
+    assert p.reponse(5)["name"] == "erreur"
+    assert (tmp_path / "app" / "taches.json").is_file()
+
+    authentifier(p, 6)
+    p.push({"name": "send", "id": 7, "texte": "bonjour"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "TÂCHE PROPOSÉE" in systeme and "Ne l'ajoute jamais toi-même" in systeme
+    assert "RÉSUMÉ DU MATIN" not in systeme
+
+
+def test_l9_resume_force_session_dediee_et_tour_marque(pont, tmp_path):
+    p = pont()
+    p.push({"name": "resume_matin_lancer", "id": 1})
+    assert p.reponse(1)["name"] == "erreur"       # pas connecté : rien
+    authentifier(p, 2)
+    p.push({"name": "tache_ajouter", "id": 3, "texte": "Fiche Mediatec"})
+    p.reponse(3)
+    p.push({"name": "resume_matin_lancer", "id": 4})
+    assert p.reponse(4).get("resume_matin") is True
+    chargee = p.nom("session_chargee")
+    assert chargee["titre"].startswith("Résumé du matin — ")
+    debut = p.nom("tour_debut")
+    assert debut.get("resume_matin") is True
+    fin = p.nom("tour_fin")
+    assert fin.get("resume_matin") is True
+    envoye = [t for (genre, t) in p.interpreter().journal if genre == "debut"][-1]
+    assert "TÂCHES À FAIRE" in envoye and "Fiche Mediatec" in envoye
+    assert "RÉSUMÉ DU MATIN : réponds directement" in p.interpreter().system_message
+    assert (tmp_path / "app" / "resume-matin.json").is_file()
+    # La session dédiée est enregistrée avec son titre.
+    p.push({"name": "list_sessions", "id": 5})
+    titres = [s["titre"] for s in p.reponse(5)["sessions"]]
+    assert any(t.startswith("Résumé du matin") for t in titres)
+    # Tour suivant normal : plus de consigne de résumé, pas de marque.
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "merci"})
+    fin2 = p.nom("tour_fin", depuis=depuis)
+    assert "resume_matin" not in fin2
+    assert "RÉSUMÉ DU MATIN" not in p.interpreter().system_message
+
+
+def test_l9_resume_refuse_tout_code_sans_volet(pont):
+    """Le résumé tourne souvent sans personne : aucun code exécuté, même en
+    permission auto, et jamais de volet d'accord en attente."""
+    p = pont(interpreter=FauxInterpreterCode(code="print('lecture')"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "resume_matin_lancer", "id": 3})
+    p.reponse(3)
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["code_execute"] is False
+    assert compte(p, "autorisation_demandee") == 0
+    assert any("Résumé du matin : code non exécuté" in str(ev.get("texte"))
+               for ev in p.evenements() if ev.get("name") == "ligne_propre")
+
+
+def test_l9_planificateur_respecte_heure_jour_reglage_et_occupation(pont, monkeypatch):
+    """Thread planificateur réel (intervalle court), heure simulée."""
+    from datetime import datetime
+    import bridge_resume
+    horloge = {"t": datetime(2026, 12, 23, 5, 30).astimezone()}
+    monkeypatch.setattr(bridge_resume, "maintenant_local", lambda: horloge["t"])
+    bloque = threading.Event()
+    p = pont(planificateur=True, intervalle_planificateur=0.02,
+             interpreter=FauxInterpreter(retenir={"long": bloque}))
+
+    def resumes():
+        return [ev for ev in p.evenements()
+                if ev.get("name") == "tour_debut" and ev.get("resume_matin")]
+
+    time.sleep(0.15)
+    assert resumes() == []                       # pas connecté
+    authentifier(p, 1)
+    time.sleep(0.15)
+    assert resumes() == []                       # 5 h 30 : trop tôt
+    p.push({"name": "settings_set", "id": 2, "cle": "resume_matin", "valeur": False})
+    assert p.reponse(2)["name"] == "ok"
+    horloge["t"] = horloge["t"].replace(hour=6, minute=5)
+    time.sleep(0.15)
+    assert resumes() == []                       # réglage coupé
+    p.push({"name": "send", "id": 3, "texte": "long"})   # le pont est occupé
+    p.reponse(3)
+    p.push({"name": "settings_set", "id": 4, "cle": "resume_matin", "valeur": True})
+    assert p.reponse(4)["name"] == "ok"
+    time.sleep(0.15)
+    assert resumes() == []                       # tour en cours : on attend
+    bloque.set()
+    p.attendre(lambda ev: ev.get("name") == "tour_fin" and ev.get("resume_matin"),
+               "fin du résumé du matin")
+    time.sleep(0.15)
+    assert len(resumes()) == 1                   # une seule fois par jour
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 11 : corpus de documents
+# ═════════════════════════════════════════════════════════════════
+def _dossier_docs(tmp_path):
+    d = tmp_path / "Mes docs"
+    d.mkdir()
+    (d / "procedure.md").write_text(
+        "# Imprimante\nPour le bourrage du Canon C3530, ouvrir le capot B.\n", encoding="utf-8")
+    (d / "contacts.txt").write_text("Le technicien réseau s'appelle Awa.", encoding="utf-8")
+    return d
+
+
+def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
+    p = pont()
+    docs = _dossier_docs(tmp_path)
+    p.push({"name": "corpus_reindexer", "id": 1})
+    assert p.reponse(1)["name"] == "erreur"              # aucun dossier choisi
+    p.push({"name": "settings_set", "id": 2, "cle": "corpus_dossier", "valeur": f"  {docs}  "})
+    assert p.reponse(2)["parametres"]["corpus_dossier"] == str(docs)
+    fin = p.nom("corpus_indexe")["corpus"]
+    assert fin["fichiers"] == 2 and fin["a_jour"] is True and fin["en_cours"] is False
+    assert fin["dossier"] == str(docs) and fin["erreur"] == ""
+
+    p.push({"name": "corpus_chercher", "id": 3, "question": "bourrage canon"})
+    rep = p.reponse(3)
+    assert rep["corpus_resultats"][0]["fichier"] == "procedure.md"
+    assert rep["corpus_resultats"][0]["section"] == "Imprimante"
+    p.push({"name": "corpus_chercher", "id": 4, "question": 'NEAR("'})
+    assert p.reponse(4)["corpus_resultats"] == []
+
+    authentifier(p, 5)
+    p.push({"name": "send", "id": 6, "texte": "où est le capot ?"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "CORPUS : Koffi a 2 documents personnels indexés" in systeme
+    assert f'"{sys.executable}"' in systeme and "corpus.py\" chercher" in systeme
+    assert str(tmp_path / "app" / "corpus.db") in systeme
+
+    # Réindexer à la demande : nouvelle indexation (forcée).
+    depuis = len(p.evenements())
+    p.push({"name": "corpus_reindexer", "id": 7})
+    assert p.reponse(7)["name"] == "ok"
+    assert p.nom("corpus_indexe", depuis=depuis)["corpus"]["fichiers"] == 2
+
+    # Dossier retiré : plus de consigne.
+    p.push({"name": "settings_set", "id": 8, "cle": "corpus_dossier", "valeur": ""})
+    p.reponse(8)
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 9, "texte": "et maintenant ?"})
+    p.nom("tour_fin", depuis=depuis)
+    assert "CORPUS :" not in p.interpreter().system_message
+
+
+def test_l11_dossier_introuvable_erreur_visible(pont, tmp_path):
+    p = pont()
+    p.push({"name": "settings_set", "id": 1, "cle": "corpus_dossier",
+            "valeur": str(tmp_path / "absent")})
+    p.reponse(1)
+    fin = p.nom("corpus_indexe")["corpus"]
+    assert "introuvable" in fin["erreur"] and fin["fichiers"] == 0
+    p.push({"name": "corpus_statut", "id": 2})
+    assert "introuvable" in p.reponse(2)["corpus"]["erreur"]
+
+
+def test_l11_planificateur_reindexe_et_reglage_valide(pont, tmp_path):
+    from bridge_settings import valider_parametres
+    assert valider_parametres({"corpus_dossier": "x" * 2000})["corpus_dossier"] == ""
+    assert valider_parametres({"corpus_dossier": 12})["corpus_dossier"] == ""
+    docs = _dossier_docs(tmp_path)
+    p = pont(planificateur=True, intervalle_planificateur=0.02, intervalle_corpus=0.1)
+    p.push({"name": "settings_set", "id": 1, "cle": "corpus_dossier", "valeur": str(docs)})
+    p.reponse(1)
+    p.nom("corpus_indexe")
+    (docs / "nouveau.txt").write_text("Groupe électrogène au sous-sol.", encoding="utf-8")
+    p.attendre(lambda ev: ev.get("name") == "corpus_indexe"
+               and ev["corpus"]["fichiers"] == 3, "réindexation de fond")
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 12 : rappels
+# ═════════════════════════════════════════════════════════════════
+def test_l12_commandes_rappels_consigne_et_resume(pont, tmp_path):
+    from datetime import datetime, timedelta
+    p = pont()
+    plus_tard = (datetime.now() + timedelta(days=1)).replace(hour=15, minute=0)
+    p.push({"name": "rappel_ajouter", "id": 1, "quand": plus_tard.strftime("%Y-%m-%dT%H:%M"),
+            "texte": "Appeler Awa"})
+    rappels = p.reponse(1)["rappels"]
+    assert [r["texte"] for r in rappels] == ["Appeler Awa"] and rappels[0]["fait"] is False
+    assert (tmp_path / "app" / "rappels.json").is_file()
+    p.push({"name": "rappel_ajouter", "id": 2, "quand": "2000-01-01T10:00", "texte": "x"})
+    assert "déjà passée" in p.reponse(2)["message"]
+    p.push({"name": "rappels_lister", "id": 3})
+    assert len(p.reponse(3)["rappels"]) == 1
+    p.push({"name": "rappel_supprimer", "id": 4, "rappel": rappels[0]["id"]})
+    assert p.reponse(4)["rappels"] == []
+
+    authentifier(p, 5)
+    p.push({"name": "send", "id": 6, "texte": "rappelle-moi"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "RAPPELS :" in systeme and "rappels.py\" ajouter" in systeme
+    assert f'--dossier "{tmp_path / "app"}"' in systeme
+
+    # Le résumé du matin liste les rappels du jour.
+    p.push({"name": "rappel_ajouter", "id": 7,
+            "quand": (datetime.now() + timedelta(minutes=30)).strftime("%Y-%m-%dT%H:%M"),
+            "texte": "Pause café"})
+    p.reponse(7)
+    p.push({"name": "resume_matin_lancer", "id": 8})
+    p.reponse(8)
+    p.attendre(lambda ev: ev.get("name") == "tour_fin" and ev.get("resume_matin"), "résumé")
+    envoye = [t for (g, t) in p.interpreter().journal if g == "debut"][-1]
+    assert "Pause café" in envoye.split("RAPPELS DU JOUR :")[1] or \
+        (datetime.now() + timedelta(minutes=30)).date() != datetime.now().date()

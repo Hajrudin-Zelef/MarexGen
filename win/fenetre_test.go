@@ -112,3 +112,22 @@ func TestInfobulleSurTour(t *testing.T) {
 		t.Fatalf("surTour = %v, attendu [true false]", etats)
 	}
 }
+
+// Lot 9 : le résumé du matin ne fait jamais surgir la fenêtre ; sa fin
+// donne une bulle dédiée (fenêtre cachée).
+func TestResumeMatinPasDAffichageAutoEtBulleDediee(t *testing.T) {
+	app, notif := appAvecNotifieur(t)
+	affiche := 0
+	app.surAfficherCompact = func() { affiche++ }
+	app.fenetre.definirCache(true)
+	app.distribuer(map[string]any{"name": "tour_debut", "resume_matin": true})
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "Trois tâches aujourd'hui.\n"})
+	app.distribuer(map[string]any{"name": "tour_fin", "resume_matin": true})
+	if affiche != 0 {
+		t.Fatalf("la fenêtre ne doit pas surgir pour le résumé du matin (%d)", affiche)
+	}
+	if notif.nb() != 1 || notif.bulles[0][0] != "Ton résumé du matin est prêt" ||
+		notif.bulles[0][1] != "Trois tâches aujourd'hui." {
+		t.Fatalf("bulles = %v", notif.bulles)
+	}
+}

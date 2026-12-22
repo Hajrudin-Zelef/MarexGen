@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from './App'
-import { app, souscrire } from './wails'
+import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
 import { PARAMETRES_DEFAUT } from './parametres'
 
@@ -52,8 +52,27 @@ vi.mock('./wails', () => ({
     Deconnecter: vi.fn(),
     ParametresLire: vi.fn(),
     ParametresEcrire: vi.fn(),
+    ListerTaches: vi.fn(),
+    AjouterTache: vi.fn(),
+    BasculerTache: vi.fn(),
+    SupprimerTache: vi.fn(),
+    LancerResumeMatin: vi.fn(),
+    LirePressePapiers: vi.fn(),
+    DecrireFichiers: vi.fn(),
+    ChoisirFichiers: vi.fn(),
+    CorpusStatut: vi.fn(),
+    CorpusReindexer: vi.fn(),
+    CorpusChercher: vi.fn(),
+    ChoisirDossierCorpus: vi.fn(),
+    RappelsManques: vi.fn(),
+    ListerRappels: vi.fn(),
+    AjouterRappel: vi.fn(),
+    SupprimerRappel: vi.fn(),
+    Raccourci: vi.fn(),
+    DefinirRaccourci: vi.fn(),
   },
   souscrire: vi.fn(),
+  surDepotFichiers: vi.fn(),
 }))
 
 const ecouteurs = new Map<string, (data: unknown) => void>()
@@ -81,6 +100,8 @@ beforeEach(() => {
   vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: false })
   vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT })
   vi.mocked(app.ParametresEcrire).mockResolvedValue({ nom: 'ok' })
+  vi.mocked(app.RappelsManques).mockResolvedValue([])
+  vi.mocked(app.Raccourci).mockResolvedValue({ valeur: 'Ctrl+Espace' })
 })
 
 afterEach(() => {
@@ -2421,5 +2442,335 @@ describe('modes de fenêtre (lots 7/7b)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+
+describe('lot 9 : tâches et résumé du matin', () => {
+  it('une tâche proposée par SAM n’est ajoutée qu’au clic, et peut être ignorée', async () => {
+    await connecter()
+    await waitFor(() => expect(app.ListerTaches).toHaveBeenCalled()) // chargée au montage
+
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Je vois un devis en cours.\nTÂCHE PROPOSÉE : Relancer Sotaserv\n' })
+    emettre('texte_delta', { texte: 'TÂCHE PROPOSÉE : Envoyer la fiche' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+
+    const bandeaux = await screen.findAllByText(/SAM propose une tâche/)
+    expect(bandeaux).toHaveLength(2)
+    expect(app.AjouterTache).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Ajouter aux tâches' })[0] as HTMLElement)
+    expect(app.AjouterTache).toHaveBeenCalledWith('Relancer Sotaserv')
+    fireEvent.click(screen.getByRole('button', { name: 'Ignorer' }))
+    expect(screen.queryByText(/SAM propose une tâche/)).toBeNull()
+    expect(app.AjouterTache).toHaveBeenCalledTimes(1)
+  })
+
+  it('pas de proposition pour une tâche déjà ouverte', async () => {
+    await connecter()
+    act(() => emettre('ok', { taches: [{ id: 't1', texte: 'Relancer Sotaserv', fait: false }] }))
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'TÂCHE PROPOSÉE : relancer sotaserv' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await screen.findByText(/relancer sotaserv/i)
+    expect(screen.queryByText(/SAM propose une tâche/)).toBeNull()
+  })
+
+  it('panneau Tâches : liste, cocher, ajouter, supprimer en deux temps, résumé', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Tâches' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Tâches' })
+    await waitFor(() => expect(app.ListerTaches).toHaveBeenCalledTimes(2))
+    act(() =>
+      emettre('ok', {
+        taches: [
+          { id: 'a', texte: 'Fiche Mediatec', fait: false },
+          { id: 'b', texte: 'Café', fait: true },
+        ],
+      }),
+    )
+    expect(await within(panneau).findByText('1 à faire')).toBeTruthy()
+    fireEvent.click(within(panneau).getByRole('checkbox', { name: 'Marquer comme fait : Fiche Mediatec' }))
+    expect(app.BasculerTache).toHaveBeenCalledWith('a')
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Supprimer : Café' }))
+    expect(app.SupprimerTache).not.toHaveBeenCalled()
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Confirmer la suppression : Café' }))
+    expect(app.SupprimerTache).toHaveBeenCalledWith('b')
+
+    fireEvent.change(within(panneau).getByLabelText('Nouvelle tâche'), { target: { value: '  Appeler Awa ' } })
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Ajouter' }))
+    expect(app.AjouterTache).toHaveBeenCalledWith('Appeler Awa')
+
+    const caseResume = within(panneau).getByRole('checkbox', { name: /Résumé du matin chaque jour/ })
+    expect((caseResume as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(caseResume)
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('resume_matin', false))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Faire le résumé maintenant' }))
+    expect(app.LancerResumeMatin).toHaveBeenCalledTimes(1)
+  })
+
+  it('le résumé du matin (lancé par le pont) est annoncé dans la conversation', async () => {
+    await connecter()
+    emettre('tour_debut', { resume_matin: true })
+    emettre('texte_delta', { texte: 'Bonjour Koffi, 2 tâches aujourd’hui.' })
+    emettre('tour_fin', { resume_matin: true, meta: { repondu: true, code_execute: false, temps: 2 } })
+    expect(await screen.findByText('Résumé du matin')).toBeTruthy()
+    expect(await screen.findByText(/2 tâches aujourd’hui/)).toBeTruthy()
+  })
+})
+
+
+describe('lot 10 : glisser-déposer, fichiers joints et presse-papiers', () => {
+  let deposer: ((chemins: string[]) => void) | null = null
+  beforeEach(() => {
+    deposer = null
+    vi.mocked(surDepotFichiers).mockImplementation((cb: (chemins: string[]) => void) => {
+      deposer = cb
+      return () => undefined
+    })
+  })
+
+  function envoyerTexte(texte: string) {
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: texte } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+  }
+
+  it('fichier lâché → décrit par Go, joint, envoyé par CHEMIN puis retiré de la barre', async () => {
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { nom: 'devis été.pdf', chemin: 'C:\\Users\\SAV MEDIATEC\\devis été.pdf', taille: 2048 },
+      { nom: 'absent.txt', taille: 0, erreur: 'introuvable' },
+    ])
+    await connecter()
+    expect(deposer).not.toBeNull()
+    act(() => deposer?.(['C:\\Users\\SAV MEDIATEC\\devis été.pdf', 'C:\\absent.txt']))
+    expect(await screen.findByText(/devis été\.pdf · 2 Ko/)).toBeTruthy()
+    expect(screen.getByText('« absent.txt » : introuvable')).toBeTruthy()
+    expect(app.DecrireFichiers).toHaveBeenCalledWith(['C:\\Users\\SAV MEDIATEC\\devis été.pdf', 'C:\\absent.txt'])
+
+    envoyerTexte('Résume ce devis')
+    const envoye = vi.mocked(app.EnvoyerMessage).mock.calls.at(-1)?.[0] ?? ''
+    expect(envoye.startsWith('Résume ce devis\n\n[Fichiers joints')).toBe(true)
+    expect(envoye).toContain('- "C:\\Users\\SAV MEDIATEC\\devis été.pdf"')
+    await waitFor(() => expect(screen.queryByText(/devis été\.pdf · 2 Ko/)).toBeNull())
+  })
+
+  it('un dépôt pendant l’écran de connexion est ignoré', async () => {
+    vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
+    render(<App />)
+    await screen.findByLabelText('Mot de passe')
+    act(() => deposer?.(['C:\\x.txt']))
+    fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
+    await screen.findByText('Sessions récentes')
+    await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
+    expect(app.DecrireFichiers).not.toHaveBeenCalled()
+  })
+
+  it('menu « + » → Ajouter des fichiers… passe par le sélecteur Windows (chemins complets)', async () => {
+    vi.mocked(app.ChoisirFichiers).mockResolvedValue([{ nom: 'notes.md', chemin: 'D:\\notes.md', taille: 10 }])
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    fireEvent.click(screen.getByText('Ajouter des fichiers…'))
+    expect(await screen.findByText(/notes\.md · 10 o/)).toBeTruthy()
+    expect(app.ChoisirFichiers).toHaveBeenCalledTimes(1)
+  })
+
+  it('presse-papiers texte : consigne préremplie, bloc délimité envoyé, retours à la ligne gardés', async () => {
+    vi.mocked(app.LirePressePapiers).mockResolvedValue({ genre: 'texte', texte: 'Traceback:\n  KeyError: x' })
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    fireEvent.click(screen.getByText('Analyser le presse-papiers'))
+    fireEvent.click(screen.getByText('Expliquer cette erreur'))
+    expect(await screen.findByText(/Texte copié · 2 ligne\(s\)/)).toBeTruthy()
+    const champ = screen.getByLabelText('Message') as HTMLInputElement
+    expect(champ.value).toBe('Explique cette erreur et dis-moi comment la corriger.')
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    expect(app.EnvoyerMessage).toHaveBeenCalledWith(
+      'Explique cette erreur et dis-moi comment la corriger.\n\n--- texte copié ---\nTraceback:\n  KeyError: x\n--- fin du texte copié ---',
+    )
+    await waitFor(() => expect(screen.queryByText(/Texte copié ·/)).toBeNull())
+  })
+
+  it('presse-papiers image : capture jointe ; vide ou erreur : avis visible', async () => {
+    vi.mocked(app.LirePressePapiers)
+      .mockResolvedValueOnce({ genre: 'image', fichier: 'C:\\data\\captures\\capture-1.png', nom: 'capture-1.png', taille: 3000 })
+      .mockResolvedValueOnce({ genre: 'vide' })
+      .mockResolvedValueOnce({ erreur: 'presse-papiers illisible : occupé' })
+    await connecter()
+    const ouvrir = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+      fireEvent.click(screen.getByText('Analyser le presse-papiers'))
+      fireEvent.click(screen.getByText('Joindre sans consigne'))
+    }
+    ouvrir()
+    expect(await screen.findByText(/capture-1\.png · 3 Ko/)).toBeTruthy()
+    ouvrir()
+    expect(await screen.findByText(/presse-papiers est vide/)).toBeTruthy()
+    ouvrir()
+    expect(await screen.findByText('presse-papiers illisible : occupé')).toBeTruthy()
+  })
+
+  it('une commande slash ne consomme pas les pièces jointes', async () => {
+    vi.mocked(app.ChoisirFichiers).mockResolvedValue([{ nom: 'a.txt', chemin: 'C:\\a.txt', taille: 1 }])
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    fireEvent.click(screen.getByText('Ajouter des fichiers…'))
+    await screen.findByText(/a\.txt · 1 o/)
+    envoyerTexte('/compact')
+    expect(app.Compacter).toHaveBeenCalled()
+    expect(screen.getByText(/a\.txt · 1 o/)).toBeTruthy()
+  })
+})
+
+
+describe('lot 11 : panneau Corpus', () => {
+  async function ouvrirCorpus(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Corpus' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Corpus' })
+    await waitFor(() => expect(app.CorpusStatut).toHaveBeenCalled())
+    return panneau
+  }
+
+  it('choisir un dossier : réglage écrit, indexation affichée, puis état à jour avec erreurs et scans', async () => {
+    vi.mocked(app.ChoisirDossierCorpus).mockResolvedValue({ valeur: 'C:\\Users\\SAV MEDIATEC\\Docs' })
+    const panneau = await ouvrirCorpus()
+    expect(within(panneau).getByText('Aucun dossier choisi.')).toBeTruthy()
+    act(() => emettre('ok', { corpus: { dossier: '', fichiers: 0 } }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir un dossier…' }))
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('corpus_dossier', 'C:\\Users\\SAV MEDIATEC\\Docs'),
+    )
+    expect(await within(panneau).findByText('Indexation en cours…')).toBeTruthy()
+    act(() =>
+      emettre('corpus_indexe', {
+        corpus: {
+          dossier: 'C:\\Users\\SAV MEDIATEC\\Docs', fichiers: 12, morceaux: 340, a_jour: true, en_cours: false,
+          erreurs: 1, liste_erreurs: [{ fichier: 'ancien.docx', erreur: 'fichier .docx abîmé' }],
+          pages_scannees: 3, fichiers_scannes: [{ fichier: 'scan.pdf', pages: 3 }],
+          derniere_indexation: '2026-12-22T21:40:00+00:00', erreur: '',
+        },
+      }),
+    )
+    expect(await within(panneau).findByText(/12 document\(s\), 340 morceaux/)).toBeTruthy()
+    expect(within(panneau).getByText('1 fichier(s) non lu(s)')).toBeTruthy()
+    expect(within(panneau).getByText('ancien.docx : fichier .docx abîmé')).toBeTruthy()
+    expect(within(panneau).getByText(/3 page\(s\) scannée\(s\)/)).toBeTruthy()
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Réindexer' }))
+    expect(app.CorpusReindexer).toHaveBeenCalledTimes(1)
+  })
+
+  it('tester une recherche : résultats avec fichier et page, ou « Rien trouvé »', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, corpus_dossier: 'D:\\Docs' })
+    const panneau = await ouvrirCorpus()
+    fireEvent.change(await within(panneau).findByLabelText('Tester une recherche'), { target: { value: ' toner ' } })
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Chercher' }))
+    expect(app.CorpusChercher).toHaveBeenCalledWith('toner')
+    act(() =>
+      emettre('ok', {
+        corpus_resultats: [{ fichier: 'stock.pdf', page: 2, section: '', extrait: 'Toner Canon C3530 : 4 en stock' }],
+      }),
+    )
+    expect(await within(panneau).findByText('stock.pdf — page 2')).toBeTruthy()
+    expect(within(panneau).getByText('Toner Canon C3530 : 4 en stock')).toBeTruthy()
+    act(() => emettre('ok', { corpus_resultats: [] }))
+    expect(await within(panneau).findByText('Rien trouvé.')).toBeTruthy()
+  })
+
+  it('retirer le dossier demande confirmation ; erreur du sélecteur visible', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, corpus_dossier: 'D:\\Docs' })
+    vi.mocked(app.ChoisirDossierCorpus).mockResolvedValue({ erreur: 'sélecteur de dossier indisponible' })
+    const panneau = await ouvrirCorpus()
+    fireEvent.click(await within(panneau).findByRole('button', { name: 'Retirer' }))
+    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('corpus_dossier', '')
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Confirmer ?' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('corpus_dossier', ''))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir un dossier…' }))
+    expect(await within(panneau).findByRole('alert')).toBeTruthy()
+  })
+})
+
+describe('lot 12 : rappels et raccourci', () => {
+  async function ouvrirRappels(): Promise<HTMLElement> {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Rappels' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Rappels' })
+    await waitFor(() => expect(app.ListerRappels).toHaveBeenCalled())
+    return panneau
+  }
+
+  it('liste, ajout et suppression en deux temps', async () => {
+    const panneau = await ouvrirRappels()
+    expect(within(panneau).getByText(/Aucun rappel/)).toBeTruthy()
+    act(() =>
+      emettre('ok', {
+        rappels: [
+          { id: 'a1', quand: '2026-12-23T15:00:00+00:00', texte: 'Appeler Awa', fait: false },
+          { id: 'b2', quand: '2026-12-22T09:00:00+00:00', texte: 'Réunion', fait: true },
+        ],
+      }),
+    )
+    expect(await within(panneau).findByText('1 à venir')).toBeTruthy()
+    expect(within(panneau).getByText('mer. 23/12 à 15:00')).toBeTruthy()
+
+    fireEvent.change(within(panneau).getByLabelText('Date et heure du rappel'), {
+      target: { value: '2026-12-24T08:30' },
+    })
+    fireEvent.change(within(panneau).getByLabelText('Texte du rappel'), { target: { value: ' Fiche Canon ' } })
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Ajouter' }))
+    expect(app.AjouterRappel).toHaveBeenCalledWith('2026-12-24T08:30', 'Fiche Canon')
+
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Supprimer : Appeler Awa' }))
+    expect(app.SupprimerRappel).not.toHaveBeenCalled()
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Confirmer la suppression : Appeler Awa' }))
+    expect(app.SupprimerRappel).toHaveBeenCalledWith('a1')
+  })
+
+  it('raccourci : affiché, changé, refusé avec message, désactivé', async () => {
+    const panneau = await ouvrirRappels()
+    expect(await within(panneau).findByText('Actif : Ctrl+Espace')).toBeTruthy()
+    const champ = within(panneau).getByLabelText('Raccourci clavier') as HTMLInputElement
+    expect(champ.value).toBe('Ctrl+Espace')
+
+    vi.mocked(app.DefinirRaccourci).mockResolvedValueOnce({
+      valeur: 'Ctrl+Espace',
+      erreur: 'raccourci déjà utilisé par une autre application',
+    })
+    fireEvent.change(champ, { target: { value: 'Ctrl+K' } })
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Enregistrer' }))
+    expect(app.DefinirRaccourci).toHaveBeenCalledWith('Ctrl+K')
+    expect(await within(panneau).findByRole('alert')).toBeTruthy()
+    expect(within(panneau).getByText('raccourci déjà utilisé par une autre application')).toBeTruthy()
+
+    vi.mocked(app.DefinirRaccourci).mockResolvedValueOnce({})
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Désactiver' }))
+    expect(app.DefinirRaccourci).toHaveBeenLastCalledWith('')
+    expect(await within(panneau).findByText('Raccourci désactivé.')).toBeTruthy()
+  })
+
+  it('rappels manqués au démarrage et rappel arrivé : un seul bandeau, sans doublon, fermable', async () => {
+    vi.mocked(app.RappelsManques).mockResolvedValue([
+      { id: 'm1', quand: '2026-12-22T09:00:00+00:00', texte: 'Réunion', manque: true },
+    ])
+    await connecter()
+    expect(await screen.findByText('Réunion')).toBeTruthy()
+    expect(screen.getByText(/manqué/)).toBeTruthy()
+    const du = ecouteurs.get('rappels:du')
+    if (!du) throw new Error('aucun abonné à rappels:du')
+    act(() =>
+      du({
+        rappels: [
+          { id: 'm1', quand: '2026-12-22T09:00:00+00:00', texte: 'Réunion', manque: true },
+          { id: 'd1', quand: '2026-12-22T15:00:00+00:00', texte: 'Appeler Awa' },
+        ],
+      }),
+    )
+    expect(await screen.findByText('Appeler Awa')).toBeTruthy()
+    expect(screen.getAllByText('Réunion')).toHaveLength(1)
+    expect(screen.getByText(/2 rappels/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(screen.queryByText('Appeler Awa')).toBeNull()
   })
 })

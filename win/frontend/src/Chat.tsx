@@ -31,7 +31,10 @@ import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
-import type { Fichier, TailleContexte } from './components/BarreSaisie'
+import type { TailleContexte } from './components/BarreSaisie'
+import { ajouterFichiers, composerMessage } from './pieces'
+import type { Collage, Fichier } from './pieces'
+import type { InfoFichier } from './wails'
 import Memoire from './components/panneaux/Memoire'
 import Parametres from './components/panneaux/Parametres'
 import Aide from './components/panneaux/Aide'
@@ -39,21 +42,43 @@ import { analyserSlash } from './slash'
 import type { AnalyseSlash } from './slash'
 import type { Modele } from './components/panneaux/Modeles'
 import Contexte from './components/panneaux/Contexte'
+import Taches from './components/panneaux/Taches'
+import Corpus from './components/panneaux/Corpus'
+import { lireEtatCorpus, lireResultatsCorpus } from './corpus'
+import type { EtatCorpus, ResultatCorpus } from './corpus'
+import { extrairePropositions, lireTaches } from './taches'
+import type { Tache } from './taches'
+import Rappels from './components/panneaux/Rappels'
+import { fusionnerRappels, heureRappel, lireRappels } from './rappels'
+import type { Rappel } from './rappels'
 import type { InfoContexte } from './components/panneaux/Contexte'
 import './chat.css'
 import './menus.css'
 import 'highlight.js/styles/github.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
   contexte: 'Contexte',
+  taches: 'Tâches',
+  corpus: 'Corpus',
+  rappels: 'Rappels',
   parametres: 'Paramètres',
   profil: 'Profil',
   preferences: 'Préférences',
   apropos: 'À propos de MarexGen',
   aide: 'Aide',
+}
+
+// lireBinding : un binding Go qui lève (runtime absent) ou ne renvoie pas de
+// promesse devient une promesse — jamais d'exception dans un effet.
+function lireBinding<T>(appel: () => Promise<T> | T): Promise<T> {
+  try {
+    return Promise.resolve(appel())
+  } catch (e) {
+    return Promise.reject(e)
+  }
 }
 
 // séquences ANSI du backend (Sortie.write Brut : ligne/ligne_propre/statut
@@ -88,14 +113,22 @@ const LARGEUR_ETROITE = 760
 // Compact non utilisé (souris dehors, pas de focus, pas de tour) → mini.
 const DELAI_MINI_MS = 20_000
 
+// Lot 10 : fichiers lâchés sur la fenêtre (App.tsx tient l'unique abonnement
+// Wails) ; n change à chaque dépôt, même pour les mêmes chemins.
+export interface DepotFichiers {
+  chemins: string[]
+  n: number
+}
+
 interface ProprietesChat {
   surDeconnexion: () => void
+  depot?: DepotFichiers | null
   modeFenetre?: ModeFenetre
   opacite?: number
   surOpacite?: (n: number) => void
 }
 
-export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite = 100, surOpacite }: ProprietesChat) {
+export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite = 100, surOpacite, depot = null }: ProprietesChat) {
   const compact = modeFenetre !== 'complet'
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
@@ -160,6 +193,19 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
   const [modeles, setModeles] = useState<Modele[] | null>(null)
   const [modeleActif, setModeleActif] = useState<string | null>(null)
   const [memoire, setMemoire] = useState<string[]>([])
+  // Lot 9 : tâches + propositions de l'agent (ajoutées seulement au clic).
+  const [taches, setTaches] = useState<Tache[]>([])
+  const tachesRef = useRef<Tache[]>([])
+  const [propositions, setPropositions] = useState<string[]>([])
+  const texteTour = useRef('') // réponse du tour en cours (détection des propositions)
+  // Lot 11 : corpus de documents.
+  const [corpus, setCorpus] = useState<EtatCorpus | null>(null)
+  const [resultatsCorpus, setResultatsCorpus] = useState<ResultatCorpus[] | null>(null)
+  // Lot 12 : rappels (liste du panneau + bandeau des rappels arrivés) et
+  // raccourci global (réglé dans le panneau Rappels).
+  const [rappels, setRappels] = useState<Rappel[]>([])
+  const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
+  const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
   const [contexte, setContexte] = useState<InfoContexte | null>(null)
   const [texteSaisi, setTexteSaisi] = useState('')
   const [parametres, setParametres] = useState<Reglages>(parametresAmorce)
@@ -171,6 +217,8 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
   const ecritureParametres = useRef<Promise<unknown>>(Promise.resolve())
   const [contexteTaille, setContexteTaille] = useState<TailleContexte | null>(null)
   const [fichiers, setFichiers] = useState<Fichier[]>([])
+  const [collage, setCollage] = useState<Collage | null>(null) // lot 10 : texte copié
+  const [avisSaisie, setAvisSaisie] = useState<string | null>(null)
   const [skillsActifs, setSkillsActifs] = useState<string[]>([])
   const skillsRef = useRef<string[]>([]) // M5 : valeur fraîche synchrone (double-clic)
   const [competences, setCompetences] = useState<Competence[] | null>(null)
@@ -355,6 +403,24 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
   // L'ok vide (send direct, stop, continue) : rien à faire.
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
+      if (d.corpus && typeof d.corpus === 'object') {
+        setCorpus(lireEtatCorpus(d.corpus))
+        return
+      }
+      if (Array.isArray(d.corpus_resultats)) {
+        setResultatsCorpus(lireResultatsCorpus(d.corpus_resultats))
+        return
+      }
+      if (Array.isArray(d.rappels)) {
+        setRappels(lireRappels(d.rappels))
+        return
+      }
+      if (Array.isArray(d.taches)) {
+        const liste = lireTaches(d.taches)
+        tachesRef.current = liste
+        setTaches(liste)
+        return
+      }
       if (d.parametres && typeof d.parametres === 'object') {
         // Toute donnée du pont est plus fraîche que la lecture initiale en vol :
         // la résolution tardive de ParametresLire ne doit pas l'écraser.
@@ -489,15 +555,21 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
       if (texte && !texte.includes('↳')) envoyer({ type: 'execOutput', texte: `${texte}\n` })
     }
     const desabonnements = [
-      souscrire('pont:tour_debut', () => {
+      souscrire('pont:tour_debut', (d: Record<string, unknown> = {}) => {
+        texteTour.current = ''
+        // Lot 9 : le résumé du matin part du pont, pas de la saisie — une
+        // ligne utilisateur l'annonce dans la conversation.
+        if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
         envoyer({ type: 'tourDebut' })
         setEnTour(true)
         setSuiteProposee(false)
         setFile((n) => Math.max(0, n - 1))
       }),
-      souscrire('pont:texte_delta', (d: Record<string, unknown>) =>
-        envoyer({ type: 'texteDelta', texte: String(d.texte ?? '') }),
-      ),
+      souscrire('pont:texte_delta', (d: Record<string, unknown>) => {
+        const texte = String(d.texte ?? '')
+        if (texteTour.current.length < 200_000) texteTour.current += texte
+        envoyer({ type: 'texteDelta', texte })
+      }),
       souscrire('pont:exec_output', (d: Record<string, unknown>) =>
         envoyer({ type: 'execOutput', texte: String(d.texte ?? '') }),
       ),
@@ -516,7 +588,15 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
         setAutorisation(null) // filet : le volet ne survit jamais à la fin du tour
         if (modeRef.current === 'mini') {
           setNotifsMini((n) => n + 1)
-          setDerniereNotif('Réponse terminée')
+          setDerniereNotif(d.resume_matin === true ? 'Résumé du matin prêt' : 'Réponse terminée')
+        }
+        const nouvelles = extrairePropositions(texteTour.current, tachesRef.current)
+        texteTour.current = ''
+        if (nouvelles.length > 0) {
+          setPropositions((avant) => [
+            ...avant,
+            ...nouvelles.filter((n) => !avant.some((a) => a.toLocaleLowerCase('fr') === n.toLocaleLowerCase('fr'))),
+          ].slice(-3))
         }
         if (d.meta) {
           envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
@@ -577,6 +657,7 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
       }),
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         envoyer({ type: 'sessionChargee' })
+        setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
         setPontEpuise(false)
         if (typeof d.session === 'string' && d.session) setSessionActive(d.session)
@@ -602,6 +683,13 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
         // première remontée affiche des « nouveaux » contenus déjà lus.
         envoyer({ type: 'retourAuBas' })
       }),
+      // Lot 12 : l'app Go signale les rappels arrivés (la bulle est déjà
+      // partie) → bandeau dans la conversation, liste du panneau rafraîchie.
+      souscrire('rappels:du', (d: Record<string, unknown>) => {
+        setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(d.rappels)))
+        if (panneauRef.current === 'rappels') app.ListerRappels()
+      }),
+      souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),
       souscrire('pont:ok', surOK),
     ]
     return () => desabonnements.forEach((desabonnement) => desabonnement())
@@ -617,6 +705,11 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
     app.ListerCompetences()
     app.ListerNavigateurs()
     app.BrowseStatut()
+    app.ListerTaches() // lot 9 : évite de reproposer une tâche déjà ouverte
+    // Lot 12 : rappels manqués pendant que l'app était fermée (une seule fois).
+    lireBinding(() => app.RappelsManques())
+      .then((manques) => setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(manques))))
+      .catch(() => {})
     app.StatutPartage().then(setPartage).catch(() => {
       setPartage({ disponible: false, actif: false })
     })
@@ -661,6 +754,14 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
   useEffect(() => {
     if (panneau === 'memoire') app.ListerMemoire()
     else if (panneau === 'contexte') app.ContexteInfo()
+    else if (panneau === 'taches') app.ListerTaches()
+    else if (panneau === 'corpus') app.CorpusStatut()
+    else if (panneau === 'rappels') {
+      app.ListerRappels()
+      lireBinding(() => app.Raccourci())
+        .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
+        .catch(() => setRaccourci({ valeur: '', erreur: 'raccourci indisponible' }))
+    }
     else if (panneau === 'parametres') {
       app.ListerCompetences()
       app.ListerDepenses()
@@ -827,22 +928,88 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
     [changerParametre, ouvrirSectionParametres, parametres.theme, webSearch],
   )
   // ── actions (bindings ; les réponses arrivent en pont:*) ──
+  // Rend « slash » (commande exécutée, pièces jointes gardées) ou
+  // « message » (envoyé avec les pièces jointes, à vider).
   const envoyerMessage = useCallback(
-    (texte: string) => {
+    (texte: string, pieces?: { collage: Collage | null; fichiers: Fichier[] }): 'slash' | 'message' => {
       const analyse = analyserSlash(texte.trim())
       if (analyse?.litteral !== undefined) {
         texte = analyse.litteral
       } else if (analyse) {
         executerSlash(analyse)
-        return
+        return 'slash'
       }
+      if (pieces) texte = composerMessage(texte, pieces.collage, pieces.fichiers)
       app.EnvoyerMessage(texte)
       // §7.5 : le message mis en file s'affiche immédiatement (ruling Task 9 :
       // ordre chronologique — bloc de l'agent vivant en haut, message en dessous).
       envoyer({ type: 'messageUtilisateur', texte })
+      return 'message'
     },
     [executerSlash],
   )
+
+  // ── lot 10 : fichiers joints et presse-papiers ──
+  const joindre = useCallback((infos: InfoFichier[]) => {
+    const bons = infos.filter((i) => !i.erreur && i.chemin)
+    const refus = infos.filter((i) => i.erreur)
+    if (bons.length > 0) {
+      setFichiers((avant) =>
+        ajouterFichiers(avant, bons.map((i) => ({ nom: i.nom, taille: i.taille, chemin: i.chemin, dossier: i.dossier }))),
+      )
+    }
+    setAvisSaisie(refus.length > 0 ? refus.map((i) => `« ${i.nom} » : ${i.erreur}`).join(' · ') : null)
+  }, [])
+
+  const choisirFichiers = useCallback(() => {
+    void app
+      .ChoisirFichiers()
+      .then(joindre)
+      .catch((e: unknown) => setAvisSaisie(e instanceof Error ? e.message : 'sélecteur de fichiers indisponible'))
+  }, [joindre])
+
+  const analyserPressePapiers = useCallback((consigne: string) => {
+    setAvisSaisie(null)
+    void app
+      .LirePressePapiers()
+      .then((r) => {
+        if (r.erreur) {
+          setAvisSaisie(r.erreur)
+          return
+        }
+        if (r.genre === 'texte' && r.texte) {
+          setCollage({ texte: r.texte, tronque: Boolean(r.tronque) })
+        } else if (r.genre === 'image' && r.fichier) {
+          setFichiers((avant) =>
+            ajouterFichiers(avant, [{ nom: r.nom ?? 'capture.png', taille: r.taille ?? 0, chemin: r.fichier }]),
+          )
+        } else {
+          setAvisSaisie('Le presse-papiers est vide (ou contient un format non pris en charge, comme des fichiers copiés).')
+          return
+        }
+        if (consigne) setTexteSaisi((avant) => (avant.trim() ? avant : consigne))
+      })
+      .catch((e: unknown) => setAvisSaisie(e instanceof Error ? e.message : 'presse-papiers illisible'))
+  }, [])
+
+  // Dépôt de fichiers (App.tsx) : décrits par Go puis joints ; la barre
+  // mini repasse en panneau pour montrer la saisie.
+  useEffect(() => {
+    if (!depot || depot.chemins.length === 0) return
+    let vivant = true
+    if (modeRef.current === 'mini') void app.DefinirMode('compact')
+    void app
+      .DecrireFichiers(depot.chemins)
+      .then((infos) => {
+        if (vivant) joindre(infos)
+      })
+      .catch((e: unknown) => {
+        if (vivant) setAvisSaisie(e instanceof Error ? e.message : 'fichiers illisibles')
+      })
+    return () => {
+      vivant = false
+    }
+  }, [depot, joindre])
 
   const arreter = useCallback(() => {
     app.Arreter()
@@ -1310,6 +1477,68 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
             {panneau === 'aide' && <Aide />}
             {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
             {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
+            {panneau === 'corpus' && (
+              <Corpus
+                dossier={parametres.corpus_dossier ?? ''}
+                etat={corpus}
+                resultats={resultatsCorpus}
+                surChoisirDossier={() => {
+                  void app
+                    .ChoisirDossierCorpus()
+                    .then((r) => {
+                      if (r.erreur) {
+                        const erreur = r.erreur
+                        setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                      } else if (r.valeur) {
+                        setResultatsCorpus(null)
+                        setCorpus((avant) => (avant ? { ...avant, enCours: true, aJour: false, erreur: '' } : avant))
+                        changerParametre('corpus_dossier', r.valeur)
+                      }
+                    })
+                    .catch((e: unknown) => {
+                      const erreur = e instanceof Error ? e.message : 'sélecteur de dossier indisponible'
+                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                    })
+                }}
+                surRetirerDossier={() => {
+                  setResultatsCorpus(null)
+                  setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: false } : avant))
+                  changerParametre('corpus_dossier', '')
+                }}
+                surReindexer={() => app.CorpusReindexer()}
+                surChercher={(q) => app.CorpusChercher(q)}
+              />
+            )}
+            {panneau === 'rappels' && (
+              <Rappels
+                rappels={rappels}
+                raccourci={raccourci.valeur}
+                erreurRaccourci={raccourci.erreur}
+                surAjouter={(quand, texte) => app.AjouterRappel(quand, texte)}
+                surSupprimer={(id) => app.SupprimerRappel(id)}
+                surRaccourci={(texte) => {
+                  lireBinding(() => app.DefinirRaccourci(texte))
+                    .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
+                    .catch((e: unknown) =>
+                      setRaccourci((avant) => ({
+                        ...avant,
+                        erreur: e instanceof Error ? e.message : 'raccourci impossible',
+                      })),
+                    )
+                }}
+              />
+            )}
+            {panneau === 'taches' && (
+              <Taches
+                taches={taches}
+                resumeMatin={parametres.resume_matin !== false}
+                surAjouter={(texte) => app.AjouterTache(texte)}
+                surBasculer={(id) => app.BasculerTache(id)}
+                surSupprimer={(id) => app.SupprimerTache(id)}
+                surResumeMatin={(actif) => changerParametre('resume_matin', actif)}
+                surLancerResume={() => app.LancerResumeMatin()}
+              />
+            )}
             {panneau === 'apropos' && (
               <div className="panneau-texte">
                 <p>MarexGen — Chat · Code · Build · Innovate</p>
@@ -1406,11 +1635,59 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
             </div>
           </div>
         )}
+        {rappelsDus.length > 0 && (
+          <div className="proposition-tache" role="status">
+            <span>
+              {rappelsDus.length === 1 ? 'Rappel' : `${rappelsDus.length} rappels`} :{' '}
+              {rappelsDus.map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 && ' · '}
+                  <strong>{r.texte}</strong> ({heureRappel(r.quand)}
+                  {r.manque ? ', manqué' : ''})
+                </span>
+              ))}
+            </span>
+            <div className="volet-boutons">
+              <button type="button" onClick={() => setRappelsDus([])}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
+        {propositions.map((proposition) => (
+          <div key={proposition} className="proposition-tache" role="status">
+            <span>
+              SAM propose une tâche : <strong>{proposition}</strong>
+            </span>
+            <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => {
+                  app.AjouterTache(proposition)
+                  setPropositions((liste) => liste.filter((p) => p !== proposition))
+                }}
+              >
+                Ajouter aux tâches
+              </button>
+              <button
+                type="button"
+                onClick={() => setPropositions((liste) => liste.filter((p) => p !== proposition))}
+              >
+                Ignorer
+              </button>
+            </div>
+          </div>
+        ))}
         <BarreSaisie
           texte={texteSaisi}
           surTexte={setTexteSaisi}
           surEnvoyer={() => {
-            envoyerMessage(texteSaisi)
+            if (envoyerMessage(texteSaisi, { collage, fichiers }) === 'message') {
+              setCollage(null)
+              setFichiers([])
+            }
+            setAvisSaisie(null)
             setTexteSaisi('')
           }}
           enTour={enTour}
@@ -1429,6 +1706,11 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
           surContexteTaille={setContexteTaille}
           fichiers={fichiers}
           surFichiers={setFichiers}
+          surChoisirFichiers={choisirFichiers}
+          surPressePapiers={analyserPressePapiers}
+          collage={collage}
+          surRetirerCollage={() => setCollage(null)}
+          avis={avisSaisie}
           skillsDispo={competences?.map((c) => c.nom) ?? []}
           skillsActifs={skillsActifs}
           surSkills={(skills) => changerParametre('skills_actifs', skills)}

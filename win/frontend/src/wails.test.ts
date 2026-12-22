@@ -346,3 +346,34 @@ describe('session retenue (rechargement interface)', () => {
     expect(appGo.SessionRetenue).toHaveBeenCalledOnce()
   })
 })
+
+describe('lot 10 : surDepotFichiers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('hors WebView2 : sans effet, désabonnement sans erreur', async () => {
+    const { surDepotFichiers } = await import('./wails')
+    vi.stubGlobal('window', {})
+    const off = surDepotFichiers(() => undefined)
+    expect(() => off()).not.toThrow()
+  })
+
+  it('abonnement sans cible CSS, chemins vides filtrés, dépôt vide ignoré, OnFileDropOff au retrait', async () => {
+    const { surDepotFichiers } = await import('./wails')
+    let rappel: ((x: number, y: number, chemins: string[]) => void) | null = null
+    const OnFileDrop = vi.fn((cb: (x: number, y: number, chemins: string[]) => void) => {
+      rappel = cb
+    })
+    const OnFileDropOff = vi.fn()
+    vi.stubGlobal('window', { runtime: { OnFileDrop, OnFileDropOff } })
+    const recus: string[][] = []
+    const off = surDepotFichiers((c) => recus.push(c))
+    expect(OnFileDrop).toHaveBeenCalledWith(expect.any(Function), false)
+    rappel!(1, 2, ['C:\\a.txt', '', '  '])
+    rappel!(1, 2, [])
+    expect(recus).toEqual([['C:\\a.txt']])
+    off()
+    expect(OnFileDropOff).toHaveBeenCalledTimes(1)
+  })
+})
