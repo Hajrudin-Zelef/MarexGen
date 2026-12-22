@@ -21,7 +21,17 @@ jobs:
     name: Python (pytest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Dépôt au format SHA-256 : actions/checkout ne le gère pas (« couldn't
+      # find remote ref »). Récupération manuelle du commit exact du push.
+      - name: Récupérer le dépôt (SHA-256)
+        env:
+          JETON: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          AUTH=$(printf 'x-access-token:%s' "$JETON" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch -q --depth=1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -36,7 +46,17 @@ jobs:
     name: Go (vet + test + race + intégration)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Dépôt au format SHA-256 : actions/checkout ne le gère pas (« couldn't
+      # find remote ref »). Récupération manuelle du commit exact du push.
+      - name: Récupérer le dépôt (SHA-256)
+        env:
+          JETON: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          AUTH=$(printf 'x-access-token:%s' "$JETON" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch -q --depth=1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-go@v5
         with:
           go-version-file: win/go.mod
@@ -65,7 +85,17 @@ jobs:
     name: Frontend (Vitest + lint + build)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # Dépôt au format SHA-256 : actions/checkout ne le gère pas (« couldn't
+      # find remote ref »). Récupération manuelle du commit exact du push.
+      - name: Récupérer le dépôt (SHA-256)
+        env:
+          JETON: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          AUTH=$(printf 'x-access-token:%s' "$JETON" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" fetch -q --depth=1 origin "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           # "22" = dernier 22.x : jsdom 31 exige Node ^22.22.2 (un 22.14
