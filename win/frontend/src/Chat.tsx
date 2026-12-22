@@ -138,7 +138,14 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
   }, [panneau])
 
   const rafraichirSessions = useCallback(async () => {
-    setSessions(await app.ListerSessions())
+    try {
+      setSessions(await app.ListerSessions())
+    } catch {
+      // Pont momentanément indisponible (démarrage, crash, mock en panne) :
+      // on garde la dernière liste connue et on ne propage surtout pas un
+      // rejet non géré (les erreurs de tour/commande sont déjà signalées
+      // par leurs propres handlers).
+    }
   }, [])
 
   const ouvrirSession = useCallback((id: string) => {
