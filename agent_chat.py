@@ -154,6 +154,7 @@ def appliquer_prompt(interpreter):
 # ═══════════════════════════════════════════════════════════════
 DELAI_PREMIER_TOKEN = 30      # secondes sans aucune réponse du modèle -> on passe au suivant
 DELAI_INACTIVITE = 90         # secondes de silence en pleine réponse -> modèle considéré bloqué
+BUDGET_REPONSE_TOUR = 300     # secondes max à essayer les modèles un par un sans réponse (5 min)
 FOURNISSEUR_PRIORITAIRE = "deepseek"   # "deepseek" (API directe) ou "openrouter" : qui passe en premier
 ORDRE_ALEATOIRE = False       # True = les modèles OpenRouter sont essayés dans un ordre mélangé
 RELANCES_AUTO = 1             # si un modèle plante en cours de réponse (sans code déjà exécuté) -> relance
@@ -743,7 +744,18 @@ def ajuster_messages(messages, budget):
     (sans toucher à l'historique d'origine). 1) raccourcit les gros anciens contenus,
     2) retire les plus anciens messages, 3) en dernier recours raccourcit le dernier."""
     msgs = [dict(m) for m in messages]
-    if estimer_tokens(msgs) <= budget:
+    # Taille de chaque message calculée UNE fois : le total est ensuite
+    # tenu à jour par soustraction au fil des raccourcissements/retraits,
+    # au lieu de re-mesurer toute la conversation à chaque message retiré
+    # (O(n²) sur les longues conversations).
+    tailles = [len(contenu_texte(m)) for m in msgs]
+    total_car = sum(tailles)
+    restants = len(msgs)
+
+    def total_tokens():
+        return int(total_car / CAR_PAR_TOKEN) + 4 * restants
+
+    if total_tokens() <= budget:
         return msgs
     n = len(msgs)
     for i, m in enumerate(msgs):
@@ -752,22 +764,30 @@ def ajuster_messages(messages, budget):
         c = m.get("content")
         if isinstance(c, str) and len(c) > 1500:
             m["content"] = tronquer(c, 1500)
-    if estimer_tokens(msgs) <= budget:
+            total_car += len(m["content"]) - tailles[i]
+            tailles[i] = len(m["content"])
+    if total_tokens() <= budget:
         return msgs
     debut = 1 if msgs and msgs[0].get("role") == "system" else 0
-    retire = False
-    while estimer_tokens(msgs) > budget and len(msgs) - debut > 2:
-        del msgs[debut]
-        retire = True
-    while len(msgs) - debut > 1 and msgs[debut].get("role") != "user":
-        del msgs[debut]
-        retire = True
-    if retire:
-        msgs.insert(debut, {"role": "user", "content": "[Note : le début de la conversation a été retiré pour tenir dans le contexte.]"})
-    if estimer_tokens(msgs) > budget and msgs:
+    coupe = debut
+    while total_tokens() > budget and len(msgs) - coupe > 2:
+        total_car -= tailles[coupe]
+        restants -= 1
+        coupe += 1
+    while len(msgs) - coupe > 1 and msgs[coupe].get("role") != "user":
+        total_car -= tailles[coupe]
+        restants -= 1
+        coupe += 1
+    if coupe > debut:
+        note = {"role": "user", "content": "[Note : le début de la conversation a été retiré pour tenir dans le contexte.]"}
+        msgs = msgs[:debut] + [note] + msgs[coupe:]
+        total_car += len(note["content"])
+        restants += 1
+    if total_tokens() > budget and msgs:
         dernier = msgs[-1]
         if isinstance(dernier.get("content"), str):
-            autres = estimer_tokens(msgs[:-1])
+            autres = int((total_car - len(contenu_texte(dernier))) / CAR_PAR_TOKEN) \
+                + 4 * (len(msgs) - 1)
             dernier["content"] = tronquer(dernier["content"], max(2000, int((budget - autres) * CAR_PAR_TOKEN)))
     return msgs
 
@@ -921,7 +941,7 @@ def _chunk_utile(chunk):
     return None
 
 
-def _flux_modele(litellm, params, slot, etat, tolere_vide=False, tokens_prompt=0):
+def _flux_modele(litellm, params, slot, etat, tolere_vide=False, tokens_prompt=0, echeance=None):
     """Appelle un modèle avec chien de garde.
     Lève ModeleTimeout si le modèle se tait trop longtemps, ModeleVide s'il ne dit rien du tout.
     Le délai du premier token grandit avec la taille du prompt (un gros contexte met plus de temps à être lu)."""
@@ -965,6 +985,10 @@ def _flux_modele(litellm, params, slot, etat, tolere_vide=False, tokens_prompt=0
             if etat.annule.is_set():
                 raise Annule()
             limite = (dernier + DELAI_INACTIVITE) if utile_recu else (debut + delai_premier)
+            if echeance is not None and not utile_recu:
+                # Budget du tour : l'attente du premier token ne dépasse
+                # jamais l'échéance globale (5 min, tous modèles confondus).
+                limite = min(limite, echeance)
             try:
                 type_, val = q.get(timeout=0.2)    # petite boucle : Ctrl+C reste réactif sous Windows
             except queue.Empty:
@@ -1016,7 +1040,23 @@ def fabriquer_completions(etat, sortie):
         echecs = []
         vides = 0
         etat.ignores = 0
+        # Durée maximale du tour : au-delà de BUDGET_REPONSE_TOUR sans
+        # qu'aucun modèle ait répondu, on arrête d'essayer les suivants.
+        echeance = time.time() + BUDGET_REPONSE_TOUR
+
+        def delai_depasse():
+            detail = "\n".join(f"     - {s.label} : {r}" for s, r in echecs) \
+                or "     (aucun modèle disponible)"
+            duree = f"{BUDGET_REPONSE_TOUR // 60} minutes" if BUDGET_REPONSE_TOUR >= 60 \
+                else f"{BUDGET_REPONSE_TOUR} secondes"
+            return AucunModele(
+                f"Aucun modèle n'a répondu en {duree} : délai maximal du tour "
+                f"atteint, j'arrête d'essayer les autres modèles. "
+                f"Réessaie dans un moment.\n" + detail)
+
         for slot in etat.chaine():
+            if time.time() >= echeance:
+                raise delai_depasse()
             if slot.fournisseur in etat.fournisseurs_off:
                 continue            # sa clé vient d'être refusée : inutile de réessayer avec un autre de ses modèles
             etat.courant = slot
@@ -1032,7 +1072,8 @@ def fabriquer_completions(etat, sortie):
                 p2["messages"] = ajuster_messages(params["messages"], fen - sortie_max - MARGE_TOKENS)
                 p2["max_tokens"] = sortie_max
                 gen = _flux_modele(litellm, p2, slot, etat, tolere_vide=tolere,
-                                   tokens_prompt=estimer_tokens(p2["messages"]))
+                                   tokens_prompt=estimer_tokens(p2["messages"]),
+                                   echeance=echeance)
                 try:
                     premier = next(gen)
                     erreur = None
@@ -1040,6 +1081,8 @@ def fabriquer_completions(etat, sortie):
                 except StopIteration:
                     return              # flux vide accepté
                 except Exception as e:      # noqa
+                    if time.time() >= echeance:
+                        raise delai_depasse() from None
                     erreur = e
                     if OPTIONS_FLUX["usage"] and "stream_options" in str(e).lower() and tentative < 2:
                         OPTIONS_FLUX["usage"] = False      # ce fournisseur refuse le comptage : on s'en passe
