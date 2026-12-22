@@ -14,6 +14,8 @@ vi.mock('./wails', () => ({
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
     RelancerPont: vi.fn(),
+    BasculerCompact: vi.fn(),
+    CacherFenetre: vi.fn(),
     Continuer: vi.fn(),
     NouvelleSession: vi.fn(),
     ListerSessions: vi.fn(),
@@ -2308,5 +2310,40 @@ describe('garde-fou réorganisation : aucun réglage perdu', () => {
     await waitFor(() =>
       expect(within(panneau).getByRole('button', { name: /Activer code-review/ })).toBeTruthy(),
     )
+  })
+})
+
+describe('mode compact (lot 7)', () => {
+  it('classe .compact sur fenetre:compact, boutons sur les bons bindings, Chat non démonté', async () => {
+    await connecter()
+    const racine = document.querySelector('.ecran-chat')!
+    expect(racine.classList.contains('compact')).toBe(false)
+
+    // Bouton de la fenêtre complète → BasculerCompact(true).
+    fireEvent.click(screen.getByRole('button', { name: 'Mode compact' }))
+    expect(app.BasculerCompact).toHaveBeenCalledWith(true)
+
+    // Go signale la bascule : même racine DOM (Chat non démonté), classe posée.
+    const cb = ecouteurs.get('fenetre:compact')
+    expect(cb).toBeTruthy()
+    cb!({ compact: true })
+    await waitFor(() => expect(racine.classList.contains('compact')).toBe(true))
+    expect(document.querySelector('.ecran-chat')).toBe(racine)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agrandir' }))
+    expect(app.BasculerCompact).toHaveBeenCalledWith(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Réduire' }))
+    expect(app.CacherFenetre).toHaveBeenCalledTimes(1)
+
+    // Arrêter : actif pendant un tour, appelle Arreter.
+    emettre('tour_debut', {})
+    const arreter = screen.getByRole('button', { name: 'Arrêter' }) as HTMLButtonElement
+    await waitFor(() => expect(arreter.disabled).toBe(false))
+    fireEvent.click(arreter)
+    expect(app.Arreter).toHaveBeenCalled()
+
+    cb!({ compact: false })
+    await waitFor(() => expect(racine.classList.contains('compact')).toBe(false))
+    expect(document.querySelector('.ecran-chat')).toBe(racine)
   })
 })

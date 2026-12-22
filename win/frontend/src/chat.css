@@ -1014,3 +1014,94 @@
   font-size: 11px;
   line-height: 1.6;
 }
+
+/* ── mode compact (lot 7) : même arbre, mise en page réduite ── */
+.bouton-mode-compact {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  z-index: 6;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 999px;
+  background: var(--fond);
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.barre-compacte {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 0;
+}
+
+.barre-compacte button {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 9px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.barre-compacte button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.voyant-compact {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bordure-fine);
+  margin-right: auto;
+}
+
+.voyant-compact.actif {
+  background: var(--accent);
+}
+
+.ecran-chat.compact {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.ecran-chat.compact .colonne-gauche,
+.ecran-chat.compact .bouton-deplier-sidebar,
+.ecran-chat.compact .panneau,
+.ecran-chat.compact .modale-overlay,
+.ecran-chat.compact .bandeau-crash {
+  display: none !important;
+}
+
+/* Dernier message de l'agent + voyant de statut, rien d'autre. */
+.ecran-chat.compact .flux {
+  max-width: none;
+  padding: 8px 12px;
+}
+
+.ecran-chat.compact .flux > *:not(:last-child):not(.bloc-statut) {
+  display: none;
+}
+
+/* Champ de saisie sur une ligne : les extras de la barre disparaissent. */
+.ecran-chat.compact .barre-zone {
+  padding: 0 8px 8px;
+}
+
+.ecran-chat.compact .zone-plus,
+.ecran-chat.compact .bouton-globe,
+.ecran-chat.compact .bouton-permission,
+.ecran-chat.compact .bouton-micro,
+.ecran-chat.compact .puces,
+.ecran-chat.compact .badge-file {
+  display: none !important;
+}
+
+.ecran-chat.compact .champ-message {
+  max-height: 1.6em;
+}

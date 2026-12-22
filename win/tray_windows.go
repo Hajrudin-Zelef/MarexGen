@@ -21,12 +21,13 @@ var iconeTray []byte
 
 // actionsTray : ce que l'icône peut demander à l'app (posé par main).
 type actionsTray struct {
-	afficher  func() // montrer la fenêtre + premier plan
-	cacher    func() // cacher la fenêtre (l'app continue)
-	quitter   func() // vrai arrêt : retirer l'icône puis runtime.Quit
-	estCache  func() bool
-	estAuto   func() bool
-	poserAuto func(bool) error
+	afficher        func() // montrer la fenêtre + premier plan
+	cacher          func() // cacher la fenêtre (l'app continue)
+	quitter         func() // vrai arrêt : retirer l'icône puis runtime.Quit
+	basculerCompact func() // bascule complet/compact + afficher
+	estCache        func() bool
+	estAuto         func() bool
+	poserAuto       func(bool) error
 }
 
 // demarrerTray lance l'icône. Clic gauche : afficher/cacher. Clic droit :
@@ -63,6 +64,8 @@ func surTrayPret(actions actionsTray) {
 	systray.CreateMenu()
 	ouvrir := systray.AddMenuItem("Ouvrir MarexGen", "Afficher la fenêtre")
 	ouvrir.Click(func() { go actions.afficher() })
+	compact := systray.AddMenuItem("Mode compact", "Petite fenêtre toujours au premier plan")
+	compact.Click(func() { go actions.basculerCompact() })
 	auto := systray.AddMenuItemCheckbox(
 		"Lancer au démarrage de Windows",
 		"Démarrer MarexGen (caché) à l'ouverture de session",

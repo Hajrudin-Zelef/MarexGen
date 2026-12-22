@@ -135,6 +135,16 @@ func main() {
 		}
 	}
 	poserClicBulle(afficher)
+	// Mode compact : runtime fenêtre, dossier de fenetre.json (même dossier
+	// que pont.log), Réduire = même cacher() que l'icône, bascule auto.
+	app.fenetreRuntime = &fenetreWails{relais: relais}
+	app.dossierFenetre = dossierLog
+	app.chargerPositionCompacte()
+	app.surCacher = cacher
+	app.surAfficherCompact = func() {
+		app.BasculerCompact(true) // réduire AVANT d'afficher : pas de flash plein écran
+		afficher()
+	}
 
 	err := wails.Run(&options.App{
 		Title:  "MarexGen",
@@ -166,10 +176,15 @@ func main() {
 				estCache:  app.fenetre.estCache,
 				estAuto:   estAuto,
 				poserAuto: poserAuto,
+				basculerCompact: func() {
+					app.BasculerCompact(!app.fenetre.estCompact())
+					afficher()
+				},
 			})
 		},
 		OnShutdown: func(ctx context.Context) {
-			app.Fermer() // termine le relais (contrat de fermeture Evenements())
+			app.sauverPositionCompacte() // si on quitte en mode compact
+			app.Fermer()                 // termine le relais (contrat de fermeture Evenements())
 			surveillant.Arreter()
 		},
 	})
@@ -207,4 +222,99 @@ func (r *relaisWails) Emit(nom string, donnees ...any) {
 	if ctx != nil {
 		runtime.EventsEmit(ctx, nom, donnees...)
 	}
+}
+
+// fenetreWails : FenetreRuntime sur le runtime Wails (contexte posé à
+// OnStartup ; avant, les lectures rendent 0 et les écritures sont sans effet).
+type fenetreWails struct {
+	relais *relaisWails
+}
+
+func (f *fenetreWails) Taille() (int, int) {
+	if ctx := f.relais.contexte(); ctx != nil {
+		return runtime.WindowGetSize(ctx)
+	}
+	return 0, 0
+}
+
+func (f *fenetreWails) Position() (int, int) {
+	if ctx := f.relais.contexte(); ctx != nil {
+		return runtime.WindowGetPosition(ctx)
+	}
+	return 0, 0
+}
+
+func (f *fenetreWails) DefinirTaille(largeur, hauteur int) {
+	if ctx := f.relais.contexte(); ctx != nil {
+		runtime.WindowSetSize(ctx, largeur, hauteur)
+	}
+}
+
+// DefinirPosition reçoit des coordonnées physiques ABSOLUES (celles de
+// Position()), mais WindowSetPosition de Wails v2 sous Windows les ajoute à
+// l'origine de la zone de travail de l'écran (winc SetPos) : on la retire,
+// sinon la fenêtre glisse à chaque bascule si la barre des tâches est en
+// haut ou à gauche.
+func (f *fenetreWails) DefinirPosition(x, y int) {
+	if ctx := f.relais.contexte(); ctx != nil {
+		if zx, zy, _, _, ok := zoneTravailPlateforme(); ok {
+			x, y = x-zx, y-zy
+		}
+		runtime.WindowSetPosition(ctx, x, y)
+	}
+}
+
+func (f *fenetreWails) DefinirTailleMin(largeur, hauteur int) {
+	if ctx := f.relais.contexte(); ctx != nil {
+		runtime.WindowSetMinSize(ctx, largeur, hauteur)
+	}
+}
+
+func (f *fenetreWails) ToujoursDevant(devant bool) {
+	if ctx := f.relais.contexte(); ctx != nil {
+		runtime.WindowSetAlwaysOnTop(ctx, devant)
+	}
+}
+
+func (f *fenetreWails) Maximisee() bool {
+	if ctx := f.relais.contexte(); ctx != nil {
+		return runtime.WindowIsMaximised(ctx)
+	}
+	return false
+}
+
+func (f *fenetreWails) Maximiser() {
+	if ctx := f.relais.contexte(); ctx != nil {
+		runtime.WindowMaximise(ctx)
+	}
+}
+
+func (f *fenetreWails) DeMaximiser() {
+	if ctx := f.relais.contexte(); ctx != nil {
+		runtime.WindowUnmaximise(ctx)
+	}
+}
+
+func (f *fenetreWails) Echelle() float64 { return echellePlateforme() }
+
+// ZoneTravail : SPI_GETWORKAREA sous Windows ; ailleurs, écran principal
+// (ScreenGetAll) moins 48 px pour la barre des tâches supposée en bas.
+func (f *fenetreWails) ZoneTravail() (int, int, int, int, bool) {
+	if x, y, l, h, ok := zoneTravailPlateforme(); ok {
+		return x, y, l, h, true
+	}
+	ctx := f.relais.contexte()
+	if ctx == nil {
+		return 0, 0, 0, 0, false
+	}
+	ecrans, err := runtime.ScreenGetAll(ctx)
+	if err != nil || len(ecrans) == 0 {
+		return 0, 0, 0, 0, false
+	}
+	for _, e := range ecrans {
+		if e.IsPrimary {
+			return 0, 0, e.Size.Width, e.Size.Height - 48, true
+		}
+	}
+	return 0, 0, ecrans[0].Size.Width, ecrans[0].Size.Height - 48, true
 }

@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react'
 import Login from './Login'
 import PremierLancement from './PremierLancement'
 import Chat from './Chat'
-import { app } from './wails'
+import { app, souscrire } from './wails'
 
 const CLE_CONNECTE = 'marexgen:connecte'
 
@@ -35,6 +35,19 @@ export default function App() {
   const [reprise, setReprise] = useState(() => marqueConnue())
   // Premier lancement : null = question posée au pont, true = coffre absent.
   const [sansCoffre, setSansCoffre] = useState<boolean | null>(null)
+  // Mode compact (lot 7) : état tenu par Go, signalé par fenetre:compact.
+  // Chat reste monté dans les deux modes : seule la mise en page change.
+  const [compact, setCompact] = useState(false)
+
+  useEffect(() => {
+    try {
+      return souscrire('fenetre:compact', (d: { compact?: boolean }) =>
+        setCompact(Boolean(d?.compact)),
+      )
+    } catch {
+      return undefined // hors WebView2 (tests) : pas d'événements fenêtre
+    }
+  }, [])
 
   useEffect(() => {
     if (!reprise) return
@@ -103,6 +116,7 @@ export default function App() {
 
   return (
     <Chat
+      compact={compact}
       surDeconnexion={() => {
         oublierConnexion()
         setConnecte(false)

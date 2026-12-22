@@ -21,6 +21,7 @@ type etatFenetre struct {
 	cache      bool
 	focus      bool
 	focusConnu bool
+	compact    bool
 }
 
 func (e *etatFenetre) definirCache(cache bool) {
@@ -39,17 +40,30 @@ func (e *etatFenetre) definirFocus(focus bool) {
 	e.mu.Unlock()
 }
 
+func (e *etatFenetre) definirCompact(compact bool) {
+	e.mu.Lock()
+	e.compact = compact
+	e.mu.Unlock()
+}
+
+func (e *etatFenetre) estCompact() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.compact
+}
+
 func (e *etatFenetre) estCache() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.cache
 }
 
-// auPremierPlan : visible ET focus connu et présent. Sinon, bulle.
+// auPremierPlan : visible ET (focus connu et présent, OU mode compact —
+// en compact visible, il voit déjà la réponse : pas de bulle). Sinon, bulle.
 func (e *etatFenetre) auPremierPlan() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return !e.cache && e.focusConnu && e.focus
+	return !e.cache && (e.compact || (e.focusConnu && e.focus))
 }
 
 // Notifieur : bulle de notification système. Injectable pour les tests ;
@@ -99,6 +113,11 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		a.mu.Unlock()
 		if a.surTour != nil {
 			a.surTour(true)
+		}
+		// Bascule automatique : fenêtre cachée + tour qui démarre →
+		// afficher en compact (callback posé par main).
+		if a.fenetre.estCache() && a.surAfficherCompact != nil {
+			a.surAfficherCompact()
 		}
 	case "texte_delta":
 		texte, _ := ev["texte"].(string)

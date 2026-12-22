@@ -44,6 +44,8 @@ interface AppWails {
   Arreter(): Promise<void>
   RelancerPont(): Promise<void>
   DefinirFocus(focus: boolean): Promise<void>
+  BasculerCompact(compact: boolean): Promise<void>
+  CacherFenetre(): Promise<void>
   DefinirCache(cache: boolean): Promise<void>
   EstAuto(): Promise<boolean>
   PoserAuto(actif: boolean): Promise<void>
@@ -119,6 +121,8 @@ export const app: AppWails = {
   Arreter: () => bindings().Arreter(),
   RelancerPont: () => bindings().RelancerPont(),
   DefinirFocus: (focus) => bindings().DefinirFocus(focus),
+  BasculerCompact: (compact) => bindings().BasculerCompact(compact),
+  CacherFenetre: () => bindings().CacherFenetre(),
   DefinirCache: (cache) => bindings().DefinirCache(cache),
   EstAuto: () => bindings().EstAuto(),
   PoserAuto: (actif) => bindings().PoserAuto(actif),

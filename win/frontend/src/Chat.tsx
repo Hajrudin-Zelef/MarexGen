@@ -65,7 +65,7 @@ function propre(texte: string): string {
   return texte.replace(ANSI, '')
 }
 
-export default function Chat({ surDeconnexion }: { surDeconnexion: () => void }) {
+export default function Chat({ surDeconnexion, compact = false }: { surDeconnexion: () => void; compact?: boolean }) {
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
   const [suiteProposee, setSuiteProposee] = useState(false)
@@ -986,7 +986,7 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
 
   return (
     <div
-      className="ecran-chat"
+      className={`ecran-chat${compact ? ' compact' : ''}`}
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
@@ -1051,6 +1051,32 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
               Fermer
             </button>
           </div>
+        )}
+        {compact ? (
+          <div className="barre-compacte">
+            <span
+              className={`voyant-compact${enTour ? ' actif' : ''}`}
+              role="status"
+              aria-label={enTour ? 'MarexGen écrit' : 'MarexGen au repos'}
+            />
+            <button type="button" onClick={() => void app.BasculerCompact(false)}>
+              Agrandir
+            </button>
+            <button type="button" onClick={arreter} disabled={!enTour}>
+              Arrêter
+            </button>
+            <button type="button" onClick={() => void app.CacherFenetre()}>
+              Réduire
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="bouton-mode-compact"
+            onClick={() => void app.BasculerCompact(true)}
+          >
+            Mode compact
+          </button>
         )}
         <Conversation
           etat={etat}

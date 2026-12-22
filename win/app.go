@@ -107,6 +107,17 @@ type App struct {
 	ligneReponse  string             // 1re ligne en cours d'accumulation (protégée par mu)
 	ligneComplete bool
 
+	// Mode compact (compact.go).
+	basculeMu          sync.Mutex     // sérialise BasculerCompact
+	fenetreRuntime     FenetreRuntime // posé par main (tests : double)
+	dossierFenetre     string         // dossier de données : fenetre.json
+	surCacher          func()         // même cacher() que l'icône (main)
+	surAfficherCompact func()         // bascule auto tour_debut + caché (main)
+	tailleComplete     [2]int         // protégées par mu
+	positionComplete   [2]int
+	maximiseComplete   bool
+	positionCompacte   *[2]int
+
 	partageMu      sync.Mutex       // protège tout le bloc partage (app_partage.go)
 	tunnelPartage  tunnelPartage    // binaire opentunnel (défaut : partage.NouveauTunnel)
 	serveurPartage *partage.Serveur // HTTP loopback actif ou nil

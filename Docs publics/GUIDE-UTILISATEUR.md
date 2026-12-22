@@ -118,6 +118,15 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   un clic sur la bulle réaffiche la fenêtre. Le démarrage automatique
   (désactivé par défaut) lance MarexGen caché à l'ouverture de session.
 
+- **Mode compact** : petite fenêtre 380×180 toujours au premier plan, en bas
+  à droite au-dessus de la barre des tâches — dernier message de l'agent,
+  voyant, champ de saisie, boutons **Agrandir / Arrêter / Réduire**.
+  Entrée par le bouton **Mode compact** de la fenêtre complète ou le menu
+  de l'icône ; si la fenêtre est cachée quand un tour démarre, elle
+  réapparaît toute seule en compact. Déplaçable : la position est retrouvée
+  à la prochaine ouverture du mode. La conversation continue sans coupure
+  dans les deux modes.
+
 ## 7. Sécurité au quotidien
 
 - Le mot de passe du coffre ne passe jamais dans la ligne de commande.

@@ -6,12 +6,13 @@ package main
 // tray_windows.go, corps vides.
 
 type actionsTray struct {
-	afficher  func()
-	cacher    func()
-	quitter   func()
-	estCache  func() bool
-	estAuto   func() bool
-	poserAuto func(bool) error
+	afficher        func()
+	cacher          func()
+	quitter         func()
+	basculerCompact func()
+	estCache        func() bool
+	estAuto         func() bool
+	poserAuto       func(bool) error
 }
 
 func demarrerTray(actions actionsTray) {}
