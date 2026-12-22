@@ -43,6 +43,10 @@ interface AppWails {
   EnvoyerMessage(texte: string): Promise<void>
   Arreter(): Promise<void>
   RelancerPont(): Promise<void>
+  DefinirFocus(focus: boolean): Promise<void>
+  DefinirCache(cache: boolean): Promise<void>
+  EstAuto(): Promise<boolean>
+  PoserAuto(actif: boolean): Promise<void>
   Continuer(valeur: boolean): Promise<void>
   NouvelleSession(): Promise<void>
   ListerSessions(): Promise<SessionInfo[]>
@@ -114,6 +118,10 @@ export const app: AppWails = {
   EnvoyerMessage: (texte) => bindings().EnvoyerMessage(texte),
   Arreter: () => bindings().Arreter(),
   RelancerPont: () => bindings().RelancerPont(),
+  DefinirFocus: (focus) => bindings().DefinirFocus(focus),
+  DefinirCache: (cache) => bindings().DefinirCache(cache),
+  EstAuto: () => bindings().EstAuto(),
+  PoserAuto: (actif) => bindings().PoserAuto(actif),
   Continuer: (valeur) => bindings().Continuer(valeur),
   NouvelleSession: () => bindings().NouvelleSession(),
   ListerSessions: async () => (await bindings().ListerSessions()) ?? [],

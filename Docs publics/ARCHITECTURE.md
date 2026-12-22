@@ -63,6 +63,7 @@ directement : tout passe par un pont Python supervisé.
 | `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
 | `win/dictee/` | détection binaire `hex`, dictée `start/stop --print`, code 4 = silence |
 | `win/frontend/` | React/TS strict, Vite, Vitest ; `wails.ts` = seam typé des bindings |
+| `win/` (fenetre.go, tray_*, autostart_*, notifieur_*) | **zone de notification** : instance unique (`SingleInstanceLock`), fermer = cacher (`HideWindowOnClose`), `--cache` = démarrage caché, icône `energye/systray` (menu Ouvrir / démarrage auto / Quitter, infobulle « en train d'écrire… »), démarrage Windows HKCU `Run` (`"<exe>" --cache`, sans admin), bulles toast (`tour_fin`, `autorisation_demandee`) seulement fenêtre cachée ou sans focus — état tenu côté Go + focus/visibilité signalés par le frontend (`DefinirFocus`/`DefinirCache`) ; versions vides hors Windows, `Notifieur` injectable pour les tests |
 
 ## 4. Frontend (`win/frontend/src/`)
 

@@ -108,6 +108,16 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   jeton Bearer. **Limite Windows** : OpenTunnel n'a aucun binaire Windows
   (amont Unix-only) — la section affiche un repli honnête sans partage actif.
 
+- **Zone de notification** : MarexGen vit dans l'icône près de l'horloge.
+  Fermer la fenêtre (X) la **cache** sans quitter ; clic gauche sur l'icône
+  pour réafficher/cacher, clic droit pour le menu (**Ouvrir MarexGen**,
+  **Lancer au démarrage de Windows**, **Quitter** — seul moyen de fermer
+  complètement). Un 2e lancement réaffiche la fenêtre existante au lieu
+  d'ouvrir une copie. Quand la fenêtre est cachée ou sans focus, une bulle
+  Windows prévient quand MarexGen a fini de répondre ou attend ton accord ;
+  un clic sur la bulle réaffiche la fenêtre. Le démarrage automatique
+  (désactivé par défaut) lance MarexGen caché à l'ouverture de session.
+
 ## 7. Sécurité au quotidien
 
 - Le mot de passe du coffre ne passe jamais dans la ligne de commande.

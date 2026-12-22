@@ -1,0 +1,146 @@
+package main
+
+import (
+	"strings"
+	"sync"
+)
+
+// Lot icône de notification : état de la fenêtre (cachée / focus), bulles
+// Windows et démarrage automatique. Ce fichier est commun à toutes les
+// plateformes ; le spécifique Windows vit dans tray_windows.go,
+// autostart_windows.go et notifieur_windows.go (versions vides ailleurs).
+
+// etatFenetre : ce que l'App sait de la fenêtre pour décider d'une bulle.
+// Wails v2 ne rapporte ni la visibilité ni le focus : l'état caché est tenu
+// par le code qui montre/cache (icône, 2e lancement, --cache), le focus est
+// signalé par le frontend (DefinirFocus, écoute focus/blur/visibilitychange).
+// Focus jamais signalé = sans focus : on préfère une bulle de trop à une
+// bulle manquée.
+type etatFenetre struct {
+	mu         sync.Mutex
+	cache      bool
+	focus      bool
+	focusConnu bool
+}
+
+func (e *etatFenetre) definirCache(cache bool) {
+	e.mu.Lock()
+	e.cache = cache
+	e.mu.Unlock()
+}
+
+func (e *etatFenetre) definirFocus(focus bool) {
+	e.mu.Lock()
+	e.focus = focus
+	e.focusConnu = true
+	if focus {
+		e.cache = false // une fenêtre qui prend le focus est visible
+	}
+	e.mu.Unlock()
+}
+
+func (e *etatFenetre) estCache() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cache
+}
+
+// auPremierPlan : visible ET focus connu et présent. Sinon, bulle.
+func (e *etatFenetre) auPremierPlan() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !e.cache && e.focusConnu && e.focus
+}
+
+// Notifieur : bulle de notification système. Injectable pour les tests ;
+// en prod, toast Windows (notifieur_windows.go), rien ailleurs.
+type Notifieur interface {
+	Notifier(titre, corps string)
+}
+
+// DefinirFocus : binding frontend — focus/blur de window.
+func (a *App) DefinirFocus(focus bool) {
+	a.fenetre.definirFocus(focus)
+}
+
+// DefinirCache : binding frontend — visibilitychange de document. C'est le
+// seul signal quand la fenêtre est cachée par le bouton X
+// (HideWindowOnClose contourne OnBeforeClose sous Windows).
+func (a *App) DefinirCache(cache bool) {
+	a.fenetre.definirCache(cache)
+}
+
+// EstAuto : binding frontend — « Lancer au démarrage de Windows » coché ?
+func (a *App) EstAuto() bool {
+	return estAuto()
+}
+
+// PoserAuto : binding frontend — pose ou retire le démarrage automatique.
+func (a *App) PoserAuto(actif bool) error {
+	return poserAuto(actif)
+}
+
+// noterEvenementFenetre : appelé par distribuer, sans changer le relais.
+//   - tour_debut : accumulateur de 1re ligne remis à zéro, infobulle « en
+//     train d'écrire… » (via surTour, posé par main) ;
+//   - texte_delta : accumulation bornée (ligne complète ou 120 caractères) ;
+//   - tour_fin : bulle « MarexGen a fini » + 1re ligne, si la fenêtre n'est
+//     pas au premier plan ; infobulle restaurée ;
+//   - autorisation_demandee : bulle « MarexGen attend ton accord », même
+//     condition.
+//
+// Accumulateur séparé de nourrirTourTelephone, qui n'est pas touché.
+func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
+	switch nom {
+	case "tour_debut":
+		a.mu.Lock()
+		a.ligneReponse = ""
+		a.ligneComplete = false
+		a.mu.Unlock()
+		if a.surTour != nil {
+			a.surTour(true)
+		}
+	case "texte_delta":
+		texte, _ := ev["texte"].(string)
+		if texte == "" {
+			return
+		}
+		a.mu.Lock()
+		if !a.ligneComplete {
+			a.ligneReponse += texte
+			if i := strings.IndexByte(a.ligneReponse, '\n'); i >= 0 {
+				a.ligneReponse = a.ligneReponse[:i]
+				a.ligneComplete = true
+			} else if len([]rune(a.ligneReponse)) >= 120 {
+				a.ligneComplete = true
+			}
+		}
+		a.mu.Unlock()
+	case "tour_fin":
+		if a.surTour != nil {
+			a.surTour(false)
+		}
+		a.mu.Lock()
+		ligne := nettoyerLigne(a.ligneReponse)
+		a.mu.Unlock()
+		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
+			a.notifieur.Notifier("MarexGen a fini", ligne)
+		}
+	case "autorisation_demandee":
+		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
+			a.notifieur.Notifier("MarexGen attend ton accord", "")
+		}
+	}
+}
+
+// nettoyerLigne : 1re ligne présentable en bulle — symboles markdown de
+// début retirés (#, *, -, > et espaces), 120 caractères max.
+func nettoyerLigne(ligne string) string {
+	ligne = strings.TrimSpace(ligne)
+	ligne = strings.TrimLeft(ligne, "#*-> ")
+	ligne = strings.TrimSpace(ligne)
+	if r := []rune(ligne); len(r) > 120 {
+		ligne = string(r[:120])
+	}
+	return ligne
+}

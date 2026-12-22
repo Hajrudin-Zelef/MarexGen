@@ -51,6 +51,7 @@ func main() {
 	var (
 		cmdPython  string
 		travailDir string
+		cache      bool
 	)
 	// Défauts portables (Task 1) : appliqués UNIQUEMENT quand src/bridge.py est
 	// à côté de l'exe (dossier portable). Sinon (wails dev, go run, exe seul
@@ -75,6 +76,8 @@ func main() {
 	flag.StringVar(&cmdPython, "python", defautPython,
 		"commande du pont Python, forme quotée shell — ex. `\"C:\\Python\\python.exe\" src/bridge.py`")
 	flag.StringVar(&travailDir, "travail", defautTravail, "répertoire de travail du pont (données : sessions, coffre, paramètres)")
+	flag.BoolVar(&cache, "cache", false,
+		"démarrer caché dans la zone de notification (démarrage automatique Windows)")
 	flag.Parse()
 
 	pont := bridge.NouveauPont(cmdPython, travailDir)
@@ -101,6 +104,37 @@ func main() {
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
+	app.fenetre.definirCache(cache) // --cache : caché dès le départ
+	app.surTour = func(enCours bool) {
+		if enCours {
+			definirInfobulleTray("MarexGen — en train d'écrire…")
+		} else {
+			definirInfobulleTray("MarexGen")
+		}
+	}
+	// afficher/cacher/quitter : partagés par l'icône, le 2e lancement et le
+	// clic sur une bulle. Le contexte Wails n'existe qu'après OnStartup :
+	// relais.ctx() le fournit (nil avant, les actions sont alors sans effet).
+	afficher := func() {
+		if ctx := relais.contexte(); ctx != nil {
+			runtime.WindowShow(ctx)
+			runtime.WindowUnminimise(ctx)
+		}
+		app.fenetre.definirCache(false)
+	}
+	cacher := func() {
+		if ctx := relais.contexte(); ctx != nil {
+			runtime.WindowHide(ctx)
+		}
+		app.fenetre.definirCache(true)
+	}
+	quitter := func() {
+		arreterTray() // retirer l'icône avant de quitter
+		if ctx := relais.contexte(); ctx != nil {
+			runtime.Quit(ctx) // → OnShutdown actuel, inchangé
+		}
+	}
+	poserClicBulle(afficher)
 
 	err := wails.Run(&options.App{
 		Title:  "MarexGen",
@@ -111,10 +145,28 @@ func main() {
 		BackgroundColour: options.NewRGB(11, 11, 15),
 		AssetServer:      &assetserver.Options{Assets: assets},
 		Bind:             []interface{}{app},
+		// Icône de notification : fermer la fenêtre la cache (l'app vit
+		// dans l'icône) ; quitter vraiment = menu de l'icône seulement.
+		HideWindowOnClose: true,
+		StartHidden:       cache,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "marexgen",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
+				afficher()
+			},
+		},
 		OnStartup: func(ctx context.Context) {
 			relais.regler(ctx)
 			surveillant.Demarrer() // lance le pont, le relance en cas de crash
 			app.Demarrer()         // relais des événements pont → frontend
+			demarrerTray(actionsTray{
+				afficher:  afficher,
+				cacher:    cacher,
+				quitter:   quitter,
+				estCache:  app.fenetre.estCache,
+				estAuto:   estAuto,
+				poserAuto: poserAuto,
+			})
 		},
 		OnShutdown: func(ctx context.Context) {
 			app.Fermer() // termine le relais (contrat de fermeture Evenements())
@@ -132,6 +184,13 @@ func main() {
 type relaisWails struct {
 	mu  sync.Mutex
 	ctx context.Context
+}
+
+// contexte rend le contexte Wails (nil avant OnStartup).
+func (r *relaisWails) contexte() context.Context {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ctx
 }
 
 // regler pose le contexte (OnStartup, avant app.Demarrer).

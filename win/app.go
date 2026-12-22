@@ -99,6 +99,14 @@ type App struct {
 	authEnCours          int       // authenticate en attente de réponse : pas de ping
 	dernierEvenement     time.Time // dernier message émis par le pont (distribuer)
 
+	// Icône de notification (fenetre.go) : état caché/focus, bulles,
+	// accumulateur de 1re ligne de réponse, infobulle de l'icône.
+	fenetre       *etatFenetre
+	notifieur     Notifieur
+	surTour       func(enCours bool) // posé par main : infobulle de l'icône
+	ligneReponse  string             // 1re ligne en cours d'accumulation (protégée par mu)
+	ligneComplete bool
+
 	partageMu      sync.Mutex       // protège tout le bloc partage (app_partage.go)
 	tunnelPartage  tunnelPartage    // binaire opentunnel (défaut : partage.NouveauTunnel)
 	serveurPartage *partage.Serveur // HTTP loopback actif ou nil
@@ -187,6 +195,9 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		essaisAuth:       6,
 		delaiEntreEssais: time.Second,
 
+		fenetre:   &etatFenetre{},
+		notifieur: nouveauNotifieur(),
+
 		delaiPing:            delaiPingDefaut,
 		delaiReponsePing:     delaiReponsePingDefaut,
 		seuilEvenementRecent: seuilEvenementRecentDef,
@@ -247,6 +258,7 @@ func (a *App) distribuer(ev map[string]any) {
 	nom, _ := ev["name"].(string)
 	a.emetteur.Emit("pont:"+nom, ev)
 	a.nourrirTourTelephone(nom, ev)
+	a.noterEvenementFenetre(nom, ev)
 	if id, ok := idDeCorrelation(ev); ok {
 		a.mu.Lock()
 		dest := a.enAttente[id]

@@ -10,6 +10,17 @@ import '@fontsource/jetbrains-mono/latin-700.css'
 import './theme.css'
 import './effets.css'
 import App from './App'
+import { app } from './wails'
+
+// Icône de notification : signaler focus/visibilité à l'App Go, qui décide
+// des bulles Windows (seulement si la fenêtre est cachée ou sans focus).
+// visibilitychange couvre aussi la fermeture par le X (HideWindowOnClose).
+window.addEventListener('focus', () => void app.DefinirFocus(true).catch(() => {}))
+window.addEventListener('blur', () => void app.DefinirFocus(false).catch(() => {}))
+document.addEventListener('visibilitychange', () => {
+  void app.DefinirCache(document.hidden).catch(() => {})
+  if (document.hidden) void app.DefinirFocus(false).catch(() => {})
+})
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
