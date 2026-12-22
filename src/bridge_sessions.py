@@ -35,6 +35,10 @@ class Sessions:
     def __init__(self, dossier: str = "data/sessions"):
         self.dossier = dossier
         os.makedirs(self.dossier, exist_ok=True)
+        # Lot rapidité : cache de lister() {nom: (mtime, taille, entrée)} —
+        # entrée None pour un fichier illisible/non-session. En mémoire
+        # seulement, aucun fichier d'index sur disque.
+        self._cache_liste = {}
 
     def creer(self) -> dict:
         """Crée une session vierge (non encore sauvegardée)."""
@@ -70,7 +74,10 @@ class Sessions:
         # parallèle — un tmp partagé se marcherait dessus.
         tmp = f"{cible}.{os.getpid()}.{threading.get_ident()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(session, f, ensure_ascii=False, indent=2)
+            # JSON compact (lot rapidité) : moins d'octets à écrire/relire
+            # à chaque checkpoint ; la lecture reste compatible avec les
+            # anciens fichiers indentés.
+            json.dump(session, f, ensure_ascii=False, separators=(",", ":"))
             f.flush()
             os.fsync(f.fileno())   # durable avant le replace (crash/coupure)
         for essai in range(RETRY_REPLACE):
@@ -83,32 +90,53 @@ class Sessions:
                 time.sleep(RETRY_PAUSE)
 
     def lister(self) -> list[dict]:
-        """Liste {id, titre, modifié}, triée par modifié décroissant."""
+        """Liste {id, titre, modifié}, triée par modifié décroissant.
+
+        Lot rapidité : un fichier dont le mtime et la taille n'ont pas
+        changé depuis le dernier lister() n'est pas relu (cache mémoire) —
+        le coût ne dépend plus de la taille des historiques."""
         entrees = []
+        cache = {}
         for nom in os.listdir(self.dossier):
             if not nom.endswith(".json"):
                 continue
             sid = nom[:-5]
             if not identifiant_valide(sid):
                 continue
+            chemin = os.path.join(self.dossier, nom)
             try:
-                with open(os.path.join(self.dossier, nom), encoding="utf-8") as f:
-                    session = json.load(f)
-            except (OSError, json.JSONDecodeError):
+                st = os.stat(chemin)
+            except OSError:
                 continue
-            if not isinstance(session, dict) or "id" not in session:
-                continue
-            if not identifiant_valide(session["id"]):
-                continue
-            entrees.append(
-                {
-                    "id": session["id"],
-                    "titre": session.get("titre", ""),
-                    "modifié": session.get("modifié", ""),
-                }
-            )
+            connu = self._cache_liste.get(nom)
+            if connu is not None and connu[0] == st.st_mtime and connu[1] == st.st_size:
+                entree = connu[2]
+            else:
+                entree = self._entree_liste(chemin)
+            cache[nom] = (st.st_mtime, st.st_size, entree)
+            if entree is not None:
+                entrees.append(dict(entree))  # copie : l'appelant ne mute pas le cache
+        self._cache_liste = cache
         entrees.sort(key=lambda e: e["modifié"], reverse=True)
         return entrees
+
+    @staticmethod
+    def _entree_liste(chemin: str) -> dict | None:
+        """Entrée de liste d'un fichier session, ou None si illisible/hostile."""
+        try:
+            with open(chemin, encoding="utf-8") as f:
+                session = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(session, dict) or "id" not in session:
+            return None
+        if not identifiant_valide(session["id"]):
+            return None
+        return {
+            "id": session["id"],
+            "titre": session.get("titre", ""),
+            "modifié": session.get("modifié", ""),
+        }
 
     def lire(self, sid: str) -> dict | None:
         """Charge une session par id ; None si absente, illisible ou hostile."""

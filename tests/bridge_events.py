@@ -66,3 +66,45 @@ def test_ecrire_texte_geant_tronque_a_64_ko(capsys):
     texte = evenements[0]["texte"]
     assert texte == "x" * TEXTE_EVENEMENT_MAX + SUFFIXE_TRONCATURE
     assert capsys.readouterr().out == ""
+
+
+def test_ecrire_met_a_jour_derniere_ecriture():
+    """Lot rapidité : ecrire rafraîchit derniere_ecriture — le Voyant se
+    tait alors pendant le streaming, comme en CLI."""
+    import time
+
+    evenements = []
+    sortie = SortieEvenements(evenements.append)
+    sortie.derniere_ecriture = time.time() - 100.0
+    sortie.ecrire("delta")
+    assert time.time() - sortie.derniere_ecriture < 1.0
+
+
+def test_statut_au_plus_un_par_seconde_et_pas_de_doublon():
+    """Lot rapidité : 20 appels statut en 0,5 s → 1 seul événement ;
+    un texte identique n'est jamais réémis ; effacer_statut n'est pas
+    filtré et réarme le filtre."""
+    import time
+
+    evenements = []
+    sortie = SortieEvenements(evenements.append)
+    debut = time.monotonic()
+    for i in range(20):
+        sortie.statut(f"réflexion {i}…")   # textes différents, même fenêtre
+    assert time.monotonic() - debut < 0.5
+    statuts = [ev for ev in evenements if ev["name"] == "statut"]
+    assert statuts == [{"name": "statut", "texte": "réflexion 0…"}]
+
+    # Après la fenêtre, un texte différent passe ; le même, non.
+    sortie._dernier_statut_temps -= 2.0
+    sortie.statut("réflexion 0…")
+    assert len([ev for ev in evenements if ev["name"] == "statut"]) == 1
+    sortie.statut("autre texte…")
+    assert len([ev for ev in evenements if ev["name"] == "statut"]) == 2
+
+    # effacer_statut : jamais filtré, et le statut suivant repart aussitôt.
+    sortie.effacer_statut()
+    sortie.effacer_statut()
+    sortie.statut("autre texte…")
+    assert [ev["name"] for ev in evenements].count("statut_efface") == 2
+    assert len([ev for ev in evenements if ev["name"] == "statut"]) == 3

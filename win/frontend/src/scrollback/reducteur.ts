@@ -41,6 +41,14 @@ export interface MetaTour {
   cout?: number
 }
 
+// Message du transcript rejoué à l'ouverture d'une session (lot rapidité :
+// tout le transcript part en UNE action chargerTranscript au lieu d'un
+// dispatch par message).
+export interface MessageTranscript {
+  role: 'user' | 'assistant'
+  content: string
+}
+
 // Événements : les IPC du pont (mappés 1:1 depuis les `pont:*` par Task 10) et
 // les gestes utilisateur du scrollback. `messageUtilisateur` n'est pas un
 // événement pont : le message envoyé (mis en file §7.5) s'affiche immédiatement.
@@ -55,6 +63,7 @@ export type EvenementScrollback =
   | { type: 'erreur'; message: string }
   | { type: 'crash'; tentative: number }
   | { type: 'sessionChargee' }
+  | { type: 'chargerTranscript'; messages: MessageTranscript[] }
   | { type: 'messageUtilisateur'; texte: string }
   | { type: 'utilisateurRemonte' }
   | { type: 'retourAuBas' }
@@ -215,6 +224,24 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
       // Session ouverte/nouvelle : le transcript repart de zéro (l'historique
       // est rechargé à côté, Task 10).
       return etatInitial()
+
+    case 'chargerTranscript': {
+      // Lot rapidité : tous les messages figés d'un coup, même résultat que
+      // l'ancien replay (messageUtilisateur / texteDelta+tourDebut par
+      // message, compteur nonVus par bloc créé — retourAuBas suit dans
+      // Chat.tsx) mais en un seul dispatch, donc un seul rendu.
+      const blocs = [...etat.blocs]
+      let compteur = blocs.filter((b) => b.id.startsWith('message-')).length
+      let crees = 0
+      for (const m of evenement.messages) {
+        if (!m.content) continue
+        compteur += 1
+        crees += 1
+        blocs.push({ id: `message-${compteur}`, genre: 'message', contenu: m.content, fige: true })
+      }
+      if (crees === 0) return etat
+      return { ...etat, blocs, nonVus: etat.nonVus + crees }
+    }
 
     case 'messageUtilisateur':
       if (!evenement.texte) return etat

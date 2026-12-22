@@ -516,23 +516,19 @@ export default function Chat({ surDeconnexion }: { surDeconnexion: () => void })
         // M3 : le panneau Mémoire ouvert suivrait sinon l'ancienne session.
         if (panneauRef.current === 'memoire') app.ListerMemoire()
         // Fix B (revue, spec §7.2) : le pont rejoue le transcript de la session
-        // — les messages arrivent dans l'ordre (user, assistant…). Le réducteur
-        // Task 9 (non modifiable) n'a pas d'action « message agent figé » :
-        // messageUtilisateur pose les messages utilisateur (figés) ;
-        // texteDelta pose le bloc agent, tourDebut le fige immédiatement
-        // (tourDebut fige les blocs vivants — aucun autre effet). Après
-        // rejouage tout est figé ; le tour suivant repart proprement au-dessus.
-        for (const m of Array.isArray(d.messages) ? d.messages : []) {
-          const entrée = m as Record<string, unknown>
-          const contenu = String(entrée.content ?? '')
-          if (!contenu) continue
-          if (entrée.role === 'user') {
-            envoyer({ type: 'messageUtilisateur', texte: contenu })
-          } else if (entrée.role === 'assistant') {
-            envoyer({ type: 'texteDelta', texte: contenu })
-            envoyer({ type: 'tourDebut' })
-          }
-        }
+        // — les messages arrivent dans l'ordre (user, assistant…). Lot
+        // rapidité : un seul dispatch chargerTranscript pose tous les blocs
+        // figés d'un coup (même résultat que l'ancien replay message par
+        // message, un seul rendu au lieu d'un par message).
+        const messages = (Array.isArray(d.messages) ? d.messages : [])
+          .map((m) => m as Record<string, unknown>)
+          .filter((entrée) => entrée.role === 'user' || entrée.role === 'assistant')
+          .map((entrée) => ({
+            role: entrée.role as 'user' | 'assistant',
+            content: String(entrée.content ?? ''),
+          }))
+          .filter((m) => m.content)
+        envoyer({ type: 'chargerTranscript', messages })
         // Revue finale : le replay crée des blocs (arrivées de contenu) — sans
         // retourAuBas, le compteur nonVus sort gonflé du chargement et la
         // première remontée affiche des « nouveaux » contenus déjà lus.

@@ -304,3 +304,48 @@ describe('formaterMeta (pied de page du CLI, spec §4.2)', () => {
     ).toBe('↳ 5.0s · Coût estimé : $0.00042')
   })
 })
+
+
+describe('chargerTranscript (lot rapidité)', () => {
+  const transcript = [
+    { role: 'user' as const, content: 'bonjour' },
+    { role: 'assistant' as const, content: 'salut !' },
+    { role: 'user' as const, content: 'et ensuite ?' },
+    { role: 'assistant' as const, content: 'voici la suite' },
+    { role: 'assistant' as const, content: '' }, // vide : ignoré, comme avant
+  ]
+
+  it('résultat identique à l’ancien replay message par message', () => {
+    const ancien = reduire(
+      etatInitial(),
+      { type: 'sessionChargee' },
+      { type: 'messageUtilisateur', texte: 'bonjour' },
+      delta('salut !'),
+      tourDebut,
+      { type: 'messageUtilisateur', texte: 'et ensuite ?' },
+      delta('voici la suite'),
+      tourDebut,
+      { type: 'retourAuBas' },
+    )
+    const nouveau = reduire(
+      etatInitial(),
+      { type: 'sessionChargee' },
+      { type: 'chargerTranscript', messages: transcript },
+      { type: 'retourAuBas' },
+    )
+    expect(nouveau).toEqual(ancien)
+  })
+
+  it('500 messages chargés en un seul dispatch', () => {
+    const messages = Array.from({ length: 500 }, (_, i) => ({
+      role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+      content: `message ${i}`,
+    }))
+    const etat = scrollbackReducer(etatInitial(), { type: 'chargerTranscript', messages })
+    expect(etat.blocs).toHaveLength(500)
+    expect(etat.blocs.every((b) => b.fige && b.genre === 'message')).toBe(true)
+    expect(etat.blocs[0]).toEqual({ id: 'message-1', genre: 'message', contenu: 'message 0', fige: true })
+    expect(etat.blocs[499]?.id).toBe('message-500')
+    expect(etat.nonVus).toBe(500)
+  })
+})

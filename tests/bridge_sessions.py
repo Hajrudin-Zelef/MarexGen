@@ -194,3 +194,57 @@ def test_sauver_fsync_avant_replace(sessions, monkeypatch):
 
     assert ordre == ["fsync", "replace"]
     assert sessions.lire(session["id"]) is not None
+
+
+def test_sauver_json_compact_et_lecture_ancien_indente(sessions):
+    """Lot rapidité : sauver() écrit du JSON compact ; un ancien fichier
+    indenté reste lisible (lire + lister)."""
+    import json
+
+    s = sessions.creer()
+    s["titre"] = "Compacté"
+    sessions.sauver(s)
+    brut = (Path(sessions.dossier) / f"{s['id']}.json").read_text(encoding="utf-8")
+    assert "\n" not in brut
+    assert '", "' not in brut and '": ' not in brut  # separators compacts
+    assert sessions.lire(s["id"])["titre"] == "Compacté"
+
+    # Ancien format indenté : toujours lu.
+    ancien = sessions.creer()
+    ancien["titre"] = "Ancien indenté"
+    chemin = Path(sessions.dossier) / f"{ancien['id']}.json"
+    chemin.write_text(json.dumps(ancien, ensure_ascii=False, indent=2),
+                      encoding="utf-8")
+    assert sessions.lire(ancien["id"])["titre"] == "Ancien indenté"
+    assert {e["titre"] for e in sessions.lister()} == {"Compacté", "Ancien indenté"}
+
+
+def test_lister_cache_sans_relecture(sessions, monkeypatch):
+    """Lot rapidité : deuxième lister() sans modification = aucun json.load ;
+    un fichier modifié (mtime/taille) est relu, lui seul."""
+    import json
+    import os
+
+    s1, s2 = sessions.creer(), sessions.creer()
+    s1["titre"], s2["titre"] = "Un", "Deux"
+    sessions.sauver(s1)
+    sessions.sauver(s2)
+    assert {e["titre"] for e in sessions.lister()} == {"Un", "Deux"}
+
+    appels = []
+    vrai_load = json.load
+    monkeypatch.setattr("bridge_sessions.json.load",
+                        lambda f: appels.append(1) or vrai_load(f))
+    assert {e["titre"] for e in sessions.lister()} == {"Un", "Deux"}
+    assert appels == []  # tout vient du cache
+
+    # Modification externe d'un fichier : relu (un seul json.load).
+    chemin = Path(sessions.dossier) / f"{s1['id']}.json"
+    donnees = json.loads(chemin.read_text(encoding="utf-8"))
+    donnees["titre"] = "Un modifié plus long"
+    chemin.write_text(json.dumps(donnees, ensure_ascii=False), encoding="utf-8")
+    st = chemin.stat()
+    os.utime(chemin, (st.st_atime, st.st_mtime + 10))
+    titres = {e["titre"] for e in sessions.lister()}
+    assert titres == {"Un modifié plus long", "Deux"}
+    assert len(appels) == 1

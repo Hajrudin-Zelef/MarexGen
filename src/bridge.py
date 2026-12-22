@@ -182,6 +182,10 @@ def navigateurs_disponibles():
 class Pont:
     """État du pont + boucle principale (cœur de ``boucle``)."""
 
+    # Délai maximal d'attente de l'import d'Open Interpreter à
+    # l'authentification (lot rapidité) ; injectable en test.
+    DELAI_IMPORT = 120.0
+
     def __init__(self, lecteur, ecrivain, injection=None):
         self.lecteur = lecteur
         self.ecrivain = ecrivain
@@ -195,6 +199,22 @@ class Pont:
         self.sortie = None                  # SortieEvenements
         self.voyant = None
         self.interpreter = self.injection.get("interpreter")
+        # Lot rapidité : l'import d'Open Interpreter (plusieurs secondes)
+        # tourne en arrière-plan dès la création du pont ; la boucle IPC
+        # démarre tout de suite et les commandes sans interpréteur
+        # (coffre_statut, settings_get, list_sessions…) répondent pendant
+        # l'import. Seul authenticate attend sa fin (attendre_interpreter).
+        # Chemin injection historique inchangé : un "interpreter" fourni
+        # directement ne déclenche aucun import.
+        self._import_evenement = None
+        self._import_erreur = None
+        self._import_echec_message = ""
+        importer = self.injection.get("import_interpreter")
+        if importer is not None and self.interpreter is None:
+            self._import_evenement = threading.Event()
+            threading.Thread(target=self._importer_interpreter,
+                             args=(importer,), daemon=True,
+                             name="pont-import").start()
         self.historique = []
         self.session_active = None
         self.sessions = self.injection.get("sessions")
@@ -536,6 +556,40 @@ class Pont:
                       source="autorisation")
 
     # ── authentification et moteur ──
+    def _importer_interpreter(self, importer):
+        """Thread d'arrière-plan : importe Open Interpreter sans bloquer l'IPC.
+        L'erreur éventuelle est conservée pour la réponse d'authentification,
+        jamais un crash du pont."""
+        try:
+            self.interpreter = importer()
+        except Exception as e:      # noqa : rapportée à authenticate
+            self._import_erreur = e
+        finally:
+            self._import_evenement.set()
+
+    def attendre_interpreter(self):
+        """Attend la fin de l'import d'arrière-plan (max DELAI_IMPORT).
+        True si l'interpréteur est prêt (ou déjà fourni par injection)."""
+        if self._import_evenement is None:
+            return True
+        if not self._import_evenement.wait(timeout=self.DELAI_IMPORT):
+            # Délai seul : PAS stocké dans _import_erreur, sinon un import qui
+            # finit plus tard resterait refusé pour toujours.
+            self._import_echec_message = (
+                f"import toujours en cours après {self.DELAI_IMPORT:.0f} s")
+            return False
+        if self._import_erreur is not None:
+            self._import_echec_message = str(self._import_erreur)
+            return False
+        # Une seule fois, à la fin de l'import : la session restaurée/ouverte
+        # avant n'a pas pu poser ses messages dans l'interpréteur. Une
+        # ré-authentification ultérieure ne doit pas écraser les messages vivants.
+        self._import_evenement = None
+        if self.session_active is not None and self.interpreter is not None:
+            self.interpreter.messages = list(
+                self.session_active.get("messages") or [])
+        return True
+
     def commande_authenticate(self, commande):
         mot_de_passe = commande.get("password") or ""
         chargeur = self.injection.get("load_coffre") or agent_chat.load_coffre
@@ -546,6 +600,14 @@ class Pont:
             return
         except Exception as e:      # noqa : coffre absent/illisible → même réponse d'UI
             self.repondre(commande, "auth_erreur", message=f"coffre indisponible : {e}")
+            return
+        if not self.attendre_interpreter():
+            # Import en échec/délai dépassé : même message qu'avant le lot
+            # rapidité, en auth_erreur — jamais de crash du pont.
+            self.repondre(
+                commande, "auth_erreur",
+                message=f"Open Interpreter non installé ({self._import_echec_message})"
+                        " : pip install open-interpreter")
             return
         if not self.authentifie and not self.construire_moteur(secrets):
             self.repondre(commande, "auth_erreur", message="Aucune clé API dans le coffre")
@@ -1260,15 +1322,15 @@ def main():
                         {"name": "erreur", "message": f"ligne invalide : {e}"}))
                     sys.stdout.buffer.flush()
 
-    injection = {}
-    try:
+    # Lot rapidité : l'import d'Open Interpreter part en arrière-plan
+    # (thread du Pont) et la boucle IPC démarre tout de suite — le premier
+    # écran répond sans attendre les imports lourds. Un import en échec
+    # ressort en auth_erreur à l'authentification, pas en crash.
+    def importer_interpreter():
         from interpreter import interpreter as interprete
-    except Exception as e:      # noqa : dépendance absente → message clair, pas de crash muet
-        ecrivain({"name": "erreur",
-                  "message": f"Open Interpreter non installé ({e}) : pip install open-interpreter"})
-        return 1
-    injection["interpreter"] = interprete
-    boucle(lecteur, ecrivain, injection)
+        return interprete
+
+    boucle(lecteur, ecrivain, {"import_interpreter": importer_interpreter})
     return 0
 
 

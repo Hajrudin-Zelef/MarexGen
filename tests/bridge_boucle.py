@@ -2532,3 +2532,83 @@ def test_lot1_autorisation_delai_expire_refus_explicite(pont, monkeypatch):
     assert fin["meta"]["code_execute"] is False
     assert any(ev.get("name") == "ligne_propre" and "refusée" in str(ev.get("texte"))
                for ev in p.evenements())
+
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot rapidité 2 : import Open Interpreter en arrière-plan
+# ═════════════════════════════════════════════════════════════════
+def test_lot2_coffre_statut_repond_pendant_import_lent(pont):
+    """L'IPC répond sans attendre l'import ; authenticate, lui, attend la
+    fin de l'import puis réussit."""
+    import threading as _threading
+    relacher = _threading.Event()
+    faux = FauxInterpreter()
+
+    def import_lent():
+        relacher.wait(timeout=5.0)
+        return faux
+
+    p = pont(interpreter=None, import_interpreter=import_lent)
+    # Commande sans interpréteur : réponse immédiate, import toujours en cours.
+    p.push({"name": "coffre_statut", "id": 1})
+    assert p.reponse(1)["name"] == "ok"
+    p.push({"name": "list_sessions", "id": 2})
+    assert p.reponse(2)["name"] == "ok"
+
+    # authenticate attend l'import : pas de réponse avant libération.
+    p.push({"name": "authenticate", "id": 3, "password": "op"})
+    time.sleep(0.3)
+    assert not any(ev.get("id") == 3 for ev in p.evenements())
+    relacher.set()
+    assert p.reponse(3)["name"] == "auth_ok"
+
+    # Le moteur construit sur l'interpréteur importé fonctionne.
+    p.push({"name": "send", "id": 4, "texte": "bonjour"})
+    assert p.reponse(4)["name"] == "ok"
+    assert p.nom("tour_fin")["meta"]["repondu"] is True
+
+
+def test_lot2_import_en_echec_auth_erreur_sans_crash(pont):
+    """Import en échec : auth_erreur avec le message historique, le pont
+    reste vivant et répond aux autres commandes."""
+    def import_casse():
+        raise ImportError("No module named 'interpreter'")
+
+    p = pont(interpreter=None, import_interpreter=import_casse)
+    p.push({"name": "coffre_statut", "id": 1})
+    assert p.reponse(1)["name"] == "ok"
+
+    p.push({"name": "authenticate", "id": 2, "password": "op"})
+    reponse = p.reponse(2)
+    assert reponse["name"] == "auth_erreur"
+    assert "Open Interpreter non installé" in reponse["message"]
+    assert "pip install open-interpreter" in reponse["message"]
+
+    # Toujours vivant après l'échec.
+    p.push({"name": "coffre_statut", "id": 3})
+    assert p.reponse(3)["name"] == "ok"
+
+
+def test_lot2_import_lent_delai_depasse_puis_reussit(pont, monkeypatch):
+    """Un import plus lent que DELAI_IMPORT : premier authenticate refusé,
+    mais le suivant réussit une fois l'import fini (le délai n'empoisonne
+    pas le pont)."""
+    import threading as _threading
+    monkeypatch.setattr(PontReel, "DELAI_IMPORT", 0.2)
+    relacher = _threading.Event()
+    faux = FauxInterpreter()
+
+    def import_lent():
+        relacher.wait(timeout=5.0)
+        return faux
+
+    p = pont(interpreter=None, import_interpreter=import_lent)
+    p.push({"name": "authenticate", "id": 1, "password": "op"})
+    rep = p.reponse(1)
+    assert rep["name"] == "auth_erreur"
+    assert "import toujours en cours" in rep["message"]
+    relacher.set()
+    time.sleep(0.1)
+    p.push({"name": "authenticate", "id": 2, "password": "op"})
+    assert p.reponse(2)["name"] == "auth_ok"
