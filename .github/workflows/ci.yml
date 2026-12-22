@@ -38,7 +38,7 @@ jobs:
       # Rien d'autre : open-interpreter/litellm/playwright ne sont pas
       # requis par les tests (faux moteur injecté).
       - name: Installer les dépendances de test
-        run: pip install cryptography==51.0.1 pytest
+        run: pip install cryptography==51.0.1 pytest pypdf==7.4.2
       - name: pytest
         run: pytest -q
 
