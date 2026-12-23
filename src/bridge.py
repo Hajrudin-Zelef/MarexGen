@@ -194,6 +194,59 @@ def navigateurs_disponibles():
     return sorted(dispos, key=NAVIGATEURS.index)
 
 
+# Lot 11f : script browse execute qui récupère les images produit.
+# browse snapshot ne montre pas les meta og:image ; ce script lit le DOM
+# via page.evaluate. Injecté tel quel dans la consigne CARTES ; SAM remplace
+# __PRODUITS__ par la liste JSON [{nom, url_fiche}] (une seule fois).
+JS_IMAGES = """
+const PRODUITS = __PRODUITS__;
+const resultats = {};
+const debut = Date.now();
+const reste = () => 38000 - (Date.now() - debut);  // sous --timeoutMs 45000 : garder les images déjà trouvées
+try {
+  for (const p of PRODUITS) {
+    let image = "";
+    try {
+      if (p.url_fiche && reste() > 5000) {
+        await page.goto(p.url_fiche, { waitUntil: "domcontentloaded", timeout: Math.min(12000, reste()) });
+        image = await page.evaluate(() => {
+          const meta = document.querySelector('meta[property="og:image"]')
+            || document.querySelector('meta[name="twitter:image"]');
+          const brut = meta ? (meta.getAttribute("content") || "") : "";
+          if (!brut) return "";
+          try { return new URL(brut, location.href).href; } catch (e) { return ""; }
+        });
+      }
+      if (!image && reste() > 5000) {
+        await page.goto(
+          "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(p.nom),
+          { waitUntil: "domcontentloaded", timeout: Math.min(12000, reste()) });
+        image = await page.evaluate(() => {
+          const img = Array.from(document.images).find(
+            (i) => (i.src || "").startsWith("https://encrypted-tbn"));
+          return img ? img.src : "";
+        });
+      }
+    } catch (e) {
+      image = "";  // erreur ou défi anti-robot : produit suivant, pas de nouvel essai
+    }
+    resultats[p.nom] = image && image.startsWith("https://") ? image : "";
+  }
+} finally {
+  try { await page.close(); } catch (e) {}
+}
+return JSON.stringify(resultats);
+""".strip()
+
+
+def preparer_script_images(produits):
+    """JS_IMAGES avec la liste produits injectée en JSON (remplacement unique)."""
+    import json as _json
+    assert JS_IMAGES.count("__PRODUITS__") == 1
+    return JS_IMAGES.replace(
+        "__PRODUITS__", _json.dumps(produits, ensure_ascii=False), 1)
+
+
 class Pont:
     """État du pont + boucle principale (cœur de ``boucle``)."""
 
@@ -1660,18 +1713,27 @@ class Pont:
             "acceptée) ; n'utilise JAMAIS ``` pour une carte (``` = code "
             "exécuté) ; sinon markdown normal ; jamais de carte pour une "
             "réponse courte.",
-            "CARTES comparaison — image produit : d'abord l'URL https de "
-            "l'image principale de la fiche produit déjà lue (meta og:image ou "
-            "image principale de la page officielle/revendeur). À défaut "
-            "seulement : cherche les images de secours de TOUS les produits "
-            "sans og:image en UNE seule exécution (une boucle browse Google "
-            "Images dans le même bloc de code, requête = nom exact du produit, "
-            "étape « # Étape : Cherche les images des produits »), lien https "
-            "direct de la première image qui montre bien CE produit (vignette "
-            "encrypted-tbn*.gstatic.com acceptée). Aucun téléchargement, "
-            "seulement l'URL ; jamais d'URL inventée ; rien de sûr → pas de "
-            "champ image. Si ton budget d'exécutions est presque épuisé, saute "
-            "l'image : la fiche part sans.",
+            "CARTES comparaison — images : avant d'écrire les cartes, étape "
+            "OBLIGATOIRE « # Étape : Cherche les images des produits », UNE "
+            "seule exécution pour tous les produits (sautée seulement si ton "
+            "budget d'exécutions est épuisé). UN seul appel browse execute "
+            "pour tous : le script JS ci-dessous reçoit la liste "
+            "[{\"nom\": ..., \"url_fiche\": ...}] (url_fiche = page produit "
+            "déjà consultée, \"\" si aucune) injectée en JSON par Python "
+            "(json.dumps(produits, ensure_ascii=False), remplacement de "
+            "__PRODUITS__ une seule fois, assert sur le compte). Il lit "
+            "og:image puis twitter:image sur la fiche, sinon la première "
+            "vignette encrypted-tbn de Google Images ; erreur ou défi "
+            "anti-robot sur un produit = image vide pour lui, jamais de "
+            "nouvel essai. Appel : subprocess.run([\"browse\", \"execute\", "
+            "\"--file\", \"-\", \"--timeoutMs\", \"45000\"], input=script, "
+            "capture_output=True, text=True, encoding=\"utf-8\", "
+            "errors=\"replace\", timeout=60), sans shell=True (--file - lit "
+            "le script sur stdin). Prends la dernière ligne de la sortie qui "
+            "commence par « { » et json.loads-la ; échec → aucune image. "
+            "Affiche un résumé court « produit → url ou (aucune) » ; aucune "
+            "URL inventée ; vide → pas de champ image. Script JS_IMAGES :\n"
+            + JS_IMAGES,
             "CARTES comparaison — ordre : une carte « fiche » PAR produit avec "
             "le lien image dans \"image\" ; puis, si utile, une carte "
             "« encadre » pour les points communs/différences, \"valeur\" "

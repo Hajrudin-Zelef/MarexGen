@@ -3130,3 +3130,35 @@ def test_l11d_synthese_pas_coupee_par_les_paliers_du_stop(pont, monkeypatch):
     p.push({"name": "stop", "id": 3}); p.reponse(3)
     p.nom("tour_fin")
     assert any("Synthèse : trouvé X" in str(m.get("content")) for m in faux.messages)
+
+
+def test_l11f_js_images_et_consigne(pont):
+    import shutil
+    import subprocess as sp
+    from bridge import JS_IMAGES, preparer_script_images
+    assert JS_IMAGES.strip()
+    assert "```" not in JS_IMAGES
+    for motif in ("return JSON.stringify", "og:image", "twitter:image",
+                  "encrypted-tbn", "page.close", "reste() > 5000"):
+        assert motif in JS_IMAGES
+    # Injection : guillemets et apostrophe dans le nom, remplacement unique.
+    produits = [{"nom": 'Canon "C3530" l\'imprimante', "url_fiche": "https://exemple.com/p"}]
+    script = preparer_script_images(produits)
+    assert "__PRODUITS__" not in script
+    assert 'Canon \\"C3530\\" l\'imprimante' in script
+    node = shutil.which("node")
+    if node:
+        enveloppe = "(async () => {\n" + script + "\n})"
+        r = sp.run([node, "--check", "-"], input=enveloppe,
+                   capture_output=True, text=True, timeout=30)
+        assert r.returncode == 0, r.stderr
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "compare"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "étape OBLIGATOIRE « # Étape : Cherche les images des produits »" in systeme
+    assert '"--file", "-"' in systeme or "--file" in systeme
+    assert "sans shell=True" in systeme
+    assert "og:image" in systeme and "encrypted-tbn" in systeme

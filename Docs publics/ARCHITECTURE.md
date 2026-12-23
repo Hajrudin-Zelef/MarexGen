@@ -234,3 +234,5 @@ simple/garde-fou si une étape a eu lieu (double appui = arrêt sec),
 étapes visibles côté frontend (tail réglable, repli « N étapes »).
 
 Lot 11e : consigne cartes comparaison (image og:image puis secours Google Images en une exécution, fiche par produit, encadre valeur courte, sources obligatoires), valeur auto selon longueur, fiche image 72 px contain no-referrer, <tool_result> rangé en étape hors fences, pluriels chat/Corpus.
+
+Lot 11f : images produit via browse execute --file - (JS_IMAGES dans bridge.py : og:image/twitter:image par page.evaluate, secours vignette encrypted-tbn Google Images, une exécution pour tous les produits, étape obligatoire avant les cartes).
