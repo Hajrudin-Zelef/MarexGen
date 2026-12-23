@@ -1686,7 +1686,17 @@ class Surveillant(threading.Thread):
 # Variante sans « DSML » vue avec deepseek-flash : <invoke name="run_code"><parameter name="code">…</parameter>.
 _RE_DSML_DEBUT = re.compile(r"<\s*(?:[｜|]+\s*DSML|invoke\s+name=)")
 _RE_DSML_LANGAGE = re.compile(r'name="language"[^>]*>\s*(\w+)\s*<')
-_RE_DSML_CODE = re.compile(r'parameter\s+name="code"[^>]*>(.*?)</[｜|\s]*(?:DSML[｜|\s]*)?parameter>', re.DOTALL)
+# Lot 11f-ter : les paramètres de code peuvent aussi s'appeler script,
+# command, input ou source (vue deepseek-flash).
+_RE_DSML_CODE = re.compile(r'parameter\s+name="(?:code|script|command|input|source)"[^>]*>(.*?)</[｜|\s]*(?:DSML[｜|\s]*)?parameter>', re.DOTALL)
+# Récupération d'un appel non fermé : dernière ouverture de paramètre de
+# code, puis fin de buffer = balises fermantes seules (variantes DSML
+# acceptées), sinon on garde le message « incomplet ».
+_RE_DSML_OUVERTURE = re.compile(r'parameter\s+name="(?:code|script|command|input|source)"[^>]*>')
+_RE_DSML_FIN = re.compile(
+    r"\s*(?:</[｜|\s]*(?:DSML[｜|\s]*)?parameter\s*>"
+    r"|</[｜|\s]*(?:DSML[｜|\s]*)?invoke\s*>"
+    r"|</\s*function_calls\s*>)+\s*$", re.IGNORECASE)
 
 
 def run_text_llm_corrige(llm, params):
@@ -1779,7 +1789,37 @@ def run_text_llm_corrige(llm, params):
             return
 
     if dsml:
-        yield {"type": "message", "content": "\n[Appel de code incomplet : rien n'a été exécuté.]"}
+        # Lot 11f-ter (GO propriétaire) : récupération d'un appel non fermé
+        # ou dont le paramètre de code porte un autre nom. On prend le texte
+        # après la dernière ouverture pertinente, on retire les balises
+        # fermantes restantes ; sinon message habituel.
+        recupere = None
+        ouvertures = list(_RE_DSML_OUVERTURE.finditer(buf))
+        if ouvertures:
+            reste = _RE_DSML_FIN.sub("", buf[ouvertures[-1].end():])
+            if reste.strip():
+                lang = _RE_DSML_LANGAGE.search(buf)
+                recupere = {"type": "code",
+                            "format": lang.group(1) if lang else "python",
+                            "content": reste.strip("\n") + "\n"}
+        # Trace : texte brut de l'appel (4000 car. max) dans un journal à
+        # côté d'agent_chat.py — plafond 200 Ko (on vide puis on réécrit),
+        # toute erreur d'écriture est ignorée : jamais bloquant.
+        try:
+            chemin = os.path.join(DOSSIER, "appels-incomplets.log")
+            etat = "récupéré" if recupere is not None else "perdu"
+            entete = "\n[%s] %s\n%s\n" % (
+                time.strftime("%Y-%m-%d %H:%M:%S"), etat, buf[:4000])
+            taille = os.path.getsize(chemin) if os.path.exists(chemin) else 0
+            with open(chemin, "w" if taille > 200 * 1024 else "a",
+                      encoding="utf-8") as f:
+                f.write(entete)
+        except Exception:      # noqa : journal best effort
+            pass
+        if recupere is not None:
+            yield recupere
+        else:
+            yield {"type": "message", "content": "\n[Appel de code incomplet : rien n'a été exécuté.]"}
         return
 
     if buf:                                           # fin de flux, buffer non vidé

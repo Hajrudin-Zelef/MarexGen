@@ -13,6 +13,8 @@ data/
 logs/
 coffre.enc
 coffre.enc.v1.bak
+# Trace des appels d'outil incomplets (lot 11f-ter) — données locales
+appels-incomplets.log
 *.bak
 # Artefacts d'assemblage portable (scripts/assembler-portable.ps1)
 MarexGen-portable/
