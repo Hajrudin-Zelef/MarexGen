@@ -44,17 +44,18 @@ dans `ARCHITECTURE.md`.
 | **Lot 12 — raccourci global + rappels** | ✅ codé (à tester sur Windows) | Ctrl+Espace (réglable, désactivable) affiche/cache le panneau compact partout ; « rappelle-moi … à 15 h » → `rappels.json`, bulle à l'heure même fenêtre cachée, bandeau dans la conversation, rappels manqués signalés au démarrage, panneau Rappels (liste, ajout, suppression, raccourci) |
 | **Contrôle automatique** | ✅ livré | `.github/workflows/ci.yml` : pytest + Go (vet/test/race/intégration) + Vitest/lint/build à chaque push sur `main` |
 
-## 2. Santé (vérifications automatisées, dernier passage)
+## 2. Santé (vérifications automatisées, dernier passage : 2026-12-23)
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **256 passed**, 1 skipped |
+| `venv/bin/pytest -q` | **283 passed** |
 | `go test ./...` / `-race` | **ok** (6 packages) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` + `GOOS=windows go vet/build` | **clean** |
-| `npm test -- run` | **256 passed**, exit 0 |
+| `npm test -- run` | **281 passed**, exit 0 |
 | `npm run build` | **exit 0** |
-| `npm run lint` (oxlint) | **exit 0** (2 warnings préexistants : fast-refresh dans `Modeles.tsx` / `BarreSaisie.tsx`) |
+| `npm run lint` (oxlint) | **exit 0** (4 warnings fast-refresh : `Etapes`, `Cartes`, `Modeles`, `BarreSaisie`) |
+| CI GitHub Actions (push `main`) | **success** — `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |
 
 ## 3. Limites connues (assumées)
 

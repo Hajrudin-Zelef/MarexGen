@@ -37,7 +37,11 @@ MarexGen ne le réinvente pas — **il l'enveloppe** :
 
 | | |
 |---|---|
-| 💬 **Chat streaming** | réponses en direct, code écrit sous tes yeux, sortie d'exécution intégrée, ligne méta (modèle · temps · tokens · cache · coût) |
+| 💬 **Chat streaming** | réponses en direct, code écrit sous tes yeux, sortie d'exécution intégrée, ligne méta (modèle · temps · tokens · cache · coût), étapes lisibles (3 dernières lignes de sortie) et arrêt net en 15 s |
+| 🗂️ **Corpus de documents** | tes PDF/Word/Markdown rangés dans 5 tiroirs, indexés automatiquement ; l'agent cite fichier + page, cartes de comparaison avec images et sources |
+| ✅ **Tâches & résumé du matin** | liste de tâches dans l'app + résumé quotidien (bulle, une fois par jour après 6 h) |
+| 🔔 **Rappels & raccourci** | rappels avec bulles Windows (rattrapés si l'app était fermée) ; raccourci global **Ctrl+Espace** (réglable) |
+| 🪟 **Fenêtre compacte / icône tray** | panneau étroit toujours au premier plan, zoom 70–160 %, transparence, barre mini automatique, icône près de l'horloge + démarrage automatique |
 | 🧵 **Scrollback façon OpenCode** | blocs d'activité mis à jour sur place, suivi auto, gel de la vue si tu remontes, indicateur « nouveau contenu ↓ », blocs de code longs pliables |
 | 🗂️ **Sessions persistées** | sauvegardées après chaque tour, rouvrables avec tout le contexte, renommables, supprimables ; reprise après actualisation |
 | 🧠 **Mémoire** | mémoire **par session**, consultable et modifiable depuis l'app |
