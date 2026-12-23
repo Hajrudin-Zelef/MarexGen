@@ -3299,3 +3299,36 @@ def test_l11h_reserves_par_flux_et_ordre():
     noms = [e["name"] for e in emis]
     assert noms == ["statut", "texte_delta", "exec_output", "ligne"]
     assert emis[1]["texte"] == "Avant le code" and emis[2]["texte"] == "sortie 1"
+
+
+# ── lot 11h-bis : caractère de SAM ───────────────────────────────────────────
+def _verifier_caractere(systeme, mode):
+    """La ligne CARACTÈRE est en tête, dans les deux modes, avant SÉCURITÉ."""
+    assert "CARACTÈRE : tu es franc et honnête" in systeme, mode
+    assert systeme.index("CARACTÈRE :") < systeme.index("SÉCURITÉ ("), mode
+    assert "Je ne sais pas" in systeme, mode
+    assert "tu distingues clairement ce que tu as vérifié" in systeme, mode
+
+
+def test_l11hbis_caractere_en_tete_des_consignes(pont):
+    p = pont()
+    authentifier(p, 1)
+    # Mode normal.
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin", depuis=depart)
+    _verifier_caractere(p.interpreter().system_message, "normal")
+    # Mode Godmode.
+    p.push({"name": "godmode_definir", "id": 3, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(3)["name"] == "ok"
+    p.push({"name": "send", "id": 4, "texte": "/hajrudin"})
+    p.reponse(4)
+    p.push({"name": "send", "id": 5, "texte": "godmode-secret-12"})
+    p.reponse(5)
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "salut"})
+    p.reponse(6)
+    p.nom("tour_fin", depuis=depart)
+    _verifier_caractere(p.interpreter().system_message, "Godmode")

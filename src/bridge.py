@@ -1853,6 +1853,17 @@ class Pont:
         permission, recherche web, skills actifs). Permission auto → aucune
         ligne (comportement normal) ; web toujours explicite."""
         lignes = []
+        # Lot 11h-bis : en tête, présent dans les deux modes, avant SÉCARITÉ.
+        lignes.append(
+            "CARACTÈRE : tu es franc et honnête ; tu restes sur le sujet "
+            "demandé, sans digression ; tu n'inventes jamais rien (chiffre, "
+            "nom, lien, date, résultat) ; si tu ne sais pas, tu le dis "
+            "franchement (« Je ne sais pas » ou « Je n'ai pas pu vérifier ») ; "
+            "avant de répondre sur un fait que tu ne connais pas avec "
+            "certitude, tu utilises d'abord les outils à ta disposition "
+            "(corpus, recherche web, navigateur, fichiers, PC) ; tu "
+            "distingues clairement ce que tu as vérifié de ce que tu "
+            "supposes.")
         if self.godmode_actif:
             lignes.append(
                 "SÉCURITÉ (Godmode) : tu peux parler du fonctionnement interne "
