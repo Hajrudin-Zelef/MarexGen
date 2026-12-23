@@ -3332,3 +3332,76 @@ def test_l11hbis_caractere_en_tete_des_consignes(pont):
     p.reponse(6)
     p.nom("tour_fin", depuis=depart)
     _verifier_caractere(p.interpreter().system_message, "Godmode")
+
+
+# ── correctifs post-11h : créateur, godmode par session ──────────────────────
+def test_createur_hajrudin_dans_les_deux_modes(pont):
+    """B : le modèle sait qui l'a créé (nom + société), mode normal ET
+    Godmode, avant la ligne SÉCURITÉ."""
+    p = pont()
+    authentifier(p, 1)
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin", depuis=depart)
+    systeme = p.interpreter().system_message
+    assert "Hajrudin Zelef KMA" in systeme, "normal : nom du créateur"
+    assert "Marexsoft Corporation" in systeme, "normal : société"
+    assert systeme.index("Hajrudin Zelef KMA") < systeme.index("SÉCURITÉ ("), \
+        "normal : avant SÉCURITÉ"
+    # Mode Godmode.
+    p.push({"name": "godmode_definir", "id": 3, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(3)["name"] == "ok"
+    p.push({"name": "send", "id": 4, "texte": "/hajrudin"})
+    p.reponse(4)
+    p.push({"name": "send", "id": 5, "texte": "godmode-secret-12"})
+    p.reponse(5)
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "salut"})
+    p.reponse(6)
+    p.nom("tour_fin", depuis=depart)
+    systeme = p.interpreter().system_message
+    assert "Hajrudin Zelef KMA" in systeme, "Godmode : nom du créateur"
+    assert systeme.index("Hajrudin Zelef KMA") < systeme.index("SÉCURITÉ ("), \
+        "Godmode : avant SÉCURITÉ"
+
+
+def test_godmode_par_session_signal_off(pont, tmp_path):
+    """D : le Godmode vit dans la session où il a été déverrouillé — toute
+    nouvelle session ou ouverture d'une autre session émet
+    godmode {actif:false} pour resynchroniser l'interface."""
+    from bridge_sessions import Sessions
+    store = Sessions(str(tmp_path / "sessions"))
+    seme = store.creer()
+    store.sauver(seme)
+    initiale = seme["id"]
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(2)["name"] == "ok"
+
+    def deverrouiller(cid):
+        p.push({"name": "send", "id": cid, "texte": "/hajrudin"})
+        p.reponse(cid)
+        p.push({"name": "send", "id": cid + 1, "texte": "godmode-secret-12"})
+        p.reponse(cid + 1)
+        assert any(e.get("name") == "godmode" and e.get("actif")
+                   for e in p.evenements()), "godmode doit être actif"
+
+    # 1) nouvelle session → signal off.
+    deverrouiller(10)
+    depart = len(p.evenements())
+    p.push({"name": "new_session", "id": 20})
+    assert p.reponse(20)["name"] == "ok"
+    assert any(e.get("name") == "godmode" and e.get("actif") is False
+               for e in p.evenements()[depart:]), "new_session : godmode off émis"
+
+    # 2) ouverture d'une autre session → signal off.
+    deverrouiller(30)
+    depart = len(p.evenements())
+    p.push({"name": "open_session", "id": 40, "session": initiale})
+    assert p.reponse(40)["name"] == "ok"
+    assert any(e.get("name") == "godmode" and e.get("actif") is False
+               for e in p.evenements()[depart:]), "open_session : godmode off émis"

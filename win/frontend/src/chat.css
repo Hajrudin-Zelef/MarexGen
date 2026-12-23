@@ -774,8 +774,13 @@
   background: var(--surface);
   border: 1px solid var(--bordure);
   border-radius: 8px;
-  padding: 6px 6px;
-  max-width: 200px;
+  padding: 3px 6px; /* plus court : aligné sur le champ de saisie */
+  max-width: 150px; /* borné : les libellés longs tronquent */
+  min-width: 64px;
+  flex: 0 1 auto; /* responsive : rétrécit avec la barre */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -1702,3 +1707,5 @@
 /* Lot 11h : Godmode + bulle système */
 .champ-message.godmode-actif{outline:2px solid #d4a017;outline-offset:1px;border-radius:8px}
 .bulle-systeme{display:flex;justify-content:space-between;gap:10px;border:1px solid var(--bordure);border-radius:10px;padding:9px 12px;margin:8px 0;background:var(--surface)}
+/* Alerte (secret, godmode) : texte rouge + icône à côté. */
+.bulle-systeme.bulle-alerte{color:var(--erreur);border-color:var(--erreur);background:color-mix(in srgb, var(--erreur) 10%, var(--surface))}

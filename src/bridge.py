@@ -1178,8 +1178,12 @@ class Pont:
             if session is None:
                 self.repondre(commande, "erreur", message="session inconnue")
                 return
+            etait = self.godmode_actif or self.attente_mot_de_passe
             self.godmode_actif = False
             self.attente_mot_de_passe = False
+            # Godmode par session (post-11h) : prévenir l'interface.
+            if etait:
+                self.emettre({"name": "godmode", "actif": False, "attente": False})
             self.activer_session(session)
             self.repondre(commande, titre=session.get("titre", ""))
         except Exception as e:      # noqa : une commande reçoit toujours une réponse
@@ -1203,8 +1207,12 @@ class Pont:
         """Comme le /reset du CLI : SESSION_OPENCODE régénéré, conversation vidée."""
         try:
             session = self.sessions.creer()
+            etait = self.godmode_actif or self.attente_mot_de_passe
             self.godmode_actif = False
             self.attente_mot_de_passe = False
+            # Godmode par session (post-11h) : prévenir l'interface.
+            if etait:
+                self.emettre({"name": "godmode", "actif": False, "attente": False})
             if self.interpreter is not None:
                 self.interpreter.messages = []
             self.historique = []
@@ -1864,6 +1872,11 @@ class Pont:
             "(corpus, recherche web, navigateur, fichiers, PC) ; tu "
             "distingues clairement ce que tu as vérifié de ce que tu "
             "supposes.")
+        # Lot post-11h : le modèle connaît son créateur (demande fréquente).
+        lignes.append(
+            "CRÉATEUR : tu as été créé par Hajrudin Zelef KMA, de la société "
+            "Marexsoft Corporation ; si on te le demande (qui t'a fait), tu "
+            "le dis simplement.")
         if self.godmode_actif:
             lignes.append(
                 "SÉCURITÉ (Godmode) : tu peux parler du fonctionnement interne "

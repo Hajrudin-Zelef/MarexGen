@@ -3,8 +3,13 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
 import { app, surDepotFichiers } from './wails'
 
+// Props du dernier Chat monté : vérifie le témoin « reprise » (item accueil).
+let propsChat: Record<string, unknown> | undefined
 vi.mock('./Chat', () => ({
-  default: () => <div>Chat monté</div>,
+  default: (p: Record<string, unknown>) => {
+    propsChat = p
+    return <div>Chat monté</div>
+  },
 }))
 vi.mock('./Login', () => ({
   default: ({ onReussite }: { onReussite: () => void }) => (
@@ -26,6 +31,7 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
   vi.resetAllMocks()
+  propsChat = undefined
 })
 
 describe('reprise après actualisation (reste sur la page)', () => {
@@ -137,5 +143,43 @@ describe('glisser-déposer : retour visible (correctif)', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('accueil au démarrage (pas la dernière session)', () => {
+  it('login frais : Chat reçoit reprise=false (on atterrit sur l’accueil)', async () => {
+    vi.mocked(app.CoffreExiste).mockResolvedValue(true)
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Se connecter' }))
+
+    expect(await screen.findByText('Chat monté')).toBeTruthy()
+    expect(propsChat).toMatchObject({ reprise: false })
+  })
+
+  it('reprise après actualisation : Chat reçoit reprise=true (session rouverte)', async () => {
+    localStorage.setItem('marexgen:connecte', '1')
+    vi.mocked(app.SessionRetenue).mockResolvedValue(true)
+
+    render(<App />)
+
+    expect(await screen.findByText('Chat monté')).toBeTruthy()
+    expect(propsChat).toMatchObject({ reprise: true })
+  })
+
+  it('déconnexion puis reconnexion : reprise repasse à false', async () => {
+    localStorage.setItem('marexgen:connecte', '1')
+    vi.mocked(app.SessionRetenue).mockResolvedValue(true)
+    vi.mocked(app.CoffreExiste).mockResolvedValue(true)
+
+    render(<App />)
+    await screen.findByText('Chat monté')
+    const props = propsChat as unknown as { surDeconnexion: () => void }
+    act(() => props.surDeconnexion())
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Se connecter' }))
+
+    expect(await screen.findByText('Chat monté')).toBeTruthy()
+    expect(propsChat).toMatchObject({ reprise: false })
   })
 })

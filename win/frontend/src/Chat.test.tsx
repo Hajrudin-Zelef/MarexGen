@@ -13,6 +13,7 @@ vi.mock('./wails', () => ({
     Authentifier: vi.fn(),
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
+    SessionRetenue: vi.fn(),
     GodmodeDefinir: vi.fn(),
     GodmodeDeverrouiller: vi.fn(),
     GodmodeVerrouiller: vi.fn(),
@@ -2171,10 +2172,23 @@ describe('reprise de session après actualisation', () => {
     )
   })
 
-  it('rouvre la session mémorisée au montage, sans ressaisie', async () => {
+  it('login frais : la session mémorisée n’est pas rouverte (accueil)', async () => {
     localStorage.setItem('marexgen:session_active', 's9')
     vi.mocked(app.ListerSessions).mockResolvedValue([])
     await connecter()
+
+    // connecter() attend déjà la fin du montage (ParametresLire) : si
+    // l'auto-ouverture existait encore, OuvrirSession serait déjà appelé.
+    expect(app.OuvrirSession).not.toHaveBeenCalled()
+  })
+
+  it('reprise (marque + Go vivant) : la session mémorisée est rouverte', async () => {
+    localStorage.setItem('marexgen:connecte', '1')
+    localStorage.setItem('marexgen:session_active', 's9')
+    vi.mocked(app.SessionRetenue).mockResolvedValue(true)
+    vi.mocked(app.ListerSessions).mockResolvedValue([])
+
+    render(<App />)
 
     await waitFor(() => expect(app.OuvrirSession).toHaveBeenCalledWith('s9'))
   })
@@ -3214,5 +3228,19 @@ describe('lot 11h : sécurité et Godmode', () => {
     await waitFor(() =>
       expect(screen.getByPlaceholderText('Envoyer un message…').className).not.toContain('godmode-actif'),
     )
+  })
+})
+
+describe('alerte secret visible (rouge + icône)', () => {
+  it('la bulle du secret porte l’icône ⚠️ et la classe rouge', async () => {
+    await connecter()
+
+    emettre('secret_bloque')
+
+    const message = await screen.findByText(/Ce message contient un secret/)
+    const bulle = message.closest('div.bulle-systeme')
+    expect(bulle).toBeTruthy()
+    expect(bulle?.className).toContain('bulle-alerte')
+    expect(bulle?.textContent).toContain('⚠️')
   })
 })

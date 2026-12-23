@@ -35,6 +35,9 @@ function marqueConnue(): boolean {
 export default function App() {
   const [connecte, setConnecte] = useState(false)
   const [reprise, setReprise] = useState(() => marqueConnue())
+  // Accueil au démarrage (post-11h) : vrai seulement si on arrive par
+  // la reprise Go ; un login frais → Chat sur l'accueil, pas la dernière session.
+  const [enReprise, setEnReprise] = useState(false)
   // Premier lancement : null = question posée au pont, true = coffre absent.
   const [sansCoffre, setSansCoffre] = useState<boolean | null>(null)
   // Modes de fenêtre (lots 7/7b) : état tenu par Go, signalé par
@@ -94,7 +97,10 @@ export default function App() {
     app
       .SessionRetenue()
       .then((ok) => {
-        if (vivant && ok) setConnecte(true)
+        if (vivant && ok) {
+          setConnecte(true)
+          setEnReprise(true)
+        }
       })
       .catch(() => undefined)
       .finally(() => {
@@ -138,6 +144,7 @@ export default function App() {
         <PremierLancement
           onReussite={() => {
             marquerConnexion()
+            setEnReprise(false) // login frais → accueil
             setConnecte(true)
           }}
         />
@@ -147,6 +154,7 @@ export default function App() {
       <Login
         onReussite={() => {
           marquerConnexion()
+          setEnReprise(false) // login frais → accueil (jamais la dernière session)
           setConnecte(true)
         }}
       />
@@ -169,6 +177,7 @@ export default function App() {
         </div>
       )}
       <Chat
+        reprise={enReprise}
         depot={depot}
         modeFenetre={modeFenetre}
         opacite={opacite}

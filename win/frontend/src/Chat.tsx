@@ -120,13 +120,16 @@ export interface DepotFichiers {
 
 interface ProprietesChat {
   surDeconnexion: () => void
+  // true uniquement en reprise après actualisation (App) : un login frais
+  // n'ouvre pas la dernière session, on reste sur l'accueil.
+  reprise?: boolean
   depot?: DepotFichiers | null
   modeFenetre?: ModeFenetre
   opacite?: number
   surOpacite?: (n: number) => void
 }
 
-export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite = 100, surOpacite, depot = null }: ProprietesChat) {
+export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'complet', opacite = 100, surOpacite, depot = null }: ProprietesChat) {
   const compact = modeFenetre !== 'complet'
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
@@ -735,11 +738,12 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
     app.StatutDictee().then(setStatutDictee).catch(() => {
       setStatutDictee({ disponible: false })
     })
-    // Reprise après actualisation : la session mémorisée est rouverte (le
-    // pont la recharge depuis le disque ; id inconnu → erreur pont, sans crash).
-    const reprise = sessionMemorisee()
-    if (reprise) ouvrirSession(reprise)
-  }, [rafraichirSessions, ouvrirSession])
+    // Reprise après actualisation UNIQUEMENT (témoin reprise d'App) : la
+    // session mémorisée est rouverte sans ressaisie (id inconnu → erreur
+    // pont, sans crash). Un login frais atterrit sur l'accueil.
+    const memorisee = sessionMemorisee()
+    if (reprise && memorisee) ouvrirSession(memorisee)
+  }, [rafraichirSessions, ouvrirSession, reprise])
 
   // réglages persistés : lus une fois au montage, appliqués avant les
   // interactions (thème/palette + bascules web/permission pré-remplies).
@@ -1685,8 +1689,8 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
           </div>
         ))}
         {bulleSysteme && (
-          <div className="bulle-systeme" role="status">
-            <span>{bulleSysteme}</span>
+          <div className="bulle-systeme bulle-alerte" role="status">
+            <span>⚠️ {bulleSysteme}</span>
             <button type="button" onClick={() => setBulleSysteme(null)}>
               Fermer
             </button>
