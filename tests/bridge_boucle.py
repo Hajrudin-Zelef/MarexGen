@@ -3471,3 +3471,23 @@ def test_l13_masquage_cle_et_garde(pont):
     assert code_touche_fichier_protege("import os; print(os.environ['MAREXGEN_NWS_CLE'])")
     assert code_touche_fichier_protege("print(os.environ)")
     assert code_touche_fichier_protege("open('secrets/nws.cle')")
+
+
+def test_l13_permission_web_pointe_vers_recherche_rapide(pont, monkeypatch):
+    """La ligne RECHERCHE WEB du tour ne doit plus envoyer vers Chromium
+    quand la recherche rapide est active : elle pointe vers web.py, browse
+    restant pour ouvrir les pages et agir."""
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "cle-nws-test-1234")
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    ligne = next(l for l in systeme.splitlines() if "RECHERCHE WEB :" in l)
+    assert "web.py" in ligne or "rapide" in ligne.lower(), ligne
+    assert "ouvrir Chromium quand c'est utile" not in systeme, \
+        "la ligne d'avant-lot-13 concurrence encore web.py"
+    # la voie navigateur/browse reste instruite pour ouvrir les pages et
+    # agir (forme selon l'installation de browse — absente en test).
+    assert "NAVIGATEUR" in systeme

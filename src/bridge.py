@@ -1898,11 +1898,14 @@ class Pont:
             self._nws_env_perime = False
             self._terminer_noyau()
 
+    def web_rapide_actif(self):
+        """Recherche rapide disponible (clé transmise + interrupteur) — lot 13."""
+        return (bool(self.parametres.get("nws_actif", True))
+                and bool(os.environ.get("MAREXGEN_NWS_CLE")))
+
     def consignes_web(self):
         """Lot 13 : rôles web.py (rapide) vs browse (complexe/visuel)."""
-        if not self.parametres.get("nws_actif", True):
-            return []
-        if not os.environ.get("MAREXGEN_NWS_CLE"):
+        if not self.web_rapide_actif():
             return []
         python = sys.executable or "python"
         web = os.path.join(RACINE, "src", "web.py")
@@ -1987,8 +1990,17 @@ class Pont:
             lignes.append("PERMISSION : ÉCRITURE — avant toute écriture, demande "
                           "l'autorisation (un volet de validation s'affichera).")
         if self.parametres.get("web_defaut", True):
-            lignes.append("RECHERCHE WEB : activée pour ce tour — "
-                          "tu peux ouvrir Chromium quand c'est utile.")
+            if self.web_rapide_actif():
+                # Lot 13 : ne pas concurrencer web.py avec l'ancienne ligne
+                # qui envoyait chercher dans Chromium.
+                lignes.append(
+                    "RECHERCHE WEB : activée pour ce tour — pour chercher "
+                    "sur internet et vérifier un fait, la recherche rapide "
+                    "(web.py) d'abord ; ouvre Chromium/browse pour ouvrir "
+                    "les pages, agir et contrôler visuellement.")
+            else:
+                lignes.append("RECHERCHE WEB : activée pour ce tour — "
+                              "tu peux ouvrir Chromium quand c'est utile.")
         else:
             lignes.append("RECHERCHE WEB : désactivée pour ce tour — "
                           "n'ouvre pas Chromium, reste sur ce qui est local.")
