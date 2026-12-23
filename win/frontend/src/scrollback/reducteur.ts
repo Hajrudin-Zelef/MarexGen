@@ -67,6 +67,7 @@ export type EvenementScrollback =
   | { type: 'sessionChargee' }
   | { type: 'chargerTranscript'; messages: MessageTranscript[] }
   | { type: 'messageUtilisateur'; texte: string }
+  | { type: 'retirerDernierMessageUtilisateur' }
   | { type: 'utilisateurRemonte' }
   | { type: 'retourAuBas' }
 
@@ -258,6 +259,14 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
         ...etat.blocs,
         { id: prochaineId(etat.blocs, 'message'), genre: 'message', contenu: evenement.texte, fige: true, role: 'user' },
       ])
+
+    case 'retirerDernierMessageUtilisateur': {
+      // Lot 11h : message refusé par le pont (secret détecté) → retiré de
+      // l'écran, il n'a jamais été envoyé ni enregistré.
+      const i = etat.blocs.map((b) => b.genre === 'message' && b.role === 'user').lastIndexOf(true)
+      if (i < 0) return etat
+      return { ...etat, blocs: [...etat.blocs.slice(0, i), ...etat.blocs.slice(i + 1)] }
+    }
 
     case 'utilisateurRemonte':
       if (!etat.suiviAuto) return etat

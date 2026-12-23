@@ -5,6 +5,8 @@ import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, Secti
 import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
+import { useState } from 'react'
+import { app } from '../../wails'
 import './parametres.css'
 
 interface ParametresProps {
@@ -221,6 +223,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 onChange={(e) => surParametre('lignes_apercu', Number(e.target.value))}
               />
             </div>
+            <h3>Sécurité</h3>
+            <SecuriteGodmode />
           </section>
         )}
 
@@ -602,6 +606,51 @@ export default function Parametres({ parametres, surParametre, modeles, competen
           </section>
         )}
       </div>
+    </div>
+  )
+}
+
+function SecuriteGodmode() {
+  const [nouveau, setNouveau] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [coffre, setCoffre] = useState('')
+  const [ancien, setAncien] = useState('')
+  const [message, setMessage] = useState('')
+  return (
+    <div>
+      <Note>
+        Mot de passe Godmode (12 caractères minimum) : déverrouille /hajrudin.
+        Le mot de passe du coffre est exigé ; pour changer, aussi l'ancien.
+      </Note>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="godmode-nouveau">Nouveau mot de passe Godmode</label>
+        <input id="godmode-nouveau" type="password" value={nouveau} onChange={(e) => setNouveau(e.target.value)} />
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="godmode-confirmation">Confirmation</label>
+        <input id="godmode-confirmation" type="password" value={confirmation} onChange={(e) => setConfirmation(e.target.value)} />
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="godmode-coffre">Mot de passe du coffre</label>
+        <input id="godmode-coffre" type="password" value={coffre} onChange={(e) => setCoffre(e.target.value)} />
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="godmode-ancien">Ancien mot de passe Godmode (si déjà défini)</label>
+        <input id="godmode-ancien" type="password" value={ancien} onChange={(e) => setAncien(e.target.value)} />
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          if (nouveau.length < 12) { setMessage('12 caractères minimum'); return }
+          if (nouveau !== confirmation) { setMessage('Confirmation différente'); return }
+          void app.GodmodeDefinir(nouveau, coffre, ancien)
+          setNouveau(''); setConfirmation(''); setCoffre(''); setAncien('')
+          setMessage('Demande envoyée au pont')
+        }}
+      >
+        Définir le mot de passe Godmode
+      </button>
+      {message && <Note>{message}</Note>}
     </div>
   )
 }

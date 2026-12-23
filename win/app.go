@@ -603,6 +603,21 @@ func (a *App) Arreter() {
 	a.envoyer(map[string]any{"name": "stop"})
 }
 
+// Godmode (lot 11h) : vérifié par le pont, jamais par le modèle.
+func (a *App) GodmodeDefinir(password, passwordCoffre, ancien string) {
+	a.envoyer(map[string]any{"name": "godmode_definir", "password": password,
+		"password_coffre": passwordCoffre, "ancien": ancien})
+}
+func (a *App) GodmodeDeverrouiller(password string) {
+	a.envoyer(map[string]any{"name": "godmode_deverrouiller", "password": password})
+}
+func (a *App) GodmodeVerrouiller() {
+	a.envoyer(map[string]any{"name": "godmode_verrouiller"})
+}
+func (a *App) GodmodeStatut() {
+	a.envoyer(map[string]any{"name": "godmode_statut"})
+}
+
 // RelancerPont relance manuellement le pont depuis l'état épuisé du
 // superviseur (bouton « Relancer l'agent », lot stabilité) puis ré-authentifie
 // le nouveau pont comme après un crash. Sans effet si la supervision est

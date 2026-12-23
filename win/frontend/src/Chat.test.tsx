@@ -13,6 +13,10 @@ vi.mock('./wails', () => ({
     Authentifier: vi.fn(),
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
+    GodmodeDefinir: vi.fn(),
+    GodmodeDeverrouiller: vi.fn(),
+    GodmodeVerrouiller: vi.fn(),
+    GodmodeStatut: vi.fn(),
     RelancerPont: vi.fn(),
     BasculerCompact: vi.fn(),
     CacherFenetre: vi.fn(),
@@ -3178,5 +3182,37 @@ describe('lot 11g : 4 nouvelles cartes', () => {
     })
     expect(await screen.findByText(/sans titre/)).toBeTruthy()
     expect(document.querySelector('.carte-statuts')).toBeNull()
+  })
+})
+
+describe('lot 11h : sécurité et Godmode', () => {
+  it('secret_bloque retire le message de l\'écran et rend la saisie', async () => {
+    await connecter()
+    const champ = screen.getByPlaceholderText('Envoyer un message…') as HTMLInputElement
+    fireEvent.change(champ, { target: { value: 'ma clé sk-or-v1-abcdef0123456789abcdef01' } })
+    fireEvent.submit(champ.closest('form') as HTMLFormElement)
+    emettre('secret_bloque')
+    expect(await screen.findByText(/Ce message contient un secret/)).toBeTruthy()
+    await waitFor(() =>
+      expect((screen.getByPlaceholderText('Envoyer un message…') as HTMLInputElement).value).toContain('sk-or-v1-'),
+    )
+    expect(screen.queryByText(/ma clé sk-or-v1/)).toBeNull()
+  })
+
+  it('bulle secret_bloque et composer mot de passe contour or', async () => {
+    await connecter()
+    emettre('secret_bloque')
+    expect(await screen.findByText(/Ce message contient un secret/)).toBeTruthy()
+    emettre('godmode', { actif: false, attente: true })
+    const champ = await screen.findByPlaceholderText('Mot de passe Godmode')
+    expect(champ.getAttribute('type')).toBe('password')
+    expect(champ.className).toContain('godmode-actif')
+    emettre('godmode', { actif: true, attente: false })
+    const champ2 = await screen.findByPlaceholderText('Envoyer un message…')
+    expect(champ2.className).toContain('godmode-actif')
+    emettre('godmode', { actif: false, attente: false })
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText('Envoyer un message…').className).not.toContain('godmode-actif'),
+    )
   })
 })

@@ -238,3 +238,5 @@ Lot 11e : consigne cartes comparaison (image og:image puis secours Google Images
 Lot 11f : images produit via browse execute --file - (JS_IMAGES dans bridge.py : og:image/twitter:image par page.evaluate, secours vignette encrypted-tbn Google Images, une exécution pour tous les produits, étape obligatoire avant les cartes).
 
 Lot 11g : cartes schema/liste/statuts/chiffres (limites par troncature, icone = premier graphème Intl.Segmenter), encadre comparaison valeur des deux produits, consigne émojis modérés.
+
+Lot 11h : bridge_securite.py (détection/masquage secrets, réserve de flux anti-coupure, garde fichiers protégés), Godmode /hajrudin vérifié par le pont (scrypt, blocage 3 échecs/5 min, défense attente_mot_de_passe), consignes strictes/Godmode.

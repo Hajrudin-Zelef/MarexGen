@@ -131,6 +131,10 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
+  const [godmodeAttente, setGodmodeAttente] = useState(false)
+  const [godmodeActif, setGodmodeActif] = useState(false)
+  const [bulleSysteme, setBulleSysteme] = useState<string | null>(null)
+  const dernierEnvoiBrut = useRef('')
   const [zoom, setZoom] = useState(lireZoom)
   const changerZoom = useCallback((n: number) => {
     const z = bornerZoom(n)
@@ -604,6 +608,20 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
         // session sur disque, la colonne gauche doit le refléter.
         void rafraichirSessions()
       }),
+      souscrire('pont:secret_bloque', () => {
+        // Le message n'est jamais parti : on le retire de l'écran et on rend
+        // la saisie pour que l'utilisateur retire le secret.
+        envoyer({ type: 'retirerDernierMessageUtilisateur' })
+        setTexteSaisi(dernierEnvoiBrut.current)
+        setBulleSysteme(
+          "Ce message contient un secret (clé, mot de passe ou jeton). Je ne l'ai pas envoyé. Considère-le comme exposé et révoque-le. Pour stocker un secret, utilise le Coffre dans Paramètres.",
+        )
+      }),
+      souscrire('pont:godmode', (d: Record<string, unknown>) => {
+        setGodmodeActif(Boolean(d.actif))
+        setGodmodeAttente(Boolean(d.attente))
+        if (d.message) setBulleSysteme(String(d.message))
+      }),
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
         setSuiteProposee(true)
@@ -933,6 +951,15 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
   // « message » (envoyé avec les pièces jointes, à vider).
   const envoyerMessage = useCallback(
     (texte: string, pieces?: { collage: Collage | null; fichiers: Fichier[] }): 'slash' | 'message' => {
+      if (godmodeAttente) {
+        void app.GodmodeDeverrouiller(texte)
+        return 'slash'
+      }
+      if (texte.trim() === '/hajrudin' || texte.trim() === '/hajrudin off') {
+        app.EnvoyerMessage(texte.trim())
+        return 'slash'
+      }
+      dernierEnvoiBrut.current = texte
       const analyse = analyserSlash(texte.trim())
       if (analyse?.litteral !== undefined) {
         texte = analyse.litteral
@@ -947,7 +974,7 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
       envoyer({ type: 'messageUtilisateur', texte })
       return 'message'
     },
-    [executerSlash],
+    [executerSlash, godmodeAttente],
   )
 
   // ── lot 10 : fichiers joints et presse-papiers ──
@@ -1657,7 +1684,21 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
             </div>
           </div>
         ))}
+        {bulleSysteme && (
+          <div className="bulle-systeme" role="status">
+            <span>{bulleSysteme}</span>
+            <button type="button" onClick={() => setBulleSysteme(null)}>
+              Fermer
+            </button>
+          </div>
+        )}
         <BarreSaisie
+          godmodeAttente={godmodeAttente}
+          godmodeActif={godmodeActif}
+          surEchap={() => {
+            setGodmodeAttente(false)
+            void app.GodmodeVerrouiller()
+          }}
           texte={texteSaisi}
           surTexte={setTexteSaisi}
           surEnvoyer={() => {

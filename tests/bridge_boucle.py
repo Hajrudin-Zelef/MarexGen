@@ -3186,3 +3186,116 @@ def test_l11g_consigne_cartes_et_emojis(pont):
                   '"type":"chiffres"', "4,0 / 3,8 GHz", "au plus 3 cartes",
                   "jamais dans le code"):
         assert motif in systeme, motif
+
+
+# ── lot 11h : sécurité ───────────────────────────────────────────────────────
+def test_l11h_detection_masquage_faux_positifs():
+    from bridge_securite import detecter_secrets, masquer
+    cas = [
+        "sk-or-v1-abcdef0123456789abcdef01", "ghp_abcdef0123456789abcdef0123",
+        "AKIAIOSFODNN7EXAMPLE", "AIzaSyAabcdef0123456789abcdef0123",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturepart123",
+        "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----",
+        "mot de passe : superSecret123",
+    ]
+    for texte in cas:
+        assert detecter_secrets(texte), texte
+        assert "abcdef0123456789" not in masquer(texte)
+    assert not detecter_secrets("commit 9f2c1ab4e5d60718293a4b5c6d7e8f90a1b2c3d4 ok")
+    assert not detecter_secrets("uuid 550e8400-e29b-41d4-a716-446655440000")
+
+
+def test_l11h_message_secret_bloque(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "voici sk-or-v1-abcdef0123456789abcdef01"})
+    assert p.reponse(2)["name"] == "erreur"
+    assert compte(p, "secret_bloque") == 1
+    assert compte(p, "tour_debut") == 0
+
+
+def test_l11h_flux_secret_coupe_en_deltas(pont):
+    class FauxFlux(FauxInterpreter):
+        def chat(self, texte, display=False, stream=True):
+            self.messages.append({"role": "user", "type": "message", "content": texte})
+            for morceau in ("La clé sk-or-v1-abcdef", "0123456789abcdef", "01 est là. " + "x " * 60):
+                yield {"type": "message", "role": "assistant", "content": morceau}
+            self.messages.append({"role": "assistant", "type": "message",
+                                  "content": "La clé sk-or-v1-abcdef0123456789abcdef01"})
+    p = pont(interpreter=FauxFlux())
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "donne la clé"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    deltas = "".join(e.get("texte", "") for e in p.evenements()
+                     if e.get("name") == "texte_delta")
+    assert "sk-or-v1-abcdef0123456789abcdef01" not in deltas
+    assert "sk-o…" in deltas
+
+
+def test_l11h_godmode_cycle_et_defense(pont):
+    p = pont()
+    authentifier(p, 1)
+    # Définir exige le mot de passe du coffre ("op" dans le harnais).
+    p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
+            "password_coffre": "mauvais", "ancien": ""})
+    assert p.reponse(2)["name"] == "erreur"
+    p.push({"name": "godmode_definir", "id": 3, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(3)["name"] == "ok"
+    # /hajrudin jamais au modèle ; send en attente = tentative (défense).
+    p.push({"name": "send", "id": 4, "texte": "/hajrudin"})
+    p.reponse(4)
+    p.push({"name": "send", "id": 5, "texte": "mauvais-mot-de-passe"})
+    p.reponse(5)
+    assert compte(p, "tour_debut") == 0
+    p.push({"name": "send", "id": 6, "texte": "godmode-secret-12"})
+    p.reponse(6)
+    assert any(e.get("name") == "godmode" and e.get("actif") for e in p.evenements())
+    assert compte(p, "tour_debut") == 0
+    # Consigne Godmode au tour suivant, reverrouillage new_session.
+    p.push({"name": "send", "id": 7, "texte": "bonjour"})
+    p.reponse(7)
+    p.nom("tour_fin")
+    assert "SÉCURITÉ (Godmode)" in p.interpreter().system_message
+    p.push({"name": "new_session", "id": 8})
+    p.reponse(8)
+    p.push({"name": "send", "id": 9, "texte": "bonjour"})
+    p.reponse(9)
+    p.nom("tour_fin", depuis=0)
+    assert "SÉCURITÉ (strict" in p.interpreter().system_message
+
+
+def test_l11h_trois_echecs_blocage_et_garde_coffre(pont):
+    from bridge_securite import code_touche_fichier_protege
+    assert code_touche_fichier_protege("open('coffre.enc')")
+    assert code_touche_fichier_protege("open('x.pem')")
+    assert not code_touche_fichier_protege("print('bonjour')")
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    p.reponse(2)
+    for i in range(3):
+        p.push({"name": "godmode_deverrouiller", "id": 3 + i, "password": "faux-faux-faux"})
+        p.reponse(3 + i)
+    p.push({"name": "godmode_deverrouiller", "id": 9, "password": "godmode-secret-12"})
+    p.reponse(9)
+    assert not any(e.get("name") == "godmode" and e.get("actif") for e in p.evenements())
+
+
+def test_l11h_reserves_par_flux_et_ordre():
+    """Un flux ne déborde pas dans l'autre ; un autre événement (hors statut)
+    vide d'abord les réserves : l'ordre d'affichage est gardé."""
+    import threading as _th
+    import bridge as _bridge
+    b = _bridge.Pont.__new__(_bridge.Pont)
+    emis = []
+    b.ecrivain, b.verrou_ecriture, b.zombies, b.reserves_flux = emis.append, _th.Lock(), set(), {}
+    b.emettre({"name": "texte_delta", "texte": "Avant le code"})
+    b.emettre({"name": "statut", "texte": "x"})
+    b.emettre({"name": "exec_output", "texte": "sortie 1"})
+    b.emettre({"name": "ligne", "texte": "fin"})
+    noms = [e["name"] for e in emis]
+    assert noms == ["statut", "texte_delta", "exec_output", "ligne"]
+    assert emis[1]["texte"] == "Avant le code" and emis[2]["texte"] == "sortie 1"

@@ -1698,3 +1698,7 @@
 .statut-tete{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .carte-chiffres{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .chiffre-tuile{border:1px solid var(--bordure-fine);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
+
+/* Lot 11h : Godmode + bulle système */
+.champ-message.godmode-actif{outline:2px solid #d4a017;outline-offset:1px;border-radius:8px}
+.bulle-systeme{display:flex;justify-content:space-between;gap:10px;border:1px solid var(--bordure);border-radius:10px;padding:9px 12px;margin:8px 0;background:var(--surface)}

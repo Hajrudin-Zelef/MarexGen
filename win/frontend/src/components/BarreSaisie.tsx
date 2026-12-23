@@ -53,6 +53,9 @@ interface BarreSaisieProps {
   surVocal: (blob: Blob, extension: string, dureeSec: number) => void
   surAnnulerVocal: () => void
   surErreurVocale: (message: string) => void
+  godmodeAttente?: boolean
+  godmodeActif?: boolean
+  surEchap?: () => void
 }
 
 function formaterTaille(n: number): string {
@@ -344,6 +347,9 @@ export default function BarreSaisie({
   surVocal,
   surAnnulerVocal,
   surErreurVocale,
+  godmodeAttente = false,
+  godmodeActif = false,
+  surEchap,
 }: BarreSaisieProps) {
   function soumettre(evenement: FormEvent) {
     evenement.preventDefault()
@@ -452,6 +458,10 @@ export default function BarreSaisie({
   }
 
   function auClavier(evenement: ClavierReact<HTMLInputElement>) {
+    if (evenement.key === 'Escape' && godmodeAttente) {
+      surEchap?.()
+      return
+    }
     if (suggestions.length === 0) return
     if (evenement.key === 'ArrowDown') {
       evenement.preventDefault()
@@ -591,9 +601,10 @@ export default function BarreSaisie({
           <IconeMicro />
         </button>
         <input
-          className="champ-message"
+          className={`champ-message${godmodeAttente || godmodeActif ? ' godmode-actif' : ''}`}
           aria-label="Message"
-          placeholder="Envoyer un message…"
+          type={godmodeAttente ? 'password' : 'text'}
+          placeholder={godmodeAttente ? 'Mot de passe Godmode' : 'Envoyer un message…'}
           value={texte}
           onChange={(e) => auTexte(e.target.value)}
           onKeyDown={auClavier}
