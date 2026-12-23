@@ -706,7 +706,8 @@ def test_g1_sessions_liste_ouverture_renommage_suppression_nouvelle(pont, tmp_pa
     rep = p.reponse(110)
     assert rep["name"] == "ok"
     nouvel = rep["session"]
-    assert nouvel not in {s["id"] for s in store.lister()}   # pas encore sur disque
+    # sauvegardée à la création (visibilité sidebar) — contrat post-correctif
+    assert nouvel in {s["id"] for s in store.lister()}
     assert agent_chat.SESSION_OPENCODE != avant              # régénéré comme /reset
     assert p.interpreter().messages == []
 
@@ -992,11 +993,13 @@ def test_j_new_session_pendant_tour_traite_apres_la_fin(pont):
     assert rep["name"] == "ok"
     nouvel = rep["session"]
 
-    # le checkpoint du tour est resté dans la session d'origine (seule sur disque)
+    # le checkpoint du tour est resté dans la session d'origine ; la session
+    # neuve est déjà sur disque (sauvegarde à la création — visibilité
+    # sidebar, contrat post-correctif « nouvelle session invisible »)
     store = p.injection["sessions"]
     ids = {e["id"] for e in store.lister()}
-    assert nouvel not in ids
-    (originale,) = ids
+    assert nouvel in ids
+    (originale,) = ids - {nouvel}
     assert store.lire(originale)["historique"][0]["user"] == "premier"
 
     assert faux.messages == []                      # vidé, après coup
@@ -3405,3 +3408,17 @@ def test_godmode_par_session_signal_off(pont, tmp_path):
     assert p.reponse(40)["name"] == "ok"
     assert any(e.get("name") == "godmode" and e.get("actif") is False
                for e in p.evenements()[depart:]), "open_session : godmode off émis"
+
+
+def test_new_session_visible_immediatement_dans_la_liste(pont):
+    """La session créée apparaît tout de suite dans list_sessions (sidebar) :
+    elle est sauvegardée à la création, pas seulement au 1er checkpoint."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "new_session", "id": 2})
+    rep = p.reponse(2)
+    assert rep["name"] == "ok"
+    sid = rep["session"]
+    p.push({"name": "list_sessions", "id": 3})
+    ids = [s["id"] for s in p.reponse(3)["sessions"]]
+    assert sid in ids, "nouvelle session absente de la liste (invisible en sidebar)"

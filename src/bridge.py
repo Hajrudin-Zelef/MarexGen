@@ -1220,6 +1220,10 @@ class Pont:
             self.session_active = session
             self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
             self.basculer_memoire(session)
+            # Sauvegarde à la création : list_sessions lit le disque, la
+            # sidebar doit voir la session tout de suite (pas au 1er
+            # checkpoint). Même chose que memoires.creer, déjà immédiat.
+            self.sessions.sauver(session)
             self.repondre(commande, session=session["id"], titre="")
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))

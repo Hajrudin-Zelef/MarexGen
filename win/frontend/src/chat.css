@@ -1145,10 +1145,10 @@
   }
 
   .barre-saisie .select-modele {
-    flex: 1 1 auto;
-    width: 0;
-    min-width: 72px;
-    max-width: none;
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 64px;
+    max-width: 150px; /* même borne que le base : jamais toute la largeur */
   }
 }
 
