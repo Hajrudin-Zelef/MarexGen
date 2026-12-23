@@ -173,6 +173,9 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
 
     await screen.findByText('Voici :')
+    // Lot 11c-bis : code python = appel repliable replié.
+    const entete = screen.getByRole('button', { name: /Code exécuté \(1 lignes\)/ })
+    fireEvent.click(entete)
     expect(document.querySelector('pre code')).toBeTruthy()
   })
 
@@ -182,7 +185,7 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     emettre('tour_debut')
     emettre(
       'texte_delta',
-      { texte: "Analyse :\n```python\n" + Array.from({ length: 20 }, (_, i) => `ligne_${i} = ${i}`).join('\n') + "\n```" },
+      { texte: "Analyse :\n```text\n" + Array.from({ length: 20 }, (_, i) => `ligne_${i} = ${i}`).join('\n') + "\n```" },
     )
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
 
@@ -197,7 +200,7 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     await connecter()
 
     emettre('tour_debut')
-    emettre('texte_delta', { texte: "```python\nprint('x')\nprint('y')\n```" })
+    emettre('texte_delta', { texte: "```text\nprint('x')\nprint('y')\n```" })
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
 
     await waitFor(() => expect(document.querySelector('pre code')).toBeTruthy())
@@ -2855,6 +2858,7 @@ describe('lot 11c : rendu propre', () => {
     expect(bulle.className).toContain('bulle-utilisateur')
     expect(screen.getByRole('columnheader', { name: 'Modèle' })).toBeTruthy()
     expect(screen.getByText('4').className).toContain('nombre')
+    fireEvent.click(screen.getByRole('button', { name: /Code exécuté/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Copier le code' }))
     await waitFor(() => expect(ecrire).toHaveBeenCalledWith('print("salut")'))
     fireEvent.click(screen.getByRole('link', { name: 'Voir' }))
@@ -2909,5 +2913,108 @@ describe('lot 11c : rendu propre', () => {
     fireEvent.click(within(panneau).getByRole('button', { name: 'Effacer' }))
     expect((within(panneau).getByLabelText('Tester une recherche') as HTMLInputElement).value).toBe('')
     expect(within(panneau).queryByText('manuel.pdf')).toBeNull()
+  })
+})
+
+describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
+  it(':::carte complet → carte ; JSON invalide → code ; ```carte toujours rendu', async () => {
+    await connecter()
+    const contenu = [
+      'Voici le stock.',
+      ':::carte',
+      '{"type":"encadre","titre":"Stock","elements":[{"titre":"Toner C3530","valeur":"4","ton":"vert"}]}',
+      ':::',
+      ':::carte',
+      '{pas du json}',
+      ':::',
+      '```carte',
+      '{"type":"fiche","titre":"Canon C3530","valeur":"450 000 FCFA"}',
+      '```',
+    ].join('\n')
+    emettre('session_chargee', {
+      titre: 'Cartes',
+      messages: [{ role: 'assistant', content: contenu }],
+    })
+    expect(await screen.findByText('Toner C3530')).toBeTruthy()
+    expect(screen.getByText('Canon C3530')).toBeTruthy()
+    expect(screen.getByText(/pas du json/)).toBeTruthy()
+    expect(screen.queryByText(/:::carte/)).toBeNull()
+  })
+
+  it(':::carte non fermé en flux → « Carte en préparation… », pas le JSON brut', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Je prépare.\n:::carte\n{"type":"encadre","ele' })
+    expect(await screen.findByText('Carte en préparation…')).toBeTruthy()
+    expect(screen.queryByText(/encadre/)).toBeNull()
+  })
+
+  it('code python figé → « Code exécuté (N lignes) » replié, clic déplie puis replie ; ```text normal', async () => {
+    await connecter()
+    const contenu = [
+      'Je vérifie.',
+      '```python',
+      'print("bourrage")',
+      'print("capot")',
+      '```',
+      'Exemple :',
+      '```text',
+      'texte d’explication',
+      '```',
+    ].join('\n')
+    emettre('session_chargee', {
+      titre: 'Appels',
+      messages: [{ role: 'assistant', content: contenu }],
+    })
+    const entete = await screen.findByRole('button', { name: /Code exécuté \(2 lignes\)/ })
+    expect(entete.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/print\("bourrage"\)/)).toBeNull()
+    expect(screen.getByText(/texte d’explication/)).toBeTruthy()
+    fireEvent.click(entete)
+    expect(entete.getAttribute('aria-expanded')).toBe('true')
+    expect(await screen.findByText(/print\("bourrage"\)/)).toBeTruthy()
+    fireEvent.click(entete)
+    expect(entete.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/print\("bourrage"\)/)).toBeNull()
+  })
+
+  it('session rechargée : sorties computer repliées, en-tête corpus', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Reprise',
+      messages: [
+        { role: 'user', content: 'Cherche le bourrage' },
+        { role: 'assistant', content: 'Je cherche.\n```python\nchercher("bourrage")\n```' },
+        {
+          role: 'computer',
+          content: 'Résultats du corpus pour « bourrage » (2) :\n[1] manuel.pdf — technique — page 3\nExtrait.',
+        },
+        { role: 'assistant', content: 'Voici la procédure.' },
+      ],
+    })
+    const entete = await screen.findByRole('button', {
+      name: /Recherché dans tes documents : 2 résultat/,
+    })
+    expect(entete.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByText(/Extrait\./)).toBeNull()
+    expect(screen.getByText('Voici la procédure.')).toBeTruthy()
+    fireEvent.click(entete)
+    expect(await screen.findByText(/Extrait\./)).toBeTruthy()
+  })
+
+  it(':::carte sur une ligne et fermeture collée au JSON → cartes', async () => {
+    await connecter()
+    const contenu = [
+      'Comparatif :',
+      ':::carte {"type":"encadre","elements":[{"titre":"Toner A","valeur":"4","ton":"vert"}]} :::',
+      ':::carte {"type":"fiche","titre":"Canon C5840",',
+      '"valeur":"2 400 000 FCFA"} :::',
+      'Fin.',
+    ].join('\n')
+    emettre('session_chargee', { titre: 'En ligne', messages: [{ role: 'assistant', content: contenu }] })
+    expect(await screen.findByText('Toner A')).toBeTruthy()
+    expect(screen.getByText('Canon C5840')).toBeTruthy()
+    expect(screen.queryByText(/:::/)).toBeNull()
+    expect(screen.getByText('Fin.')).toBeTruthy()
   })
 })

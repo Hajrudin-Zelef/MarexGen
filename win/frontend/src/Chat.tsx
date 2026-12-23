@@ -669,11 +669,11 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
         // message, un seul rendu au lieu d'un par message).
         const messages = (Array.isArray(d.messages) ? d.messages : [])
           .map((m) => m as Record<string, unknown>)
-          .filter((entrée) => entrée.role === 'user' || entrée.role === 'assistant')
+          .filter((entrée) => entrée.role === 'user' || entrée.role === 'assistant' || entrée.role === 'computer')
           .map((entrée) => {
             const content = String(entrée.content ?? '')
             return {
-              role: entrée.role as 'user' | 'assistant',
+              role: entrée.role as 'user' | 'assistant' | 'computer',
               content: entrée.role === 'user' ? libelleMessageUtilisateur(content) : content,
             }
           })

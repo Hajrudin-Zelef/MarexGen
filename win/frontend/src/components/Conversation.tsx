@@ -43,6 +43,11 @@ function texteDe(noeud: unknown): string {
 // ── code en bloc : langue + Copier ; ```carte → carte riche ─────────────────
 const SEUIL_LIGNES_CODE = 12
 
+const LANGUES_EXECUTABLES = new Set([
+  'python', 'py', 'shell', 'bash', 'sh', 'powershell', 'ps1', 'cmd',
+  'javascript', 'js', 'node', 'typescript', 'ts', 'ruby', 'php', 'applescript',
+])
+
 function PreCode({ children }: { children?: ReactNode }) {
   const [copie, setCopie] = useState(false)
   const [ouvert, setOuvert] = useState(false)
@@ -57,6 +62,9 @@ function PreCode({ children }: { children?: ReactNode }) {
   if (langue === 'carte' && carteValide(source)) return <Carte source={source} />
   // JSON invalide / type inconnu : bloc de code normal, jamais d'erreur.
   const lignes = source.split('\n').length
+  if (LANGUES_EXECUTABLES.has(langue.toLowerCase())) {
+    return <CodeExecutable source={source} lignes={lignes} />
+  }
   const pliable = lignes > SEUIL_LIGNES_CODE
   return (
     <div className="code-bloc">
@@ -86,6 +94,49 @@ function PreCode({ children }: { children?: ReactNode }) {
         >
           {ouvert ? '▲ réduire' : `▼ tout afficher (${lignes} lignes)`}
         </button>
+      )}
+    </div>
+  )
+}
+
+// Code exécuté (lot 11c-bis) : appel repliable, replié une fois la réponse
+// figée (ce composant ne vit que dans le rendu figé), Copier une fois déplié.
+// État local : le memo du bloc figé ne bloque pas le bascule au clic.
+function CodeExecutable({ source, lignes }: { source: string; lignes: number }) {
+  const [ouvert, setOuvert] = useState(false)
+  const [copie, setCopie] = useState(false)
+  return (
+    <div className="bloc-appel">
+      <button
+        type="button"
+        className="appel-entete"
+        aria-expanded={ouvert}
+        onClick={() => setOuvert((o) => !o)}
+      >
+        <span aria-hidden="true">{ouvert ? '▾' : '▸'}</span> Code exécuté ({lignes} lignes)
+      </button>
+      {ouvert && (
+        <div className="code-bloc">
+          <div className="code-entete">
+            <span className="code-langue" />
+            <button
+              type="button"
+              className="bouton-copier-code"
+              aria-label="Copier le code"
+              onClick={() => {
+                void navigator.clipboard?.writeText(source).then(() => {
+                  setCopie(true)
+                  setTimeout(() => setCopie(false), 1500)
+                })
+              }}
+            >
+              {copie ? 'Copié' : 'Copier'}
+            </button>
+          </div>
+          <pre>
+            <code>{source}</code>
+          </pre>
+        </div>
       )}
     </div>
   )
@@ -157,12 +208,77 @@ const COMPOSANTS_MD = {
 }
 
 // ── messages ─────────────────────────────────────────────────────────────────
+// Découpe :::carte … ::: (lot 11c-bis : ```carte partait à l'exécution).
+// Segment carte complet → Carte (JSON invalide → bloc de code) ; non fermé
+// en flux → « Carte en préparation… » au lieu du JSON brut.
+type Segment = { genre: 'texte' | 'carte' | 'carte-en-cours'; contenu: string }
+function decouperCartes(contenu: string): Segment[] {
+  const segments: Segment[] = []
+  const lignes = contenu.split('\n')
+  let tampon: string[] = []
+  let dansCarte = false
+  let json: string[] = []
+  const pousserTexte = () => {
+    if (tampon.length) segments.push({ genre: 'texte', contenu: tampon.join('\n') })
+    tampon = []
+  }
+  for (const ligne of lignes) {
+    // Forme sur une ligne (le modèle copie parfois l'exemple) : :::carte {…} :::
+    const enLigne = !dansCarte ? /^\s*:::carte\s+(.+?)\s*:::\s*$/.exec(ligne) : null
+    if (enLigne) {
+      pousserTexte()
+      segments.push({ genre: 'carte', contenu: enLigne[1] ?? '' })
+    } else if (!dansCarte && /^\s*:::carte\s*(\S.*)?$/.test(ligne)) {
+      // ouverture, éventuellement suivie du début du JSON sur la même ligne
+      const reste = /^\s*:::carte\s*(.*)$/.exec(ligne)?.[1] ?? ''
+      pousserTexte()
+      dansCarte = true
+      json = reste ? [reste] : []
+      continue
+    } else if (dansCarte && /:::\s*$/.test(ligne)) {
+      // fermeture seule ou collée à la fin du JSON : « …} ::: »
+      const avant = ligne.replace(/:::\s*$/, '').trimEnd()
+      if (avant) json.push(avant)
+      segments.push({ genre: 'carte', contenu: json.join('\n') })
+      dansCarte = false
+    } else if (dansCarte) {
+      json.push(ligne)
+    } else {
+      tampon.push(ligne)
+    }
+  }
+  if (dansCarte) segments.push({ genre: 'carte-en-cours', contenu: '' })
+  else pousserTexte()
+  return segments
+}
+
 const BlocAssistantFige = memo(function BlocAssistantFige({ contenu }: { contenu: string }) {
   return (
     <div className="bloc-message bloc-assistant">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={COMPOSANTS_MD}>
-        {masquerPropositions(contenu)}
-      </ReactMarkdown>
+      {decouperCartes(masquerPropositions(contenu)).map((segment, i) =>
+        segment.genre === 'carte' ? (
+          carteValide(segment.contenu) ? (
+            <Carte key={i} source={segment.contenu} />
+          ) : (
+            <div key={i} className="code-bloc">
+              <pre>
+                <code>{segment.contenu}</code>
+              </pre>
+            </div>
+          )
+        ) : segment.genre === 'carte-en-cours' ? (
+          <p key={i} className="carte-en-preparation">Carte en préparation…</p>
+        ) : (
+          <ReactMarkdown
+            key={i}
+            remarkPlugins={[remarkGfm]}
+            rehypePlugins={[rehypeHighlight]}
+            components={COMPOSANTS_MD}
+          >
+            {segment.contenu}
+          </ReactMarkdown>
+        ),
+      )}
     </div>
   )
 })
@@ -291,7 +407,17 @@ export default function Conversation({
                 if (!bloc.fige) {
                   return (
                     <div key={bloc.id} className="bloc-message bloc-assistant bloc-vivant">
-                      {masquerPropositions(bloc.contenu)}
+                      {decouperCartes(masquerPropositions(bloc.contenu)).map((segment, i) =>
+                        segment.genre === 'texte' ? (
+                          <span key={i}>{segment.contenu}</span>
+                        ) : segment.genre === 'carte' && carteValide(segment.contenu) ? (
+                          <Carte key={i} source={segment.contenu} />
+                        ) : (
+                          <span key={i} className="carte-en-preparation">
+                            Carte en préparation…
+                          </span>
+                        ),
+                      )}
                     </div>
                   )
                 }

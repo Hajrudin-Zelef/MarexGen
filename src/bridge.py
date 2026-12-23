@@ -359,18 +359,31 @@ class Pont:
 
     @staticmethod
     def transcript_de(session):
-        """Transcript rejouable côté app : entrées user/assistant + contenus ;
-        system/console/exécutables exclus (ils ne sont pas des tours de dialogue).
-        Le contenu est extrait comme le fait agent_chat.contenu_texte : une liste
-        de chunks (dicts ``{"text": …}``) est JOINTE, pas omise. Contenu vide
-        après extraction (liste vide, absent) → exclu : rien à rejouer."""
+        """Transcript rejouable côté app (AFFICHAGE seulement — historique et
+        envois au modèle inchangés) : user/assistant + sorties console
+        (role computer) dans l'ordre réel, pour les rendre en appels repliés
+        au rechargement (lot 11c-bis). Sorties plafonnées à 20 000 caractères.
+        system exclu. Contenu vide après extraction → exclu."""
         entrees = []
         for m in (session.get("messages") or []):
-            if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            if not isinstance(m, dict):
                 continue
-            contenu = agent_chat.contenu_texte(m)
-            if contenu:
-                entrees.append({"role": m.get("role"), "content": contenu})
+            role = m.get("role")
+            if role == "computer" or m.get("type") == "console":
+                contenu = agent_chat.contenu_texte(m)
+                if contenu:
+                    if len(contenu) > 20000:
+                        contenu = contenu[:20000] + "\n… [sortie tronquée]"
+                    entrees.append({"role": "computer", "content": contenu})
+            elif role in ("user", "assistant"):
+                contenu = agent_chat.contenu_texte(m)
+                if contenu and role == "assistant" and m.get("type") == "code":
+                    # Open Interpreter stocke le code SANS fence : on la remet
+                    # pour que l'app l'affiche en « Code exécuté » repliable.
+                    langue = str(m.get("format") or "python")
+                    contenu = f"```{langue}\n{contenu.rstrip()}\n```"
+                if contenu:
+                    entrees.append({"role": role, "content": contenu})
         return entrees
 
     # ── thread lecteur IPC ──
@@ -1514,9 +1527,17 @@ class Pont:
         lignes.extend(self.consignes_corpus())
         lignes.append(
             "CARTES : pour comparer des produits ou présenter 2 à 6 éléments "
-            "chiffrés, utilise un bloc ```carte en JSON (type encadre, fiche ou "
-            "sources) ; sinon markdown normal ; jamais de carte pour une "
-            "réponse courte.")
+            "chiffrés, utilise un bloc qui commence par une ligne :::carte et "
+            "finit par une ligne ::: (JSON dedans) ; n'utilise JAMAIS ``` pour "
+            "une carte (``` = code exécuté) ; sinon markdown normal ; jamais de "
+            "carte pour une réponse courte. Exemples (:::carte seul sur sa ligne, puis le JSON, puis ::: seul sur sa ligne) : "
+            ':::carte {"type":"encadre","titre":"Stock","elements":'
+            '[{"titre":"Toner C3530","valeur":"4","ton":"vert"}]} ::: ; '
+            ':::carte {"type":"fiche","titre":"Canon C3530","badge":'
+            '{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA",'
+            '"details":["A3 couleur"]} ::: ; '
+            ':::carte {"type":"sources","liens":[{"titre":"Produit",'
+            '"url":"https://mediatec-ci.com/p"}]} :::')
         lignes.extend(self.consignes_rappels())
         lignes.append(
             f"TÂCHES : Koffi tient sa liste de tâches dans l'app (\"{self.taches.chemin}\", "

@@ -46,7 +46,7 @@ export interface MetaTour {
 // tout le transcript part en UNE action chargerTranscript au lieu d'un
 // dispatch par message).
 export interface MessageTranscript {
-  role: 'user' | 'assistant'
+  role: 'user' | 'assistant' | 'computer' // computer = sortie rejouée (11c-bis)
   content: string
 }
 
@@ -235,11 +235,17 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
       const blocs = [...etat.blocs]
       let compteur = blocs.filter((b) => b.id.startsWith('message-')).length
       let crees = 0
+      let compteurSortie = blocs.filter((b) => b.id.startsWith('sortie-')).length
       for (const m of evenement.messages) {
         if (!m.content) continue
-        compteur += 1
         crees += 1
-        blocs.push({ id: `message-${compteur}`, genre: 'message', contenu: m.content, fige: true, role: m.role })
+        if (m.role === 'computer') {
+          compteurSortie += 1
+          blocs.push({ id: `sortie-${compteurSortie}`, genre: 'activite', contenu: m.content, fige: true })
+        } else {
+          compteur += 1
+          blocs.push({ id: `message-${compteur}`, genre: 'message', contenu: m.content, fige: true, role: m.role })
+        }
       }
       if (crees === 0) return etat
       return { ...etat, blocs, nonVus: etat.nonVus + crees }

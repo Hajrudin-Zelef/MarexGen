@@ -1650,3 +1650,4 @@
   font: inherit; font-size: 12.5px; cursor: pointer;
 }
 .carte-source:hover { border-color: var(--accent); color: var(--accent); }
+.carte-en-preparation { color: var(--texte-secondaire); font-style: italic; }

@@ -1093,9 +1093,11 @@ def test_m_session_chargee_porte_le_transcript(pont, tmp_path):
 
     p = pont(sessions=store)
     ev = p.nom("session_chargee", titre="Transcript")
+    # Lot 11c-bis : la sortie console est rejouée (appel replié), system exclu.
     assert ev["messages"] == [
         {"role": "user", "content": "salut"},
         {"role": "assistant", "content": "bonjour !"},
+        {"role": "computer", "content": "sortie console"},
         {"role": "user", "content": "encore"},
     ]
 
@@ -2940,4 +2942,34 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     assert "procedures = " not in systeme        # tiroir vide non listé
     assert "clients = " not in systeme
     assert "procedures prime sur technique" in systeme
-    assert "CARTES :" in systeme and "encadre, fiche ou" in systeme
+    assert "CARTES :" in systeme and ":::carte" in systeme
+    assert "```carte" not in systeme
+
+
+def test_l11cbis_transcript_sorties_rejouees_plafonnees():
+    from bridge import Pont
+    session = {"messages": [
+        {"role": "system", "content": "consignes"},
+        {"role": "user", "content": "cherche"},
+        {"role": "assistant", "content": "```python\nchercher()\n```"},
+        {"role": "computer", "type": "console", "content": "Résultats du corpus pour « x » (1) :"},
+        {"role": "computer", "type": "console", "content": "y" * 25000},
+        {"role": "assistant", "content": "voici"},
+    ]}
+    entrees = Pont.transcript_de(session)
+    assert [e["role"] for e in entrees] == ["user", "assistant", "computer", "computer", "assistant"]
+    assert entrees[2]["content"].startswith("Résultats du corpus")
+    assert len(entrees[3]["content"]) == 20000 + len("\n… [sortie tronquée]")
+    assert entrees[3]["content"].endswith("… [sortie tronquée]")
+
+
+def test_l11cbis_transcript_code_remis_en_fence():
+    from bridge import Pont
+    session = {"messages": [
+        {"role": "assistant", "type": "message", "content": "Je cherche."},
+        {"role": "assistant", "type": "code", "format": "python", "content": "chercher('x')\n"},
+        {"role": "computer", "type": "console", "format": "output", "content": "ok"},
+    ]}
+    entrees = Pont.transcript_de(session)
+    assert entrees[1] == {"role": "assistant", "content": "```python\nchercher('x')\n```"}
+    assert session["messages"][1]["content"] == "chercher('x')\n"   # session intacte

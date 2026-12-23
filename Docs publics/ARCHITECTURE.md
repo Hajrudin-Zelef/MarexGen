@@ -140,8 +140,13 @@ utilisateur à droite, tableaux/code/images/citations soignés, actions
 Copier/Relancer (nouveau tour, désactivé pendant un tour), bouton rond ↓,
 liens markdown et cartes sources ouverts dans le navigateur par défaut
 (`OuvrirLien`, https/http seulement). Sidebar : icônes SVG, rail d'icônes
-quand repliée. Cartes riches ```carte (encadre/fiche/sources, JSON invalide
-= code normal, images https paresseuses) + consigne `CARTES`.
+quand repliée. Cartes riches (encadre/fiche/sources, JSON invalide = code normal, images
+https paresseuses) + consigne `CARTES`. Correctif 11c-bis : marqueur
+`:::carte … :::` (```carte partait à l'exécution Open Interpreter, gardé
+pour les anciennes sessions), code en langue exécutable = appel repliable
+« Code exécuté (N lignes) », sorties rejouées au rechargement depuis les
+messages `computer` de la session (`transcript_de`, affichage seulement,
+ordre réel, plafond 20 000 caractères par sortie).
 
 ### Raccourci global et rappels (lot 12)
 
