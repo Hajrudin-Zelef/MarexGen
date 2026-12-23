@@ -1,18 +1,20 @@
-// Rendu de la conversation (spec §4.2 + §5.4) : les blocs du réducteur Task 9
-// sont affichés dans AutoFollow (suivi auto OpenCode). Les blocs « message »
-// FIGÉS sont rendus en markdown riche (react-markdown + remark-gfm +
-// rehype-highlight, thème clair github) ; le bloc VIVANT du tour en cours se
-// rend en texte brut mono (revue finale : re-parser markdown + coloration à
-// ~20 deltas/s ferait janker les longues réponses — le rendu riche s'applique
-// au gel, tour_fin). Les blocs d'activité/meta restent en texte mono dense.
-// Présentationnel : l'état et le dispatch viennent de Chat.tsx.
+// Rendu de la conversation (spec §4.2 + §5.4, lot 11c rendu propre) : blocs
+// du réducteur dans AutoFollow. Messages figés en markdown riche
+// (react-markdown + remark-gfm + rehype-highlight), bloc vivant en texte brut
+// (re-parser à ~20 deltas/s ferait janker). Lot 11c : bulle à droite pour
+// Koffi, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
+// corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
+// par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
 import { memo, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import AutoFollow from '../scrollback/AutoFollow'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
+import { masquerPropositions } from '../taches'
+import { app } from '../wails'
 import Accueil from './Accueil'
+import { Carte } from './Cartes'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -21,24 +23,8 @@ interface ConversationProps {
   surNouvelleSession: () => void
   surContexte: () => void
   enTour: boolean
+  surRelancer?: (question: string) => void
 }
-
-// classe CSS d'un bloc d'activité, déduite de son id sémantique (préfixes
-// posés par le réducteur : statut-, sortie-, erreur-, crash-, suite-).
-function classeActivite(bloc: Bloc): string {
-  if (bloc.id.startsWith('statut-')) return 'bloc-statut'
-  if (bloc.id.startsWith('sortie-')) return 'bloc-console'
-  if (bloc.id.startsWith('erreur-')) return 'bloc-erreur'
-  if (bloc.id.startsWith('crash-')) return 'bloc-crash'
-  return 'bloc-suite'
-}
-
-// ── blocs de code pliables (retour test Win11 : un long bloc de code casse la
-// fluidité du chat) ── SEUIL_LIGNES_CODE : au-delà, le bloc est replié par
-// défaut avec un bouton discret « tout afficher / réduire ». Seuil en LIGNES
-// de contenu (pas de layout) : mesurable en jsdom et stable avec la
-// coloration rehype-highlight (le texte est extrait récursivement des spans).
-const SEUIL_LIGNES_CODE = 12
 
 function texteDe(noeud: unknown): string {
   if (typeof noeud === 'string' || typeof noeud === 'number') return String(noeud)
@@ -54,60 +40,225 @@ function texteDe(noeud: unknown): string {
   return ''
 }
 
-function PrePliable({ children }: { children?: ReactNode }) {
-  const lignes = texteDe(children).split('\n').length
+// ── code en bloc : langue + Copier ; ```carte → carte riche ─────────────────
+const SEUIL_LIGNES_CODE = 12
+
+function PreCode({ children }: { children?: ReactNode }) {
+  const [copie, setCopie] = useState(false)
   const [ouvert, setOuvert] = useState(false)
-  if (lignes <= SEUIL_LIGNES_CODE) {
-    return <pre>{children}</pre>
-  }
+  const enfant = Array.isArray(children) ? children[0] : children
+  const props =
+    enfant !== null && typeof enfant === 'object' && 'props' in enfant
+      ? ((enfant as { props: Record<string, unknown> }).props ?? {})
+      : {}
+  const classe = typeof props.className === 'string' ? props.className : ''
+  const langue = /language-([\w-]+)/.exec(classe)?.[1] ?? ''
+  const source = texteDe(children).replace(/\n$/, '')
+  if (langue === 'carte' && carteValide(source)) return <Carte source={source} />
+  // JSON invalide / type inconnu : bloc de code normal, jamais d'erreur.
+  const lignes = source.split('\n').length
+  const pliable = lignes > SEUIL_LIGNES_CODE
   return (
-    <div className="code-pliable">
-      <pre className={ouvert ? undefined : 'code-reduit'}>{children}</pre>
-      <button
-        type="button"
-        className="bouton-code-toggle"
-        onClick={() => setOuvert((o) => !o)}
-        aria-expanded={ouvert}
-      >
-        {ouvert ? '▲ réduire' : `▼ tout afficher (${lignes} lignes)`}
-      </button>
+    <div className="code-bloc">
+      <div className="code-entete">
+        <span className="code-langue">{langue}</span>
+        <button
+          type="button"
+          className="bouton-copier-code"
+          aria-label="Copier le code"
+          onClick={() => {
+            void navigator.clipboard?.writeText(source).then(() => {
+              setCopie(true)
+              setTimeout(() => setCopie(false), 1500)
+            })
+          }}
+        >
+          {copie ? 'Copié' : 'Copier'}
+        </button>
+      </div>
+      <pre className={pliable && !ouvert ? 'code-reduit' : undefined}>{children}</pre>
+      {pliable && (
+        <button
+          type="button"
+          className="bouton-code-toggle"
+          onClick={() => setOuvert((o) => !o)}
+          aria-expanded={ouvert}
+        >
+          {ouvert ? '▲ réduire' : `▼ tout afficher (${lignes} lignes)`}
+        </button>
+      )}
     </div>
   )
 }
 
-// BlocMessageFige : markdown riche — UNIQUEMENT pour les blocs figés. memo —
-// les blocs figés gardent leur identité d'objet, ils ne se re-rendent jamais.
-const BlocMessageFige = memo(function BlocMessageFige({ contenu }: { contenu: string }) {
+function carteValide(source: string): boolean {
+  try {
+    const d: unknown = JSON.parse(source)
+    if (Array.isArray(d)) return d.length > 0 && d.every((x) => (x as { type?: string })?.type === 'fiche')
+    const type = (d as { type?: string } | null)?.type
+    return type === 'encadre' || type === 'fiche' || type === 'sources'
+  } catch {
+    return false
+  }
+}
+
+function LienExterne({ href, children }: { href?: string; children?: ReactNode }) {
   return (
-    <div className="bloc-message">
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        rehypePlugins={[rehypeHighlight]}
-        components={{ pre: PrePliable }}
-      >
-        {contenu}
+    <a
+      href={href}
+      onClick={(e) => {
+        e.preventDefault() // jamais dans la WebView : elle quitterait MarexGen
+        if (href) void app.OuvrirLien(href)
+      }}
+    >
+      {children}
+    </a>
+  )
+}
+
+function ImageReponse({ src, alt }: { src?: string; alt?: string }) {
+  const [pleine, setPleine] = useState(false)
+  const [echec, setEchec] = useState(false)
+  if (echec || !src || !/^https:\/\//.test(src)) return null
+  return (
+    <img
+      className={pleine ? 'image-reponse pleine' : 'image-reponse'}
+      src={src}
+      alt={alt ?? ''}
+      loading="lazy"
+      title={pleine ? 'Réduire' : 'Taille réelle'}
+      onClick={() => setPleine((p) => !p)}
+      onError={() => setEchec(true)}
+    />
+  )
+}
+
+// Nombres alignés à droite dans les tableaux : cellule dont le texte est un
+// nombre (avec espaces, virgule, %, €…) → classe .nombre.
+function estNombre(texte: string): boolean {
+  return /^[+-]?[\d\s.,]+(%|€|\$|FCFA)?$/.test(texte.trim()) && /\d/.test(texte)
+}
+function Cellule({ children, entete }: { children?: ReactNode; entete?: boolean }) {
+  const classe = estNombre(texteDe(children)) ? 'nombre' : undefined
+  return entete ? <th className={classe}>{children}</th> : <td className={classe}>{children}</td>
+}
+
+const COMPOSANTS_MD = {
+  pre: PreCode,
+  a: LienExterne,
+  img: ImageReponse,
+  table: ({ children }: { children?: ReactNode }) => (
+    <div className="tableau-defilant">
+      <table>{children}</table>
+    </div>
+  ),
+  th: ({ children }: { children?: ReactNode }) => <Cellule entete>{children}</Cellule>,
+  td: ({ children }: { children?: ReactNode }) => <Cellule>{children}</Cellule>,
+}
+
+// ── messages ─────────────────────────────────────────────────────────────────
+const BlocAssistantFige = memo(function BlocAssistantFige({ contenu }: { contenu: string }) {
+  return (
+    <div className="bloc-message bloc-assistant">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeHighlight]} components={COMPOSANTS_MD}>
+        {masquerPropositions(contenu)}
       </ReactMarkdown>
     </div>
   )
 })
 
-// BlocMessageVivant : le bloc en cours de rédaction (deltas à ~20/s + sortie
-// d'exécution) se rend en texte brut mono, sans react-markdown. Le rendu
-// markdown + coloration est appliqué au gel (tour_fin → fige=true).
-function BlocMessageVivant({ contenu }: { contenu: string }) {
-  return <div className="bloc-message bloc-vivant">{contenu}</div>
+function ActionsReponse({
+  contenu,
+  question,
+  derniere,
+  enTour,
+  surRelancer,
+}: {
+  contenu: string
+  question: string
+  derniere: boolean
+  enTour: boolean
+  surRelancer?: (question: string) => void
+}) {
+  const [copie, setCopie] = useState(false)
+  return (
+    <div className={`actions-reponse${derniere ? ' toujours' : ''}`}>
+      <button
+        type="button"
+        aria-label="Copier la réponse"
+        title="Copier la réponse"
+        onClick={() => {
+          void navigator.clipboard?.writeText(masquerPropositions(contenu)).then(() => {
+            setCopie(true)
+            setTimeout(() => setCopie(false), 1500)
+          })
+        }}
+      >
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+          <rect x="9" y="9" width="12" height="12" rx="2" />
+          <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+        </svg>
+        {copie ? 'Copié' : ''}
+      </button>
+      {question && surRelancer && (
+        <button
+          type="button"
+          aria-label="Relancer"
+          title="Relancer (nouveau tour, même question)"
+          disabled={enTour}
+          onClick={() => surRelancer(question)}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <path d="M21 3v6h-6" />
+          </svg>
+        </button>
+      )}
+    </div>
+  )
 }
 
-function BlocVue({ bloc }: { bloc: Bloc }) {
-  if (bloc.genre === 'message') {
-    return bloc.fige ? (
-      <BlocMessageFige contenu={bloc.contenu} />
-    ) : (
-      <BlocMessageVivant contenu={bloc.contenu} />
-    )
+// ── appels repliables (code exécuté / sortie) ────────────────────────────────
+function enteteAppel(bloc: Bloc): string {
+  const contenu = bloc.contenu
+  if (contenu.startsWith('Résultats du corpus pour')) {
+    const m = /\((\d+)\)\s*:/.exec(contenu.split('\n')[0] ?? '')
+    const n = m ? Number(m[1]) : 0
+    return `Recherché dans tes documents : ${n} résultat(s)`
   }
-  if (bloc.genre === 'meta') return <div className="bloc-meta">{bloc.contenu}</div>
-  return <div className={classeActivite(bloc)}>{bloc.contenu}</div>
+  if (contenu.startsWith('Aucun passage trouvé dans le corpus')) {
+    return 'Recherché dans tes documents : aucun résultat'
+  }
+  const lignes = contenu.replace(/\n$/, '').split('\n').length
+  if (bloc.id.startsWith('sortie-')) return `Sortie (${lignes} lignes)`
+  return 'Code exécuté'
+}
+
+function BlocAppel({ bloc }: { bloc: Bloc }) {
+  // Déplié pendant le tour (bloc vivant), replié une fois figé — y compris au
+  // rechargement d'une session. Le clic de Koffi prime ensuite.
+  const [choix, setChoix] = useState<boolean | null>(null)
+  const ouvert = choix ?? !bloc.fige
+  return (
+    <div className="bloc-appel">
+      <button
+        type="button"
+        className="appel-entete"
+        aria-expanded={ouvert}
+        onClick={() => setChoix(!ouvert)}
+      >
+        <span aria-hidden="true">{ouvert ? '▾' : '▸'}</span> {enteteAppel(bloc)}
+      </button>
+      {ouvert && <div className="bloc-console">{bloc.contenu}</div>}
+    </div>
+  )
+}
+
+function classeActivite(bloc: Bloc): string {
+  if (bloc.id.startsWith('statut-')) return 'bloc-statut'
+  if (bloc.id.startsWith('erreur-')) return 'bloc-erreur'
+  if (bloc.id.startsWith('crash-')) return 'bloc-crash'
+  return 'bloc-suite'
 }
 
 export default function Conversation({
@@ -117,15 +268,63 @@ export default function Conversation({
   surNouvelleSession,
   surContexte,
   enTour,
+  surRelancer,
 }: ConversationProps) {
+  const blocs = etat.blocs
+  const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
   return (
     <div className="conversation">
       <AutoFollow etat={etat} envoyer={envoyer}>
         <div className={`flux${enTour ? ' en-generation' : ''}`}>
-          {etat.blocs.length === 0 ? (
+          {blocs.length === 0 ? (
             <Accueil surRaccourci={surRaccourci} surNouvelleSession={surNouvelleSession} surContexte={surContexte} />
           ) : (
-            etat.blocs.map((bloc) => <BlocVue key={bloc.id} bloc={bloc} />)
+            blocs.map((bloc, i) => {
+              if (bloc.genre === 'message' && bloc.role === 'user') {
+                return (
+                  <div key={bloc.id} className="bloc-utilisateur">
+                    <div className="bulle-utilisateur">{bloc.contenu}</div>
+                  </div>
+                )
+              }
+              if (bloc.genre === 'message') {
+                if (!bloc.fige) {
+                  return (
+                    <div key={bloc.id} className="bloc-message bloc-assistant bloc-vivant">
+                      {masquerPropositions(bloc.contenu)}
+                    </div>
+                  )
+                }
+                const question =
+                  [...blocs.slice(0, i)].reverse().find((b) => b.genre === 'message' && b.role === 'user')
+                    ?.contenu ?? ''
+                return (
+                  <div key={bloc.id} className="reponse">
+                    <BlocAssistantFige contenu={bloc.contenu} />
+                    <ActionsReponse
+                      contenu={bloc.contenu}
+                      question={question}
+                      derniere={i === dernierAssistant}
+                      enTour={enTour}
+                      surRelancer={surRelancer}
+                    />
+                  </div>
+                )
+              }
+              if (bloc.genre === 'meta') {
+                return (
+                  <div key={bloc.id} className="bloc-meta">
+                    {bloc.contenu}
+                  </div>
+                )
+              }
+              if (bloc.id.startsWith('sortie-')) return <BlocAppel key={bloc.id} bloc={bloc} />
+              return (
+                <div key={bloc.id} className={classeActivite(bloc)}>
+                  {bloc.contenu}
+                </div>
+              )
+            })
           )}
         </div>
       </AutoFollow>

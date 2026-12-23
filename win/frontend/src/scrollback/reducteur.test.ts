@@ -344,7 +344,7 @@ describe('chargerTranscript (lot rapidité)', () => {
     const etat = scrollbackReducer(etatInitial(), { type: 'chargerTranscript', messages })
     expect(etat.blocs).toHaveLength(500)
     expect(etat.blocs.every((b) => b.fige && b.genre === 'message')).toBe(true)
-    expect(etat.blocs[0]).toEqual({ id: 'message-1', genre: 'message', contenu: 'message 0', fige: true })
+    expect(etat.blocs[0]).toEqual({ id: 'message-1', genre: 'message', contenu: 'message 0', fige: true, role: 'user' })
     expect(etat.blocs[499]?.id).toBe('message-500')
     expect(etat.nonVus).toBe(500)
   })

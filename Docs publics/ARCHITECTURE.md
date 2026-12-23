@@ -131,6 +131,18 @@ description, aiguillage par type de question, hiérarchie procedures >
 technique > corpus en cas de désaccord). Bouton **Ouvrir le dossier** :
 `explorer.exe` sur le chemin vérifié, sans shell, interface injectable.
 
+Lot 11c, rendu propre : extraits nettoyés (`nettoyer_extrait`, lignes
+recollées, coupe au mot) et fusionnés par fichier+page/section (`n` après
+fusion), `formater` compact « [1] nom — tiroir — page N ». Chat : appels
+repliables (en-tête corpus « Recherché dans tes documents : N résultat(s) »),
+ligne TÂCHE PROPOSÉE masquée à l'affichage, colonne 760 px Segoe UI, bulle
+utilisateur à droite, tableaux/code/images/citations soignés, actions
+Copier/Relancer (nouveau tour, désactivé pendant un tour), bouton rond ↓,
+liens markdown et cartes sources ouverts dans le navigateur par défaut
+(`OuvrirLien`, https/http seulement). Sidebar : icônes SVG, rail d'icônes
+quand repliée. Cartes riches ```carte (encadre/fiche/sources, JSON invalide
+= code normal, images https paresseuses) + consigne `CARTES`.
+
 ### Raccourci global et rappels (lot 12)
 
 `win/raccourci_windows.go` : `RegisterHotKey` sans fenêtre (`hWnd` NULL)

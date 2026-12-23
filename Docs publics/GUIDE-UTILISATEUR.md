@@ -206,7 +206,8 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   texte) ne sont pas lus — ils sont comptés et listés ; les fichiers de
   plus de 50 Mo, les anciens `.doc` et les PDF protégés par mot de passe
   sont signalés comme non lus. Zone **Tester une recherche** (choix du
-  sous-dossier, Tous par défaut) pour vérifier.
+  sous-dossier, Tous par défaut, **Effacer** pour vider) : résultats en
+  cartes (fichier, tiroir, page, extrait — clic pour l'extrait complet).
 
 - **Raccourci clavier global** : **Ctrl+Espace** (par défaut) affiche le
   panneau compact depuis n'importe quelle application, et le cache s'il est

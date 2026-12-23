@@ -1512,6 +1512,11 @@ class Pont:
                         "relais": False, "navigateurs": []}))
         lignes.extend(self.consignes_systeme())
         lignes.extend(self.consignes_corpus())
+        lignes.append(
+            "CARTES : pour comparer des produits ou présenter 2 à 6 éléments "
+            "chiffrés, utilise un bloc ```carte en JSON (type encadre, fiche ou "
+            "sources) ; sinon markdown normal ; jamais de carte pour une "
+            "réponse courte.")
         lignes.extend(self.consignes_rappels())
         lignes.append(
             f"TÂCHES : Koffi tient sa liste de tâches dans l'app (\"{self.taches.chemin}\", "

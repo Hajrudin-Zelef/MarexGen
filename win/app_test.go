@@ -925,3 +925,18 @@ func TestOuvrirDossierCorpus(t *testing.T) {
 		t.Fatal("fichier accepté comme dossier")
 	}
 }
+
+// Lot 11c : OuvrirLien — https/http seulement, le reste ignoré.
+func TestOuvrirLien(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	var ouverts []string
+	app.ouvrirLien = func(url string) { ouverts = append(ouverts, url) }
+	app.OuvrirLien("https://mediatec-ci.com/produit")
+	app.OuvrirLien("http://exemple.com")
+	app.OuvrirLien("javascript:alert(1)")
+	app.OuvrirLien("file:///C:/Windows")
+	app.OuvrirLien("data:text/html,x")
+	if len(ouverts) != 2 || ouverts[0] != "https://mediatec-ci.com/produit" {
+		t.Fatalf("ouverts = %v", ouverts)
+	}
+}

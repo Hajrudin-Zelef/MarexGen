@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -139,6 +140,7 @@ type App struct {
 	dialogueFichiers  func() ([]string, error)
 	dialogueDossier   func() (string, error) // lot 11 : dossier du corpus
 	ouvrirExplorateur func(string) error     // lot 11b : injectable (tests)
+	ouvrirLien        func(string)           // lot 11c : navigateur par défaut (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci       RaccourciGlobal
@@ -874,6 +876,18 @@ func (a *App) ChoisirDossierCorpus() Resultat {
 		return Resultat{Erreur: "sélecteur de dossier : " + err.Error()}
 	}
 	return Resultat{Valeur: dossier}
+}
+
+// OuvrirLien : lien cliqué (markdown des réponses, cartes sources) →
+// navigateur par défaut, jamais dans la WebView (elle quitterait MarexGen).
+// Schémas acceptés : https et http ; tout le reste est ignoré.
+func (a *App) OuvrirLien(url string) {
+	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
+		return
+	}
+	if a.ouvrirLien != nil {
+		a.ouvrirLien(url)
+	}
 }
 
 // Resultat : valeur texte ou erreur (bindings à retour simple).

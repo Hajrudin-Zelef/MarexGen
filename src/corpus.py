@@ -582,7 +582,7 @@ def chercher(question, n=5, base=None, dossiers=None):
                         nom.replace("\\", "\\\\").replace("%", "\\%")
                         .replace("_", "\\_") + "/%")
                 filtre = " AND (" + " OR ".join(conditions) + ")"
-        params.append(n)
+        params.append(max(n * 4, n + 10))   # fusion ensuite : n après fusion
         lignes = conn.execute(
             "SELECT fichier, page, section, texte, bm25(morceaux) AS score FROM morceaux "
             "WHERE morceaux MATCH ?" + filtre + " ORDER BY score LIMIT ?",
@@ -591,23 +591,78 @@ def chercher(question, n=5, base=None, dossiers=None):
         return []
     finally:
         conn.close()
-    return [{"dossier": dossier_de(f), "fichier": f, "page": p,
-             "section": s or "", "extrait": t, "score": round(-sc, 3)}
-            for f, p, s, t, sc in lignes]
+    bruts = [{"dossier": dossier_de(f), "fichier": f, "page": p,
+              "section": s or "", "extrait": t, "score": round(-sc, 3)}
+             for f, p, s, t, sc in lignes]
+    return fusionner(bruts)[:n]
+
+
+def nettoyer_extrait(texte, maximum=300):
+    """Extrait lisible (lot 11c) : lignes coupées recollées (saut simple →
+    espace, mot coupé par « - » en fin de ligne recollé sans espace),
+    paragraphes gardés, espaces multiples réduits, coupe au mot avec « … »."""
+    texte = (texte or "").replace("\r\n", "\n").replace("\r", "\n")
+    texte = re.sub(r"(\w)-\n(\w)", r"\1\2", texte)      # mot coupé
+    texte = re.sub(r"([^\n])\n([^\n])", r"\1 \2", texte)  # ligne coupée
+    texte = re.sub(r"[ \t]+", " ", texte)
+    texte = re.sub(r"\n{3,}", "\n\n", texte).strip()
+    if len(texte) <= maximum:
+        return texte
+    coupe = texte.rfind(" ", 0, maximum)
+    if coupe <= 0:
+        coupe = maximum
+    return texte[:coupe].rstrip() + " …"
+
+
+def _union_sans_chevauchement(a, b):
+    """a + b sans répéter le chevauchement (fin de a = début de b, ou
+    l'inverse) ; si l'un contient l'autre, le plus long."""
+    if b in a:
+        return a
+    if a in b:
+        return b
+    for k in range(min(len(a), len(b)), 20, -1):
+        if a.endswith(b[:k]):
+            return a + b[k:]
+        if b.endswith(a[:k]):
+            return b + a[k:]
+    return a + "\n" + b
+
+
+def fusionner(resultats):
+    """Même fichier ET même page (ou section) : un seul résultat, meilleur
+    score, texte = union sans le chevauchement. Ordre du meilleur score."""
+    par_cle = {}
+    ordre = []
+    for r in resultats:
+        cle = (r["fichier"], r.get("page"), r.get("section") or "")
+        if cle not in par_cle:
+            par_cle[cle] = dict(r)
+            ordre.append(cle)
+        else:
+            garde = par_cle[cle]
+            garde["extrait"] = _union_sans_chevauchement(garde["extrait"], r["extrait"])
+            garde["score"] = max(garde["score"], r["score"])
+    for r in par_cle.values():
+        r["extrait"] = nettoyer_extrait(r["extrait"], maximum=100000)
+    return [par_cle[cle] for cle in ordre]
 
 
 def formater(question, resultats):
+    """Format compact (lot 11c) : « [1] nom — tiroir — page N » puis
+    l'extrait nettoyé. Le chemin relatif complet reste dans le dict."""
     if not resultats:
         return (f"Aucun passage trouvé dans le corpus pour « {question} ». "
                 "Dis-le à Koffi au lieu d'inventer.")
     blocs = [f"Résultats du corpus pour « {question} » ({len(resultats)}) :"]
     for i, r in enumerate(resultats, start=1):
-        ou = r["fichier"]
+        nom = r["fichier"].replace("\\", "/").rsplit("/", 1)[-1]
+        ou = f"[{i}] {nom} — {r.get('dossier') or dossier_de(r['fichier'])}"
         if r.get("page"):
             ou += f" — page {r['page']}"
         elif r.get("section"):
             ou += f" — section « {r['section']} »"
-        blocs.append(f"\n[{i}] {ou}\n{r['extrait']}")
+        blocs.append(f"\n{ou}\n{nettoyer_extrait(r['extrait'])}")
     return "\n".join(blocs)
 
 

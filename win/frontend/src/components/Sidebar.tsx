@@ -27,12 +27,32 @@ interface SidebarProps {
   surReplier: () => void
 }
 
-const NAV: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
-  { nom: 'Mémoire', cible: 'memoire' },
-  { nom: 'Contexte', cible: 'contexte' },
-  { nom: 'Tâches', cible: 'taches' },
-  { nom: 'Corpus', cible: 'corpus' },
-  { nom: 'Rappels', cible: 'rappels' },
+
+// Icônes SVG inline 16 px, trait fin, currentColor (lot 11c).
+function Icone({ chemins }: { chemins: string[] }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="nav-icone">
+      {chemins.map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  )
+}
+const ICONES: Record<string, string[]> = {
+  accueil: ['M3 10.5 12 3l9 7.5', 'M5 9.5V21h14V9.5'],
+  memoire: ['M12 3a7 7 0 0 1 7 7c0 2.4-1.2 3.9-2.4 5.2-.9 1-1.6 1.8-1.6 3.3H9c0-1.5-.7-2.3-1.6-3.3C6.2 13.9 5 12.4 5 10a7 7 0 0 1 7-7Z', 'M9 21h6'],
+  contexte: ['M4 5h16M4 12h16M4 19h10'],
+  taches: ['M9 6h11M9 12h11M9 18h11', 'm3.5 6 1.5 1.5L7.5 5', 'm3.5 12 1.5 1.5L7.5 11', 'm3.5 18 1.5 1.5L7.5 17'],
+  corpus: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13Z', 'M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5'],
+  rappels: ['M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8', 'M10.3 21a2 2 0 0 0 3.4 0'],
+}
+
+const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> = [
+  { nom: 'Mémoire', cible: 'memoire', icone: 'memoire' },
+  { nom: 'Contexte', cible: 'contexte', icone: 'contexte' },
+  { nom: 'Tâches', cible: 'taches', icone: 'taches' },
+  { nom: 'Corpus', cible: 'corpus', icone: 'corpus' },
+  { nom: 'Rappels', cible: 'rappels', icone: 'rappels' },
 ]
 
 function SessionItem({
@@ -153,6 +173,7 @@ export default function Sidebar({
           className={`nav-item${panneauActif === null ? ' actif' : ''}`}
           onClick={() => surPanneau(null)}
         >
+          <Icone chemins={ICONES.accueil ?? []} />
           Accueil
         </button>
         {NAV.map((entree) => (
@@ -162,6 +183,7 @@ export default function Sidebar({
             className={`nav-item${panneauActif === entree.cible ? ' actif' : ''}`}
             onClick={() => surPanneau(entree.cible)}
           >
+            <Icone chemins={ICONES[entree.icone] ?? []} />
             {entree.nom}
           </button>
         ))}
@@ -208,6 +230,54 @@ export default function Sidebar({
       >
         <IconeActualiser />
       </button>
+    </aside>
+  )
+}
+
+// Sidebar repliée (lot 11c) : rail d'icônes seules, infobulle au survol.
+export function SidebarRail({
+  panneauActif,
+  surPanneau,
+  surDeplier,
+}: {
+  panneauActif: Panneau
+  surPanneau: (panneau: Panneau) => void
+  surDeplier: () => void
+}) {
+  return (
+    <aside className="colonne-gauche rail">
+      <button
+        type="button"
+        className="bouton-replier-sidebar"
+        aria-label="Déplier la barre latérale"
+        title="Déplier la barre latérale"
+        onClick={surDeplier}
+      >
+        »
+      </button>
+      <nav>
+        <button
+          type="button"
+          className={`nav-item${panneauActif === null ? ' actif' : ''}`}
+          aria-label="Accueil"
+          title="Accueil"
+          onClick={() => surPanneau(null)}
+        >
+          <Icone chemins={ICONES.accueil ?? []} />
+        </button>
+        {NAV.map((entree) => (
+          <button
+            key={entree.cible}
+            type="button"
+            className={`nav-item${panneauActif === entree.cible ? ' actif' : ''}`}
+            aria-label={entree.nom}
+            title={entree.nom}
+            onClick={() => surPanneau(entree.cible)}
+          >
+            <Icone chemins={ICONES[entree.icone] ?? []} />
+          </button>
+        ))}
+      </nav>
     </aside>
   )
 }

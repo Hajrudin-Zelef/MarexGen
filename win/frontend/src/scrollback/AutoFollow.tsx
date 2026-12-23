@@ -91,22 +91,18 @@ export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps)
       >
         {children}
       </div>
-      {!etat.suiviAuto && etat.nonVus > 0 && (
+      {!etat.suiviAuto && (
         <button
           type="button"
           onClick={() => {
             descendre()
             envoyer({ type: 'retourAuBas' })
           }}
-          style={{
-            position: 'absolute',
-            bottom: 8,
-            left: '50%',
-            transform: 'translateX(-50%)',
-            whiteSpace: 'nowrap',
-          }}
+          className="bouton-bas"
+          aria-label={etat.nonVus > 0 ? `Nouveau contenu ↓ (${etat.nonVus})` : 'Aller en bas ↓'}
         >
-          Nouveau contenu ↓ ({etat.nonVus})
+          <span aria-hidden="true">↓</span>
+          {etat.nonVus > 0 && <span className="bouton-bas-compteur">{etat.nonVus}</span>}
         </button>
       )}
     </div>

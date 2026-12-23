@@ -2940,3 +2940,4 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     assert "procedures = " not in systeme        # tiroir vide non listé
     assert "clients = " not in systeme
     assert "procedures prime sur technique" in systeme
+    assert "CARTES :" in systeme and "encadre, fiche ou" in systeme

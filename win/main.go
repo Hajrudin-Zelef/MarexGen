@@ -181,6 +181,12 @@ func main() {
 		return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "Dossier de tes documents"})
 	}
 
+	// Lot 11c : liens des réponses → navigateur par défaut.
+	app.ouvrirLien = func(url string) {
+		if ctx := relais.contexte(); ctx != nil {
+			runtime.BrowserOpenURL(ctx, url)
+		}
+	}
 	// Lot 12 : raccourci global (afficher/cacher le panneau compact) et
 	// rappels (bulles à l'heure dite, toujours affichées).
 	app.raccourci = nouveauRaccourciGlobal()

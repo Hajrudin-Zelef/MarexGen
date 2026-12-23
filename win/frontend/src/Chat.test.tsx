@@ -65,6 +65,7 @@ vi.mock('./wails', () => ({
     CorpusChercher: vi.fn(),
     ChoisirDossierCorpus: vi.fn(),
     OuvrirDossierCorpus: vi.fn(),
+    OuvrirLien: vi.fn(),
     RappelsManques: vi.fn(),
     ListerRappels: vi.fn(),
     AjouterRappel: vi.fn(),
@@ -615,7 +616,7 @@ describe('sessions récentes', () => {
     })
 
     const blocs = await waitFor(() => {
-      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message'))
+      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message, .flux .bulle-utilisateur'))
       expect(trouves.length).toBe(3)
       return trouves
     })
@@ -628,7 +629,7 @@ describe('sessions récentes', () => {
     // tour suivant : s'ajoute après le transcript rejoué (blocs figés)
     emettre('texte_delta', { texte: 'réponse du nouveau tour' })
     const blocs2 = await waitFor(() => {
-      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message'))
+      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message, .flux .bulle-utilisateur'))
       expect(trouves.length).toBe(4)
       return trouves
     })
@@ -2072,9 +2073,9 @@ describe('sidebar : repliage (bouton discret)', () => {
     expect(replier).toBeTruthy()
     fireEvent.click(replier as HTMLElement)
 
-    expect(document.querySelector('.colonne-gauche')).toBeNull()
+    expect(document.querySelector('.colonne-gauche.rail')).not.toBeNull()
     const ecran = document.querySelector('.ecran-chat') as HTMLElement
-    expect(ecran.style.gridTemplateColumns).toContain('0px')
+    expect(ecran.style.gridTemplateColumns).toContain('52px')
     expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('1')
 
     const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
@@ -2090,7 +2091,7 @@ describe('sidebar : repliage (bouton discret)', () => {
     localStorage.setItem('marexgen:sidebar-largeur', '310')
     await connecter({ sansSidebar: true })
 
-    expect(document.querySelector('.colonne-gauche')).toBeNull()
+    expect(document.querySelector('.colonne-gauche.rail')).not.toBeNull()
     const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
     expect(deplier).toBeTruthy()
 
@@ -2452,7 +2453,7 @@ describe('lot 9 : tâches et résumé du matin', () => {
       ],
     })
     const blocs = await waitFor(() => {
-      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message'))
+      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message, .flux .bulle-utilisateur'))
       expect(trouves.length).toBe(2)
       return trouves
     })
@@ -2484,7 +2485,9 @@ describe('lot 9 : tâches et résumé du matin', () => {
     emettre('tour_debut')
     emettre('texte_delta', { texte: 'TÂCHE PROPOSÉE : relancer sotaserv' })
     emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
-    await screen.findByText(/relancer sotaserv/i)
+    // Lot 11c : ligne masquée à l'affichage, pas de bandeau (déjà ouverte).
+    await waitFor(() => expect(document.querySelector('.bloc-assistant')).not.toBeNull())
+    expect(screen.queryByText(/TÂCHE PROPOSÉE/)).toBeNull()
     expect(screen.queryByText(/SAM propose une tâche/)).toBeNull()
   })
 
@@ -2691,7 +2694,8 @@ describe('lot 11 : panneau Corpus', () => {
         corpus_resultats: [{ fichier: 'stock.pdf', page: 2, section: '', extrait: 'Toner Canon C3530 : 4 en stock' }],
       }),
     )
-    expect(await within(panneau).findByText('stock.pdf — page 2')).toBeTruthy()
+    expect(await within(panneau).findByText('stock.pdf')).toBeTruthy()
+    expect(within(panneau).getByText('page 2')).toBeTruthy()
     expect(within(panneau).getByText('Toner Canon C3530 : 4 en stock')).toBeTruthy()
     act(() => emettre('ok', { corpus_resultats: [] }))
     expect(await within(panneau).findByText('Rien trouvé.')).toBeTruthy()
@@ -2797,5 +2801,113 @@ describe('lot 12 : rappels et raccourci', () => {
     expect(screen.getByText(/2 rappels/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
     expect(screen.queryByText('Appeler Awa')).toBeNull()
+  })
+})
+
+describe('lot 11c : rendu propre', () => {
+  it('appel repliable : déplié pendant le tour, replié après, en-tête corpus', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('exec_output', { texte: 'Résultats du corpus pour « bourrage » (2) :\n[1] manuel.pdf — technique — page 3\nExtrait.' })
+    const entete = await screen.findByRole('button', { name: /Recherché dans tes documents : 2 résultat/ })
+    expect(entete.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByText(/Extrait\./)).toBeTruthy()
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+    await waitFor(() => expect(entete.getAttribute('aria-expanded')).toBe('false'))
+    expect(screen.queryByText(/Extrait\./)).toBeNull()
+    fireEvent.click(entete)
+    expect(await screen.findByText(/Extrait\./)).toBeTruthy()
+  })
+
+  it('TÂCHE PROPOSÉE masquée en flux et au rechargement, bandeau présent', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Voici le point.\nTÂCHE PROPOSÉE : Relancer Sotaserv' })
+    expect(await screen.findByText(/Voici le point/)).toBeTruthy()
+    expect(screen.queryByText(/TÂCHE PROPOSÉE/)).toBeNull()
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    expect(await screen.findByText(/SAM propose une tâche/)).toBeTruthy()
+    expect(screen.queryByText(/TÂCHE PROPOSÉE/)).toBeNull()
+    emettre('session_chargee', {
+      titre: 'Reprise',
+      messages: [{ role: 'assistant', content: 'Point fait.\nTÂCHE PROPOSÉE : Autre chose' }],
+    })
+    expect(await screen.findByText(/Point fait/)).toBeTruthy()
+    expect(screen.queryByText(/TÂCHE PROPOSÉE/)).toBeNull()
+  })
+
+  it('bulle de Koffi, tableau, code copiable, lien externe, actions et relancer', async () => {
+    const ecrire = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText: ecrire } })
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Reprise',
+      messages: [
+        { role: 'user', content: 'Compare les toners' },
+        {
+          role: 'assistant',
+          content:
+            'Voici :\n\n| Modèle | Stock |\n|---|---|\n| C3530 | 4 |\n\n```python\nprint("salut")\n```\n\n[Voir](https://mediatec-ci.com)',
+        },
+      ],
+    })
+    const bulle = await screen.findByText('Compare les toners')
+    expect(bulle.className).toContain('bulle-utilisateur')
+    expect(screen.getByRole('columnheader', { name: 'Modèle' })).toBeTruthy()
+    expect(screen.getByText('4').className).toContain('nombre')
+    fireEvent.click(screen.getByRole('button', { name: 'Copier le code' }))
+    await waitFor(() => expect(ecrire).toHaveBeenCalledWith('print("salut")'))
+    fireEvent.click(screen.getByRole('link', { name: 'Voir' }))
+    expect(app.OuvrirLien).toHaveBeenCalledWith('https://mediatec-ci.com')
+    fireEvent.click(screen.getByRole('button', { name: 'Relancer' }))
+    expect(app.EnvoyerMessage).toHaveBeenCalledWith('Compare les toners')
+  })
+
+  it('cartes encadre/fiche/sources, JSON invalide en code, image en échec masquée', async () => {
+    await connecter()
+    const encadre = '```carte\n{"type":"encadre","titre":"Stock","elements":[{"titre":"Toner C3530","valeur":"4","ton":"vert"}]}\n```'
+    const fiche = '```carte\n{"type":"fiche","image":"https://exemple.com/a.png","titre":"Canon C3530","badge":{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA","details":["A3 couleur"]}\n```'
+    const sources = '```carte\n{"type":"sources","liens":[{"titre":"Produit","url":"https://mediatec-ci.com/p"},{"titre":"Autre","url":"https://mediatec-ci.com/q"}]}\n```'
+    const invalide = '```carte\n{pas du json}\n```'
+    emettre('session_chargee', {
+      titre: 'Cartes',
+      messages: [{ role: 'assistant', content: [encadre, fiche, sources, invalide].join('\n\n') }],
+    })
+    expect(await screen.findByText('Toner C3530')).toBeTruthy()
+    expect(screen.getByText('Canon C3530')).toBeTruthy()
+    expect(screen.getByText('En stock')).toBeTruthy()
+    expect(screen.getByText('450 000 FCFA')).toBeTruthy()
+    const image = document.querySelector('.carte-image') as HTMLImageElement
+    expect(image).not.toBeNull()
+    fireEvent.error(image)
+    expect(document.querySelector('.carte-image')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /mediatec-ci\.com \+1/ }))
+    expect(app.OuvrirLien).toHaveBeenCalledWith('https://mediatec-ci.com/p')
+    expect(screen.getByText(/pas du json/)).toBeTruthy()
+  })
+
+  it('sidebar : icônes avec aria-label en rail replié ; volet Corpus : Effacer et cartes', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, corpus_dossier: 'D:\\Docs' })
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Replier la barre latérale' }))
+    expect(await screen.findByRole('button', { name: 'Corpus' })).toBeTruthy()
+    expect(document.querySelector('.colonne-gauche.rail .nav-icone')).not.toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Déplier la barre latérale' }))
+    fireEvent.click(await screen.findByRole('button', { name: /Corpus/ }))
+    const panneau = await screen.findByRole('dialog', { name: 'Corpus' })
+    fireEvent.change(within(panneau).getByLabelText('Tester une recherche'), { target: { value: 'toner' } })
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Chercher' }))
+    act(() =>
+      emettre('ok', {
+        corpus_resultats: [
+          { dossier: 'technique', fichier: 'technique/manuel.pdf', page: 3, section: '', extrait: 'Extrait du manuel.' },
+        ],
+      }),
+    )
+    expect(await within(panneau).findByText('manuel.pdf')).toBeTruthy()
+    expect(within(panneau).getByText('technique')).toBeTruthy()
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Effacer' }))
+    expect((within(panneau).getByLabelText('Tester une recherche') as HTMLInputElement).value).toBe('')
+    expect(within(panneau).queryByText('manuel.pdf')).toBeNull()
   })
 })

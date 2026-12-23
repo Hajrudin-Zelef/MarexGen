@@ -18,11 +18,13 @@ interface CorpusProps {
   surOuvrirDossier: () => void
   surReindexer: () => void
   surChercher: (question: string, dossier: string) => void
+  surEffacer: () => void
 }
 
-export default function Corpus({ dossier, etat, resultats, surChoisirDossier, surRevenirDefaut, surOuvrirDossier, surReindexer, surChercher }: CorpusProps) {
+export default function Corpus({ dossier, etat, resultats, surChoisirDossier, surRevenirDefaut, surOuvrirDossier, surReindexer, surChercher, surEffacer }: CorpusProps) {
   const [question, setQuestion] = useState('')
   const [sousDossier, setSousDossier] = useState('')
+  const [deplie, setDeplie] = useState<number | null>(null)
 
   function chercher(evenement: FormEvent) {
     evenement.preventDefault()
@@ -34,6 +36,7 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
 
   return (
     <div className="contenu-panneau panneau-corpus">
+      <div className="corpus-haut">
       <p className="corpus-aide">
         Range tes documents dans les tiroirs du dossier (technique, procedures, clients,
         rag-interne, corpus) : MarexGen lit tes PDF, Word (.docx), Markdown et textes
@@ -148,23 +151,52 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
         <button type="submit" className="bouton-panneau" disabled={!question.trim()}>
           Chercher
         </button>
+        <button
+          type="button"
+          className="bouton-panneau"
+          onClick={() => {
+            setQuestion('')
+            setDeplie(null)
+            surEffacer()
+          }}
+        >
+          Effacer
+        </button>
       </form>
+      </div>
+      <div className="corpus-resultats-zone">
       {resultats !== null &&
         (resultats.length === 0 ? (
           <p className="panneau-vide">Rien trouvé.</p>
         ) : (
-          <ol className="corpus-resultats">
-            {resultats.map((r, i) => (
-              <li key={`${r.fichier}-${i}`}>
-                <strong>
-                  {r.fichier}
-                  {r.page ? ` — page ${r.page}` : r.section ? ` — ${r.section}` : ''}
-                </strong>
-                <span className="corpus-extrait">{r.extrait.length > 400 ? `${r.extrait.slice(0, 400)}…` : r.extrait}</span>
-              </li>
-            ))}
-          </ol>
+          <div className="corpus-cartes">
+            {resultats.map((r, i) => {
+              const nom = r.fichier.replace(/\\/g, '/').split('/').pop() ?? r.fichier
+              const ouvert = deplie === i
+              return (
+                <article key={`${r.fichier}-${i}`} className="corpus-carte">
+                  <button
+                    type="button"
+                    className="corpus-carte-tete"
+                    title={r.fichier}
+                    aria-expanded={ouvert}
+                    onClick={() => setDeplie(ouvert ? null : i)}
+                  >
+                    <strong>{nom}</strong>
+                    <span className="corpus-etiquette">{r.dossier}</span>
+                    {r.page ? (
+                      <span className="corpus-etiquette">page {r.page}</span>
+                    ) : r.section ? (
+                      <span className="corpus-etiquette">{r.section}</span>
+                    ) : null}
+                  </button>
+                  <p className={ouvert ? 'corpus-extrait complet' : 'corpus-extrait'}>{r.extrait}</p>
+                </article>
+              )
+            })}
+          </div>
         ))}
+      </div>
     </div>
   )
 }

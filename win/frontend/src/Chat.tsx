@@ -24,7 +24,7 @@ import {
 import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import type { MetaTour } from './scrollback/reducteur'
-import Sidebar from './components/Sidebar'
+import Sidebar, { SidebarRail } from './components/Sidebar'
 import PoigneeRedim from './components/PoigneeRedim'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
@@ -1292,8 +1292,10 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
-        gridTemplateColumns: sidebarCachee || etroit
+        gridTemplateColumns: etroit
           ? '0px minmax(0, 1fr)'
+          : sidebarCachee && !compact
+            ? '52px minmax(0, 1fr)'
           : `${largeurSidebar}px minmax(0, 1fr)`,
         ['--zoom-compact' as string]: String(zoom / 100),
       }}
@@ -1319,18 +1321,10 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
           surReplier={basculerSidebarAdaptee}
         />
       )}
+      {sidebarCachee && !compact && (
+        <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} />
+      )}
       <main className="zone-chat">
-        {sidebarCachee && (
-          <button
-            type="button"
-            className="bouton-deplier-sidebar"
-            aria-label="Déplier la barre latérale"
-            title="Déplier la barre latérale"
-            onClick={basculerSidebarAdaptee}
-          >
-            »
-          </button>
-        )}
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
             {pontEpuise ? (
@@ -1422,6 +1416,7 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
           surNouvelleSession={nouvelleSession}
           surContexte={() => setPanneau('contexte')}
           enTour={enTour}
+          surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
         />
         {panneau !== null && panneau !== 'parametres' && (
           <aside
@@ -1488,6 +1483,7 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
                 }}
                 surReindexer={() => app.CorpusReindexer()}
                 surChercher={(q, d) => app.CorpusChercher(q, d)}
+                surEffacer={() => setResultatsCorpus(null)}
               />
             )}
             {panneau === 'rappels' && (

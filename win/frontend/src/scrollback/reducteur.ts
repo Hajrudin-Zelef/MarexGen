@@ -19,6 +19,7 @@ export interface Bloc {
   genre: 'message' | 'activite' | 'meta'
   contenu: string
   fige: boolean
+  role?: 'user' | 'assistant' // lot 11c : bulle de Koffi vs réponse SAM
 }
 
 export interface EtatScrollback {
@@ -106,6 +107,7 @@ function cumuler(
   prefixe: string,
   genre: Bloc['genre'],
   texte: string,
+  role?: Bloc['role'],
 ): EtatScrollback {
   if (!texte) return etat
   const blocs = [...etat.blocs]
@@ -118,7 +120,7 @@ function cumuler(
   }
   // création du bloc : UNE arrivée de contenu, quels que soient les deltas ou
   // sorties qui suivront sur ce même bloc.
-  blocs.push({ id: prochaineId(etat.blocs, prefixe), genre, contenu: texte, fige: false })
+  blocs.push({ id: prochaineId(etat.blocs, prefixe), genre, contenu: texte, fige: false, role })
   return avecContenu(etat, blocs)
 }
 
@@ -160,7 +162,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
       return { ...etat, blocs: figerNonFiges(etat.blocs) }
 
     case 'texteDelta':
-      return cumuler(etat, (b) => !b.fige && b.genre === 'message', 'message', 'message', evenement.texte)
+      return cumuler(etat, (b) => !b.fige && b.genre === 'message', 'message', 'message', evenement.texte, 'assistant')
 
     case 'execOutput':
       return cumuler(etat, (b) => !b.fige && b.id.startsWith('sortie-'), 'sortie', 'activite', evenement.texte)
@@ -237,7 +239,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
         if (!m.content) continue
         compteur += 1
         crees += 1
-        blocs.push({ id: `message-${compteur}`, genre: 'message', contenu: m.content, fige: true })
+        blocs.push({ id: `message-${compteur}`, genre: 'message', contenu: m.content, fige: true, role: m.role })
       }
       if (crees === 0) return etat
       return { ...etat, blocs, nonVus: etat.nonVus + crees }
@@ -247,7 +249,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
       if (!evenement.texte) return etat
       return avecContenu(etat, [
         ...etat.blocs,
-        { id: prochaineId(etat.blocs, 'message'), genre: 'message', contenu: evenement.texte, fige: true },
+        { id: prochaineId(etat.blocs, 'message'), genre: 'message', contenu: evenement.texte, fige: true, role: 'user' },
       ])
 
     case 'utilisateurRemonte':

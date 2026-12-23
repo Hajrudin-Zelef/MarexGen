@@ -133,7 +133,7 @@ def test_indexer_puis_chercher_cite_fichier_page_section(docs, tmp_path):
     assert r[0]["fichier"] == "fiche.docx" and r[0]["section"] == "Fiche d'intervention"
     assert corpus.chercher("le de la", base=base) == []            # que des mots vides
     texte = corpus.formater("serveur", corpus.chercher("serveur", base=base))
-    assert "[1] rapport.pdf — page 3" in texte
+    assert "[1] rapport.pdf — (racine) — page 3" in texte
 
 
 @pytest.mark.parametrize("piege", [
@@ -209,7 +209,7 @@ def test_cli_chercher_utf8(docs, tmp_path):
                             capture_output=True, timeout=60)
     assert sortie.returncode == 0
     texte = sortie.stdout.decode("utf-8")
-    assert "rapport.pdf — page 3" in texte and "Cocody" in texte
+    assert "rapport.pdf — (racine) — page 3" in texte and "Cocody" in texte
     vide = subprocess.run([sys.executable, script, "chercher", "x", "--base", str(tmp_path / "non.db")],
                           capture_output=True, timeout=60)
     assert vide.returncode == 0 and "pas encore indexé" in vide.stdout.decode("utf-8")
@@ -304,3 +304,41 @@ def test_l11b_cli_dossier(tmp_path):
          "--dossier", "compta"], capture_output=True, timeout=60)
     assert sortie.returncode == 2
     assert "dossier inconnu" in sortie.stderr.decode("utf-8")
+
+
+# ── lot 11c : extraits propres ───────────────────────────────────────────────
+def test_l11c_nettoyer_extrait():
+    assert corpus.nettoyer_extrait("Le bour-\nrage papier\nsurvient  souvent.") == \
+        "Le bourrage papier survient souvent."
+    assert corpus.nettoyer_extrait("para un\n\npara deux") == "para un\n\npara deux"
+    long = corpus.nettoyer_extrait("mot " * 100)
+    assert long.endswith(" …") and len(long) <= 302
+    assert corpus.nettoyer_extrait("court") == "court"
+
+
+def test_l11c_fusion_meme_fichier_page_et_n(tmp_path):
+    rag = tmp_path / "rag"
+    (rag / "technique").mkdir(parents=True)
+    (rag / "technique" / "manuel.txt").write_text(
+        "Bourrage papier : ouvrir le capot B et retirer la feuille coincée "
+        "avec précaution, puis refermer le capot et relancer l'impression. "
+        "Bourrage répété : vérifier les rouleaux d'entraînement du bac 1.",
+        encoding="utf-8")
+    (rag / "technique" / "autre.txt").write_text(
+        "Bourrage au niveau du finisseur : ouvrir le module d'agrafage.",
+        encoding="utf-8")
+    base = str(tmp_path / "corpus.db")
+    corpus.indexer(str(rag), base)
+    resultats = corpus.chercher("bourrage", 5, base)
+    fichiers = [r["fichier"] for r in resultats]
+    assert len(fichiers) == len(set(fichiers))          # fusionnés par fichier/page
+    assert len(corpus.chercher("bourrage", 1, base)) == 1   # n après fusion
+
+
+def test_l11c_formater_compact():
+    texte = corpus.formater("bourrage", [{
+        "dossier": "technique", "fichier": "technique/manuel.pdf", "page": 3,
+        "section": "", "extrait": "Le bour-\nrage papier", "score": 1.0}])
+    assert "[1] manuel.pdf — technique — page 3" in texte
+    assert "Le bourrage papier" in texte
+    assert "technique/manuel.pdf" not in texte

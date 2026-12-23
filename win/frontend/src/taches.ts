@@ -47,3 +47,16 @@ const DEBUT_RESUME_MATIN = /^RÉSUMÉ DU MATIN — \d{2}\/\d{2}\/\d{4}/
 export function libelleMessageUtilisateur(texte: string): string {
   return DEBUT_RESUME_MATIN.test(texte) ? 'Résumé du matin' : texte
 }
+
+// Lot 11c : masquer les lignes « TÂCHE PROPOSÉE » du texte AFFICHÉ (le texte
+// stocké et le bandeau d'ajout sont inchangés). En flux partiel, une dernière
+// ligne incomplète qui commence comme une proposition est aussi masquée.
+export function masquerPropositions(texte: string): string {
+  const lignes = texte.split(/\r?\n/)
+  const gardees = lignes.filter((l) => !MOTIF.test(l))
+  const derniere = gardees[gardees.length - 1] ?? ''
+  if (/^[\s>*_-]*t[aâ]che propos/i.test(derniere) && !texte.endsWith('\n')) {
+    gardees.pop()
+  }
+  return gardees.join('\n').replace(/\n{3,}/g, '\n\n')
+}

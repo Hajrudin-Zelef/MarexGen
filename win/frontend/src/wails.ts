@@ -124,6 +124,7 @@ interface AppWails {
   CorpusReindexer(): Promise<void>
   CorpusChercher(question: string, dossier: string): Promise<void>
   OuvrirDossierCorpus(chemin: string): Promise<{ valeur?: string; erreur?: string }>
+  OuvrirLien(url: string): Promise<void>
   ChoisirDossierCorpus(): Promise<{ valeur?: string; erreur?: string }>
   RappelsManques(): Promise<RappelDu[]>
   ListerRappels(): Promise<void>
@@ -242,6 +243,7 @@ export const app: AppWails = {
   CorpusReindexer: () => bindings().CorpusReindexer(),
   CorpusChercher: (question, dossier) => bindings().CorpusChercher(question, dossier),
   OuvrirDossierCorpus: (chemin) => bindings().OuvrirDossierCorpus(chemin),
+  OuvrirLien: (url) => bindings().OuvrirLien(url),
   ChoisirDossierCorpus: () => bindings().ChoisirDossierCorpus(),
   RappelsManques: async () => (await bindings().RappelsManques()) ?? [],
   ListerRappels: () => bindings().ListerRappels(),
