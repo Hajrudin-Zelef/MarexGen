@@ -1678,3 +1678,23 @@
 .carte-valeur.moyenne{font-size:17px}
 .carte-valeur.normale{font-size:14px;font-weight:600}
 .carte-image{width:72px;height:72px;object-fit:contain;background:var(--surface);border-radius:10px;flex:none}
+
+/* Lot 11g : schema, liste, statuts, chiffres */
+.schema-etape{position:relative}
+.schema-etape+.schema-etape{margin-top:22px}
+.schema-etape+.schema-etape::before{content:"↓";position:absolute;top:-20px;left:50%;transform:translateX(-50%);color:var(--texte-secondaire);font-size:14px}
+.schema-boite{border:1px solid var(--bordure);border-radius:10px;padding:9px 12px;background:var(--surface)}
+.schema-etape-titre{font-weight:700}
+.schema-tuiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+@media (max-width:480px){.schema-tuiles{grid-template-columns:1fr}}
+.schema-tuile{display:flex;gap:9px;border:1px solid var(--bordure-fine);border-radius:10px;padding:9px 11px}
+.carte-icone{font-size:17px;line-height:1.3}
+.liste-element{display:flex;gap:11px;padding:8px 0}
+.liste-element+.liste-element{border-top:1px solid var(--bordure-fine)}
+.liste-marque{min-width:24px;color:var(--texte-secondaire);font-weight:700}
+.liste-titre{font-weight:700}
+.statut-ligne{padding:8px 0}
+.statut-ligne+.statut-ligne{border-top:1px solid var(--bordure-fine)}
+.statut-tete{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.carte-chiffres{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.chiffre-tuile{border:1px solid var(--bordure-fine);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;align-items:flex-start}

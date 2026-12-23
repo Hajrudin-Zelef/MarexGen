@@ -3173,3 +3173,16 @@ def test_l11f_bis_consigne_chemin_court(pont):
     systeme = p.interpreter().system_message
     assert "5 exécutions au plus" in systeme
     assert "listent ou filtrent les liens" in systeme
+
+
+def test_l11g_consigne_cartes_et_emojis(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "compare"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    for motif in ('"type":"schema"', '"type":"liste"', '"type":"statuts"',
+                  '"type":"chiffres"', "4,0 / 3,8 GHz", "au plus 3 cartes",
+                  "jamais dans le code"):
+        assert motif in systeme, motif

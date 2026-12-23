@@ -1744,13 +1744,37 @@ class Pont:
             "CARTES comparaison — ordre : une carte « fiche » PAR produit avec "
             "le lien image dans \"image\" ; puis, si utile, une carte "
             "« encadre » pour les points communs/différences, \"valeur\" "
-            "COURTE (14 caractères max, ex. « 350 W »), le détail dans "
+            "COURTE (14 caractères max) portant les DEUX produits (ex. "
+            "« 4,0 / 3,8 GHz », « 128 / 256 MB »), jamais la valeur d'un "
+            "seul, le détail dans "
             "\"texte\" ; TOUJOURS terminer par une carte « sources » avec les "
             "URL exactes des pages réellement consultées (pas les pages Google "
             "Images), jamais d'URL devinée.",
             'CARTES exemples : :::carte {"type":"fiche","image":"https://exemple.com/p.jpg","titre":"Canon C3530","badge":{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA","details":["A3 couleur"]} ::: ; '
-            ':::carte {"type":"encadre","titre":"Différences","elements":[{"titre":"TDP","valeur":"350 W","texte":"contre 300 W","ton":"bleu"}]} ::: ; '
+            ':::carte {"type":"encadre","titre":"Différences","elements":[{"titre":"Fréquence","valeur":"4,0 / 3,8 GHz","texte":"boost des deux modèles","ton":"bleu"}]} ::: ; '
             ':::carte {"type":"sources","liens":[{"titre":"Produit","url":"https://mediatec-ci.com/p"}]} :::',
+            "CARTES schema (architecture ou flux) : "
+            ':::carte {"type":"schema","titre":"Flux","etapes":[{"titre":"Collecte","texte":"scraping"}],"tuiles":[{"icone":"🔧","titre":"Pont","texte":"JSON Lines"}]} :::',
+            "CARTES liste (menu, catalogue, offre avec coches, classement) : "
+            ':::carte {"type":"liste","titre":"Offre","numerotee":true,"elements":[{"titre":"Installation","texte":"sur site"}]} :::',
+            "CARTES statuts (limites, état de services, oui/non par critère) : "
+            ':::carte {"type":"statuts","titre":"Services","lignes":[{"titre":"API","badge":{"texte":"OK","ton":"vert"}}]} :::',
+            "CARTES chiffres (2 à 6 nombres clés) : "
+            ':::carte {"type":"chiffres","tuiles":[{"valeur":"128","libelle":"cœurs","badge":{"texte":"+33 %","ton":"vert"}}]} :::',
+            "CARTES rappels : jamais de ``` pour une carte, jamais de carte "
+            "pour une réponse courte, au plus 3 cartes par réponse.",
+            "ÉMOJIS : émojis Unicode naturels dans les titres, les listes et "
+            "les points importants quand ça aide la lecture ; 1 émoji au plus "
+            "par titre ou ligne clé ; jamais dans le code, les commandes, le "
+            "JSON des cartes (sauf le champ \"icone\"), les chiffres, les "
+            "liens ni les sources ; ton professionnel ; aucun émoji si la "
+            "conversation est sérieuse (panne grave, client mécontent, "
+            "données sensibles).",
+            "ÉMOJIS associations : technique 🔧 ⚙️ 💻 🛠️ ; validation ✅ 🎯 🟢 ; "
+            "documentation 📚 📝 📋 ; avertissement ⚠️ 🟠 ; erreur ❌ 🐛 🔴 ; "
+            "IA 🤖 🧠 ✨ ; analyse 📊 🔍 🧮 ; progression 🚀 📈 ⚡ ; "
+            "organisation 🗂️ 📌 🗓️ ; réseau 🌐 🔗 🛰️. Champ \"icone\" des "
+            "cartes : un seul émoji de cette liste.",
         ])
         lignes.append(
             "Ne fais pas de scraping de moteurs de recherche en code "

@@ -14,7 +14,7 @@ import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/re
 import { masquerPropositions } from '../taches'
 import { app } from '../wails'
 import Accueil from './Accueil'
-import { Carte } from './Cartes'
+import { Carte, carteNouvelleAContenu } from './Cartes'
 import { decouperEtapes, ListeEtapes, type Etape } from './Etapes'
 
 interface ConversationProps {
@@ -149,7 +149,9 @@ function carteValide(source: string): boolean {
     const d: unknown = JSON.parse(source)
     if (Array.isArray(d)) return d.length > 0 && d.every((x) => (x as { type?: string })?.type === 'fiche')
     const type = (d as { type?: string } | null)?.type
-    return type === 'encadre' || type === 'fiche' || type === 'sources'
+    if (['encadre', 'fiche', 'sources'].includes(type ?? '')) return true
+    return ['schema', 'liste', 'statuts', 'chiffres'].includes(type ?? '') &&
+      carteNouvelleAContenu(d as Record<string, unknown>)
   } catch {
     return false
   }

@@ -33,6 +33,7 @@ dans `ARCHITECTURE.md`.
 | **Lot 8 — surveillance du PC** | ✅ codé (à tester sur Windows) | relevé lecture seule toutes les 5 min (`systeme/instantane.json`), activité chaque minute (7 jours), bulles d'alerte une fois par cause et par jour (disque < 10 %, service auto arrêté, nouveau programme au démarrage, CPU > 80 % 5 min, RAM libre < 10 %), consigne à l'agent |
 | **Lot 9 — tâches + résumé du matin** | ✅ codé (à tester sur Windows) | panneau Tâches (`taches.json`), propositions de l'agent ajoutées seulement au clic, résumé du matin une fois par jour après 6 h dans une session dédiée (bulle, pas de fenêtre qui surgit, aucun code exécuté), bouton « Faire le résumé maintenant » |
 | **Lot 10 — glisser-déposer + presse-papiers** | ✅ codé (à tester sur Windows) | fichiers lâchés sur la fenêtre (tous modes) et sélecteur Windows → pièces jointes envoyées par chemin ; presse-papiers : texte (bloc délimité) ou capture (PNG) avec consigne au choix |
+| **Lot 11g — 4 nouvelles cartes** | ✅ codé (à tester sur Windows) | schema, liste, statuts, chiffres, émojis modérés |
 | **Correctif 11f — images produit** | ✅ codé (à tester sur Windows) | browse execute JS_IMAGES og:image + secours Google Images, étape obligatoire |
 | **Correctif 11e — cartes complètes** | ✅ codé (à tester sur Windows) | images produit, sources obligatoires, valeur auto, tool_result en étape, pluriels |
 | **Correctif 11d — Arrêter fiable** | ✅ codé (à tester sur Windows) | stop 3 paliers noyau Jupyter, garde-fous 8 exécutions/10 min, synthèse après arrêt, étapes visibles avec tail |

@@ -3136,3 +3136,47 @@ describe('lot 11e : cartes complètes et finitions', () => {
     expect(screen.queryByText(/brut outil/)).toBeNull()
   })
 })
+
+describe('lot 11g : 4 nouvelles cartes', () => {
+  it('schema, liste numérotée, statuts, chiffres, icone graphème ⚙️', async () => {
+    await connecter()
+    const cartes = [
+      ':::carte {"type":"schema","titre":"Flux","etapes":[{"titre":"Collecte"},{"titre":"Index"}],"tuiles":[{"icone":"⚙️🔧","titre":"Pont"}]} :::',
+      ':::carte {"type":"liste","titre":"Offre","numerotee":true,"elements":[{"titre":"Installation","texte":"sur site"},{"titre":"Formation"}]} :::',
+      ':::carte {"type":"statuts","lignes":[{"titre":"API","badge":{"texte":"OK","ton":"vert"}}]} :::',
+      ':::carte {"type":"chiffres","tuiles":[{"valeur":"128","libelle":"cœurs"}]} :::',
+    ].join('\n')
+    emettre('session_chargee', { titre: 'Cartes', messages: [{ role: 'assistant', content: cartes }] })
+    expect(await screen.findByText('Collecte')).toBeTruthy()
+    expect(screen.getByText('01')).toBeTruthy()
+    expect(screen.getByText('API')).toBeTruthy()
+    expect(screen.getByText('128')).toBeTruthy()
+    const icone = document.querySelector('.carte-icone')
+    expect(icone?.textContent).toBe('⚙️') // graphème entier, pas coupé
+  })
+
+  it('limites tronquées, champs manquants tolérés, type inconnu en texte', async () => {
+    await connecter()
+    const etapes = Array.from({ length: 12 }, (_, i) => `{"titre":"E${i}"}`).join(',')
+    const cartes = [
+      `:::carte {"type":"schema","etapes":[${etapes}]} :::`,
+      ':::carte {"type":"liste","elements":[{"texte":"sans titre"},{"titre":"Gardé"}]} :::',
+      ':::carte {"type":"inconnu","x":1} :::',
+    ].join('\n')
+    emettre('session_chargee', { titre: 'Limites', messages: [{ role: 'assistant', content: cartes }] })
+    expect(await screen.findByText('E7')).toBeTruthy()
+    expect(screen.queryByText('E8')).toBeNull()
+    expect(screen.getByText('Gardé')).toBeTruthy()
+    expect(screen.getByText(/inconnu/)).toBeTruthy()
+  })
+
+  it('carte sans élément valide = texte brut, jamais vide', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Vide',
+      messages: [{ role: 'assistant', content: ':::carte {"type":"statuts","lignes":[{"texte":"sans titre"}]} :::' }],
+    })
+    expect(await screen.findByText(/sans titre/)).toBeTruthy()
+    expect(document.querySelector('.carte-statuts')).toBeNull()
+  })
+})

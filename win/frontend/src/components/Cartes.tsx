@@ -27,6 +27,24 @@ function Valeur({ v }: { v: string }) {
 function texteDe(v: unknown): string {
   return typeof v === 'string' || typeof v === 'number' ? String(v) : ''
 }
+// Premier graphème (Intl.Segmenter) : ⚙️, 🗂️, 🛰️ font plusieurs points
+// de code, couper au premier caractère les casserait.
+export function premierGrapheme(v: unknown): string {
+  const texte = texteDe(v).trim()
+  if (!texte) return ''
+  try {
+    const seg = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    return seg.segment(texte)[Symbol.iterator]().next().value?.segment ?? ''
+  } catch {
+    return Array.from(texte)[0] ?? ''
+  }
+}
+function Badge({ d }: { d: unknown }) {
+  if (typeof d !== 'object' || d === null) return null
+  const b = d as Record<string, unknown>
+  if (!texteDe(b.texte)) return null
+  return <span className={`carte-badge ton-${tonDe(b.ton)}`}>{texteDe(b.texte)}</span>
+}
 function objetsDe(v: unknown): Array<Record<string, unknown>> {
   return Array.isArray(v)
     ? v.filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
@@ -128,6 +146,111 @@ function Sources({ d }: { d: Record<string, unknown> }) {
   )
 }
 
+function Schema({ d }: { d: Record<string, unknown> }) {
+  const etapes = objetsDe(d.etapes).filter((e) => texteDe(e.titre)).slice(0, 8)
+  const tuiles = objetsDe(d.tuiles).filter((t) => texteDe(t.titre)).slice(0, 6)
+  if (etapes.length === 0 && tuiles.length === 0) return null
+  return (
+    <div className="carte carte-schema">
+      {texteDe(d.titre) && <div className="carte-titre">{texteDe(d.titre)}</div>}
+      {etapes.map((e, i) => (
+        <div key={i} className="schema-etape">
+          <div className="schema-boite">
+            <div className="schema-etape-titre">{texteDe(e.titre)}</div>
+            {texteDe(e.texte) && <div className="carte-texte">{texteDe(e.texte)}</div>}
+          </div>
+        </div>
+      ))}
+      {tuiles.length > 0 && (
+        <div className="schema-tuiles">
+          {tuiles.map((t, i) => (
+            <div key={i} className="schema-tuile">
+              {premierGrapheme(t.icone) && (
+                <span className="carte-icone">{premierGrapheme(t.icone)}</span>
+              )}
+              <div>
+                <div className="schema-etape-titre">{texteDe(t.titre)}</div>
+                {texteDe(t.texte) && <div className="carte-texte">{texteDe(t.texte)}</div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Liste({ d }: { d: Record<string, unknown> }) {
+  const elements = objetsDe(d.elements).filter((e) => texteDe(e.titre)).slice(0, 20)
+  if (elements.length === 0) return null
+  return (
+    <div className="carte carte-liste-elements">
+      {texteDe(d.titre) && <div className="carte-titre">{texteDe(d.titre)}</div>}
+      {texteDe(d.sous_titre) && <div className="carte-texte">{texteDe(d.sous_titre)}</div>}
+      {elements.map((e, i) => (
+        <div key={i} className="liste-element">
+          <span className="liste-marque">
+            {d.numerotee ? String(i + 1).padStart(2, '0') : premierGrapheme(e.icone) || '•'}
+          </span>
+          <div>
+            <div className="liste-titre">{texteDe(e.titre)}</div>
+            {texteDe(e.texte) && <div className="carte-texte">{texteDe(e.texte)}</div>}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Statuts({ d }: { d: Record<string, unknown> }) {
+  const lignes = objetsDe(d.lignes).filter((l) => texteDe(l.titre)).slice(0, 10)
+  if (lignes.length === 0) return null
+  return (
+    <div className="carte carte-statuts">
+      {texteDe(d.titre) && <div className="carte-titre">{texteDe(d.titre)}</div>}
+      {lignes.map((l, i) => (
+        <div key={i} className="statut-ligne">
+          <div className="statut-tete">
+            <span className="liste-titre">{texteDe(l.titre)}</span>
+            <Badge d={l.badge} />
+          </div>
+          {texteDe(l.texte) && <div className="carte-texte">{texteDe(l.texte)}</div>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function Chiffres({ d }: { d: Record<string, unknown> }) {
+  const tuiles = objetsDe(d.tuiles)
+    .filter((t) => texteDe(t.valeur) || texteDe(t.libelle))
+    .slice(0, 6)
+  if (tuiles.length === 0) return null
+  return (
+    <div className="carte carte-chiffres">
+      {tuiles.map((t, i) => (
+        <div key={i} className="chiffre-tuile">
+          <Valeur v={texteDe(t.valeur)} />
+          {texteDe(t.libelle) && <div className="carte-texte">{texteDe(t.libelle)}</div>}
+          <Badge d={t.badge} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// Les 4 types du lot 11g ne s'affichent que s'ils ont au moins un élément
+// valide ; sinon carteValide renvoie false et le bloc reste en texte brut
+// (jamais de carte qui disparaît sans rien montrer).
+export function carteNouvelleAContenu(o: Record<string, unknown>): boolean {
+  const avec = (v: unknown, cle: string) => objetsDe(v).some((x) => texteDe(x[cle]))
+  if (o.type === 'schema') return avec(o.etapes, 'titre') || avec(o.tuiles, 'titre')
+  if (o.type === 'liste') return avec(o.elements, 'titre')
+  if (o.type === 'statuts') return avec(o.lignes, 'titre')
+  if (o.type === 'chiffres') return avec(o.tuiles, 'valeur') || avec(o.tuiles, 'libelle')
+  return true
+}
+
 // rendreCarte : le JSON d'un bloc ```carte → composant, ou null si invalide
 // ou type inconnu (plusieurs fiches dans un tableau = liste avec séparateurs).
 export function Carte({ source }: { source: string }) {
@@ -156,5 +279,9 @@ export function Carte({ source }: { source: string }) {
   if (o.type === 'encadre') return <Encadre d={o} />
   if (o.type === 'fiche') return <Fiche d={o} />
   if (o.type === 'sources') return <Sources d={o} />
+  if (o.type === 'schema') return <Schema d={o} />
+  if (o.type === 'liste') return <Liste d={o} />
+  if (o.type === 'statuts') return <Statuts d={o} />
+  if (o.type === 'chiffres') return <Chiffres d={o} />
   return null
 }
