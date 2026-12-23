@@ -368,6 +368,10 @@ func (a *App) reauthentifierSiPossible() {
 			time.Sleep(a.delaiReprise)
 			cmd := map[string]any{"name": "authenticate", "password": mdp}
 			if rep := a.appelerAuth(cmd, a.delaiReprise); rep != nil {
+				// Lot 13 : pont relancé = environnement vierge, renvoyer la clé.
+				if nom, _ := rep["name"].(string); nom == "auth_ok" && a.lireCleNWS() != "" {
+					a.transmettreCleNWS("")
+				}
 				return
 			}
 		}
@@ -566,6 +570,9 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 		a.motDePasse = motDePasse
 		a.mu.Unlock()
 		a.demarrerPing()
+		if a.lireCleNWS() != "" {
+			a.transmettreCleNWS("")
+		}
 	}
 	return Reponse{Nom: nom, Message: message}
 }

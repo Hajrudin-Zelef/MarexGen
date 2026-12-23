@@ -1162,6 +1162,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "executions_max": 8,
         "duree_max_tour": 600,
         "lignes_apercu": 3,
+        "nws_actif": True,
+        "nws_url": "https://nws.neva-ci.pro",
     }
 
 
@@ -3439,3 +3441,33 @@ def test_new_session_reutilise_la_session_vierge(pont):
     store = p.injection["sessions"]
     ids = {e["id"] for e in store.lister()}
     assert ids == {rep1["session"]}, f"une seule session sur disque : {ids}"
+
+
+def test_l13_consigne_web_roles_et_interrupteur(pont, monkeypatch):
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "cle-nws-test-1234")
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    for motif in ("RECHERCHE WEB RAPIDE", "web.py", "approfondir",
+                  "contrôle visuel", "adresse IP"):
+        assert motif in systeme, motif
+    assert "NWS" not in systeme
+    # Interrupteur désactivé : plus de consigne web.py.
+    p.push({"name": "settings_set", "id": 3, "cle": "nws_actif", "valeur": False})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "bonjour"})
+    p.reponse(4)
+    p.nom("tour_fin", depuis=0)
+    assert "RECHERCHE WEB RAPIDE" not in p.interpreter().system_message
+
+
+def test_l13_masquage_cle_et_garde(pont):
+    from bridge_securite import code_touche_fichier_protege, masquer, enregistrer_secret_connu
+    enregistrer_secret_connu("cle-nws-exacte-9876")
+    assert "cle-nws-exacte-9876" not in masquer("sortie cle-nws-exacte-9876 fin")
+    assert code_touche_fichier_protege("import os; print(os.environ['MAREXGEN_NWS_CLE'])")
+    assert code_touche_fichier_protege("print(os.environ)")
+    assert code_touche_fichier_protege("open('secrets/nws.cle')")

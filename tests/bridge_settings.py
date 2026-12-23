@@ -108,6 +108,8 @@ def test_valeurs_valides_conservees():
         "executions_max": 8,
         "duree_max_tour": 600,
         "lignes_apercu": 3,
+        "nws_actif": True,
+        "nws_url": "https://nws.neva-ci.pro",
     }
 
 

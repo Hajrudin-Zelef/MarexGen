@@ -246,3 +246,8 @@ Les étapes du tour s'affichent en lignes cliquables avec un aperçu des
 dernières lignes de sortie (réglable dans Paramètres → Agent → Garde-fous).
 
 Comparaisons de produits : une fiche par produit avec photo, puis les différences, puis les sources cliquables.
+
+
+## Recherche web rapide
+
+Paramètres › Navigateur › Recherche web : colle ta clé API (champ masqué), clique Tester puis Enregistrer. L'interrupteur « Recherche web rapide (NWS) » active/désactive l'usage sans effacer la clé. Activée : SAM cherche vite des sources et vérifie les faits ; le navigateur reste pour ouvrir les pages, agir sur les sites, comparer les produits et contrôler visuellement. Désactivée : navigateur pour tout.

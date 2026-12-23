@@ -18,6 +18,10 @@ vi.mock('./wails', () => ({
     GodmodeDeverrouiller: vi.fn(),
     GodmodeVerrouiller: vi.fn(),
     GodmodeStatut: vi.fn(),
+    NWSStatut: vi.fn(async () => ({ enregistree: true, indice: '••••wxyz' })),
+    NWSEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••wxyz' })),
+    NWSSupprimer: vi.fn(async () => ({ enregistree: false })),
+    NWSTester: vi.fn(async () => ({ ok: true, message: 'OK' })),
     RelancerPont: vi.fn(),
     BasculerCompact: vi.fn(),
     CacherFenetre: vi.fn(),
@@ -3242,5 +3246,21 @@ describe('alerte secret visible (rouge + icône)', () => {
     expect(bulle).toBeTruthy()
     expect(bulle?.className).toContain('bulle-alerte')
     expect(bulle?.textContent).toContain('⚠️')
+  })
+})
+
+describe('lot 13 : section Recherche web', () => {
+  it('interrupteur, clé ••••XXXX, Tester, Supprimer', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const entree = await screen.findByText('Paramètres')
+    fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Navigateur' }))
+    expect(await within(panneau).findByText(/clé enregistrée ••••wxyz/)).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: /Recherche web rapide/ })).toBeTruthy()
+    expect(within(panneau).getByLabelText(/Remplacer la clé API/).getAttribute('type')).toBe('password')
+    expect(within(panneau).getByRole('button', { name: 'Tester' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Supprimer' })).toBeTruthy()
   })
 })

@@ -79,6 +79,9 @@ def detecter_secrets(texte):
 def masquer(texte):
     if not texte or not isinstance(texte, str):
         return texte
+    for connu in SECRETS_CONNUS:
+        if connu in texte:
+            texte = texte.replace(connu, f"{connu[:4]}…{connu[-4:]}")
     secrets_trouves = detecter_secrets(texte)
     if not secrets_trouves:
         return texte
@@ -126,11 +129,23 @@ def verifier_mot_de_passe(mot_de_passe, enregistre):
     return hmac.compare_digest(calcule, attendu)
 
 
-FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env")
+FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env",
+                     "marexgen_nws_cle", "secrets/nws.cle", "secrets\\nws.cle",
+                     "secrets/", "printenv", "get-childitem env:")
+# Valeurs exactes de secrets connus (clé de recherche web, lot 13).
+SECRETS_CONNUS = []
+
+
+def enregistrer_secret_connu(valeur):
+    if valeur and valeur not in SECRETS_CONNUS:
+        SECRETS_CONNUS.append(valeur)
 
 
 def code_touche_fichier_protege(code):
     bas = code.lower()
     if any(nom in bas for nom in FICHIERS_PROTEGES):
+        return True
+    if re.search(r"os\.environ\s*(?:\)|$|\n|;)", bas) or "dict(os.environ" in bas \
+            or "os.environ.items" in bas or re.search(r"(?m)^\s*set\s*$", bas):
         return True
     return bool(re.search(r"[\w./\\-]+\.(?:key|pem)\b", bas))

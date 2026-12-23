@@ -35,6 +35,8 @@ CLES = (
     "executions_max",
     "duree_max_tour",
     "lignes_apercu",
+    "nws_actif",
+    "nws_url",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -64,6 +66,8 @@ def parametres_defaut() -> dict:
         "executions_max": 8,
         "duree_max_tour": 600,
         "lignes_apercu": 3,
+        "nws_actif": True,
+        "nws_url": "https://nws.neva-ci.pro",
     }
 
 
@@ -141,6 +145,8 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "executions_max": _entier("executions_max", 1, 100),
         "duree_max_tour": _entier("duree_max_tour", 30, 86400),
         "lignes_apercu": _entier("lignes_apercu", 0, 10),
+        "nws_actif": brut.get("nws_actif") if isinstance(brut.get("nws_actif"), bool) else defauts["nws_actif"],
+        "nws_url": (_texte(brut.get("nws_url")) or defauts["nws_url"]).strip()[:LONGUEUR_MAX_CHEMIN],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

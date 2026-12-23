@@ -240,3 +240,5 @@ Lot 11f : images produit via browse execute --file - (JS_IMAGES dans bridge.py :
 Lot 11g : cartes schema/liste/statuts/chiffres (limites par troncature, icone = premier graphème Intl.Segmenter), encadre comparaison valeur des deux produits, consigne émojis modérés.
 
 Lot 11h : bridge_securite.py (détection/masquage secrets, réserve de flux anti-coupure, garde fichiers protégés), Godmode /hajrudin vérifié par le pont (scrypt, blocage 3 échecs/5 min, défense attente_mot_de_passe), consignes strictes/Godmode.
+
+Lot 13 : src/web.py (chercher/corpus/profond), clé chiffrée DPAPI secrets/nws.cle transmise au pont (env MAREXGEN_NWS_CLE, masquage valeur exacte, garde renforcée), interrupteur nws_actif, rôles web rapide vs browse dans la consigne.

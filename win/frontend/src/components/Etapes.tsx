@@ -36,6 +36,8 @@ export function titreEtape(code: string, langue: string): string {
   if (m) return (m[1] ?? '').trim()
   const corpus = /corpus\.py.*?chercher["']?\s*,\s*["']([^"']+)["']|corpus\.py["']?\s+chercher\s+["']([^"']+)["']/.exec(code)
   if (corpus) return `Cherche dans tes documents « ${corpus[1] ?? corpus[2]} »`
+  if (/web\.py/.test(code) && /\bcorpus\b/.test(code)) return 'Recherché dans ton corpus externe'
+  if (/web\.py/.test(code)) return 'Recherché sur le web'
   const web = /web\.py["']?\s+(?:chercher\s+)?["']([^"']+)["']/.exec(code)
   if (web) return `Cherche sur le web « ${web[1]} »`
   const url = /https?:\/\/[^\s"')]+/.exec(code)?.[0] ?? ''
@@ -150,6 +152,11 @@ export function decouperEtapes(
 
 export function LigneEtape({ etape, lignesApercu }: { etape: Etape; lignesApercu: number }) {
   const [ouvert, setOuvert] = useState(false)
+  const nbResultats = /(\d+) résultat\(s\)/.exec(etape.sortie)?.[1]
+  const titre =
+    nbResultats && /Recherché/.test(etape.titre)
+      ? `${etape.titre} : ${nbResultats} résultat${Number(nbResultats) > 1 ? 's' : ''}`
+      : etape.titre
   const erreur = etape.erreur || causeErreur(etape.sortie)
   const icone = etape.enCours ? '⟳' : erreur ? '✗' : '✓'
   const tail =
@@ -167,7 +174,7 @@ export function LigneEtape({ etape, lignesApercu }: { etape: Etape; lignesApercu
         <span className={etape.enCours ? 'etape-icone tourne' : 'etape-icone'} aria-hidden="true">
           {icone}
         </span>{' '}
-        {etape.titre}
+        {titre}
         {etape.enCours ? '…' : ''}
         {erreur && !etape.enCours ? ` — ${erreur}` : ''}
       </button>

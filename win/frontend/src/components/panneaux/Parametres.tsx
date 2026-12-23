@@ -5,7 +5,7 @@ import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, Secti
 import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { app } from '../../wails'
 import './parametres.css'
 
@@ -250,6 +250,26 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               </button>
             </div>
 
+            <h3>Recherche web</h3>
+            <div className="parametres-champ">
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.nws_actif ?? true}
+                onClick={() => surParametre('nws_actif', !(parametres.nws_actif ?? true))}
+              >
+                Recherche web rapide (NWS)
+              </button>
+              <Note>
+                Activée : SAM cherche vite des sources, puis ouvre les pages
+                au navigateur si besoin. Désactivée : navigateur pour tout,
+                la clé reste conservée.
+              </Note>
+            </div>
+            <RechercheWebNWS
+              url={parametres.nws_url ?? 'https://nws.neva-ci.pro'}
+              surUrl={(u) => surParametre('nws_url', u)}
+            />
             <div className="parametres-champ">
               <span className="parametres-label">Navigateur</span>
               <Note>
@@ -650,6 +670,55 @@ function SecuriteGodmode() {
       >
         Définir le mot de passe Godmode
       </button>
+      {message && <Note>{message}</Note>}
+    </div>
+  )
+}
+
+function RechercheWebNWS({ url, surUrl }: { url: string; surUrl: (u: string) => void }) {
+  const [cle, setCle] = useState('')
+  const [statut, setStatut] = useState<{ enregistree: boolean; indice?: string } | null>(null)
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    void app.NWSStatut().then(setStatut).catch(() => setStatut({ enregistree: false }))
+  }, [])
+  return (
+    <div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="nws-url">URL de base</label>
+        <input id="nws-url" value={url} onChange={(e) => surUrl(e.target.value)} />
+      </div>
+      {statut?.enregistree ? (
+        <div className="parametres-champ">
+          <span>clé enregistrée {statut.indice}</span>
+          <button type="button" onClick={() => void app.NWSSupprimer(url).then(setStatut)}>
+            Supprimer
+          </button>
+        </div>
+      ) : null}
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="nws-cle">
+          {statut?.enregistree ? 'Remplacer la clé API' : 'Clé API'}
+        </label>
+        <input id="nws-cle" type="password" value={cle} onChange={(e) => setCle(e.target.value)} />
+        <button
+          type="button"
+          onClick={() => {
+            void app.NWSEnregistrer(cle, url).then((r) => {
+              if (r.erreur) setMessage(r.erreur)
+              else { setStatut({ enregistree: true, indice: r.indice }); setCle(''); setMessage('Clé enregistrée') }
+            })
+          }}
+        >
+          Enregistrer
+        </button>
+        <button
+          type="button"
+          onClick={() => void app.NWSTester(url, cle).then((r) => setMessage(r.message))}
+        >
+          Tester
+        </button>
+      </div>
       {message && <Note>{message}</Note>}
     </div>
   )
