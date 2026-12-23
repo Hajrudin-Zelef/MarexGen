@@ -213,3 +213,94 @@ def test_cli_chercher_utf8(docs, tmp_path):
     vide = subprocess.run([sys.executable, script, "chercher", "x", "--base", str(tmp_path / "non.db")],
                           capture_output=True, timeout=60)
     assert vide.returncode == 0 and "pas encore indexé" in vide.stdout.decode("utf-8")
+
+
+# ── lot 11b : corpus structuré ───────────────────────────────────────────────
+def _rag(tmp_path):
+    rag = tmp_path / "rag"
+    corpus.preparer_dossier_defaut(str(rag))
+    (rag / "technique" / "manuel.txt").write_text(
+        "Code erreur E225 : bourrage papier, ouvrir le capot.", encoding="utf-8")
+    (rag / "procedures" / "checklist.txt").write_text(
+        "Check-list bourrage : éteindre, ouvrir, retirer, rallumer.", encoding="utf-8")
+    (rag / "clients" / "contrat.txt").write_text(
+        "Contrat de maintenance du client Awa, bourrage inclus.", encoding="utf-8")
+    (rag / "note-racine.txt").write_text(
+        "Note libre sur le bourrage du copieur de l'accueil.", encoding="utf-8")
+    return rag
+
+
+def test_l11b_tiroirs_crees_une_fois_jamais_ecrases(tmp_path):
+    rag = _rag(tmp_path)
+    for nom in corpus.SOUS_DOSSIERS:
+        assert (rag / nom / "README.txt").is_file()
+    (rag / "technique" / "README.txt").write_text("mon texte", encoding="utf-8")
+    corpus.preparer_dossier_defaut(str(rag))          # 2e passage : rien ne bouge
+    assert (rag / "technique" / "README.txt").read_text(encoding="utf-8") == "mon texte"
+    assert (rag / "technique" / "manuel.txt").is_file()
+
+
+def test_l11b_readme_ignores_et_comptages_par_tiroir(tmp_path):
+    rag = _rag(tmp_path)
+    base = str(tmp_path / "corpus.db")
+    bilan = corpus.indexer(str(rag), base)
+    assert bilan["fichiers"] == 4                     # 5 README ignorés
+    par_nom = {e["nom"]: e for e in bilan["sous_dossiers"]}
+    assert par_nom["technique"]["fichiers"] == 1
+    assert par_nom["procedures"]["fichiers"] == 1
+    assert par_nom["clients"]["fichiers"] == 1
+    assert par_nom["(racine)"]["fichiers"] == 1       # fichier à la racine de rag/
+    assert "corpus" not in par_nom and "rag-interne" not in par_nom
+
+
+def test_l11b_filtre_un_plusieurs_inconnu(tmp_path):
+    rag = _rag(tmp_path)
+    base = str(tmp_path / "corpus.db")
+    corpus.indexer(str(rag), base)
+    tous = corpus.chercher("bourrage", 10, base)
+    assert len(tous) == 4
+    assert {r["dossier"] for r in tous} == {"technique", "procedures", "clients", "(racine)"}
+    un = corpus.chercher("bourrage", 10, base, dossiers=["technique"])
+    assert [r["fichier"] for r in un] == [os.path.join("technique", "manuel.txt")]
+    assert un[0]["dossier"] == "technique" and "score" in un[0]
+    plusieurs = corpus.chercher("bourrage", 10, base, dossiers=["technique", "clients"])
+    assert {r["dossier"] for r in plusieurs} == {"technique", "clients"}
+    with pytest.raises(ValueError, match="dossier inconnu : compta.*technique"):
+        corpus.chercher("bourrage", 10, base, dossiers=["compta"])
+    # Tiroir existant mais vide : pas une erreur, juste rien.
+    assert corpus.chercher("bourrage", 10, base, dossiers=["corpus"]) == []
+
+
+def test_l11b_filtre_separateurs_windows(tmp_path):
+    # Chemins indexés sous Windows : séparateurs \ dans la base.
+    rag = _rag(tmp_path)
+    base = str(tmp_path / "corpus.db")
+    corpus.indexer(str(rag), base)
+    conn = corpus.connecter(base)
+    with conn:
+        conn.execute("UPDATE morceaux SET fichier = replace(fichier, '/', '\\')")
+        conn.execute("UPDATE fichiers SET chemin = replace(chemin, '/', '\\')")
+    conn.close()
+    un = corpus.chercher("bourrage", 10, base, dossiers=["procedures"])
+    assert len(un) == 1 and un[0]["dossier"] == "procedures"
+    assert corpus.dossier_de("technique\\manuel.txt") == "technique"
+
+
+def test_l11b_cli_dossier(tmp_path):
+    rag = _rag(tmp_path)
+    base = str(tmp_path / "corpus.db")
+    corpus.indexer(str(rag), base)
+    script = os.path.join(RACINE, "src", "corpus.py")
+    sortie = subprocess.run(
+        [sys.executable, script, "chercher", "bourrage", "--base", base,
+         "--dossier", "technique", "--dossier", "procedures"],
+        capture_output=True, timeout=60)
+    texte = sortie.stdout.decode("utf-8")
+    assert sortie.returncode == 0
+    assert "manuel.txt" in texte and "checklist.txt" in texte
+    assert "contrat.txt" not in texte
+    sortie = subprocess.run(
+        [sys.executable, script, "chercher", "bourrage", "--base", base,
+         "--dossier", "compta"], capture_output=True, timeout=60)
+    assert sortie.returncode == 2
+    assert "dossier inconnu" in sortie.stderr.decode("utf-8")

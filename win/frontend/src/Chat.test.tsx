@@ -64,6 +64,7 @@ vi.mock('./wails', () => ({
     CorpusReindexer: vi.fn(),
     CorpusChercher: vi.fn(),
     ChoisirDossierCorpus: vi.fn(),
+    OuvrirDossierCorpus: vi.fn(),
     RappelsManques: vi.fn(),
     ListerRappels: vi.fn(),
     AjouterRappel: vi.fn(),
@@ -2647,8 +2648,8 @@ describe('lot 11 : panneau Corpus', () => {
   it('choisir un dossier : réglage écrit, indexation affichée, puis état à jour avec erreurs et scans', async () => {
     vi.mocked(app.ChoisirDossierCorpus).mockResolvedValue({ valeur: 'C:\\Users\\SAV MEDIATEC\\Docs' })
     const panneau = await ouvrirCorpus()
-    expect(within(panneau).getByText('Aucun dossier choisi.')).toBeTruthy()
-    act(() => emettre('ok', { corpus: { dossier: '', fichiers: 0 } }))
+    act(() => emettre('ok', { corpus: { dossier: 'C:\\data\\rag', par_defaut: true, fichiers: 0, sous_dossiers: [] } }))
+    expect(await within(panneau).findByText(/Dossier par défaut/)).toBeTruthy()
     fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir un dossier…' }))
     await waitFor(() =>
       expect(app.ParametresEcrire).toHaveBeenCalledWith('corpus_dossier', 'C:\\Users\\SAV MEDIATEC\\Docs'),
@@ -2661,6 +2662,10 @@ describe('lot 11 : panneau Corpus', () => {
           erreurs: 1, liste_erreurs: [{ fichier: 'ancien.docx', erreur: 'fichier .docx abîmé' }],
           pages_scannees: 3, fichiers_scannes: [{ fichier: 'scan.pdf', pages: 3 }],
           derniere_indexation: '2026-12-22T21:40:00+00:00', erreur: '',
+          sous_dossiers: [
+            { nom: 'technique', fichiers: 10, morceaux: 300 },
+            { nom: '(racine)', fichiers: 2, morceaux: 40 },
+          ],
         },
       }),
     )
@@ -2668,6 +2673,8 @@ describe('lot 11 : panneau Corpus', () => {
     expect(within(panneau).getByText('1 fichier(s) non lu(s)')).toBeTruthy()
     expect(within(panneau).getByText('ancien.docx : fichier .docx abîmé')).toBeTruthy()
     expect(within(panneau).getByText(/3 page\(s\) scannée\(s\)/)).toBeTruthy()
+    expect(within(panneau).getByText('technique : 10 document(s), 300 morceaux')).toBeTruthy()
+    expect(within(panneau).getByText('(racine) : 2 document(s), 40 morceaux')).toBeTruthy()
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Réindexer' }))
     expect(app.CorpusReindexer).toHaveBeenCalledTimes(1)
@@ -2678,7 +2685,7 @@ describe('lot 11 : panneau Corpus', () => {
     const panneau = await ouvrirCorpus()
     fireEvent.change(await within(panneau).findByLabelText('Tester une recherche'), { target: { value: ' toner ' } })
     fireEvent.click(within(panneau).getByRole('button', { name: 'Chercher' }))
-    expect(app.CorpusChercher).toHaveBeenCalledWith('toner')
+    expect(app.CorpusChercher).toHaveBeenCalledWith('toner', '')
     act(() =>
       emettre('ok', {
         corpus_resultats: [{ fichier: 'stock.pdf', page: 2, section: '', extrait: 'Toner Canon C3530 : 4 en stock' }],
@@ -2690,13 +2697,20 @@ describe('lot 11 : panneau Corpus', () => {
     expect(await within(panneau).findByText('Rien trouvé.')).toBeTruthy()
   })
 
-  it('retirer le dossier demande confirmation ; erreur du sélecteur visible', async () => {
+  it('revenir au dossier par défaut ; ouvrir le dossier ; erreur du sélecteur visible', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, corpus_dossier: 'D:\\Docs' })
     vi.mocked(app.ChoisirDossierCorpus).mockResolvedValue({ erreur: 'sélecteur de dossier indisponible' })
+    vi.mocked(app.OuvrirDossierCorpus).mockResolvedValue({ valeur: 'D:\\Docs' })
     const panneau = await ouvrirCorpus()
-    fireEvent.click(await within(panneau).findByRole('button', { name: 'Retirer' }))
-    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('corpus_dossier', '')
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Confirmer ?' }))
+    act(() => emettre('ok', { corpus: { dossier: 'D:\\Docs', par_defaut: false, fichiers: 3, a_jour: true, sous_dossiers: [{ nom: 'clients', fichiers: 3, morceaux: 9 }] } }))
+    fireEvent.click(await within(panneau).findByRole('button', { name: 'Ouvrir le dossier' }))
+    expect(app.OuvrirDossierCorpus).toHaveBeenCalledWith('D:\\Docs')
+    // Recherche filtrée par sous-dossier.
+    fireEvent.change(within(panneau).getByLabelText('Tester une recherche'), { target: { value: 'contrat' } })
+    fireEvent.change(within(panneau).getByLabelText('Sous-dossier'), { target: { value: 'clients' } })
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Chercher' }))
+    expect(app.CorpusChercher).toHaveBeenCalledWith('contrat', 'clients')
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Revenir au dossier par défaut' }))
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('corpus_dossier', ''))
     fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir un dossier…' }))
     expect(await within(panneau).findByRole('alert')).toBeTruthy()

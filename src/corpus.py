@@ -35,6 +35,31 @@ CHEVAUCHEMENT = 150
 VERSION = "1"
 LISTE_MAX = 50                    # fichiers en erreur / scannés rendus au statut
 
+# Lot 11b : sous-dossiers du dossier par défaut <données>/rag/ — nom →
+# (description pour la consigne agent, texte du README.txt déposé dedans).
+# Créés seulement dans le dossier par défaut, jamais dans un dossier choisi.
+SOUS_DOSSIERS = {
+    "technique": (
+        "manuels, codes d'erreur, notes de service copieurs",
+        "Manuels techniques, codes d'erreur et notes de service copieurs.\n"
+        "Range ici les PDF constructeurs et les procédures de dépannage machine.\n"),
+    "procedures": (
+        "modes opératoires et check-lists Mediatec",
+        "Modes opératoires et check-lists Mediatec.\n"
+        "Ce qui fait foi en interne : en cas de désaccord, procedures prime.\n"),
+    "clients": (
+        "fiches d'intervention, contrats, plans par client",
+        "Fiches d'intervention, contrats et plans par client.\n"
+        "Un sous-dossier par client si tu veux, l'indexation suit.\n"),
+    "rag-interne": (
+        "documents perso bruts",
+        "Documents personnels bruts, non triés.\n"),
+    "corpus": (
+        "contenus collectés, moins fiables, à recouper",
+        "Contenus collectés (web, veille) : moins fiables, à recouper\n"
+        "avec technique et procedures avant de t'y fier.\n"),
+}
+
 # Mots vides retirés des questions (sinon « le », « de »… dominent BM25).
 MOTS_VIDES = frozenset("""
 a à afin ai aie aies ait alors as au aucun aucune aussi autre aux avais avait avec avez avoir
@@ -275,6 +300,31 @@ def decouper(texte, taille=MORCEAU, chevauchement=CHEVAUCHEMENT):
     return morceaux
 
 
+def preparer_dossier_defaut(dossier_rag):
+    """Crée <données>/rag/ et ses 5 sous-dossiers avec un README.txt chacun,
+    s'ils manquent. Ne jamais rien écraser ni supprimer : un README modifié
+    ou un document rangé reste tel quel. À n'appeler que pour le dossier
+    par défaut, jamais pour un dossier choisi par Koffi."""
+    for nom, (_description, readme) in SOUS_DOSSIERS.items():
+        sous = os.path.join(dossier_rag, nom)
+        os.makedirs(sous, exist_ok=True)
+        try:
+            with open(os.path.join(sous, "README.txt"), "x", encoding="utf-8") as f:
+                f.write(readme)
+        except FileExistsError:
+            pass
+
+
+def dossier_de(chemin_relatif):
+    """Sous-dossier de premier niveau d'un chemin relatif indexé, ou
+    « (racine) » pour un fichier posé directement à la racine. Séparateurs
+    Windows et POSIX normalisés."""
+    normalise = chemin_relatif.replace("\\", "/")
+    if "/" not in normalise:
+        return "(racine)"
+    return normalise.split("/", 1)[0]
+
+
 # ── index ────────────────────────────────────────────────────────────────────
 def connecter(base):
     dossier = os.path.dirname(os.path.abspath(base))
@@ -314,12 +364,19 @@ def _parcourir(dossier):
         for nom in sorted(fichiers):
             if nom.startswith(("~$", ".~lock", ".")):
                 continue
+            # README.txt des sous-dossiers connus (lot 11b) : déposés par
+            # l'app pour expliquer où mettre quoi, jamais indexés.
+            relatif = os.path.relpath(os.path.join(racine, nom), dossier)
+            if (nom.lower() == "readme.txt"
+                    and dossier_de(relatif) in SOUS_DOSSIERS
+                    and relatif.replace("\\", "/").count("/") == 1):
+                continue
             if not nom.lower().endswith(EXTENSIONS):
                 continue
             complet = os.path.join(racine, nom)
             if os.path.islink(complet):
                 continue
-            yield os.path.relpath(complet, dossier), complet
+            yield relatif, complet
 
 
 def indexer(dossier, base, forcer=False, arret=None):
@@ -409,15 +466,32 @@ def _compter(conn):
     scannes = [{"fichier": c, "pages": p} for c, p in conn.execute(
         "SELECT chemin, pages_scannees FROM fichiers WHERE pages_scannees > 0 "
         "ORDER BY chemin LIMIT ?", (LISTE_MAX,))]
+    # Lot 11b : documents/morceaux par sous-dossier de premier niveau,
+    # depuis l'index (ce qui est réellement cherchable). Fichiers à la
+    # racine → « (racine) ». Ordre : sous-dossiers connus, autres, racine.
+    par_dossier = {}
+    for chemin, nb in conn.execute(
+            "SELECT chemin, nb_morceaux FROM fichiers WHERE erreur IS NULL"):
+        entree = par_dossier.setdefault(dossier_de(chemin),
+                                        {"nom": dossier_de(chemin),
+                                         "fichiers": 0, "morceaux": 0})
+        entree["fichiers"] += 1
+        entree["morceaux"] += nb or 0
+    ordre = {nom: i for i, nom in enumerate(SOUS_DOSSIERS)}
+    sous_dossiers = sorted(
+        par_dossier.values(),
+        key=lambda e: (ordre.get(e["nom"], len(ordre) + (e["nom"] == "(racine)")),
+                       e["nom"]))
     return {"fichiers": fichiers, "morceaux": morceaux, "pages_scannees": scannees,
-            "erreurs": nb_erreurs, "liste_erreurs": erreurs, "fichiers_scannes": scannes}
+            "erreurs": nb_erreurs, "liste_erreurs": erreurs,
+            "fichiers_scannes": scannes, "sous_dossiers": sous_dossiers}
 
 
 def statut(base):
     """État de l'index (dict vide de compteurs si la base n'existe pas)."""
     vide = {"fichiers": 0, "morceaux": 0, "pages_scannees": 0, "erreurs": 0,
-            "liste_erreurs": [], "fichiers_scannes": [], "dossier_indexe": "",
-            "derniere_indexation": ""}
+            "liste_erreurs": [], "fichiers_scannes": [], "sous_dossiers": [],
+            "dossier_indexe": "", "derniere_indexation": ""}
     if not os.path.isfile(base):
         return vide
     conn = connecter(base)
@@ -459,8 +533,28 @@ def construire_requete(question, termes_max=12):
     return " OR ".join(termes)
 
 
-def chercher(question, n=5, base=None):
-    """Les ``n`` meilleurs morceaux : [{fichier, page, section, extrait, score}]."""
+def dossiers_existants(conn):
+    """Sous-dossiers connus de l'index et présents sur le disque du dossier
+    indexé (un tiroir vide mais existant n'est pas une erreur)."""
+    existants = {dossier_de(c) for (c,) in
+                 conn.execute("SELECT chemin FROM fichiers")}
+    existants.discard("(racine)")
+    dossier = _meta(conn, "dossier", "")
+    if dossier and os.path.isdir(dossier):
+        try:
+            existants.update(nom for nom in os.listdir(dossier)
+                             if os.path.isdir(os.path.join(dossier, nom))
+                             and not nom.startswith("."))
+        except OSError:
+            pass
+    return existants
+
+
+def chercher(question, n=5, base=None, dossiers=None):
+    """Les ``n`` meilleurs morceaux : [{dossier, fichier, page, section,
+    extrait, score}]. ``dossiers`` (noms de premier niveau) restreint la
+    recherche à ces sous-dossiers ; None ou vide = tout. Nom inconnu →
+    ValueError listant les dossiers existants, jamais un vide silencieux."""
     base = base or base_par_defaut()
     requete = construire_requete(question)
     if not requete or not os.path.isfile(base):
@@ -468,15 +562,38 @@ def chercher(question, n=5, base=None):
     n = max(1, min(int(n), 20))
     conn = connecter(base)
     try:
+        filtre, params = "", [requete]
+        if dossiers:
+            demandes = [str(d).strip().strip("/\\") for d in dossiers if str(d).strip()]
+            if demandes:
+                existants = dossiers_existants(conn)
+                inconnus = [d for d in demandes if d not in existants]
+                if inconnus:
+                    liste = ", ".join(sorted(existants)) or "aucun"
+                    raise ValueError(
+                        f"dossier inconnu : {', '.join(inconnus)} "
+                        f"(dossiers existants : {liste})")
+                conditions = []
+                for nom in demandes:
+                    # Préfixe du chemin relatif, séparateurs normalisés.
+                    conditions.append(
+                        "replace(fichier, '\\', '/') LIKE ? ESCAPE '\\'")
+                    params.append(
+                        nom.replace("\\", "\\\\").replace("%", "\\%")
+                        .replace("_", "\\_") + "/%")
+                filtre = " AND (" + " OR ".join(conditions) + ")"
+        params.append(n)
         lignes = conn.execute(
             "SELECT fichier, page, section, texte, bm25(morceaux) AS score FROM morceaux "
-            "WHERE morceaux MATCH ? ORDER BY score LIMIT ?", (requete, n)).fetchall()
+            "WHERE morceaux MATCH ?" + filtre + " ORDER BY score LIMIT ?",
+            params).fetchall()
     except sqlite3.OperationalError:
         return []
     finally:
         conn.close()
-    return [{"fichier": f, "page": p, "section": s or "", "extrait": t,
-             "score": round(-sc, 3)} for f, p, s, t, sc in lignes]
+    return [{"dossier": dossier_de(f), "fichier": f, "page": p,
+             "section": s or "", "extrait": t, "score": round(-sc, 3)}
+            for f, p, s, t, sc in lignes]
 
 
 def formater(question, resultats):
@@ -511,6 +628,8 @@ def main(argv=None):
     c.add_argument("question")
     c.add_argument("-n", type=int, default=5)
     c.add_argument("--base", default=None)
+    c.add_argument("--dossier", action="append", default=None,
+                   help="restreindre à ce sous-dossier (répétable)")
     i = sous.add_parser("indexer", help="indexer un dossier")
     i.add_argument("dossier")
     i.add_argument("--base", default=None)
@@ -523,7 +642,12 @@ def main(argv=None):
         if not os.path.isfile(base):
             print("Le corpus n'est pas encore indexé (choisis un dossier dans MarexGen → Corpus).")
             return 0
-        print(formater(args.question, chercher(args.question, args.n, base)))
+        try:
+            resultats = chercher(args.question, args.n, base, dossiers=args.dossier)
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print(formater(args.question, resultats))
         return 0
     if args.commande == "indexer":
         bilan = indexer(args.dossier, base, forcer=args.forcer)

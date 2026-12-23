@@ -2,6 +2,8 @@
 
 export interface EtatCorpus {
   dossier: string
+  parDefaut: boolean
+  sousDossiers: Array<{ nom: string; fichiers: number; morceaux: number }>
   fichiers: number
   morceaux: number
   pagesScannees: number
@@ -15,6 +17,7 @@ export interface EtatCorpus {
 }
 
 export interface ResultatCorpus {
+  dossier: string
   fichier: string
   page: number | null
   section: string
@@ -35,6 +38,12 @@ export function lireEtatCorpus(brut: unknown): EtatCorpus | null {
   const d = brut as Record<string, unknown>
   return {
     dossier: String(d.dossier ?? ''),
+    parDefaut: Boolean(d.par_defaut),
+    sousDossiers: objets(d.sous_dossiers).map((s) => ({
+      nom: String(s.nom ?? ''),
+      fichiers: nombre(s.fichiers),
+      morceaux: nombre(s.morceaux),
+    })),
     fichiers: nombre(d.fichiers),
     morceaux: nombre(d.morceaux),
     pagesScannees: nombre(d.pages_scannees),
@@ -50,6 +59,7 @@ export function lireEtatCorpus(brut: unknown): EtatCorpus | null {
 
 export function lireResultatsCorpus(brut: unknown): ResultatCorpus[] {
   return objets(brut).map((r) => ({
+    dossier: String(r.dossier ?? ''),
     fichier: String(r.fichier ?? ''),
     page: typeof r.page === 'number' ? r.page : null,
     section: String(r.section ?? ''),

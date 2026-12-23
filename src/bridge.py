@@ -276,6 +276,16 @@ class Pont:
         self.corpus_derniere = None             # time.monotonic() de la dernière fin
         self.corpus_erreur = ""
         self.corpus_nb = None                   # documents indexés (cache des consignes)
+        self.corpus_sous_dossiers = None        # comptages par sous-dossier (cache consignes)
+        # Lot 11b : dossier par défaut <données>/rag/ + ses 5 tiroirs, créés
+        # au démarrage seulement si aucun dossier choisi (jamais dans un
+        # dossier choisi par Koffi, jamais d'écrasement).
+        if not self.corpus_dossier_choisi():
+            try:
+                corpus.preparer_dossier_defaut(self.corpus_dossier_defaut())
+            except OSError as e:
+                print(f"corpus : dossier par défaut inaccessible : {e}",
+                      file=sys.stderr)
         self.auth_en_cours = False              # pas d'indexation pendant l'auth
         # Lot 12 : rappels (les bulles sont affichées par l'app Go).
         self.rappels = Rappels(self.dossier_app)
@@ -446,8 +456,11 @@ class Pont:
                 self.repondre(commande, corpus=self.statut_corpus())
         elif nom == "corpus_chercher":
             question = str(commande.get("question") or "")
+            dossier = str(commande.get("dossier") or "").strip()
             try:
-                resultats = corpus.chercher(question, 5, self.corpus_base)
+                resultats = corpus.chercher(
+                    question, 5, self.corpus_base,
+                    dossiers=[dossier] if dossier else None)
             except Exception as e:      # noqa : une commande reçoit toujours une réponse
                 self.repondre(commande, "erreur", message=f"recherche impossible : {e}")
                 return
@@ -1092,7 +1105,14 @@ class Pont:
             self.choix_modele_manuel = False    # nouveau prioritaire = finit le manuel
         if cle == "corpus_dossier":
             self.corpus_nb = None               # consigne recalculée
+            self.corpus_sous_dossiers = None
             self.corpus_erreur = ""
+            if not self.corpus_dossier_choisi():
+                # Retour au dossier par défaut : tiroirs créés si manquants.
+                try:
+                    corpus.preparer_dossier_defaut(self.corpus_dossier_defaut())
+                except OSError as e:
+                    self.corpus_erreur = f"dossier par défaut inaccessible : {e}"
             self.lancer_indexation()            # nouveau dossier : index refait
         self.repondre(commande, parametres=self.parametres, source="ecriture")
 
@@ -1183,8 +1203,18 @@ class Pont:
     # ── corpus (lot 11) ──
     INTERVALLE_CORPUS = 600.0   # réindexation de fond toutes les 10 min
 
-    def corpus_dossier(self):
+    def corpus_dossier_choisi(self):
+        """Réglage brut : "" = dossier par défaut (lot 11b)."""
         return (self.parametres.get("corpus_dossier") or "").strip()
+
+    def corpus_dossier_defaut(self):
+        return os.path.join(self.dossier_app, "rag")
+
+    def corpus_dossier(self):
+        """Dossier actif : celui choisi, sinon <données>/rag/. Toujours un
+        dossier — l'indexation incrémentale du planificateur le suit donc
+        dès le démarrage (ajouts, modifications, suppressions)."""
+        return self.corpus_dossier_choisi() or self.corpus_dossier_defaut()
 
     def verifier_corpus(self):
         """Planificateur : indexation au démarrage (1re minute) puis toutes
@@ -1213,6 +1243,7 @@ class Pont:
                                        arret=self.arret_planificateur)
                 self.corpus_erreur = ""
                 self.corpus_nb = bilan["fichiers"]
+                self.corpus_sous_dossiers = bilan.get("sous_dossiers")
             except Exception as e:      # noqa : rapportée au volet Corpus
                 self.corpus_erreur = f"indexation impossible : {e}"
                 print(f"corpus : {e}", file=sys.stderr)
@@ -1240,34 +1271,58 @@ class Pont:
             etat["erreur_base"] = str(e)
         dossier = self.corpus_dossier()
         etat["dossier"] = dossier
-        etat["a_jour"] = bool(dossier) and etat.get("dossier_indexe") == os.path.abspath(dossier)
+        etat["par_defaut"] = not self.corpus_dossier_choisi()
+        etat["a_jour"] = etat.get("dossier_indexe") == os.path.abspath(dossier)
         etat["en_cours"] = self.corpus_en_cours
         etat["erreur"] = self.corpus_erreur or etat.pop("erreur_base", "")
         return etat
 
     def consignes_corpus(self):
+        """Lot 11b : consigne corpus structurée — commande complète avec
+        [--dossier NOM], seuls les sous-dossiers présents et non vides sont
+        listés. Une consigne = une ligne « - » de CONSIGNES APP."""
         dossier = self.corpus_dossier()
-        if not dossier:
-            return []
-        if self.corpus_nb is None:
+        if self.corpus_nb is None or self.corpus_sous_dossiers is None:
             try:
                 etat = corpus.statut(self.corpus_base)
-                self.corpus_nb = etat["fichiers"] if etat.get("dossier_indexe") == \
-                    os.path.abspath(dossier) else 0
+                if etat.get("dossier_indexe") == os.path.abspath(dossier):
+                    self.corpus_nb = etat["fichiers"]
+                    self.corpus_sous_dossiers = etat.get("sous_dossiers") or []
+                else:
+                    self.corpus_nb = 0
+                    self.corpus_sous_dossiers = []
             except Exception:           # noqa
                 self.corpus_nb = 0
+                self.corpus_sous_dossiers = []
         if not self.corpus_nb:
             return []
         script = os.path.join(RACINE, "src", "corpus.py")
-        return [
-            f"CORPUS : Koffi a {self.corpus_nb} documents personnels indexés (PDF, Word, "
-            f"Markdown, texte ; dossier \"{dossier}\"). Quand la question peut porter sur "
-            f"ses documents, cherche d'abord avec cette commande shell : "
-            f"\"{sys.executable}\" \"{script}\" chercher \"<mots-clés de la question>\" "
-            f"--base \"{self.corpus_base}\" (sortie en UTF-8), puis appuie-toi sur les "
-            f"extraits. Cite toujours le fichier (et la page ou la section). Si rien ne sort, "
-            f"dis-le au lieu d'inventer."
+        lignes = [
+            f'CORPUS : Koffi a {self.corpus_nb} documents indexés dans "{dossier}". '
+            "Cherche-y avant de répondre de mémoire dès que la question touche son "
+            f'travail ou ses documents. Commande : "{sys.executable}" "{script}" '
+            f'chercher "<mots-clés>" --base "{self.corpus_base}" [--dossier NOM] '
+            "(sortie UTF-8)."
         ]
+        presents = [e["nom"] for e in (self.corpus_sous_dossiers or [])
+                    if e.get("fichiers") and e["nom"] in corpus.SOUS_DOSSIERS]
+        if presents:
+            details = " ; ".join(
+                f"{nom} = {corpus.SOUS_DOSSIERS[nom][0]}" for nom in presents)
+            lignes.append(f"Dossiers du corpus : {details}.")
+            lignes.append(
+                "Choix du dossier : panne ou code d'erreur → technique puis "
+                "procedures ; client nommé → clients ; « comment faire » → "
+                "procedures ; sujet perso → rag-interne ; veille ou question "
+                "générale → corpus. Rien de pertinent → autres mots-clés, puis "
+                "sans --dossier.")
+            lignes.append(
+                "Désaccord entre sources : procedures prime sur technique, qui "
+                "prime sur corpus ; signale le désaccord.")
+        lignes.append(
+            "Cite toujours le fichier (et la page ou la section). Rien trouvé → "
+            "dis-le et dis où tu as cherché, n'invente rien.")
+        return lignes
 
     def rappels_du_jour(self, maintenant):
         """Rappels du jour pour le résumé du matin (« HH:MM texte »)."""

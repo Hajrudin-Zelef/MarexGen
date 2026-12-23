@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"sync"
@@ -529,8 +530,8 @@ func TestMethodesEnvoiSec(t *testing.T) {
 		// Lot 11 : corpus.
 		{"CorpusStatut", app.CorpusStatut, map[string]any{"name": "corpus_statut"}},
 		{"CorpusReindexer", app.CorpusReindexer, map[string]any{"name": "corpus_reindexer"}},
-		{"CorpusChercher", func() { app.CorpusChercher("toner") },
-			map[string]any{"name": "corpus_chercher", "question": "toner"}},
+		{"CorpusChercher", func() { app.CorpusChercher("toner", "technique") },
+			map[string]any{"name": "corpus_chercher", "question": "toner", "dossier": "technique"}},
 	}
 	for _, c := range cas {
 		c.appel()
@@ -898,5 +899,29 @@ func TestChoisirDossierCorpus(t *testing.T) {
 func TestParametresResumeMatinParDefaut(t *testing.T) {
 	if p := parametresDepuis(map[string]any{}); !p.ResumeMatin || p.CorpusDossier != "" {
 		t.Fatalf("défauts : %+v", p)
+	}
+}
+
+// Lot 11b : bouton « Ouvrir le dossier » via l'interface injectable.
+func TestOuvrirDossierCorpus(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	var ouvert string
+	app.ouvrirExplorateur = func(chemin string) error {
+		ouvert = chemin
+		return nil
+	}
+	dossier := t.TempDir()
+	if r := app.OuvrirDossierCorpus(dossier); r.Erreur != "" || ouvert != dossier {
+		t.Fatalf("OuvrirDossierCorpus = %+v, ouvert = %q", r, ouvert)
+	}
+	if r := app.OuvrirDossierCorpus(dossier + "/inexistant"); r.Erreur == "" {
+		t.Fatal("chemin inexistant accepté")
+	}
+	fichier := dossier + "/doc.txt"
+	if err := os.WriteFile(fichier, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := app.OuvrirDossierCorpus(fichier); r.Erreur == "" {
+		t.Fatal("fichier accepté comme dossier")
 	}
 }

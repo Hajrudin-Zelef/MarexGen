@@ -122,7 +122,8 @@ interface AppWails {
   ChoisirFichiers(): Promise<InfoFichier[]>
   CorpusStatut(): Promise<void>
   CorpusReindexer(): Promise<void>
-  CorpusChercher(question: string): Promise<void>
+  CorpusChercher(question: string, dossier: string): Promise<void>
+  OuvrirDossierCorpus(chemin: string): Promise<{ valeur?: string; erreur?: string }>
   ChoisirDossierCorpus(): Promise<{ valeur?: string; erreur?: string }>
   RappelsManques(): Promise<RappelDu[]>
   ListerRappels(): Promise<void>
@@ -239,7 +240,8 @@ export const app: AppWails = {
   ChoisirFichiers: async () => (await bindings().ChoisirFichiers()) ?? [],
   CorpusStatut: () => bindings().CorpusStatut(),
   CorpusReindexer: () => bindings().CorpusReindexer(),
-  CorpusChercher: (question) => bindings().CorpusChercher(question),
+  CorpusChercher: (question, dossier) => bindings().CorpusChercher(question, dossier),
+  OuvrirDossierCorpus: (chemin) => bindings().OuvrirDossierCorpus(chemin),
   ChoisirDossierCorpus: () => bindings().ChoisirDossierCorpus(),
   RappelsManques: async () => (await bindings().RappelsManques()) ?? [],
   ListerRappels: () => bindings().ListerRappels(),

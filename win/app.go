@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -117,7 +118,7 @@ type App struct {
 	positionComplete   [2]int
 	maximiseComplete   bool
 	geoCompacte        *geometrieCompacte
-	opacite            int // 30..100 %, mode compact
+	opacite            int             // 30..100 %, mode compact
 	sondeUsage         SondeUsage      // barre mini (inactivite.go) ; nil = jamais seule
 	inactivite         suiviInactivite // dernier usage du compact, tour en cours
 
@@ -137,6 +138,7 @@ type App struct {
 	lirePressePapiers lecteurPressePapiers
 	dialogueFichiers  func() ([]string, error)
 	dialogueDossier   func() (string, error) // lot 11 : dossier du corpus
+	ouvrirExplorateur func(string) error     // lot 11b : injectable (tests)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci       RaccourciGlobal
@@ -838,9 +840,27 @@ func (a *App) CorpusReindexer() {
 	a.envoyer(map[string]any{"name": "corpus_reindexer"})
 }
 
-// CorpusChercher : zone « Tester une recherche » du volet.
-func (a *App) CorpusChercher(question string) {
-	a.envoyer(map[string]any{"name": "corpus_chercher", "question": question})
+// CorpusChercher : zone « Tester une recherche » du volet. dossier = nom de
+// sous-dossier ("" = Tous).
+func (a *App) CorpusChercher(question string, dossier string) {
+	a.envoyer(map[string]any{"name": "corpus_chercher", "question": question, "dossier": dossier})
+}
+
+// OuvrirDossierCorpus : bouton « Ouvrir le dossier » — explorer.exe sur le
+// chemin actif, vérifié (existe et c'est un dossier), sans shell.
+func (a *App) OuvrirDossierCorpus(chemin string) Resultat {
+	info, err := os.Stat(chemin)
+	if err != nil || !info.IsDir() {
+		return Resultat{Erreur: "dossier introuvable : " + chemin}
+	}
+	ouvrir := a.ouvrirExplorateur
+	if ouvrir == nil {
+		ouvrir = ouvrirExplorateurPlateforme
+	}
+	if err := ouvrir(chemin); err != nil {
+		return Resultat{Erreur: "ouverture du dossier : " + err.Error()}
+	}
+	return Resultat{Valeur: chemin}
 }
 
 // ChoisirDossierCorpus ouvre le sélecteur de dossier Windows et rend le

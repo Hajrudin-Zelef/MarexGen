@@ -1,5 +1,7 @@
-// Panneau Corpus (lot 11) : dossier des documents, état de l'index, erreurs
-// et PDF scannés, Réindexer, et une zone pour tester une recherche.
+// Panneau Corpus (lots 11 et 11b) : dossier actif (par défaut <données>/rag/
+// avec ses tiroirs, ou dossier choisi), état de l'index, comptages par
+// sous-dossier, erreurs et PDF scannés, Réindexer, Ouvrir le dossier, et une
+// zone pour tester une recherche (choix du sous-dossier, Tous par défaut).
 // Présentationnel : l'état vient du pont (pont:ok {corpus},
 // pont:corpus_indexe), les actions délèguent à Chat.tsx.
 import { useState } from 'react'
@@ -8,63 +10,58 @@ import { dateLisible } from '../../corpus'
 import type { EtatCorpus, ResultatCorpus } from '../../corpus'
 
 interface CorpusProps {
-  dossier: string // réglage corpus_dossier ('' = aucun)
+  dossier: string // réglage corpus_dossier ('' = dossier par défaut)
   etat: EtatCorpus | null
   resultats: ResultatCorpus[] | null
   surChoisirDossier: () => void
-  surRetirerDossier: () => void
+  surRevenirDefaut: () => void
+  surOuvrirDossier: () => void
   surReindexer: () => void
-  surChercher: (question: string) => void
+  surChercher: (question: string, dossier: string) => void
 }
 
-export default function Corpus({ dossier, etat, resultats, surChoisirDossier, surRetirerDossier, surReindexer, surChercher }: CorpusProps) {
+export default function Corpus({ dossier, etat, resultats, surChoisirDossier, surRevenirDefaut, surOuvrirDossier, surReindexer, surChercher }: CorpusProps) {
   const [question, setQuestion] = useState('')
-  const [confirmeRetrait, setConfirmeRetrait] = useState(false)
+  const [sousDossier, setSousDossier] = useState('')
 
   function chercher(evenement: FormEvent) {
     evenement.preventDefault()
-    if (question.trim()) surChercher(question.trim())
+    if (question.trim()) surChercher(question.trim(), sousDossier)
   }
+
+  const actif = etat?.dossier || dossier
+  const parDefaut = !dossier
 
   return (
     <div className="contenu-panneau panneau-corpus">
       <p className="corpus-aide">
-        Choisis un dossier : MarexGen lit tes PDF, Word (.docx), Markdown et textes (sous-dossiers
-        compris) et l’agent y cherche avant de répondre. Tout reste sur ton PC.
+        Range tes documents dans les tiroirs du dossier (technique, procedures, clients,
+        rag-interne, corpus) : MarexGen lit tes PDF, Word (.docx), Markdown et textes
+        (sous-dossiers compris) et l’agent y cherche avant de répondre. Tout reste sur ton PC.
       </p>
       <p className="corpus-dossier">
-        {dossier ? (
+        {actif ? (
           <>
-            Dossier : <strong title={dossier}>{dossier}</strong>
+            Dossier {parDefaut ? 'par défaut' : 'choisi'} : <strong title={actif}>{actif}</strong>
           </>
         ) : (
-          'Aucun dossier choisi.'
+          'Dossier par défaut (en attente du pont).'
         )}
       </p>
       <div className="volet-boutons">
-        <button type="button" className="bouton-continuer" onClick={surChoisirDossier}>
-          {dossier ? 'Changer de dossier…' : 'Choisir un dossier…'}
+        <button type="button" className="bouton-continuer" onClick={surOuvrirDossier} disabled={!actif}>
+          Ouvrir le dossier
         </button>
-        {dossier && (
-          <>
-            <button type="button" onClick={surReindexer} disabled={etat?.enCours}>
-              Réindexer
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (confirmeRetrait) {
-                  setConfirmeRetrait(false)
-                  surRetirerDossier()
-                } else {
-                  setConfirmeRetrait(true)
-                }
-              }}
-              onBlur={() => setConfirmeRetrait(false)}
-            >
-              {confirmeRetrait ? 'Confirmer ?' : 'Retirer'}
-            </button>
-          </>
+        <button type="button" onClick={surChoisirDossier}>
+          Choisir un dossier…
+        </button>
+        <button type="button" onClick={surReindexer} disabled={etat?.enCours}>
+          Réindexer
+        </button>
+        {!parDefaut && (
+          <button type="button" onClick={surRevenirDefaut}>
+            Revenir au dossier par défaut
+          </button>
         )}
       </div>
       {etat?.erreur && (
@@ -72,7 +69,7 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
           {etat.erreur}
         </p>
       )}
-      {etat && dossier && (
+      {etat && (
         <div className="corpus-etat" role="status">
           {etat.enCours ? (
             <p>Indexation en cours…</p>
@@ -83,6 +80,15 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
             </p>
           ) : (
             !etat.erreur && <p>En attente de la première indexation.</p>
+          )}
+          {etat.aJour && etat.sousDossiers.length > 0 && (
+            <ul className="corpus-sous-dossiers">
+              {etat.sousDossiers.map((s) => (
+                <li key={s.nom}>
+                  {s.nom} : {s.fichiers} document(s), {s.morceaux} morceaux
+                </li>
+              ))}
+            </ul>
           )}
           {etat.aJour && etat.erreurs > 0 && (
             <details>
@@ -116,20 +122,33 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
           )}
         </div>
       )}
-      {dossier && (
-        <form onSubmit={chercher}>
-          <label htmlFor="test-corpus">Tester une recherche</label>
-          <input
-            id="test-corpus"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            placeholder="Ex. : bourrage copieur Canon"
-          />
-          <button type="submit" className="bouton-panneau" disabled={!question.trim()}>
-            Chercher
-          </button>
-        </form>
-      )}
+      <form onSubmit={chercher}>
+        <label htmlFor="test-corpus">Tester une recherche</label>
+        <input
+          id="test-corpus"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ex. : bourrage copieur Canon"
+        />
+        <label htmlFor="test-corpus-dossier">Sous-dossier</label>
+        <select
+          id="test-corpus-dossier"
+          value={sousDossier}
+          onChange={(e) => setSousDossier(e.target.value)}
+        >
+          <option value="">Tous</option>
+          {(etat?.sousDossiers ?? [])
+            .filter((s) => s.nom !== '(racine)')
+            .map((s) => (
+              <option key={s.nom} value={s.nom}>
+                {s.nom}
+              </option>
+            ))}
+        </select>
+        <button type="submit" className="bouton-panneau" disabled={!question.trim()}>
+          Chercher
+        </button>
+      </form>
       {resultats !== null &&
         (resultats.length === 0 ? (
           <p className="panneau-vide">Rien trouvé.</p>

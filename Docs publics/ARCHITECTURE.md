@@ -115,6 +115,22 @@ pendant l'authentification), commandes `corpus_statut` / `corpus_reindexer`
 absolus et quotés : `sys.executable`, `corpus.py`, `corpus.db`) seulement si
 l'index contient des documents.
 
+Lot 11b, corpus structuré : si `corpus_dossier` est vide, dossier par
+défaut `<données>/rag/` — le pont crée au démarrage ses cinq tiroirs
+(`technique`, `procedures`, `clients`, `rag-interne`, `corpus`, chacun avec
+un `README.txt` ignoré par l'indexation, jamais d'écrasement), seulement
+dans le dossier par défaut, jamais dans un dossier choisi. L'indexation
+incrémentale du planificateur suit donc le dossier par défaut dès le
+démarrage. `chercher(..., dossiers=[...])` filtre sur le préfixe du chemin
+relatif (séparateurs normalisés, nom inconnu = erreur listant les dossiers
+existants ; CLI `--dossier` répétable) ; résultats avec `dossier`, chemin
+relatif, page/section, extrait, score ; fichier à la racine = « (racine) »
+dans les comptages par sous-dossier du statut. Consigne `CORPUS` enrichie
+(commande + `[--dossier NOM]`, seuls les tiroirs non vides listés avec leur
+description, aiguillage par type de question, hiérarchie procedures >
+technique > corpus en cas de désaccord). Bouton **Ouvrir le dossier** :
+`explorer.exe` sur le chemin vérifié, sans shell, interface injectable.
+
 ### Raccourci global et rappels (lot 12)
 
 `win/raccourci_windows.go` : `RegisterHotKey` sans fenêtre (`hWnd` NULL)

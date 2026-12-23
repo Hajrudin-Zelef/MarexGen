@@ -2801,11 +2801,18 @@ def _dossier_docs(tmp_path):
 def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
     p = pont()
     docs = _dossier_docs(tmp_path)
+    # Lot 11b : sans dossier choisi, le dossier par défaut <données>/rag/
+    # est actif (tiroirs créés) et réindexable.
     p.push({"name": "corpus_reindexer", "id": 1})
-    assert p.reponse(1)["name"] == "erreur"              # aucun dossier choisi
+    assert p.reponse(1)["name"] == "ok"
+    fin = p.nom("corpus_indexe")["corpus"]
+    assert fin["par_defaut"] is True and fin["fichiers"] == 0
+    for tiroir in ("corpus", "rag-interne", "technique", "clients", "procedures"):
+        assert (tmp_path / "app" / "rag" / tiroir / "README.txt").is_file()
+    depuis = len(p.evenements())
     p.push({"name": "settings_set", "id": 2, "cle": "corpus_dossier", "valeur": f"  {docs}  "})
     assert p.reponse(2)["parametres"]["corpus_dossier"] == str(docs)
-    fin = p.nom("corpus_indexe")["corpus"]
+    fin = p.nom("corpus_indexe", depuis=depuis)["corpus"]
     assert fin["fichiers"] == 2 and fin["a_jour"] is True and fin["en_cours"] is False
     assert fin["dossier"] == str(docs) and fin["erreur"] == ""
 
@@ -2820,7 +2827,8 @@ def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
     p.push({"name": "send", "id": 6, "texte": "où est le capot ?"})
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "CORPUS : Koffi a 2 documents personnels indexés" in systeme
+    assert "CORPUS : Koffi a 2 documents indexés" in systeme
+    assert "[--dossier NOM]" in systeme
     assert f'"{sys.executable}"' in systeme and "corpus.py\" chercher" in systeme
     assert str(tmp_path / "app" / "corpus.db") in systeme
 
@@ -2830,7 +2838,7 @@ def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
     assert p.reponse(7)["name"] == "ok"
     assert p.nom("corpus_indexe", depuis=depuis)["corpus"]["fichiers"] == 2
 
-    # Dossier retiré : plus de consigne.
+    # Retour au dossier par défaut (vide) : plus de consigne.
     p.push({"name": "settings_set", "id": 8, "cle": "corpus_dossier", "valeur": ""})
     p.reponse(8)
     depuis = len(p.evenements())
@@ -2901,3 +2909,34 @@ def test_l12_commandes_rappels_consigne_et_resume(pont, tmp_path):
     envoye = [t for (g, t) in p.interpreter().journal if g == "debut"][-1]
     assert "Pause café" in envoye.split("RAPPELS DU JOUR :")[1] or \
         (datetime.now() + timedelta(minutes=30)).date() != datetime.now().date()
+
+
+def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
+    # Documents rangés dans le dossier par défaut avant le démarrage du pont.
+    rag = tmp_path / "app" / "rag" / "technique"
+    rag.mkdir(parents=True)
+    (rag / "manuel.txt").write_text(
+        "Code erreur E225 : bourrage papier.", encoding="utf-8")
+    p = pont()
+    p.push({"name": "corpus_statut", "id": 0})
+    p.reponse(0)          # pont démarré : création des tiroirs faite
+    # Les tiroirs manquants sont créés au démarrage, sans écraser le manuel.
+    for tiroir in ("corpus", "rag-interne", "clients", "procedures"):
+        assert (tmp_path / "app" / "rag" / tiroir / "README.txt").is_file()
+    assert (rag / "manuel.txt").is_file()
+    p.push({"name": "corpus_reindexer", "id": 1})
+    p.reponse(1)
+    fin = p.nom("corpus_indexe")["corpus"]
+    assert fin["par_defaut"] is True and fin["fichiers"] == 1
+    assert fin["sous_dossiers"] == [
+        {"nom": "technique", "fichiers": 1, "morceaux": 1}]
+    authentifier(p, 2)
+    p.push({"name": "send", "id": 3, "texte": "code E225 ?"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "CORPUS : Koffi a 1 documents indexés" in systeme
+    assert "[--dossier NOM]" in systeme
+    assert "technique = manuels" in systeme
+    assert "procedures = " not in systeme        # tiroir vide non listé
+    assert "clients = " not in systeme
+    assert "procedures prime sur technique" in systeme

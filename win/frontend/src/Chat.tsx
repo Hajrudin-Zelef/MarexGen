@@ -1471,13 +1471,23 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
                       setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
                     })
                 }}
-                surRetirerDossier={() => {
+                surRevenirDefaut={() => {
                   setResultatsCorpus(null)
-                  setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: false } : avant))
+                  setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: true, erreur: '' } : avant))
                   changerParametre('corpus_dossier', '')
                 }}
+                surOuvrirDossier={() => {
+                  const chemin = corpus?.dossier || parametres.corpus_dossier || ''
+                  if (!chemin) return
+                  void app.OuvrirDossierCorpus(chemin).then((r) => {
+                    if (r.erreur) {
+                      const erreur = r.erreur
+                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                    }
+                  })
+                }}
                 surReindexer={() => app.CorpusReindexer()}
-                surChercher={(q) => app.CorpusChercher(q)}
+                surChercher={(q, d) => app.CorpusChercher(q, d)}
               />
             )}
             {panneau === 'rappels' && (

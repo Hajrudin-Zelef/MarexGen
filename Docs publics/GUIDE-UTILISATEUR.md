@@ -182,18 +182,31 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   `captures/` (gardées 30 jours) et jointe. Des fichiers copiés dans
   l'Explorateur ne sont pas lus : glisse-les plutôt sur la fenêtre.
 
-- **Corpus de documents** (menu de gauche → **Corpus**) : **Choisir un
-  dossier…** (par exemple tes fiches, rapports, procédures). MarexGen lit
-  les **PDF, Word (.docx), Markdown (.md) et textes (.txt)**, sous-dossiers
-  compris, et les range dans un index sur ton PC (`corpus.db`). Ensuite,
-  quand ta question parle de tes documents, l'agent cherche d'abord dedans
-  et **cite le fichier (et la page)** ; s'il ne trouve rien, il le dit.
-  L'index se met à jour tout seul (environ une minute après le démarrage,
-  puis toutes les 10 minutes : fichiers nouveaux, modifiés ou supprimés) ;
-  **Réindexer** relit tout. Limites : les **PDF scannés** (images, sans
-  texte) ne sont pas lus — ils sont comptés et listés ; les fichiers de plus
-  de 50 Mo, les anciens `.doc` et les PDF protégés par mot de passe sont
-  signalés comme non lus. Zone **Tester une recherche** pour vérifier.
+- **Corpus de documents** (menu de gauche → **Corpus**) : par défaut,
+  MarexGen crée un dossier `rag/` dans ses données avec cinq tiroirs —
+  range tes fichiers dedans (**Ouvrir le dossier** les montre dans
+  l'Explorateur) :
+  - `technique/` : manuels, codes d'erreur, notes de service copieurs ;
+  - `procedures/` : modes opératoires et check-lists Mediatec (font foi) ;
+  - `clients/` : fiches d'intervention, contrats, plans par client ;
+  - `rag-interne/` : documents perso bruts ;
+  - `corpus/` : contenus collectés (veille), moins fiables, à recouper.
+  Un fichier posé directement à la racine de `rag/` est aussi indexé
+  (compté sous « (racine) »). **Choisir un dossier…** remplace le dossier
+  par défaut par le tien ; **Revenir au dossier par défaut** annule ce
+  choix. MarexGen lit les **PDF, Word (.docx), Markdown (.md) et textes
+  (.txt)**, sous-dossiers compris, et les range dans un index sur ton PC
+  (`corpus.db`). Ensuite, quand ta question parle de ton travail ou de tes
+  documents, l'agent cherche d'abord dans le bon tiroir et **cite le
+  fichier (et la page)** ; s'il ne trouve rien, il le dit et dit où il a
+  cherché. L'index se met à jour tout seul (environ une minute après le
+  démarrage, puis toutes les 10 minutes : fichiers nouveaux, modifiés ou
+  supprimés) ; **Réindexer** relit tout. Le panneau montre les documents
+  et morceaux par tiroir. Limites : les **PDF scannés** (images, sans
+  texte) ne sont pas lus — ils sont comptés et listés ; les fichiers de
+  plus de 50 Mo, les anciens `.doc` et les PDF protégés par mot de passe
+  sont signalés comme non lus. Zone **Tester une recherche** (choix du
+  sous-dossier, Tous par défaut) pour vérifier.
 
 - **Raccourci clavier global** : **Ctrl+Espace** (par défaut) affiche le
   panneau compact depuis n'importe quelle application, et le cache s'il est
