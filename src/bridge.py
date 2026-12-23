@@ -1734,6 +1734,13 @@ class Pont:
             "Affiche un résumé court « produit → url ou (aucune) » ; aucune "
             "URL inventée ; vide → pas de champ image. Script JS_IMAGES :\n"
             + JS_IMAGES,
+            "CARTES comparaison — chemin court, 5 exécutions au plus en tout : "
+            "1 recherche, puis UNE fiche ouverte par produit (page officielle du "
+            "fabricant d'abord, sinon un revendeur), lue avec browse snapshot ; "
+            "puis l'étape images ; puis les cartes. Interdit : scripts qui "
+            "listent ou filtrent les liens d'une page, ouverture de pages en "
+            "série, nouvel essai d'un site qui bloque. Ce qui manque reste « non "
+            "vérifié » dans la carte.",
             "CARTES comparaison — ordre : une carte « fiche » PAR produit avec "
             "le lien image dans \"image\" ; puis, si utile, une carte "
             "« encadre » pour les points communs/différences, \"valeur\" "

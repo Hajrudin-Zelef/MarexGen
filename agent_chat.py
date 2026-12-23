@@ -1683,9 +1683,10 @@ class Surveillant(threading.Thread):
 # ═══════════════════════════════════════════════════════════════
 # DeepSeek écrit parfois ses appels d'outil natifs (balises « DSML ») en plein texte au lieu
 # d'un bloc ```python : sans conversion, le code s'affiche mais n'est jamais exécuté.
-_RE_DSML_DEBUT = re.compile(r"<\s*[｜|]+\s*DSML")
+# Variante sans « DSML » vue avec deepseek-flash : <invoke name="run_code"><parameter name="code">…</parameter>.
+_RE_DSML_DEBUT = re.compile(r"<\s*(?:[｜|]+\s*DSML|invoke\s+name=)")
 _RE_DSML_LANGAGE = re.compile(r'name="language"[^>]*>\s*(\w+)\s*<')
-_RE_DSML_CODE = re.compile(r'parameter\s+name="code"[^>]*>(.*?)</[｜|\s]*DSML[｜|\s]*parameter>', re.DOTALL)
+_RE_DSML_CODE = re.compile(r'parameter\s+name="code"[^>]*>(.*?)</[｜|\s]*(?:DSML[｜|\s]*)?parameter>', re.DOTALL)
 
 
 def run_text_llm_corrige(llm, params):

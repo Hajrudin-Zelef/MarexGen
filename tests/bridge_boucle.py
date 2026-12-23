@@ -3162,3 +3162,14 @@ def test_l11f_js_images_et_consigne(pont):
     assert '"--file", "-"' in systeme or "--file" in systeme
     assert "sans shell=True" in systeme
     assert "og:image" in systeme and "encrypted-tbn" in systeme
+
+
+def test_l11f_bis_consigne_chemin_court(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "compare"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "5 exécutions au plus" in systeme
+    assert "listent ou filtrent les liens" in systeme
