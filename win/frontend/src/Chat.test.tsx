@@ -3264,3 +3264,12 @@ describe('lot 13 : section Recherche web', () => {
     expect(within(panneau).getByRole('button', { name: 'Supprimer' })).toBeTruthy()
   })
 })
+
+describe('lot 13 : titre étape web.py', () => {
+  it('web.py prime sur « # Étape »', async () => {
+    const { titreEtape } = await import('./components/Etapes')
+    const py = '# Étape : Recherche\nsubprocess.run([py, r"C:\\x\\web.py", "chercher", "q"])'
+    expect(titreEtape(py, 'python')).toBe('Recherché sur le web')
+    expect(titreEtape(py.replace('"chercher"', '"corpus"'), 'python')).toBe('Recherché dans ton corpus externe')
+  })
+})

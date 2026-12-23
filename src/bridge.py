@@ -1915,14 +1915,19 @@ class Pont:
             f'ta date de connaissances, utilise "{python}" "{web}" chercher '
             '"<mots-clés>" ; sujet technique, veille, corpus ou RAG : '
             f'"{python}" "{web}" corpus "<mots-clés>" ; « recherche '
-            f'approfondie » demandée : "{python}" "{web}" profond "<question>".',
+            f'approfondie » demandée : "{python}" "{web}" profond "<question>". '
+            "Question simple ou d'actualité : 2 recherches rapides au plus, "
+            "puis réponds directement à partir des extraits obtenus (titre "
+            "+ domaine) ; n'ouvre aucune page au navigateur sauf si "
+            "l'utilisateur demande le détail ou si aucun extrait ne répond.",
             "BROWSE (navigateur de l'utilisateur) : recherche complexe, "
             "approfondie, précision et contrôle visuel — ouvrir une page ou "
             "application web précise (domaine, adresse IP, URL locale ou "
             "personnelle donnée), agir sur un site, test/contrôle visuel, "
             "comparaisons produits et images (chemin court inchangé), et "
-            "approfondir après la recherche rapide quand le sujet devient "
-            "complexe ou sans source fiable (ouvrir les pages pertinentes "
+            "approfondir après la recherche rapide seulement si le sujet est "
+            "complexe, demande une précision absente des extraits, ou reste "
+            "sans source fiable (ouvrir les pages pertinentes "
             "ou la source officielle). Une adresse IP, un domaine local ou "
             "une URL personnelle n'est jamais envoyé à la recherche rapide : "
             "toujours browse. Cite toujours la source (titre + domaine). Ne "

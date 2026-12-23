@@ -31,15 +31,14 @@ function domaineDe(url: string): string {
 }
 
 export function titreEtape(code: string, langue: string): string {
+  // Lot 13 : web.py prime sur « # Étape » pour garder le compteur de résultats.
+  if (/web\.py/.test(code) && /["']corpus["']|\bcorpus\s+["']/.test(code)) return 'Recherché dans ton corpus externe'
+  if (/web\.py/.test(code)) return 'Recherché sur le web'
   const premiere = code.split('\n').find((l) => l.trim()) ?? ''
   const m = /#\s*[ÉE]tape\s*:\s*(.+)/.exec(premiere)
   if (m) return (m[1] ?? '').trim()
   const corpus = /corpus\.py.*?chercher["']?\s*,\s*["']([^"']+)["']|corpus\.py["']?\s+chercher\s+["']([^"']+)["']/.exec(code)
   if (corpus) return `Cherche dans tes documents « ${corpus[1] ?? corpus[2]} »`
-  if (/web\.py/.test(code) && /\bcorpus\b/.test(code)) return 'Recherché dans ton corpus externe'
-  if (/web\.py/.test(code)) return 'Recherché sur le web'
-  const web = /web\.py["']?\s+(?:chercher\s+)?["']([^"']+)["']/.exec(code)
-  if (web) return `Cherche sur le web « ${web[1]} »`
   const url = /https?:\/\/[^\s"')]+/.exec(code)?.[0] ?? ''
   if (url && /(browse|chromium|playwright|navigateur)/i.test(code)) {
     return `Ouvre ${domaineDe(url)} dans le navigateur`
