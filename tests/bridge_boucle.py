@@ -2944,6 +2944,10 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     assert "clients = " not in systeme
     assert "procedures prime sur technique" in systeme
     assert "CARTES :" in systeme and ":::carte" in systeme
+    assert "og:image" in systeme
+    assert "Google Images" in systeme and "UNE seule exécution" in systeme
+    assert "TOUJOURS terminer par une carte « sources »" in systeme
+    assert "14 caractères max" in systeme
     assert "```carte" not in systeme
 
 

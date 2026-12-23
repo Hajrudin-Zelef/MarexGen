@@ -1653,19 +1653,36 @@ class Pont:
                         "relais": False, "navigateurs": []}))
         lignes.extend(self.consignes_systeme())
         lignes.extend(self.consignes_corpus())
-        lignes.append(
+        lignes.extend([
             "CARTES : pour comparer des produits ou présenter 2 à 6 éléments "
-            "chiffrés, utilise un bloc qui commence par une ligne :::carte et "
-            "finit par une ligne ::: (JSON dedans) ; n'utilise JAMAIS ``` pour "
-            "une carte (``` = code exécuté) ; sinon markdown normal ; jamais de "
-            "carte pour une réponse courte. Exemples (:::carte seul sur sa ligne, puis le JSON, puis ::: seul sur sa ligne) : "
-            ':::carte {"type":"encadre","titre":"Stock","elements":'
-            '[{"titre":"Toner C3530","valeur":"4","ton":"vert"}]} ::: ; '
-            ':::carte {"type":"fiche","titre":"Canon C3530","badge":'
-            '{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA",'
-            '"details":["A3 couleur"]} ::: ; '
-            ':::carte {"type":"sources","liens":[{"titre":"Produit",'
-            '"url":"https://mediatec-ci.com/p"}]} :::')
+            "chiffrés, utilise des blocs qui commencent par une ligne :::carte "
+            "et finissent par une ligne ::: (JSON dedans, forme :::carte {…} ::: "
+            "acceptée) ; n'utilise JAMAIS ``` pour une carte (``` = code "
+            "exécuté) ; sinon markdown normal ; jamais de carte pour une "
+            "réponse courte.",
+            "CARTES comparaison — image produit : d'abord l'URL https de "
+            "l'image principale de la fiche produit déjà lue (meta og:image ou "
+            "image principale de la page officielle/revendeur). À défaut "
+            "seulement : cherche les images de secours de TOUS les produits "
+            "sans og:image en UNE seule exécution (une boucle browse Google "
+            "Images dans le même bloc de code, requête = nom exact du produit, "
+            "étape « # Étape : Cherche les images des produits »), lien https "
+            "direct de la première image qui montre bien CE produit (vignette "
+            "encrypted-tbn*.gstatic.com acceptée). Aucun téléchargement, "
+            "seulement l'URL ; jamais d'URL inventée ; rien de sûr → pas de "
+            "champ image. Si ton budget d'exécutions est presque épuisé, saute "
+            "l'image : la fiche part sans.",
+            "CARTES comparaison — ordre : une carte « fiche » PAR produit avec "
+            "le lien image dans \"image\" ; puis, si utile, une carte "
+            "« encadre » pour les points communs/différences, \"valeur\" "
+            "COURTE (14 caractères max, ex. « 350 W »), le détail dans "
+            "\"texte\" ; TOUJOURS terminer par une carte « sources » avec les "
+            "URL exactes des pages réellement consultées (pas les pages Google "
+            "Images), jamais d'URL devinée.",
+            'CARTES exemples : :::carte {"type":"fiche","image":"https://exemple.com/p.jpg","titre":"Canon C3530","badge":{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA","details":["A3 couleur"]} ::: ; '
+            ':::carte {"type":"encadre","titre":"Différences","elements":[{"titre":"TDP","valeur":"350 W","texte":"contre 300 W","ton":"bleu"}]} ::: ; '
+            ':::carte {"type":"sources","liens":[{"titre":"Produit","url":"https://mediatec-ci.com/p"}]} :::',
+        ])
         lignes.append(
             "Ne fais pas de scraping de moteurs de recherche en code "
             "(urllib/requests vers Google, Bing, DuckDuckGo…) : utilise la "

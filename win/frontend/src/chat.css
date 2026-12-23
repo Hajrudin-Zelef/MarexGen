@@ -1672,3 +1672,9 @@
 }
 .etape-tail-ligne { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .etape-details { margin-left: 22px; }
+
+/* Lot 11e : valeur auto, fiche image contain */
+.carte-valeur{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.carte-valeur.moyenne{font-size:17px}
+.carte-valeur.normale{font-size:14px;font-weight:600}
+.carte-image{width:72px;height:72px;object-fit:contain;background:var(--surface);border-radius:10px;flex:none}

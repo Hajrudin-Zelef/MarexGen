@@ -174,7 +174,7 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
 
     await screen.findByText('Voici :')
     // Lot 11d : code python = étape repliée sous « 1 étapes ».
-    fireEvent.click(screen.getByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(screen.getByRole('button', { name: /1 étape(?!s)/ }))
     fireEvent.click(screen.getByRole('button', { name: /Exécute du code/ }))
     expect(document.querySelector('pre code')).toBeTruthy()
   })
@@ -2675,12 +2675,12 @@ describe('lot 11 : panneau Corpus', () => {
         },
       }),
     )
-    expect(await within(panneau).findByText(/12 document\(s\), 340 morceaux/)).toBeTruthy()
+    expect(await within(panneau).findByText(/12 documents, 340 morceaux/)).toBeTruthy()
     expect(within(panneau).getByText('1 fichier(s) non lu(s)')).toBeTruthy()
     expect(within(panneau).getByText('ancien.docx : fichier .docx abîmé')).toBeTruthy()
     expect(within(panneau).getByText(/3 page\(s\) scannée\(s\)/)).toBeTruthy()
-    expect(within(panneau).getByText('technique : 10 document(s), 300 morceaux')).toBeTruthy()
-    expect(within(panneau).getByText('(racine) : 2 document(s), 40 morceaux')).toBeTruthy()
+    expect(within(panneau).getByText('technique : 10 documents, 300 morceaux')).toBeTruthy()
+    expect(within(panneau).getByText('(racine) : 2 documents, 40 morceaux')).toBeTruthy()
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Réindexer' }))
     expect(app.CorpusReindexer).toHaveBeenCalledTimes(1)
@@ -2815,7 +2815,7 @@ describe('lot 11c : rendu propre', () => {
     await screen.findByRole('button', { name: /Cherche dans tes documents/ })
     expect(screen.getByText(/Extrait\./)).toBeTruthy() // tail en direct
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
-    fireEvent.click(await screen.findByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /1 étape(?!s)/ }))
     expect((await screen.findAllByText(/Extrait\./)).length).toBeGreaterThan(0)
   })
 
@@ -2855,7 +2855,7 @@ describe('lot 11c : rendu propre', () => {
     expect(bulle.className).toContain('bulle-utilisateur')
     expect(screen.getByRole('columnheader', { name: 'Modèle' })).toBeTruthy()
     expect(screen.getByText('4').className).toContain('nombre')
-    fireEvent.click(screen.getByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(screen.getByRole('button', { name: /1 étape(?!s)/ }))
     fireEvent.click(screen.getByRole('button', { name: /Exécute du code/ }))
     expect(screen.getByText(/print\("salut"\)/)).toBeTruthy()
     fireEvent.click(screen.getByRole('link', { name: 'Voir' }))
@@ -2963,7 +2963,7 @@ describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
       titre: 'Appels',
       messages: [{ role: 'assistant', content: contenu }],
     })
-    fireEvent.click(await screen.findByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /1 étape(?!s)/ }))
     const entete = screen.getByRole('button', { name: /Exécute du code \(python\)/ })
     expect(entete.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(/print\("bourrage"\)/)).toBeNull()
@@ -2990,7 +2990,7 @@ describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
         { role: 'assistant', content: 'Voici la procédure.' },
       ],
     })
-    fireEvent.click(await screen.findByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /1 étape(?!s)/ }))
     const entete = screen.getByRole('button', { name: /Exécute du code/ })
     expect(entete.getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByText('Voici la procédure.')).toBeTruthy()
@@ -3029,7 +3029,7 @@ describe('lot 11d : étapes visibles et Arrêté', () => {
     expect(screen.queryByText('ligne1')).toBeNull() // tail 3
     emettre('texte_delta', { texte: '```\nVoici la procédure.' })
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 2 } })
-    const replie = await screen.findByRole('button', { name: /1 étapes/ })
+    const replie = await screen.findByRole('button', { name: /1 étape(?!s)/ })
     expect(screen.queryByText('ligne4')).toBeNull()
     fireEvent.click(replie)
     expect(await screen.findByText(/Cherche dans tes documents/)).toBeTruthy()
@@ -3083,5 +3083,56 @@ describe('lot 11d : étapes visibles et Arrêté', () => {
     fireEvent.change(exec, { target: { value: '5' } })
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('executions_max', 5))
     expect(screen.getByLabelText(/Lignes d’aperçu/)).toBeTruthy()
+  })
+})
+
+describe('lot 11e : cartes complètes et finitions', () => {
+  it('valeur longue réduite + infobulle, fiche image no-referrer, pluriel 1 étape', async () => {
+    await connecter()
+    const longue = 'Valeur vraiment très longue qui dépasse largement'
+    emettre('tour_debut')
+    emettre('texte_delta', {
+      texte:
+        '```python\n# Étape : Cherche\nx=1\n```\n' +
+        `:::carte {"type":"fiche","image":"https://encrypted-tbn0.gstatic.com/images?q=tbn:abc","titre":"Threadripper 9975WX","valeur":"${longue}"} :::\n`,
+    })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+    expect(await screen.findByRole('button', { name: /1 étape(?!s)/ })).toBeTruthy()
+    const valeur = document.querySelector('.carte-valeur.normale')
+    expect(valeur?.textContent).toBe(longue)
+    expect(valeur?.getAttribute('title')).toBe(longue)
+    const img = document.querySelector('img.carte-image') as HTMLImageElement
+    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer')
+    expect(img.getAttribute('loading')).toBe('lazy')
+  })
+
+  it('<tool_result> retiré du texte, en étape ; dans une fence il reste du code', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Outil',
+      messages: [
+        {
+          role: 'assistant',
+          content:
+            'Avant.\n<tool_result>{"ok":true,"detail":"secret outil"}</tool_result>\nAprès.\n```text\n<tool_result>exemple</tool_result>\n```\n',
+        },
+      ],
+    })
+    expect(screen.queryByText(/secret outil/)).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /1 étape(?!s)/ }))
+    expect(await screen.findByRole('button', { name: /Résultat d'outil/ })).toBeTruthy()
+    expect(screen.getByText(/exemple/)).toBeTruthy()
+  })
+
+  it('<tool_result> non fermé : la réponse après une ligne vide reste visible', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Outil2',
+      messages: [
+        { role: 'assistant', content: '<tool_result>{"ok":true,"x":"brut outil"}\n\nLa vraie réponse.' },
+      ],
+    })
+    expect(await screen.findByText('La vraie réponse.')).toBeTruthy()
+    expect(screen.queryByText(/brut outil/)).toBeNull()
   })
 })

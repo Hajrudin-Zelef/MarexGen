@@ -78,7 +78,7 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
             <p>Indexation en cours…</p>
           ) : etat.aJour ? (
             <p>
-              {etat.fichiers} document(s), {etat.morceaux} morceaux
+              {etat.fichiers} {etat.fichiers > 1 ? 'documents' : 'document'}, {etat.morceaux} {etat.morceaux > 1 ? 'morceaux' : 'morceau'}
               {etat.derniere ? ` — mis à jour le ${dateLisible(etat.derniere)}` : ''}
             </p>
           ) : (
@@ -88,7 +88,7 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
             <ul className="corpus-sous-dossiers">
               {etat.sousDossiers.map((s) => (
                 <li key={s.nom}>
-                  {s.nom} : {s.fichiers} document(s), {s.morceaux} morceaux
+                  {s.nom} : {s.fichiers} {s.fichiers > 1 ? 'documents' : 'document'}, {s.morceaux} {s.morceaux > 1 ? 'morceaux' : 'morceau'}
                 </li>
               ))}
             </ul>

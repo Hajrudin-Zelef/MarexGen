@@ -244,3 +244,5 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 a déjà trouvé (synthèse). Appuyer deux fois = arrêt sec sans synthèse.
 Les étapes du tour s'affichent en lignes cliquables avec un aperçu des
 dernières lignes de sortie (réglable dans Paramètres → Agent → Garde-fous).
+
+Comparaisons de produits : une fiche par produit avec photo, puis les différences, puis les sources cliquables.

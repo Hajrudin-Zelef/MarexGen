@@ -10,6 +10,10 @@ export const LANGUES_EXECUTABLES = new Set([
   'javascript', 'js', 'node', 'typescript', 'ts', 'ruby', 'php', 'applescript',
 ])
 
+export function pluriel(n: number, singulier: string, plurielMot: string): string {
+  return `${n} ${n > 1 ? plurielMot : singulier}`
+}
+
 export interface Etape {
   titre: string
   code: string
@@ -68,10 +72,49 @@ export function decouperEtapes(
     if (tampon.length) segments.push({ genre: 'texte', contenu: tampon.join('\n') })
     tampon = []
   }
+  let dansFence = false
   while (i < lignes.length) {
     const ouverture = /^```([\w-]+)?\s*$/.exec(lignes[i] ?? '')
     const langue = (ouverture?.[1] ?? '').toLowerCase()
-    if (ouverture && LANGUES_EXECUTABLES.has(langue)) {
+    if (ouverture && !LANGUES_EXECUTABLES.has(langue)) {
+      // Fence non exécutable : texte, et <tool_result> y reste du code.
+      dansFence = !dansFence
+      tampon.push(lignes[i] ?? '')
+      i += 1
+    } else if (!dansFence && /^\s*<tool_result>/.test(lignes[i] ?? '')) {
+      // Lot 11e : résultat d'outil brut → étape repliée, hors du texte.
+      pousser()
+      const sortie: string[] = []
+      let ferme = false
+      let reste = (lignes[i] ?? '').replace(/^\s*<tool_result>/, '')
+      i += 1
+      for (;;) {
+        const fin = reste.indexOf('</tool_result>')
+        if (fin >= 0) {
+          if (reste.slice(0, fin)) sortie.push(reste.slice(0, fin))
+          ferme = true
+          const apres = reste.slice(fin + '</tool_result>'.length)
+          if (apres.trim()) tampon.push(apres)
+          break
+        }
+        sortie.push(reste)
+        // Non fermé : on s'arrête à la première ligne vide, pour ne jamais
+        // avaler la réponse qui suit.
+        if (i >= lignes.length || !(lignes[i] ?? '').trim()) break
+        reste = lignes[i] ?? ''
+        i += 1
+      }
+      segments.push({
+        genre: 'etape',
+        etape: {
+          titre: "Résultat d'outil",
+          code: '',
+          sortie: sortie.join('\n'),
+          enCours: !ferme && i >= lignes.length,
+          erreur: '',
+        },
+      })
+    } else if (ouverture && LANGUES_EXECUTABLES.has(langue)) {
       pousser()
       const code: string[] = []
       i += 1
@@ -92,7 +135,7 @@ export function decouperEtapes(
           titre: titreEtape(texteCode, langue),
           code: texteCode,
           sortie: '',
-          enCours: !ferme,
+          enCours: !ferme && i >= lignes.length,
           erreur: '',
         },
       })
@@ -172,7 +215,7 @@ export function ListeEtapes({
         aria-expanded={false}
         onClick={() => setOuvert(true)}
       >
-        ▸ {etapes.length} étapes
+        ▸ {pluriel(etapes.length, 'étape', 'étapes')}
       </button>
     )
   }
@@ -185,7 +228,7 @@ export function ListeEtapes({
           aria-expanded={true}
           onClick={() => setOuvert(false)}
         >
-          ▾ {etapes.length} étapes
+          ▾ {pluriel(etapes.length, 'étape', 'étapes')}
         </button>
       )}
       {etapes.map((etape, i) => (

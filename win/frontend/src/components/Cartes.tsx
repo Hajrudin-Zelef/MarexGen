@@ -11,6 +11,19 @@ const TONS: Ton[] = ['bleu', 'vert', 'orange', 'rouge', 'neutre']
 function tonDe(v: unknown): Ton {
   return TONS.includes(v as Ton) ? (v as Ton) : 'neutre'
 }
+export function classeValeur(v: string): string {
+  if (v.length <= 14) return 'carte-valeur'
+  if (v.length <= 28) return 'carte-valeur moyenne'
+  return 'carte-valeur normale'
+}
+function Valeur({ v }: { v: string }) {
+  if (!v) return null
+  return (
+    <div className={classeValeur(v)} title={v}>
+      {v}
+    </div>
+  )
+}
 function texteDe(v: unknown): string {
   return typeof v === 'string' || typeof v === 'number' ? String(v) : ''
 }
@@ -29,6 +42,7 @@ function ImageCarte({ src, alt }: { src: string; alt: string }) {
       src={src}
       alt={alt}
       loading="lazy"
+      referrerPolicy="no-referrer"
       onError={() => setEchec(true)}
     />
   )
@@ -44,7 +58,7 @@ function Encadre({ d }: { d: Record<string, unknown> }) {
         {elements.map((e, i) => (
           <div key={i} className={`carte-sous ton-${tonDe(e.ton)}`}>
             <div className="carte-sous-titre">{texteDe(e.titre)}</div>
-            {texteDe(e.valeur) && <div className="carte-valeur">{texteDe(e.valeur)}</div>}
+            <Valeur v={texteDe(e.valeur)} />
             {texteDe(e.texte) && <div className="carte-texte">{texteDe(e.texte)}</div>}
           </div>
         ))}
@@ -69,7 +83,7 @@ function Fiche({ d }: { d: Record<string, unknown> }) {
             <span className={`carte-badge ton-${tonDe(badge.ton)}`}>{texteDe(badge.texte)}</span>
           )}
         </div>
-        {texteDe(d.valeur) && <div className="carte-valeur">{texteDe(d.valeur)}</div>}
+        <Valeur v={texteDe(d.valeur)} />
         {details.length > 0 && (
           <div className="carte-details">
             {details.map((t, i) => (
