@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extrairePropositions, lireTaches } from './taches'
+import { extrairePropositions, libelleMessageUtilisateur, lireTaches } from './taches'
 
 describe('taches (lot 9)', () => {
   it('extrait les propositions, formes tolérées, sans doublon ni tâche déjà ouverte', () => {
@@ -28,5 +28,13 @@ describe('taches (lot 9)', () => {
     expect(lireTaches([{ id: 'a', texte: 'x', fait: 1 }, { id: 2, texte: 'y' }, 'z', null])).toEqual([
       { id: 'a', texte: 'x', fait: true },
     ])
+  })
+})
+
+describe('résumé du matin rejoué', () => {
+  it('le message interne s’affiche « Résumé du matin », le reste tel quel', () => {
+    expect(libelleMessageUtilisateur('RÉSUMÉ DU MATIN — 22/12/2026 23:37.\nFais mon résumé…')).toBe('Résumé du matin')
+    expect(libelleMessageUtilisateur('résumé du matin — demain ?')).toBe('résumé du matin — demain ?')
+    expect(libelleMessageUtilisateur('Bonjour')).toBe('Bonjour')
   })
 })

@@ -1118,12 +1118,56 @@
   padding: 0 8px 8px;
 }
 
-.ecran-chat.compact .zone-plus,
-.ecran-chat.compact .bouton-globe,
-.ecran-chat.compact .bouton-permission,
-.ecran-chat.compact .bouton-micro,
-.ecran-chat.compact .puces {
-  display: none !important;
+/* Barre de saisie adaptée à la largeur (panneau compact, fenêtre étroite) :
+   toutes les commandes restent là ; sous 600 px le texte prend une ligne
+   entière et les commandes passent dessous, le sélecteur de modèle prend la
+   place restante. Avant : le sélecteur (largeur de son plus long modèle)
+   écrasait le champ de texte à 0 px et les commandes étaient cachées. */
+.barre-zone {
+  container-type: inline-size;
+}
+
+@container (max-width: 600px) {
+  .barre-saisie {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .barre-saisie .champ-message {
+    order: -1;
+    flex: 1 1 100%;
+    padding: 4px 2px;
+  }
+
+  .barre-saisie .select-modele {
+    flex: 1 1 auto;
+    width: 0;
+    min-width: 72px;
+    max-width: none;
+  }
+}
+
+@container (max-width: 360px) {
+  .barre-saisie {
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .barre-saisie .bouton-plus {
+    padding: 6px 8px;
+  }
+
+  .barre-saisie .bouton-globe,
+  .barre-saisie .bouton-permission,
+  .barre-saisie .bouton-micro {
+    width: 28px;
+    height: 28px;
+  }
+
+  .barre-saisie .bouton-envoyer,
+  .barre-saisie .bouton-arreter {
+    padding: 7px 8px;
+  }
 }
 
 /* Rien ne déborde à droite, quelle que soit la largeur de la fenêtre. */
@@ -1364,4 +1408,46 @@
 
 .panneau-rappels form + form {
   margin-top: 10px;
+}
+
+/* Glisser-déposer : voile pendant le survol, avis si aucun chemin n'est
+   revenu (App.tsx, depot.ts). Hors .ecran-chat : couleurs de repli. */
+.voile-depot {
+  position: fixed;
+  inset: 8px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent, #6d8cff);
+  border-radius: 12px;
+  background: rgb(0 0 0 / 35%);
+  color: #fff;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.avis-depot {
+  position: fixed;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #d98e04;
+  border-radius: 10px;
+  background: #2a2112;
+  color: #f5e6c8;
+  font-size: 12px;
+}
+
+.avis-depot button {
+  flex: none;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
 }

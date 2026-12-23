@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
-import { app } from './wails'
+import { app, surDepotFichiers } from './wails'
 
 vi.mock('./Chat', () => ({
   default: () => <div>Chat monté</div>,
@@ -92,5 +92,50 @@ describe('premier lancement (coffre absent → écran de création)', () => {
 
     expect(await screen.findByText('Chat monté')).toBeTruthy()
     expect(app.CoffreExiste).not.toHaveBeenCalled()
+  })
+})
+
+describe('glisser-déposer : retour visible (correctif)', () => {
+  function evenement(nom: string): Event {
+    const e = new Event(nom, { bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'] } })
+    return e
+  }
+
+  it('voile au survol ; fichier lâché sans chemin → avis ; chemin reçu → pas d’avis', async () => {
+    let rappel: ((chemins: string[]) => void) | null = null
+    vi.mocked(surDepotFichiers).mockImplementation((cb) => {
+      rappel = cb
+      return () => undefined
+    })
+    localStorage.setItem('marexgen:connecte', '1')
+    vi.mocked(app.SessionRetenue).mockResolvedValue(true)
+    render(<App />)
+    await screen.findByText('Chat monté')
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        window.dispatchEvent(evenement('dragover'))
+      })
+      expect(screen.getByText('Lâche ici pour joindre')).toBeTruthy()
+      act(() => {
+        window.dispatchEvent(evenement('drop'))
+      })
+      expect(screen.queryByText('Lâche ici pour joindre')).toBeNull()
+      act(() => {
+        rappel!(['C:\\a.pdf'])
+        vi.advanceTimersByTime(5000)
+      })
+      expect(screen.queryByRole('alert')).toBeNull()
+      act(() => {
+        window.dispatchEvent(evenement('drop'))
+        vi.advanceTimersByTime(5000)
+      })
+      expect(screen.getByRole('alert').textContent).toContain('Joindre des fichiers')
+      fireEvent.click(screen.getByRole('button', { name: 'Fermer l’avis' }))
+      expect(screen.queryByRole('alert')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

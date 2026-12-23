@@ -104,9 +104,21 @@ def etat_pc(dossier_systeme):
         lignes.append(f"mémoire libre : {machine['ram_libre_pourcent']} %")
     for d in inst.get("disques") or []:
         if isinstance(d, dict):
-            lignes.append(f"disque {d.get('lecteur', '?')} : {d.get('libre_go', '?')} Go "
-                          f"libres ({d.get('libre_pourcent', '?')} %)")
+            lignes.append(_ligne_disque(d))
     return lignes
+
+
+def _ligne_disque(d):
+    """« 1.9 Go libres (96.9 %) » a été lu comme « très chargé » : on dit
+    explicitement libre ET occupé, et la taille totale si elle est connue."""
+    ligne = f"disque {d.get('lecteur', '?')} : {d.get('libre_go', '?')} Go libres"
+    total = d.get("total_go")
+    if isinstance(total, (int, float)) and not isinstance(total, bool) and total > 0:
+        ligne += f" sur {total} Go"
+    libre = d.get("libre_pourcent")
+    if isinstance(libre, (int, float)) and not isinstance(libre, bool) and 0 <= libre <= 100:
+        ligne += f" ({libre} % libre, {round(100 - libre, 1)} % occupé)"
+    return ligne
 
 
 def construire_message(maintenant, taches, dossier_app, rappels=None):

@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"sync"
+	"time"
 )
 
 // Lot icône de notification : état de la fenêtre (cachée / focus), bulles
@@ -123,6 +124,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		if a.surTour != nil {
 			a.surTour(true)
 		}
+		a.inactivite.tour(true, time.Now()) // pas de barre mini pendant un tour
 		// Bascule automatique : fenêtre cachée + tour qui démarre →
 		// afficher en compact (callback posé par main). Sauf le résumé du
 		// matin (lot 9) : il tourne souvent PC inoccupé, seule la bulle
@@ -151,6 +153,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		if a.surTour != nil {
 			a.surTour(false)
 		}
+		a.inactivite.tour(false, time.Now())
 		a.mu.Lock()
 		ligne := nettoyerLigne(a.ligneReponse)
 		a.mu.Unlock()

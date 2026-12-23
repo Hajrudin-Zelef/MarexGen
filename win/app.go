@@ -118,6 +118,8 @@ type App struct {
 	maximiseComplete   bool
 	geoCompacte        *geometrieCompacte
 	opacite            int // 30..100 %, mode compact
+	sondeUsage         SondeUsage      // barre mini (inactivite.go) ; nil = jamais seule
+	inactivite         suiviInactivite // dernier usage du compact, tour en cours
 
 	partageMu      sync.Mutex       // protège tout le bloc partage (app_partage.go)
 	tunnelPartage  tunnelPartage    // binaire opentunnel (défaut : partage.NouveauTunnel)

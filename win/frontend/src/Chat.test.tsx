@@ -2421,7 +2421,7 @@ describe('modes de fenêtre (lots 7/7b)', () => {
     expect(screen.queryByLabelText(/notification\(s\)/)).toBeNull()
   })
 
-  it('compact non utilisé 20 s → mini ; pas pendant un tour', async () => {
+  it('le frontend ne passe jamais seul en mini (décision Go, inactivite.go)', async () => {
     await connecter()
     act(() => mode('compact'))
     await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
@@ -2430,15 +2430,9 @@ describe('modes de fenêtre (lots 7/7b)', () => {
       act(() => {
         window.dispatchEvent(new Event('blur'))
         document.documentElement.dispatchEvent(new MouseEvent('mouseleave'))
-        emettre('tour_debut', {})
       })
-      act(() => vi.advanceTimersByTime(25_000))
+      act(() => vi.advanceTimersByTime(60_000))
       expect(app.DefinirMode).not.toHaveBeenCalledWith('mini')
-      act(() => emettre('tour_fin', {}))
-      act(() => vi.advanceTimersByTime(19_000))
-      expect(app.DefinirMode).not.toHaveBeenCalledWith('mini')
-      act(() => vi.advanceTimersByTime(2_000))
-      expect(app.DefinirMode).toHaveBeenCalledWith('mini')
     } finally {
       vi.useRealTimers()
     }
@@ -2447,6 +2441,23 @@ describe('modes de fenêtre (lots 7/7b)', () => {
 
 
 describe('lot 9 : tâches et résumé du matin', () => {
+  it('résumé du matin rejoué : la ligne courte, pas le message interne', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Résumé du matin — 22/12/2026',
+      messages: [
+        { role: 'user', content: 'RÉSUMÉ DU MATIN — 22/12/2026 23:37.\nFais mon résumé du matin…' },
+        { role: 'assistant', content: 'Voici ton résumé.' },
+      ],
+    })
+    const blocs = await waitFor(() => {
+      const trouves = Array.from(document.querySelectorAll('.flux .bloc-message'))
+      expect(trouves.length).toBe(2)
+      return trouves
+    })
+    expect(blocs.map((b) => b.textContent)).toEqual(['Résumé du matin', 'Voici ton résumé.'])
+  })
+
   it('une tâche proposée par SAM n’est ajoutée qu’au clic, et peut être ignorée', async () => {
     await connecter()
     await waitFor(() => expect(app.ListerTaches).toHaveBeenCalled()) // chargée au montage

@@ -38,3 +38,12 @@ export function extrairePropositions(texte: string, existantes: Tache[] = []): s
   }
   return propositions
 }
+
+// Message interne du résumé du matin (src/bridge_resume.py, construire_message) :
+// rejoué depuis la session, il s'affichait en entier comme si l'utilisateur
+// l'avait tapé. On montre la même ligne courte qu'au tour_debut.
+const DEBUT_RESUME_MATIN = /^RÉSUMÉ DU MATIN — \d{2}\/\d{2}\/\d{4}/
+
+export function libelleMessageUtilisateur(texte: string): string {
+  return DEBUT_RESUME_MATIN.test(texte) ? 'Résumé du matin' : texte
+}

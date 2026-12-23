@@ -46,7 +46,7 @@ import Taches from './components/panneaux/Taches'
 import Corpus from './components/panneaux/Corpus'
 import { lireEtatCorpus, lireResultatsCorpus } from './corpus'
 import type { EtatCorpus, ResultatCorpus } from './corpus'
-import { extrairePropositions, lireTaches } from './taches'
+import { extrairePropositions, libelleMessageUtilisateur, lireTaches } from './taches'
 import type { Tache } from './taches'
 import Rappels from './components/panneaux/Rappels'
 import { fusionnerRappels, heureRappel, lireRappels } from './rappels'
@@ -110,8 +110,6 @@ function bornerZoom(n: number): number {
 }
 // Fenêtre complète plus étroite que ça : barre latérale repliée d'office.
 const LARGEUR_ETROITE = 760
-// Compact non utilisé (souris dehors, pas de focus, pas de tour) → mini.
-const DELAI_MINI_MS = 20_000
 
 // Lot 10 : fichiers lâchés sur la fenêtre (App.tsx tient l'unique abonnement
 // Wails) ; n change à chaque dépôt, même pour les mêmes chemins.
@@ -672,10 +670,13 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
         const messages = (Array.isArray(d.messages) ? d.messages : [])
           .map((m) => m as Record<string, unknown>)
           .filter((entrée) => entrée.role === 'user' || entrée.role === 'assistant')
-          .map((entrée) => ({
-            role: entrée.role as 'user' | 'assistant',
-            content: String(entrée.content ?? ''),
-          }))
+          .map((entrée) => {
+            const content = String(entrée.content ?? '')
+            return {
+              role: entrée.role as 'user' | 'assistant',
+              content: entrée.role === 'user' ? libelleMessageUtilisateur(content) : content,
+            }
+          })
           .filter((m) => m.content)
         envoyer({ type: 'chargerTranscript', messages })
         // Revue finale : le replay crée des blocs (arrivées de contenu) — sans
@@ -1233,39 +1234,9 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
     else basculerSidebar()
   }, [etroit, basculerSidebar])
 
-  // Compact non utilisé pendant DELAI_MINI_MS → barre mini. « Utilisé » =
-  // souris dans la fenêtre, focus, ou tour en cours.
-  const dedans = useRef(false)
-  const focus = useRef(typeof document !== 'undefined' && document.hasFocus())
-  const [activite, setActivite] = useState(0)
-  useEffect(() => {
-    if (modeFenetre !== 'compact') return
-    const touche = () => setActivite((n) => n + 1)
-    const entree = () => { dedans.current = true; touche() }
-    // Fenêtre apparue sous une souris immobile : pas de mouseenter.
-    const bouge = () => { if (!dedans.current) entree() }
-    const sortie = () => { dedans.current = false; touche() }
-    const surFocus = () => { focus.current = true; touche() }
-    const surBlur = () => { focus.current = false; touche() }
-    const racine = document.documentElement
-    racine.addEventListener('mouseenter', entree)
-    racine.addEventListener('mouseleave', sortie)
-    racine.addEventListener('mousemove', bouge)
-    window.addEventListener('focus', surFocus)
-    window.addEventListener('blur', surBlur)
-    return () => {
-      racine.removeEventListener('mouseenter', entree)
-      racine.removeEventListener('mouseleave', sortie)
-      racine.removeEventListener('mousemove', bouge)
-      window.removeEventListener('focus', surFocus)
-      window.removeEventListener('blur', surBlur)
-    }
-  }, [modeFenetre])
-  useEffect(() => {
-    if (modeFenetre !== 'compact' || enTour || dedans.current || focus.current) return
-    const minuteur = window.setTimeout(() => void app.DefinirMode('mini'), DELAI_MINI_MS)
-    return () => window.clearTimeout(minuteur)
-  }, [modeFenetre, enTour, activite])
+  // Barre mini : décidée par l'app Go (inactivite.go, faits Windows :
+  // curseur sur la fenêtre, premier plan + saisie récente, tour en cours).
+  // Les événements focus/blur/mouseleave de WebView2 ne suffisaient pas.
 
   // Zoom clavier/molette en compact : Ctrl + molette, Ctrl+0 = 100 %.
   useEffect(() => {

@@ -11,6 +11,7 @@ import PremierLancement from './PremierLancement'
 import Chat from './Chat'
 import type { DepotFichiers, ModeFenetre } from './Chat'
 import { app, souscrire, surDepotFichiers } from './wails'
+import { AVIS_SANS_CHEMIN, suivreGlisser, type SuiviGlisser } from './depot'
 
 const CLE_CONNECTE = 'marexgen:connecte'
 
@@ -50,10 +51,25 @@ export default function App() {
   useEffect(() => {
     connecteRef.current = connecte
   }, [connecte])
+  // Retour visible (correctif) : voile pendant le survol, avis si le fichier
+  // est lâché sans que Wails rende de chemin.
+  const [survolDepot, setSurvolDepot] = useState(false)
+  const [avisDepot, setAvisDepot] = useState('')
+  const suiviGlisser = useRef<SuiviGlisser | null>(null)
+  useEffect(() => {
+    const suivi = suivreGlisser(window, setSurvolDepot, () => setAvisDepot(AVIS_SANS_CHEMIN))
+    suiviGlisser.current = suivi
+    return () => {
+      suivi.arreter()
+      suiviGlisser.current = null
+    }
+  }, [])
   useEffect(
     () =>
       surDepotFichiers((chemins) => {
+        suiviGlisser.current?.recu()
         if (!connecteRef.current) return
+        setAvisDepot('')
         setDepot((avant) => ({ chemins, n: (avant?.n ?? 0) + 1 }))
       }),
     [],
@@ -138,16 +154,31 @@ export default function App() {
   }
 
   return (
-    <Chat
-      depot={depot}
-      modeFenetre={modeFenetre}
-      opacite={opacite}
-      surOpacite={setOpacite}
-      surDeconnexion={() => {
-        oublierConnexion()
-        setDepot(null) // un dépôt ancien ne doit pas revenir à la reconnexion
-        setConnecte(false)
-      }}
-    />
+    <>
+      {survolDepot && (
+        <div className="voile-depot" aria-hidden="true">
+          Lâche ici pour joindre
+        </div>
+      )}
+      {avisDepot && (
+        <div className="avis-depot" role="alert">
+          <span>{avisDepot}</span>
+          <button type="button" aria-label="Fermer l’avis" onClick={() => setAvisDepot('')}>
+            ✕
+          </button>
+        </div>
+      )}
+      <Chat
+        depot={depot}
+        modeFenetre={modeFenetre}
+        opacite={opacite}
+        surOpacite={setOpacite}
+        surDeconnexion={() => {
+          oublierConnexion()
+          setDepot(null) // un dépôt ancien ne doit pas revenir à la reconnexion
+          setConnecte(false)
+        }}
+      />
+    </>
   )
 }

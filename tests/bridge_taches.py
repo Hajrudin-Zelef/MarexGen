@@ -118,6 +118,21 @@ def test_message_contient_les_donnees(tmp_path):
     assert "n'exécute aucun code" in msg
 
 
+def test_ligne_disque_dit_libre_et_occupe(tmp_path):
+    # Capture de Koffi : « R: 1.9 Go libres (96.9 %) » lu comme « très chargé ».
+    systeme = tmp_path / "systeme"
+    systeme.mkdir()
+    (systeme / "instantane.json").write_text(json.dumps({"disques": [
+        {"lecteur": "R:", "total_go": 1.96, "libre_go": 1.9, "libre_pourcent": 96.9},
+        {"lecteur": "D:", "libre_go": 34.1, "libre_pourcent": 7.5},
+        {"lecteur": "X:", "libre_go": 1, "libre_pourcent": "?"},
+    ]}), encoding="utf-8")
+    lignes = bridge_resume.etat_pc(str(systeme))
+    assert lignes[0] == "disque R: : 1.9 Go libres sur 1.96 Go (96.9 % libre, 3.1 % occupé)"
+    assert lignes[1] == "disque D: : 34.1 Go libres (7.5 % libre, 92.5 % occupé)"
+    assert lignes[2] == "disque X: : 1 Go libres"
+
+
 def test_message_sans_aucune_donnee(tmp_path):
     msg = bridge_resume.construire_message(datetime(2026, 12, 23, 6, 30), [], str(tmp_path))
     for vide in ("(aucune)", "(aucune donnée d'activité)", "(pas de relevé)", "(aucun)"):

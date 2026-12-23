@@ -162,6 +162,7 @@ func main() {
 	app.dossierFenetre = dossierLog
 	app.chargerFenetre()
 	app.surCacher = cacher
+	app.sondeUsage = nouvelleSondeUsage() // barre mini : décidée côté Go
 	app.dossierApp = dossierApp
 	// Lot 10 : sélecteur de fichiers Windows (menu « + » de la saisie).
 	app.dialogueFichiers = func() ([]string, error) {
@@ -240,6 +241,7 @@ func main() {
 			app.Demarrer()         // relais des événements pont → frontend
 			app.demarrerRaccourci()
 			app.rappels.demarrer(stopSysteme)
+			go app.surveillerInactivite(stopSysteme)
 			demarrerTray(actionsTray{
 				afficher:  afficher,
 				cacher:    cacher,

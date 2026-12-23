@@ -122,13 +122,17 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 - **Mode compact** : panneau étroit toujours au premier plan, collé à droite
   sur toute la hauteur de l'écran (la taille et la place choisies à la
   souris sont retrouvées la fois suivante). Toute la conversation reste
-  visible et s'adapte à la largeur. Barre du haut : **A− / A+** (zoom du
+  visible et s'adapte à la largeur. La barre de saisie garde toutes ses
+  commandes (**+**, recherche web, permissions, micro, pièces jointes) : quand
+  le panneau est étroit, le texte prend une ligne entière et les commandes
+  passent dessous. Barre du haut : **A− / A+** (zoom du
   texte, aussi Ctrl + molette, Ctrl+0 = 100 %), **jauge de transparence**
   (30 à 100 %), **Agrandir / Arrêter / Réduire**. Entrée par le bouton
   **Mode compact** ou le menu de l'icône ; si la fenêtre est cachée quand un
   tour démarre, elle réapparaît en compact.
-- **Barre mini** : après 20 s sans utiliser le panneau (souris dehors, pas de
-  focus, aucun tour en cours), il se réduit en une petite barre au-dessus de
+- **Barre mini** : après 20 s sans utiliser le panneau (souris pas sur le
+  panneau, pas de frappe ni de clic dedans, aucun tour en cours — même si le
+  panneau a encore le focus), il se réduit en une petite barre au-dessus de
   la barre des tâches : robot, voyant (repos / écrit / attend ton accord),
   nombre de notifications et la dernière. Un clic la rouvre en panneau.
 
@@ -164,7 +168,11 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   pièces jointes de la barre de saisie. À l'envoi, l'agent reçoit leur
   **chemin complet** et les ouvre lui-même ; un fichier introuvable est
   signalé sous la barre. **+ → Ajouter des fichiers…** ouvre le sélecteur
-  de Windows (même résultat). 20 fichiers au plus par dépôt.
+  de Windows (même résultat). 20 fichiers au plus par dépôt. Pendant le
+  survol, un cadre « Lâche ici pour joindre » s'affiche ; si un fichier est
+  lâché sans que Windows donne son chemin, un avis le dit (cas connu :
+  MarexGen lancé en administrateur, Windows bloque alors le dépôt depuis
+  l'Explorateur — utilise **+ → Ajouter des fichiers…**).
 - **Analyser le presse-papiers** (**+ → Analyser le presse-papiers**) :
   choisis *Expliquer cette erreur*, *Résumer*, *Traduire en français* ou
   *Joindre sans consigne*. Un **texte copié** devient une pièce « Texte
