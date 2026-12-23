@@ -1204,9 +1204,16 @@ class Pont:
             self.repondre(commande, "erreur", message=str(e))
 
     def faire_new_session(self, commande):
-        """Comme le /reset du CLI : SESSION_OPENCODE régénéré, conversation vidée."""
+        """Comme le /reset du CLI : SESSION_OPENCODE régénéré, conversation vidée.
+
+        Réutilisation (spec) : si la session active n'a encore aucun message,
+        rien de nouveau n'est créé — même id renvoyée telle quelle (deux
+        new_session d'affilée = une seule session sur disque)."""
         try:
-            session = self.sessions.creer()
+            actif = self.session_active
+            vierge = (actif is not None and not actif.get("messages")
+                      and not actif.get("historique"))
+            session = actif if vierge else self.sessions.creer()
             etait = self.godmode_actif or self.attente_mot_de_passe
             self.godmode_actif = False
             self.attente_mot_de_passe = False
@@ -1216,6 +1223,8 @@ class Pont:
             if self.interpreter is not None:
                 self.interpreter.messages = []
             self.historique = []
+            # No-op sur réutilisation (l'id est déjà le courant), régénération
+            # comme /reset sinon.
             agent_chat.SESSION_OPENCODE = session["session_opencode"]
             self.session_active = session
             self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
@@ -1224,7 +1233,8 @@ class Pont:
             # sidebar doit voir la session tout de suite (pas au 1er
             # checkpoint). Même chose que memoires.creer, déjà immédiat.
             self.sessions.sauver(session)
-            self.repondre(commande, session=session["id"], titre="")
+            self.repondre(commande, session=session["id"],
+                          titre=session.get("titre", ""))
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))
 

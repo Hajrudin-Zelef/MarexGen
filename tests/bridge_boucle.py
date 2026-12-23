@@ -3422,3 +3422,20 @@ def test_new_session_visible_immediatement_dans_la_liste(pont):
     p.push({"name": "list_sessions", "id": 3})
     ids = [s["id"] for s in p.reponse(3)["sessions"]]
     assert sid in ids, "nouvelle session absente de la liste (invisible en sidebar)"
+
+
+def test_new_session_reutilise_la_session_vierge(pont):
+    """Si la session active n'a aucun message, new_session ne crée rien de
+    nouveau : même id renvoyée telle quelle, une seule session sur disque."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "new_session", "id": 2})
+    rep1 = p.reponse(2)
+    assert rep1["name"] == "ok"
+    p.push({"name": "new_session", "id": 3})
+    rep2 = p.reponse(3)
+    assert rep2["name"] == "ok"
+    assert rep2["session"] == rep1["session"], "même id renvoyée telle quelle"
+    store = p.injection["sessions"]
+    ids = {e["id"] for e in store.lister()}
+    assert ids == {rep1["session"]}, f"une seule session sur disque : {ids}"
