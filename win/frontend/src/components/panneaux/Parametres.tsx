@@ -180,6 +180,47 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 souvenirs complets (repli si un cas coince).
               </Note>
             </div>
+
+            <h3>Garde-fous</h3>
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor="executions-max">
+                Exécutions de code max par tour
+              </label>
+              <input
+                id="executions-max"
+                type="number"
+                min={1}
+                max={100}
+                value={parametres.executions_max ?? 8}
+                onChange={(e) => surParametre('executions_max', Number(e.target.value))}
+              />
+            </div>
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor="duree-max-tour">
+                Durée max d’un tour (minutes)
+              </label>
+              <input
+                id="duree-max-tour"
+                type="number"
+                min={1}
+                max={120}
+                value={Math.round((parametres.duree_max_tour ?? 600) / 60)}
+                onChange={(e) => surParametre('duree_max_tour', Number(e.target.value) * 60)}
+              />
+            </div>
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor="lignes-apercu">
+                Lignes d’aperçu sous les étapes (0–10)
+              </label>
+              <input
+                id="lignes-apercu"
+                type="number"
+                min={0}
+                max={10}
+                value={parametres.lignes_apercu ?? 3}
+                onChange={(e) => surParametre('lignes_apercu', Number(e.target.value))}
+              />
+            </div>
           </section>
         )}
 

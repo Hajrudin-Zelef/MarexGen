@@ -40,6 +40,7 @@ export interface MetaTour {
   tokens_total?: number
   cache?: number
   cout?: number
+  arrete?: boolean // lot 11d : tour coupé (bouton/garde-fou)
 }
 
 // Message du transcript rejoué à l'ouverture d'une session (lot rapidité :
@@ -149,7 +150,7 @@ export function formaterMeta(meta: MetaTour): string {
     const cout = meta.cout >= 0.01 ? meta.cout.toFixed(4) : meta.cout.toFixed(5)
     parties.push(`Coût estimé : $${cout}`)
   }
-  return `↳ ${parties.join(' · ')}`
+  return `↳ ${parties.join(' · ')}${meta.arrete ? ' · Arrêté' : ''}`
 }
 
 // ── réducteur ────────────────────────────────────────────────────────────────

@@ -105,6 +105,9 @@ def test_valeurs_valides_conservees():
         "skills_actifs": [],
         "resume_matin": True,
         "corpus_dossier": "",
+        "executions_max": 8,
+        "duree_max_tour": 600,
+        "lignes_apercu": 3,
     }
 
 

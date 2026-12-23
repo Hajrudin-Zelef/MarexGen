@@ -15,6 +15,7 @@ import { masquerPropositions } from '../taches'
 import { app } from '../wails'
 import Accueil from './Accueil'
 import { Carte } from './Cartes'
+import { decouperEtapes, ListeEtapes, type Etape } from './Etapes'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -24,6 +25,7 @@ interface ConversationProps {
   surContexte: () => void
   enTour: boolean
   surRelancer?: (question: string) => void
+  lignesApercu?: number
 }
 
 function texteDe(noeud: unknown): string {
@@ -334,42 +336,6 @@ function ActionsReponse({
   )
 }
 
-// ── appels repliables (code exécuté / sortie) ────────────────────────────────
-function enteteAppel(bloc: Bloc): string {
-  const contenu = bloc.contenu
-  if (contenu.startsWith('Résultats du corpus pour')) {
-    const m = /\((\d+)\)\s*:/.exec(contenu.split('\n')[0] ?? '')
-    const n = m ? Number(m[1]) : 0
-    return `Recherché dans tes documents : ${n} résultat(s)`
-  }
-  if (contenu.startsWith('Aucun passage trouvé dans le corpus')) {
-    return 'Recherché dans tes documents : aucun résultat'
-  }
-  const lignes = contenu.replace(/\n$/, '').split('\n').length
-  if (bloc.id.startsWith('sortie-')) return `Sortie (${lignes} lignes)`
-  return 'Code exécuté'
-}
-
-function BlocAppel({ bloc }: { bloc: Bloc }) {
-  // Déplié pendant le tour (bloc vivant), replié une fois figé — y compris au
-  // rechargement d'une session. Le clic de Koffi prime ensuite.
-  const [choix, setChoix] = useState<boolean | null>(null)
-  const ouvert = choix ?? !bloc.fige
-  return (
-    <div className="bloc-appel">
-      <button
-        type="button"
-        className="appel-entete"
-        aria-expanded={ouvert}
-        onClick={() => setChoix(!ouvert)}
-      >
-        <span aria-hidden="true">{ouvert ? '▾' : '▸'}</span> {enteteAppel(bloc)}
-      </button>
-      {ouvert && <div className="bloc-console">{bloc.contenu}</div>}
-    </div>
-  )
-}
-
 function classeActivite(bloc: Bloc): string {
   if (bloc.id.startsWith('statut-')) return 'bloc-statut'
   if (bloc.id.startsWith('erreur-')) return 'bloc-erreur'
@@ -385,9 +351,115 @@ export default function Conversation({
   surContexte,
   enTour,
   surRelancer,
+  lignesApercu = 3,
 }: ConversationProps) {
   const blocs = etat.blocs
   const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
+
+  // Groupes assistant + sorties (lot 11d) : étapes reconstruites, sorties
+  // rattachées à la dernière étape ouverte.
+  type Groupe = { cle: string; messages: Bloc[]; sorties: Bloc[]; debut: number }
+  const items: Array<{ genre: 'bloc'; bloc: Bloc; index: number } | { genre: 'groupe'; groupe: Groupe }> = []
+  for (let i = 0; i < blocs.length; i++) {
+    const bloc = blocs[i] as Bloc
+    const estAssistant = bloc.genre === 'message' && bloc.role !== 'user'
+    const estSortie = bloc.id.startsWith('sortie-')
+    if (estAssistant || estSortie) {
+      const dernier = items[items.length - 1]
+      if (dernier?.genre === 'groupe') {
+        if (estAssistant) dernier.groupe.messages.push(bloc)
+        else dernier.groupe.sorties.push(bloc)
+      } else {
+        items.push({
+          genre: 'groupe',
+          groupe: {
+            cle: bloc.id,
+            messages: estAssistant ? [bloc] : [],
+            sorties: estSortie ? [bloc] : [],
+            debut: i,
+          },
+        })
+      }
+    } else {
+      items.push({ genre: 'bloc', bloc, index: i })
+    }
+  }
+
+  const rendreGroupe = (groupe: Groupe) => {
+    const vivant = groupe.messages.some((m) => !m.fige) || groupe.sorties.some((b) => !b.fige)
+    const etapes: Etape[] = []
+    const textes: string[] = []
+    for (const message of groupe.messages) {
+      for (const segment of decouperEtapes(masquerPropositions(message.contenu))) {
+        if (segment.genre === 'etape') etapes.push({ ...segment.etape })
+        else if (segment.contenu.trim()) textes.push(segment.contenu)
+      }
+    }
+    for (const sortie of groupe.sorties) {
+      const cible = etapes[etapes.length - 1]
+      if (cible) {
+        cible.sortie += sortie.contenu
+        if (sortie.fige) cible.enCours = false
+      } else {
+        etapes.push({
+          titre: sortie.contenu.startsWith('Résultats du corpus')
+            ? 'Cherche dans tes documents'
+            : 'Sortie',
+          code: '',
+          sortie: sortie.contenu,
+          enCours: !sortie.fige,
+          erreur: '',
+        })
+      }
+    }
+    if (vivant && etapes.length > 0 && !etapes.some((e) => e.enCours)) {
+      const derniere = etapes[etapes.length - 1] as Etape
+      if (!groupe.sorties.length || groupe.sorties.some((b) => !b.fige)) derniere.enCours = true
+    }
+    const contenuComplet = groupe.messages.map((m) => m.contenu).join('\n')
+    const question =
+      [...blocs.slice(0, groupe.debut)].reverse().find((b) => b.genre === 'message' && b.role === 'user')
+        ?.contenu ?? ''
+    const estDerniere = groupe.messages.some((m) => blocs.indexOf(m) === dernierAssistant)
+    if (vivant) {
+      return (
+        <div key={groupe.cle} className="reponse">
+          {textes.map((texte, i) => (
+            <div key={i} className="bloc-message bloc-assistant bloc-vivant">
+              {decouperCartes(texte).map((segment, j) =>
+                segment.genre === 'texte' ? (
+                  <span key={j}>{segment.contenu}</span>
+                ) : segment.genre === 'carte' && carteValide(segment.contenu) ? (
+                  <Carte key={j} source={segment.contenu} />
+                ) : (
+                  <span key={j} className="carte-en-preparation">Carte en préparation…</span>
+                ),
+              )}
+            </div>
+          ))}
+          <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
+        </div>
+      )
+    }
+    return (
+      <div key={groupe.cle} className="reponse">
+        <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={true} />
+        {textes.map((texte, i) => (
+          <BlocAssistantFige key={i} contenu={texte} />
+        ))}
+        {groupe.messages.length > 0 && (
+          <ActionsReponse
+            contenu={contenuComplet}
+            question={question}
+            derniere={estDerniere}
+            enTour={enTour}
+            surRelancer={surRelancer}
+          />
+        )}
+      </div>
+    )
+  }
+
   return (
     <div className="conversation">
       <AutoFollow etat={etat} envoyer={envoyer}>
@@ -395,45 +467,13 @@ export default function Conversation({
           {blocs.length === 0 ? (
             <Accueil surRaccourci={surRaccourci} surNouvelleSession={surNouvelleSession} surContexte={surContexte} />
           ) : (
-            blocs.map((bloc, i) => {
+            items.map((item) => {
+              if (item.genre === 'groupe') return rendreGroupe(item.groupe)
+              const bloc = item.bloc
               if (bloc.genre === 'message' && bloc.role === 'user') {
                 return (
                   <div key={bloc.id} className="bloc-utilisateur">
                     <div className="bulle-utilisateur">{bloc.contenu}</div>
-                  </div>
-                )
-              }
-              if (bloc.genre === 'message') {
-                if (!bloc.fige) {
-                  return (
-                    <div key={bloc.id} className="bloc-message bloc-assistant bloc-vivant">
-                      {decouperCartes(masquerPropositions(bloc.contenu)).map((segment, i) =>
-                        segment.genre === 'texte' ? (
-                          <span key={i}>{segment.contenu}</span>
-                        ) : segment.genre === 'carte' && carteValide(segment.contenu) ? (
-                          <Carte key={i} source={segment.contenu} />
-                        ) : (
-                          <span key={i} className="carte-en-preparation">
-                            Carte en préparation…
-                          </span>
-                        ),
-                      )}
-                    </div>
-                  )
-                }
-                const question =
-                  [...blocs.slice(0, i)].reverse().find((b) => b.genre === 'message' && b.role === 'user')
-                    ?.contenu ?? ''
-                return (
-                  <div key={bloc.id} className="reponse">
-                    <BlocAssistantFige contenu={bloc.contenu} />
-                    <ActionsReponse
-                      contenu={bloc.contenu}
-                      question={question}
-                      derniere={i === dernierAssistant}
-                      enTour={enTour}
-                      surRelancer={surRelancer}
-                    />
                   </div>
                 )
               }
@@ -444,7 +484,6 @@ export default function Conversation({
                   </div>
                 )
               }
-              if (bloc.id.startsWith('sortie-')) return <BlocAppel key={bloc.id} bloc={bloc} />
               return (
                 <div key={bloc.id} className={classeActivite(bloc)}>
                   {bloc.contenu}

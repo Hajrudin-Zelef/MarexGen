@@ -238,3 +238,9 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 
 *Voir aussi : `INSTALLATION.md`, `ARCHITECTURE.md`, `SECURITE.md`,
 `DEPANNAGE-FAQ.md`, `ROADMAP-STATUT.md`.*
+
+
+**Arrêter** coupe l'exécution en cours ; SAM répond ensuite avec ce qu'il
+a déjà trouvé (synthèse). Appuyer deux fois = arrêt sec sans synthèse.
+Les étapes du tour s'affichent en lignes cliquables avec un aperçu des
+dernières lignes de sortie (réglable dans Paramètres → Agent → Garde-fous).

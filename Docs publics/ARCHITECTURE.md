@@ -225,3 +225,10 @@ et ne sont ajoutées qu'au clic.
 
 *Voir aussi : `INSTALLATION.md`, `GUIDE-UTILISATEUR.md`, `DEVELOPPEMENT.md`,
 `SECURITE.md`.*
+
+
+Lot 11d : arrêt en 3 paliers (interrupt_kernel direct, terminate à +5 s,
+fin forcée à +15 s avec époque anti-zombie), garde-fous réglables
+(executions_max 8, duree_max_tour 600 s), synthèse sans code après arrêt
+simple/garde-fou si une étape a eu lieu (double appui = arrêt sec),
+étapes visibles côté frontend (tail réglable, repli « N étapes »).

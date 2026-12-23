@@ -173,9 +173,9 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
 
     await screen.findByText('Voici :')
-    // Lot 11c-bis : code python = appel repliable replié.
-    const entete = screen.getByRole('button', { name: /Code exécuté \(1 lignes\)/ })
-    fireEvent.click(entete)
+    // Lot 11d : code python = étape repliée sous « 1 étapes ».
+    fireEvent.click(screen.getByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Exécute du code/ }))
     expect(document.querySelector('pre code')).toBeTruthy()
   })
 
@@ -2489,7 +2489,7 @@ describe('lot 9 : tâches et résumé du matin', () => {
     emettre('texte_delta', { texte: 'TÂCHE PROPOSÉE : relancer sotaserv' })
     emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
     // Lot 11c : ligne masquée à l'affichage, pas de bandeau (déjà ouverte).
-    await waitFor(() => expect(document.querySelector('.bloc-assistant')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('.actions-reponse')).not.toBeNull())
     expect(screen.queryByText(/TÂCHE PROPOSÉE/)).toBeNull()
     expect(screen.queryByText(/SAM propose une tâche/)).toBeNull()
   })
@@ -2812,14 +2812,11 @@ describe('lot 11c : rendu propre', () => {
     await connecter()
     emettre('tour_debut')
     emettre('exec_output', { texte: 'Résultats du corpus pour « bourrage » (2) :\n[1] manuel.pdf — technique — page 3\nExtrait.' })
-    const entete = await screen.findByRole('button', { name: /Recherché dans tes documents : 2 résultat/ })
-    expect(entete.getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByText(/Extrait\./)).toBeTruthy()
+    await screen.findByRole('button', { name: /Cherche dans tes documents/ })
+    expect(screen.getByText(/Extrait\./)).toBeTruthy() // tail en direct
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
-    await waitFor(() => expect(entete.getAttribute('aria-expanded')).toBe('false'))
-    expect(screen.queryByText(/Extrait\./)).toBeNull()
-    fireEvent.click(entete)
-    expect(await screen.findByText(/Extrait\./)).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: /1 étapes/ }))
+    expect((await screen.findAllByText(/Extrait\./)).length).toBeGreaterThan(0)
   })
 
   it('TÂCHE PROPOSÉE masquée en flux et au rechargement, bandeau présent', async () => {
@@ -2858,9 +2855,9 @@ describe('lot 11c : rendu propre', () => {
     expect(bulle.className).toContain('bulle-utilisateur')
     expect(screen.getByRole('columnheader', { name: 'Modèle' })).toBeTruthy()
     expect(screen.getByText('4').className).toContain('nombre')
-    fireEvent.click(screen.getByRole('button', { name: /Code exécuté/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Copier le code' }))
-    await waitFor(() => expect(ecrire).toHaveBeenCalledWith('print("salut")'))
+    fireEvent.click(screen.getByRole('button', { name: /1 étapes/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Exécute du code/ }))
+    expect(screen.getByText(/print\("salut"\)/)).toBeTruthy()
     fireEvent.click(screen.getByRole('link', { name: 'Voir' }))
     expect(app.OuvrirLien).toHaveBeenCalledWith('https://mediatec-ci.com')
     fireEvent.click(screen.getByRole('button', { name: 'Relancer' }))
@@ -2966,7 +2963,8 @@ describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
       titre: 'Appels',
       messages: [{ role: 'assistant', content: contenu }],
     })
-    const entete = await screen.findByRole('button', { name: /Code exécuté \(2 lignes\)/ })
+    fireEvent.click(await screen.findByRole('button', { name: /1 étapes/ }))
+    const entete = screen.getByRole('button', { name: /Exécute du code \(python\)/ })
     expect(entete.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText(/print\("bourrage"\)/)).toBeNull()
     expect(screen.getByText(/texte d’explication/)).toBeTruthy()
@@ -2992,14 +2990,12 @@ describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
         { role: 'assistant', content: 'Voici la procédure.' },
       ],
     })
-    const entete = await screen.findByRole('button', {
-      name: /Recherché dans tes documents : 2 résultat/,
-    })
+    fireEvent.click(await screen.findByRole('button', { name: /1 étapes/ }))
+    const entete = screen.getByRole('button', { name: /Exécute du code/ })
     expect(entete.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText(/Extrait\./)).toBeNull()
     expect(screen.getByText('Voici la procédure.')).toBeTruthy()
     fireEvent.click(entete)
-    expect(await screen.findByText(/Extrait\./)).toBeTruthy()
+    expect((await screen.findAllByText(/Extrait\./)).length).toBeGreaterThan(0)
   })
 
   it(':::carte sur une ligne et fermeture collée au JSON → cartes', async () => {
@@ -3016,5 +3012,76 @@ describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
     expect(screen.getByText('Canon C5840')).toBeTruthy()
     expect(screen.queryByText(/:::/)).toBeNull()
     expect(screen.getByText('Fin.')).toBeTruthy()
+  })
+})
+
+describe('lot 11d : étapes visibles et Arrêté', () => {
+  it('étapes en direct : titre # Étape, tail 3 lignes, repli N étapes en fin de tour', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', {
+      texte: 'Je cherche.\n```python\n# Étape : Cherche dans tes documents\nchercher("bourrage")\n',
+    })
+    expect(await screen.findByText(/Cherche dans tes documents…/)).toBeTruthy()
+    expect(screen.queryByText(/chercher\("bourrage"\)/)).toBeNull() // pas en brut
+    emettre('exec_output', { texte: 'ligne1\nligne2\nligne3\nligne4\n' })
+    expect(await screen.findByText('ligne4')).toBeTruthy()
+    expect(screen.queryByText('ligne1')).toBeNull() // tail 3
+    emettre('texte_delta', { texte: '```\nVoici la procédure.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 2 } })
+    const replie = await screen.findByRole('button', { name: /1 étapes/ })
+    expect(screen.queryByText('ligne4')).toBeNull()
+    fireEvent.click(replie)
+    expect(await screen.findByText(/Cherche dans tes documents/)).toBeTruthy()
+    expect(screen.getByText('ligne4')).toBeTruthy() // tail figé déplié
+  })
+
+  it('titres reconnus corpus/web/URL, défaut, erreur ✗, clic déplie', async () => {
+    await connecter()
+    const contenu = [
+      '```python',
+      'import subprocess; subprocess.run(["python", "corpus.py", "chercher", "bourrage C3530"])',
+      '```',
+      '```python',
+      'import urllib.request; urllib.request.urlopen("https://amd.com/page")',
+      '```',
+      '```python',
+      'print(1/0)',
+      '```',
+      'Réponse finale.',
+    ].join('\n')
+    emettre('session_chargee', {
+      titre: 'Étapes',
+      messages: [
+        { role: 'assistant', content: contenu },
+        { role: 'computer', content: 'Traceback\nZeroDivisionError: division by zero' },
+      ],
+    })
+    fireEvent.click(await screen.findByRole('button', { name: /3 étapes/ }))
+    expect(await screen.findByText(/Cherche dans tes documents « bourrage C3530 »/)).toBeTruthy()
+    expect(screen.getByText(/Lit amd\.com/)).toBeTruthy()
+    expect(screen.getByText(/Exécute du code \(python\) — ZeroDivisionError/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Lit amd\.com/ }))
+    expect(await screen.findByText(/urlopen/)).toBeTruthy()
+  })
+
+  it('Arrêté affiché et bouton Envoyer revenu', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Je cherche…' })
+    emettre('tour_fin', { meta: { repondu: false, code_execute: true, temps: 3, arrete: true } })
+    expect(await screen.findByText(/Arrêté/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Arrêter' })).toBeNull()
+  })
+
+  it('réglages Garde-fous dans Paramètres', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    fireEvent.click(await screen.findByText('Paramètres'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Agent' }))
+    const exec = await screen.findByLabelText(/Exécutions de code max/)
+    fireEvent.change(exec, { target: { value: '5' } })
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('executions_max', 5))
+    expect(screen.getByLabelText(/Lignes d’aperçu/)).toBeTruthy()
   })
 })

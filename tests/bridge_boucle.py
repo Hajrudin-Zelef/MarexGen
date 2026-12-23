@@ -88,6 +88,11 @@ class FauxInterpreterStop(FauxInterpreter):
         super().__init__()
         self.relacher = relacher
         self.code_ferme = threading.Event()
+        # Lot 11d : faux noyau — stop() relâche l'exécution bloquée.
+        self.computer = SimpleNamespace(
+            stop=lambda: relacher.set(),
+            terminate=lambda: relacher.set(),
+            terminal=SimpleNamespace(_active_languages={}))
 
     def liberer(self):
         super().liberer()
@@ -488,19 +493,11 @@ def test_d_stop_puis_suite_proposee_et_continue(pont, monkeypatch):
 
     p.push({"name": "stop", "id": 3})
     assert p.reponse(3)["name"] == "ok"
-    p.nom("suite_proposee")                       # proposer_suite patché : l'UI choisit
-    assert interrompus == [True]                  # _thread.interrupt_main() a été appelé
-
-    # le tour est bien bloqué sur la proposition : pas de fin tant que pas de continue
-    assert compte(p, "tour_fin") == 0
-
-    p.push({"name": "continue", "id": 4, "valeur": False})
-    assert p.reponse(4)["name"] == "ok"
+    # Lot 11d : plus de proposer_suite après Arrêter — synthèse à la place.
     fin = p.nom("tour_fin")
-    assert fin["meta"]["repondu"] is False        # tour avorté : rien dans l'historique
-    assert fin["meta"]["code_execute"] is True    # du code a passé avant l'arrêt
-    assert set(fin["meta"]) == {"repondu", "code_execute", "temps"}
-    assert faux.journal.count(("debut", "long")) == 1   # pas de relance du tour
+    assert fin["meta"]["arrete"] is True
+    assert fin["meta"]["code_execute"] is True
+    assert compte(p, "suite_proposee") == 0
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -535,7 +532,8 @@ def test_d2_stop_ne_interrompt_pas_hors_dun_tour(monkeypatch):
 
     p.tour_actif = True                   # un vrai tour tourne
     p.commande_stop({"id": 2})
-    assert interrompus == [True]          # même chemin d'annulation que le Surveillant
+    assert interrompus == []              # lot 11d : arrêt par le noyau
+    assert p.etat.annule.is_set()
     assert p.etat.annule.is_set()
     assert [e["name"] for e in emis] == ["ok", "ok"]   # les deux stops sont répondus
 
@@ -1158,6 +1156,9 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "skills_actifs": [],
         "resume_matin": True,
         "corpus_dossier": "",
+        "executions_max": 8,
+        "duree_max_tour": 600,
+        "lignes_apercu": 3,
     }
 
 
@@ -2973,3 +2974,155 @@ def test_l11cbis_transcript_code_remis_en_fence():
     entrees = Pont.transcript_de(session)
     assert entrees[1] == {"role": "assistant", "content": "```python\nchercher('x')\n```"}
     assert session["messages"][1]["content"] == "chercher('x')\n"   # session intacte
+
+
+# ── lot 11d : arrêt fiable, garde-fous, synthèse ─────────────────────────────
+class FauxNoyauDort(FauxInterpreter):
+    """Exécution longue : bloque jusqu'à interrupt/terminate du noyau."""
+    def __init__(self):
+        super().__init__()
+        self.relacher = threading.Event()
+        self.interrompu = threading.Event()
+        self.termine = threading.Event()
+        def stop():
+            self.interrompu.set(); self.relacher.set()
+        def terminate():
+            self.termine.set(); self.relacher.set()
+        self.computer = SimpleNamespace(
+            stop=stop, terminate=terminate,
+            terminal=SimpleNamespace(_active_languages={}))
+    def chat(self, texte, display=False, stream=True):
+        self.messages.append({"role": "user", "type": "message", "content": texte})
+        self.journal.append(("debut", texte))
+        if "[Synthèse interne]" in texte:
+            time.sleep(0.4)  # laisse le double appui arriver pendant la synthèse
+            yield {"type": "message", "role": "assistant", "content": "Synthèse : trouvé X, manque Y."}
+            self.messages.append({"role": "assistant", "type": "message",
+                                  "content": "Synthèse : trouvé X, manque Y."})
+            return
+        yield {"type": "code", "format": "python", "start": True}
+        yield {"type": "code", "format": "python", "content": "# Étape : Scraping lent\nimport time; time.sleep(60)"}
+        yield {"type": "code", "format": "python", "end": True}
+        self.relacher.wait(timeout=60)
+        raise KeyboardInterrupt
+
+
+def test_l11d_stop_noyau_et_synthese(pont, monkeypatch):
+    from bridge import Pont as PontReel
+    monkeypatch.setattr(PontReel, "DELAI_PALIER2", 0.3)
+    monkeypatch.setattr(PontReel, "DELAI_PALIER3", 2.0)
+    faux = FauxNoyauDort()
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    debut = time.time()
+    p.push({"name": "send", "id": 2, "texte": "scrape"})
+    p.reponse(2)
+    time.sleep(0.3)
+    p.push({"name": "stop", "id": 3})
+    p.reponse(3)
+    fin = p.nom("tour_fin")
+    assert time.time() - debut < 20
+    assert faux.interrompu.is_set()
+    assert fin["meta"]["arrete"] is True
+    # Synthèse enregistrée, consigne interne absente de la session.
+    assert any("Synthèse" in str(m.get("content")) for m in faux.messages)
+    assert not any("[Synthèse interne]" in str(m.get("content"))
+                   for m in faux.messages if m.get("role") == "user")
+
+
+def test_l11d_double_stop_pas_de_synthese(pont, monkeypatch):
+    from bridge import Pont as PontReel
+    monkeypatch.setattr(PontReel, "DELAI_PALIER2", 0.3)
+    monkeypatch.setattr(PontReel, "DELAI_PALIER3", 2.0)
+    faux = FauxNoyauDort()
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "scrape"})
+    p.reponse(2)
+    time.sleep(0.3)
+    p.push({"name": "stop", "id": 3}); p.reponse(3)
+    p.push({"name": "stop", "id": 4}); p.reponse(4)
+    p.nom("tour_fin")
+    assert not any(m.get("role") == "assistant" and "Synthèse :" in str(m.get("content")) for m in faux.messages)
+
+
+def test_l11d_executions_max_et_consignes(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "scraping de moteurs de recherche" in systeme
+    assert "# Étape :" in systeme
+    assert "Pas plus de 2 sources" in systeme
+    # Garde-fou réglable : défauts présents dans les paramètres.
+    p.push({"name": "settings_get", "id": 9})
+    parametres = p.reponse(9)["parametres"]
+    assert parametres["executions_max"] == 8
+    assert parametres["duree_max_tour"] == 600
+    assert parametres["lignes_apercu"] == 3
+
+
+def test_l11d_zombie_ne_modifie_rien(pont, monkeypatch):
+    from bridge import Pont as PontReel
+    monkeypatch.setattr(PontReel, "DELAI_PALIER2", 0.2)
+    monkeypatch.setattr(PontReel, "DELAI_PALIER3", 0.5)
+    faux = FauxNoyauDort()
+    faux.computer.stop = lambda: None        # noyau qui ne répond pas
+    faux.computer.terminate = lambda: None
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "scrape"})
+    p.reponse(2)
+    time.sleep(0.3)
+    p.push({"name": "stop", "id": 3}); p.reponse(3)
+    fin = p.nom("tour_fin")                  # palier 3 forcé
+    assert fin["meta"]["arrete"] is True
+    faux.relacher.set()                      # le zombie finit après
+    time.sleep(0.5)
+    assert compte(p, "tour_fin") == 1        # pas de second tour_fin
+
+
+def test_l11d_item_suivant_attend_le_zombie_qui_reste_muet(pont, monkeypatch):
+    # Après une fin forcée, le tour suivant n'utilise pas l'interpréteur tant
+    # que le zombie tourne, et le zombie reste muet même une fois le tour
+    # suivant démarré (mutisme par ident, pas par « thread courant »).
+    from bridge import Pont as PontReel
+    monkeypatch.setattr(PontReel, "DELAI_PALIER2", 0.2)
+    monkeypatch.setattr(PontReel, "DELAI_PALIER3", 0.5)
+    monkeypatch.setattr(PontReel, "DELAI_ZOMBIE", 5.0)
+    faux = FauxNoyauDort()
+    faux.computer.stop = lambda: None
+    faux.computer.terminate = lambda: None
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "scrape"}); p.reponse(2)
+    time.sleep(0.3)
+    p.push({"name": "stop", "id": 3}); p.reponse(3)
+    p.nom("tour_fin")
+    p.push({"name": "send", "id": 4, "texte": "suite"}); p.reponse(4)
+    time.sleep(0.5)
+    assert compte(p, "tour_debut") == 1      # le 2e tour attend le zombie
+    faux.relacher.set()
+    deadline = time.time() + 5
+    while compte(p, "tour_fin") < 2 and time.time() < deadline:
+        time.sleep(0.05)
+    assert compte(p, "tour_debut") == 2 and compte(p, "tour_fin") == 2
+
+
+def test_l11d_synthese_pas_coupee_par_les_paliers_du_stop(pont, monkeypatch):
+    # La synthèse (0,4 s) dépasse le palier 3 du stop qui l'a déclenchée
+    # (0,3 s) : elle va au bout, bornée par son propre DELAI_SYNTHESE.
+    from bridge import Pont as PontReel
+    monkeypatch.setattr(PontReel, "DELAI_PALIER2", 0.1)
+    monkeypatch.setattr(PontReel, "DELAI_PALIER3", 0.3)
+    monkeypatch.setattr(PontReel, "DELAI_SYNTHESE", 5.0)
+    faux = FauxNoyauDort()
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "scrape"}); p.reponse(2)
+    time.sleep(0.2)
+    p.push({"name": "stop", "id": 3}); p.reponse(3)
+    p.nom("tour_fin")
+    assert any("Synthèse : trouvé X" in str(m.get("content")) for m in faux.messages)

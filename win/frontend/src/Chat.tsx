@@ -1417,6 +1417,7 @@ export default function Chat({ surDeconnexion, modeFenetre = 'complet', opacite 
           surContexte={() => setPanneau('contexte')}
           enTour={enTour}
           surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
+          lignesApercu={parametres.lignes_apercu ?? 3}
         />
         {panneau !== null && panneau !== 'parametres' && (
           <aside

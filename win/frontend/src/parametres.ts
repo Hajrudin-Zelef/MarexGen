@@ -15,6 +15,9 @@ export interface Parametres {
   skills_actifs: string[]
   resume_matin?: boolean // lot 9 (absent = activé)
   corpus_dossier?: string // lot 11 ('' = pas de corpus)
+  executions_max?: number // lot 11d garde-fous
+  duree_max_tour?: number // secondes
+  lignes_apercu?: number // 0-10, défaut 3
 }
 
 export const PARAMETRES_DEFAUT: Parametres = {
@@ -30,6 +33,9 @@ export const PARAMETRES_DEFAUT: Parametres = {
   skills_actifs: [],
   resume_matin: true,
   corpus_dossier: '',
+  executions_max: 8,
+  duree_max_tour: 600,
+  lignes_apercu: 3,
 }
 
 export interface PaletteInfo {

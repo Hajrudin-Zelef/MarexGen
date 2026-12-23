@@ -32,6 +32,9 @@ CLES = (
     "prompt_compact",
     "resume_matin",
     "corpus_dossier",
+    "executions_max",
+    "duree_max_tour",
+    "lignes_apercu",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -58,6 +61,9 @@ def parametres_defaut() -> dict:
         "skills_actifs": [],
         "resume_matin": True,
         "corpus_dossier": "",
+        "executions_max": 8,
+        "duree_max_tour": 600,
+        "lignes_apercu": 3,
     }
 
 
@@ -125,7 +131,16 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
     if not isinstance(resume, bool):
         resume = defauts["resume_matin"]
 
+    def _entier(cle, mini, maxi):
+        v = brut.get(cle)
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            return defauts[cle]
+        return max(mini, min(maxi, int(v)))
+
     return {
+        "executions_max": _entier("executions_max", 1, 100),
+        "duree_max_tour": _entier("duree_max_tour", 30, 86400),
+        "lignes_apercu": _entier("lignes_apercu", 0, 10),
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

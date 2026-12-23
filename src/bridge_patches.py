@@ -272,6 +272,8 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     }
 
     def proposer_suite_pont():
+        if etat_pont.get("arret_demande"):
+            return False  # lot 11d : arrêt demandé, synthèse à la place
         evenement = etat_pont.get("continuer_event")
         if evenement is None:
             emettre({"name": "suite_proposee"})

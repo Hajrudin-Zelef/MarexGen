@@ -297,12 +297,29 @@ class Pont:
         self.depenses_sessions = {}         # lot 3 : id session -> coût cumulé
         self.choix_modele_manuel = False    # set_model manuel post-auth : le
                                             # prioritaire ne l'écrase plus
-        self.tour_actif = False             # un tour tourne sur le thread principal
-                                            # (lecture lecteur, écriture thread principal :
-                                            # lecture GIL-atome, cf. commande_stop)
+        self.tour_actif = False             # un tour tourne (thread dédié, lot 11d)
+        # Lot 11d : arrêt fiable + garde-fous + synthèse.
+        self.epoque_tour = 0                # change à la fin forcée (palier 3)
+        self.tour_thread = None             # thread du tour en cours
+        self.tour_epoque = -1               # époque du tour en cours
+        self.executions_tour = 0            # blocs de code exécutés ce tour
+        self.arrets_tour = 0                # appuis Arrêter ce tour (2 = sec)
+        self.arret_raison = None            # "bouton" | "garde-fou" | None
+        self.synthese_en_cours = False
+        self.tour_debut_ts = 0.0
+        self.tour_cid = None
+        self.horloge = time.time            # injectable (tests durée max)
+        self.zombies = set()                # idents des threads de tour abandonnés
+        self.fils_zombies = []              # leurs Thread, attendus avant l'item suivant
 
     # ── émission (sérialisée : lecteur et tours écrivent tous les deux) ──
     def emettre(self, objet):
+        # Lot 11d : un thread de tour abandonné (palier 3, époque dépassée)
+        # n'écrit plus rien — ni événements, ni session (voir faire_tour).
+        # Par ident (et pas « thread du tour courant ») : un zombie reste muet
+        # même après le démarrage du tour suivant.
+        if threading.get_ident() in self.zombies:
+            return
         with self.verrou_ecriture:
             self.ecrivain(objet)
 
@@ -508,28 +525,112 @@ class Pont:
         else:
             self.repondre(commande)
 
-    def commande_stop(self, commande):
-        # Fenêtre de course stop/fin-de-tour (revue finale) : interrupt_main ne
-        # doit frapper QUE si un tour est réellement en cours — ``en_attente``
-        # couvre aussi les tâches de session en file, et le flag posé par
-        # agent_chat ne voit pas la fin du tour. Sans ce garde, un
-        # KeyboardInterrupt sur le thread principal HORS du try de
-        # ``boucle_tours`` (pendant ``get()``, entre deux items…) tuerait le
-        # pont. ``tour_actif`` est posé/retiré autour de ``faire_tour``.
+    # Lot 11d : paliers d'arrêt (injectables en test).
+    DELAI_PALIER2 = 5.0     # terminer le noyau
+    DELAI_PALIER3 = 15.0    # fin de tour forcée
+    DELAI_SYNTHESE = 30.0   # synthèse bornée
+
+    def _interrompre_noyau(self):
+        """Palier 1 : computer.stop() (finish_flag) + interrupt_kernel direct
+        sur les langages actifs ayant un km (API OI 0.4.3 vérifiée)."""
+        try:
+            computer = getattr(self.interpreter, "computer", None)
+            if computer is None:
+                return
+            try:
+                computer.stop()
+            except Exception:
+                pass
+            terminal = getattr(computer, "terminal", None)
+            for langage in list(getattr(terminal, "_active_languages", {}).values()):
+                km = getattr(langage, "km", None)
+                if km is not None:
+                    try:
+                        km.interrupt_kernel()
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+
+    def _terminer_noyau(self):
+        """Palier 2/3 : computer.terminate() — noyau tué, recréé au tour suivant."""
+        try:
+            computer = getattr(self.interpreter, "computer", None)
+            if computer is not None:
+                computer.terminate()
+        except Exception:
+            pass
+
+    def declencher_arret(self, raison):
+        """Chemin unique d'arrêt (bouton ou garde-fou), 3 paliers."""
         etat = self.etat
-        if self.tour_actif and etat is not None:
-            # Chemin exact du Surveillant (agent_chat.py:1518-1521) : pose l'annulation,
-            # et n'interrompt le thread principal que si du code s'exécute (le flux de
-            # chunks voit seul l'annulation dans les autres phases).
-            etat.t_annule = time.time()
-            etat.annule.set()
-            if etat.phase == "exec":
-                _thread.interrupt_main()
-        # B2 (volet, lot 2) : le pont peut être gelé dans la garde d'écriture
-        # (phase « reponse », pas « exec » — interrupt_main ne frapperait pas et
-        # Event.wait() ne voit pas annule). Stop = refus propre : le tour se
-        # termine, la file §7.5 repart — sans proposer de suite (l'utilisateur a
-        # fermé le volet, pas interrompu une génération : pas de second prompt).
+        if not self.tour_actif or etat is None:
+            return
+        if raison == "bouton":
+            self.arrets_tour += 1
+            if self.arrets_tour >= 2:
+                self._fin_forcee()  # double appui : arrêt sec, pas de synthèse
+                return
+        if self.arret_raison is None:
+            self.arret_raison = raison
+        etat.t_annule = time.time()
+        etat.annule.set()
+        self.etat_pont["arret_demande"] = True  # pas de proposer_suite (11d)
+        self._interrompre_noyau()
+        if etat.phase == "exec" and self.tour_thread == threading.main_thread().ident:
+            _thread.interrupt_main()
+        # Paliers 2 et 3 en arrière-plan, seulement si le tour vit encore
+        # dans la même époque.
+        epoque = self.epoque_tour
+        # La synthèse a son propre minuteur (DELAI_SYNTHESE) : les paliers de
+        # l'arrêt qui l'a déclenchée ne la coupent pas.
+        def paliers():
+            time.sleep(self.DELAI_PALIER2)
+            if self.tour_actif and self.epoque_tour == epoque and not self.synthese_en_cours:
+                self._terminer_noyau()
+            reste = max(0.0, self.DELAI_PALIER3 - self.DELAI_PALIER2)
+            time.sleep(reste)
+            if self.tour_actif and self.epoque_tour == epoque and not self.synthese_en_cours:
+                self._fin_forcee()
+        threading.Thread(target=paliers, daemon=True, name="pont-paliers").start()
+
+    DELAI_ZOMBIE = 30.0     # attente max d'un tour abandonné avant l'item suivant
+
+    def attendre_zombies(self):
+        """Un tour abandonné (palier 3) partage l'interpréteur : on lui laisse
+        jusqu'à DELAI_ZOMBIE pour sortir (noyau déjà terminé) avant de lancer
+        l'item suivant, pour ne pas toucher interpreter.messages à deux."""
+        limite = time.time() + self.DELAI_ZOMBIE
+        for fil in list(self.fils_zombies):
+            fil.join(max(0.0, limite - time.time()))
+            if not fil.is_alive():
+                self.fils_zombies.remove(fil)
+                # les idents sont recyclés : un thread neuf ne doit pas hériter
+                # du mutisme d'un zombie mort
+                self.zombies.discard(fil.ident)
+
+    def _fin_forcee(self):
+        """Palier 3 : fin de tour forcée, époque changée (zombie muet),
+        noyau terminé avant que le tour suivant démarre."""
+        self._terminer_noyau()
+        if self.tour_thread is not None:
+            self.zombies.add(self.tour_thread)
+        self.epoque_tour += 1
+        self.tour_actif = False
+        meta = {"repondu": False, "code_execute": self.executions_tour > 0,
+                "temps": round(self.horloge() - self.tour_debut_ts, 1),
+                "arrete": True}
+        self.emettre({"name": "tour_fin", "meta": meta, "tour": self.tour_cid})
+
+    def commande_stop(self, commande):
+        # Arrêter simple = coupe + synthèse (si une étape a eu lieu) ;
+        # double appui = arrêt sec ; appui pendant la synthèse = coupe net.
+        if self.synthese_en_cours:
+            self.arrets_tour = 2
+            self.declencher_arret("bouton")
+        elif self.tour_actif:
+            self.declencher_arret("bouton")
+        # Refus propre si gelé dans la garde d'écriture (inchangé).
         refus = self.etat_pont.get("autorisation_event")
         if refus is not None:
             self.etat_pont["autorisation_valeur"] = {
@@ -557,12 +658,22 @@ class Pont:
     # (monkeypatch de l'attribut de classe).
     DELAI_AUTORISATION = 600.0   # 10 min
 
+    def _compter_execution(self):
+        self.executions_tour += 1
+        maximum = int(self.parametres.get("executions_max") or 8)
+        if self.executions_tour > maximum:
+            self.declencher_arret("garde-fou")
+            raise agent_chat.Annule()
+
     def garde_ecriture(self, code, langage):
         """Porte appelée à chaque fermeture de bloc de code (RenduBrut), AVANT
         l'exécution : bloque sur ``autorisation_event`` quand une écriture
         probable rencontre une garde active (permission ≠ auto, ou mode chat).
         Lève ``agent_chat.Annule`` sur refus (même chemin que le double Échap,
         sans ``annule.set()`` : rollback, pas de relance)."""
+        # Lot 11d : synthèse = aucun code.
+        if self.synthese_en_cours:
+            raise agent_chat.Annule()
         if self.tour_resume:
             # Résumé du matin (lot 9) : souvent sans personne devant l'écran —
             # aucun code n'est exécuté, jamais de volet d'accord en attente.
@@ -570,6 +681,7 @@ class Pont:
                 self.sortie.ligne_propre("  ⛔ Résumé du matin : code non exécuté (lecture seule).")
             raise agent_chat.Annule()
         if self.autorisation_session:
+            self._compter_execution()
             return
         ecriture = semble_ecriture(code, langage)
         permission = self.parametres.get("permission") or "lecture"
@@ -581,6 +693,7 @@ class Pont:
         else:
             besoin = ecriture
         if not besoin:
+            self._compter_execution()
             return
         apercu = code if len(code) <= self.CODE_DEMANDE_MAX else (
             code[:self.CODE_DEMANDE_MAX] + "\n…(tronqué)")
@@ -608,6 +721,7 @@ class Pont:
                 self.elever_permissions()
             if valeur.get("session"):
                 self.autorisation_session = True
+            self._compter_execution()
             return
         if valeur.get("stop") and self.etat is not None:
             # Stop pendant le volet : on efface le flag posé par commande_stop
@@ -1402,9 +1516,23 @@ class Pont:
                 continue
             if genre == "fin":
                 break
+            self.attendre_zombies()
             try:
                 if genre == "tour":
-                    self.faire_tour(charge, cid)
+                    # Lot 11d : thread dédié — une fin forcée (palier 3)
+                    # débloque la file même si le thread du tour est zombie.
+                    # Époque capturée AVANT le démarrage : tour_epoque n'est
+                    # posé qu'à l'intérieur de faire_tour (sinon, après une fin
+                    # forcée, la boucle repartait sans attendre ce tour).
+                    epoque = self.epoque_tour
+                    fil = threading.Thread(target=self.faire_tour,
+                                           args=(charge, cid), daemon=True,
+                                           name="pont-tour")
+                    fil.start()
+                    while fil.is_alive() and self.epoque_tour == epoque:
+                        fil.join(0.05)
+                    if fil.is_alive():
+                        self.fils_zombies.append(fil)
                 elif genre == "memory":
                     self.faire_memory(charge)
                 elif genre == "compact":
@@ -1538,6 +1666,19 @@ class Pont:
             '"details":["A3 couleur"]} ::: ; '
             ':::carte {"type":"sources","liens":[{"titre":"Produit",'
             '"url":"https://mediatec-ci.com/p"}]} :::')
+        lignes.append(
+            "Ne fais pas de scraping de moteurs de recherche en code "
+            "(urllib/requests vers Google, Bing, DuckDuckGo…) : utilise la "
+            "recherche prévue (navigateur, ou NWS quand il est configuré). "
+            "Si 2 essais échouent, arrête et dis ce qui bloque.")
+        lignes.append(
+            "Commence chaque bloc de code par un commentaire "
+            "# Étape : <ce que tu fais, 6 mots max, en français>.")
+        lignes.append(
+            "Dès qu'une source fiable répond à la question, réponds tout de "
+            "suite avec ce que tu as, en citant la source ; signale ce qui "
+            "manque au lieu de continuer à chercher. Pas plus de 2 sources "
+            "pour un fait simple.")
         lignes.extend(self.consignes_rappels())
         lignes.append(
             f"TÂCHES : Koffi tient sa liste de tâches dans l'app (\"{self.taches.chemin}\", "
@@ -1583,52 +1724,130 @@ class Pont:
             "\n\nCONSIGNES APP :\n" + "\n".join("- " + l for l in lignes))
 
     def faire_tour(self, texte, cid=None, resume=False):
-        # Flag lu par commande_stop : interrupt_main n'est émis que pour un
-        # tour réellement en cours (fenêtre de course stop/fin-de-tour).
         self.tour_actif = True
+        self.tour_thread = threading.get_ident()
+        self.tour_epoque = self.epoque_tour
+        epoque = self.epoque_tour
+        self.tour_cid = cid
+        self.executions_tour = 0
+        self.arrets_tour = 0
+        self.arret_raison = None
+        self.synthese_en_cours = False
+        self.tour_debut_ts = self.horloge()
+        # Chien de garde durée max (horloge injectable).
+        def garde_duree():
+            maximum = float(self.parametres.get("duree_max_tour") or 600)
+            while self.tour_actif and self.epoque_tour == epoque:
+                if self.horloge() - self.tour_debut_ts > maximum:
+                    self.declencher_arret("garde-fou")
+                    return
+                time.sleep(0.05)
+        threading.Thread(target=garde_duree, daemon=True, name="pont-garde").start()
         try:
-            # Lot B : le début porte le même tag que la fin (même remarque
-            # sur le champ `tour` distinct de `id`).
             debut = {"name": "tour_debut", "tour": cid}
             if resume:
-                debut["resume_matin"] = True    # Go : pas d'affichage auto, bulle dédiée
+                debut["resume_matin"] = True
             self.emettre(debut)
-            # Contrat bridge_patches : événement neuf et effacé avant chaque tour.
+            self.etat_pont.pop("arret_demande", None)
             self.etat_pont["continuer_event"] = threading.Event()
             self.etat_pont.pop("continuer_valeur", None)
             self.etat_pont.pop("autorisation_event", None)
             self.etat_pont.pop("autorisation_valeur", None)
-            self.basculer_memoire(self.session_active)  # M1 : invariant verrouillé
+            self.basculer_memoire(self.session_active)
             agent_chat.appliquer_prompt(self.interpreter)
             self.plafonner_souvenirs()
             self.appliquer_consignes_app()
             avant = len(self.historique)
             agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                      self.voyant, self.historique)
+            if self.epoque_tour != epoque:
+                return  # zombie : ne rien écrire (messages/historique/session)
+            # Synthèse (11d) : arrêt simple ou garde-fou, au moins une étape,
+            # pas de double appui. Réponse normale dans la session, consigne
+            # interne jamais affichée (message user retiré après coup).
+            if (self.arret_raison is not None and self.arrets_tour < 2
+                    and self.executions_tour >= 1 and not resume):
+                self._faire_synthese(epoque)
+                if self.epoque_tour != epoque:
+                    return
             repondu = len(self.historique) > avant
-            # Ordre (retour test Win11) : le checkpoint est écrit AVANT
-            # l'émission de tour_fin — l'UI rafraîchit la liste des sessions à
-            # tour_fin et relisait les fichiers pendant le replace (WinError 5,
-            # Accès refusé). Checkpoint d'abord : aucun lecteur pendant l'écriture.
             meta = self.meta_tour(repondu)
+            if self.arret_raison is not None:
+                meta["arrete"] = True
             self.cumuler_depense(meta)
             self.checkpointer(texte)
-            # Lot B : le tour porte l'id de sa commande d'origine (champ
-            # `tour`, jamais `id` — le relais Go distribue `id` aux waiters
-            # corrélés ; voir nourrirTourTelephone dans win/app_partage.go).
             fin = {"name": "tour_fin", "meta": meta, "tour": cid}
             if resume:
                 fin["resume_matin"] = True
             self.emettre(fin)
+        except KeyboardInterrupt:
+            if self.epoque_tour == epoque:
+                self.emettre({"name": "erreur",
+                              "message": "Traitement interrompu (arrêt demandé).",
+                              "tour": cid})
+        except Exception as e:  # noqa : jamais de propagation (crash-reprise)
+            if self.epoque_tour == epoque:
+                self.emettre({"name": "erreur",
+                              "message": f"Erreur pendant le traitement : {e}",
+                              "tour": cid})
         finally:
-            self.tour_actif = False
+            if self.epoque_tour == epoque:
+                self.tour_actif = False
+            else:
+                # zombie qui sort : son ident peut être recyclé par le
+                # prochain thread de tour, on le retire de la liste muette
+                self.zombies.discard(threading.get_ident())
+
+    def _faire_synthese(self, epoque):
+        """Dernier appel modèle sans code, borné à DELAI_SYNTHESE."""
+        if self.arrets_tour >= 2:
+            return
+        self.synthese_en_cours = True
+        if self.etat is not None:
+            self.etat.annule.clear()
+        consigne = ("[Synthèse interne] Le tour a été arrêté. Résume ce que tu "
+                    "as trouvé jusqu'ici, cite tes sources, dis ce qui manque. "
+                    "N'exécute aucun code.")
+        messages_avant = len(self.interpreter.messages) if self.interpreter else 0
+        historique_avant = len(self.historique)
+        # Borne 30 s : même paliers, via un minuteur qui déclenche l'arrêt.
+        def couper_synthese():
+            self.arrets_tour = 2            # borne atteinte : coupe nette
+            self.declencher_arret("bouton")
+        minuteur = threading.Timer(self.DELAI_SYNTHESE, couper_synthese)
+        minuteur.daemon = True
+        minuteur.start()
+        try:
+            agent_chat.executer_tour(self.interpreter, consigne, self.etat,
+                                     self.sortie, self.voyant, self.historique)
+        except Exception:
+            pass
+        finally:
+            minuteur.cancel()
+            self.synthese_en_cours = False
+        if self.epoque_tour != epoque or self.interpreter is None:
+            return
+        # La consigne interne ne reste pas dans la session : on retire le
+        # message user de synthèse, la réponse assistant reste (rechargement).
+        messages = self.interpreter.messages
+        for i in range(len(messages) - 1, messages_avant - 1, -1):
+            m = messages[i]
+            if isinstance(m, dict) and m.get("role") == "user" \
+                    and "[Synthèse interne]" in str(m.get("content") or ""):
+                del messages[i]
+                break
+        # Historique : remplacer l'entrée synthèse par la réponse seule.
+        if len(self.historique) > historique_avant:
+            derniere = self.historique[-1]
+            if isinstance(derniere, dict) and "[Synthèse interne]" in str(derniere.get("user") or ""):
+                derniere["user"] = "(synthèse après arrêt)"
 
     def meta_tour(self, repondu):
         """Méta de tour_fin (spec §4.2) : la ligne sous chaque réponse du CLI
         (``pied_de_page``) — modèle · temps · tokens ↑↓ ⇅ · cache · coût.
         Champs absents quand le backend ne les expose pas (pas d'appel tracé)."""
         etat = self.etat
-        meta = {"repondu": bool(repondu), "code_execute": bool(etat.code_execute),
+        meta = {"repondu": bool(repondu), "code_execute": bool(etat.code_execute) or self.executions_tour > 0,
                 "temps": round(time.time() - etat.t_tour, 1)}
         appels = [a for a in etat.appels if a["t1"] is not None or a["usage"]]
         if etat.utilises:

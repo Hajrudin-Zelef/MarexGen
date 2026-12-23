@@ -1651,3 +1651,24 @@
 }
 .carte-source:hover { border-color: var(--accent); color: var(--accent); }
 .carte-en-preparation { color: var(--texte-secondaire); font-style: italic; }
+
+/* lot 11d : étapes visibles */
+.etapes { margin: 4px 0 10px; }
+.etapes-repliees {
+  border: none; background: transparent; color: var(--texte-secondaire);
+  font-family: var(--police-mono); font-size: 11.5px; cursor: pointer; padding: 3px 2px;
+}
+.etapes-repliees:hover { color: var(--texte); }
+.etape-ligne {
+  border: none; background: transparent; color: var(--texte);
+  font: inherit; font-size: 14px; cursor: pointer; padding: 2px; text-align: left;
+}
+.etape-icone.tourne { display: inline-block; animation: etape-tourne 1.2s linear infinite; }
+@keyframes etape-tourne { to { transform: rotate(360deg); } }
+.etape-tail {
+  margin: 0 0 4px 22px; overflow: hidden;
+  font-family: var(--police-mono); font-size: 11px; line-height: 1.35;
+  color: var(--texte-secondaire);
+}
+.etape-tail-ligne { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.etape-details { margin-left: 22px; }

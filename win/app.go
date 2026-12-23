@@ -201,6 +201,9 @@ type Parametres struct {
 	SkillsActifs      []string `json:"skills_actifs"`
 	ResumeMatin       bool     `json:"resume_matin"`
 	CorpusDossier     string   `json:"corpus_dossier"`
+	ExecutionsMax     int      `json:"executions_max"`
+	DureeMaxTour      int      `json:"duree_max_tour"`
+	LignesApercu      int      `json:"lignes_apercu"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -209,7 +212,7 @@ func parametresDefaut() Parametres {
 	return Parametres{
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
-		ResumeMatin: true,
+		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
 	}
 }
 
