@@ -121,6 +121,8 @@ def test_valeurs_valides_conservees():
         "cache_actif": True,
         "cache_dossier": "",
         "choix_actifs": True,
+        "prenom": "Koffi",
+        "fond_halo": True,
     }
 
 
@@ -290,3 +292,14 @@ def test_l14e_choix_actifs_defaut_valide_et_garde():
     assert valider_parametres({})["choix_actifs"] is True
     assert valider_parametres({"choix_actifs": False})["choix_actifs"] is False
     assert valider_parametres({"choix_actifs": "oui"})["choix_actifs"] is True
+
+
+def test_l14f_prenom_et_fond_halo_valides():
+    v = valider_parametres({})
+    assert v["prenom"] == "Koffi" and v["fond_halo"] is True
+    assert valider_parametres({"prenom": "  Awa "})["prenom"] == "Awa"
+    assert valider_parametres({"prenom": ""})["prenom"] == ""
+    assert len(valider_parametres({"prenom": "y" * 50})["prenom"]) == 30
+    assert valider_parametres({"prenom": 42})["prenom"] == "Koffi"
+    assert valider_parametres({"fond_halo": False})["fond_halo"] is False
+    assert valider_parametres({"fond_halo": "non"})["fond_halo"] is True

@@ -1,42 +1,47 @@
-// Accueil (spec §4.2) : bandeau de bienvenue + cartes de raccourcis. Les
-// cartes ne cachent rien : deux remplissent la barre de saisie, deux
-// déclenchent une commande visible (Nouvelle session, panneau Contexte).
-interface AccueilProps {
-  surRaccourci: (texte: string) => void
-  surNouvelleSession: () => void
-  surContexte: () => void
+// Accueil (lot 14f) : « Bonjour, Koffi » (selon l'heure locale et le prénom
+// réglé) et 3 raccourcis arrondis qui remplissent la barre de saisie sans
+// envoyer. Les anciennes cartes sont parties, pas leurs fonctions :
+// « Nouvelle session » reste dans la colonne de gauche et /nouvelle,
+// « Compacter le contexte » dans le panneau Contexte et /compact, les
+// commandes / partout.
+export interface RaccourciAccueil {
+  libelle: string
+  texte: string
 }
 
-const RACCOURCIS = [
-  { titre: 'Naviguer vers…', detail: 'Ouvrir une page avec le navigateur de SAM', texte: 'Naviguer vers ' },
-  { titre: 'Retiens : …', detail: 'Ajouter un souvenir à la mémoire persistante', texte: 'Retiens : ' },
-] as const
+// Libellés des boutons (brief) ; textes insérés dans la barre (précision 6).
+export const RACCOURCIS_ACCUEIL: RaccourciAccueil[] = [
+  { libelle: 'Chercher dans mes documents', texte: 'Cherche dans mes documents : ' },
+  { libelle: 'Comparer des produits', texte: 'Compare ces produits : ' },
+  { libelle: 'État de mon PC', texte: "Quel est l'état de mon PC ?" },
+]
 
-export default function Accueil({ surRaccourci, surNouvelleSession, surContexte }: AccueilProps) {
+// « Bonjour » de 5 h à 18 h, sinon « Bonsoir » ; prénom vide = sans prénom.
+export function salutation(heure: number, prenom: string): string {
+  const base = heure >= 5 && heure < 18 ? 'Bonjour' : 'Bonsoir'
+  const p = prenom.trim()
+  return p ? `${base}, ${p}` : base
+}
+
+export default function Accueil({ prenom, surRaccourci }: {
+  prenom: string
+  surRaccourci: (texte: string) => void
+}) {
+  const heure = new Date().getHours()
   return (
-    <div className="accueil">
-      <h2>MarexGen</h2>
-      <p className="sous-titre-accueil">Chat · Code · Build · Innovate</p>
-      <div className="grille-cartes">
-        {RACCOURCIS.map((raccourci) => (
+    <div className="accueil-hero">
+      <h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>
+      <div className="accueil-raccourcis">
+        {RACCOURCIS_ACCUEIL.map((raccourci) => (
           <button
-            key={raccourci.titre}
+            key={raccourci.libelle}
             type="button"
-            className="carte-raccourci"
+            className="raccourci-arrondi"
             onClick={() => surRaccourci(raccourci.texte)}
           >
-            <span className="carte-titre">{raccourci.titre}</span>
-            <span className="carte-detail">{raccourci.detail}</span>
+            {raccourci.libelle}
           </button>
         ))}
-        <button type="button" className="carte-raccourci" onClick={surNouvelleSession}>
-          <span className="carte-titre">Nouvelle session</span>
-          <span className="carte-detail">Repartir d&apos;une conversation vierge</span>
-        </button>
-        <button type="button" className="carte-raccourci" onClick={surContexte}>
-          <span className="carte-titre">Compacter le contexte</span>
-          <span className="carte-detail">Voir l&apos;état et compacter l&apos;historique</span>
-        </button>
       </div>
     </div>
   )

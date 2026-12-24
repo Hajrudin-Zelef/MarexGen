@@ -39,6 +39,8 @@ CLES = (
     "cache_actif",
     "cache_dossier",
     "choix_actifs",
+    "prenom",
+    "fond_halo",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -91,6 +93,16 @@ def _moteurs(brut, defauts):
     return liste
 
 
+def _prenom(valeur, defaut):
+    """Lot 14f : prénom de la salutation — texte 30 max, vide permis (alors
+    « Bonjour » seul) ; non-texte → défaut."""
+    if valeur is None:
+        return defaut
+    if not isinstance(valeur, str):
+        return defaut
+    return valeur.strip()[:30]
+
+
 def parametres_defaut() -> dict:
     """Valeurs par défaut, dict neuf à chaque appel (jamais partagé)."""
     return {
@@ -113,6 +125,8 @@ def parametres_defaut() -> dict:
         "cache_actif": True,
         "cache_dossier": "",
         "choix_actifs": True,       # lot 14e : réponses en un clic (ligne CHOIX)
+        "prenom": "Koffi",          # lot 14f : salutation de l'accueil (30 max)
+        "fond_halo": True,          # lot 14f : fond avec halo de couleur
     }
 
 
@@ -194,6 +208,8 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "cache_actif": brut.get("cache_actif") if isinstance(brut.get("cache_actif"), bool) else defauts["cache_actif"],
         "cache_dossier": (_texte(brut.get("cache_dossier")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
         "choix_actifs": brut.get("choix_actifs") if isinstance(brut.get("choix_actifs"), bool) else defauts["choix_actifs"],
+        "prenom": _prenom(brut.get("prenom"), defauts["prenom"]),
+        "fond_halo": brut.get("fond_halo") if isinstance(brut.get("fond_halo"), bool) else defauts["fond_halo"],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

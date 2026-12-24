@@ -23,6 +23,8 @@ export interface Parametres {
   cache_actif?: boolean // lot 14
   cache_dossier?: string
   choix_actifs?: boolean // lot 14e : réponses en un clic
+  prenom?: string // lot 14f : salutation de l'accueil (30 max)
+  fond_halo?: boolean // lot 14f : fond avec halo de couleur
 }
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
@@ -68,6 +70,8 @@ export const PARAMETRES_DEFAUT: Parametres = {
   cache_actif: true,
   cache_dossier: '',
   choix_actifs: true,
+  prenom: 'Koffi',
+  fond_halo: true,
 }
 
 export interface PaletteInfo {

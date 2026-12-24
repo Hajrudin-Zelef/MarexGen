@@ -1729,3 +1729,151 @@
 .choix-pastille{display:inline-flex;align-items:center;height:32px;max-width:100%;padding:0 14px;border:1px solid var(--bordure-fine);border-radius:999px;background:var(--surface);color:var(--texte);font:inherit;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s}
 .choix-pastille:hover{border-color:var(--bordure);background:color-mix(in srgb, var(--texte) 5%, var(--surface))}
 .choix-pastille:disabled{opacity:.6;cursor:default}
+
+/* ═══ Lot 14f : accueil centré, nouvelle barre de saisie, fond avec halo ═══
+   Halo : dégradé radial FIXE (aucune image, aucun filtre blur, aucune
+   animation) teinté par var(--accent) — suit les 7 palettes. --halo-alpha
+   est affiné par palette (theme.css) pour garder 4,5:1 sur le halo au point
+   le plus fort (test theme-contraste). */
+/* Dans le fond même de la zone : aucun calque, donc la position des panneaux
+   et de la fenêtre Paramètres (absolute) ne change pas. */
+.zone-chat {
+  --halo-force: var(--halo-alpha);
+  background: radial-gradient(ellipse 78% 58% at 50% 36%,
+    color-mix(in srgb, var(--accent) var(--halo-force), transparent) 0%,
+    transparent 72%) var(--fond-page);
+}
+.zone-chat.en-conversation { --halo-force: calc(var(--halo-alpha) / 3); } /* discret */
+.zone-chat.fond-uni { background: var(--fond-page); }
+
+.accueil-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 24px 6px;
+  text-align: center;
+}
+.accueil-salutation {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 400;
+  color: var(--texte);
+  letter-spacing: -0.01em;
+}
+.accueil-raccourcis {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-width: 640px;
+}
+.raccourci-arrondi {
+  font: inherit;
+  font-size: 13px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  padding: 9px 16px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.raccourci-arrondi:hover { border-color: var(--accent); background: var(--surface); }
+
+/* Barre : 56 px de haut, 760 px au plus, arrondie (rayon 28 px). En compact,
+   elle garde la hauteur actuelle (surcharge ci-dessous). */
+.barre-saisie {
+  min-height: 56px;
+  border-radius: 28px;
+  padding: 8px 10px 8px 12px;
+  background: var(--barre-fond);
+  border-color: var(--barre-bordure);
+  box-shadow: var(--barre-ombre);
+}
+.champ-message-saisie {
+  resize: none;
+  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14.5px;
+  line-height: 1.45;
+  padding: 6px 2px;
+  overflow-y: hidden;
+}
+.barre-saisie .bouton-plus {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 1px solid var(--bordure);
+  cursor: pointer;
+  flex: none;
+}
+.barre-saisie .bouton-plus:hover { background: var(--surface); }
+.barre-saisie .indicateur-bouclier,
+.barre-saisie .indicateur-globe-barre {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 50%;
+  cursor: default;
+}
+.barre-saisie .indicateur-bouclier:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.barre-saisie .indicateur-globe-barre { color: var(--texte-secondaire); }
+/* Modèle : point var(--accent) devant le nom, nom long coupé « … ». */
+.barre-saisie .select-modele {
+  padding-left: 18px;
+  text-overflow: ellipsis;
+  background-image: radial-gradient(circle 4px at 9px 50%, var(--accent) 95%, transparent 100%);
+  background-repeat: no-repeat;
+}
+.barre-saisie .bouton-micro { border-radius: 50%; }
+.modes-barre {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.mode-barre {
+  font: inherit;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 0;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mode-barre[aria-pressed='true'] {
+  color: var(--texte);
+  font-weight: 700;
+  background: var(--surface);
+}
+.mode-barre-sep { color: var(--bordure); }
+.menu-libelle { display: inline-flex; align-items: center; gap: 8px; }
+/* Compact : la barre garde la hauteur arrondie actuelle (pas de 56 px). */
+.ecran-chat.compact .barre-saisie { min-height: 0; border-radius: 12px; padding: 8px 10px; }
+
+/* Petite fenêtre (900×600) et compact : rien de coupé, la barre reste visible.
+   Marges auto : salutation + barre centrées, mais la barre d'outils compacte
+   et les bandeaux restent en haut, et rien n'est coupé si ça dépasse. */
+.zone-chat.accueil-vide { overflow-y: auto; }
+.zone-chat.accueil-vide > * { flex-shrink: 0; }
+.zone-chat.accueil-vide > .accueil-hero { margin-top: auto; }
+.zone-chat.accueil-vide > .barre-zone { margin-bottom: auto; }
+/* Barre au centre : le menu s'ouvre vers le haut, il ne doit pas sortir. */
+.zone-chat.accueil-vide .menu-plus {
+  max-height: calc(50vh - 40px);
+  overflow-y: auto;
+}
+.ecran-chat.compact .accueil-hero { padding: 12px 12px 4px; gap: 14px; }
+.ecran-chat.compact .accueil-salutation { font-size: 24px; }

@@ -14,16 +14,12 @@ import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/re
 import { masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
 import { app } from '../wails'
-import Accueil from './Accueil'
 import { Carte, carteNouvelleAContenu } from './Cartes'
 import { decouperEtapes, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
 
 interface ConversationProps {
   etat: EtatScrollback
   envoyer: (evenement: EvenementScrollback) => void
-  surRaccourci: (texte: string) => void
-  surNouvelleSession: () => void
-  surContexte: () => void
   enTour: boolean
   // Lot 14e : réponses en un clic (boutons sous la dernière réponse).
   surChoix?: (texte: string) => void
@@ -379,9 +375,6 @@ function classeActivite(bloc: Bloc): string {
 export default function Conversation({
   etat,
   envoyer,
-  surRaccourci,
-  surNouvelleSession,
-  surContexte,
   enTour,
   surChoix,
   choixActifs = true,
@@ -513,10 +506,7 @@ export default function Conversation({
     <div className="conversation">
       <AutoFollow etat={etat} envoyer={envoyer}>
         <div className={`flux${enTour ? ' en-generation' : ''}`}>
-          {blocs.length === 0 ? (
-            <Accueil surRaccourci={surRaccourci} surNouvelleSession={surNouvelleSession} surContexte={surContexte} />
-          ) : (
-            items.map((item, rang) => {
+          {items.map((item, rang) => {
               if (item.genre === 'groupe') {
                 const messageApres = items
                   .slice(rang + 1)
@@ -543,8 +533,7 @@ export default function Conversation({
                   {bloc.contenu}
                 </div>
               )
-            })
-          )}
+            })}
         </div>
       </AutoFollow>
     </div>

@@ -171,6 +171,38 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 ))}
               </div>
             </div>
+
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor="param-prenom">Prénom (accueil)</label>
+              <input
+                id="param-prenom"
+                key={parametres.prenom ?? 'Koffi'}
+                defaultValue={parametres.prenom ?? 'Koffi'}
+                maxLength={30}
+                placeholder="Koffi"
+                // Enregistré à la fin de la saisie : le pont retire les espaces
+                // de fin, « Jean Paul » deviendrait « JeanPaul » lettre à lettre.
+                onBlur={(e) => {
+                  const prenom = e.target.value.trim().slice(0, 30)
+                  if (prenom !== (parametres.prenom ?? 'Koffi')) surParametre('prenom', prenom)
+                }}
+                onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+              />
+            </div>
+            <div className="parametres-champ">
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.fond_halo !== false}
+                onClick={() => surParametre('fond_halo', parametres.fond_halo === false)}
+              >
+                Fond avec halo
+              </button>
+              <Note>
+                Halo de couleur (palette) derrière l’accueil et la
+                conversation ; désactivé = fond uni.
+              </Note>
+            </div>
           </section>
         )}
 

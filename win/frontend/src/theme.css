@@ -27,6 +27,15 @@
   --alerte: #b45309;
   --erreur: #d1242f;
 
+  /* ── Lot 14f : fond et halo (dégradé radial fixe, teinte = --accent) ──
+     --halo-alpha est affiné par palette : le texte secondaire reste >= 4,5:1
+     sur le halo à son point le plus fort (test theme-contraste). */
+  --fond-page: var(--fond);
+  --halo-alpha: 8%;
+  --barre-fond: var(--surface-elevee);
+  --barre-bordure: var(--bordure);
+  --barre-ombre: 0 10px 30px rgba(0, 0, 0, 0.08);
+
   /* ── thème sombre (login) — mêmes noms, valeurs nocturnes ── */
   --fond-sombre: #0b0b0f; /* RGB(11,11,15) — aligné sur le fond Wails (main.go) */
   --carte-sombre: #131319;
@@ -48,6 +57,11 @@
   --succes: #3fb950;
   --alerte: #d29922;
   --erreur: #f85149;
+  --fond-page: #0b0b0f;
+  --halo-alpha: 32%;
+  --barre-fond: var(--carte-sombre);
+  --barre-bordure: var(--bordure);
+  --barre-ombre: 0 10px 30px rgba(0, 0, 0, 0.45);
 }
 
 /* ── palettes d'accent (theme clair) — mêmes identifiants que bridge_settings ── */
@@ -55,42 +69,49 @@
   --accent: #1e6feb;
   --accent-fonce: #1759c4;
   --accent-contraste: #ffffff;
+  --halo-alpha: 8%;
 }
 
 [data-palette='violet'] {
   --accent: #7c3aed;
   --accent-fonce: #6429c9;
   --accent-contraste: #ffffff;
+  --halo-alpha: 7%;
 }
 
 [data-palette='vert'] {
   --accent: #0e9f6e;
   --accent-fonce: #0b7f58;
   --accent-contraste: #ffffff;
+  --halo-alpha: 9%;
 }
 
 [data-palette='vert_pur'] {
   --accent: #16a34a;
   --accent-fonce: #12823c;
   --accent-contraste: #ffffff;
+  --halo-alpha: 10%;
 }
 
 [data-palette='bleu_ocean'] {
   --accent: #0e7490;
   --accent-fonce: #0b5d73;
   --accent-contraste: #ffffff;
+  --halo-alpha: 8%;
 }
 
 [data-palette='jaune_or'] {
   --accent: #b45309;
   --accent-fonce: #92420a;
   --accent-contraste: #ffffff;
+  --halo-alpha: 8%;
 }
 
 [data-palette='rouge'] {
   --accent: #dc2626;
   --accent-fonce: #b91c1c;
   --accent-contraste: #ffffff;
+  --halo-alpha: 7%;
 }
 
 /* ── palettes d'accent (theme sombre) — teintes plus claires, contraste adapté ── */
@@ -98,42 +119,49 @@
   --accent: #4f8ff7;
   --accent-fonce: #6ba2fa;
   --accent-contraste: #08111f;
+  --halo-alpha: 32%;
 }
 
 [data-theme='sombre'][data-palette='violet'] {
   --accent: #a78bfa;
   --accent-fonce: #bda6fc;
   --accent-contraste: #140b26;
+  --halo-alpha: 29%;
 }
 
 [data-theme='sombre'][data-palette='vert'] {
   --accent: #34d399;
   --accent-fonce: #5ce0b0;
   --accent-contraste: #062016;
+  --halo-alpha: 24%;
 }
 
 [data-theme='sombre'][data-palette='vert_pur'] {
   --accent: #4ade80;
   --accent-fonce: #74e79a;
   --accent-contraste: #052312;
+  --halo-alpha: 23%;
 }
 
 [data-theme='sombre'][data-palette='bleu_ocean'] {
   --accent: #22d3ee;
   --accent-fonce: #5ce1f4;
   --accent-contraste: #042127;
+  --halo-alpha: 23%;
 }
 
 [data-theme='sombre'][data-palette='jaune_or'] {
   --accent: #fbbf24;
   --accent-fonce: #fcd34d;
   --accent-contraste: #241a03;
+  --halo-alpha: 22%;
 }
 
 [data-theme='sombre'][data-palette='rouge'] {
   --accent: #f87171;
   --accent-fonce: #fca5a5;
   --accent-contraste: #280808;
+  --halo-alpha: 30%;
 }
 
 /* ── coloration syntaxique en thème sombre (équivalent github-dark) ──

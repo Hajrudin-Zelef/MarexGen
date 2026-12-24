@@ -1188,6 +1188,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "cache_actif": True,
         "cache_dossier": "",
         "choix_actifs": True,
+        "prenom": "Koffi",
+        "fond_halo": True,
     }
 
 
@@ -3762,3 +3764,26 @@ def test_l14e_synthese_sans_question_ni_choix(pont, monkeypatch):
     assert fin["meta"]["arrete"] is True
     syntheses = [t for (_genre, t) in faux.journal if "[Synthèse interne]" in t]
     assert syntheses and "sans question ni ligne CHOIX" in syntheses[0]
+
+
+# ── lot 14f : prénom et fond avec halo ───────────────────────────────────────
+def test_l14f_prenom_et_fond_halo_reglages(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_get", "id": 2})
+    params = p.reponse(2)["parametres"]
+    assert params["prenom"] == "Koffi" and params["fond_halo"] is True
+    p.push({"name": "settings_set", "id": 3, "cle": "prenom", "valeur": "  Adama  "})
+    assert p.reponse(3)["parametres"]["prenom"] == "Adama"
+    p.push({"name": "settings_set", "id": 4, "cle": "fond_halo", "valeur": False})
+    assert p.reponse(4)["parametres"]["fond_halo"] is False
+    # relecture depuis le disque (gardé)
+    p.push({"name": "settings_get", "id": 5})
+    relu = p.reponse(5)["parametres"]
+    assert relu["prenom"] == "Adama" and relu["fond_halo"] is False
+    # 30 caractères au plus ; vide permis
+    p.push({"name": "settings_set", "id": 6, "cle": "prenom",
+            "valeur": "x" * 45})
+    assert len(p.reponse(6)["parametres"]["prenom"]) == 30
+    p.push({"name": "settings_set", "id": 7, "cle": "prenom", "valeur": "   "})
+    assert p.reponse(7)["parametres"]["prenom"] == ""

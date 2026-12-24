@@ -11,7 +11,7 @@
 // la réponse du pont arrive en événement pont:ok {modeles: [{label,
 // fournisseur, prioritaire}]} — le frontend consomme donc souscrire, jamais
 // la valeur de retour (idem mémoire/contexte/compact/set_model/send).
-import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
+import { useLayoutEffect, useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { app, souscrire } from './wails'
 import type { SessionInfo } from './wails'
 import type { Parametres as Reglages } from './parametres'
@@ -28,6 +28,7 @@ import Sidebar, { SidebarRail } from './components/Sidebar'
 import PoigneeRedim from './components/PoigneeRedim'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
+import Accueil from './components/Accueil'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
@@ -1317,6 +1318,32 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     }
   }, [modeFenetre, zoom, changerZoom])
 
+  const vide = etat.blocs.length === 0
+  // Lot 14f : barre centrée sur l'accueil puis en bas au premier message —
+  // transition 200 ms (FLIP), coupée si l'utilisateur a demandé moins d'animations.
+  const zoneChatRef = useRef<HTMLElement | null>(null)
+  const etaitVide = useRef(true)
+  const rectBarre = useRef<DOMRect | null>(null)
+  useLayoutEffect(() => {
+    const zone = zoneChatRef.current?.querySelector('.barre-zone') as HTMLElement | null
+    if (!zone) return
+    if (etaitVide.current === vide) {
+      if (vide) rectBarre.current = zone.getBoundingClientRect()
+      return
+    }
+    const avant = rectBarre.current
+    etaitVide.current = vide
+    rectBarre.current = null
+    if (!avant || typeof window.matchMedia !== 'function' ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const delta = avant.top - zone.getBoundingClientRect().top
+    if (!delta || typeof zone.animate !== 'function') return
+    zone.animate(
+      [{ transform: `translateY(${delta}px)` }, { transform: 'translateY(0)' }],
+      { duration: 200, easing: 'ease-out' },
+    )
+  }) // à chaque rendu : la position de départ suit la taille de la fenêtre
+
   if (mini) {
     const etatMini = autorisation !== null ? 'accord' : enTour ? 'ecrit' : 'repos'
     const libelleMini =
@@ -1381,7 +1408,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       {sidebarCachee && !compact && (
         <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} />
       )}
-      <main className="zone-chat">
+      <main
+        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}`}
+        ref={zoneChatRef}
+      >
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
             {pontEpuise ? (
@@ -1466,19 +1496,30 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             Mode compact
           </button>
         )}
-        <Conversation
-          etat={etat}
-          envoyer={envoyer}
-          surRaccourci={setTexteSaisi}
-          surNouvelleSession={nouvelleSession}
-          surContexte={() => setPanneau('contexte')}
-          enTour={enTour}
-          surChoix={surChoix}
-          choixActifs={parametres.choix_actifs ?? true}
-          choixBloques={autorisation !== null || suiteProposee || godmodeAttente}
-          surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
-          lignesApercu={parametres.lignes_apercu ?? 3}
-        />
+        {vide ? (
+          <Accueil
+            prenom={parametres.prenom ?? 'Koffi'}
+            surRaccourci={(texte) => {
+              setTexteSaisi(texte)
+              window.requestAnimationFrame(() => {
+                const champ = zoneChatRef.current?.querySelector('.champ-message-saisie') as HTMLTextAreaElement | null
+                champ?.focus()
+                try { champ?.setSelectionRange(texte.length, texte.length) } catch { /* input */ }
+              })
+            }}
+          />
+        ) : (
+          <Conversation
+            etat={etat}
+            envoyer={envoyer}
+            enTour={enTour}
+            surChoix={surChoix}
+            choixActifs={parametres.choix_actifs ?? true}
+            choixBloques={autorisation !== null || suiteProposee || godmodeAttente}
+            surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
+            lignesApercu={parametres.lignes_apercu ?? 3}
+          />
+        )}
         {panneau !== null && panneau !== 'parametres' && (
           <aside
             className="panneau"
@@ -1727,6 +1768,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           </div>
         )}
         <BarreSaisie
+          enAccueil={vide}
+          modeAgent={parametres.mode_agent ?? 'agent'}
+          surModeAgent={(mode) => changerParametre('mode_agent', mode)}
           godmodeAttente={godmodeAttente}
           godmodeActif={godmodeActif}
           surEchap={() => {

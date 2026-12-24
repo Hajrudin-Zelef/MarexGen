@@ -47,9 +47,17 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
 
 ### Barre de saisie
 
-- **＋ fichiers** : pièces jointes ; **＋ skills** : compétences à activer.
-- **Globe** : recherche web on/off ; **bouclier** : permission
-  (auto / lecture seule / écriture).
+- **＋ (menu)** : Importer des fichiers, Presse-papiers, séparateur,
+  Recherche web (activée / désactivée), Permission (valeur actuelle),
+  Compétences, Contexte — et, en conversation, **Chat | Agent**. Le + devient
+  × quand le menu est ouvert ; Échap ou un clic dehors le referme.
+- **Indicateurs dans la barre** : un petit bouclier reste visible si la
+  permission n'est pas « lecture seule » ou en Godmode ; un globe barré reste
+  visible si la recherche web est désactivée.
+- **Texte** : « Demander à SAM » grandit jusqu'à 8 lignes (puis défile) ;
+  Entrée envoie (même pendant un tour : le message part en file d'attente),
+  Maj+Entrée fait une nouvelle ligne. En attente du mot de passe Godmode, un
+  vrai champ masqué prend sa place.
 - **Micro** : dictée vocale locale (Hex) — le transcript s'insère dans la
   saisie, jamais envoyé directement ; en mode *Vocal*, le message audio est
   envoyé et SAM le transcrit lui-même.
@@ -168,13 +176,13 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   la fenêtre — complète, panneau compact ou barre mini — ils s'ajoutent aux
   pièces jointes de la barre de saisie. À l'envoi, l'agent reçoit leur
   **chemin complet** et les ouvre lui-même ; un fichier introuvable est
-  signalé sous la barre. **+ → Ajouter des fichiers…** ouvre le sélecteur
+  signalé sous la barre. **+ → Importer des fichiers** ouvre le sélecteur
   de Windows (même résultat). 20 fichiers au plus par dépôt. Pendant le
   survol, un cadre « Lâche ici pour joindre » s'affiche ; si un fichier est
   lâché sans que Windows donne son chemin, un avis le dit (cas connu :
   MarexGen lancé en administrateur, Windows bloque alors le dépôt depuis
-  l'Explorateur — utilise **+ → Ajouter des fichiers…**).
-- **Analyser le presse-papiers** (**+ → Analyser le presse-papiers**) :
+  l'Explorateur — utilise **+ → Importer des fichiers**).
+- **Presse-papiers** (**+ → Presse-papiers**) :
   choisis *Expliquer cette erreur*, *Résumer*, *Traduire en français* ou
   *Joindre sans consigne*. Un **texte copié** devient une pièce « Texte
   copié · N lignes » (retours à la ligne gardés, 50 000 caractères max) et
@@ -262,3 +270,10 @@ Paramètres › Recherche web › Cache des recherches : les réponses de recher
 ## Réponses en un clic
 
 Quand SAM a une suite utile à proposer (approfondir, choisir, faire l'action suivante), sa réponse finit par une question courte et 2 ou 3 boutons arrondis sous la dernière réponse, au-dessus de Copier / Relancer. Un clic envoie le texte du bouton comme un message — sans toucher à ce que tu as commencé à taper dans la barre ni aux fichiers joints. Les boutons disparaissent dès qu'un message part, n'apparaissent pas pendant un tour, une demande d'autorisation, « continuer ou non » ou la saisie du mot de passe Godmode, et ne reviennent pas après un arrêt. Ils réapparaissent au rechargement d'une session dont la dernière réponse en a. Paramètres › Agent › « Proposer des réponses en un clic » (activé par défaut) : désactivé, la consigne n'est plus envoyée et aucun bouton ne s'affiche.
+
+
+## Accueil, fond avec halo (lot 14f)
+
+Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), 3 raccourcis arrondis — **Chercher dans mes documents**, **Comparer des produits**, **État de mon PC** — qui remplissent la barre de saisie sans envoyer, puis la barre et **Chat | Agent** (mêmes effets que /chat et /agent ; en conversation, dans le menu +). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, panneau **Contexte** (et /compact) ; les commandes / restent partout.
+
+**Fond avec halo** : dégradé radial fixe teinté par la palette choisie (aucune image, aucun flou), discret en conversation. Paramètres › Apparence › « Fond avec halo » (activé par défaut : désactivé = fond uni). Le texte, secondaire compris, garde un contraste d'au moins 4,5:1 sur le halo au point le plus fort, pour les 7 palettes, en clair comme en sombre.
