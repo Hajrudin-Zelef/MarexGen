@@ -5,13 +5,14 @@
 // Koffi, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
-import { memo, useState, type ReactNode } from 'react'
+import { memo, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import AutoFollow from '../scrollback/AutoFollow'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { masquerPropositions } from '../taches'
+import { extraireChoix, masquerChoix } from '../choix'
 import { app } from '../wails'
 import Accueil from './Accueil'
 import { Carte, carteNouvelleAContenu } from './Cartes'
@@ -24,6 +25,10 @@ interface ConversationProps {
   surNouvelleSession: () => void
   surContexte: () => void
   enTour: boolean
+  // Lot 14e : réponses en un clic (boutons sous la dernière réponse).
+  surChoix?: (texte: string) => void
+  choixActifs?: boolean
+  choixBloques?: boolean
   surRelancer?: (question: string) => void
   lignesApercu?: number
 }
@@ -288,6 +293,31 @@ const BlocAssistantFige = memo(function BlocAssistantFige({ contenu, masquerSour
   )
 })
 
+// Lot 14e : réponses en un clic — boutons natifs (Tab + lecteur d'écran),
+// un seul envoi même en double-clic.
+function RangeeChoix({ choix, surChoix }: { choix: string[]; surChoix?: (texte: string) => void }) {
+  const envoye = useRef(false)
+  if (!surChoix || choix.length === 0) return null
+  return (
+    <div className="rangee-choix" role="group" aria-label="Réponses suggérées">
+      {choix.map((texte) => (
+        <button
+          key={texte}
+          type="button"
+          className="choix-pastille"
+          onClick={() => {
+            if (envoye.current) return
+            envoye.current = true
+            surChoix(texte)
+          }}
+        >
+          {texte}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 function ActionsReponse({
   contenu,
   question,
@@ -309,7 +339,7 @@ function ActionsReponse({
         aria-label="Copier la réponse"
         title="Copier la réponse"
         onClick={() => {
-          void navigator.clipboard?.writeText(masquerPropositions(contenu)).then(() => {
+          void navigator.clipboard?.writeText(masquerChoix(contenu)).then(() => {
             setCopie(true)
             setTimeout(() => setCopie(false), 1500)
           })
@@ -353,6 +383,9 @@ export default function Conversation({
   surNouvelleSession,
   surContexte,
   enTour,
+  surChoix,
+  choixActifs = true,
+  choixBloques = false,
   surRelancer,
   lignesApercu = 3,
 }: ConversationProps) {
@@ -388,12 +421,18 @@ export default function Conversation({
     }
   }
 
-  const rendreGroupe = (groupe: Groupe) => {
+  // Dernier méta, pas dernier bloc : un statut peut arriver après l'arrêt.
+  const dernierArrete = [...blocs].reverse().find((b) => b.genre === 'meta')?.arrete === true
+  // Dernière réponse = dernier groupe assistant, sans message de Koffi après
+  // (le méta de fin de tour qui suit ne compte pas).
+  const dernierGroupeRang = items.map((it) => it.genre).lastIndexOf('groupe')
+
+  const rendreGroupe = (groupe: Groupe, estDernierGroupe: boolean) => {
     const vivant = groupe.messages.some((m) => !m.fige) || groupe.sorties.some((b) => !b.fige)
     const etapes: Etape[] = []
     const textes: string[] = []
     for (const message of groupe.messages) {
-      for (const segment of decouperEtapes(masquerPropositions(message.contenu))) {
+      for (const segment of decouperEtapes(masquerChoix(message.contenu, { flux: !message.fige }))) {
         if (segment.genre === 'etape') etapes.push({ ...segment.etape })
         else if (segment.contenu.trim()) textes.push(segment.contenu)
       }
@@ -424,6 +463,7 @@ export default function Conversation({
       [...blocs.slice(0, groupe.debut)].reverse().find((b) => b.genre === 'message' && b.role === 'user')
         ?.contenu ?? ''
     const estDerniere = groupe.messages.some((m) => blocs.indexOf(m) === dernierAssistant)
+    const choix = extraireChoix(contenuComplet).choix
     if (vivant) {
       return (
         <div key={groupe.cle} className="reponse">
@@ -452,6 +492,10 @@ export default function Conversation({
         {textes.map((texte, i) => (
           <BlocAssistantFige key={i} contenu={texte} masquerSources={sourcesDesEtapes(etapes).length > 0} />
         ))}
+        {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
+          !dernierArrete && choix.length > 0 && (
+          <RangeeChoix choix={choix} surChoix={surChoix} />
+        )}
         {groupe.messages.length > 0 && (
           <ActionsReponse
             contenu={contenuComplet}
@@ -472,8 +516,13 @@ export default function Conversation({
           {blocs.length === 0 ? (
             <Accueil surRaccourci={surRaccourci} surNouvelleSession={surNouvelleSession} surContexte={surContexte} />
           ) : (
-            items.map((item) => {
-              if (item.genre === 'groupe') return rendreGroupe(item.groupe)
+            items.map((item, rang) => {
+              if (item.genre === 'groupe') {
+                const messageApres = items
+                  .slice(rang + 1)
+                  .some((it) => it.genre === 'bloc' && it.bloc.genre === 'message')
+                return rendreGroupe(item.groupe, rang === dernierGroupeRang && !messageApres)
+              }
               const bloc = item.bloc
               if (bloc.genre === 'message' && bloc.role === 'user') {
                 return (

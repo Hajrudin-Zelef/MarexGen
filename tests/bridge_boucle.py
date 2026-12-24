@@ -1187,6 +1187,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
             {"nom": "jina", "actif": False, "url": ""}],
         "cache_actif": True,
         "cache_dossier": "",
+        "choix_actifs": True,
     }
 
 
@@ -3693,3 +3694,71 @@ def test_l14b_nws_coupe_pas_de_corpus_dans_la_consigne(pont, monkeypatch):
     assert os.environ["MAREXGEN_CLE_TAVILY"] == "k-tav-1"
     for code in ('os.getenv("MAREXGEN_CLE_TAVILY")', r'open(r"C:\x\secrets\recherche-exa.cle")'):
         assert code_touche_fichier_protege(code)
+
+
+# ── lot 14e : réponses en un clic (ligne CHOIX) ──────────────────────────────
+def test_l14e_consigne_choix_deux_modes_et_interrupteur(pont):
+    from bridge import CONSIGNE_CHOIX
+    p = pont()
+    authentifier(p, 1)
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin", depuis=depart)
+    assert CONSIGNE_CHOIX in p.interpreter().system_message      # normal
+    # Mode Godmode.
+    p.push({"name": "godmode_definir", "id": 3, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(3)["name"] == "ok"
+    p.push({"name": "send", "id": 4, "texte": "/hajrudin"})
+    p.reponse(4)
+    p.push({"name": "send", "id": 5, "texte": "godmode-secret-12"})
+    p.reponse(5)
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "salut"})
+    p.reponse(6)
+    p.nom("tour_fin", depuis=depart)
+    assert "SÉCURITÉ (Godmode)" in p.interpreter().system_message
+    assert CONSIGNE_CHOIX in p.interpreter().system_message      # Godmode
+    # Interrupteur coupé : absente dans les deux modes.
+    p.push({"name": "settings_set", "id": 7, "cle": "choix_actifs", "valeur": False})
+    assert p.reponse(7)["name"] == "ok"
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 8, "texte": "encore"})
+    p.reponse(8)
+    p.nom("tour_fin", depuis=depart)
+    assert CONSIGNE_CHOIX not in p.interpreter().system_message  # Godmode, off
+    p.push({"name": "new_session", "id": 9})
+    p.reponse(9)
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 10, "texte": "strict"})
+    p.reponse(10)
+    p.nom("tour_fin", depuis=depart)
+    assert "SÉCURITÉ (strict" in p.interpreter().system_message
+    assert CONSIGNE_CHOIX not in p.interpreter().system_message  # normal, off
+
+
+def test_l14e_consigne_choix_longueur_et_regles():
+    from bridge import CONSIGNE_CHOIX
+    assert len(CONSIGNE_CHOIX) <= 500, len(CONSIGNE_CHOIX)
+    for motif in ("CHOIX :", "|", "30 caractères", "UNE question",
+                  "jamais de lien", "autorisation", "synthèse"):
+        assert motif in CONSIGNE_CHOIX, motif
+
+
+def test_l14e_synthese_sans_question_ni_choix(pont, monkeypatch):
+    from bridge import Pont as PontReel
+    monkeypatch.setattr(PontReel, "DELAI_PALIER2", 0.3)
+    monkeypatch.setattr(PontReel, "DELAI_PALIER3", 2.0)
+    faux = FauxNoyauDort()
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "scrape"})
+    p.reponse(2)
+    time.sleep(0.3)
+    p.push({"name": "stop", "id": 3})
+    p.reponse(3)
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["arrete"] is True
+    syntheses = [t for (_genre, t) in faux.journal if "[Synthèse interne]" in t]
+    assert syntheses and "sans question ni ligne CHOIX" in syntheses[0]

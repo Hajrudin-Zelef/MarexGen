@@ -997,6 +997,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     },
     [executerSlash, godmodeAttente],
   )
+  // Lot 14e : clic sur une réponse suggérée → même chemin que la barre de
+  // saisie, sans toucher au texte déjà saisi ni aux fichiers joints.
+  const surChoix = useCallback(
+    (texte: string) => {
+      if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+      envoyerMessage(texte)
+    },
+    [enTour, autorisation, suiteProposee, godmodeAttente, envoyerMessage],
+  )
 
   // ── lot 10 : fichiers joints et presse-papiers ──
   const joindre = useCallback((infos: InfoFichier[]) => {
@@ -1464,6 +1473,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surNouvelleSession={nouvelleSession}
           surContexte={() => setPanneau('contexte')}
           enTour={enTour}
+          surChoix={surChoix}
+          choixActifs={parametres.choix_actifs ?? true}
+          choixBloques={autorisation !== null || suiteProposee || godmodeAttente}
           surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
           lignesApercu={parametres.lignes_apercu ?? 3}
         />

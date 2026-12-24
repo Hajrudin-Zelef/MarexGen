@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -239,7 +240,7 @@ func (a *App) nourrirTourTelephone(nom string, ev map[string]any) {
 	case "tour_fin":
 		a.tourTel = nil
 		a.partageMu.Unlock()
-		attente.fini <- reponseTour{texte: attente.buf.String()}
+		attente.fini <- reponseTour{texte: sansChoix(attente.buf.String())}
 	case "erreur":
 		a.tourTel = nil
 		a.partageMu.Unlock()
@@ -248,4 +249,12 @@ func (a *App) nourrirTourTelephone(nom string, ev map[string]any) {
 	default:
 		a.partageMu.Unlock()
 	}
+}
+
+// Lot 14e : la page du téléphone n'a pas de boutons, la ligne « CHOIX : a | b »
+// n'y sert à rien. Même règle que choix.ts : dernière ligne, avec un « | ».
+var ligneChoix = regexp.MustCompile(`(?i)(?:^|\n)[\s>*_#•-]*choix[\s*_]*:[^\n]*\|[^\n]*\s*$`)
+
+func sansChoix(texte string) string {
+	return ligneChoix.ReplaceAllString(texte, "")
 }

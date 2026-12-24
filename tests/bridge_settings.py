@@ -120,6 +120,7 @@ def test_valeurs_valides_conservees():
             {"nom": "jina", "actif": False, "url": ""}],
         "cache_actif": True,
         "cache_dossier": "",
+        "choix_actifs": True,
     }
 
 
@@ -283,3 +284,9 @@ def test_l14b_migration_nws_vers_moteurs():
     # valeur invalide → défauts
     v3 = valider_parametres({"moteurs": "non"})
     assert v3["moteurs"][0]["nom"] == "nws" and v3["moteurs"][0]["actif"]
+
+
+def test_l14e_choix_actifs_defaut_valide_et_garde():
+    assert valider_parametres({})["choix_actifs"] is True
+    assert valider_parametres({"choix_actifs": False})["choix_actifs"] is False
+    assert valider_parametres({"choix_actifs": "oui"})["choix_actifs"] is True

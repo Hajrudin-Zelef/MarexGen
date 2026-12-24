@@ -199,3 +199,16 @@ func TestTelephoneErreurCommandeEchoueVite(t *testing.T) {
 		t.Fatal("erreur corrélée ignorée : attente jusqu'au délai")
 	}
 }
+
+func TestSansChoix(t *testing.T) {
+	for entree, voulu := range map[string]string{
+		"Fait. On continue ?\nCHOIX : Oui | Non": "Fait. On continue ?",
+		"Fait.\n- **Choix :** Oui | Non\n":       "Fait.",
+		"R.\nChoix : garder le C3530.":           "R.\nChoix : garder le C3530.",
+		"CHOIX : a | b\nSuite.":                  "CHOIX : a | b\nSuite.",
+	} {
+		if obtenu := sansChoix(entree); obtenu != voulu {
+			t.Errorf("%q → %q, voulu %q", entree, obtenu, voulu)
+		}
+	}
+}

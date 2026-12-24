@@ -20,6 +20,7 @@ export interface Bloc {
   contenu: string
   fige: boolean
   role?: 'user' | 'assistant' // lot 11c : bulle de Koffi vs réponse SAM
+  arrete?: boolean // lot 14e : tour arrêté (bloc méta) → pas de boutons CHOIX
 }
 
 export interface EtatScrollback {
@@ -205,6 +206,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
           genre: 'meta',
           contenu: formaterMeta(evenement.meta),
           fige: true,
+          arrete: evenement.meta.arrete === true,
         },
       ])
     }

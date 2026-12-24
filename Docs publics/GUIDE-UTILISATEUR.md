@@ -257,3 +257,8 @@ Paramètres › Recherche web : NWS d'abord, puis 8 autres moteurs (Tavily, Exa,
 ## Cache des recherches
 
 Paramètres › Recherche web › Cache des recherches : les réponses de recherche sont gardées sur le disque (30 minutes pour l'actualité/prix, 7 jours sinon) pour répondre plus vite. Interrupteur, dossier au choix, Vider (ne supprime que les réponses gardées). Demande « actualise » à SAM pour forcer une recherche fraîche. Les sources consultées s'affichent en cartes au-dessus de la réponse.
+
+
+## Réponses en un clic
+
+Quand SAM a une suite utile à proposer (approfondir, choisir, faire l'action suivante), sa réponse finit par une question courte et 2 ou 3 boutons arrondis sous la dernière réponse, au-dessus de Copier / Relancer. Un clic envoie le texte du bouton comme un message — sans toucher à ce que tu as commencé à taper dans la barre ni aux fichiers joints. Les boutons disparaissent dès qu'un message part, n'apparaissent pas pendant un tour, une demande d'autorisation, « continuer ou non » ou la saisie du mot de passe Godmode, et ne reviennent pas après un arrêt. Ils réapparaissent au rechargement d'une session dont la dernière réponse en a. Paramètres › Agent › « Proposer des réponses en un clic » (activé par défaut) : désactivé, la consigne n'est plus envoyée et aucun bouton ne s'affiche.

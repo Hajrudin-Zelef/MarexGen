@@ -3415,3 +3415,142 @@ describe('lot 14 : sources consultées', () => {
     expect(screen.getByText(/C:\\cache/)).toBeTruthy()
   })
 })
+
+describe('lot 14e : réponses en un clic (ligne CHOIX)', () => {
+  function repondre(contenu: string, meta: Record<string, unknown> = {}) {
+    emettre('texte_delta', { texte: contenu })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1.2, ...meta } })
+  }
+
+  it('boutons sous la dernière réponse ; la ligne CHOIX n’est jamais affichée', async () => {
+    await connecter()
+    repondre('Voici la réponse.\nCHOIX : Oui, ouvre la page | Non merci')
+    const bouton = await screen.findByRole('button', { name: 'Oui, ouvre la page' })
+    expect(screen.getByRole('button', { name: 'Non merci' })).toBeTruthy()
+    expect(screen.queryByText(/CHOIX/)).toBeNull()
+    expect(bouton.closest('.rangee-choix')?.getAttribute('aria-label')).toBe('Réponses suggérées')
+  })
+
+  it('pendant le flux, la ligne incomplète est cachée (« CHO »), pas une phrase', async () => {
+    await connecter()
+    emettre('texte_delta', { texte: 'En cours.\nCHO' })
+    expect(await screen.findByText(/En cours\./)).toBeTruthy()
+    expect(screen.queryByText(/CHO$/)).toBeNull()
+  })
+
+  it('double-clic = un seul envoi ; boutons disparus dès qu’un message part', async () => {
+    await connecter()
+    repondre('Réponse.\nCHOIX : Oui | Non')
+    const bouton = await screen.findByRole('button', { name: 'Oui' })
+    vi.mocked(app.EnvoyerMessage).mockClear()
+    fireEvent.click(bouton)
+    fireEvent.click(bouton)
+    expect(
+      vi.mocked(app.EnvoyerMessage).mock.calls.filter((c) => c[0] === 'Oui'),
+    ).toHaveLength(1)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull())
+  })
+
+  it('disparus quand un message part par la barre de saisie', async () => {
+    await connecter()
+    repondre('Réponse.\nCHOIX : Oui | Non')
+    expect(await screen.findByRole('button', { name: 'Oui' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'autre chose' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull())
+  })
+
+  it('un clic ne touche ni au texte saisi ni aux fichiers joints', async () => {
+    let deposer: ((chemins: string[]) => void) | null = null
+    vi.mocked(surDepotFichiers).mockImplementation((cb: (chemins: string[]) => void) => {
+      deposer = cb
+      return () => undefined
+    })
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { nom: 'devis.pdf', chemin: 'C:\\devis.pdf', taille: 2048 },
+    ])
+    await connecter()
+    act(() => deposer?.(['C:\\devis.pdf']))
+    expect(await screen.findByText(/devis\.pdf · 2 Ko/)).toBeTruthy()
+    const champ = screen.getByLabelText('Message') as HTMLInputElement
+    fireEvent.change(champ, { target: { value: 'brouillon en cours' } })
+    repondre('Réponse.\nCHOIX : Oui | Non')
+    fireEvent.click(await screen.findByRole('button', { name: 'Oui' }))
+    expect(
+      vi.mocked(app.EnvoyerMessage).mock.calls.filter((c) => c[0] === 'Oui'),
+    ).toHaveLength(1)
+    expect((screen.getByLabelText('Message') as HTMLInputElement).value).toBe('brouillon en cours')
+    expect(screen.getByText(/devis\.pdf · 2 Ko/)).toBeTruthy()
+  })
+
+  it('seulement sous la DERNIÈRE réponse', async () => {
+    await connecter()
+    repondre('Première.\nCHOIX : Ancien choix | Autre')
+    expect(await screen.findByRole('button', { name: 'Ancien choix' })).toBeTruthy()
+    repondre('Deuxième sans choix.')
+    await waitFor(() => expect(screen.getByText(/Deuxième sans choix/)).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Ancien choix' })).toBeNull()
+  })
+
+  it('aucun bouton pendant un tour, une autorisation, « continuer ou non » ou l’attente Godmode', async () => {
+    await connecter()
+    // Tour en cours (flux non figé) : rien.
+    emettre('texte_delta', { texte: 'Réponse.\nCHOIX : Oui | Non' })
+    expect(await screen.findByText(/Réponse\./)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull()
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1.2 } })
+    expect(await screen.findByRole('button', { name: 'Oui' })).toBeTruthy()
+    // Autorisation demandée → masqués.
+    emettre('autorisation_demandee', { code: 'x', langage: 'python', permission: 'ecriture', mode: 'agent' })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull())
+  })
+
+  it('masqués quand « continuer ou non » est affiché, ou en attente du mot de passe Godmode', async () => {
+    await connecter()
+    repondre('Réponse.\nCHOIX : Oui | Non')
+    expect(await screen.findByRole('button', { name: 'Oui' })).toBeTruthy()
+    emettre('suite_proposee')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull())
+  })
+
+  it('masqués en attente du mot de passe Godmode', async () => {
+    await connecter()
+    repondre('Réponse.\nCHOIX : Oui | Non')
+    expect(await screen.findByRole('button', { name: 'Oui' })).toBeTruthy()
+    emettre('godmode', { actif: false, attente: true })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull())
+  })
+
+  it('aucun bouton après un arrêt (méta Arrêté) ; reviennent au rechargement', async () => {
+    await connecter()
+    repondre('Synthèse partielle.\nCHOIX : Oui | Non', { arrete: true })
+    expect(await screen.findByText(/Arrêté/)).toBeTruthy()
+    emettre('statut', { texte: 'info après l’arrêt' })
+    expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull()
+    emettre('session_chargee', {
+      titre: 'Reprise',
+      messages: [{ role: 'assistant', content: 'Ancienne réponse.\nCHOIX : Oui | Non' }],
+    })
+    expect(await screen.findByRole('button', { name: 'Oui' })).toBeTruthy()
+  })
+
+  it('Copier n’inclut jamais la ligne CHOIX', async () => {
+    const ecrire = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText: ecrire } })
+    await connecter()
+    repondre('Texte gardé.\nCHOIX : Oui | Non')
+    await screen.findByRole('button', { name: 'Oui' })
+    fireEvent.click(screen.getByRole('button', { name: 'Copier la réponse' }))
+    const copie = String(ecrire.mock.calls[0]?.[0] ?? '')
+    expect(copie).toContain('Texte gardé.')
+    expect(copie).not.toContain('CHOIX')
+  })
+
+  it('interrupteur éteint : rien ne s’affiche', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, choix_actifs: false })
+    await connecter()
+    repondre('Réponse.\nCHOIX : Oui | Non')
+    expect(await screen.findByText(/Réponse\./)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull()
+  })
+})

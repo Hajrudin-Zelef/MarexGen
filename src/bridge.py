@@ -49,6 +49,18 @@ import _thread
 
 # ``python src/bridge.py`` : agent_chat est à la racine du dépôt, pas dans src/.
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+# Lot 14e : réponses en un clic — ajoutée en toute DERNIÈRE ligne des
+# consignes (l'ordre des autres lignes ne change pas : cache de tokens).
+CONSIGNE_CHOIX = (
+    "RÉPONSES : si une suite utile existe (approfondir, choisir, agir), "
+    "finis par UNE question courte puis, en dernière ligne : "
+    "« CHOIX : réponse 1 | réponse 2 | réponse 3 ». 2 ou 3 choix, 30 "
+    "caractères max, comme Koffi (« Oui, ouvre la page »), le meilleur "
+    "d'abord ; seulement ce que tu peux faire ; jamais de lien, d'adresse, "
+    "de code ni de copie. La question ne répète pas les choix. Rien après "
+    "merci, au revoir, réponse suffisante, arrêt, synthèse. Jamais à la "
+    "place d'une autorisation ni confirmation.")
 if RACINE not in sys.path:
     sys.path.insert(0, RACINE)
 
@@ -2432,6 +2444,9 @@ class Pont:
                 f"{nom} (.agent/skills/{nom}/SKILL.md)" for nom in skills)
             lignes.append("SKILLS ACTIFS : " + details +
                           " — lis le SKILL.md avant usage, appuie-toi dessus quand c'est pertinent.")
+        # Lot 14e : en toute dernière ligne, présente dans les deux modes.
+        if self.parametres.get("choix_actifs", True):
+            lignes.append(CONSIGNE_CHOIX)
         return lignes
 
     def consignes_systeme(self) -> list:
@@ -2548,7 +2563,7 @@ class Pont:
             self.etat.annule.clear()
         consigne = ("[Synthèse interne] Le tour a été arrêté. Résume ce que tu "
                     "as trouvé jusqu'ici, cite tes sources, dis ce qui manque. "
-                    "N'exécute aucun code.")
+                    "N'exécute aucun code, sans question ni ligne CHOIX.")
         messages_avant = len(self.interpreter.messages) if self.interpreter else 0
         historique_avant = len(self.historique)
         # Borne 30 s : même paliers, via un minuteur qui déclenche l'arrêt.

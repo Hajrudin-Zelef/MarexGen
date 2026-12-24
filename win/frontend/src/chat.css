@@ -1723,3 +1723,9 @@
 .source-pages{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:2px 0 0 6px}
 .source-pages button{max-width:100%;padding:3px 0;border:0;background:none;color:var(--texte-secondaire);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-pages button:hover{color:var(--texte);text-decoration:underline}
+
+/* Lot 14e : réponses en un clic (boutons sous la dernière réponse) */
+.rangee-choix{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
+.choix-pastille{display:inline-flex;align-items:center;height:32px;max-width:100%;padding:0 14px;border:1px solid var(--bordure-fine);border-radius:999px;background:var(--surface);color:var(--texte);font:inherit;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s}
+.choix-pastille:hover{border-color:var(--bordure);background:color-mix(in srgb, var(--texte) 5%, var(--surface))}
+.choix-pastille:disabled{opacity:.6;cursor:default}

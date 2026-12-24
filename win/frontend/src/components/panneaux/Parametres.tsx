@@ -177,6 +177,21 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'agent' && (
           <section>
             <h3>Agent</h3>
+            <div className="parametres-champ">
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.choix_actifs ?? true}
+                onClick={() => surParametre('choix_actifs', !(parametres.choix_actifs ?? true))}
+              >
+                Proposer des réponses en un clic
+              </button>
+              <Note>
+                SAM termine alors sa réponse par une question courte et des
+                boutons de réponse (sous la dernière réponse, quand le tour
+                est fini) : un clic envoie le texte du bouton.
+              </Note>
+            </div>
             <Note>
               Ces consignes sont injectées à chaque tour : en Chat, SAM répond
               sans exécuter de code ; en Lecture seule, il ne peut ni écrire ni

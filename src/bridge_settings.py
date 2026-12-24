@@ -38,6 +38,7 @@ CLES = (
     "moteurs",
     "cache_actif",
     "cache_dossier",
+    "choix_actifs",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -111,6 +112,7 @@ def parametres_defaut() -> dict:
         "moteurs": _moteurs_defauts(),
         "cache_actif": True,
         "cache_dossier": "",
+        "choix_actifs": True,       # lot 14e : réponses en un clic (ligne CHOIX)
     }
 
 
@@ -191,6 +193,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "moteurs": _moteurs(brut, defauts),
         "cache_actif": brut.get("cache_actif") if isinstance(brut.get("cache_actif"), bool) else defauts["cache_actif"],
         "cache_dossier": (_texte(brut.get("cache_dossier")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
+        "choix_actifs": brut.get("choix_actifs") if isinstance(brut.get("choix_actifs"), bool) else defauts["choix_actifs"],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

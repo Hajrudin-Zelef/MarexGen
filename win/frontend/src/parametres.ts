@@ -22,6 +22,7 @@ export interface Parametres {
   moteurs?: MoteurRecherche[]
   cache_actif?: boolean // lot 14
   cache_dossier?: string
+  choix_actifs?: boolean // lot 14e : réponses en un clic
 }
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
@@ -66,6 +67,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   ],
   cache_actif: true,
   cache_dossier: '',
+  choix_actifs: true,
 }
 
 export interface PaletteInfo {
