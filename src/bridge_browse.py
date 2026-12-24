@@ -40,9 +40,17 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None):
     browse = browse or {}
     if browse.get("installe"):
         return [
-            "NAVIGATEUR (Browse, vrai navigateur avec tes logins) : vérifie "
-            "d'abord `browse status` (sinon `browse install` / `browse pair` "
-            "pour appairer l'extension). Puis utilise le CLI — `browse "
+            "NAVIGATEUR (Browse, vrai navigateur avec tes logins) : commence "
+            "directement par l'action ; `browse status` seulement si une "
+            "commande échoue (puis `browse install` / `browse pair` pour "
+            "appairer l'extension). VITESSE : chaque exécution séparée coûte "
+            "plusieurs secondes, donc fais en UNE seule exécution tout ce qui "
+            "est déjà décidé (ouvrir, puis défiler, puis lire) ; une nouvelle "
+            "exécution seulement si tu dois lire la page avant de choisir. Le "
+            "handoff reste seul dans son exécution. Pas "
+            "de pause (sleep) sauf si l'utilisateur veut voir lentement ; pas de "
+            "capture de contrôle, l'utilisateur voit la page en direct. "
+            "CLI : `browse "
             "navigate <url>` (nouvel onglet en fond, retourne "
             "l'id ; `--tab <id>` pour réutiliser ; `--json "
             "'{\"url\":...,\"allowedOrigins\":[...]}' pour restreindre le domaine, "

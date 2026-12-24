@@ -2630,6 +2630,8 @@ class Pont:
             meta = self.meta_tour(repondu)
             if self.arret_raison is not None:
                 meta["arrete"] = True
+            if getattr(self.etat, "appels", None):
+                print(self.bilan_temps(meta), file=sys.stderr, flush=True)
             self.cumuler_depense(meta)
             self.checkpointer(texte)
             fin = {"name": "tour_fin", "meta": meta, "tour": cid,
@@ -2699,6 +2701,22 @@ class Pont:
             derniere = self.historique[-1]
             if isinstance(derniere, dict) and "[Synthèse interne]" in str(derniere.get("user") or ""):
                 derniere["user"] = "(synthèse après arrêt)"
+
+    def bilan_temps(self, meta):
+        """Une ligne de pont.log par tour : où passe le temps (attente du
+        modèle, écriture du modèle, exécution). Jamais de texte ni d'adresse."""
+        attente = ecriture = 0.0
+        appels = [a for a in getattr(self.etat, "appels", []) if a.get("t0") is not None]
+        for a in appels:
+            fin = a.get("t2") or a.get("t1") or a["t0"]
+            premier = a.get("t1") or fin
+            attente += max(0.0, premier - a["t0"])
+            ecriture += max(0.0, fin - premier)
+        total = float(meta.get("temps") or 0)
+        reste = max(0.0, total - attente - ecriture)
+        return (f"temps du tour : {total:.1f} s = attente du modèle {attente:.1f} s "
+                f"+ écriture {ecriture:.1f} s ({len(appels)} appels) "
+                f"+ exécution et reste {reste:.1f} s ({self.executions_tour} étapes)")
 
     def meta_tour(self, repondu):
         """Méta de tour_fin (spec §4.2) : la ligne sous chaque réponse du CLI

@@ -41,6 +41,9 @@ def test_browse_paire_consignes_cli_exactes_et_handoff_humain():
     assert "browse snapshot" in texte
     assert "browse handoff" in texte
     assert "browse press PageDown" in texte
+    # Vitesse : pas d'étape de vérification systématique, actions regroupées.
+    assert "vérifie d'abord `browse status`" not in texte
+    assert "UNE seule exécution" in texte
     assert "Continue" in texte
     assert "allowedOrigins" in texte
     assert "captcha" in texte.lower()

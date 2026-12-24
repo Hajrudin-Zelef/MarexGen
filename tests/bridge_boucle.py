@@ -903,6 +903,31 @@ def test_h_meta_tour_fin_avec_usage_fourni(pont, monkeypatch):
     assert isinstance(meta["temps"], (int, float)) and meta["temps"] >= 0
 
 
+def test_h_bilan_du_temps_dans_pont_log(pont, monkeypatch, capsys):
+    """Une ligne par tour : attente et écriture du modèle, puis le reste."""
+    original = agent_chat.executer_tour
+
+    def avec_appels(interpreter, texte, etat, sortie, voyant, historique):
+        resultat = original(interpreter, texte, etat, sortie, voyant, historique)
+        etat.t_tour -= 10
+        for _ in range(2):
+            etat.appels.append({"slot": etat.slots[0], "t0": 0.0, "t1": 1.5,
+                                "t2": 4.0, "car": 9, "usage": None, "prompt_est": 1})
+        return resultat
+
+    monkeypatch.setattr(agent_chat, "executer_tour", avec_appels)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "secret du message"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    lignes = [l for l in capsys.readouterr().err.splitlines() if "temps du tour" in l]
+    assert len(lignes) == 1
+    assert "attente du modèle 3.0 s + écriture 5.0 s (2 appels)" in lignes[0]
+    assert "exécution et reste 2." in lignes[0]
+    assert "secret" not in lignes[0]
+
+
 def test_h2_meta_tour_fin_estime_sans_usage(pont, monkeypatch):
     """Sans compteurs du fournisseur : tokens estimés (prompt_est / caractères),
     cache absent (« n/d » au CLI), coût quand même calculé si le tarif est connu."""
