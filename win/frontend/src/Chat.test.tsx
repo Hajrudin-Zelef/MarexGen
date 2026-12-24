@@ -3300,10 +3300,10 @@ describe('lot 14 : sources consultées', () => {
           '[2] Autre — exemple.com\n    https://exemple.com/a\nDurée : 1,2 s\n1 résultat(s)' },
       ],
     })
-    expect(await screen.findByText('Titre — avec tiret')).toBeTruthy()
+    expect(await screen.findByTitle('Titre — avec tiret')).toBeTruthy()
     expect(screen.getAllByText('exemple.com')).toHaveLength(1)
     expect(screen.queryByText('Carte du modèle')).toBeNull()
-    fireEvent.click(screen.getByText('Titre — avec tiret'))
+    fireEvent.click(screen.getByTitle('Titre — avec tiret'))
     expect(app.OuvrirLien).toHaveBeenCalledWith('https://exemple.com/a')
     fireEvent.click(screen.getByText(/1 étape/))
     expect(screen.getByText(/Recherché sur le web : 1 résultat · 1,2 s/)).toBeTruthy()
@@ -3322,10 +3322,10 @@ describe('lot 14 : sources consultées', () => {
     expect(sourcesDesEtapes([etape('print("browser https://a.fr")')])).toEqual([])
   })
 
-  it('6 cartes puis +N ; logo en échec → lettre ; adresse locale → aucune requête', () => {
+  it('6 pastilles puis +N ; logo en échec → lettre ; adresse locale → aucune requête', () => {
     const urls = ['http://192.168.1.5/x', ...Array.from({ length: 7 }, (_, i) => `https://s${i}.fr/`)]
     const { container } = render(<RangeeSources etapes={[etape(`browse ${urls.join(' ')}`)]} />)
-    expect(container.querySelectorAll('.source-carte')).toHaveLength(7)
+    expect(container.querySelectorAll('.source-pastille')).toHaveLength(7)
     const logos = container.querySelectorAll('img')
     expect(logos).toHaveLength(5)
     expect(logos[0]?.getAttribute('src')).toBe('https://s0.fr/favicon.ico')
@@ -3336,7 +3336,19 @@ describe('lot 14 : sources consultées', () => {
     fireEvent.load(logos[1] as Element)
     expect(container.querySelectorAll('.source-lettre')).toHaveLength(5)
     fireEvent.click(screen.getByText('+2'))
-    expect(container.querySelectorAll('.source-carte')).toHaveLength(8)
+    expect(container.querySelectorAll('.source-pastille')).toHaveLength(8)
+  })
+
+  it('un site avec plusieurs pages : une pastille, le clic déplie les titres', () => {
+    const sortie = [1, 2].map((n) => `[${n}] Page ${n} — a.fr\n    https://a.fr/${n}`).join('\n')
+    render(<RangeeSources etapes={[etape('web.py', sortie)]} />)
+    vi.mocked(app.OuvrirLien).mockClear()
+    fireEvent.click(screen.getByText('a.fr'))
+    expect(app.OuvrirLien).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText('Page 2'))
+    expect(app.OuvrirLien).toHaveBeenCalledWith('https://a.fr/2')
+    fireEvent.click(screen.getByText('a.fr'))
+    expect(screen.queryByText('Page 2')).toBeNull()
   })
 
   it('volet cache : taille affichée, vider, dossier refusé → le dossier actif reste affiché', async () => {

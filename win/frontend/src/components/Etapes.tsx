@@ -313,27 +313,46 @@ function LogoSource({ domaine }: { domaine: string }) {
   )
 }
 
+// Une pastille par site. Une seule page : le clic l'ouvre ; plusieurs : le
+// clic déplie leurs titres sous la rangée.
 export function RangeeSources({ etapes }: { etapes: Etape[] }) {
   const [deplie, setDeplie] = useState(false)
-  const sources = sourcesDesEtapes(etapes)
-  if (sources.length === 0) return null
-  const visibles = deplie ? sources : sources.slice(0, 6)
+  const [siteOuvert, setSiteOuvert] = useState('')
+  const sites = new Map<string, SourceConsultee[]>()
+  for (const s of sourcesDesEtapes(etapes)) sites.set(s.domaine, [...(sites.get(s.domaine) ?? []), s])
+  if (sites.size === 0) return null
+  const tous = [...sites]
+  const visibles = deplie ? tous : tous.slice(0, 6)
+  const pages = sites.get(siteOuvert) ?? []
   return (
     <div className="rangee-sources" aria-label="Sources consultées">
-      {visibles.map((s) => (
-        <button key={s.url} type="button" className="source-carte" title={s.titre}
-          onClick={() => void app.OuvrirLien(s.url)}>
-          <LogoSource domaine={s.domaine} />
-          <span className="source-texte">
-            <span className="source-titre">{s.titre}</span>
-            {s.titre !== s.domaine && <span className="source-domaine">{s.domaine}</span>}
-          </span>
+      {visibles.map(([domaine, liste]) => (
+        <button key={domaine} type="button" className="source-pastille"
+          title={liste.map((s) => s.titre).join('\n')}
+          aria-expanded={liste.length > 1 ? siteOuvert === domaine : undefined}
+          onClick={() => {
+            if (liste.length === 1 && liste[0]) void app.OuvrirLien(liste[0].url)
+            else setSiteOuvert((avant) => (avant === domaine ? '' : domaine))
+          }}>
+          <LogoSource domaine={domaine} />
+          <span className="source-domaine">{domaine}</span>
+          {liste.length > 1 && <span className="source-nombre">{liste.length}</span>}
         </button>
       ))}
-      {!deplie && sources.length > 6 && (
-        <button type="button" className="source-carte" onClick={() => setDeplie(true)}>
-          +{sources.length - 6}
+      {!deplie && tous.length > 6 && (
+        <button type="button" className="source-pastille source-plus" aria-label="Voir toutes les sources"
+          onClick={() => setDeplie(true)}>
+          +{tous.length - 6}
         </button>
+      )}
+      {pages.length > 0 && (
+        <div className="source-pages">
+          {pages.map((s) => (
+            <button key={s.url} type="button" title={s.url} onClick={() => void app.OuvrirLien(s.url)}>
+              {s.titre}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   )

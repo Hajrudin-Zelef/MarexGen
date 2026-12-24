@@ -1711,11 +1711,15 @@
 .bulle-systeme.bulle-alerte{color:var(--erreur);border-color:var(--erreur);background:color-mix(in srgb, var(--erreur) 10%, var(--surface))}
 
 /* Lot 14 : rangée Sources consultées */
-.rangee-sources{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
-.source-carte{display:flex;align-items:center;gap:7px;border:1px solid var(--bordure-fine);border-radius:10px;padding:6px 10px;background:var(--surface);color:var(--texte);cursor:pointer;max-width:260px;text-align:left}
-.source-texte{display:flex;flex-direction:column;min-width:0}
-.source-titre{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12.5px}
-.source-domaine{font-size:11px;color:var(--texte-secondaire)}
+.rangee-sources{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.source-pastille{display:inline-flex;align-items:center;gap:7px;max-width:240px;height:28px;padding:0 11px 0 6px;border:1px solid var(--bordure-fine);border-radius:999px;background:var(--surface);color:var(--texte);font:inherit;font-size:12.5px;cursor:pointer;transition:border-color .15s,background .15s}
+.source-pastille:hover,.source-pastille[aria-expanded="true"]{border-color:var(--bordure);background:color-mix(in srgb, var(--texte) 5%, var(--surface))}
+.source-plus{padding:0 11px;color:var(--texte-secondaire)}
 .source-logo{position:relative;width:16px;height:16px;flex:none}
-.source-logo img{position:absolute;inset:0}
-.source-lettre{width:16px;height:16px;border-radius:50%;background:var(--bordure);display:inline-flex;align-items:center;justify-content:center;font-size:10px;flex:none}
+.source-logo img{position:absolute;inset:0;border-radius:3px}
+.source-lettre{width:16px;height:16px;border-radius:50%;background:var(--bordure);display:inline-flex;align-items:center;justify-content:center;font-size:10px;line-height:1}
+.source-domaine{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source-nombre{font-size:11px;color:var(--texte-secondaire)}
+.source-pages{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:2px 0 0 6px}
+.source-pages button{max-width:100%;padding:3px 0;border:0;background:none;color:var(--texte-secondaire);font:inherit;font-size:12.5px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.source-pages button:hover{color:var(--texte);text-decoration:underline}
