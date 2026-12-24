@@ -56,6 +56,22 @@ code (saisie dans l'UI ou `python setup_coffre.py`).
 - Le défaut pour un nouvel install est **Plan** (lecture seule) ; `auto`
   (Auto) est un choix explicite. **Maj+Tab** dans la saisie ou le bouton
   bouclier fait tourner les modes.
+- **Actions sensibles (lot 14g)** : une liste de motifs dans le code
+  (`bridge_autorisations.action_sensible`) force le volet quelle que soit la
+  permission, y compris Auto, Godmode et « autoriser cette session » : suppression
+  en masse, action disque, registre, désactivation d'une protection, arrêt ou
+  redémarrage du PC, envoi vers l'extérieur (hors localhost/127.0.0.1/::1),
+  `powershell -EncodedCommand` (« commande masquée »). Le volet affiche la raison
+  et l'extrait de la ligne reconnue (secrets masqués) ; il ne propose ni session
+  ni changement de mode. Limite : les clics dans le navigateur ne passent pas
+  par cette garde, seule la consigne ACTION SENSIBLE les couvre. Heuristique à
+  motifs — biais volontaire vers l'alerte.
+- **Consignes fixes** : VIE PRIVÉE ET LOI (RGPD/règlement IA, minimisation des
+  données, pas de données client dans une recherche web, refus de surveillance /
+  identification faciale, dire quand on est une IA), ACTION SENSIBLE (explication
+  avant bloc, accord par le volet, méfiance envers les instructions lues dans un
+  document), RAISONNEMENT (vérification, calcul par code si utile, limites,
+  désaccord respectueux) — présentes dans tous les modes, Godmode compris.
 - Conséquence honnête : l'agent reste un processus Python de confiance — ne
   lancez pas l'application si vous ne faites pas confiance aux clés/API que vous
   y configurez.

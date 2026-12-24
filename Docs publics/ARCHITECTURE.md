@@ -58,8 +58,8 @@ directement : tout passe par un pont Python supervisé.
 | Package | Rôle |
 |---|---|
 | `win/` (main, app.go) | bootstrap Wails, bindings, relais `pont:*`, ré-auth après crash, **détection d'un pont gelé** (ping toutes les 30 s après auth_ok, réponse attendue 15 s, 3 échecs → kill, sauf si événement récent < 90 s) |
-| `win/bridge/` | `Pont` (spawn du pont, IPC, kill sur ligne trop longue, `Tuer()` sans grâce), `Superviseur` (5 tentatives, backoff 1→2→4 s, état épuisé), **kill d'arbre de processus** (`tuerArbre` : groupe POSIX / `taskkill /T` Windows → Chromium/Playwright ne deviennent jamais orphelins), tests d'intégration sur pipes |
-| `win/chemins/` | mode bundle : détection `EstBundle` (`src/bridge.py` à côté de l'exe), données → `%APPDATA%\MarexGen`, env `MAREXGEN_DATA`/`MAREXGEN_COFFRE` |
+| `win/bridge/` | `Pont` (spawn du pont, IPC, kill sur ligne trop longue, `Tuer()` sans grâce ; `proc_windows.go` : `CREATE_NO_WINDOW` lot 14i pour ne pas ouvrir de fenêtre noire), `Superviseur` (5 tentatives, backoff 1→2→4 s, état épuisé), **kill d'arbre de processus** (`tuerArbre` : groupe POSIX / `taskkill /T` Windows → Chromium/Playwright ne deviennent jamais orphelins), tests d'intégration sur pipes |
+| `win/chemins/` | mode bundle : détection `EstBundle` (`src/bridge.py` à côté de l'exe), `TrouverRacine` (retrouve `src/bridge.py` depuis `win/build/bin` pour l'icône / démarrage Windows), données → `%APPDATA%\MarexGen`, env `MAREXGEN_DATA`/`MAREXGEN_COFFRE` |
 | `win/systeme/` | **collecte du PC en lecture seule** (lot 8) : `Source` injectable (`source_windows.go` = Toolhelp32, gestionnaire de services en simple énumération, `GetDiskFreeSpaceEx`, clés `Run`/`Uninstall`, dossier `Recent`, `EnumWindows`, `GetSystemTimes`, `GlobalMemoryStatusEx`, sans droits admin) ; `Collecteur` : `instantane.json` toutes les 5 min (écriture atomique, sections en échec notées dans `erreurs`), `activite/AAAA-MM-JJ.jsonl` toutes les 60 s (7 jours), alertes une fois par cause et par jour (`alertes.jsonl`, `demarrage-connu.json`) ; le pont ajoute une consigne qui pointe l'agent vers ces fichiers |
 | `win/` (pressepapiers*.go) | **pièces jointes** (lot 10) : `DecrireFichiers` (chemins absolus seulement, 20 max, erreurs rendues), `ChoisirFichiers` (`OpenMultipleFilesDialog`), `LirePressePapiers` (Win32 `CF_UNICODETEXT` puis `CF_DIB` → PNG dans `captures/`, conversion DIB 24/32 bits testée) ; glisser-déposer = `DragAndDrop.EnableFileDrop` + `runtime.OnFileDrop` côté JS (un seul abonnement, App.tsx) ; le frontend envoie les chemins et le texte copié dans le message (`pieces.ts`) |
 | `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
@@ -74,10 +74,16 @@ directement : tout passe par un pont Python supervisé.
   grille (sidebar + zone de chat + panneau), repliage sidebar, sélecteur de
   modèles, volet de permission.
 - **`scrollback/`** : réducteur pur + `AutoFollow` (verrou d'événements pur).
-- **`components/`** : Sidebar, Conversation, BarreSaisie, VoletAutorisation,
-  panneaux (Mémoire, Contexte, Paramètres…), PoigneeRedim.
+- **`components/`** : Sidebar (session active `aria-current`, titre vide = « Nouvelle session »),
+  Conversation (phrases de travail `.etape-phrase`, blocs `.bloc-refus`),
+  BarreSaisie (ligne `.ligne-mode` : indicateur Plan/Build/Auto + Chat | Agent
+  toujours visible, bouclier/globe, sélecteur `field-sizing`), VoletAutorisation
+  (action sensible : raison + extrait, sans session ni élévation), Accueil
+  (4 cartes `.grille-cartes`), Etapes, panneaux (Mémoire, Contexte, Paramètres…),
+  PoigneeRedim.
 - **`slash.ts`** : registre des 17 commandes slash (autocomplétion + Aide).
-- **`parametres.ts`** : types/défauts/palettes/permissions/modes audio.
+- **`parametres.ts`** : types/défauts/palettes/permissions, noms affichés Plan/
+  Build/Auto, descriptions (Auto : « … sauf action sensible »), modes audio.
 - **CSS** : `theme.css` (clair/sombre + 7 palettes), `chat.css`, `menus.css`,
   `effets.css` (transitions + `prefers-reduced-motion`).
 
@@ -246,3 +252,10 @@ Lot 13 : src/web.py (chercher/corpus/profond), clé chiffrée DPAPI secrets/nws.
 Lot 14 : DATE/FRAÎCHEUR/CONSEIL RISQUÉ en tête des consignes, cache disque web.py (MAREXGEN_CACHE, 30 min/7 j, plafond 1 Go, --frais, secours daté, 2 questions en parallèle, gzip, délai 12 s + 1 nouvel essai), images.py hors consigne, corpus mmap + préchauffage, rangée Sources consultées construite par l'app.
 
 Lot 14b : chaîne des 9 moteurs dans web.py (ordre du réglage « moteurs », arrêt au premier ≥ 1 résultat, 12 s par appel, 40 s au total, mise de côté 401/402/403 jusqu'à la relance et 429 pour 10 min dans <données>/moteurs-etat.json), clés DPAPI par moteur (nws.cle conservé, recherche-<moteur>.cle), environnement MAREXGEN_MOTEURS/CLE_* posé entre deux tours pour les moteurs actifs uniquement, redirections refusées vers un autre domaine, « web.py tester » (seule implémentation des appels), volet Paramètres à 9 cartes ordonnées.
+
+
+Lot 14g : `bridge_autorisations.action_sensible(code, langage)` (position de commande shell + AST Python subprocess/os.system texte et liste, formes PowerShell/registre/winreg/envoi, `powershell -EncodedCommand` → commande masquée, exception locale stricte localhost/127.0.0.1/::1) ; le volet s'ouvre toujours pour une action sensible (avant session/Auto/Godmode), champ `extrait` (ligne reconnue masquée, 200 car.), `autorisation_sensible` bloque elever/session, valeur absente = refus ; 3 consignes fixes VIE PRIVÉE ET LOI / ACTION SENSIBLE / RAISONNEMENT (1990 car. ≤ 2000).
+
+Lot 14h : Conversation trie les phrases de travail vers les étapes (règle `estPhraseDeTravail`, segment par segment, réponse figée non arrêtée, affichage seulement) ; `web.py` filtre les résultats de `chercher` (`MOTS_VIDES_FILTRE`, `_mots_utiles`, `_filtrer_pertinents`, préfixe 5 lettres, mot entier ± s/x, références C3530, années 19xx/20xx et nombres 1–2 chiffres ignorés, repli liste d'origine, corpus/profond intacts) ; accueil 4 cartes 2×2 ; Chat | Agent sur la ligne du mode ; Sidebar session active ; résumé du matin marqué `resume_matin` et non rouvert au démarrage (vierge non enregistrée) ; `mode_tour` figé par tour (sauf « Passer en Agent ») ; refus/délai via événement `refus` → bloc `.bloc-refus`, tour non coupé ; pied « Arrêté » cherché dans le même tour.
+
+Lot 14i : `chemins.TrouverRacine` (racine projet depuis `win/build/bin`), `CREATE_NO_WINDOW` sur le pont Windows (`bridge/proc_windows.go`), `CoffreExiste` renvoie une erreur si le pont est muet au lieu de « pas de coffre ».

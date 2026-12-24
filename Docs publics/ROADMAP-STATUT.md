@@ -1,8 +1,8 @@
 # État du projet & feuille de route — MarexGen
 
-Dernière mise à jour : **2026-12-22** (docs restructurés, portable scripté,
-sidebar repliable, modèle DeepSeek 1214, **lots stabilité, rapidité et moteur/navigateur
-appliqués**).
+Dernière mise à jour : **2026-12-24** (lots **14g à 14i** livrés : actions
+sensibles / vie privée / raisonnement, étapes et filtre web, accueil en cartes,
+sessions, démarrage par l'icône sans fenêtre noire).
 Ce document reflète l'état livré et les limites connues ; l'architecture est
 dans `ARCHITECTURE.md`.
 
@@ -33,7 +33,11 @@ dans `ARCHITECTURE.md`.
 | **Lot 8 — surveillance du PC** | ✅ codé (à tester sur Windows) | relevé lecture seule toutes les 5 min (`systeme/instantane.json`), activité chaque minute (7 jours), bulles d'alerte une fois par cause et par jour (disque < 10 %, service auto arrêté, nouveau programme au démarrage, CPU > 80 % 5 min, RAM libre < 10 %), consigne à l'agent |
 | **Lot 9 — tâches + résumé du matin** | ✅ codé (à tester sur Windows) | panneau Tâches (`taches.json`), propositions de l'agent ajoutées seulement au clic, résumé du matin une fois par jour après 6 h dans une session dédiée (bulle, pas de fenêtre qui surgit, aucun code exécuté), bouton « Faire le résumé maintenant » |
 | **Lot 10 — glisser-déposer + presse-papiers** | ✅ codé (à tester sur Windows) | fichiers lâchés sur la fenêtre (tous modes) et sélecteur Windows → pièces jointes envoyées par chemin ; presse-papiers : texte (bloc délimité) ou capture (PNG) avec consigne au choix |
-| **Lot 14f — nouvel accueil, barre, halo** | ✅ codé (à tester sur Windows) | salutation + 3 raccourcis, barre 56 px multi-lignes (menu + réorganisé, indicateurs, Chat \| Agent), fond halo 7 palettes contrasté 4,5:1, prénom + interrupteur Apparence |
+| **Lot 14f — nouvel accueil, barre, halo** | ✅ codé (à tester sur Windows) | salutation + 3 raccourcis arrondis (remplacés par 4 cartes au 14h), barre 56 px multi-lignes (menu + réorganisé, indicateurs, Chat \| Agent), fond halo 7 palettes contrasté 4,5:1, prénom + interrupteur Apparence |
+| **Correctifs 14f + permissions + barre** | ✅ codé (à tester sur Windows) | thème clair sans transition + `overflow-x` sidebar, bouclier toujours visible et cliquable, globe toujours visible, sélecteur 36 px / 13 px / 180–300 px puis `field-sizing` 110–180 px (compact inchangé), ancien prénom par défaut supprimé partout (clé `prenom_accueil` vide par défaut, ancienne clé ignorée, jamais envoyée au modèle), modes **Plan / Build / Auto** (couleurs, descriptions, Maj+Tab), ligne d'indicateur au-dessus de la barre |
+| **Lot 14g — actions sensibles, vie privée, raisonnement** | ✅ codé (à tester sur Windows) | consignes fixes VIE PRIVÉE ET LOI / ACTION SENSIBLE / RAISONNEMENT (1990 car. ≤ 2000, tous modes + Godmode) ; `action_sensible(code, langage)` (position de commande shell + AST Python subprocess/os.system texte et liste, formes PowerShell/registre/winreg/envoi, `powershell -EncodedCommand` → commande masquée, exception locale stricte localhost/127.0.0.1/::1) ; volet TOUJOURS pour action sensible (avant session/Auto/Godmode), `extrait` de la ligne reconnue (200 car. max, secrets masqués), `elever`/`session` bloqués, valeur absente = refus ; description Auto mise à jour |
+| **Lot 14h — étapes, filtre web, accueil en cartes, sessions, refus** | ✅ codé (à tester sur Windows) | phrases de travail rangées dans les étapes (règle stricte, segment par segment, réponse figée non arrêtée, affichage seul) ; filtre de pertinence `web.py` sur `chercher` seulement (mots vides FR/EN, préfixe 5 lettres au début d'un mot, mot entier ± s/x, références type C3530 sans espaces/tirets, années 19xx/20xx seules et nombres 1–2 chiffres ignorés, A4/C5 en mot entier, repli liste d'origine) ; accueil 4 cartes 2×2 et « Chat \| Agent » toujours sur la ligne du mode ; session active en évidence (`aria-current`), résumé du matin plus rouvert au démarrage (vierge non enregistrée, `resume_matin`), `mode_tour` figé au début du tour (sauf « Passer en Agent »), refus/délai via événement `refus` (`.bloc-refus`, tour non coupé), pied « Arrêté » par tour, « D'accord, j'ouvre… » reconnu |
+| **Lot 14i — démarrage par l'icône** | ✅ livré | `chemins.TrouverRacine` retrouve `src/bridge.py` depuis `win/build/bin` (icône, démarrage Windows), `CREATE_NO_WINDOW` pour le pont (`proc_windows.go`), `CoffreExiste` renvoie une erreur si le pont est muet au lieu de « pas de coffre » |
 | **Lot 14e — réponses en un clic** | ✅ codé (à tester sur Windows) | question finale + ligne CHOIX lue/masquée (jamais affichée ni copiée), boutons sous la dernière réponse, interrupteur Agent |
 | **Lot 14b — moteurs de recherche** | ✅ codé (à tester sur Windows) | 9 moteurs ordonnés, chaîne web.py (40 s, mise de côté), clés DPAPI par moteur, Tester, volet 9 cartes |
 | **Lot 14 — SAM à jour + cache** | ✅ codé (à tester sur Windows) | date/fraîcheur, cache recherches, sources consultées, images.py |
@@ -52,17 +56,17 @@ dans `ARCHITECTURE.md`.
 | **Lot 12 — raccourci global + rappels** | ✅ codé (à tester sur Windows) | Ctrl+Espace (réglable, désactivable) affiche/cache le panneau compact partout ; « rappelle-moi … à 15 h » → `rappels.json`, bulle à l'heure même fenêtre cachée, bandeau dans la conversation, rappels manqués signalés au démarrage, panneau Rappels (liste, ajout, suppression, raccourci) |
 | **Contrôle automatique** | ✅ livré | `.github/workflows/ci.yml` : pytest + Go (vet/test/race/intégration) + Vitest/lint/build à chaque push sur `main` |
 
-## 2. Santé (vérifications automatisées, dernier passage : 2026-12-23)
+## 2. Santé (vérifications automatisées, dernier passage : 2026-12-24)
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **283 passed** |
-| `go test ./...` / `-race` | **ok** (6 packages) |
+| `venv/bin/pytest -q` | **384 passed** (0 skipped ici ; `test_m5` conditionnel chmod quand non-root) |
+| `go test ./...` / `-race` | **ok** (6 packages ; `-race` + intégration passés au lot 14g) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` + `GOOS=windows go vet/build` | **clean** |
-| `npm test -- run` | **281 passed**, exit 0 |
+| `npm test -- run` | **374 passed** (17 fichiers), exit 0 |
 | `npm run build` | **exit 0** |
-| `npm run lint` (oxlint) | **exit 0** (4 warnings fast-refresh : `Etapes`, `Cartes`, `Modeles`, `BarreSaisie`) |
+| `npm run lint` (oxlint) | **exit 0** (warnings fast-refresh connus) |
 | CI GitHub Actions (push `main`) | **success** — `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |
 
 ## 3. Limites connues (assumées)

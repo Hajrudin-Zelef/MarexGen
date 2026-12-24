@@ -64,11 +64,23 @@ MarexGen.exe -python "C:\Users\Nom Composé\MarexGen\.venv\Scripts\python.exe" s
 
 ## 6. Sessions et mémoire
 
-- Une session se rouvre automatiquement au démarrage (la plus récente).
+- Une session se rouvre automatiquement au démarrage (la plus récente), sauf un
+  résumé du matin : une session vierge est préparée (non enregistrée tant que
+  rien n'est envoyé) et le résumé reste dans la liste, ouvrable au clic. La
+  session en cours est mise en évidence dans la sidebar.
 - Si l'UI affiche « Pont relancé », la session a été rechargée : le bandeau
   propose de le fermer. En cas de doute, rouvre la session depuis la sidebar.
 - La mémoire est **par session** (`data/memoires/`) ; la mémoire globale
   historique est archivée (jamais perdue).
+
+## 6 bis. Démarrage par l'icône / pont muet
+
+- **Fenêtre noire au démarrage** : corrigé (lot 14i) — le pont est lancé avec
+  `CREATE_NO_WINDOW` et la racine du projet est retrouvée depuis `win/build/bin`
+  (`chemins.TrouverRacine`). Rebâtir l'exe Windows après mise à jour.
+- **« Le pont ne répond pas » au lieu de « pas de coffre »** : `CoffreExiste`
+  renvoie désormais une erreur explicite si le pont est muet (lot 14i) au lieu
+  d'un faux « pas de coffre ».
 
 ## 7. Navigateur, Browse, dictée, partage
 

@@ -49,13 +49,19 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
 
 - **＋ (menu)** : Importer des fichiers, Presse-papiers, séparateur,
   Recherche web (activée / désactivée), Permission (valeur actuelle),
-  Compétences, Contexte — et, en conversation, **Chat | Agent**. Le + devient
-  × quand le menu est ouvert ; Échap ou un clic dehors le referme.
+  Compétences, Contexte — et, en conversation, **Chat | Agent** (en plus des
+  boutons toujours visibles sur la ligne de mode). Le + devient × quand le
+  menu est ouvert ; Échap ou un clic dehors le referme.
+- **Ligne au-dessus de la barre** : à gauche l'indicateur de mode (point coloré
+  + « Mode Plan / Build / Auto », + « · Godmode » en Godmode), à droite
+  **Chat | Agent** toujours visible (accueil, conversation, compact) ; le mode
+  actif est en gras sur fond léger. Un clic change le mode (sans couper un tour
+  en cours : le changement vaut pour le message suivant).
 - **Indicateurs dans la barre** : un bouton bouclier toujours visible donne le
   mode de permission — **Plan** (jaune), **Build** (bleu), **Auto** (vert) — un
   clic ou **Maj+Tab** fait tourner Plan → Build → Auto, son infobulle explique
-  le mode ; un bouton globe toujours visible (barré si la recherche web est
-  désactivée) la bascule.
+  le mode et rappelle Maj+Tab ; un bouton globe toujours visible (barré si la
+  recherche web est désactivée) la bascule.
 - **Texte** : « Demander à SAM » grandit jusqu'à 8 lignes (puis défile) ;
   Entrée envoie (même pendant un tour : le message part en file d'attente),
   Maj+Entrée fait une nouvelle ligne. En attente du mot de passe Godmode, un
@@ -276,6 +282,28 @@ Quand SAM a une suite utile à proposer (approfondir, choisir, faire l'action su
 
 ## Accueil, fond avec halo (lot 14f)
 
-Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), 3 raccourcis arrondis — **Chercher dans mes documents**, **Comparer des produits**, **État de mon PC** — qui remplissent la barre de saisie sans envoyer, puis la barre et **Chat | Agent** (mêmes effets que /chat et /agent ; en conversation, dans le menu +). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, panneau **Contexte** (et /compact) ; les commandes / restent partout.
+Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), puis **4 cartes de raccourcis** en grille 2×2 (une colonne sous 520 px ; en compact, titre seul) — **Chercher dans mes documents** (Trouver une réponse dans le corpus), **Comparer des produits** (Prix, caractéristiques, photos), **État de mon PC** (Disque, mémoire, services), **Naviguer vers…** (Ouvrir une page avec le navigateur) — un clic place le texte dans la barre avec le curseur, sans envoyer. **Chat | Agent** est sur la ligne de l'indicateur au-dessus de la barre (voir Barre de saisie). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, panneau **Contexte** (et /compact) ; les commandes / restent partout.
 
 **Fond avec halo** : dégradé radial fixe teinté par la palette choisie (aucune image, aucun flou), discret en conversation. Paramètres › Apparence › « Fond avec halo » (activé par défaut : désactivé = fond uni). Le texte, secondaire compris, garde un contraste d'au moins 4,5:1 sur le halo au point le plus fort, pour les 7 palettes, en clair comme en sombre.
+
+
+## Permissions : Plan, Build, Auto (lot 14g / barre)
+
+- **Plan** (jaune, `lecture`) : SAM consulte et lit, et demande ton accord avant d'écrire.
+- **Build** (bleu, `ecriture`) : SAM écrit, avec ton accord à chaque fois (volet).
+- **Auto** (vert, `auto`) : SAM écrit et exécute sans demander, **sauf action sensible**.
+- Cycle **Plan → Build → Auto** par clic sur le bouclier, **Maj+Tab** dans la saisie (hors champ mot de passe Godmode) ou le menu +. L'infobulle du bouclier donne la description du mode (et rappelle Maj+Tab).
+- **Action sensible** (suppression en masse, disque, registre, désactivation d'une protection, arrêt/redémarrage du PC, envoi vers l'extérieur, commande masquée) : le volet s'ouvre **toujours**, même en Auto, en Godmode ou après « autoriser cette session ». Il affiche « Action sensible : <raison> » et l'extrait de la ligne reconnue (200 caractères max, secrets masqués), sans proposer « cette session » ni le changement de mode.
+- **Refus / délai** : le chat affiche explicitement « Action refusée : ce code n'a pas été exécuté. » ou « Pas de réponse : ce code n'a pas été exécuté. » (une seule fois, sans couper le tour).
+- **Passer en Agent** garde Auto en Auto ; il ne passe en Build que depuis Plan.
+
+## Phrases de travail et filtre de recherche (lot 14h)
+
+- **Étapes** : les courtes phrases de travail (« Je relance correctement… », « Je vérifie la page… », « D'accord, j'ouvre… ») qui précèdent une étape sont affichées en petit dans la liste des étapes (au-dessus de l'étape suivante), repliées avec elle à la fin du tour. La réponse finale, Copier, Relancer et les sessions enregistrées ne changent pas. Seules les phrases qui remplissent toutes les conditions sont déplacées (200 caractères max, 1–2 phrases, tournure de travail, sans chiffre, « ? », gras, chemin, carte, titre, liste, tableau, lien, ni mot à risque) ; au moindre doute, le texte reste dans la réponse. Rien n'est déplacé pendant un tour ni pour une réponse arrêtée.
+- **Recherche web** : les résultats sans rapport avec la question sont écartés (mots utiles de la question, accents/pluriels, références type C3530, années seules et petits nombres ignorés). Si tout serait écarté, la liste d'origine est gardée : aucune recherche supplémentaire ni passage au moteur suivant. Corpus et recherche profonde ne sont pas filtrés.
+
+## Sessions et démarrage (lot 14h / 14i)
+
+- La **session en cours** est mise en évidence dans « Sessions récentes » (fond léger, barre d'accent à gauche, `aria-current`) ; une session sans titre s'affiche « Nouvelle session ».
+- Le **résumé du matin** reste dans la liste et s'ouvre au clic (on peut écrire dedans), mais il n'est plus rouvert automatiquement au démarrage : une session vierge est préparée et n'est enregistrée qu'au premier message envoyé (deux lancements sans rien écrire = aucune nouvelle session). L'actualisation (reprise) rouvre la session en cours.
+- **Démarrage par l'icône / raccourci Windows** : MarexGen retrouve le dossier du projet depuis `win/build/bin` (`chemins.TrouverRacine`), lance le pont sans fenêtre noire (`CREATE_NO_WINDOW`), et affiche une erreur claire si le pont est muet au lieu de « pas de coffre ».
