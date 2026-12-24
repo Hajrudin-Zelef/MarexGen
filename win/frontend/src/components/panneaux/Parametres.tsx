@@ -334,6 +334,22 @@ export default function Parametres({ parametres, surParametre, modeles, competen
 
         {section === 'recherche' && (
           <section>
+            <div className="parametres-champ">
+              <span className="parametres-label">Navigateur en direct</span>
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.navigateur_direct !== false}
+                onClick={() => surParametre('navigateur_direct', !(parametres.navigateur_direct !== false))}
+              >
+                Voir le navigateur en direct
+              </button>
+              <Note>
+                Quand SAM utilise Browse, tu vois la page bouger dans le chat
+                (images en mémoire seulement, jamais envoyées au modèle).
+                Éteint : aucun enregistrement n’est lancé.
+              </Note>
+            </div>
             <MoteursRecherche parametres={parametres} surParametre={surParametre} />
             <CacheRecherches parametres={parametres} cache={cache ?? null} surParametre={surParametre} />
           </section>

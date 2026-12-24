@@ -25,6 +25,7 @@ export interface Parametres {
   choix_actifs?: boolean // lot 14e : réponses en un clic
   prenom_accueil?: string // lot 14f : salutation de l'accueil (30 max, jamais envoyé au modèle)
   fond_halo?: boolean // lot 14f : fond avec halo de couleur
+  navigateur_direct?: boolean // lot 14c : voir le navigateur de SAM en direct
 }
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
@@ -72,6 +73,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   choix_actifs: true,
   prenom_accueil: '',
   fond_halo: true,
+  navigateur_direct: true,
 }
 
 export interface PaletteInfo {

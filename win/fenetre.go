@@ -92,6 +92,9 @@ func (a *App) DefinirFocus(focus bool) {
 // (HideWindowOnClose contourne OnBeforeClose sous Windows).
 func (a *App) DefinirCache(cache bool) {
 	a.fenetre.definirCache(cache)
+	if cache {
+		a.suspendreDirect("fenêtre cachée")
+	}
 }
 
 // EstAuto : binding frontend — « Lancer au démarrage de Windows » coché ?

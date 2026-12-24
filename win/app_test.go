@@ -735,6 +735,7 @@ func TestParametresLireParseLaReponse(t *testing.T) {
 			SkillsActifs: []string{"code-review", "tdd-workflow"},
 			ResumeMatin:  false, CorpusDossier: `C:\Users\SAV MEDIATEC\Documents`,
 			ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
+			NavigateurDirect: true,
 		}
 		if !reflect.DeepEqual(p, veu) {
 			t.Fatalf("ParametresLire = %+v, veux %+v", p, veu)

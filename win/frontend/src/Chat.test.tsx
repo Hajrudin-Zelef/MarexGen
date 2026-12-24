@@ -14,6 +14,7 @@ vi.mock('./wails', () => ({
     Authentifier: vi.fn(),
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
+    MasquerDirect: vi.fn(),
     SessionRetenue: vi.fn(),
     GodmodeDefinir: vi.fn(),
     GodmodeDeverrouiller: vi.fn(),
@@ -3583,9 +3584,9 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
     expect(await screen.findByRole('heading', { name: /^(Bonjour|Bonsoir), Awa$/ })).toBeTruthy()
   })
 
-  it('ancien fichier avec la clé prenom (« Koffi ») : l’accueil affiche « Bonjour » seul', async () => {
+  it('ancien fichier avec la clé prenom (« AncienPrenom ») : l’accueil affiche « Bonjour » seul', async () => {
     // La clé prenom n'existe plus : prenom_accueil reste au défaut vide.
-    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, prenom: 'Koffi' } as typeof PARAMETRES_DEFAUT)
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, prenom: 'AncienPrenom' } as typeof PARAMETRES_DEFAUT)
     await connecter()
     expect(await screen.findByRole('heading', { name: /^(Bonjour|Bonsoir)$/ })).toBeTruthy()
   })
@@ -3986,5 +3987,177 @@ describe('lot 14h : refus visible dans le chat', () => {
     expect(document.querySelector('.bloc-refus')).toBeTruthy()
     expect(document.querySelector('.bloc-erreur')).toBeNull()
     expect(document.querySelector('.bouton-arreter')).toBeTruthy()
+  })
+})
+
+describe('lot 14c : navigateur de SAM en direct', () => {
+  function emettreDirect(data: Record<string, unknown>) {
+    emettre('navigateur_direct', data)
+  }
+
+  it('bloc affiché, mis à jour, agrandi, masqué et disparu à la fin du tour', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nbrowse navigate "https://sam.test"\n```' })
+    emettreDirect({
+      etat: 'actif',
+      titre: 'Page SAM',
+      domaine: 'sam.test',
+      image: 'data:image/jpeg;base64,AAAA',
+    })
+    const bloc = await waitFor(() => {
+      const el = document.querySelector('.navigateur-direct') as HTMLElement | null
+      expect(el).toBeTruthy()
+      return el as HTMLElement
+    })
+    expect(bloc.textContent).toContain('En direct')
+    expect(bloc.textContent).toContain('Page SAM')
+    expect(bloc.textContent).toContain('sam.test')
+    const img = () => bloc.querySelector('img.direct-image') as HTMLImageElement | null
+    expect(img()?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+
+    emettreDirect({
+      etat: 'actif',
+      titre: 'Page SAM',
+      domaine: 'sam.test',
+      image: 'data:image/jpeg;base64,BBBB',
+    })
+    await waitFor(() => expect(img()?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB'))
+
+    // cliquer sur l'image ne fait rien
+    fireEvent.click(img() as HTMLImageElement)
+    expect(document.querySelector('.direct-plein')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agrandir' }))
+    expect(document.querySelector('.direct-plein')).toBeTruthy()
+    expect(document.querySelector('.direct-plein img')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB')
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(document.querySelector('.direct-plein')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Masquer' }))
+    expect(document.querySelector('.navigateur-direct')).toBeNull()
+    expect(app.MasquerDirect).toHaveBeenCalledOnce()
+
+    // un événement tardif reste masqué pour ce tour
+    emettreDirect({ etat: 'actif', titre: 'Page SAM', domaine: 'sam.test', image: 'data:image/jpeg;base64,CCCC' })
+    expect(document.querySelector('.navigateur-direct')).toBeNull()
+
+    // tour suivant : réaffiché puis disparaît au tour_fin
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    emettre('tour_debut', {})
+    emettreDirect({ etat: 'actif', titre: 'Page 2', domaine: 'sam.test', image: 'data:image/jpeg;base64,DDDD' })
+    await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeTruthy())
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeNull())
+  })
+
+  it('plein panneau : Échap le ferme, une demande d’accord aussi', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nprint(1)\n```' })
+    emettreDirect({ etat: 'actif', titre: 'Page', domaine: 'sam.test', image: 'data:image/jpeg;base64,AAAA' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Agrandir' }))
+    expect(document.querySelector('.direct-plein')).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(document.querySelector('.direct-plein')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Agrandir' }))
+    emettre('autorisation_demandee', { langage: 'python', extrait: 'x', texte: 'x' })
+    await waitFor(() => expect(document.querySelector('.volet-autorisation')).toBeTruthy())
+    expect(document.querySelector('.direct-plein')).toBeNull()
+  })
+
+  it('pause handoff : message et image effacée, reprise à l’événement actif suivant', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nprint(1)\n```' })
+    emettreDirect({ etat: 'actif', titre: 'Page', domaine: 'sam.test', image: 'data:image/jpeg;base64,AAAA' })
+    await waitFor(() => expect(document.querySelector('img.direct-image')).toBeTruthy())
+    emettreDirect({ etat: 'pause', message: 'Pause : à toi de jouer dans Chrome' })
+    expect(await screen.findByText('Pause : à toi de jouer dans Chrome')).toBeTruthy()
+    expect(document.querySelector('img.direct-image')).toBeNull()
+    emettreDirect({ etat: 'actif', titre: 'Page', domaine: 'sam.test', image: 'data:image/jpeg;base64,BBBB' })
+    await waitFor(() => expect(document.querySelector('img.direct-image')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB'))
+  })
+
+  it('mode compact : seulement la ligne « En direct — domaine », un clic ouvre l’image', async () => {
+    await connecter()
+    const cb = ecouteurs.get('fenetre:mode')
+    expect(cb).toBeTruthy()
+    cb!({ mode: 'compact', opacite: 100 })
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nprint(1)\n```' })
+    emettreDirect({ etat: 'actif', titre: 'Page', domaine: 'sam.test', image: 'data:image/jpeg;base64,AAAA' })
+    const ligne = await screen.findByRole('button', { name: 'En direct — sam.test' })
+    expect(document.querySelector('img.direct-image')).toBeNull()
+    fireEvent.click(ligne)
+    expect(document.querySelector('.direct-plein img')?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(document.querySelector('.direct-plein')).toBeNull()
+  })
+
+  it('réglage « Voir le navigateur en direct » dans Paramètres › Recherche web', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    fireEvent.click(await screen.findByText('Paramètres'))
+    const nav = await screen.findByRole('navigation', { name: 'Sections des paramètres' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Recherche web' }))
+    const bouton = await screen.findByRole('button', { name: 'Voir le navigateur en direct' })
+    expect(bouton.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(bouton)
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('navigateur_direct', false))
+    expect(bouton.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('rien dans une session rechargée', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nprint(1)\n```' })
+    emettreDirect({ etat: 'actif', titre: 'Page', domaine: 'sam.test', image: 'data:image/jpeg;base64,AAAA' })
+    await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeTruthy())
+    emettre('session_chargee', { titre: 'Ancienne', messages: [{ role: 'user', content: 'salut' }] })
+    await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeNull())
+  })
+})
+
+describe('lot 14c : correctifs Conversation (refus et Sources)', () => {
+  it('une seule ligne « 1 étape » après un refus, la sortie tardive rejoint le groupe d’avant', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nprint(1)\n```' })
+    emettre('refus', { message: "Action refusée : ce code n'a pas été exécuté." })
+    emettre('exec_output', { texte: 'sortie tardive\n' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+    expect(await screen.findByText(/Action refusée/)).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /1 étape(?!s)/ })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /1 étape(?!s)/ }))
+    expect(document.body.textContent).toContain('sortie tardive')
+  })
+
+  it('ligne « Sources : » masquée avec pastilles, gardée sans pastille et dans Copier', async () => {
+    const ecrire = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText: ecrire } })
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', {
+      texte: '```python\nbrowse navigate https://a.fr\n```\n\nSources : a.fr, b.fr\n\nRéponse finale.',
+    })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+    expect(await screen.findByText('Réponse finale.')).toBeTruthy()
+    expect(document.querySelector('.rangee-sources')).toBeTruthy()
+    expect(document.querySelector('.bloc-assistant')?.textContent).not.toContain('Sources :')
+    expect(document.querySelector('.bloc-assistant')?.textContent).not.toContain('a.fr, b.fr')
+    fireEvent.click(screen.getByRole('button', { name: 'Copier la réponse' }))
+    expect(ecrire).toHaveBeenCalledWith(expect.stringContaining('Sources : a.fr, b.fr'))
+  })
+
+  it('ligne « Sources : » gardée sans pastille', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Sources : a.fr, b.fr\n\nRéponse sans pastille.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    expect(await screen.findByText('Réponse sans pastille.')).toBeTruthy()
+    expect(document.querySelector('.rangee-sources')).toBeNull()
+    expect(document.querySelector('.bloc-assistant')?.textContent).toContain('Sources : a.fr, b.fr')
   })
 })

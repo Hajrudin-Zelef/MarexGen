@@ -8,9 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"marexgen/win/dictee"
+	"marexgen/win/navigateur"
 	"marexgen/win/partage"
 )
 
@@ -154,6 +156,10 @@ type App struct {
 	dicteeMoteur  moteurDictee // binaire hex (défaut : dictee.NouveauDictee)
 	dossierVocaux string       // vocaux reçus (défaut : data/vocaux)
 
+	// Lot 14c : navigateur de SAM en direct dans le chat (Go côté app).
+	direct      *navigateur.Gestionnaire
+	directActif atomic.Bool
+
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
 	finRelais  chan struct{} // fermé à la mort du goroutine relais
@@ -205,6 +211,7 @@ type Parametres struct {
 	ExecutionsMax     int      `json:"executions_max"`
 	DureeMaxTour      int      `json:"duree_max_tour"`
 	LignesApercu      int      `json:"lignes_apercu"`
+	NavigateurDirect  bool     `json:"navigateur_direct"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -214,12 +221,13 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
+		NavigateurDirect: true,
 	}
 }
 
 // NouvelleApp prépare l'app : bindings, relais non démarré.
 func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur EmetteurEvenements) *App {
-	return &App{
+	app := &App{
 		pont:        pont,
 		surveillant: surveillant,
 		emetteur:    emetteur,
@@ -245,6 +253,12 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		delaiReponsePing:     delaiReponsePingDefaut,
 		seuilEvenementRecent: seuilEvenementRecentDef,
 	}
+	app.directActif.Store(true)
+	app.direct = navigateur.NouveauGestionnaire(navigateur.Options{
+		Emettre: app.emettreDirect,
+		Actif:   func() bool { return app.directActif.Load() && !app.fenetre.estCache() },
+	})
+	return app
 }
 
 // Demarrer lance le goroutine relais : lecture unique de Evenements() — chaque
@@ -278,6 +292,7 @@ func (a *App) relais() {
 		case ev := <-a.pont.Evenements():
 			a.distribuer(ev)
 		case tentative := <-crashes:
+			a.suspendreDirect("pont mort")
 			// etat porte "epuise" au 5e échec rapproché : le frontend
 			// affiche alors le bouton « Relancer l'agent » (lot stabilité).
 			etat := ""
@@ -302,6 +317,7 @@ func (a *App) distribuer(ev map[string]any) {
 	a.emetteur.Emit("pont:"+nom, ev)
 	a.nourrirTourTelephone(nom, ev)
 	a.noterEvenementFenetre(nom, ev)
+	a.observerDirect(nom, ev)
 	if id, ok := idDeCorrelation(ev); ok {
 		a.mu.Lock()
 		dest := a.enAttente[id]
@@ -386,6 +402,10 @@ func (a *App) Fermer() {
 	a.mu.Lock()
 	demarre := a.demarreRel
 	a.mu.Unlock()
+	if a.direct != nil {
+		a.direct.Arreter("fermeture")
+		a.direct.Attendre(6 * time.Second)
+	}
 	a.fermeOnce.Do(func() { close(a.ferme) })
 	if demarre {
 		<-a.finRelais
@@ -607,6 +627,9 @@ func (a *App) EnvoyerMessage(texte string) {
 // Arreter interrompt le tour en cours (commande stop du pont).
 func (a *App) Arreter() {
 	a.envoyer(map[string]any{"name": "stop"})
+	if a.direct != nil {
+		a.direct.Arreter("arrêt")
+	}
 }
 
 // Godmode (lot 11h) : vérifié par le pont, jamais par le modèle.
@@ -945,6 +968,7 @@ func (a *App) ParametresLire() *Parametres {
 		return nil
 	}
 	p := parametresDepuis(rep["parametres"])
+	a.definirDirectActif(p.NavigateurDirect)
 	return &p
 }
 
@@ -980,6 +1004,9 @@ func parametresDepuis(brut any) Parametres {
 	if v, ok := d["resume_matin"].(bool); ok {
 		p.ResumeMatin = v
 	}
+	if v, ok := d["navigateur_direct"].(bool); ok {
+		p.NavigateurDirect = v
+	}
 	if brut, ok := d["skills_actifs"].([]any); ok {
 		skills := make([]string, 0, len(brut))
 		for _, item := range brut {
@@ -1001,5 +1028,16 @@ func (a *App) ParametresEcrire(cle string, valeur any) Reponse {
 	}
 	nom, _ := rep["name"].(string)
 	message, _ := rep["message"].(string)
+	if nom == "ok" && cle == "navigateur_direct" {
+		if v, ok := rep["parametres"].(map[string]any); ok {
+			if b, ok := v["navigateur_direct"].(bool); ok {
+				a.definirDirectActif(b)
+			} else if b, ok := valeur.(bool); ok {
+				a.definirDirectActif(b)
+			}
+		} else if b, ok := valeur.(bool); ok {
+			a.definirDirectActif(b)
+		}
+	}
 	return Reponse{Nom: nom, Message: message}
 }

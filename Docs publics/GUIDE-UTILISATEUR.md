@@ -265,6 +265,45 @@ dernières lignes de sortie (réglable dans Paramètres → Agent → Garde-fous
 Comparaisons de produits : une fiche par produit avec photo, puis les différences, puis les sources cliquables.
 
 
+
+## Navigateur de SAM en direct (lot 14c)
+
+- Pendant un tour, quand SAM utilise **Browse**, un bloc **En direct** apparaît
+  dans le chat, sous la liste des étapes et au-dessus de la réponse : point rouge
+  « En direct », titre et domaine de la page, puis l'image (hauteur 360 px au
+  plus, proportions gardées, sans saut de mise en page). Boutons **Agrandir**
+  (plein panneau) et **Masquer** (pour ce tour, arrête la capture). Vue
+  seulement : cliquer sur l'image ne fait rien.
+- En mode **compact/mini**, seule la ligne « En direct — domaine » s'affiche ;
+  un clic ouvre l'image.
+- **Onglet suivi** : celui que SAM utilise réellement pendant le tour. Un onglet
+  prêté par toi n'est suivi que si son id est cité par les commandes browse de
+  SAM ; un onglet personnel jamais cité n'est jamais montré. SAM change
+  d'onglet → la capture suit (vérification toutes les 2 s).
+- **Repli automatique** : si l'enregistrement vidéo n'est pas disponible
+  (fichier introuvable ou aucune image après 3 s, enregistrement déjà en cours
+  par SAM), l'image vient de captures d'écran, une à la fois. Si SAM lance
+  `browse recording`, notre enregistrement s'efface aussitôt au profit du sien ;
+  le sien n'est jamais annulé.
+- **Pause handoff** : dès que le code de SAM contient `browse handoff`, la
+  dernière image s'efface et le bloc affiche « Pause : à toi de jouer dans
+  Chrome » ; la capture reprend à la commande browse suivante de SAM.
+- **Arrêt** : bouton Arrêter ou fin de tour → le bloc disparaît aussitôt,
+  l'enregistrement est annulé en arrière-plan (jamais d'attente de l'écran).
+  Fenêtre cachée ou bloc masqué → capture arrêtée. Trois échecs d'affilée →
+  écran coupé pour ce tour, sans erreur ni nouvel essai ; SAM continue.
+- **Vie privée** : images en mémoire seulement — jamais dans la session, les
+  journaux, le cache ni envoyées au modèle ; aucun token en plus. Une ligne de
+  bilan par tour dans `pont.log` (délai de la 1re image, nombre d'images, mode
+  vidéo ou repli, cause d'arrêt), sans adresse, titre ni image. Après le tour,
+  l'écran disparaît ; rien au rechargement d'une session.
+- **Réglage** : Paramètres › Recherche web › « Voir le navigateur en direct »
+  (activé par défaut ; éteint = aucun enregistrement lancé).
+- **Limite de ce lot** : le calque des clics (cercles dessinés sur la page) n'est
+  pas livré — ses conditions (ne bloque pas le clic, absent du snapshot, ne
+  ralentit pas SAM) ne peuvent pas être vérifiées hors Windows/browse ; la page
+  reste visible et suit les changements.
+
 ## Recherche web rapide
 
 Paramètres › Recherche web : NWS d'abord, puis 8 autres moteurs (Tavily, Exa, Brave, You.com, Parallel, Oxylabs, SearXNG, Jina) dans l'ordre de la liste (modifiable) — SAM s'arrête au premier qui répond, une seule recherche payée par question. Sur chaque moteur : interrupteur (bloqué sans clé ; SearXNG : URL d'instance obligatoire, http:// local permis, clé facultative), champ clé masqué (••••XXXX une fois enregistrée), Supprimer, Tester (« utilise 1 recherche de ton crédit »), boutons ↑ ↓ pour changer l'ordre. Une clé refusée ou un quota épuisé met le moteur de côté automatiquement (le badge le montre) : il reprend à la relance de l'app, un rate-limit après 10 minutes. Activée : SAM cherche vite des sources et vérifie les faits ; le navigateur reste pour ouvrir les pages, agir sur les sites, comparer les produits et contrôler visuellement. Désactivée : navigateur pour tout.

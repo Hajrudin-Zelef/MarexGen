@@ -30,6 +30,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import Accueil from './components/Accueil'
 import VoletAutorisation from './components/VoletAutorisation'
+import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { TailleContexte } from './components/BarreSaisie'
@@ -135,6 +136,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
+  // Lot 14c : navigateur en direct — état éphémère du tour, jamais dans le
+  // scrollback, la session ni le transcript rechargé.
+  const [direct, setDirect] = useState<DirectEtat | null>(null)
+  const directMasque = useRef(false)
   const [godmodeAttente, setGodmodeAttente] = useState(false)
   const [godmodeActif, setGodmodeActif] = useState(false)
   const [bulleSysteme, setBulleSysteme] = useState<string | null>(null)
@@ -391,6 +396,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     }
     if (cle === 'theme' && typeof valeur === 'string') memoriserTheme(valeur)
     if (cle === 'palette' && typeof valeur === 'string') memoriserPalette(valeur)
+    if (cle === 'navigateur_direct' && valeur === false) {
+      directMasque.current = true
+      setDirect(null)
+    }
     ecritureParametres.current = ecritureParametres.current
       .catch(() => undefined)
       .then(() => app.ParametresEcrire(cle, valeur))
@@ -569,6 +578,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     const desabonnements = [
       souscrire('pont:tour_debut', (d: Record<string, unknown> = {}) => {
         texteTour.current = ''
+        directMasque.current = false
+        setDirect(null)
         // Lot 9 : le résumé du matin part du pont, pas de la saisie — une
         // ligne utilisateur l'annonce dans la conversation.
         if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
@@ -592,6 +603,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       ),
       souscrire('pont:statut_efface', () => envoyer({ type: 'statutEfface' })),
       souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
+        setDirect(null)
         // Revue finale : tour_fin SANS meta (garde) — formaterMeta planterait
         // sur meta.temps ; le tour se termine quand même (bouton Arrêter,
         // suite), seul le pied de page méta est absent.
@@ -623,6 +635,36 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         // après un tour — le checkpoint vient de créer/mettre à jour la
         // session sur disque, la colonne gauche doit le refléter.
         void rafraichirSessions()
+      }),
+      souscrire('pont:navigateur_direct', (d: Record<string, unknown> = {}) => {
+        const etat = String(d.etat ?? '')
+        if (etat === 'fin') {
+          setDirect(null)
+          return
+        }
+        if (directMasque.current) return
+        if (etat === 'pause') {
+          setDirect({
+            etat: 'pause',
+            titre: '',
+            domaine: '',
+            image: '',
+            message: String(d.message ?? 'Pause : à toi de jouer dans Chrome'),
+          })
+          return
+        }
+        if (etat === 'actif') {
+          const image = typeof d.image === 'string' ? d.image : ''
+          const titre = typeof d.titre === 'string' ? d.titre : ''
+          const domaine = typeof d.domaine === 'string' ? d.domaine : ''
+          setDirect((avant) => ({
+            etat: 'actif',
+            titre: titre || (avant?.titre ?? ''),
+            domaine: domaine || (avant?.domaine ?? ''),
+            image,
+            message: '',
+          }))
+        }
       }),
       souscrire('pont:secret_bloque', () => {
         // Le message n'est jamais parti : on le retire de l'écran et on rend
@@ -679,6 +721,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         }),
       ),
       souscrire('pont:crash', (d: Record<string, unknown>) => {
+        setDirect(null)
         envoyer({ type: 'crash', tentative: Number(d.tentative ?? 0) })
         setRelance(Number(d.tentative ?? 0))
         // Lot stabilité : état épuisé du superviseur → bouton de relance
@@ -695,6 +738,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setSuiteProposee(false)
       }),
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
+        directMasque.current = false
+        setDirect(null)
         envoyer({ type: 'sessionChargee' })
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
@@ -1084,7 +1129,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [depot, joindre])
 
   const arreter = useCallback(() => {
+    // Lot 14c : clic sur Arrêter = bloc disparu aussitôt ; le nettoyage Go
+    // (cancel) continue en arrière-plan.
+    directMasque.current = true
+    setDirect(null)
     app.Arreter()
+  }, [])
+
+  const masquerDirect = useCallback(() => {
+    directMasque.current = true
+    setDirect(null)
+    app.MasquerDirect()
   }, [])
 
   const continuer = useCallback((valeur: boolean) => {
@@ -1363,6 +1418,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       etatMini === 'accord' ? 'Attend ton accord' : etatMini === 'ecrit' ? 'En train d’écrire…' : 'Au repos'
     return (
       <div className="ecran-mini" data-theme={parametres.theme} data-palette={parametres.palette}>
+        {direct && (
+          <div className="mini-direct">
+            <NavigateurDirect direct={direct} compact questionEnAttente={autorisation !== null || suiteProposee || godmodeAttente} surMasquer={masquerDirect} />
+          </div>
+        )}
         <button
           type="button"
           className="barre-mini"
@@ -1532,6 +1592,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             choixBloques={autorisation !== null || suiteProposee || godmodeAttente}
             surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
             lignesApercu={parametres.lignes_apercu ?? 3}
+            direct={direct}
+            compact={compact}
+            surMasquerDirect={masquerDirect}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && (

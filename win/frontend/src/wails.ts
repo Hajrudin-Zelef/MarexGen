@@ -70,6 +70,7 @@ interface AppWails {
   Authentifier(motDePasse: string): Promise<Reponse>
   EnvoyerMessage(texte: string): Promise<void>
   Arreter(): Promise<void>
+  MasquerDirect(): Promise<void>
   GodmodeDefinir(password: string, passwordCoffre: string, ancien: string): Promise<void>
   GodmodeDeverrouiller(password: string): Promise<void>
   GodmodeVerrouiller(): Promise<void>
@@ -182,6 +183,7 @@ export const app: AppWails = {
   Authentifier: (motDePasse) => bindings().Authentifier(motDePasse),
   EnvoyerMessage: (texte) => bindings().EnvoyerMessage(texte),
   Arreter: () => bindings().Arreter(),
+  MasquerDirect: () => bindings().MasquerDirect(),
   GodmodeDefinir: (p, c, a) => bindings().GodmodeDefinir(p, c, a),
   GodmodeDeverrouiller: (p) => bindings().GodmodeDeverrouiller(p),
   GodmodeVerrouiller: () => bindings().GodmodeVerrouiller(),

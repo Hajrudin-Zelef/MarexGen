@@ -1993,3 +1993,159 @@
   .accueil-hero { padding: 8px 16px 2px; gap: 10px; }
   .accueil-salutation { font-size: 24px; }
 }
+
+/* ── Lot 14c : navigateur de SAM en direct dans le chat ── */
+.navigateur-direct {
+  margin: 8px 0 12px;
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.direct-entete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--bordure-fine);
+}
+
+.direct-point {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e5484d;
+}
+
+.direct-titre {
+  font-weight: 700;
+  color: var(--texte);
+}
+
+.direct-titre-page {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--texte-secondaire);
+}
+
+.direct-domaine {
+  color: var(--texte-secondaire);
+  font-size: 11px;
+}
+
+.direct-actions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.direct-actions button,
+.direct-plein-entete button,
+.direct-ligne-compacte {
+  font: inherit;
+  font-size: 11.5px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 6px;
+  padding: 3px 8px;
+  cursor: pointer;
+}
+
+.direct-actions button:hover,
+.direct-plein-entete button:hover,
+.direct-ligne-compacte:hover {
+  border-color: var(--accent);
+}
+
+.direct-image-cadre {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 360px;
+  max-height: 360px;
+  overflow: hidden;
+  background: var(--fond-page);
+}
+
+.direct-image {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  cursor: default;
+}
+
+.direct-pause-message {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+}
+
+.direct-plein {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--fond);
+}
+
+.direct-plein-entete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.direct-plein-entete button {
+  margin-left: auto;
+}
+
+.direct-image-pleine {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  align-self: center;
+  object-fit: contain;
+  cursor: default;
+}
+
+.navigateur-direct-compact {
+  margin: 6px 0 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+
+.direct-ligne-compacte {
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.direct-pause-ligne {
+  display: inline-block;
+  color: var(--texte-secondaire);
+}
+
+.mini-direct {
+  width: 100%;
+  padding: 0 6px;
+}
+
+.mini-direct .navigateur-direct-compact {
+  margin: 0;
+}

@@ -41,6 +41,7 @@ CLES = (
     "choix_actifs",
     "prenom_accueil",
     "fond_halo",
+    "navigateur_direct",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -128,6 +129,7 @@ def parametres_defaut() -> dict:
         "choix_actifs": True,       # lot 14e : réponses en un clic (ligne CHOIX)
         "prenom_accueil": "",       # lot 14f : salutation de l'accueil (30 max)
         "fond_halo": True,          # lot 14f : fond avec halo de couleur
+        "navigateur_direct": True,  # lot 14c : voir le navigateur de SAM en direct
     }
 
 
@@ -211,6 +213,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "choix_actifs": brut.get("choix_actifs") if isinstance(brut.get("choix_actifs"), bool) else defauts["choix_actifs"],
         "prenom_accueil": _prenom_accueil(brut.get("prenom_accueil"), defauts["prenom_accueil"]),
         "fond_halo": brut.get("fond_halo") if isinstance(brut.get("fond_halo"), bool) else defauts["fond_halo"],
+        "navigateur_direct": brut.get("navigateur_direct") if isinstance(brut.get("navigateur_direct"), bool) else defauts["navigateur_direct"],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

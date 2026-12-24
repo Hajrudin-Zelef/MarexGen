@@ -17,6 +17,7 @@ import (
 	"embed"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -129,6 +130,9 @@ func main() {
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
+	if logPont != nil {
+		app.direct.DefinirJournal(func(ligne string) { _, _ = fmt.Fprintln(logPont, ligne) })
+	}
 	app.fenetre.definirCache(cache) // --cache : caché dès le départ
 	app.surTour = func(enCours bool) {
 		if enCours {
@@ -152,6 +156,7 @@ func main() {
 			runtime.WindowHide(ctx)
 		}
 		app.fenetre.definirCache(true)
+		app.suspendreDirect("fenêtre cachée")
 	}
 	quitter := func() {
 		arreterTray() // retirer l'icône avant de quitter
@@ -247,8 +252,9 @@ func main() {
 		},
 		OnStartup: func(ctx context.Context) {
 			relais.regler(ctx)
-			surveillant.Demarrer() // lance le pont, le relance en cas de crash
-			app.Demarrer()         // relais des événements pont → frontend
+			go app.direct.NettoyerAuDemarrage() // lot 14c : mxlive-* restants
+			surveillant.Demarrer()              // lance le pont, le relance en cas de crash
+			app.Demarrer()                      // relais des événements pont → frontend
 			app.demarrerRaccourci()
 			app.rappels.demarrer(stopSysteme)
 			go app.surveillerInactivite(stopSysteme)

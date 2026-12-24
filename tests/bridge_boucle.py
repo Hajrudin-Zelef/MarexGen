@@ -1190,6 +1190,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "choix_actifs": True,
         "prenom_accueil": "",
         "fond_halo": True,
+        "navigateur_direct": True,
     }
 
 
@@ -3382,7 +3383,7 @@ def test_createur_hajrudin_dans_les_deux_modes(pont):
     systeme = p.interpreter().system_message
     assert "Hajrudin Zelef" in systeme, "normal : nom du créateur"
     assert "fondateur de la société Marexsoft Corporation" in systeme
-    assert "Koffi" not in systeme, "aucun prénom imposé dans les consignes"
+    assert "AncienPrenom" not in systeme, "aucun prénom imposé dans les consignes"
     assert "Marexsoft Corporation" in systeme, "normal : société"
     assert systeme.index("Hajrudin Zelef") < systeme.index("SÉCURITÉ ("), \
         "normal : avant SÉCURITÉ"
@@ -3807,7 +3808,7 @@ def test_l14g_prenom_accueil_jamais_envoye_au_modele(pont):
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
     assert "Adama" not in systeme, "le prénom d'accueil n'est jamais envoyé au modèle"
-    assert "Koffi" not in systeme
+    assert "AncienPrenom" not in systeme
 
 
 # ═════════════════════════════════════════════════════════════════

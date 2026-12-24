@@ -16,6 +16,7 @@ import { extraireChoix, masquerChoix } from '../choix'
 import { app } from '../wails'
 import { Carte, carteNouvelleAContenu } from './Cartes'
 import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
+import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -27,6 +28,10 @@ interface ConversationProps {
   choixBloques?: boolean
   surRelancer?: (question: string) => void
   lignesApercu?: number
+  // Lot 14c : navigateur en direct (état éphémère du tour, jamais persisté).
+  direct?: DirectEtat | null
+  compact?: boolean
+  surMasquerDirect?: () => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -257,10 +262,22 @@ function decouperCartes(contenu: string): Segment[] {
   return segments
 }
 
+// Lot 14c : ligne entière « Sources : … » / « Source(s) : … » masquée à
+// l'affichage seulement quand des pastilles sont affichées (Copier et la
+// session gardent le texte d'origine). Une ligne qui ne commence pas par ce
+// libellé reste.
+export function masquerLigneSources(texte: string): string {
+  return texte
+    .split('\n')
+    .filter((ligne) => !/^\s*Source(?:\(s\)|s)?\s*:/i.test(ligne))
+    .join('\n')
+}
+
 const BlocAssistantFige = memo(function BlocAssistantFige({ contenu, masquerSources = false }: { contenu: string; masquerSources?: boolean }) {
+  const affiche = masquerSources ? masquerLigneSources(contenu) : contenu
   return (
     <div className="bloc-message bloc-assistant">
-      {decouperCartes(masquerPropositions(contenu)).map((segment, i) =>
+      {decouperCartes(masquerPropositions(affiche)).map((segment, i) =>
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           carteValide(segment.contenu) ? (
@@ -382,6 +399,9 @@ export default function Conversation({
   choixBloques = false,
   surRelancer,
   lignesApercu = 3,
+  direct = null,
+  compact = false,
+  surMasquerDirect,
 }: ConversationProps) {
   const blocs = etat.blocs
   const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
@@ -395,7 +415,26 @@ export default function Conversation({
     const estAssistant = bloc.genre === 'message' && bloc.role !== 'user'
     const estSortie = bloc.id.startsWith('sortie-')
     if (estAssistant || estSortie) {
-      const dernier = items[items.length - 1]
+      let dernier = items[items.length - 1]
+      // Lot 14c : une sortie console tardive après un refus appartient au
+      // groupe d'avant le refus (une seule ligne « 1 étape »).
+      if (estSortie && dernier?.genre === 'bloc' && dernier.bloc.id.startsWith('refus-')) {
+        let j = items.length - 1
+        while (j >= 0) {
+          const it = items[j]
+          if (it?.genre === 'bloc' && it.bloc.id.startsWith('refus-')) {
+            j -= 1
+            continue
+          }
+          break
+        }
+        const avant = items[j]
+        if (avant?.genre === 'groupe') {
+          avant.groupe.sorties.push(bloc)
+          avant.groupe.fin = i
+          dernier = avant
+        }
+      }
       if (dernier?.genre === 'groupe') {
         if (estAssistant) dernier.groupe.messages.push(bloc)
         else dernier.groupe.sorties.push(bloc)
@@ -501,12 +540,16 @@ export default function Conversation({
     }
     const estDerniere = groupe.messages.some((m) => blocs.indexOf(m) === dernierAssistant)
     const choix = extraireChoix(contenuComplet).choix
+    const sourcesAffichees = sourcesDesEtapes(etapes).length > 0
+    const directIci = estDernierGroupe && direct
+      ? <NavigateurDirect direct={direct} compact={compact} questionEnAttente={choixBloques} surMasquer={surMasquerDirect} />
+      : null
     if (vivant) {
       return (
         <div key={groupe.cle} className="reponse">
           {textes.map((texte, i) => (
             <div key={i} className="bloc-message bloc-assistant bloc-vivant">
-              {decouperCartes(texte).map((segment, j) =>
+              {decouperCartes(sourcesAffichees ? masquerLigneSources(texte) : texte).map((segment, j) =>
                 segment.genre === 'texte' ? (
                   <span key={j}>{segment.contenu}</span>
                 ) : segment.genre === 'carte' && carteValide(segment.contenu) ? (
@@ -519,6 +562,7 @@ export default function Conversation({
           ))}
           <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
           <RangeeSources etapes={etapes} />
+          {directIci}
         </div>
       )
     }
@@ -526,8 +570,9 @@ export default function Conversation({
       <div key={groupe.cle} className="reponse">
         <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={true} />
         <RangeeSources etapes={etapes} />
+        {directIci}
         {textesFiges.map((texte, i) => (
-          <BlocAssistantFige key={i} contenu={texte} masquerSources={sourcesDesEtapes(etapes).length > 0} />
+          <BlocAssistantFige key={i} contenu={texte} masquerSources={sourcesAffichees} />
         ))}
         {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
           !dernierArrete && choix.length > 0 && (

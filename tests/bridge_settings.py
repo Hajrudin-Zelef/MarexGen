@@ -123,6 +123,7 @@ def test_valeurs_valides_conservees():
         "choix_actifs": True,
         "prenom_accueil": "",
         "fond_halo": True,
+        "navigateur_direct": True,
     }
 
 
@@ -301,8 +302,15 @@ def test_l14f_prenom_accueil_et_fond_halo_valides():
     assert valider_parametres({"prenom_accueil": ""})["prenom_accueil"] == ""
     assert len(valider_parametres({"prenom_accueil": "y" * 50})["prenom_accueil"]) == 30
     assert valider_parametres({"prenom_accueil": 42})["prenom_accueil"] == ""
-    # Ancienne clé « prenom » (défaut « Koffi ») : ignorée, jamais rétablie.
-    assert "prenom" not in valider_parametres({"prenom": "Koffi"})
-    assert valider_parametres({"prenom": "Koffi"})["prenom_accueil"] == ""
+    # Ancienne clé « prenom » (défaut « AncienPrenom ») : ignorée, jamais rétablie.
+    assert "prenom" not in valider_parametres({"prenom": "AncienPrenom"})
+    assert valider_parametres({"prenom": "AncienPrenom"})["prenom_accueil"] == ""
     assert valider_parametres({"fond_halo": False})["fond_halo"] is False
     assert valider_parametres({"fond_halo": "non"})["fond_halo"] is True
+
+
+def test_l14c_navigateur_direct_defaut_valide_et_garde():
+    assert "navigateur_direct" in CLES
+    assert valider_parametres({})["navigateur_direct"] is True
+    assert valider_parametres({"navigateur_direct": False})["navigateur_direct"] is False
+    assert valider_parametres({"navigateur_direct": "non"})["navigateur_direct"] is True
