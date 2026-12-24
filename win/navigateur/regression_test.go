@@ -34,7 +34,7 @@ func TestCommandeCoupeeEnPetitsMorceaux(t *testing.T) {
 }
 
 func TestCommandeEnListePython(t *testing.T) {
-	occ := commandesBrowse(`subprocess.run(["browse", "navigate", url]) ; browse.exe click e12`)
+	occ := commandesBrowse(`subprocess.run(["browse", "navigate", url]) ; browse.exe click e12`, false)
 	if len(occ) != 2 || occ[0].cmd != "navigate" || occ[1].cmd != "click" {
 		t.Fatalf("occurrences = %+v", occ)
 	}
@@ -138,12 +138,17 @@ func TestImageDeScreenshotToutesFormes(t *testing.T) {
 	if err := os.WriteFile(fichier, jpeg, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	fichier2 := filepath.Join(dir, "autre image.jpeg")
+	if err := os.WriteFile(fichier2, jpeg, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	chemin, _ := json.Marshal(map[string]any{"path": fichier, "tab": 42})
 	for nom, sortie := range map[string]string{
 		"brut": string(jpeg), "base64": b64,
 		"json base64": `{"tab":42,"data":"` + b64 + `"}`,
 		"data url":    `{"image":"data:image/jpeg;base64,` + b64 + `"}`,
 		"fichier":     string(chemin),
+		"phrase":      "Saved to " + fichier2 + "\n",
 	} {
 		if got := imageDeScreenshot(sortie, dir); string(got) != string(jpeg) {
 			t.Errorf("%s : %v", nom, got)
@@ -162,5 +167,119 @@ func TestImageDeScreenshotToutesFormes(t *testing.T) {
 	}
 	if imageDeScreenshot(`{"ok":true}`, dir) != nil {
 		t.Error("réponse sans image acceptée")
+	}
+}
+
+// Code réellement écrit par SAM (essai Windows du 24/12) : une fonction Python.
+const fonctionSAM = "```python\nimport subprocess\ndef b(*args):\n    r = subprocess.run([\"browse\", *args], capture_output=True)\n    return r.stdout\n"
+
+func TestFonctionPythonDeSAM(t *testing.T) {
+	c := nouvelleConfig(t)
+	c.poserTabs(tabsJSON(ongletJSON("42", false, c.t0.Add(time.Second), "https://sam.test", "SAM")))
+	g := c.gestionnaire()
+	g.DebutTour()
+	g.Texte(fonctionSAM + "print(b(\"navigate\", \"https://sam.test\"))\n```")
+	attendre(t, "start", func() bool { return c.exec.aCommande("recording 42 start") })
+	g.Texte(fonctionSAM + "b(\"snapshot\", \"--tab\", \"291858038\")\n```")
+	if !g.etat().ids["291858038"] {
+		t.Fatal("id passé en argument séparé non retenu")
+	}
+	g.Texte(fonctionSAM + "b(\"recording\", \"42\", \"start\")\n```")
+	if !g.etat().repliForce {
+		t.Fatal("enregistrement de SAM non détecté")
+	}
+	g.FinTour("fin")
+	g.Attendre(time.Second)
+}
+
+func TestMotsCourantsSansBrowseIgnores(t *testing.T) {
+	c := nouvelleConfig(t)
+	g := c.gestionnaire()
+	g.DebutTour()
+	g.Texte("```python\nx.get(\"click\"); y = [\"press\"]\n```")
+	if c.exec.aCommande("tabs") || g.session != nil {
+		t.Fatal("capture lancée sans browse")
+	}
+}
+
+func TestPauseTenueJusquauBlocSuivant(t *testing.T) {
+	for _, morceau := range []int{1000, 7} {
+		c := nouvelleConfig(t)
+		g := c.gestionnaire()
+		g.DebutTour()
+		envoyer := func(s string) {
+			for len(s) > 0 {
+				n := min(morceau, len(s))
+				g.Texte(s[:n])
+				s = s[n:]
+			}
+		}
+		envoyer(fonctionSAM + "b(\"handoff\", \"Connecte-toi\", \"42\")\nprint(b(\"snapshot\", \"--tab\", \"42\"))\n")
+		if !g.etat().pause {
+			t.Fatalf("morceaux de %d : pause levée dans le même bloc", morceau)
+		}
+		envoyer("```\n")
+		if !g.etat().pause {
+			t.Fatal("pause levée avant la commande suivante")
+		}
+		envoyer(fonctionSAM + "b(\"handoff\", \"Le code\", \"42\")\nb(\"snapshot\")\n```\n")
+		if !g.etat().pause {
+			t.Fatal("second handoff : pause levée trop tôt")
+		}
+		envoyer("```bash\nbrowse snapshot --tab 42\n```")
+		if g.etat().pause {
+			t.Fatal("pause jamais levée")
+		}
+		g.FinTour("fin")
+		g.Attendre(time.Second)
+	}
+}
+
+func TestHandoffDansUnScriptExecute(t *testing.T) {
+	c := nouvelleConfig(t)
+	g := c.gestionnaire()
+	g.DebutTour()
+	g.Texte("```bash\nbrowse execute --tab 42 --code 'await handoff(\"Connecte-toi\")'\n")
+	if !g.etat().pause {
+		t.Fatal("handoff dans execute non détecté")
+	}
+	g.FinTour("fin")
+	g.Attendre(time.Second)
+}
+
+// Forme réelle de browse 0.5.2 : image écrite dans le fichier de --output.
+func TestRepliLitLeFichierPuisLeSupprime(t *testing.T) {
+	c := nouvelleConfig(t)
+	c.exec.executer = func(_ context.Context, args []string) (string, error) {
+		switch args[0] {
+		case "tabs":
+			return tabsJSON(ongletJSON("42", false, c.t0.Add(time.Second), "https://sam.test", "SAM")), nil
+		case "recording":
+			return "", errors.New("already recording")
+		case "screenshot":
+			return "ok", os.WriteFile(args[len(args)-1], jpegA, 0o600)
+		}
+		return "", nil
+	}
+	g := c.gestionnaire()
+	g.DebutTour()
+	g.Texte("browse navigate https://sam.test\n")
+	attendre(t, "image du repli", func() bool {
+		for _, ev := range c.col.evenements() {
+			if ev.Image != "" {
+				return true
+			}
+		}
+		return false
+	})
+	g.FinTour("fin")
+	if !g.Attendre(time.Second) {
+		t.Fatal("goroutine restante")
+	}
+	if e, _ := os.ReadDir(c.temp); len(e) != 0 {
+		t.Fatalf("images restantes : %v", e)
+	}
+	if c.exec.aCommande("cancel") {
+		t.Fatal("enregistrement de SAM annulé")
 	}
 }

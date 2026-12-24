@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
+
+var reCheminImage = regexp.MustCompile(`(?i)(?:[a-z]:[\\/]|/)[^\n"]*?\.jpe?g`)
 
 // imageDeScreenshot tire le JPEG de la réponse de `browse screenshot`, quelle
 // que soit sa forme : octets bruts, base64 (seul ou dans un JSON) ou chemin
@@ -56,6 +59,10 @@ func imageDeTexte(texte, dossierTemp string) []byte {
 			return ex.Ajouter(octets)
 		}
 		return nil
+	}
+	// « Saved to C:\…\x.jpg » : ne garder que le chemin.
+	if m := reCheminImage.FindString(texte); m != "" {
+		texte = m
 	}
 	ext := strings.ToLower(filepath.Ext(texte))
 	if (ext != ".jpg" && ext != ".jpeg") || !filepath.IsAbs(texte) {

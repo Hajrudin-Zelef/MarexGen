@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -228,7 +229,7 @@ func (o Onglet) Suivant(autre Onglet) bool {
 }
 
 var (
-	reTabCode     = regexp.MustCompile(`--tab(?:=|\s+)["']?([A-Za-z0-9_.:-]+)`)
+	reTabCode     = regexp.MustCompile(`--tab(?:=|\s+|["']\s*,\s*)["']?([A-Za-z0-9_.:-]+)`)
 	reTabEgal     = regexp.MustCompile(`\btab\s*[=:]\s*["']?([A-Za-z0-9_.:-]+)`)
 	reHandoffCode = regexp.MustCompile(`\bbrowse\s+handoff\b[^\n]*?\s+["']?([A-Za-z0-9_.:-]+)["']?\s*(?:$|\n)`)
 	reSortieTab   = regexp.MustCompile(`"tab"\s*:\s*"?([A-Za-z0-9_.:-]+)"?`)
@@ -279,7 +280,18 @@ func IDsDepuisSortie(sortie string) map[string]bool {
 	return ids
 }
 
-var reCommandeBrowse = regexp.MustCompile(`(?i)\bbrowse(?:\.(?:exe|cmd))?(?:\s+|["']\s*,\s*["'])(navigate|snapshot|click|fill|type|press|screenshot|network|console|recording|execute|handoff|tabs|status|install|pair|restart)\b`)
+var reCommandeBrowse = regexp.MustCompile(`(?i)\bbrowse(?:\.(?:exe|cmd))?(?:\s+|["']\s*,\s*["'])(navigate|snapshot|click|fill|type|press|screenshot|network|console|recording|execute|handoff|tabs|status|install|pair|restart|eval|hover|select|scroll|mouse|wait|reload)\b`)
+
+// reCommandeAssistant : SAM passe souvent par une petite fonction Python
+// (def b(*args): … ["browse", *args]) puis écrit b("navigate", …). Seulement
+// des mots propres à browse : « status » ou « type » entre guillemets sont trop
+// courants dans du code ordinaire.
+var reCommandeAssistant = regexp.MustCompile(`[(\[]\s*["'](navigate|snapshot|click|fill|press|screenshot|recording|handoff)["']`)
+
+// Dans un script `browse execute` : await handoff("…").
+var reHandoffScript = regexp.MustCompile(`\bhandoff\s*\(`)
+
+var reMotBrowse = regexp.MustCompile(`(?i)\bbrowse\b`)
 
 // occurrenceBrowse : une commande browse et sa position dans le texte.
 type occurrenceBrowse struct {
@@ -289,14 +301,24 @@ type occurrenceBrowse struct {
 }
 
 // commandesBrowse : commandes trouvées, dans l'ordre, en ligne de commande
-// (browse navigate) ou en liste Python (["browse", "navigate"]).
-func commandesBrowse(texte string) []occurrenceBrowse {
+// (browse navigate), en liste Python (["browse", "navigate"]) et, si
+// `assistant` (browse déjà vu dans le code), par fonction : b("navigate", …).
+func commandesBrowse(texte string, assistant bool) []occurrenceBrowse {
 	var out []occurrenceBrowse
 	for _, m := range reCommandeBrowse.FindAllStringSubmatchIndex(texte, -1) {
 		if len(m) < 4 {
 			continue
 		}
 		out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: strings.ToLower(texte[m[2]:m[3]])})
+	}
+	if assistant {
+		for _, m := range reCommandeAssistant.FindAllStringSubmatchIndex(texte, -1) {
+			out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: texte[m[2]:m[3]]})
+		}
+		for _, m := range reHandoffScript.FindAllStringIndex(texte, -1) {
+			out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: "handoff"})
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].pos < out[j].pos })
 	}
 	return out
 }

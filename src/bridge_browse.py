@@ -47,8 +47,13 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None):
             "l'id ; `--tab <id>` pour réutiliser ; `--json "
             "'{\"url\":...,\"allowedOrigins\":[...]}' pour restreindre le domaine, "
             "`readOnly:true` pour consulter sans toucher), `browse snapshot --tab "
-            "<id>` (refs e12), `browse click/fill/type/press e12 --tab <id>`, "
-            "`browse screenshot/network/console/recording --tab <id>`.",
+            "<id>` (refs e12), `browse click/fill/type e12 --tab <id>`, "
+            "`browse press Enter --tab <id>`, "
+            "`browse screenshot/network/console/recording --tab <id>`. "
+            "Défiler : `browse press PageDown --tab <id>` (`--count 3` pour aller "
+            "plus loin, `End`/`Home` pour le bas/haut ; lentement = plusieurs "
+            "appels avec une pause d'une seconde). Option inconnue : une seule "
+            "fois `browse <outil> --help`, jamais `browse --help` en boucle.",
             "HANDOFF Browse (login, 2FA, paiement, captcha/Cloudflare) : "
             "`browse handoff \"message\" <tab>` affiche une carte dans le "
             "navigateur — l'utilisateur fait la partie humaine puis clique "

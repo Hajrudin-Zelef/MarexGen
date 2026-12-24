@@ -40,6 +40,7 @@ def test_browse_paire_consignes_cli_exactes_et_handoff_humain():
     assert "browse status" in texte
     assert "browse snapshot" in texte
     assert "browse handoff" in texte
+    assert "browse press PageDown" in texte
     assert "Continue" in texte
     assert "allowedOrigins" in texte
     assert "captcha" in texte.lower()

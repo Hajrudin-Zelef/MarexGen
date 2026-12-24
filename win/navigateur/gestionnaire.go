@@ -36,13 +36,17 @@ const (
 type Gestionnaire struct {
 	opts Options
 
-	mu          sync.Mutex
-	tourActif   bool
-	suspendu    bool
-	debutTour   time.Time
-	ids         map[string]bool
-	pause       bool
-	pausePos    int
+	mu        sync.Mutex
+	tourActif bool
+	suspendu  bool
+	debutTour time.Time
+	ids       map[string]bool
+	pause     bool
+	pausePos  int
+	// blocPauseClos : le bloc de code du handoff est terminé
+	blocPauseClos bool
+	// vuBrowse : SAM a déjà cité browse (sa fonction Python reste définie)
+	vuBrowse    bool
 	repliForce  bool
 	vuRecording bool
 	ecranCoupe  bool
@@ -166,6 +170,7 @@ func (g *Gestionnaire) DebutTour() {
 	g.ids = map[string]bool{}
 	g.pause = false
 	g.pausePos = -1
+	g.blocPauseClos = false
 	g.repliForce = false
 	g.vuRecording = false
 	g.ecranCoupe = false
@@ -174,6 +179,18 @@ func (g *Gestionnaire) DebutTour() {
 	g.queueSortie = ""
 	g.sortieListe = false
 	g.mu.Unlock()
+}
+
+// blocClosApres : le bloc de code se ferme-t-il après `pos` dans ce texte ? Si
+// oui, `pos` avance jusqu'à cette fermeture.
+func blocClosApres(texte string, base int, pos *int) bool {
+	debut := max(*pos-base, 0)
+	i := strings.Index(texte[debut:], "```")
+	if i < 0 {
+		return false
+	}
+	*pos = base + debut + i
+	return true
 }
 
 func derniersOctets(s string, n int) string {
@@ -203,12 +220,21 @@ func (g *Gestionnaire) Texte(texte string) {
 	// (flux par petits bouts) doit rester reconnaissable.
 	g.queue = derniersOctets(combine, 128)
 
+	if !g.vuBrowse && reMotBrowse.MatchString(combine) {
+		g.vuBrowse = true // gardé d'un tour à l'autre, comme la fonction de SAM
+	}
+	// La pause ne se lève qu'au bloc de code SUIVANT : dans le même bloc, la
+	// commande d'après est écrite avant que l'utilisateur ait fini.
+	if g.pause && !g.blocPauseClos {
+		g.blocPauseClos = blocClosApres(combine, base, &g.pausePos)
+	}
+
 	for id := range IDsDepuisCode(combine) {
 		g.ids[id] = true
 	}
 
 	nouveaux := make([]occurrenceBrowse, 0, 4)
-	for _, occ := range commandesBrowse(combine) {
+	for _, occ := range commandesBrowse(combine, g.vuBrowse) {
 		debutAbs := base + occ.pos
 		// déjà traitée si elle finit entièrement dans l'ancienne queue
 		if base+occ.fin > g.pos-len(texte) {
@@ -227,11 +253,11 @@ func (g *Gestionnaire) Texte(texte string) {
 	for _, occ := range nouveaux {
 		startDetected = true
 		if occ.cmd == "handoff" {
-			if !g.pause {
-				g.pause = true
-				g.pausePos = occ.pos
-				pauseTriggered = true
-			}
+			// Aussi pour un second handoff pendant la pause : elle repart de là.
+			pauseTriggered = pauseTriggered || !g.pause
+			g.pause = true
+			g.pausePos = occ.pos
+			g.blocPauseClos = blocClosApres(combine, base, &g.pausePos)
 			continue
 		}
 		if occ.cmd == "recording" && !g.vuRecording {
@@ -239,7 +265,7 @@ func (g *Gestionnaire) Texte(texte string) {
 			g.repliForce = true
 			repliTriggered = true
 		}
-		if g.pause && occ.pos > g.pausePos {
+		if g.pause && g.blocPauseClos && occ.pos > g.pausePos {
 			g.pause = false
 		}
 	}
@@ -932,7 +958,13 @@ func (s *Session) derouler() {
 			s.imagesEnAttente()
 			if time.Since(dernierEssaiScreenshot) >= s.opts.IntervalleScreenshot {
 				dernierEssaiScreenshot = time.Now()
-				sortie, err := s.commande("screenshot", onglet.Tab, "--format", "jpeg")
+				// browse écrit l'image dans un fichier (--output) : le nôtre,
+				// lu puis supprimé aussitôt.
+				image := filepath.Join(s.opts.DossierTemp, "mxlive-"+nouvelUUID()+".jpg")
+				sortie, err := s.commande("screenshot", onglet.Tab, "--format", "jpeg",
+					"--quality", "50", "--output", image)
+				octets, errLecture := os.ReadFile(image)
+				_ = os.Remove(image)
 				if s.ctx.Err() != nil {
 					cause = s.causeLue()
 					if cause == "" {
@@ -944,7 +976,11 @@ func (s *Session) derouler() {
 					continue
 				}
 				var img []byte
-				if err == nil {
+				if errLecture == nil {
+					var ex ExtracteurJPEG
+					img = ex.Ajouter(octets)
+				}
+				if err == nil && img == nil {
 					img = imageDeScreenshot(sortie, s.opts.DossierTemp)
 				}
 				if err != nil || len(img) == 0 {
