@@ -127,6 +127,7 @@ from bridge_settings import Parametres
 from bridge_taches import Taches
 import bridge_resume
 import corpus
+from fichiers import extraire_chemins_cartes
 from rappels import Rappels
 
 # ── portable (Task 2) : redirection AppData via env, backend inchangé ──
@@ -2536,6 +2537,8 @@ class Pont:
             "lecture seule pour toi). Si ta réponse fait apparaître une tâche à suivre pour "
             "lui, propose-la sur une ligne seule : « TÂCHE PROPOSÉE : <texte court> » "
             "(3 au plus). Ne l'ajoute jamais toi-même : c'est l'utilisateur qui décide d'un clic.")
+        if self.parametres.get("mode_agent") != "chat":
+            lignes.append(self.consigne_fichiers())
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             details = ", ".join(
@@ -2546,6 +2549,31 @@ class Pont:
         if self.parametres.get("choix_actifs", True):
             lignes.append(CONSIGNE_CHOIX)
         return lignes
+
+    def consigne_fichiers(self) -> str:
+        """Lot 14j-2 : une seule entrée FICHIERS, fixe d'un tour à l'autre
+        (≤ 900 caractères hors chemins). Absente en mode Chat."""
+        python = sys.executable or "python"
+        script = os.path.join(RACINE, "src", "fichiers.py")
+        dossier = os.path.join(dossier_app(), "fichiers")
+        # Liste d'arguments et stdin UTF-8 : PowerShell/cmd abîment accents et
+        # guillemets.
+        return (
+            "FICHIERS : en Python. Lire (texte, code, PDF, Word) : "
+            f"print(subprocess.run([{python!r}, {script!r}, "
+            '"lire", chemin], '
+            'capture_output=True, text=True, encoding="utf-8").stdout) ; '
+            '5 500 caractères par appel, puis ajoute "--debut", "N" comme '
+            "indiqué en fin de sortie ; un seul appel par exécution. Créer "
+            '(texte, code, CSV, Markdown, PDF) : même appel avec "creer", nom et '
+            "input=contenu (un PDF s'écrit en Markdown) ; "
+            '"--dossier", d si demandé, sinon '
+            f"{dossier!r}. Jamais PowerShell pour ça. Ne dis « créé » que si "
+            "creer rend un chemin ; donne sa note s'il y en a une. Fichier "
+            "illisible : dis-le, n'invente jamais son contenu. Montre chaque "
+            'fichier créé en fin de réponse : :::carte {"type":"fichier",'
+            '"chemin":"<chemin rendu>"} ::: (10 au plus). Dans un document, '
+            "blocs de code avec ~~~, jamais ``` (exécuté).")
 
     def consignes_systeme(self) -> list:
         """Lot 8 : l'app Go relève l'état du PC (lecture seule) dans
@@ -2634,10 +2662,18 @@ class Pont:
                 print(self.bilan_temps(meta), file=sys.stderr, flush=True)
             self.cumuler_depense(meta)
             self.checkpointer(texte)
+            fichiers_tour = []
+            if repondu and self.historique:
+                dernier = self.historique[-1]
+                if isinstance(dernier, dict):
+                    fichiers_tour = extraire_chemins_cartes(
+                        str(dernier.get("agent") or ""))
             fin = {"name": "tour_fin", "meta": meta, "tour": cid,
                    "session": (self.session_active or {}).get("id")}
             if resume:
                 fin["resume_matin"] = True
+            if fichiers_tour:
+                fin["fichiers"] = fichiers_tour
             self.emettre(fin)
         except KeyboardInterrupt:
             if self.epoque_tour == epoque:

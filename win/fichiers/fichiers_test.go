@@ -2,10 +2,12 @@ package fichiers
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -333,4 +335,69 @@ func TestBlocJointSansTexte(t *testing.T) {
 	if got := ExtraireJoints(contenu); len(got) != 2 || got[0] != "/tmp/a.txt" || got[1] != "/tmp/dossier" {
 		t.Fatalf("bloc seul : %q", got)
 	}
+}
+
+func TestExtraireCartesFichierEtReparationBackslashes(t *testing.T) {
+	texte := `Voici le rapport.
+:::carte {"type":"fichier","chemin":"C:\Users\SAV\rapport.pdf"} :::
+Puis un autre :
+:::carte {"type":"fichier","chemin":"C:\\temp\\tableau.csv"} :::
+:::carte {"type":"fichier","chemin":"C:\\temp\\tableau.csv"} :::
+:::carte {"type":"fiche","titre":"X"} :::`
+	got := ExtraireCartesFichier(texte)
+	if len(got) != 2 || got[0] != `C:\Users\SAV\rapport.pdf` || got[1] != `C:\temp\tableau.csv` {
+		t.Fatalf("ExtraireCartesFichier = %#v", got)
+	}
+	// 10 fichiers au plus par réponse
+	var beaucoup []string
+	for i := 0; i < 15; i++ {
+		beaucoup = append(beaucoup, `:::carte {"type":"fichier","chemin":"C:\\temp\\f`+string(rune('a'+i))+`.txt"} :::`)
+	}
+	if n := len(ExtraireCartesFichier(strings.Join(beaucoup, "\n"))); n != 10 {
+		t.Fatalf("limite = %d, veux 10", n)
+	}
+}
+
+func TestProtegesPythonEtGoMemeListe(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		python, err = exec.LookPath("python")
+	}
+	if err != nil {
+		t.Skip("python absent pour comparer les règles")
+	}
+	noms := []string{
+		`C:\temp\coffre.enc.`,
+		`C:\temp\facture.envoi.pdf`, `C:\temp\.env`, `C:\temp\.env.local`,
+		`C:\temp\a.key`, `C:\temp\a.pem`, `C:\temp\secrets\x`, `C:\temp\coffre.enc`,
+		`C:\temp\printenv`, `C:\temp\mon.env.txt`, `C:\temp\marexgen_cle_x`,
+	}
+	code := "import sys, json; sys.path.insert(0, '../../src'); import fichiers; " +
+		"print(json.dumps([fichiers.est_protege(n) for n in " + fmtStrList(noms) + "]))"
+	cmd := exec.Command(python, "-c", code)
+	cmd.Dir = "."
+	sortie, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("python : %v", err)
+	}
+	var verifs []bool
+	if err := json.Unmarshal(bytes.TrimSpace(sortie), &verifs); err != nil {
+		t.Fatalf("sortie python = %q : %v", sortie, err)
+	}
+	for i, nom := range noms {
+		if verifs[i] != NomProtege(nom) {
+			t.Fatalf("désaccord Go/Python pour %q : Go=%v Python=%v", nom, NomProtege(nom), verifs[i])
+		}
+	}
+}
+
+func fmtStrList(liste []string) string {
+	out := "["
+	for i, s := range liste {
+		if i > 0 {
+			out += ","
+		}
+		out += "r'" + strings.ReplaceAll(s, "'", "") + "'"
+	}
+	return out + "]"
 }

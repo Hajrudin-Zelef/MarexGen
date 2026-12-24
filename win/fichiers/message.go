@@ -42,3 +42,36 @@ func ExtraireJoints(contenu string) []string {
 	}
 	return chemins
 }
+
+var reCarte = regexp.MustCompile(`(?s):::carte\s+(.*?)\s*:::`)
+var reCheminCarte = regexp.MustCompile(`"chemin"\s*:\s*"([^"]*)"`)
+var reTypeFichier = regexp.MustCompile(`"type"\s*:\s*"fichier"`)
+
+// cheminCarteFichier : répare le seul champ chemin (barres obliques inverses
+// de Windows) d'une carte {"type":"fichier","chemin":"…"}.
+func cheminCarteFichier(source string) string {
+	if m := reCheminCarte.FindStringSubmatch(source); m != nil && (reTypeFichier.MatchString(source) || strings.Contains(source, `"fichier"`)) {
+		brut := m[1]
+		return strings.ReplaceAll(brut, `\\`, `\`)
+	}
+	return ""
+}
+
+// ExtraireCartesFichier : chemins des cartes fichier d'une réponse
+// (assistant uniquement côté appelant), 10 au plus, sans doublon.
+func ExtraireCartesFichier(contenu string) []string {
+	var chemins []string
+	vus := map[string]bool{}
+	for _, m := range reCarte.FindAllStringSubmatch(contenu, -1) {
+		chemin := cheminCarteFichier(m[1])
+		if chemin == "" || vus[chemin] {
+			continue
+		}
+		vus[chemin] = true
+		chemins = append(chemins, chemin)
+		if len(chemins) >= 10 {
+			break
+		}
+	}
+	return chemins
+}

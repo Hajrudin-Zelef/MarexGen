@@ -35,7 +35,7 @@ import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { TailleContexte } from './components/BarreSaisie'
-import { ajouterFichiers, composerMessage, extraireBlocFichiers } from './pieces'
+import { ajouterFichiers, composerMessage, extraireBlocFichiers, extraireCartesFichier } from './pieces'
 import type { Collage, Fichier } from './pieces'
 import type { InfoFichier } from './wails'
 import Memoire from './components/panneaux/Memoire'
@@ -242,6 +242,29 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       return suite
     })
   }, [])
+  // Lot 14j-2 : résout des chemins déjà enregistrés par Go (cartes fichier
+  // de tour_fin / session rouverte) en identifiants d'aperçu.
+  const resoudreFichiers = useCallback((chemins: string[]) => {
+    const uniques = [...new Set(chemins.filter((c) => typeof c === 'string' && c))]
+    for (let i = 0; i < uniques.length; i += 20) {
+      const lot = uniques.slice(i, i + 20)
+      void Promise.resolve()
+        .then(() => app.DecrireFichiers(lot))
+        .then((infos) => {
+          if (!Array.isArray(infos)) return
+          memoriserFichiersConnus(infos.slice(0, lot.length).map((info, k) => ({
+            nom: info.nom,
+            taille: info.taille,
+            chemin: lot[k],
+            erreur: info.erreur ?? (info.id ? undefined : 'chemin non autorisé'),
+            id: info.id,
+            dossier: info.dossier,
+            executable: info.executable,
+          })))
+        })
+        .catch(() => undefined)
+    }
+  }, [memoriserFichiersConnus])
   const [collage, setCollage] = useState<Collage | null>(null) // lot 10 : texte copié
   const [avisSaisie, setAvisSaisie] = useState<string | null>(null)
   const [skillsActifs, setSkillsActifs] = useState<string[]>([])
@@ -639,6 +662,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (d.meta) {
           envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
         }
+        // Lot 14j-2 : chemins des cartes fichier de la réponse finale de SAM
+        // (Go les a enregistrés AVANT de relayer tour_fin).
+        if (Array.isArray(d.fichiers)) {
+          const chemins = (d.fichiers as unknown[]).filter((c): c is string => typeof c === 'string' && c !== '')
+          if (chemins.length > 0) resoudreFichiers(chemins)
+        }
         // Lot 14h : la session en cours est connue dès le premier message
         // (session vierge enregistrée au checkpoint) → ligne active + reprise.
         if (typeof d.session === 'string' && d.session) {
@@ -783,32 +812,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         // (jamais un chemin libre : Go refuse ce qu'il n'a pas vu).
         const cheminsSession: string[] = []
         for (const m of messages) {
+          if (m.role === 'assistant') {
+            for (const chemin of extraireCartesFichier(m.content)) cheminsSession.push(chemin)
+            continue
+          }
           const extrait = extraireBlocFichiers(m.content)
           if (!extrait) continue
           for (const f of extrait.fichiers) if (f.chemin) cheminsSession.push(f.chemin)
         }
-        if (cheminsSession.length > 0) {
-          // Go décrit 20 fichiers au plus par appel.
-          const uniques = [...new Set(cheminsSession)]
-          const lots: string[][] = []
-          for (let i = 0; i < uniques.length; i += 20) lots.push(uniques.slice(i, i + 20))
-          for (const lot of lots) void Promise.resolve()
-            .then(() => app.DecrireFichiers(lot))
-            .then((infos) => {
-              if (!Array.isArray(infos)) return
-              // même ordre que la demande ; un chemin refusé revient sans chemin
-              memoriserFichiersConnus(infos.slice(0, lot.length).map((i, k) => ({
-                nom: i.nom,
-                taille: i.taille,
-                chemin: lot[k],
-                erreur: i.erreur,
-                id: i.id,
-                dossier: i.dossier,
-                executable: i.executable,
-              })))
-            })
-            .catch(() => undefined)
-        }
+        if (cheminsSession.length > 0) resoudreFichiers(cheminsSession)
         envoyer({ type: 'chargerTranscript', messages })
         // Revue finale : le replay crée des blocs (arrivées de contenu) — sans
         // retourAuBas, le compteur nonVus sort gonflé du chargement et la
@@ -825,7 +837,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:ok', surOK),
     ]
     return () => desabonnements.forEach((desabonnement) => desabonnement())
-  }, [surOK, rafraichirSessions, memoriserFichiersConnus])
+  }, [surOK, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers])
 
   // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur) +
   // compétences (menu « + », M6 : le menu ne dépend plus d'une ouverture du panneau).

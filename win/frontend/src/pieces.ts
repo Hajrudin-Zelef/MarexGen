@@ -104,7 +104,7 @@ export interface BlocFichiers {
   fichiers: Fichier[]
 }
 
-function nomDeChemin(chemin: string): string {
+export function nomDeChemin(chemin: string): string {
   const morceaux = chemin.split(/[\\/]/)
   return morceaux[morceaux.length - 1] || chemin
 }
@@ -136,4 +136,58 @@ export function extraireBlocFichiers(contenu: string): BlocFichiers | null {
     })
   }
   return { texte: contenu.slice(0, idx), fichiers }
+}
+
+
+// ── Lot 14j-2 : cartes « fichier » de SAM ────────────────────────────────────
+export interface CarteFichierInfo {
+  chemin: string
+  nom: string
+}
+
+// Répare le SEUL champ chemin d'une carte {"type":"fichier",...} : les barres
+// obliques inverses de Windows rendent souvent le JSON invalide. Ne touche
+// jamais au reste du texte ; renvoie null si ce n'est pas une carte fichier.
+export function carteFichierDe(source: string): CarteFichierInfo | null {
+  let parse: Record<string, unknown> | null = null
+  try {
+    const d: unknown = JSON.parse(source)
+    if (d && typeof d === 'object' && !Array.isArray(d)) parse = d as Record<string, unknown>
+  } catch {
+    parse = null
+  }
+  const typeFichier = parse?.type === 'fichier' || /"type"\s*:\s*"fichier"/.test(source)
+  if (!typeFichier) return null
+  const m = /"chemin"\s*:\s*"([^"]*)"/.exec(source)
+  let chemin = ''
+  if (m) chemin = (m[1] ?? '').replace(/\\\\/g, '\\')
+  else if (typeof parse?.chemin === 'string') chemin = parse.chemin
+  if (!chemin) return null
+  return { chemin, nom: nomDeChemin(chemin) }
+}
+
+// Pendant l'écriture : le JSON peut être encore incomplet ; on extrait quand
+// même le nom du fichier en attente si le type fichier est déjà annoncé.
+export function carteFichierEnAttente(source: string): CarteFichierInfo | null {
+  const complete = carteFichierDe(source)
+  if (complete) return complete
+  if (!/"type"\s*:\s*"fichier"/.test(source)) return null
+  const m = /"chemin"\s*:\s*"([^"\n]*)/.exec(source)
+  if (!m || !m[1]) return null
+  const chemin = m[1].replace(/\\\\/g, '\\')
+  return { chemin, nom: nomDeChemin(chemin) }
+}
+
+// Chemins des cartes fichier d'une réponse assistant (10 au plus, dédoublonnés).
+export function extraireCartesFichier(contenu: string): string[] {
+  const chemins: string[] = []
+  const re = /:::carte\s+([\s\S]*?)\s*:::/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(contenu)) !== null) {
+    const carte = carteFichierDe(m[1] ?? '')
+    if (!carte || chemins.includes(carte.chemin)) continue
+    chemins.push(carte.chemin)
+    if (chemins.length >= 10) break
+  }
+  return chemins
 }

@@ -2513,3 +2513,25 @@
 @media (prefers-reduced-motion: reduce) {
   .direct-chargement-points { animation: none; }
 }
+
+/* ── Lot 14j-2 : carte « fichier » de SAM ── */
+.carte-fichier-en-attente {
+  margin: 6px 0 10px;
+  padding: 8px 12px;
+  border: 1px dashed var(--bordure);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  background: var(--surface);
+}
+.carte-fichier-introuvable {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  background: var(--surface-elevee);
+  filter: grayscale(0.6);
+}
+.carte-fichier-message { margin: 6px 0 10px; display: inline-flex; max-width: 100%; }

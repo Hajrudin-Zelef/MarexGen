@@ -4412,3 +4412,90 @@ describe('lot 14j-1 : fichiers, aperçu et « Ouvrir avec »', () => {
   })
 
 })
+
+describe('lot 14j-2 : carte « fichier » de SAM', () => {
+  beforeEach(() => {
+    vi.mocked(app.DecrireFichiers).mockReset()
+    vi.mocked(app.ApercuFichier).mockReset()
+    vi.mocked(app.TelechargerFichier).mockReset()
+    vi.mocked(app.OuvrirAvec).mockReset()
+    vi.mocked(app.AfficherDansDossier).mockReset()
+  })
+
+  it('pendant l’écriture : nom en attente ; après tour_fin : carte complète et aperçu', async () => {
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\rapport.pdf'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'f1', nom: 'rapport.pdf', chemin, taille: 1234 },
+    ] as never)
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'rapport.pdf', taille: 1234, type: 'pdf' })
+    emettre('tour_debut', {})
+    emettre('texte_delta', {
+      texte: 'Je crée le rapport.\n\n:::carte {"type":"fichier","chemin":"C:\\Users\\SAV\\rapport.pdf"} :::',
+    })
+    expect(await screen.findByText('rapport.pdf')).toBeTruthy()
+    expect(document.querySelector('.carte-fichier-en-attente')?.textContent).toContain('Fichier en attente')
+    expect(document.body.textContent).not.toContain(':::carte')
+    // pas encore de vrai composant de fichier pendant l'écriture
+    expect(screen.queryByRole('button', { name: 'Aperçu rapport.pdf' })).toBeNull()
+
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 }, fichiers: [chemin] })
+    await waitFor(() => expect(app.DecrireFichiers).toHaveBeenCalledWith([chemin]))
+    const bouton = await screen.findByRole('button', { name: 'Aperçu rapport.pdf' })
+    expect(document.querySelector('.carte-fichier-en-attente')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
+    fireEvent.click(bouton)
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu rapport.pdf' })
+    await waitFor(() => expect(dlg.querySelector('iframe.apercu-pdf')?.getAttribute('src')).toBe('/fichier/f1'))
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Fermer' }))
+  })
+
+  it('carte introuvable ou refusée : carte grise « Fichier introuvable »', async () => {
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\disparu.pdf'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { nom: 'disparu.pdf', chemin, taille: 0, erreur: 'chemin non autorisé' },
+    ] as never)
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: ':::carte {"type":"fichier","chemin":"C:\\Users\\SAV\\disparu.pdf"} :::' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 }, fichiers: [chemin] })
+    expect(await screen.findByText('Fichier introuvable')).toBeTruthy()
+    expect(document.querySelector('.carte-fichier-introuvable')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Aperçu disparu.pdf' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Ouvrir avec' })).toBeNull()
+  })
+
+  it('session rouverte : même carte depuis un message assistant (carte utilisateur ignorée)', async () => {
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\notes.csv'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'c1', nom: 'notes.csv', chemin, taille: 20 },
+    ] as never)
+    emettre('session_chargee', {
+      messages: [
+        { role: 'user', content: ':::carte {"type":"fichier","chemin":"C:\\Users\\SAV\\user.pdf"} :::' },
+        { role: 'assistant', content: 'Voici :\n:::carte {"type":"fichier","chemin":"C:\\Users\\SAV\\notes.csv"} :::' },
+      ],
+    })
+    const bouton = await screen.findByRole('button', { name: 'Aperçu notes.csv' })
+    expect(bouton).toBeTruthy()
+    // seul le chemin assistant est résolu (pas la carte du message utilisateur)
+    expect(app.DecrireFichiers).toHaveBeenCalledWith([chemin])
+    expect(screen.queryByRole('button', { name: 'Aperçu user.pdf' })).toBeNull()
+  })
+
+  it('exécutable : Afficher dans le dossier seulement', async () => {
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\outil.exe'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'e1', nom: 'outil.exe', chemin, taille: 10, executable: true },
+    ] as never)
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: ':::carte {"type":"fichier","chemin":"C:\\Users\\SAV\\outil.exe"} :::' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 }, fichiers: [chemin] })
+    await screen.findByRole('button', { name: 'Aperçu outil.exe' })
+    expect(screen.queryByRole('button', { name: 'Ouvrir avec' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher dans le dossier' }))
+    expect(app.AfficherDansDossier).toHaveBeenCalledWith('e1')
+  })
+})

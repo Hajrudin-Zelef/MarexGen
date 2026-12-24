@@ -13,7 +13,8 @@ import AutoFollow from '../scrollback/AutoFollow'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
-import { estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { carteFichierDe, carteFichierEnAttente, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import CarteFichier from './CarteFichier'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
 import { app } from '../wails'
 import { Carte, carteNouvelleAContenu } from './Cartes'
@@ -264,7 +265,7 @@ function decouperCartes(contenu: string): Segment[] {
       tampon.push(ligne)
     }
   }
-  if (dansCarte) segments.push({ genre: 'carte-en-cours', contenu: '' })
+  if (dansCarte) segments.push({ genre: 'carte-en-cours', contenu: json.join('\n') })
   else pousserTexte()
   return segments
 }
@@ -280,13 +281,37 @@ export function masquerLigneSources(texte: string): string {
     .join('\n')
 }
 
-const BlocAssistantFige = memo(function BlocAssistantFige({ contenu, masquerSources = false }: { contenu: string; masquerSources?: boolean }) {
+const BlocAssistantFige = memo(function BlocAssistantFige({
+  contenu,
+  masquerSources = false,
+  fichiersConnus,
+  surApercuFichier,
+  surOuvrirAvec,
+  surAfficherDossier,
+}: {
+  contenu: string
+  masquerSources?: boolean
+  fichiersConnus?: Record<string, Fichier>
+  surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
+  surOuvrirAvec?: (f: Fichier) => void
+  surAfficherDossier?: (f: Fichier) => void
+}) {
   const affiche = masquerSources ? masquerLigneSources(contenu) : contenu
   return (
     <div className="bloc-message bloc-assistant">
       {decouperCartes(masquerPropositions(affiche)).map((segment, i) =>
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
+          carteFichierDe(segment.contenu) ? (
+            <CarteFichier
+              key={i}
+              source={segment.contenu}
+              fichiersConnus={fichiersConnus}
+              surApercuFichier={surApercuFichier}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
+          ) :
           carteValide(segment.contenu) ? (
             <Carte key={i} source={segment.contenu} />
           ) : (
@@ -297,7 +322,19 @@ const BlocAssistantFige = memo(function BlocAssistantFige({ contenu, masquerSour
             </div>
           )
         ) : segment.genre === 'carte-en-cours' ? (
-          <p key={i} className="carte-en-preparation">Carte en préparation…</p>
+          carteFichierEnAttente(segment.contenu) ? (
+            <CarteFichier
+              key={i}
+              source={segment.contenu}
+              enAttente
+              fichiersConnus={fichiersConnus}
+              surApercuFichier={surApercuFichier}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
+          ) : (
+            <p key={i} className="carte-en-preparation">Carte en préparation…</p>
+          )
         ) : (
           <ReactMarkdown
             key={i}
@@ -623,6 +660,26 @@ export default function Conversation({
               {decouperCartes(sourcesAffichees ? masquerLigneSources(texte) : texte).map((segment, j) =>
                 segment.genre === 'texte' ? (
                   <span key={j}>{segment.contenu}</span>
+                ) : segment.genre === 'carte' && carteFichierDe(segment.contenu) ? (
+                  <CarteFichier
+                    key={j}
+                    source={segment.contenu}
+                    enAttente
+                    fichiersConnus={fichiersConnus}
+                    surApercuFichier={surApercuFichier}
+                    surOuvrirAvec={surOuvrirAvec}
+                    surAfficherDossier={surAfficherDossier}
+                  />
+                ) : segment.genre === 'carte-en-cours' && carteFichierEnAttente(segment.contenu) ? (
+                  <CarteFichier
+                    key={j}
+                    source={segment.contenu}
+                    enAttente
+                    fichiersConnus={fichiersConnus}
+                    surApercuFichier={surApercuFichier}
+                    surOuvrirAvec={surOuvrirAvec}
+                    surAfficherDossier={surAfficherDossier}
+                  />
                 ) : segment.genre === 'carte' && carteValide(segment.contenu) ? (
                   <Carte key={j} source={segment.contenu} />
                 ) : (
@@ -643,7 +700,15 @@ export default function Conversation({
         <RangeeSources etapes={etapes} />
         {directIci}
         {textesFiges.map((texte, i) => (
-          <BlocAssistantFige key={i} contenu={texte} masquerSources={sourcesAffichees} />
+          <BlocAssistantFige
+            key={i}
+            contenu={texte}
+            masquerSources={sourcesAffichees}
+            fichiersConnus={fichiersConnus}
+            surApercuFichier={surApercuFichier}
+            surOuvrirAvec={surOuvrirAvec}
+            surAfficherDossier={surAfficherDossier}
+          />
         ))}
         {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
           !dernierArrete && choix.length > 0 && (

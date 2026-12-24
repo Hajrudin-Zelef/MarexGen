@@ -517,3 +517,34 @@ def test_l14g_panne_d_analyse_donne_une_alerte(monkeypatch):
     monkeypatch.setattr(bridge_autorisations, "_analyser", panne)
     assert analyser_action_sensible("print(1)", "python") == (
         "commande impossible à analyser", "print(1)")
+
+
+def test_l14j2_fichiers_py_creer_ecrit_lire_non_et_variable_ecrit():
+    ecrit = [
+        "import subprocess, sys\nsubprocess.run([sys.executable, r'C:\\MarexGen\\src\\fichiers.py', 'creer', 'rapport.md'], input='x')",
+        "subprocess.run(['python', 'src/fichiers.py', \"creer\", 'notes.csv'])",
+        "os.system('python src/fichiers.py creer rapport.pdf')",
+        "cmd = 'lire'\nsubprocess.run(['python', 'src/fichiers.py', cmd, 'x.txt'])",
+        "subprocess.run(['python', 'src/fichiers.py', sous_commande])",
+        "sous = 'creer'\nsubprocess.run(['python', 'src/fichiers.py', sous])",
+        "script = 'src/fichiers.py'\nsubprocess.run(['python', script, 'creer', 'x.md'])",
+        "script = 'src/fichiers.py'\nsubprocess.run(['python', script, action, 'x.md'])",
+        "s = 'src/fichiers.py'\nsubprocess.run(['python', s, 'lire', 'a'])\nsubprocess.run(['python', s, x])",
+        "s = 'src/fichiers.py'\nsubprocess.run(['python', s, 'lire', 'a'])\nos.system(f'python {s} {x} b')",
+        "subprocess.run([py, 'src/fichiers.py', 'lire', 'a'])\nsubprocess.run([py, 'src/fichiers.py', 'creer', 'b.md'])",
+        "F = ['python', 'src/fichiers.py']\nsubprocess.run(F + ['creer', 'b.md'])",
+    ]
+    for code in ecrit:
+        assert semble_ecriture(code, "python") is True, code
+    lecture = [
+        "subprocess.run([sys.executable, 'src/fichiers.py', 'lire', 'notes.txt'])",
+        "import subprocess\nsubprocess.run(['python', 'src/fichiers.py', \"lire\", 'rapport.pdf', '--debut', '20000'])",
+        "os.system('python src/fichiers.py lire notes.txt')",
+        "import subprocess\nscript = r'C:\\MarexGen\\src\\fichiers.py'\nprint(subprocess.run(['python', script, 'lire', 'a.pdf']).stdout)",
+        "for n in ('0', '5500'):\n    print(subprocess.run([py, 'src/fichiers.py', 'lire', p, '--debut', n]).stdout)",
+        "open('mes_fichiers.py').read()",
+    ]
+    for code in lecture:
+        assert semble_ecriture(code, "python") is False, code
+    assert semble_ecriture('& "C:/py.exe" "C:/M/src/fichiers.py" lire "a b.txt"', "powershell") is False
+    assert semble_ecriture('& "C:/py.exe" "C:/M/src/fichiers.py" creer "a.md"', "powershell") is True

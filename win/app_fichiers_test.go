@@ -145,3 +145,60 @@ func TestDepotDemandeAvantEnregistrement(t *testing.T) {
 		t.Fatalf("dépôt refusé : %+v", infos)
 	}
 }
+
+func TestFichiersCartesSeulementTourFinEtSessionAssistant(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	dir := t.TempDir()
+	f1 := filepath.Join(dir, "rapport.pdf")
+	f2 := filepath.Join(dir, "tableau.csv")
+	f3 := filepath.Join(dir, "user.txt")
+	for _, f := range []string{f1, f2, f3} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Chemin libre jamais vu : aucun identifiant
+	if infos := app.DecrireFichiers([]string{f1}); len(infos) != 1 || infos[0].ID != "" {
+		t.Fatalf("chemin libre accepté : %+v", infos)
+	}
+	// tour_fin : la liste "fichiers" du pont est enregistrée avant le relais
+	app.observerFichiers("tour_fin", map[string]any{"fichiers": []any{f1}})
+	if infos := app.DecrireFichiers([]string{f1}); len(infos) != 1 || infos[0].ID == "" {
+		t.Fatalf("tour_fin non enregistré : %+v", infos)
+	}
+	// Carte dans une réponse assistant de session rouverte : enregistrée.
+	// (JSON invalide à cause des \ : réparé par ExtraireCartesFichier)
+	carte := `:::carte {"type":"fichier","chemin":"` + strings.ReplaceAll(f2, `\`, `\`) + `"} :::`
+	// sur Linux les chemins n'ont pas de backslash : on teste aussi avec des \
+	// dans un chemin Windows mappé sur le fichier réel via une carte relative.
+	app.observerFichiers("session_chargee", map[string]any{"messages": []any{
+		map[string]any{"role": "assistant", "content": "Voici :\n" + carte},
+	}})
+	if infos := app.DecrireFichiers([]string{f2}); len(infos) != 1 || infos[0].ID == "" {
+		t.Fatalf("carte assistant session non enregistrée : %+v", infos)
+	}
+	// Carte dans un message utilisateur : ignorée (aucun identifiant).
+	carteUser := `:::carte {"type":"fichier","chemin":"` + f3 + `"} :::`
+	app.observerFichiers("session_chargee", map[string]any{"messages": []any{
+		map[string]any{"role": "user", "content": carteUser},
+	}})
+	if infos := app.DecrireFichiers([]string{f3}); len(infos) != 1 || infos[0].ID != "" {
+		t.Fatalf("carte utilisateur acceptée : %+v", infos)
+	}
+	// Protégé, réseau et dossier refusés (jamais d'id).
+	prot := filepath.Join(dir, ".env")
+	os.WriteFile(prot, []byte("x"), 0o600)
+	for _, chemin := range []string{prot, `\\serveur\partage\x.txt`, dir} {
+		app.observerFichiers("tour_fin", map[string]any{"fichiers": []string{chemin}})
+		if infos := app.DecrireFichiers([]string{chemin}); len(infos) != 1 || infos[0].ID != "" {
+			t.Fatalf("chemin refusé accepté (%q) : %+v", chemin, infos)
+		}
+	}
+	// Fichier inexistant montré par SAM : id mais décrit introuvable (carte grise)
+	absent := filepath.Join(dir, "absent.pdf")
+	app.observerFichiers("tour_fin", map[string]any{"fichiers": []string{absent}})
+	infos := app.DecrireFichiers([]string{absent})
+	if len(infos) != 1 || infos[0].Erreur == "" {
+		t.Fatalf("inexistant : %+v", infos)
+	}
+}

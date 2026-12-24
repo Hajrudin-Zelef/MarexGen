@@ -27,31 +27,53 @@ func (a *App) marquerFichiersChoisis(chemins []string) {
 	}
 }
 
-// observerFichiers : à la réouverture d'une session, Go enregistre les
-// chemins du bloc joint exact (messages lus depuis le pont, jamais du front).
+// observerFichiers : Go enregistre les chemins de confiance venant du pont
+// (session rouverte : bloc joint utilisateur + cartes fichier des réponses
+// assistant ; tour_fin : liste "fichiers" de la réponse finale de SAM).
+// Jamais les cartes d'un message utilisateur, jamais un chemin du frontend.
 func (a *App) observerFichiers(nom string, ev map[string]any) {
-	if nom != "session_chargee" {
-		return
-	}
-	var messages []map[string]any
-	switch v := ev["messages"].(type) {
-	case []map[string]any:
-		messages = v
-	case []any:
-		for _, item := range v {
-			if m, ok := item.(map[string]any); ok {
-				messages = append(messages, m)
+	reg := a.registreFichiers()
+	switch nom {
+	case "tour_fin":
+		switch liste := ev["fichiers"].(type) {
+		case []string:
+			for _, chemin := range liste {
+				_, _ = reg.MarquerVu(chemin)
+			}
+		case []any:
+			for _, item := range liste {
+				if chemin, ok := item.(string); ok {
+					_, _ = reg.MarquerVu(chemin)
+				}
 			}
 		}
-	}
-	reg := a.registreFichiers()
-	for _, m := range messages {
-		if role, _ := m["role"].(string); role != "user" {
-			continue
+	case "session_chargee":
+		var messages []map[string]any
+		switch v := ev["messages"].(type) {
+		case []map[string]any:
+			messages = v
+		case []any:
+			for _, item := range v {
+				if m, ok := item.(map[string]any); ok {
+					messages = append(messages, m)
+				}
+			}
 		}
-		contenu, _ := m["content"].(string)
-		for _, chemin := range fichiers.ExtraireJoints(contenu) {
-			_, _ = reg.MarquerVu(chemin)
+		for _, m := range messages {
+			contenu, _ := m["content"].(string)
+			role, _ := m["role"].(string)
+			if role == "assistant" {
+				for _, chemin := range fichiers.ExtraireCartesFichier(contenu) {
+					_, _ = reg.MarquerVu(chemin)
+				}
+				continue
+			}
+			if role != "user" {
+				continue
+			}
+			for _, chemin := range fichiers.ExtraireJoints(contenu) {
+				_, _ = reg.MarquerVu(chemin)
+			}
 		}
 	}
 }

@@ -9,6 +9,7 @@ import _thread
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -3519,7 +3520,7 @@ def test_l13_consigne_web_roles_et_interrupteur(pont, monkeypatch):
     p.reponse(3)
     p.push({"name": "send", "id": 4, "texte": "bonjour"})
     p.reponse(4)
-    p.nom("tour_fin", depuis=0)
+    p.nom("tour_fin", depuis=1)
     assert "RECHERCHE WEB RAPIDE" not in p.interpreter().system_message
 
 
@@ -4295,3 +4296,130 @@ def test_l14j_protection_du_code_inchangee():
     assert code_touche_fichier_protege("open('x.key')")
     assert code_touche_fichier_protege("open('prod.env')")
     assert code_touche_fichier_protege("print(os.environ['API'])")
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14j-2 : permissions de l'outil fichiers.py
+# ═════════════════════════════════════════════════════════════════
+def test_l14j2_permissions_fichiers_creer_et_lire(pont):
+    code_creer = ("import subprocess, sys\n"
+                  "subprocess.run([sys.executable, r'C:\\MarexGen\\src\\fichiers.py', "
+                  "'creer', 'rapport.md'], input='bonjour')")
+    code_lire = ("import subprocess, sys\n"
+                 "subprocess.run([sys.executable, r'C:\\MarexGen\\src\\fichiers.py', "
+                 "'lire', 'notes.txt'])")
+
+    # Plan : le volet s'ouvre pour creer ; un refus n'exécute pas le code.
+    p = pont(interpreter=FauxInterpreterCode(code=code_creer))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "lecture"})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "crée un fichier"})
+    p.reponse(3)
+    demande = p.nom("autorisation_demandee")
+    assert demande["permission"] == "lecture"
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
+    p.reponse(4)
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+    assert compte(p, "refus") >= 1
+    p.fermer()
+
+    # Build : volet ouvert, l'accord laisse le tour se terminer.
+    p2 = pont(interpreter=FauxInterpreterCode(code=code_creer))
+    authentifier(p2, 1)
+    p2.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "ecriture"})
+    p2.reponse(2)
+    p2.push({"name": "send", "id": 3, "texte": "crée un fichier"})
+    p2.reponse(3)
+    p2.nom("autorisation_demandee")
+    p2.push({"name": "autorisation_reponse", "id": 4, "autoriser": True})
+    p2.reponse(4)
+    assert p2.nom("tour_fin")["meta"]["repondu"] is True
+    p2.fermer()
+
+    # Auto : aucune demande, le tour passe directement.
+    p3 = pont(interpreter=FauxInterpreterCode(code=code_creer))
+    authentifier(p3, 1)
+    p3.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p3.reponse(2)
+    p3.push({"name": "send", "id": 3, "texte": "crée un fichier"})
+    p3.reponse(3)
+    assert p3.nom("tour_fin")["meta"]["repondu"] is True
+    assert compte(p3, "autorisation_demandee") == 0
+    p3.fermer()
+
+    # Lire : passe dans les trois permissions, sans volet.
+    for permission in ("lecture", "ecriture", "auto"):
+        pl = pont(interpreter=FauxInterpreterCode(code=code_lire))
+        authentifier(pl, 1)
+        pl.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": permission})
+        pl.reponse(2)
+        pl.push({"name": "send", "id": 3, "texte": "lis le fichier"})
+        pl.reponse(3)
+        fin = pl.nom("tour_fin")
+        assert fin["meta"]["repondu"] is True, permission
+        assert compte(pl, "autorisation_demandee") == 0, permission
+        pl.fermer()
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14j-2 : consigne FICHIERS et liste fichiers de tour_fin
+# ═════════════════════════════════════════════════════════════════
+def test_l14j2_consigne_fichiers_stable_bornee_et_absente_en_chat(pont):
+    import os as _os
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    lignes = [l for l in systeme.splitlines() if l.startswith("- FICHIERS :")]
+    assert len(lignes) == 1
+    ligne = lignes[0]
+    for attendu in ("lire", "creer", ":::carte", "~~~", "fichiers"):
+        assert attendu in ligne, attendu
+    # 900 caractères au plus hors chemins (chemins entre guillemets retirés)
+    sans_chemins = re.sub(r'"[^"]*[\\\\/][^"]*"', '""', ligne)
+    assert len(sans_chemins) <= 900 + 3  # préfixe "- " compté par le prompt
+    assert "Ne dis « créé » que si creer rend un chemin" in ligne
+    assert "n'invente jamais son contenu" in ligne
+    # stable d'un tour à l'autre
+    p.push({"name": "send", "id": 3, "texte": "encore"})
+    p.reponse(3)
+    p.nom("tour_fin", depuis=1)
+    lignes2 = [l for l in p.interpreter().system_message.splitlines()
+               if l.startswith("- FICHIERS :")]
+    assert lignes2 == [ligne]
+    p.fermer()
+
+    # Mode Chat : aucune consigne FICHIERS
+    pc = pont()
+    authentifier(pc, 1)
+    pc.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
+    pc.reponse(2)
+    pc.push({"name": "send", "id": 3, "texte": "bonjour"})
+    pc.reponse(3)
+    pc.nom("tour_fin")
+    assert "FICHIERS :" not in pc.interpreter().system_message
+    pc.fermer()
+
+
+def test_l14j2_tour_fin_liste_fichiers_depuis_carte(pont):
+    reponse = ('Voici le rapport.\n:::carte {"type":"fichier","chemin":"C:\\\\temp\\\\rapport.pdf"} :::\n'
+               'Et un second :\n:::carte {"type":"fichier","chemin":"C:\\Users\\SAV\\tableau.csv"} :::')
+    p = pont(interpreter=FauxInterpreter(chunks_pour={"fichiers": chunks_message(reponse)}))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "fichiers"})
+    p.reponse(2)
+    fin = p.nom("tour_fin")
+    assert fin["fichiers"] == [r"C:\temp\rapport.pdf", r"C:\Users\SAV\tableau.csv"]
+    p.fermer()
+
+    # Sans carte : pas de champ fichiers
+    p2 = pont(interpreter=FauxInterpreter())
+    authentifier(p2, 1)
+    p2.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p2.reponse(2)
+    assert "fichiers" not in p2.nom("tour_fin")
+    p2.fermer()

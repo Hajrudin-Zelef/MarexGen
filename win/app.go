@@ -321,11 +321,13 @@ func (a *App) distribuer(ev map[string]any) {
 	a.dernierEvenement = time.Now()
 	a.mu.Unlock()
 	nom, _ := ev["name"].(string)
+	// Lot 14j-2 : enregistrer les chemins montrés par SAM AVANT de relayer
+	// tour_fin/session_chargee au frontend (DecrireFichiers les voit déjà vus).
+	a.observerFichiers(nom, ev)
 	a.emetteur.Emit("pont:"+nom, ev)
 	a.nourrirTourTelephone(nom, ev)
 	a.noterEvenementFenetre(nom, ev)
 	a.observerDirect(nom, ev)
-	a.observerFichiers(nom, ev)
 	if id, ok := idDeCorrelation(ev); ok {
 		a.mu.Lock()
 		dest := a.enAttente[id]

@@ -63,3 +63,29 @@ describe('lot 14j-1 : bloc joint exact et types', () => {
     expect(urlFichier('abc 123')).toBe('/fichier/abc%20123')
   })
 })
+
+import { carteFichierDe, extraireCartesFichier } from './pieces'
+
+describe('lot 14j-2 : carte fichier, barres obliques inverses', () => {
+  it('répare le seul champ chemin si le JSON est invalide', () => {
+    const brut = '{"type":"fichier","chemin":"C:\\Users\\SAV\\rapport.pdf"}'
+    expect(() => JSON.parse(brut)).toThrow()
+    expect(carteFichierDe(brut)).toEqual({ chemin: 'C:\\Users\\SAV\\rapport.pdf', nom: 'rapport.pdf' })
+    expect(carteFichierDe('{"type":"fichier","chemin":"C:\\\\temp\\\\a.csv"}')).toEqual({
+      chemin: 'C:\\temp\\a.csv', nom: 'a.csv',
+    })
+    expect(carteFichierDe('{"type":"fiche","titre":"x"}')).toBeNull()
+    expect(carteFichierDe('pas une carte')).toBeNull()
+  })
+
+  it('extrait les chemins des cartes d’une réponse, 10 au plus, dédoublonnés', () => {
+    const texte = ':::carte {"type":"fichier","chemin":"C:\\a\\1.pdf"} :::\n' +
+      ':::carte {"type":"fichier","chemin":"C:\\a\\1.pdf"} :::\n' +
+      ':::carte {"type":"fichier","chemin":"C:\\\\a\\\\2.csv"} :::\n' +
+      ':::carte {"type":"fiche","titre":"x"} :::'
+    expect(extraireCartesFichier(texte)).toEqual(['C:\\a\\1.pdf', 'C:\\a\\2.csv'])
+    const beaucoup = Array.from({ length: 14 }, (_, i) =>
+      `:::carte {"type":"fichier","chemin":"C:\\\\t\\\\f${i}.txt"} :::`).join('\n')
+    expect(extraireCartesFichier(beaucoup)).toHaveLength(10)
+  })
+})

@@ -88,6 +88,73 @@ _PATTERNS_SQL = re.compile(
     r"(?<![\w])(insert|update|delete|drop|create|alter|truncate|grant|revoke)\b", re.IGNORECASE)
 
 
+# Lot 14j-2 : l'outil src/fichiers.py. « creer » est une écriture, « lire »
+# n'en est pas une ; si la sous-commande n'est pas lisible : écriture.
+_RE_FICHIERS_PY = re.compile(r"(?<![\w-])fichiers\.py\b", re.IGNORECASE)
+_RE_FICHIERS_SHELL = re.compile(r"""(?<![\w-])fichiers\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+
+
+def _shell_fichiers_lire(texte):
+    appels = _RE_FICHIERS_SHELL.findall(texte)
+    return len(appels) == len(_RE_FICHIERS_PY.findall(texte)) and all(a == "lire" for a in appels)
+
+
+def _verdict_fichiers(texte):
+    """None : fichiers.py absent ; True : écriture ou incertain ; False : que des « lire »."""
+    if not _RE_FICHIERS_PY.search(texte):
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")       # 'C:\\M' : échappement inconnu
+            arbre = ast.parse(texte)
+    except (SyntaxError, ValueError):
+        return not _shell_fichiers_lire(texte)
+
+    def cite(noeud):
+        return isinstance(noeud, ast.Constant) and isinstance(noeud.value, str) \
+            and bool(_RE_FICHIERS_PY.search(noeud.value))
+
+    def est_script(noeud):
+        # chemin direct, os.path.join(…, "fichiers.py"), str(Path(…) / "fichiers.py")
+        return (isinstance(noeud, ast.Name) and noeud.id in noms) or (
+            not isinstance(noeud, (ast.List, ast.Tuple)) and any(cite(n) for n in ast.walk(noeud)))
+
+    noms = set()                      # variables qui tiennent le chemin du script
+    scripts_nommes = set()
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                and not isinstance(n.value, (ast.List, ast.Tuple)) \
+                and any(cite(x) and _RE_FICHIERS_PY.search(x.value).end() == len(x.value.rstrip())
+                        for x in ast.walk(n.value)) \
+                and not any(isinstance(x, (ast.List, ast.Tuple)) for x in ast.walk(n.value)):
+            noms.add(n.targets[0].id)
+            scripts_nommes.update(id(x) for x in ast.walk(n.value) if cite(x))
+    vus, appels = set(scripts_nommes), 0
+    for n in ast.walk(arbre):
+        if not isinstance(n, (ast.List, ast.Tuple)):
+            continue
+        for i, element in enumerate(n.elts):
+            if not est_script(element):
+                continue
+            suivant = n.elts[i + 1] if i + 1 < len(n.elts) else None
+            if not (isinstance(suivant, ast.Constant) and suivant.value == "lire"):
+                return True
+            appels += 1
+            vus.update(id(x) for x in ast.walk(element) if cite(x))
+    # Reste : le script cité ailleurs (os.system("… fichiers.py lire …")).
+    for n in ast.walk(arbre):
+        if cite(n) and id(n) not in vus:
+            if not _shell_fichiers_lire(n.value):
+                return True
+            appels += 1
+    # Variable du script utilisée hors d'une liste (f-string, concaténation).
+    usages = sum(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in noms
+                 for n in ast.walk(arbre))
+    en_liste = sum(isinstance(e, ast.Name) and e.id in noms for n in ast.walk(arbre)
+                   if isinstance(n, (ast.List, ast.Tuple)) for e in n.elts)
+    return appels == 0 or usages != en_liste
+
+
 def semble_ecriture(code: str, langage: str = "") -> bool:
     """True si le bloc ressemble à une écriture (fichier, suppression,
     installation, mutation SQL). Vide/blanc → False."""
@@ -95,6 +162,9 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
         return False
     texte = code.strip()
     lang = (langage or "").strip().lower()
+    verdict_fichiers = _verdict_fichiers(texte)
+    if verdict_fichiers is True:
+        return True
     if lang == "sql":
         return bool(_PATTERNS_SQL.search(texte))
     if lang in ("bash", "sh", "shell", "powershell", "ps1", "cmd", "console"):
