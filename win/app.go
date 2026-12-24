@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"marexgen/win/dictee"
+	"marexgen/win/fichiers"
 	"marexgen/win/navigateur"
 	"marexgen/win/partage"
 )
@@ -141,9 +142,14 @@ type App struct {
 	// Lot 10 : presse-papiers et sélecteur de fichiers (injectables : tests).
 	lirePressePapiers lecteurPressePapiers
 	dialogueFichiers  func() ([]string, error)
-	dialogueDossier   func() (string, error) // lot 11 : dossier du corpus
-	ouvrirExplorateur func(string) error     // lot 11b : injectable (tests)
-	ouvrirLien        func(string)           // lot 11c : navigateur par défaut (injectable)
+	// Lot 14j-1 : registre de fichiers par identifiant et dialogues/actions.
+	regFichiers            *fichiers.Registre
+	dialogueEnregistrement func(nom string) (string, error)
+	ouvrirAvecFichier      func(chemin string) error
+	afficherFichier        func(chemin string) error
+	dialogueDossier        func() (string, error) // lot 11 : dossier du corpus
+	ouvrirExplorateur      func(string) error     // lot 11b : injectable (tests)
+	ouvrirLien             func(string)           // lot 11c : navigateur par défaut (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci       RaccourciGlobal
@@ -253,6 +259,7 @@ func NouvelleApp(pont ConnexionPont, surveillant SurveillantPont, emetteur Emett
 		delaiReponsePing:     delaiReponsePingDefaut,
 		seuilEvenementRecent: seuilEvenementRecentDef,
 	}
+	app.regFichiers = fichiers.NouveauRegistre()
 	app.directActif.Store(true)
 	app.direct = navigateur.NouveauGestionnaire(navigateur.Options{
 		Emettre: app.emettreDirect,
@@ -318,6 +325,7 @@ func (a *App) distribuer(ev map[string]any) {
 	a.nourrirTourTelephone(nom, ev)
 	a.noterEvenementFenetre(nom, ev)
 	a.observerDirect(nom, ev)
+	a.observerFichiers(nom, ev)
 	if id, ok := idDeCorrelation(ev); ok {
 		a.mu.Lock()
 		dest := a.enAttente[id]

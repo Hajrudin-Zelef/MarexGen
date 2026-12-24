@@ -65,6 +65,7 @@ directement : tout passe par un pont Python supervisé.
 | `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
 | `win/dictee/` | détection binaire `hex`, dictée `start/stop --print`, code 4 = silence |
 | `win/navigateur/` | **navigateur de SAM en direct** (lot 14c) : commandes `browse` sans console (`CREATE_NO_WINDOW`) avec délais max, `browse tabs` (sans `--json`, format browse 0.5.2 : `tab`, `lent`, `lastUsed` UTC, `busy`), choix d'onglet (lent=false et lastUsed après le début du tour, sinon id cité par le code/sortie browse de SAM ; le plus récent gagne), enregistrement vidéo 10 im/s qualité 50 dans `%TEMP%/mxlive-<uuid>.mkv` lu en partage (`.partial`, JPEG `FF D8…FF D9`, 5 im/s max, une seule image en attente), rotation 60 s, repli `browse screenshot`, priorité à `browse recording` de SAM, pause `browse handoff`, `cancel` garanti, nettoyage `mxlive-*` au démarrage (cancel préalable, fichier verrouillé ignoré) |
+| `win/fichiers/` | **accès fichiers par identifiant** (lot 14j-1) : registre aléatoire id → chemin (jamais de chemin libre du front), chemins de confiance Go seulement (sélecteur Windows, dépôt `runtime.OnFileDrop`, captures, session rouverte lue du pont), refus sans accès disque des chemins réseau `\\`/`//`, `\\?\`/`\\.\`, flux `fichier:flux`, périphériques, dossiers et protégés (`.env`/`.env.*` par nom, `.key`/`.pem`, liste `FICHIERS_PROTEGES` de `bridge_securite.py` sans les commandes ; cette liste, faite pour le CODE de SAM, ne change pas), résolution des liens puis nouveaux contrôles, revalidation taille/droits à chaque ouverture, limite 6 Mio incluse, encodages UTF-8/UTF-16/Windows-1252, HTTP `/fichier/<id>` (Content-Type liste fixe, `nosniff`, HTML/SVG `text/plain`, Range via ServeContent), copie via temporaire + renommage, `SHOpenWithDialog` et `explorer /select` sans console |
 | `win/frontend/` | React/TS strict, Vite, Vitest ; `wails.ts` = seam typé des bindings |
 | `win/` (compact.go, zonetravail_*, opacite_*) | **modes de fenêtre** complet / compact / mini sur la même fenêtre Wails (`changerMode`, verrou `basculeMu`) : compact = panneau latéral 420 × hauteur utile (zone `SPI_GETWORKAREA`, échelle DPI), géométrie + opacité dans `fenetre.json` (atomique) ; mini = barre 300×56 au-dessus de la barre des tâches ; opacité `WS_EX_LAYERED` sur notre HWND (classe `MarexGenFenetre` + PID) ; événement `fenetre:mode` ; frontend : un seul abonnement (App.tsx), zoom `--zoom-compact`, passage en mini après 20 s d'inactivité ; `FenetreRuntime` injectable |
 | `win/` (fenetre.go, tray_*, autostart_*, notifieur_*) | **zone de notification** : instance unique (`SingleInstanceLock`), fermer = cacher (`HideWindowOnClose`), `--cache` = démarrage caché, icône `energye/systray` (menu Ouvrir / démarrage auto / Quitter, infobulle « en train d'écrire… »), démarrage Windows HKCU `Run` (`"<exe>" --cache`, sans admin), bulles toast (`tour_fin`, `autorisation_demandee`) seulement fenêtre cachée ou sans focus — état tenu côté Go + focus/visibilité signalés par le frontend (`DefinirFocus`/`DefinirCache`) ; versions vides hors Windows, `Notifieur` injectable pour les tests |
@@ -76,7 +77,8 @@ directement : tout passe par un pont Python supervisé.
   modèles, volet de permission.
 - **`scrollback/`** : réducteur pur + `AutoFollow` (verrou d'événements pur).
 - **`components/`** : Sidebar (session active `aria-current`, titre vide = « Nouvelle session »),
-  Conversation (phrases de travail `.etape-phrase`, blocs `.bloc-refus`,
+  Conversation (BulleUtilisateur : bloc joint exact masqué, images/cartes,
+  pièces jointes ; phrases de travail `.etape-phrase`, blocs `.bloc-refus`,
   `NavigateurDirect` sous les étapes/au-dessus de la réponse : bloc En direct,
   compact en ligne, plein panneau ; ligne « Sources : » masquée à l'affichage
   quand des pastilles sont affichées ; sortie après refus rattachée au groupe
@@ -90,7 +92,10 @@ directement : tout passe par un pont Python supervisé.
 - **`parametres.ts`** : types/défauts/palettes/permissions, noms affichés Plan/
   Build/Auto, descriptions (Auto : « … sauf action sensible »), modes audio.
 - **CSS** : `theme.css` (clair/sombre + 7 palettes), `chat.css`, `menus.css`,
-  `effets.css` (transitions + `prefers-reduced-motion`).
+  `effets.css` (transitions + `prefers-reduced-motion`). `FichierCarte.tsx`
+  (vignettes/cartes, `ImagesMessage`, actions), `Apercu.tsx` (modale, texte
+  virtualisé + coloration coupée à 200 Ko, images zoom/flèches, PDF WebView2,
+  Ouvrir avec), `pieces.ts` (bloc joint exact, types, exécutables).
 
 ## 5. Données et état
 
@@ -266,3 +271,5 @@ Lot 14h : Conversation trie les phrases de travail vers les étapes (règle `est
 Lot 14i : `chemins.TrouverRacine` (racine projet depuis `win/build/bin`), `CREATE_NO_WINDOW` sur le pont Windows (`bridge/proc_windows.go`), `CoffreExiste` renvoie une erreur si le pont est muet au lieu de « pas de coffre ».
 
 Lot 14c : `win/navigateur/` (capture en goroutine séparée, aucune commande browse sur le chemin du tour ; un seul verrou de commande app ; Arrêter annule la commande en cours et efface l'écran immédiatement, cancel en arrière-plan) ; `win/app_direct.go` (`observerDirect` sur `tour_debut`/`texte_delta`/`exec_output`/`tour_fin`/`session_chargee`, événement `pont:navigateur_direct` {etat, titre, domaine, image, message}, binding `MasquerDirect`, réglage `navigateur_direct`, arrêt sur fenêtre cachée et mort du pont) ; `src/bridge_settings.py` clé `navigateur_direct` (défaut vrai) ; frontend `NavigateurDirect.tsx` + état éphémère dans `Chat.tsx` (jamais dans le scrollback/session) ; `Conversation.tsx` corrige « N étape » après refus et la ligne « Sources : » ; pas de calque de clics (conditions non vérifiables hors Windows).
+
+Lot 14j-1 : `win/fichiers/` (registre par identifiant + validation D/E/G, encodages, HTTP `/fichier/<id>`, copie sûre F, `SHOpenWithDialog` + liste d’exécutables), AssetServer de `main.go` branché sur `app.fichierHandler()`, enregistrement Go des chemins (sélecteur, capture, `runtime.OnFileDrop`, session `session_chargee`), `DecrireFichiers` limité aux chemins déjà vus, bindings `ApercuFichier`/`TelechargerFichier`/`OuvrirAvec`/`AfficherDansDossier` ; frontend pièces jointes (vignettes/cartes, images 480×360 max, plusieurs côte à côte +N, bloc technique exact masqué mais conservé), aperçu (clavier/focus, encodages via Go, HTML/SVG texte, texte 1 Mo virtualisé, coloration ≤ 200 Ko, PDF/autre, trop grand/introuvable), « Ouvrir avec » (jamais pour un exécutable : Afficher dans le dossier), chargement « Chargement de la page… » dans `NavigateurDirect`, bouton ↓ dans son propre espace (`zone-bouton-bas`). Le lot 14j-2 (SAM lit/crée, `src/pdf.py`, carte `fichier`) reste à venir.

@@ -184,17 +184,19 @@ func TestDecrireFichiers(t *testing.T) {
 	if err := os.WriteFile(fichier, []byte("12345"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Lot 14j-1 : seuls les chemins déjà vus par Go reçoivent un identifiant.
+	app.marquerFichiersChoisis([]string{fichier, dossier})
 	infos := app.DecrireFichiers([]string{fichier, dossier, "relatif.txt", filepath.Join(dossier, "absent.txt"), ""})
 	if len(infos) != 4 {
 		t.Fatalf("infos = %+v", infos)
 	}
-	if infos[0].Nom != "devis été.pdf" || infos[0].Taille != 5 || infos[0].Chemin != fichier || infos[0].Erreur != "" {
+	if infos[0].Nom != "devis été.pdf" || infos[0].Taille != 5 || infos[0].Chemin != fichier || infos[0].Erreur != "" || infos[0].ID == "" {
 		t.Errorf("fichier : %+v", infos[0])
 	}
-	if !infos[1].Dossier || infos[1].Erreur != "" {
-		t.Errorf("dossier : %+v", infos[1])
+	if !infos[1].Dossier || infos[1].Erreur != "" || infos[1].Chemin != dossier || infos[1].ID != "" {
+		t.Errorf("dossier joint : %+v", infos[1])
 	}
-	if infos[2].Erreur == "" || infos[2].Chemin != "" || infos[3].Erreur != "introuvable" {
+	if infos[2].Erreur == "" || infos[2].Chemin != "" || infos[3].Erreur == "" {
 		t.Errorf("erreurs : %+v %+v", infos[2], infos[3])
 	}
 	beaucoup := make([]string, 30)

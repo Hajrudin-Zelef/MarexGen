@@ -75,6 +75,10 @@ vi.mock('./wails', () => ({
     LirePressePapiers: vi.fn(),
     DecrireFichiers: vi.fn(),
     ChoisirFichiers: vi.fn(),
+    ApercuFichier: vi.fn(),
+    TelechargerFichier: vi.fn(),
+    OuvrirAvec: vi.fn(),
+    AfficherDansDossier: vi.fn(),
     CorpusStatut: vi.fn(),
     CorpusReindexer: vi.fn(),
     CorpusChercher: vi.fn(),
@@ -4160,4 +4164,251 @@ describe('lot 14c : correctifs Conversation (refus et Sources)', () => {
     expect(document.querySelector('.rangee-sources')).toBeNull()
     expect(document.querySelector('.bloc-assistant')?.textContent).toContain('Sources : a.fr, b.fr')
   })
+})
+
+describe('lot 14j-1 : fichiers, aperçu et « Ouvrir avec »', () => {
+  let deposer: ((chemins: string[]) => void) | null = null
+  beforeEach(() => {
+    deposer = null
+    vi.mocked(surDepotFichiers).mockImplementation((cb: (chemins: string[]) => void) => {
+      deposer = cb
+      return () => undefined
+    })
+    vi.mocked(app.ApercuFichier).mockReset()
+    vi.mocked(app.TelechargerFichier).mockReset()
+    vi.mocked(app.OuvrirAvec).mockReset()
+    vi.mocked(app.AfficherDansDossier).mockReset()
+  })
+
+  async function joindre(infos: Array<Record<string, unknown>>) {
+    vi.mocked(app.DecrireFichiers).mockResolvedValue(infos as never)
+    await connecter()
+    act(() => deposer?.(infos.map((i) => String(i.chemin))))
+    await waitFor(() => expect(app.DecrireFichiers).toHaveBeenCalled())
+  }
+
+  it('barre : vignettes images (loading lazy, taille réservée) et cartes, clic = aperçu', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({
+      nom: 'photo.png', taille: 2000, type: 'image',
+    })
+    await joindre([
+      { id: 'p1', nom: 'photo.png', chemin: 'C:\\photo.png', taille: 2000 },
+      { id: 'p2', nom: 'devis.pdf', chemin: 'C:\\devis.pdf', taille: 2048 },
+    ])
+    const img = await waitFor(() => {
+      const el = document.querySelector('.piece-vignette-img') as HTMLImageElement | null
+      expect(el).toBeTruthy()
+      return el as HTMLImageElement
+    })
+    expect(img.getAttribute('src')).toBe('/fichier/p1')
+    expect(img.getAttribute('loading')).toBe('lazy')
+    expect(document.querySelector('.pieces-jointes')).toBeTruthy()
+    expect(screen.getByText('devis.pdf')).toBeTruthy()
+    // clic vignette → aperçu
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu photo.png' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu photo.png' })
+    expect(within(dlg).getByRole('button', { name: 'Télécharger' })).toBeTruthy()
+    expect(within(dlg).queryByRole('button', { name: 'Copier' })).toBeNull() // rien à copier d'une image
+    expect(within(dlg).queryByText(/Chargement/)).toBeNull()
+    const aprecuImg = await waitFor(() => {
+      const el = dlg.querySelector('img.apercu-image') as HTMLImageElement | null
+      expect(el).toBeTruthy()
+      return el as HTMLImageElement
+    })
+    expect(aprecuImg.getAttribute('src')).toBe('/fichier/p1')
+    // zoom
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Zoom avant' }))
+    expect(aprecuImg.style.transform).toContain('scale(1.25)')
+    // fermer et focus rendu
+    const fermer = within(dlg).getByRole('button', { name: 'Fermer' })
+    fireEvent.click(fermer)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Aperçu photo.png' })).toBeNull())
+  })
+
+  it('une image puis plusieurs images dans le message ; +N au-delà de 6 ; bloc caché, gardé pour Relancer', async () => {
+    const infos = [
+      { id: 'i1', nom: 'un.png', chemin: 'C:\\un.png', taille: 100 },
+      { id: 'i2', nom: 'deux.png', chemin: 'C:\\deux.png', taille: 100 },
+      { id: 'i3', nom: 'trois.png', chemin: 'C:\\trois.png', taille: 100 },
+      { id: 'i4', nom: 'quatre.png', chemin: 'C:\\quatre.png', taille: 100 },
+      { id: 'i5', nom: 'cinq.png', chemin: 'C:\\cinq.png', taille: 100 },
+      { id: 'i6', nom: 'six.png', chemin: 'C:\\six.png', taille: 100 },
+      { id: 'i7', nom: 'sept.png', chemin: 'C:\\sept.png', taille: 100 },
+      { id: 'i8', nom: 'huit.png', chemin: 'C:\\huit.png', taille: 100 },
+      { id: 'd1', nom: 'notes.txt', chemin: 'C:\\notes.txt', taille: 20 },
+    ]
+    await joindre(infos)
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Regarde ces images' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await waitFor(() => expect(document.querySelector('.bulle-fichiers')).toBeTruthy())
+    const bulle = document.querySelector('.bulle-utilisateur') as HTMLElement
+    expect(bulle.textContent).toContain('Regarde ces images')
+    expect(bulle.textContent).not.toContain('Fichiers joints par l')
+    expect(bulle.querySelectorAll('.images-message img').length).toBe(6)
+    expect(bulle.textContent).toContain('+2')
+    expect(bulle.textContent).toContain('notes.txt')
+    expect(bulle.querySelector('.images-message img')?.getAttribute('loading')).toBe('lazy')
+    // Relancer garde le bloc brut dans la question
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Réponse prête.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await screen.findByText('Réponse prête.')
+    vi.mocked(app.EnvoyerMessage).mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Relancer' }))
+    const renvoye = vi.mocked(app.EnvoyerMessage).mock.calls.at(-1)?.[0] ?? ''
+    expect(renvoye).toContain('[Fichiers joints par l\'utilisateur')
+    expect(renvoye).toContain('- "C:\\un.png"')
+    expect(renvoye).toContain('- "C:\\notes.txt"')
+  })
+
+  it('session rouverte : même rendu, bloc exact masqué, texte ressemblant laissé tel quel', async () => {
+    await connecter()
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'r1', nom: 'photo.png', chemin: 'C:\\photo.png', taille: 100 },
+    ] as never)
+    const exact = 'Analyse\n\n[Fichiers joints par l\'utilisateur — ouvre-les et lis-les avant de répondre ; si un fichier est illisible, dis-le au lieu d’inventer :\n- "C:\\photo.png"]'
+    emettre('session_chargee', {
+      session: 's1',
+      messages: [
+        { role: 'user', content: exact },
+        { role: 'user', content: 'Fichiers joints : C:\\photo.png' },
+      ],
+    })
+    await waitFor(() => expect(app.DecrireFichiers).toHaveBeenCalledWith(['C:\\photo.png']))
+    await waitFor(() => {
+      const img = document.querySelector('.bulle-fichiers img') as HTMLImageElement | null
+      expect(img).toBeTruthy()
+      expect(img?.getAttribute('src')).toBe('/fichier/r1')
+    })
+    const bulles = document.querySelectorAll('.bulle-utilisateur')
+    expect(bulles[0]?.textContent).toContain('Analyse')
+    expect(bulles[0]?.textContent).not.toContain('Fichiers joints')
+    expect(bulles[1]?.textContent).toContain('Fichiers joints : C:\\photo.png')
+  })
+
+  it('aperçu texte : lignes numérotées, coloration, HTML/SVG jamais exécutés, clavier et clic dehors', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({
+      nom: 'page.html', taille: 50, type: 'texte', texte: '<script>alert(1)</script>\nconst x = 1',
+    })
+    await joindre([{ id: 'h1', nom: 'page.html', chemin: 'C:\\page.html', taille: 50 }])
+    const bouton = screen.getByRole('button', { name: 'Aperçu page.html' }).closest('.piece-carte-bouton') as HTMLElement
+      ?? screen.getByRole('button', { name: 'Aperçu page.html' })
+    bouton.focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu page.html' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu page.html' })
+    await waitFor(() => expect(dlg.querySelectorAll('.apercu-ligne').length).toBe(2))
+    expect(dlg.querySelector('script')).toBeNull()
+    expect(dlg.textContent).toContain('<script>alert(1)</script>')
+    expect(dlg.querySelector('.apercu-ligne-numero')?.textContent).toBe('1')
+    const ecrire = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText: ecrire } })
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Copier' }))
+    expect(ecrire).toHaveBeenCalledWith('<script>alert(1)</script>\nconst x = 1')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(bouton)
+    // clic dehors
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu page.html' }))
+    const dlg2 = await screen.findByRole('dialog', { name: 'Aperçu page.html' })
+    fireEvent.mouseDown(dlg2.parentElement as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('exécutable : pas d’Ouvrir avec, seulement Afficher dans le dossier', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'outil.EXE', taille: 10, type: 'autre', executable: true })
+    await joindre([{ id: 'e1', nom: 'outil.EXE', chemin: 'C:\\outil.EXE', taille: 10, executable: true }])
+    expect(screen.queryByRole('button', { name: 'Ouvrir avec' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu outil.EXE' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu outil.EXE' })
+    await waitFor(() => expect(within(dlg).queryByRole('button', { name: 'Ouvrir avec' })).toBeNull())
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Afficher dans le dossier' }))
+    expect(app.AfficherDansDossier).toHaveBeenCalledWith('e1')
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Fermer' }))
+  })
+
+  it('mode compact : aperçu disponible', async () => {
+    await connecter()
+    const cb = ecouteurs.get('fenetre:mode')
+    cb?.({ mode: 'compact', opacite: 100 })
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'notes.txt', taille: 5, type: 'texte', texte: 'salut' })
+    // émission directe d'un message utilisateur avec pièce déjà connue
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([{ id: 'c1', nom: 'notes.txt', chemin: 'C:\\notes.txt', taille: 5 }] as never)
+    emettre('ok', { session: 's' })
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([{ id: 'c1', nom: 'notes.txt', chemin: 'C:\\notes.txt', taille: 5 }] as never)
+    emettre('session_chargee', {
+      messages: [{ role: 'user', content: 'Lis\n\n[Fichiers joints par l\'utilisateur — ouvre-les et lis-les avant de répondre ; si un fichier est illisible, dis-le au lieu d’inventer :\n- "C:\\notes.txt"]' }],
+    })
+    const bouton = await screen.findByRole('button', { name: 'Aperçu notes.txt' })
+    fireEvent.click(bouton)
+    expect(await screen.findByRole('dialog', { name: 'Aperçu notes.txt' })).toBeTruthy()
+  })
+
+  it('aperçu : trop grand, Télécharger et Ouvrir avec', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'big.pdf', taille: 7000000, type: 'pdf', tropGrand: true })
+    await joindre([{ id: 'b1', nom: 'big.pdf', chemin: 'C:\\big.pdf', taille: 7000000 }])
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu big.pdf' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu big.pdf' })
+    expect(await within(dlg).findByText('Trop grand pour l’aperçu')).toBeTruthy()
+    expect(within(dlg).getByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Télécharger' }))
+    expect(app.TelechargerFichier).toHaveBeenCalledWith('b1')
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Ouvrir avec' }))
+    expect(app.OuvrirAvec).toHaveBeenCalledWith('b1')
+  })
+
+  it('aperçu PDF : lecteur intégré et repli Ouvrir avec', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'doc.pdf', taille: 100, type: 'pdf' })
+    await joindre([{ id: 'pdf1', nom: 'doc.pdf', chemin: 'C:\\doc.pdf', taille: 100 }])
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu doc.pdf' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu doc.pdf' })
+    await waitFor(() => expect(dlg.querySelector('iframe.apercu-pdf')?.getAttribute('src')).toBe('/fichier/pdf1'))
+    expect(within(dlg).getByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
+  })
+
+  it('aperçu Word/Excel : pas d’aperçu, carte Ouvrir avec', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'lettre.docx', taille: 100, type: 'autre' })
+    await joindre([{ id: 'w1', nom: 'lettre.docx', chemin: 'C:\\lettre.docx', taille: 100 }])
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu lettre.docx' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu lettre.docx' })
+    expect(await within(dlg).findByText(/Aperçu indisponible/)).toBeTruthy()
+    expect(within(dlg).getByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
+  })
+
+  it('aperçu introuvable : carte grise', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'disparu.png', taille: 0, type: 'introuvable', erreur: 'Fichier introuvable' })
+    await joindre([{ id: 'x1', nom: 'disparu.png', chemin: 'C:\\disparu.png', taille: 0 }])
+    fireEvent.click(screen.getByRole('button', { name: 'Aperçu disparu.png' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu disparu.png' })
+    expect(await within(dlg).findByText('Fichier introuvable')).toBeTruthy()
+  })
+  it('cadre En direct : « Chargement de la page… » puis remplacé par l’image', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nbrowse navigate "https://sam.test"\n```' })
+    emettre('navigateur_direct', { etat: 'actif', titre: 'Page', domaine: 'sam.test', image: '' })
+    expect(await screen.findByText('Chargement de la page…')).toBeTruthy()
+    emettre('navigateur_direct', { etat: 'actif', titre: 'Page', domaine: 'sam.test', image: 'data:image/jpeg;base64,AAAA' })
+    await waitFor(() => expect(screen.queryByText('Chargement de la page…')).toBeNull())
+    expect(document.querySelector('img.direct-image')?.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA')
+  })
+
+  it('plusieurs images dans le message : aperçu avec flèches', async () => {
+    vi.mocked(app.ApercuFichier).mockResolvedValue({ nom: 'un.png', taille: 100, type: 'image' })
+    await joindre([
+      { id: 'a1', nom: 'un.png', chemin: 'C:\\un.png', taille: 100 },
+      { id: 'a2', nom: 'deux.png', chemin: 'C:\\deux.png', taille: 100 },
+    ])
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Deux images' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await waitFor(() => expect(document.querySelector('.bulle-fichiers')).toBeTruthy())
+    fireEvent.click(await screen.findByRole('button', { name: 'Aperçu un.png' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Aperçu un.png' })
+    await waitFor(() => expect(dlg.querySelector('img.apercu-image')?.getAttribute('src')).toBe('/fichier/a1'))
+    expect(within(dlg).getByText('1 / 2')).toBeTruthy()
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Image suivante' }))
+    await waitFor(() => expect(within(dlg).getByText('2 / 2')).toBeTruthy())
+    await waitFor(() => expect(dlg.querySelector('img.apercu-image')?.getAttribute('src')).toBe('/fichier/a2'))
+  })
+
 })

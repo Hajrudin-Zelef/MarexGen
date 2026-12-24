@@ -88,3 +88,14 @@ describe('lot 14h : accueil en cartes et ligne de mode', () => {
     expect(chatCss).toMatch(/\.session-item\.actif \{[^}]*color-mix\(in srgb, var\(--accent\) 10%, transparent\);[^}]*inset 3px 0 0 var\(--accent\);/s)
   })
 })
+
+describe('lot 14j-1 : bouton ↓ hors des zones cliquables et chargement direct', () => {
+  it('le bouton retour en bas est dans son propre espace (jamais superposé)', () => {
+    expect(chatCss).toMatch(/\.zone-bouton-bas \{\s*flex: 0 0 auto;\s*display: flex;\s*justify-content: center;/)
+    expect(chatCss).toMatch(/\.zone-bouton-bas \.bouton-bas \{\s*position: static;/)
+  })
+  it('Chargement de la page… a une animation discrète coupée si mouvement réduit', () => {
+    expect(chatCss).toMatch(/\.direct-chargement \{/)
+    expect(chatCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.direct-chargement-points \{ animation: none; \}/)
+  })
+})

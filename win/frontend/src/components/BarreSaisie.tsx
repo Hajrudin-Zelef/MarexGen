@@ -14,6 +14,7 @@ import { PERMISSIONS, libellePermission } from '../parametres'
 import { suggestionsSlash } from '../slash'
 import { CONSIGNES_PRESSE_PAPIERS } from '../pieces'
 import type { Collage, Fichier } from '../pieces'
+import { PieceFichier } from './FichierCarte'
 
 export type { Fichier }
 
@@ -41,6 +42,9 @@ interface BarreSaisieProps {
   fichiers: Fichier[]
   surFichiers: (fichiers: Fichier[]) => void
   surChoisirFichiers: () => void
+  surApercuFichier?: (f: Fichier) => void
+  surOuvrirAvec?: (f: Fichier) => void
+  surAfficherDossier?: (f: Fichier) => void
   surPressePapiers: (consigne: string) => void
   collage: Collage | null
   surRetirerCollage: () => void
@@ -66,12 +70,6 @@ interface BarreSaisieProps {
   enAccueil?: boolean
   modeAgent?: string
   surModeAgent?: (mode: string) => void
-}
-
-function formaterTaille(n: number): string {
-  if (n < 1024) return `${n} o`
-  if (n < 1048576) return `${Math.round(n / 1024)} Ko`
-  return `${(n / 1048576).toFixed(1)} Mo`
 }
 
 // ── icônes SVG au trait, dessinées pour MarexGen (aucun autre produit) ──────
@@ -431,6 +429,9 @@ export default function BarreSaisie({
   fichiers,
   surFichiers,
   surChoisirFichiers,
+  surApercuFichier,
+  surOuvrirAvec,
+  surAfficherDossier,
   surPressePapiers,
   collage,
   surRetirerCollage,
@@ -692,7 +693,22 @@ export default function BarreSaisie({
           ))}
         </div>
       )}
-      {(fichiers.length > 0 || skillsActifs.length > 0 || collage !== null) && (
+      {fichiers.length > 0 && (
+        <div className="pieces-jointes" aria-label="Fichiers joints">
+          {fichiers.map((f, i) => (
+            <PieceFichier
+              key={`${f.chemin ?? f.nom}-${i}`}
+              fichier={f}
+              variante="barre"
+              surRetirer={() => surFichiers(fichiers.filter((_, j) => j !== i))}
+              surApercu={surApercuFichier}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
+          ))}
+        </div>
+      )}
+      {(skillsActifs.length > 0 || collage !== null) && (
         <div className="puces">
           {collage !== null && (
             <span className="puce" title={collage.texte.slice(0, 400)}>
@@ -702,14 +718,6 @@ export default function BarreSaisie({
               </button>
             </span>
           )}
-          {fichiers.map((f, i) => (
-            <span key={`${f.chemin ?? f.nom}-${i}`} className="puce" title={f.chemin}>
-              {f.nom} · {f.dossier ? 'dossier' : formaterTaille(f.taille)}
-              <button type="button" aria-label={`Retirer ${f.nom}`} onClick={() => surFichiers(fichiers.filter((_, j) => j !== i))}>
-                ✕
-              </button>
-            </span>
-          ))}
           {skillsActifs.map((s) => (
             <span key={s} className="puce">
               {s}

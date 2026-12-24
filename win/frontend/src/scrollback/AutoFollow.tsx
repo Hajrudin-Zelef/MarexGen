@@ -78,7 +78,7 @@ export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps)
   }
 
   return (
-    <div style={{ position: 'relative', height: '100%', minHeight: 0 }}>
+    <div style={{ position: 'relative', height: '100%', minHeight: 0, display: 'flex', flexDirection: 'column' }}>
       <div
         ref={ref}
         role="log"
@@ -87,23 +87,25 @@ export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps)
         onScroll={auScroll}
         onWheel={aLaMolette}
         onKeyDown={auClavier}
-        style={{ height: '100%', overflowY: 'auto', outline: 'none' }}
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', outline: 'none' }}
       >
         {children}
       </div>
       {!etat.suiviAuto && (
-        <button
-          type="button"
-          onClick={() => {
-            descendre()
-            envoyer({ type: 'retourAuBas' })
-          }}
-          className="bouton-bas"
-          aria-label={etat.nonVus > 0 ? `Nouveau contenu ↓ (${etat.nonVus})` : 'Aller en bas ↓'}
-        >
-          <span aria-hidden="true">↓</span>
-          {etat.nonVus > 0 && <span className="bouton-bas-compteur">{etat.nonVus}</span>}
-        </button>
+        <div className="zone-bouton-bas">
+          <button
+            type="button"
+            onClick={() => {
+              descendre()
+              envoyer({ type: 'retourAuBas' })
+            }}
+            className="bouton-bas"
+            aria-label={etat.nonVus > 0 ? `Nouveau contenu ↓ (${etat.nonVus})` : 'Aller en bas ↓'}
+          >
+            <span aria-hidden="true">↓</span>
+            {etat.nonVus > 0 && <span className="bouton-bas-compteur">{etat.nonVus}</span>}
+          </button>
+        </div>
       )}
     </div>
   )

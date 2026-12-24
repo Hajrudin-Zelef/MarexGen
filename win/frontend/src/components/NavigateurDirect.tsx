@@ -103,8 +103,13 @@ export default function NavigateurDirect({ direct, compact = false, questionEnAt
         </div>
       </div>
       <div className="direct-image-cadre">
-        {direct.image && (
+        {direct.image ? (
           <img className="direct-image" src={direct.image} alt={direct.titre || direct.domaine} draggable={false} />
+        ) : (
+          <div className="direct-chargement" role="status">
+            Chargement de la page…
+            <span className="direct-chargement-points" aria-hidden="true" />
+          </div>
         )}
       </div>
       {plein}

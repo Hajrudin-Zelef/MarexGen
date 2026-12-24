@@ -4,10 +4,13 @@
 // lot, les fichiers choisis n'étaient que des étiquettes non transmises.
 
 export interface Fichier {
+  id?: string
   nom: string
   taille: number
   chemin?: string
   dossier?: boolean
+  executable?: boolean
+  erreur?: string
 }
 
 export interface Collage {
@@ -49,4 +52,88 @@ export function ajouterFichiers(existants: Fichier[], nouveaux: Fichier[]): Fich
     resultat.push(f)
   }
   return resultat
+}
+
+// ── Lot 14j-1 : types de fichiers, images, bloc joint exact ─────────────────
+export const EXT_IMAGES = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'])
+
+const EXT_EXECUTABLES = new Set([
+  'exe', 'msi', 'bat', 'cmd', 'ps1', 'vbs', 'js', 'lnk', 'scr', 'reg', 'com', 'cpl',
+  'hta', 'jar', 'msp', 'pif', 'vbe', 'jse', 'ws', 'wsf', 'wsh', 'msc', 'chm', 'url',
+  'scf', 'inf', 'appref-ms', 'application', 'msix', 'appx', 'psm1',
+])
+
+export function extensionDe(nom: string): string {
+  const n = nom.trim().replace(/[. ]+$/, '').toLowerCase()
+  const i = n.lastIndexOf('.')
+  if (i < 0 || i === n.length - 1) return ''
+  return n.slice(i + 1).replace(/[. ]+$/, '').trim()
+}
+
+export function estImage(nom: string): boolean {
+  return EXT_IMAGES.has(extensionDe(nom))
+}
+
+export function estExecutable(nom: string): boolean {
+  return EXT_EXECUTABLES.has(extensionDe(nom))
+}
+
+export function typeFichier(nom: string): string {
+  const e = extensionDe(nom)
+  if (EXT_IMAGES.has(e)) return 'IMG'
+  if (e === 'pdf') return 'PDF'
+  if (e === 'doc' || e === 'docx' || e === 'odt' || e === 'rtf') return 'DOC'
+  if (e === 'xls' || e === 'xlsx' || e === 'ods') return 'XLS'
+  if (e === 'ppt' || e === 'pptx') return 'PPT'
+  if (e === 'zip' || e === 'rar' || e === '7z' || e === 'tar' || e === 'gz') return 'ZIP'
+  if (['txt', 'md', 'markdown', 'log', 'csv', 'tsv'].includes(e)) return e === 'csv' || e === 'tsv' ? 'CSV' : 'TXT'
+  if (e) return 'CODE'
+  return 'FICHIER'
+}
+
+export function urlFichier(id: string): string {
+  return `/fichier/${encodeURIComponent(id)}`
+}
+
+export const MARQUEUR_JOINTS =
+  "\n\n[Fichiers joints par l'utilisateur — ouvre-les et lis-les avant de répondre ; " +
+  "si un fichier est illisible, dis-le au lieu d’inventer :\n"
+
+export interface BlocFichiers {
+  texte: string
+  fichiers: Fichier[]
+}
+
+function nomDeChemin(chemin: string): string {
+  const morceaux = chemin.split(/[\\/]/)
+  return morceaux[morceaux.length - 1] || chemin
+}
+
+// Reconnaît uniquement le bloc technique exact produit par composerMessage, en
+// fin de message. Tout autre texte ressemblant est laissé tel quel (null).
+export function extraireBlocFichiers(contenu: string): BlocFichiers | null {
+  // Fichiers envoyés sans texte : le pont retire les deux retours à la ligne du
+  // début, le bloc ouvre alors le message.
+  const trouve = contenu.lastIndexOf(MARQUEUR_JOINTS)
+  const seul = trouve < 0 && contenu.startsWith(MARQUEUR_JOINTS.trimStart())
+  if (trouve < 0 && !seul) return null
+  const idx = seul ? 0 : trouve
+  const reste = contenu.slice(idx + (seul ? MARQUEUR_JOINTS.trimStart() : MARQUEUR_JOINTS).length)
+  if (!reste.endsWith(']')) return null
+  const corps = reste.slice(0, -1)
+  if (!corps) return null
+  const lignes = corps.split('\n')
+  const fichiers: Fichier[] = []
+  for (const ligne of lignes) {
+    const m = /^- "(.*)"( \(dossier\))?$/.exec(ligne)
+    if (!m || !m[1]) return null
+    const chemin = m[1]
+    fichiers.push({
+      nom: nomDeChemin(chemin),
+      taille: 0,
+      chemin,
+      dossier: Boolean(m[2]),
+    })
+  }
+  return { texte: contenu.slice(0, idx), fichiers }
 }

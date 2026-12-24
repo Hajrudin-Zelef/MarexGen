@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"marexgen/win/fichiers"
 )
 
 // Lot 10 : presse-papiers (texte ou image copiée) et fichiers joints
@@ -41,6 +43,7 @@ const (
 
 // ResultatPressePapiers : retour de LirePressePapiers.
 type ResultatPressePapiers struct {
+	ID      string `json:"id,omitempty"`
 	Genre   string `json:"genre"` // "texte", "image" ou "vide"
 	Texte   string `json:"texte,omitempty"`
 	Tronque bool   `json:"tronque,omitempty"`
@@ -91,7 +94,8 @@ func (a *App) LirePressePapiers() ResultatPressePapiers {
 	if err := os.WriteFile(chemin, tampon.Bytes(), 0o644); err != nil {
 		return ResultatPressePapiers{Erreur: "enregistrement de la capture impossible : " + err.Error()}
 	}
-	return ResultatPressePapiers{Genre: "image", Fichier: chemin, Nom: nom, Taille: int64(tampon.Len())}
+	id, _ := a.registreFichiers().MarquerVu(chemin)
+	return ResultatPressePapiers{ID: id, Genre: "image", Fichier: chemin, Nom: nom, Taille: int64(tampon.Len())}
 }
 
 // dossierDonnees : dossier des lots 8-12, repli « data » (tests, dev).
@@ -268,18 +272,56 @@ func canal(v, masque uint32) uint8 {
 
 // InfoFichier : un fichier joint, décrit pour la barre de saisie.
 type InfoFichier struct {
-	Nom     string `json:"nom"`
-	Chemin  string `json:"chemin,omitempty"`
-	Taille  int64  `json:"taille"`
-	Dossier bool   `json:"dossier,omitempty"`
-	Erreur  string `json:"erreur,omitempty"`
+	ID         string `json:"id,omitempty"`
+	Nom        string `json:"nom"`
+	Chemin     string `json:"chemin,omitempty"`
+	Taille     int64  `json:"taille"`
+	Dossier    bool   `json:"dossier,omitempty"`
+	Erreur     string `json:"erreur,omitempty"`
+	Executable bool   `json:"executable,omitempty"`
 }
 
-// DecrireFichiers : nom, taille et type de chaque chemin (20 au plus).
-// Chemin relatif ou introuvable : rendu avec une erreur, jamais ignoré en
-// silence. Jamais nil (Wails sérialiserait null).
+// attendreFichierVu : au dépôt, Wails prévient Go et le front en même temps ;
+// le front peut donc demander le fichier juste avant son enregistrement.
+func (a *App) attendreFichierVu(chemin string, limite time.Time) (id string, reseau bool) {
+	reg := a.registreFichiers()
+	for {
+		if reg.ReseauChoisi(chemin) {
+			return "", true
+		}
+		if id, vu := reg.IDPourChemin(chemin); vu {
+			return id, false
+		}
+		if time.Now().After(limite) || fichiers.VerifierCheminBrut(chemin) != nil && !fichiers.EstReseau(chemin) {
+			return "", false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// decrireReseau : fichier d'un partage, choisi par l'utilisateur lui-même
+// (Windows a déjà contacté ce serveur). Joint sans identifiant ni aperçu.
+func decrireReseau(chemin string) InfoFichier {
+	info := InfoFichier{Nom: filepath.Base(chemin), Chemin: chemin}
+	st, err := os.Stat(chemin)
+	if err != nil {
+		info.Chemin, info.Erreur = "", "introuvable"
+		return info
+	}
+	info.Dossier = st.IsDir()
+	if !info.Dossier {
+		info.Taille = st.Size()
+	}
+	return info
+}
+
+// DecrireFichiers : décrit les chemins DÉJÀ VUS par Go (sélecteur, dépôt,
+// capture, session rouverte). Un chemin libre jamais vu ne reçoit aucun
+// identifiant et n'est jamais ouvert ici (aucun os.Stat sur un chemin front).
 func (a *App) DecrireFichiers(chemins []string) []InfoFichier {
 	infos := make([]InfoFichier, 0, len(chemins))
+	reg := a.registreFichiers()
+	limite := time.Now().Add(300 * time.Millisecond) // pour toute la liste
 	for _, chemin := range chemins {
 		if strings.TrimSpace(chemin) == "" {
 			continue
@@ -289,21 +331,23 @@ func (a *App) DecrireFichiers(chemins []string) []InfoFichier {
 			break
 		}
 		propre := filepath.Clean(chemin)
-		info := InfoFichier{Nom: filepath.Base(propre), Chemin: propre}
-		if !filepath.IsAbs(propre) {
-			info.Chemin, info.Erreur = "", "chemin incomplet"
-			infos = append(infos, info)
+		id, reseau := a.attendreFichierVu(propre, limite)
+		if reseau {
+			infos = append(infos, decrireReseau(propre))
 			continue
 		}
-		st, err := os.Stat(propre)
-		if err != nil {
-			info.Chemin, info.Erreur = "", "introuvable"
-			infos = append(infos, info)
+		if id == "" {
+			erreur := "chemin non autorisé"
+			if err := fichiers.VerifierCheminBrut(propre); err != nil {
+				erreur = err.Error()
+			}
+			infos = append(infos, InfoFichier{Nom: filepath.Base(propre), Erreur: erreur})
 			continue
 		}
-		info.Dossier = st.IsDir()
-		if !info.Dossier {
-			info.Taille = st.Size()
+		d := reg.Decrire(id)
+		info := InfoFichier{ID: d.ID, Nom: d.Nom, Chemin: propre, Taille: d.Taille, Dossier: d.Dossier, Erreur: d.Erreur, Executable: d.Executable}
+		if info.Nom == "" {
+			info.Nom = filepath.Base(propre)
 		}
 		infos = append(infos, info)
 	}
@@ -320,5 +364,6 @@ func (a *App) ChoisirFichiers() []InfoFichier {
 	if err != nil {
 		return []InfoFichier{{Nom: "…", Erreur: "sélecteur de fichiers : " + err.Error()}}
 	}
+	a.marquerFichiersChoisis(chemins)
 	return a.DecrireFichiers(chemins)
 }

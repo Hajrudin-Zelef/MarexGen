@@ -181,6 +181,14 @@ func main() {
 		}
 		return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{Title: "Joindre des fichiers"})
 	}
+	// Lot 14j-1 : « Enregistrer sous » Windows pour Télécharger.
+	app.dialogueEnregistrement = func(nom string) (string, error) {
+		ctx := relais.contexte()
+		if ctx == nil {
+			return "", errors.New("fenêtre pas encore prête")
+		}
+		return runtime.SaveFileDialog(ctx, runtime.SaveDialogOptions{Title: "Télécharger", DefaultFilename: nom})
+	}
 	// Lot 11 : dossier des documents du corpus.
 	app.dialogueDossier = func() (string, error) {
 		ctx := relais.contexte()
@@ -231,7 +239,7 @@ func main() {
 		// Fond sombre (spec §4.1 : écran de connexion sur fond noir) — le
 		// frontend Task 8 pose ses propres couleurs, ici on évite le flash blanc.
 		BackgroundColour: options.NewRGB(11, 11, 15),
-		AssetServer:      &assetserver.Options{Assets: assets},
+		AssetServer:      &assetserver.Options{Assets: assets, Handler: app.fichierHandler()},
 		Bind:             []interface{}{app},
 		// Icône de notification : fermer la fenêtre la cache (l'app vit
 		// dans l'icône) ; quitter vraiment = menu de l'icône seulement.
@@ -252,6 +260,10 @@ func main() {
 		},
 		OnStartup: func(ctx context.Context) {
 			relais.regler(ctx)
+			// Lot 14j-1 : dépôt de fichiers enregistré côté Go uniquement.
+			runtime.OnFileDrop(ctx, func(_ int, _ int, chemins []string) {
+				app.marquerFichiersChoisis(chemins)
+			})
 			go app.direct.NettoyerAuDemarrage() // lot 14c : mxlive-* restants
 			surveillant.Demarrer()              // lance le pont, le relance en cas de crash
 			app.Demarrer()                      // relais des événements pont → frontend

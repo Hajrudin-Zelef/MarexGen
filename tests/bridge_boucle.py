@@ -4285,3 +4285,13 @@ def test_l14h_passer_en_agent_vaut_pour_la_suite_du_tour(pont):
     p.reponse(5)
     p.nom("tour_fin", tour=4)
     assert len([e for e in p.evenements() if e.get("name") == "autorisation_demandee"]) == 1
+
+
+def test_l14j_protection_du_code_inchangee():
+    """Les règles sur les chemins vivent dans win/fichiers ; celles sur le code
+    de SAM ne bougent pas : « .keys() » n'est pas un fichier « .key »."""
+    from bridge_securite import code_touche_fichier_protege
+    assert not code_touche_fichier_protege("for cle in d.keys(): print(cle)")
+    assert code_touche_fichier_protege("open('x.key')")
+    assert code_touche_fichier_protege("open('prod.env')")
+    assert code_touche_fichier_protege("print(os.environ['API'])")

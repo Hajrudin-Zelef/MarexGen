@@ -15,15 +15,36 @@ import type { Parametres, PartageInfo, ResultatDictee, ResultatVocal, StatutDict
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
+  id?: string
   nom: string
   chemin?: string
   taille: number
   dossier?: boolean
   erreur?: string
+  executable?: boolean
+}
+
+// Lot 14j-1 : aperçu et actions sur un fichier enregistré côté Go.
+export interface ApercuFichier {
+  id?: string
+  nom: string
+  taille: number
+  type: 'texte' | 'image' | 'pdf' | 'autre' | 'introuvable'
+  extension?: string
+  texte?: string
+  erreur?: string
+  tropGrand?: boolean
+  executable?: boolean
+}
+
+export interface ResultatFichier {
+  valeur?: string
+  erreur?: string
 }
 
 // Lot 10 : contenu du presse-papiers (LirePressePapiers).
 export interface ResultatPressePapiers {
+  id?: string
   genre?: 'texte' | 'image' | 'vide'
   texte?: string
   tronque?: boolean
@@ -130,6 +151,10 @@ interface AppWails {
   LirePressePapiers(): Promise<ResultatPressePapiers>
   DecrireFichiers(chemins: string[]): Promise<InfoFichier[]>
   ChoisirFichiers(): Promise<InfoFichier[]>
+  ApercuFichier(id: string): Promise<ApercuFichier>
+  TelechargerFichier(id: string): Promise<ResultatFichier>
+  OuvrirAvec(id: string): Promise<ResultatFichier>
+  AfficherDansDossier(id: string): Promise<ResultatFichier>
   CorpusStatut(): Promise<void>
   CorpusReindexer(): Promise<void>
   CorpusChercher(question: string, dossier: string): Promise<void>
@@ -261,6 +286,10 @@ export const app: AppWails = {
   LirePressePapiers: () => bindings().LirePressePapiers(),
   DecrireFichiers: async (chemins) => (await bindings().DecrireFichiers(chemins)) ?? [],
   ChoisirFichiers: async () => (await bindings().ChoisirFichiers()) ?? [],
+  ApercuFichier: (id) => bindings().ApercuFichier(id),
+  TelechargerFichier: (id) => bindings().TelechargerFichier(id),
+  OuvrirAvec: (id) => bindings().OuvrirAvec(id),
+  AfficherDansDossier: (id) => bindings().AfficherDansDossier(id),
   CorpusStatut: () => bindings().CorpusStatut(),
   CorpusReindexer: () => bindings().CorpusReindexer(),
   CorpusChercher: (question, dossier) => bindings().CorpusChercher(question, dossier),

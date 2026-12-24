@@ -13,6 +13,8 @@ import AutoFollow from '../scrollback/AutoFollow'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
+import { estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { ImagesMessage, PieceFichier } from './FichierCarte'
 import { app } from '../wails'
 import { Carte, carteNouvelleAContenu } from './Cartes'
 import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
@@ -32,6 +34,11 @@ interface ConversationProps {
   direct?: DirectEtat | null
   compact?: boolean
   surMasquerDirect?: () => void
+  // Lot 14j-1 : pièces jointes des messages utilisateur (identifiants Go).
+  fichiersConnus?: Record<string, Fichier>
+  surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
+  surOuvrirAvec?: (f: Fichier) => void
+  surAfficherDossier?: (f: Fichier) => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -382,6 +389,66 @@ function ActionsReponse({
   )
 }
 
+// Lot 14j-1 : bulle utilisateur — le bloc technique [Fichiers joints …] exact
+// en fin de message est masqué et remplacé par les vignettes/cartes ; le
+// contenu stocké (Copier, Relancer, session) reste intact.
+function BulleUtilisateur({
+  contenu,
+  fichiersConnus,
+  surApercuFichier,
+  surOuvrirAvec,
+  surAfficherDossier,
+}: {
+  contenu: string
+  fichiersConnus?: Record<string, Fichier>
+  surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
+  surOuvrirAvec?: (f: Fichier) => void
+  surAfficherDossier?: (f: Fichier) => void
+}) {
+  const extrait = extraireBlocFichiers(contenu)
+  if (!extrait) return <div className="bulle-utilisateur">{contenu}</div>
+  const fichiers = extrait.fichiers.map((f) => {
+    const connu = f.chemin ? fichiersConnus?.[f.chemin] : undefined
+    return {
+      ...f,
+      id: connu?.id ?? f.id,
+      taille: connu?.taille ?? f.taille,
+      executable: connu?.executable ?? f.executable,
+      dossier: connu?.dossier ?? f.dossier,
+      erreur: connu?.erreur,
+    }
+  })
+  const images = fichiers.filter((f) => !f.dossier && estImage(f.nom))
+  const autres = fichiers.filter((f) => f.dossier || !estImage(f.nom))
+  return (
+    <div className="bulle-utilisateur bulle-fichiers">
+      {extrait.texte.trim() && <div className="bulle-texte">{extrait.texte}</div>}
+      {images.length > 0 && (
+        <ImagesMessage
+          images={images}
+          surApercu={surApercuFichier}
+          surOuvrirAvec={surOuvrirAvec}
+          surAfficherDossier={surAfficherDossier}
+        />
+      )}
+      {autres.length > 0 && (
+        <div className="fichiers-message">
+          {autres.map((f, i) => (
+            <PieceFichier
+              key={`${f.chemin ?? f.nom}-${i}`}
+              fichier={f}
+              variante="message"
+              surApercu={(x) => surApercuFichier?.(x)}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function classeActivite(bloc: Bloc): string {
   if (bloc.id.startsWith('statut-')) return 'bloc-statut'
   if (bloc.id.startsWith('erreur-')) return 'bloc-erreur'
@@ -402,6 +469,10 @@ export default function Conversation({
   direct = null,
   compact = false,
   surMasquerDirect,
+  fichiersConnus,
+  surApercuFichier,
+  surOuvrirAvec,
+  surAfficherDossier,
 }: ConversationProps) {
   const blocs = etat.blocs
   const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
@@ -606,7 +677,13 @@ export default function Conversation({
               if (bloc.genre === 'message' && bloc.role === 'user') {
                 return (
                   <div key={bloc.id} className="bloc-utilisateur">
-                    <div className="bulle-utilisateur">{bloc.contenu}</div>
+                    <BulleUtilisateur
+                      contenu={bloc.contenu}
+                      fichiersConnus={fichiersConnus}
+                      surApercuFichier={surApercuFichier}
+                      surOuvrirAvec={surOuvrirAvec}
+                      surAfficherDossier={surAfficherDossier}
+                    />
                   </div>
                 )
               }

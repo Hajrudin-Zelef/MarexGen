@@ -2149,3 +2149,367 @@
 .mini-direct .navigateur-direct-compact {
   margin: 0;
 }
+
+/* ── Lot 14j-1 : pièces jointes, aperçu, boutons ── */
+.pieces-jointes {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  max-width: 100%;
+}
+
+.piece {
+  position: relative;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  border: 1px solid var(--bordure-fine);
+  background: var(--surface-elevee);
+}
+
+.piece-vignette {
+  display: block;
+  width: 78px;
+  height: 58px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  overflow: hidden;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.piece-vignette-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.piece-croix {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid var(--bordure);
+  background: var(--surface-elevee);
+  color: var(--texte);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.piece-carte {
+  display: flex;
+  flex-direction: column;
+  min-width: 150px;
+  max-width: 220px;
+}
+
+.piece-carte-bouton {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: inherit;
+  color: var(--texte);
+  background: transparent;
+  border: none;
+  border-radius: 9px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.piece-icone {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 34px;
+  border-radius: 5px;
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.piece-nom {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.piece-taille { font-size: 10.5px; color: var(--texte-secondaire); }
+
+.piece-actions { display: flex; padding: 0 8px 6px; }
+
+.fichier-action,
+.fichier-message .fichier-action,
+.image-message-piece .fichier-action {
+  font: inherit;
+  font-size: 10.5px;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 6px;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+
+.fichier-action:hover { color: var(--texte); border-color: var(--accent); }
+
+.piece-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.piece-vignette .fichier-introuvable,
+.piece-vignette-img.fichier-introuvable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  font-size: 9px;
+  color: var(--texte-secondaire);
+}
+
+/* pièces dans les messages utilisateur */
+.bulle-fichiers { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+.bulle-texte { white-space: pre-wrap; }
+.images-message { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+.images-message.unique { display: block; }
+.images-message.unique .image-message-piece { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.images-message.unique .image-message-bouton {
+  display: block;
+  width: 100%;
+  max-width: 480px;
+  height: 360px;
+  padding: 0;
+  border: none;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+  cursor: pointer;
+}
+.images-message.unique .image-message {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 480px;
+  max-height: 360px;
+  object-fit: contain;
+}
+/* Image chargée : la place réservée se réduit à l'image, coins arrondis. */
+.images-message.unique .image-message-bouton:has([data-chargee]) { width: auto; height: auto; }
+.images-message.unique .image-message[data-chargee] { width: auto; height: auto; }
+.image-message-bouton .fichier-introuvable { display: block; padding: 14px; font-size: 12px; color: var(--texte-secondaire); }
+.images-message.unique .image-message-bouton:has(.fichier-introuvable) { height: auto; }
+.fichier-message.grise { opacity: 0.6; }
+.images-message.plusieurs .image-message-piece {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+}
+.images-message.plusieurs .image-message-bouton {
+  height: 150px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  cursor: pointer;
+}
+.images-message.plusieurs .image-message {
+  display: block;
+  height: 150px;
+  width: auto;
+  max-width: 240px;
+  object-fit: cover;
+}
+.images-plus {
+  font-family: inherit;
+  background: transparent;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  height: 150px;
+  min-width: 64px;
+  cursor: pointer;
+  align-self: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--texte-secondaire);
+  padding: 0 8px;
+}
+
+.fichiers-message { display: flex; flex-wrap: wrap; gap: 8px; }
+.fichier-message {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  align-items: flex-start;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  background: var(--surface-elevee);
+  min-width: 170px;
+  max-width: 260px;
+}
+.fichier-message-bouton {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  font: inherit;
+  color: var(--texte);
+  background: transparent;
+  border: none;
+  border-radius: 9px;
+  padding: 8px 10px;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+.fichier-message-corps { display: flex; flex-direction: column; min-width: 0; }
+.fichier-message .fichier-action { margin: 0 8px 6px; }
+
+/* aperçu (fenêtre au-dessus du chat) */
+.apercu-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(8, 8, 12, 0.72);
+}
+.apercu-carte {
+  width: min(920px, 96vw);
+  height: min(760px, 92vh);
+  display: flex;
+  flex-direction: column;
+  background: #1b1b21;
+  color: #f2f2f5;
+  border: 1px solid #34343e;
+  border-radius: 14px;
+  overflow: hidden;
+  outline: none;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45);
+}
+.apercu-entete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #2c2c35;
+}
+.apercu-nom { font-size: 16px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.apercu-boutons { display: flex; gap: 6px; flex: 0 0 auto; }
+.apercu-boutons button,
+.apercu-actions-bas button,
+.apercu-image-nav button,
+.apercu-zoom button {
+  font: inherit;
+  font-size: 12px;
+  color: #f2f2f5;
+  background: #282831;
+  border: 1px solid #3c3c47;
+  border-radius: 7px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+.apercu-boutons button:hover, .apercu-actions-bas button:hover { border-color: var(--accent); }
+.apercu-corps { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.apercu-texte { flex: 1; min-height: 0; overflow: auto; padding: 8px 0 12px; font-family: var(--police-mono); font-size: 12.5px; line-height: 20px; }
+.apercu-texte-interieur { min-width: 100%; }
+.apercu-ligne { display: flex; align-items: flex-start; min-height: 20px; }
+.apercu-ligne-numero {
+  flex: 0 0 46px;
+  text-align: right;
+  padding-right: 12px;
+  color: #7e7e8e;
+  user-select: none;
+  font-size: 11.5px;
+}
+.apercu-ligne-texte { white-space: pre-wrap; overflow-wrap: anywhere; flex: 1; min-width: 0; padding-right: 14px; background: transparent; }
+.apercu-texte.long .apercu-ligne-texte { white-space: pre; overflow-wrap: normal; }
+.apercu-avis { font-size: 12px; color: #cfcfd8; align-self: center; }
+.apercu-chargement, .apercu-carte-info {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: #cfcfd8;
+  font-size: 13px;
+  text-align: center;
+}
+.apercu-carte-info.grise { color: #b8b8c2; }
+.apercu-carte-info { border-top: 1px solid #2c2c35; }
+.apercu-actions-bas { display: flex; align-items: center; gap: 8px; padding: 8px 16px 10px; flex-wrap: wrap; }
+.apercu-note-exec { font-size: 11px; color: #b8b8c2; }
+.apercu-image-zone {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  overflow: auto;
+  padding: 12px;
+  position: relative;
+}
+.apercu-image { max-width: 100%; max-height: 100%; object-fit: contain; transition: transform 0.12s; transform-origin: center; }
+.apercu-image-nav { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; background: rgba(20,20,26,0.82); padding: 4px 8px; border-radius: 8px; }
+.apercu-zoom { position: absolute; top: 12px; right: 12px; display: flex; gap: 4px; }
+.apercu-pdf { flex: 1; width: 100%; min-height: 0; border: none; background: #fff; }
+.apercu-pdf-repli { border-top: 1px solid #2c2c35; padding: 8px 16px; flex-direction: row; justify-content: flex-start; }
+
+/* Chargement de la page (lot 14j-1) */
+.direct-chargement {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+}
+.direct-chargement-points {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: direct-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes direct-pulse { from { opacity: 0.25; } to { opacity: 1; } }
+
+/* Bouton ↓ dans son propre espace, jamais au-dessus des boutons/textes */
+.zone-bouton-bas {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 6px;
+}
+.zone-bouton-bas .bouton-bas {
+  position: static;
+  transform: none;
+  margin: 0 auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .direct-chargement-points { animation: none; }
+}

@@ -1,8 +1,8 @@
 # État du projet & feuille de route — MarexGen
 
-Dernière mise à jour : **2026-12-24** (lots **14g à 14i** livrés + **lot 14c**
-navigateur de SAM en direct dans le chat : bloc En direct, repli captures, pause
-handoff, arrêt prioritaire, sans calque de clics).
+Dernière mise à jour : **2026-12-24** (lots **14g à 14i**, **14c** navigateur
+de SAM en direct, **14c-bis/ter/vitesse**, puis **lot 14j-1** : fichiers et
+aperçu dans le chat, « Ouvrir avec » ; 14j-2 à venir).
 Ce document reflète l'état livré et les limites connues ; l'architecture est
 dans `ARCHITECTURE.md`.
 
@@ -39,6 +39,7 @@ dans `ARCHITECTURE.md`.
 | **Lot 14h — étapes, filtre web, accueil en cartes, sessions, refus** | ✅ codé (à tester sur Windows) | phrases de travail rangées dans les étapes (règle stricte, segment par segment, réponse figée non arrêtée, affichage seul) ; filtre de pertinence `web.py` sur `chercher` seulement (mots vides FR/EN, préfixe 5 lettres au début d'un mot, mot entier ± s/x, références type C3530 sans espaces/tirets, années 19xx/20xx seules et nombres 1–2 chiffres ignorés, A4/C5 en mot entier, repli liste d'origine) ; accueil 4 cartes 2×2 et « Chat \| Agent » toujours sur la ligne du mode ; session active en évidence (`aria-current`), résumé du matin plus rouvert au démarrage (vierge non enregistrée, `resume_matin`), `mode_tour` figé au début du tour (sauf « Passer en Agent »), refus/délai via événement `refus` (`.bloc-refus`, tour non coupé), pied « Arrêté » par tour, « D'accord, j'ouvre… » reconnu |
 | **Lot 14i — démarrage par l'icône** | ✅ livré | `chemins.TrouverRacine` retrouve `src/bridge.py` depuis `win/build/bin` (icône, démarrage Windows), `CREATE_NO_WINDOW` pour le pont (`proc_windows.go`), `CoffreExiste` renvoie une erreur si le pont est muet au lieu de « pas de coffre » |
 | **Lot 14c — navigateur de SAM en direct** | ✅ codé (à tester sur Windows) | package Go `win/navigateur/` : `browse tabs` (sans `--json`, format 0.5.2), choix d'onglet (lent=false + lastUsed postérieur au tour, sinon id cité par le code/sortie browse de SAM, le plus récent gagne, onglet personnel jamais montré), enregistrement 10 im/s qualité 50 (`mxlive-<uuid>.mkv`, `.partial` en lecture partagée, JPEG `FF D8…FF D9`, 5 im/s max, une image en attente), rotation 60 s, repli `browse screenshot` (fichier absent/3 s sans image/enregistrement de SAM en cours sans jamais l'annuler), priorité `browse recording` (notre enregistrement annulé puis repli), pause `browse handoff` avant exécution (dernière image effacée), reprise à la commande browse suivante, cancel garanti (fin de tour, Arrêter, fermeture, mort du pont) et nettoyage `mxlive-*` au démarrage (cancel préalable, verrouillé ignoré/réessayé) ; Arrêter interrompt la commande en cours et efface l'écran aussitôt ; 3 échecs = écran coupé pour le tour ; réglage « Voir le navigateur en direct » (défaut activé, éteint = aucun enregistrement) ; bloc En direct sous les étapes (titre, domaine, Agrandir, Masquer), compact en ligne, images en mémoire seulement, ligne de bilan par tour dans pont.log ; correction Conversation : une seule « 1 étape » après refus et ligne « Sources : » masquée avec pastilles (Copier/session intacts) ; **sans calque de clics** (conditions non vérifiables hors Windows/browse) |
+| **Lot 14j-1 — fichiers, aperçu, Ouvrir avec** | ✅ codé (à tester sur Windows) | `win/fichiers/` : identifiants aléatoires (chemins de confiance Go seulement : sélecteur, dépôt `runtime.OnFileDrop`, captures, session rouverte), refus sans accès disque des chemins réseau `\\`/`//`, `\\?\`/`\\.\`, flux `:`, périphériques, dossiers, protégés (`.env`/`.env.*` par nom, `.key`/`.pem`, test Go/Python, `facture.envoi.pdf` lisible), liens résolus + revalidation taille/droits à chaque ouverture, 6 Mio inclus, UTF-8/UTF-16/1252, HTTP `/fichier/<id>` (liste fixe de Content-Type, nosniff, HTML/SVG text/plain), copie temporaire+renommage (même fichier refusé, échec propre) ; barre vignettes images/cartes + aperçu, message image unique/plusieurs (+N) avec bloc joint exact masqué mais conservé, aperçu (Copier/Télécharger/Fermer, clavier/focus, texte virtualisé 1 Mo, coloration ≤ 200 Ko, HTML/SVG en texte, images zoom/flèches, PDF WebView2 + repli, Word/Excel autre, trop grand/introuvable), « Ouvrir avec » (liste élargie d’exécutables normalisée, Afficher dans le dossier seul), `Chargement de la page…` dans En direct, bouton ↓ hors zones cliquables |
 | **Lot 14e — réponses en un clic** | ✅ codé (à tester sur Windows) | question finale + ligne CHOIX lue/masquée (jamais affichée ni copiée), boutons sous la dernière réponse, interrupteur Agent |
 | **Lot 14b — moteurs de recherche** | ✅ codé (à tester sur Windows) | 9 moteurs ordonnés, chaîne web.py (40 s, mise de côté), clés DPAPI par moteur, Tester, volet 9 cartes |
 | **Lot 14 — SAM à jour + cache** | ✅ codé (à tester sur Windows) | date/fraîcheur, cache recherches, sources consultées, images.py |
@@ -61,11 +62,11 @@ dans `ARCHITECTURE.md`.
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **385 passed** (0 skipped ici ; `test_m5` conditionnel chmod quand non-root) |
-| `go test ./...` / `-race` | **ok** (7 packages ; `-race` lot 14c, intégration au lot 14g) |
+| `venv/bin/pytest -q` | **387 passed** (0 skipped ici ; `test_m5` conditionnel chmod quand non-root) |
+| `go test ./...` / `-race` | **ok** (8 packages ; `-race` lot 14j-1, intégration au lot 14g) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` + `GOOS=windows go vet/build` | **clean** |
-| `npm test -- run` | **382 passed** (17 fichiers), exit 0 |
+| `npm test -- run` | **406 passed** (18 fichiers), exit 0 |
 | `npm run build` | **exit 0** |
 | `npm run lint` (oxlint) | **exit 0** (warnings fast-refresh connus) |
 | CI GitHub Actions (push `main`) | **success** — `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |

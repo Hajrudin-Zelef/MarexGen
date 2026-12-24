@@ -30,11 +30,12 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import Accueil from './components/Accueil'
 import VoletAutorisation from './components/VoletAutorisation'
+import Apercu from './components/Apercu'
 import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { TailleContexte } from './components/BarreSaisie'
-import { ajouterFichiers, composerMessage } from './pieces'
+import { ajouterFichiers, composerMessage, extraireBlocFichiers } from './pieces'
 import type { Collage, Fichier } from './pieces'
 import type { InfoFichier } from './wails'
 import Memoire from './components/panneaux/Memoire'
@@ -228,6 +229,19 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const ecritureParametres = useRef<Promise<unknown>>(Promise.resolve())
   const [contexteTaille, setContexteTaille] = useState<TailleContexte | null>(null)
   const [fichiers, setFichiers] = useState<Fichier[]>([])
+  // Lot 14j-1 : identifiants Go des fichiers déjà joints/vus, par chemin ; et
+  // aperçu ouvert (état éphémère, jamais dans la session).
+  const [fichiersConnus, setFichiersConnus] = useState<Record<string, Fichier>>({})
+  const [apercu, setApercu] = useState<{ fichier: Fichier; images?: Fichier[] } | null>(null)
+  const memoriserFichiersConnus = useCallback((liste: Fichier[]) => {
+    setFichiersConnus((avant) => {
+      const suite = { ...avant }
+      for (const f of liste) {
+        if (f.chemin) suite[f.chemin] = { ...f }
+      }
+      return suite
+    })
+  }, [])
   const [collage, setCollage] = useState<Collage | null>(null) // lot 10 : texte copié
   const [avisSaisie, setAvisSaisie] = useState<string | null>(null)
   const [skillsActifs, setSkillsActifs] = useState<string[]>([])
@@ -764,6 +778,37 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             }
           })
           .filter((m) => m.content)
+        // Lot 14j-1 : les chemins du bloc joint exact ont été enregistrés par
+        // Go à la réception de session_chargee ; on récupère leurs identifiants
+        // (jamais un chemin libre : Go refuse ce qu'il n'a pas vu).
+        const cheminsSession: string[] = []
+        for (const m of messages) {
+          const extrait = extraireBlocFichiers(m.content)
+          if (!extrait) continue
+          for (const f of extrait.fichiers) if (f.chemin) cheminsSession.push(f.chemin)
+        }
+        if (cheminsSession.length > 0) {
+          // Go décrit 20 fichiers au plus par appel.
+          const uniques = [...new Set(cheminsSession)]
+          const lots: string[][] = []
+          for (let i = 0; i < uniques.length; i += 20) lots.push(uniques.slice(i, i + 20))
+          for (const lot of lots) void Promise.resolve()
+            .then(() => app.DecrireFichiers(lot))
+            .then((infos) => {
+              if (!Array.isArray(infos)) return
+              // même ordre que la demande ; un chemin refusé revient sans chemin
+              memoriserFichiersConnus(infos.slice(0, lot.length).map((i, k) => ({
+                nom: i.nom,
+                taille: i.taille,
+                chemin: lot[k],
+                erreur: i.erreur,
+                id: i.id,
+                dossier: i.dossier,
+                executable: i.executable,
+              })))
+            })
+            .catch(() => undefined)
+        }
         envoyer({ type: 'chargerTranscript', messages })
         // Revue finale : le replay crée des blocs (arrivées de contenu) — sans
         // retourAuBas, le compteur nonVus sort gonflé du chargement et la
@@ -780,7 +825,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:ok', surOK),
     ]
     return () => desabonnements.forEach((desabonnement) => desabonnement())
-  }, [surOK, rafraichirSessions])
+  }, [surOK, rafraichirSessions, memoriserFichiersConnus])
 
   // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur) +
   // compétences (menu « + », M6 : le menu ne dépend plus d'une ouverture du panneau).
@@ -1047,14 +1092,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         executerSlash(analyse)
         return 'slash'
       }
-      if (pieces) texte = composerMessage(texte, pieces.collage, pieces.fichiers)
+      if (pieces) {
+        memoriserFichiersConnus(pieces.fichiers)
+        texte = composerMessage(texte, pieces.collage, pieces.fichiers)
+      }
       app.EnvoyerMessage(texte)
       // §7.5 : le message mis en file s'affiche immédiatement (ruling Task 9 :
       // ordre chronologique — bloc de l'agent vivant en haut, message en dessous).
       envoyer({ type: 'messageUtilisateur', texte })
       return 'message'
     },
-    [executerSlash, godmodeAttente],
+    [executerSlash, godmodeAttente, memoriserFichiersConnus],
   )
   // Lot 14e : clic sur une réponse suggérée → même chemin que la barre de
   // saisie, sans toucher au texte déjà saisi ni aux fichiers joints.
@@ -1071,12 +1119,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     const bons = infos.filter((i) => !i.erreur && i.chemin)
     const refus = infos.filter((i) => i.erreur)
     if (bons.length > 0) {
-      setFichiers((avant) =>
-        ajouterFichiers(avant, bons.map((i) => ({ nom: i.nom, taille: i.taille, chemin: i.chemin, dossier: i.dossier }))),
-      )
+      const ajoutes = bons.map((i) => ({
+        nom: i.nom, taille: i.taille, chemin: i.chemin, dossier: i.dossier,
+        id: i.id, executable: i.executable,
+      }))
+      memoriserFichiersConnus(ajoutes)
+      setFichiers((avant) => ajouterFichiers(avant, ajoutes))
     }
     setAvisSaisie(refus.length > 0 ? refus.map((i) => `« ${i.nom} » : ${i.erreur}`).join(' · ') : null)
-  }, [])
+  }, [memoriserFichiersConnus])
 
   const choisirFichiers = useCallback(() => {
     void app
@@ -1097,9 +1148,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (r.genre === 'texte' && r.texte) {
           setCollage({ texte: r.texte, tronque: Boolean(r.tronque) })
         } else if (r.genre === 'image' && r.fichier) {
-          setFichiers((avant) =>
-            ajouterFichiers(avant, [{ nom: r.nom ?? 'capture.png', taille: r.taille ?? 0, chemin: r.fichier }]),
-          )
+          const capture: Fichier = {
+            nom: r.nom ?? 'capture.png', taille: r.taille ?? 0, chemin: r.fichier, id: r.id,
+          }
+          memoriserFichiersConnus([capture])
+          setFichiers((avant) => ajouterFichiers(avant, [capture]))
         } else {
           setAvisSaisie('Le presse-papiers est vide (ou contient un format non pris en charge, comme des fichiers copiés).')
           return
@@ -1107,7 +1160,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (consigne) setTexteSaisi((avant) => (avant.trim() ? avant : consigne))
       })
       .catch((e: unknown) => setAvisSaisie(e instanceof Error ? e.message : 'presse-papiers illisible'))
-  }, [])
+  }, [memoriserFichiersConnus])
 
   // Dépôt de fichiers (App.tsx) : décrits par Go puis joints ; la barre
   // mini repasse en panneau pour montrer la saisie.
@@ -1140,6 +1193,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     directMasque.current = true
     setDirect(null)
     app.MasquerDirect()
+  }, [])
+
+  // Lot 14j-1 : aperçu et actions « Ouvrir avec » / « Afficher dans le dossier »
+  // (toujours sur clic de l'utilisateur).
+  const ouvrirApercu = useCallback((f: Fichier, images?: Fichier[]) => {
+    setApercu({ fichier: f, images })
+  }, [])
+  const ouvrirAvecFichier = useCallback((f: Fichier) => {
+    if (f.id) void Promise.resolve(app.OuvrirAvec(f.id)).then((r) => { if (r?.erreur) setAvisSaisie(r.erreur) }).catch(() => undefined)
+  }, [])
+  const afficherFichierDossier = useCallback((f: Fichier) => {
+    if (f.id) void Promise.resolve(app.AfficherDansDossier(f.id)).then((r) => { if (r?.erreur) setAvisSaisie(r.erreur) }).catch(() => undefined)
   }, [])
 
   const continuer = useCallback((valeur: boolean) => {
@@ -1595,6 +1660,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             direct={direct}
             compact={compact}
             surMasquerDirect={masquerDirect}
+            fichiersConnus={fichiersConnus}
+            surApercuFichier={ouvrirApercu}
+            surOuvrirAvec={ouvrirAvecFichier}
+            surAfficherDossier={afficherFichierDossier}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && (
@@ -1881,6 +1950,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           fichiers={fichiers}
           surFichiers={setFichiers}
           surChoisirFichiers={choisirFichiers}
+          surApercuFichier={ouvrirApercu}
+          surOuvrirAvec={ouvrirAvecFichier}
+          surAfficherDossier={afficherFichierDossier}
           surPressePapiers={analyserPressePapiers}
           collage={collage}
           surRetirerCollage={() => setCollage(null)}
@@ -1900,6 +1972,16 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surAnnulerVocal={annulerVocal}
           surErreurVocale={erreurVocale}
         />
+        {/* une demande d'autorisation passe toujours devant l'aperçu */}
+        {apercu && !autorisation && (
+          <Apercu
+            fichier={apercu.fichier}
+            images={apercu.images}
+            surFermer={() => setApercu(null)}
+            surOuvrirAvec={ouvrirAvecFichier}
+            surAfficherDossier={afficherFichierDossier}
+          />
+        )}
         {autorisation && (
           <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />
         )}
