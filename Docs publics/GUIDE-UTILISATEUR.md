@@ -360,7 +360,8 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - **Télécharger** : fenêtre Windows « Enregistrer sous » puis vraie copie (la confirmation d’écrasement est celle de Windows ; pas de seconde confirmation). Copie via fichier temporaire du même dossier : un échec ne laisse ni fichier vide ni original abîmé ; copier sur le fichier d’origine est refusé.
 - **Ouvrir avec** : petit bouton sous chaque image/carte et dans l’aperçu ; ouvre la fenêtre Windows native « Comment voulez-vous ouvrir ce fichier ? » (applications installées). Seul un clic de l’utilisateur ouvre un fichier. Pour les fichiers exécutables (`exe, msi, bat, cmd, ps1, vbs, js, lnk, scr, reg, com, cpl, hta, jar, msp, pif, vbe, jse, ws, wsf, wsh, msc, chm, url, scf, inf, appref-ms, application, msix, appx, psm1`, casse/points/espaces finaux ignorés) : pas d’« Ouvrir avec », seulement « Afficher dans le dossier ».
 - **Accès fichiers** : le frontend ne demande jamais un chemin libre à lire ; Go enregistre les fichiers (sélecteur Windows, dépôt, capture, session rouverte lue du pont) et rend un identifiant aléatoire. Un dossier ou un fichier d’un partage réseau choisi par toi peut être joint, mais sans aperçu. Sont refusés à l’ouverture : dossiers, chemins réseau (avant tout accès disque), préfixes `\\?\`/`\\.\`, flux `fichier:flux`, périphériques et fichiers protégés ; toute lecture revalide le chemin (liens résolus, taille, droits). Le fichier reste à sa place et rien de nouveau n’est envoyé au modèle.
-- **Limite de ce lot** : la lecture/création de fichiers par SAM, `pdf.py` et la carte `fichier` produite par SAM relèvent du lot 14j-2, pas encore livré.
+
+> La lecture/création de fichiers par SAM, `pdf.py` et la carte `fichier` sont livrées avec le lot 14j-2 (section suivante).
 
 ## SAM lit et crée des fichiers (lot 14j-2)
 

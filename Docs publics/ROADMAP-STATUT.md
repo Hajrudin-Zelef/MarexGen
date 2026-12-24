@@ -64,14 +64,14 @@ dans `ARCHITECTURE.md`.
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **400 passed** (0 skipped ici ; `test_m5` conditionnel chmod quand non-root) |
-| `go test ./...` / `-race` | **ok** (8 packages ; `-race` lot 14j-1, intégration au lot 14g) |
+| `venv/bin/pytest -q` | **405 passed, 3 skipped** (tests PDF réels ignorés : `markdown-it-py`/`playwright` absents du venv ici ; `test_m5` conditionnel chmod quand non-root) |
+| `go test ./...` / `-race` | **ok** (8 packages ; `-race` vert au lot 14j-2, intégration au lot 14g) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` + `GOOS=windows go vet/build` | **clean** |
-| `npm test -- run` | **406 passed** (18 fichiers), exit 0 |
+| `npm test -- run` | **412 passed** (18 fichiers), exit 0 |
 | `npm run build` | **exit 0** |
 | `npm run lint` (oxlint) | **exit 0** (warnings fast-refresh connus) |
-| CI GitHub Actions (push `main`) | **success** — `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |
+| CI GitHub Actions (push `main`) | **success** — run `51683624599` (51 s) pour le lot 14j-2 ; `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |
 
 ## 3. Limites connues (assumées)
 
