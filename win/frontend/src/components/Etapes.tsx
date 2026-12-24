@@ -297,9 +297,24 @@ function estLocal(domaine: string): boolean {
     domaine.endsWith('.local') || !domaine.includes('.')
 }
 
+// La lettre reste visible tant que le logo n'est pas chargé (ou s'il manque).
+function LogoSource({ domaine }: { domaine: string }) {
+  const [etat, setEtat] = useState<'attente' | 'charge' | 'absent'>(estLocal(domaine) ? 'absent' : 'attente')
+  return (
+    <span className="source-logo">
+      {etat !== 'charge' && <span className="source-lettre">{domaine.charAt(0).toUpperCase()}</span>}
+      {etat !== 'absent' && (
+        <img src={`https://${domaine}/favicon.ico`} alt="" loading="lazy"
+          referrerPolicy="no-referrer" width={16} height={16}
+          onLoad={(e) => setEtat(e.currentTarget.naturalWidth > 1 ? 'charge' : 'absent')}
+          onError={() => setEtat('absent')} />
+      )}
+    </span>
+  )
+}
+
 export function RangeeSources({ etapes }: { etapes: Etape[] }) {
   const [deplie, setDeplie] = useState(false)
-  const [logosKo, setLogosKo] = useState<Set<string>>(new Set())
   const sources = sourcesDesEtapes(etapes)
   if (sources.length === 0) return null
   const visibles = deplie ? sources : sources.slice(0, 6)
@@ -308,13 +323,7 @@ export function RangeeSources({ etapes }: { etapes: Etape[] }) {
       {visibles.map((s) => (
         <button key={s.url} type="button" className="source-carte" title={s.titre}
           onClick={() => void app.OuvrirLien(s.url)}>
-          {!estLocal(s.domaine) && !logosKo.has(s.domaine) ? (
-            <img src={`https://${s.domaine}/favicon.ico`} alt="" loading="lazy"
-              referrerPolicy="no-referrer" width={16} height={16}
-              onError={() => setLogosKo((avant) => new Set(avant).add(s.domaine))} />
-          ) : (
-            <span className="source-lettre">{s.domaine.charAt(0).toUpperCase()}</span>
-          )}
+          <LogoSource domaine={s.domaine} />
           <span className="source-texte">
             <span className="source-titre">{s.titre}</span>
             {s.titre !== s.domaine && <span className="source-domaine">{s.domaine}</span>}

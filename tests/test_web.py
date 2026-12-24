@@ -265,3 +265,18 @@ def test_images_une_execution_et_echec(monkeypatch, capsys):
     images.main([json.dumps([{"nom": "A"}])])
     assert capsys.readouterr().out == "A → (aucune)\n"
     assert images.main(["[]"]) == 0 and images.main([]) == 0
+
+
+def test_actualite_limitee_au_dernier_mois(monkeypatch, capsys):
+    import web
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "k")
+    monkeypatch.delenv("MAREXGEN_CACHE", raising=False)
+    appels = []
+    monkeypatch.setattr(web, "_requete",
+                        lambda chemin, *a, **k: appels.append(chemin) or {"sources": []})
+    web.main(["chercher", "Windows 11 actualité"])
+    assert "time_range=month" in appels[0]
+    assert "time_range" not in appels[1]                    # relance élargie si rien
+    appels.clear()
+    web.main(["chercher", "panne fuser canon"])
+    assert "time_range" not in appels[0]

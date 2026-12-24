@@ -30,6 +30,8 @@ PLAFOND_CACHE = 1024 ** 3
 MOTS_CHAUDS = ("actualite", "prix", "price", "tarif", "version", "disponib",
                "aujourd'hui", "today", "dernier", "derniere", "latest",
                "news", "nouvelle", "recent")
+# Sujets d'actualité : le service ne rend que les pages du dernier mois.
+MOTS_ACTUALITE = ("actualite", "nouvelles", "news", "aujourd'hui", "today")
 MOTS_VIDES_RELANCE = {"dernier", "derniers", "derniere", "dernieres",
                       "nouvelle", "nouvelles", "actualite", "actualites",
                       "latest", "news", "cherche", "recherche", "trouve",
@@ -252,7 +254,10 @@ def _chercher_une(route, question, n, cle, url_base, frais):
                     f"(réponse gardée du {quand})", None)
     try:
         if route == "chercher":
-            q = urllib.parse.urlencode({"q": question, "max_results": n})
+            params = {"q": question, "max_results": n}
+            if any(m in _simple(question) for m in MOTS_ACTUALITE):
+                params["time_range"] = "month"
+            q = urllib.parse.urlencode(params)
             reponse = _requete(f"/search?{q}", cle, url_base, 12)
         elif route == "corpus":
             reponse = _requete("/rag/search", cle, url_base, 12,

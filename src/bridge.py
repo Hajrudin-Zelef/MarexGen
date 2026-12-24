@@ -1971,8 +1971,9 @@ class Pont:
             "l'utilisateur demande le détail, si aucun extrait ne répond, ou "
             "pour vérifier un conseil risqué (source officielle). "
             "Deux recherches utiles : une seule exécution, chercher "
-            "\"<fr>\" \"<en>\". Koffi demande d'actualiser ou de refaire : "
-            "ajoute --frais.",
+            "\"<fr>\" \"<en>\". --frais seulement si Koffi écrit "
+            "« actualise » ou « refais la recherche » ; question simplement "
+            "reposée : mêmes mots qu'avant, sans --frais.",
             "BROWSE (navigateur de l'utilisateur) : recherche complexe, "
             "approfondie, précision et contrôle visuel — ouvrir une page ou "
             "application web précise (domaine, adresse IP, URL locale ou "
