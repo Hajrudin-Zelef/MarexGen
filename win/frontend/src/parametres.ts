@@ -18,8 +18,8 @@ export interface Parametres {
   executions_max?: number // lot 11d garde-fous
   duree_max_tour?: number // secondes
   lignes_apercu?: number // 0-10, défaut 3
-  nws_actif?: boolean // lot 13 interrupteur recherche web rapide
-  nws_url?: string
+  // Lot 14b : source unique des moteurs (ordre, interrupteurs, URLs).
+  moteurs?: MoteurRecherche[]
   cache_actif?: boolean // lot 14
   cache_dossier?: string
 }
@@ -29,6 +29,12 @@ export interface CacheInfo {
   dossier: string
   taille: number // octets
   fichiers: number
+}
+
+export interface MoteurRecherche {
+  nom: string
+  actif: boolean
+  url?: string
 }
 
 export const PARAMETRES_DEFAUT: Parametres = {
@@ -47,8 +53,17 @@ export const PARAMETRES_DEFAUT: Parametres = {
   executions_max: 8,
   duree_max_tour: 600,
   lignes_apercu: 3,
-  nws_actif: true,
-  nws_url: 'https://nws.neva-ci.pro',
+  moteurs: [
+    { nom: 'nws', actif: true, url: 'https://nws.neva-ci.pro' },
+    { nom: 'tavily', actif: false },
+    { nom: 'exa', actif: false },
+    { nom: 'brave', actif: false },
+    { nom: 'you', actif: false },
+    { nom: 'parallel', actif: false },
+    { nom: 'oxylabs', actif: false },
+    { nom: 'searxng', actif: false, url: '' },
+    { nom: 'jina', actif: false },
+  ],
   cache_actif: true,
   cache_dossier: '',
 }
@@ -140,6 +155,7 @@ export type SectionParametres =
   | 'apparence'
   | 'agent'
   | 'navigateur'
+  | 'recherche'
   | 'dictee'
   | 'api'
   | 'competences'

@@ -33,6 +33,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'apparence', nom: 'Apparence' },
   { id: 'agent', nom: 'Agent' },
   { id: 'navigateur', nom: 'Navigateur' },
+  { id: 'recherche', nom: 'Recherche web' },
   { id: 'dictee', nom: 'Dictée vocale' },
   { id: 'api', nom: 'API et Modèles' },
   { id: 'competences', nom: 'Compétences' },
@@ -284,6 +285,13 @@ export default function Parametres({ parametres, surParametre, modeles, competen
           </section>
         )}
 
+        {section === 'recherche' && (
+          <section>
+            <MoteursRecherche parametres={parametres} surParametre={surParametre} />
+            <CacheRecherches parametres={parametres} cache={cache ?? null} surParametre={surParametre} />
+          </section>
+        )}
+
         {section === 'navigateur' && (
           <section>
             <h3>Navigateur</h3>
@@ -306,27 +314,6 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               </button>
             </div>
 
-            <h3>Recherche web</h3>
-            <div className="parametres-champ">
-              <button
-                type="button"
-                className="parametres-bascule"
-                aria-pressed={parametres.nws_actif ?? true}
-                onClick={() => surParametre('nws_actif', !(parametres.nws_actif ?? true))}
-              >
-                Recherche web rapide (NWS)
-              </button>
-              <Note>
-                Activée : SAM cherche vite des sources, puis ouvre les pages
-                au navigateur si besoin. Désactivée : navigateur pour tout,
-                la clé reste conservée.
-              </Note>
-            </div>
-            <RechercheWebNWS
-              url={parametres.nws_url ?? 'https://nws.neva-ci.pro'}
-              surUrl={(u) => surParametre('nws_url', u)}
-            />
-            <CacheRecherches parametres={parametres} cache={cache ?? null} surParametre={surParametre} />
             <div className="parametres-champ">
               <span className="parametres-label">Navigateur</span>
               <Note>
@@ -732,51 +719,222 @@ function SecuriteGodmode() {
   )
 }
 
-function RechercheWebNWS({ url, surUrl }: { url: string; surUrl: (u: string) => void }) {
-  const [cle, setCle] = useState('')
-  const [statut, setStatut] = useState<{ enregistree: boolean; indice?: string } | null>(null)
-  const [message, setMessage] = useState('')
+// Lot 14b : les 9 moteurs de Koffi — l'ordre du réglage « moteurs » EST
+// l'ordre d'essai de web.py. Un moteur sans clé (SearXNG : sans URL) ne
+// peut pas être activé. Une seule implémentation des appels : web.py.
+const MOTEURS_NOMS: Record<string, string> = {
+  nws: 'NWS', tavily: 'Tavily', exa: 'Exa', brave: 'Brave', you: 'You.com',
+  parallel: 'Parallel', oxylabs: 'Oxylabs', searxng: 'SearXNG', jina: 'Jina',
+}
+const STATUT_MOTEUR: Record<string, string> = {
+  ok: 'OK', 'cle-refusee': 'clé refusée', credits: 'crédits épuisés',
+  limite: 'limite atteinte', injoignable: 'injoignable',
+}
+const MISE_DE_COTE: Record<string, string> = {
+  limite: 'Mis de côté : limite atteinte (10 min)',
+  credits: 'Mis de côté : crédits épuisés (jusqu’à la relance)',
+  refus: 'Mis de côté : clé refusée (jusqu’à la relance)',
+}
+// Une limite de 10 min dépassée n'est plus une mise de côté.
+function miseDeCote(etat?: { cause?: string; fin?: number }): string {
+  if (!etat?.cause) return ''
+  if (etat.cause === 'limite' && (etat.fin ?? 0) * 1000 < Date.now()) return ''
+  return MISE_DE_COTE[etat.cause] ?? ''
+}
+
+interface StatutCleMoteur {
+  enregistree?: boolean
+  indice?: string
+  erreur?: string
+}
+
+function MoteursRecherche({ parametres, surParametre }: {
+  parametres: Parametres
+  surParametre: (cle: string, valeur: unknown) => void
+}) {
+  const moteurs = parametres.moteurs ?? []
+  const noms = moteurs.map((m) => m.nom).join(',')
+  const [cles, setCles] = useState<Record<string, StatutCleMoteur>>({})
+  const [etats, setEtats] = useState<Record<string, { cause?: string; fin?: number }>>({})
+  const [tests, setTests] = useState<Record<string, { statut: string; message: string }>>({})
+  const [saisies, setSaisies] = useState<Record<string, string>>({})
+  const [messages, setMessages] = useState<Record<string, string>>({})
+  const majEtats = () =>
+    void app.MoteursStatut()
+      .then((r) => setEtats(r.etat ?? {}))
+      .catch(() => undefined)
   useEffect(() => {
-    void app.NWSStatut().then(setStatut).catch(() => setStatut({ enregistree: false }))
-  }, [])
+    void Promise.all(
+      noms.split(',').filter(Boolean).map((nom) =>
+        app.MoteurStatut(nom)
+          .then((st) => setCles((p) => ({ ...p, [nom]: st })))
+          .catch(() => undefined)),
+    )
+    majEtats()
+  }, [noms])
+
+  const majCle = (nom: string) => {
+    void app.MoteurStatut(nom)
+      .then((st) => setCles((p) => ({ ...p, [nom]: st })))
+      .catch(() => undefined)
+    majEtats() // clé changée = fin de la mise de côté
+  }
+  const changerMoteurs = (maj: (liste: typeof moteurs) => typeof moteurs) =>
+    surParametre('moteurs', maj(moteurs))
+  const bouger = (index: number, delta: number) => {
+    const cible = index + delta
+    if (cible < 0 || cible >= moteurs.length) return
+    changerMoteurs((liste) => {
+      const suite = [...liste]
+      const [deplace] = suite.splice(index, 1)
+      if (deplace) suite.splice(cible, 0, deplace)
+      return suite
+    })
+  }
+  const configurable = (m: { nom: string; url?: string }) =>
+    m.nom === 'searxng'
+      ? Boolean((m.url ?? '').trim())
+      : Boolean(cles[m.nom]?.enregistree)
+
   return (
-    <div>
-      <div className="parametres-champ">
-        <label className="parametres-label" htmlFor="nws-url">URL de base</label>
-        <input id="nws-url" value={url} onChange={(e) => surUrl(e.target.value)} />
-      </div>
-      {statut?.enregistree ? (
-        <div className="parametres-champ">
-          <span>clé enregistrée {statut.indice}</span>
-          <button type="button" onClick={() => void app.NWSSupprimer(url).then(setStatut)}>
-            Supprimer
-          </button>
-        </div>
-      ) : null}
-      <div className="parametres-champ">
-        <label className="parametres-label" htmlFor="nws-cle">
-          {statut?.enregistree ? 'Remplacer la clé API' : 'Clé API'}
-        </label>
-        <input id="nws-cle" type="password" value={cle} onChange={(e) => setCle(e.target.value)} />
-        <button
-          type="button"
-          onClick={() => {
-            void app.NWSEnregistrer(cle, url).then((r) => {
-              if (r.erreur) setMessage(r.erreur)
-              else { setStatut({ enregistree: true, indice: r.indice }); setCle(''); setMessage('Clé enregistrée') }
-            })
-          }}
-        >
-          Enregistrer
-        </button>
-        <button
-          type="button"
-          onClick={() => void app.NWSTester(url, cle).then((r) => setMessage(r.message))}
-        >
-          Tester
-        </button>
-      </div>
-      {message && <Note>{message}</Note>}
-    </div>
+    <>
+      <h3>Recherche web</h3>
+      <Note>
+        SAM essaie les moteurs actifs de haut en bas et s'arrête au premier
+        qui trouve. Un moteur sans clé ne peut pas être activé.
+      </Note>
+      {moteurs.map((m, i) => {
+        const nom = MOTEURS_NOMS[m.nom] ?? m.nom
+        const deCote = miseDeCote(etats[m.nom])
+        const test = tests[m.nom]
+        const statutCle = cles[m.nom]
+        const messageCarte = messages[m.nom]
+        return (
+          <div key={m.nom} className="parametres-champ moteur-carte" data-moteur={m.nom}>
+            <div className="moteur-tete">
+              <span className="parametres-label">{nom}</span>
+              <span className="moteur-actions">
+                <button
+                  type="button"
+                  aria-label={`Monter ${nom}`}
+                  disabled={i === 0}
+                  onClick={() => bouger(i, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Descendre ${nom}`}
+                  disabled={i === moteurs.length - 1}
+                  onClick={() => bouger(i, 1)}
+                >
+                  ↓
+                </button>
+                <button
+                  type="button"
+                  className="parametres-bascule"
+                  aria-pressed={m.actif}
+                  aria-label={`Activer ${nom}`}
+                  disabled={!m.actif && !configurable(m)}
+                  onClick={() =>
+                    changerMoteurs((liste) =>
+                      liste.map((x) => (x.nom === m.nom ? { ...x, actif: !m.actif } : x)))}
+                >
+                  {m.actif ? 'Actif' : 'Inactif'}
+                </button>
+              </span>
+            </div>
+            {(m.nom === 'nws' || m.nom === 'searxng') && (
+              <div className="parametres-champ">
+                <label className="parametres-label" htmlFor={`moteur-url-${m.nom}`}>
+                  {m.nom === 'searxng' ? "URL de l'instance (obligatoire)" : 'URL de base'}
+                </label>
+                <input
+                  id={`moteur-url-${m.nom}`}
+                  value={m.url ?? ''}
+                  placeholder={m.nom === 'searxng' ? 'http://127.0.0.1:8080' : 'https://nws.neva-ci.pro'}
+                  onChange={(e) =>
+                    changerMoteurs((liste) =>
+                      liste.map((x) => (x.nom === m.nom ? { ...x, url: e.target.value } : x)))}
+                />
+              </div>
+            )}
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor={`moteur-cle-${m.nom}`}>
+                {statutCle?.enregistree
+                  ? `Clé enregistrée ${statutCle.indice ?? ''}`
+                  : m.nom === 'searxng'
+                    ? 'Clé API (facultative)'
+                    : 'Clé API'}
+              </label>
+              <input
+                id={`moteur-cle-${m.nom}`}
+                type="password"
+                value={saisies[m.nom] ?? ''}
+                onChange={(e) => setSaisies((p) => ({ ...p, [m.nom]: e.target.value }))}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const cle = (saisies[m.nom] ?? '').trim()
+                  if (!cle) {
+                    setMessages((p) => ({ ...p, [m.nom]: 'Colle une clé d’abord' }))
+                    return
+                  }
+                  void app.MoteurEnregistrer(m.nom, cle).then((r) => {
+                    if (r.erreur) setMessages((p) => ({ ...p, [m.nom]: r.erreur ?? 'Erreur' }))
+                    else {
+                      setSaisies((p) => ({ ...p, [m.nom]: '' }))
+                      setMessages((p) => ({ ...p, [m.nom]: 'Clé enregistrée' }))
+                      majCle(m.nom)
+                    }
+                  })
+                }}
+              >
+                Enregistrer
+              </button>
+              {cles[m.nom]?.enregistree && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void app.MoteurSupprimer(m.nom).then(() => {
+                      setMessages((p) => ({ ...p, [m.nom]: 'Clé supprimée' }))
+                      majCle(m.nom)
+                    })}
+                >
+                  Supprimer
+                </button>
+              )}
+            </div>
+            <div className="parametres-champ moteur-test">
+              <button
+                type="button"
+                onClick={() => {
+                  setMessages((p) => ({ ...p, [m.nom]: 'Test en cours…' }))
+                  void app.MoteurTester(m.nom).then((r) => {
+                    setTests((p) => ({
+                      ...p,
+                      [m.nom]: { statut: String(r.statut), message: String(r.message) },
+                    }))
+                    setMessages((p) => ({ ...p, [m.nom]: '' }))
+                  })
+                }}
+              >
+                Tester
+              </button>
+              <Note>Utilise 1 recherche de ton crédit.</Note>
+              {deCote ? <span className="moteur-statut" data-statut="mise-de-cote">{deCote}</span> : null}
+              {test ? (
+                <span className="moteur-statut" data-statut={test.statut}>
+                  {STATUT_MOTEUR[test.statut] ?? test.statut}
+                  {test.message ? ` — ${test.message}` : ''}
+                </span>
+              ) : null}
+              {messageCarte ? <Note>{messageCarte}</Note> : null}
+            </div>
+          </div>
+        )
+      })}
+    </>
   )
 }

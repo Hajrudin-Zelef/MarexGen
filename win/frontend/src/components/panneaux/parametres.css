@@ -141,3 +141,16 @@
   border-color: var(--texte);
   box-shadow: 0 0 0 2px var(--fond), 0 0 0 4px var(--bordure);
 }
+
+/* Lot 14b : cartes des 9 moteurs (Recherche web) */
+.moteur-carte { border-top: 1px solid var(--bordure-fine); padding-top: 10px; }
+.moteur-tete { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.moteur-actions { display: flex; gap: 6px; align-items: center; }
+.moteur-actions button { min-width: 28px; }
+.moteur-test { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.moteur-statut { font-size: 12.5px; color: var(--texte-secondaire); }
+.moteur-statut[data-statut='ok'] { color: var(--texte); font-weight: 600; }
+.moteur-statut[data-statut='mise-de-cote'],
+.moteur-statut[data-statut='cle-refusee'],
+.moteur-statut[data-statut='limite'],
+.moteur-statut[data-statut='credits'] { color: var(--alerte); }

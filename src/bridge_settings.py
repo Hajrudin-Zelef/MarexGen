@@ -35,8 +35,7 @@ CLES = (
     "executions_max",
     "duree_max_tour",
     "lignes_apercu",
-    "nws_actif",
-    "nws_url",
+    "moteurs",
     "cache_actif",
     "cache_dossier",
 )
@@ -48,6 +47,47 @@ RETRY_PAUSE = 0.1
 LONGUEUR_MAX_LABEL = 120
 LONGUEUR_MAX_CHEMIN = 1000
 MAX_SKILLS = 50
+
+
+# Lot 14b : les 9 moteurs de Koffi, ordre canonique (nws d'abord).
+MOTEURS_CONNUS = ("nws", "tavily", "exa", "brave", "you", "parallel",
+                  "oxylabs", "searxng", "jina")
+
+
+def _moteurs_defauts():
+    urls = {"nws": "https://nws.neva-ci.pro"}
+    return [{"nom": n, "actif": n == "nws", "url": urls.get(n, "")}
+            for n in MOTEURS_CONNUS]
+
+
+def _moteurs(brut, defauts):
+    """Liste moteurs validée ; première lecture : migration nws_actif/nws_url
+    (source unique ensuite — jamais deux réglages qui se contredisent)."""
+    v = brut.get("moteurs")
+    if isinstance(v, list):
+        sortie, vus = [], set()
+        for e in v:
+            if not isinstance(e, dict):
+                continue
+            nom = e.get("nom")
+            if nom in MOTEURS_CONNUS and nom not in vus:
+                vus.add(nom)
+                sortie.append({
+                    "nom": nom,
+                    "actif": bool(e.get("actif")),
+                    "url": str(e.get("url") or "").strip()[:LONGUEUR_MAX_CHEMIN],
+                })
+        for d in defauts["moteurs"]:
+            if d["nom"] not in vus:
+                sortie.append(dict(d))
+        return sortie
+    liste = [dict(d) for d in defauts["moteurs"]]
+    if isinstance(brut.get("nws_actif"), bool):
+        liste[0]["actif"] = brut["nws_actif"]
+    url = str(brut.get("nws_url") or "").strip()[:LONGUEUR_MAX_CHEMIN]
+    if url:
+        liste[0]["url"] = url
+    return liste
 
 
 def parametres_defaut() -> dict:
@@ -68,8 +108,7 @@ def parametres_defaut() -> dict:
         "executions_max": 8,
         "duree_max_tour": 600,
         "lignes_apercu": 3,
-        "nws_actif": True,
-        "nws_url": "https://nws.neva-ci.pro",
+        "moteurs": _moteurs_defauts(),
         "cache_actif": True,
         "cache_dossier": "",
     }
@@ -149,8 +188,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "executions_max": _entier("executions_max", 1, 100),
         "duree_max_tour": _entier("duree_max_tour", 30, 86400),
         "lignes_apercu": _entier("lignes_apercu", 0, 10),
-        "nws_actif": brut.get("nws_actif") if isinstance(brut.get("nws_actif"), bool) else defauts["nws_actif"],
-        "nws_url": (_texte(brut.get("nws_url")) or defauts["nws_url"]).strip()[:LONGUEUR_MAX_CHEMIN],
+        "moteurs": _moteurs(brut, defauts),
         "cache_actif": brut.get("cache_actif") if isinstance(brut.get("cache_actif"), bool) else defauts["cache_actif"],
         "cache_dossier": (_texte(brut.get("cache_dossier")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),

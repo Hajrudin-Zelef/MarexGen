@@ -82,6 +82,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 | **Apparence** | thème clair/sombre + 7 palettes |
 | **Agent** | mode Chat/Agent, permission par défaut, prompt compact, consignes |
 | **Navigateur** | recherche web, navigateur (Chromium embarqué / Chrome / Edge), statut Browse |
+| **Recherche web** | moteurs de recherche (ordre, clés, test), cache des recherches |
 | **Dictée vocale** | Hex (diction/silence), mode Dicter ou Vocal, statut |
 | **API et Modèles** | fournisseurs et clés (sans afficher les clés), modèle prioritaire |
 | **Compétences** | liste et activation des skills du pont |
@@ -250,9 +251,9 @@ Comparaisons de produits : une fiche par produit avec photo, puis les différenc
 
 ## Recherche web rapide
 
-Paramètres › Navigateur › Recherche web : colle ta clé API (champ masqué), clique Tester puis Enregistrer. L'interrupteur « Recherche web rapide (NWS) » active/désactive l'usage sans effacer la clé. Activée : SAM cherche vite des sources et vérifie les faits ; le navigateur reste pour ouvrir les pages, agir sur les sites, comparer les produits et contrôler visuellement. Désactivée : navigateur pour tout.
+Paramètres › Recherche web : NWS d'abord, puis 8 autres moteurs (Tavily, Exa, Brave, You.com, Parallel, Oxylabs, SearXNG, Jina) dans l'ordre de la liste (modifiable) — SAM s'arrête au premier qui répond, une seule recherche payée par question. Sur chaque moteur : interrupteur (bloqué sans clé ; SearXNG : URL d'instance obligatoire, http:// local permis, clé facultative), champ clé masqué (••••XXXX une fois enregistrée), Supprimer, Tester (« utilise 1 recherche de ton crédit »), boutons ↑ ↓ pour changer l'ordre. Une clé refusée ou un quota épuisé met le moteur de côté automatiquement (le badge le montre) : il reprend à la relance de l'app, un rate-limit après 10 minutes. Activée : SAM cherche vite des sources et vérifie les faits ; le navigateur reste pour ouvrir les pages, agir sur les sites, comparer les produits et contrôler visuellement. Désactivée : navigateur pour tout.
 
 
 ## Cache des recherches
 
-Paramètres › Navigateur › Cache des recherches : les réponses de recherche sont gardées sur le disque (30 minutes pour l'actualité/prix, 7 jours sinon) pour répondre plus vite. Interrupteur, dossier au choix, Vider (ne supprime que les réponses gardées). Demande « actualise » à SAM pour forcer une recherche fraîche. Les sources consultées s'affichent en cartes au-dessus de la réponse.
+Paramètres › Recherche web › Cache des recherches : les réponses de recherche sont gardées sur le disque (30 minutes pour l'actualité/prix, 7 jours sinon) pour répondre plus vite. Interrupteur, dossier au choix, Vider (ne supprime que les réponses gardées). Demande « actualise » à SAM pour forcer une recherche fraîche. Les sources consultées s'affichent en cartes au-dessus de la réponse.

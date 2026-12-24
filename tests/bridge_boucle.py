@@ -348,6 +348,19 @@ def pont(tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def _env_marexgen_propre():
+    """Le pont pose des clés dans os.environ (comportement de production) ;
+    sans cela, un test de moteurs fuit vers les suivants (chaîne web.py,
+    clé résiduelle…). Chaque test repart du même MAREXGEN_* qu'à son entrée."""
+    avant = {k: v for k, v in os.environ.items() if k.startswith("MAREXGEN_")}
+    yield
+    for k in [k for k in os.environ if k.startswith("MAREXGEN_")
+              and k not in avant]:
+        del os.environ[k]
+    os.environ.update(avant)
+
+
+@pytest.fixture(autouse=True)
 def _sans_browse_machine(monkeypatch):
     """Tests déterministes : le binaire `browse` de la machine (ex.
     /usr/bin/browse → xdg-open sur Debian/Ubuntu, runners CI compris) ne doit
@@ -1162,8 +1175,16 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "executions_max": 8,
         "duree_max_tour": 600,
         "lignes_apercu": 3,
-        "nws_actif": True,
-        "nws_url": "https://nws.neva-ci.pro",
+        "moteurs": [
+            {"nom": "nws", "actif": True, "url": "https://nws.neva-ci.pro"},
+            {"nom": "tavily", "actif": False, "url": ""},
+            {"nom": "exa", "actif": False, "url": ""},
+            {"nom": "brave", "actif": False, "url": ""},
+            {"nom": "you", "actif": False, "url": ""},
+            {"nom": "parallel", "actif": False, "url": ""},
+            {"nom": "oxylabs", "actif": False, "url": ""},
+            {"nom": "searxng", "actif": False, "url": ""},
+            {"nom": "jina", "actif": False, "url": ""}],
         "cache_actif": True,
         "cache_dossier": "",
     }
@@ -3457,7 +3478,8 @@ def test_l13_consigne_web_roles_et_interrupteur(pont, monkeypatch):
         assert motif in systeme, motif
     assert "NWS" not in systeme
     # Interrupteur désactivé : plus de consigne web.py.
-    p.push({"name": "settings_set", "id": 3, "cle": "nws_actif", "valeur": False})
+    p.push({"name": "settings_set", "id": 3, "cle": "moteurs", "valeur": [
+        {"nom": "nws", "actif": False, "url": "https://nws.neva-ci.pro"}]})
     p.reponse(3)
     p.push({"name": "send", "id": 4, "texte": "bonjour"})
     p.reponse(4)
@@ -3563,3 +3585,111 @@ def test_l14_changement_de_cache_recree_le_noyau(pont, tmp_path, monkeypatch):
     p.push({"name": "send", "id": 5, "texte": "deux"})
     p.nom("tour_fin", depuis=avant)
     assert arrets and os.environ["MAREXGEN_CACHE"].endswith("cache")
+
+
+# ── lot 14b : moteurs de Koffi ───────────────────────────────────────────────
+def test_l14b_recherche_cles_actifs_seulement_env(pont, monkeypatch):
+    """Clés en RAM, env du noyau seulement pour les moteurs actifs ;
+    web_rapide_actif = ≥1 actif et configuré ; valeur exacte masquée."""
+    monkeypatch.delenv("MAREXGEN_NWS_CLE", raising=False)
+    monkeypatch.delenv("MAREXGEN_CLE_TAVILY", raising=False)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "moteurs", "valeur": [
+        {"nom": "nws", "actif": False, "url": "https://nws.neva-ci.pro"},
+        {"nom": "tavily", "actif": True, "url": ""}]})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "recherche_cles", "id": 3,
+            "cles": {"nws": "k-nws-99999999", "tavily": "k-tvly-88888888"}})
+    assert p.reponse(3)["name"] == "ok"
+    p.push({"name": "send", "id": 4, "texte": "bonjour"})
+    p.reponse(4)
+    p.nom("tour_fin")
+    # env : tavily (actif) ; nws coupé → sa clé n'entre pas dans l'env
+    assert os.environ.get("MAREXGEN_CLE_TAVILY") == "k-tvly-88888888"
+    assert not os.environ.get("MAREXGEN_NWS_CLE")
+    # consigne web.py présente (tavily actif + configuré)
+    assert "RECHERCHE WEB RAPIDE" in p.interpreter().system_message
+    # la valeur exacte de chaque clé transmise est masquée partout
+    from bridge_securite import masquer
+    assert "k-tvly-88888888" not in masquer("sortie k-tvly-88888888 fin")
+    # tous coupés → recherche rapide indisponible (consigne absente au tour suivant)
+    neuve = [{"nom": n, "actif": False, "url": ""} for n in (
+        "nws", "tavily", "exa", "brave", "you", "parallel", "oxylabs",
+        "searxng", "jina")]
+    p.push({"name": "settings_set", "id": 5, "cle": "moteurs", "valeur": neuve})
+    assert p.reponse(5)["name"] == "ok"
+    depart = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "bonjour"})
+    p.reponse(6)
+    p.nom("tour_fin", depuis=depart)
+    assert "RECHERCHE WEB RAPIDE" not in p.interpreter().system_message
+
+
+def test_l14b_etat_demarrage_statut_et_changement_de_cle(pont):
+    """Le pont efface l'état à son démarrage ; moteurs_statut le montre ;
+    une clé changée retire le moteur de sa mise de côté."""
+    p = pont()
+    chemin = os.path.join(p.injection["dossier_app"], "moteurs-etat.json")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "w", encoding="utf-8") as f:
+        json.dump({"nws": {"cause": "refus", "fin": 0}}, f)
+    authentifier(p, 1)                      # démarrage → effacé
+    assert not os.path.exists(chemin)
+    with open(chemin, "w", encoding="utf-8") as f:
+        json.dump({"tavily": {"cause": "limite", "fin": 123}}, f)
+    p.push({"name": "moteurs_statut", "id": 2})
+    assert p.reponse(2)["etat"] == {"tavily": {"cause": "limite", "fin": 123}}
+    p.push({"name": "recherche_cles", "id": 3, "cles": {"tavily": "k-new-1"}})
+    assert p.reponse(3)["name"] == "ok"
+    with open(chemin, encoding="utf-8") as f:
+        assert json.load(f) == {}
+
+
+def test_l14b_moteur_tester_reponses(pont, monkeypatch):
+    """Une seule implémentation (web.py) : sans clé / inconnu / URL manquante
+    répondu par le pont, chemin heureux via sous-processus simulé."""
+    import bridge as _b
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "moteur_tester", "id": 2, "moteur": "tavily"})
+    rep = p.reponse(2)
+    assert rep["statut"] == "cle-refusee" and "clé" in rep["message"]
+    p.push({"name": "moteur_tester", "id": 3, "moteur": "google"})
+    assert p.reponse(3)["name"] == "erreur"
+    p.push({"name": "moteur_tester", "id": 4, "moteur": "searxng"})
+    rep = p.reponse(4)
+    assert rep["statut"] == "injoignable" and "URL" in rep["message"]
+    p.push({"name": "recherche_cles", "id": 5, "cles": {"tavily": "k-t-1"}})
+    assert p.reponse(5)["name"] == "ok"
+
+    class Faux:
+        stdout = 'bruit\n{"statut": "ok", "message": "1 résultat(s)"}\n'
+        returncode = 0
+    monkeypatch.setattr(_b.subprocess, "run", lambda *a, **k: Faux())
+    p.push({"name": "moteur_tester", "id": 6, "moteur": "tavily"})
+    rep = p.reponse(6)
+    assert rep["moteur"] == "tavily"
+    assert rep["statut"] == "ok" and rep["message"] == "1 résultat(s)"
+
+
+def test_l14b_nws_coupe_pas_de_corpus_dans_la_consigne(pont, monkeypatch):
+    from bridge_securite import code_touche_fichier_protege
+    for var in ("MAREXGEN_NWS_CLE", "MAREXGEN_CLE_TAVILY"):
+        monkeypatch.delenv(var, raising=False)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "recherche_cles", "id": 2, "cles": {"nws": "k-nws-1", "tavily": "k-tav-1"}})
+    p.reponse(2)
+    p.push({"name": "settings_set", "id": 3, "cle": "moteurs", "valeur": [
+        {"nom": "nws", "actif": False, "url": ""}, {"nom": "tavily", "actif": True, "url": ""}]})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "bonjour"})
+    p.nom("tour_fin")
+    ligne = next(l for l in p.interpreter().system_message.splitlines()
+                 if "RECHERCHE WEB RAPIDE" in l)
+    assert 'chercher "<mots-clés>"' in ligne and 'corpus "' not in ligne
+    assert "MAREXGEN_NWS_CLE" not in os.environ
+    assert os.environ["MAREXGEN_CLE_TAVILY"] == "k-tav-1"
+    for code in ('os.getenv("MAREXGEN_CLE_TAVILY")', r'open(r"C:\x\secrets\recherche-exa.cle")'):
+        assert code_touche_fichier_protege(code)

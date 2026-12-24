@@ -244,3 +244,5 @@ Lot 11h : bridge_securite.py (détection/masquage secrets, réserve de flux anti
 Lot 13 : src/web.py (chercher/corpus/profond), clé chiffrée DPAPI secrets/nws.cle transmise au pont (env MAREXGEN_NWS_CLE, masquage valeur exacte, garde renforcée), interrupteur nws_actif, rôles web rapide vs browse dans la consigne.
 
 Lot 14 : DATE/FRAÎCHEUR/CONSEIL RISQUÉ en tête des consignes, cache disque web.py (MAREXGEN_CACHE, 30 min/7 j, plafond 1 Go, --frais, secours daté, 2 questions en parallèle, gzip, délai 12 s + 1 nouvel essai), images.py hors consigne, corpus mmap + préchauffage, rangée Sources consultées construite par l'app.
+
+Lot 14b : chaîne des 9 moteurs dans web.py (ordre du réglage « moteurs », arrêt au premier ≥ 1 résultat, 12 s par appel, 40 s au total, mise de côté 401/402/403 jusqu'à la relance et 429 pour 10 min dans <données>/moteurs-etat.json), clés DPAPI par moteur (nws.cle conservé, recherche-<moteur>.cle), environnement MAREXGEN_MOTEURS/CLE_* posé entre deux tours pour les moteurs actifs uniquement, redirections refusées vers un autre domaine, « web.py tester » (seule implémentation des appels), volet Paramètres à 9 cartes ordonnées.

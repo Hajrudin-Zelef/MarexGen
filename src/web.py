@@ -1,12 +1,17 @@
-"""Recherche web rapide (lots 13-14) : sources web et corpus externe.
+"""Recherche web rapide (lots 13-14-14b) : chaîne de moteurs + corpus.
 
     python web.py chercher "question" ["question en"] [-n 5] [--frais]
     python web.py corpus "question" [-n 5] [--frais]
     python web.py profond "question"
+    python web.py tester <moteur>
 
-Cache disque (MAREXGEN_CACHE, posé par le pont ; absent = pas de cache) :
-un fichier web-<sha256>.json par réponse, validité 30 min si sujet chaud
-sinon 7 jours, plafond 1 Go. La clé n'est jamais affichée ni gardée.
+Moteurs (ordre dans MAREXGEN_MOTEURS, posé par le pont) : essayés dans
+l'ordre, arrêt au premier qui rend ≥ 1 résultat, un seul appel payé par
+question, 12 s par appel et 40 s au total. Clés en environnement
+(MAREXGEN_NWS_CLE / MAREXGEN_CLE_<MOTEUR>), jamais affichées.
+Cache disque partagé (MAREXGEN_CACHE) : 30 min sujet chaud / 7 jours,
+plafond 1 Go. Mise de côté des moteurs (MAREXGEN_MOTEURS_ETAT) : 401/402/
+403 jusqu'à la relance, 429 10 min — nom, cause et fin seulement.
 Erreur : message clair sans nom de service, sortie 2, jamais de trace.
 """
 import argparse
@@ -17,20 +22,25 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 
 URL_DEFAUT = "https://nws.neva-ci.pro"
 PLAFOND_CACHE = 1024 ** 3
+BUDGET = 40.0                 # lot 14b : toute la commande, 2 questions comprises
+MOTEURS_ORIGINE = ("nws", "tavily", "exa", "brave", "you", "parallel",
+                   "oxylabs", "searxng", "jina")
 # Comparés sans accents ni majuscules (voir _simple).
 MOTS_CHAUDS = ("actualite", "prix", "price", "tarif", "version", "disponib",
                "aujourd'hui", "today", "dernier", "derniere", "latest",
                "news", "nouvelle", "recent")
-# Sujets d'actualité : le service ne rend que les pages du dernier mois.
+# Sujets d'actualité : chaque moteur traduit dans SON paramètre de fraîcheur.
 MOTS_ACTUALITE = ("actualite", "nouvelles", "news", "aujourd'hui", "today")
 MOTS_VIDES_RELANCE = {"dernier", "derniers", "derniere", "dernieres",
                       "nouvelle", "nouvelles", "actualite", "actualites",
@@ -39,24 +49,142 @@ MOTS_VIDES_RELANCE = {"dernier", "derniers", "derniere", "dernieres",
                       "pour", "avec", "dans", "the", "about", "on", "of"}
 
 
+# ── garde de redirection (lot 14b) : jamais une clé vers un autre domaine ────
+class _GardeDomaine(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        avant = urllib.parse.urlparse(req.full_url)
+        apres = urllib.parse.urlparse(newurl)
+        if avant.hostname != apres.hostname or (
+                avant.scheme == "https" and apres.scheme != "https"):
+            raise urllib.error.HTTPError(
+                req.full_url, 470, "redirection vers un autre domaine refusée",
+                headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urllib.request.install_opener(urllib.request.build_opener(_GardeDomaine()))
+
+
 def _simple(texte):
     """Minuscules, sans accents, apostrophe droite : pour comparer des mots."""
     decompose = unicodedata.normalize("NFKD", str(texte).replace("’", "'"))
     return "".join(c for c in decompose if not unicodedata.combining(c)).lower()
 
 
-def _requete(chemin, cle, url_base, delai, corps=None, essais=2):
-    """Un appel ; un nouvel essai après 1 s si coupure/délai/502/503/504."""
+# ── moteurs (lot 14b) ────────────────────────────────────────────────────────
+def _lire_moteurs():
+    """Liste [{nom, actif, url}] depuis MAREXGEN_MOTEURS ; absente = nws seul
+    (comportement lot 13, conservé pour les tests et les installs anciennes)."""
+    brut = os.environ.get("MAREXGEN_MOTEURS", "").strip()
+    if not brut:
+        return [{"nom": "nws", "actif": True, "url": ""}]
+    try:
+        liste = json.loads(brut)
+    except Exception:
+        return []
+    return [m for m in liste
+            if isinstance(m, dict) and m.get("nom") in MOTEURS_ORIGINE]
+
+
+def _cle_moteur(nom):
+    if nom == "nws":
+        return os.environ.get("MAREXGEN_NWS_CLE", "")
+    return os.environ.get(f"MAREXGEN_CLE_{nom.upper()}", "")
+
+
+def _base_nws(entree=None):
+    if isinstance(entree, dict) and entree.get("url"):
+        return str(entree["url"])
+    return os.environ.get("MAREXGEN_NWS_URL", "") or URL_DEFAUT
+
+
+def _configure(m):
+    """Configuré = clé présente ; SearXNG : URL présente (clé facultative)."""
+    if m.get("nom") == "searxng":
+        return bool(str(m.get("url") or "").strip())
+    return bool(_cle_moteur(str(m.get("nom") or "")))
+
+
+def _entetes(en_tetes=None):
+    # Nom honnête de l'app : « Python-urllib » est refusé d'office par
+    # certains services, et un 403 mettrait le moteur de côté.
+    base = {"Accept": "application/json", "Accept-Encoding": "gzip",
+            "User-Agent": "MarexGen/1.0"}
+    if en_tetes:
+        base.update(en_tetes)
+    return base
+
+
+def _bearer(cle):
+    return _entetes({"Authorization": f"Bearer {cle}",
+                     "Content-Type": "application/json"})
+
+
+def _construire(nom, entree, question, n, fraicheur, relance):
+    """(url, en_tetes, corps dict|None) — formes documentées par la doc
+    officielle de chaque moteur (vérifiées lot 14b)."""
+    cle = _cle_moteur(nom)
+    frais = fraicheur and not relance
+    if nom == "tavily":
+        corps = {"query": question, "max_results": n}
+        if frais:
+            corps["time_range"] = "month"
+        return "https://api.tavily.com/search", _bearer(cle), corps
+    if nom == "exa":
+        corps = {"query": question, "numResults": n,
+                 "contents": {"text": {"maxCharacters": 300}}}
+        if frais:
+            corps["startPublishedDate"] = (date.today() -
+                                           timedelta(days=30)).isoformat()
+        return "https://api.exa.ai/search", _bearer(cle), corps
+    if nom == "brave":
+        params = {"q": question, "count": min(20, max(1, n))}
+        if frais:
+            params["freshness"] = "pm"            # 31 jours (doc Brave)
+        return ("https://api.search.brave.com/res/v1/web/search?"
+                + urllib.parse.urlencode(params),
+                _entetes({"X-Subscription-Token": cle}), None)
+    if nom == "you":
+        corps = {"query": question, "count": n}
+        if frais:
+            corps["freshness"] = "month"          # 30 jours (doc You.com)
+        return "https://ydc-index.io/v1/search", _entetes(
+            {"X-API-Key": cle, "Content-Type": "application/json"}), corps
+    if nom == "parallel":
+        # Doc : /v1 pour toute nouvelle intégration ; max_results y va dans
+        # advanced_settings (422 sinon).
+        corps = {"objective": question, "search_queries": [question],
+                 "advanced_settings": {"max_results": n}}
+        return "https://api.parallel.ai/v1/search", _entetes(
+            {"x-api-key": cle, "Content-Type": "application/json"}), corps
+    if nom == "oxylabs":
+        # Doc : aucun paramètre de fraîcheur → rien envoyé.
+        return ("https://webapi.oxylabs.io/v1/search", _bearer(cle),
+                {"query": question, "max_results": n})
+    if nom == "searxng":
+        params = {"q": question, "format": "json"}
+        if frais:
+            params["time_range"] = "month"
+        entetes = _entetes()
+        if cle:
+            entetes["Authorization"] = f"Bearer {cle}"
+        return (str(entree.get("url") or "").rstrip("/")
+                + "/search?" + urllib.parse.urlencode(params), entetes, None)
+    if nom == "jina":
+        # Doc : X-Respond-With: no-content = extraits sans contenu des pages.
+        return ("https://s.jina.ai/" + urllib.parse.quote(question, safe=""),
+                _entetes({"Authorization": f"Bearer {cle}",
+                          "X-Respond-With": "no-content"}), None)
+    raise ValueError(f"moteur inconnu : {nom}")
+
+
+def _effectuer(url, en_tetes, corps, delai, essais=2):
+    """Un appel HTTP ; nouvel essai après 1 s si coupure/délai/502/503/504."""
     for essai in range(1, essais + 1):
         try:
             donnees = json.dumps(corps).encode() if corps is not None else None
-            requete = urllib.request.Request(
-                url_base.rstrip("/") + chemin, data=donnees, headers={
-                    "Authorization": f"Bearer {cle}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json",
-                    "Accept-Encoding": "gzip",
-                })
+            requete = urllib.request.Request(url, data=donnees,
+                                             headers=en_tetes)
             with urllib.request.urlopen(requete, timeout=delai) as reponse:
                 brut = reponse.read()
                 if reponse.headers.get("Content-Encoding") == "gzip":
@@ -69,6 +197,110 @@ def _requete(chemin, cle, url_base, delai, corps=None, essais=2):
             if essai == essais:
                 raise
         time.sleep(1)
+
+
+def _requete(chemin, cle, url_base, delai, corps=None, essais=2):
+    """Forme NWS/lot13 (conservée : tests et corpus/profond)."""
+    return _effectuer(url_base.rstrip("/") + chemin,
+                      {"Authorization": f"Bearer {cle}",
+                       "Content-Type": "application/json",
+                       "Accept": "application/json",
+                       "Accept-Encoding": "gzip"},
+                      corps, delai, essais)
+
+
+def _appeler(nom, entree, question, n, fraicheur, relance, delai, essais):
+    """Un appel du moteur `nom` (seam de test : web._appeler)."""
+    if nom == "nws":
+        params = {"q": question, "max_results": n}
+        if fraicheur and not relance:
+            params["time_range"] = "month"
+        return _requete("/search?" + urllib.parse.urlencode(params),
+                        _cle_moteur("nws"), _base_nws(entree),
+                        delai, None, essais)
+    url, en_tetes, corps = _construire(nom, entree, question, n,
+                                       fraicheur, relance)
+    return _effectuer(url, en_tetes, corps, delai, essais)
+
+
+def _parser(nom, reponse):
+    """Réponse du moteur → sources normalisées (format commun lot 13)."""
+    if not isinstance(reponse, (dict, list)):
+        return []
+    if nom == "brave":
+        brut = (reponse.get("web") or {}).get("results") or []
+    elif nom == "you":
+        brut = (reponse.get("results") or {}).get("web") or []
+    elif nom == "parallel":
+        brut = [{**r, "content": " ".join(r.get("excerpts") or [])}
+                for r in (reponse.get("results") or []) if isinstance(r, dict)]
+    elif nom == "oxylabs":
+        brut = [{**r, "content": " ".join(r.get("outline") or [])}
+                for r in (reponse.get("results") or []) if isinstance(r, dict)]
+    elif nom == "jina":
+        brut = reponse.get("data") or []
+    else:
+        brut = _liste_sources(reponse)
+    return _normaliser_sources(brut)
+
+
+def _classer(e):
+    """(statut, message) pour `web.py tester` — les 4 statuts de la carte."""
+    code = getattr(e, "code", None)
+    if code in (401, 403):
+        return "cle-refusee", f"erreur HTTP {code}"
+    if code in (402, 432, 433):          # 432/433 : plafonds de Tavily
+        return "credits", f"erreur HTTP {code}"
+    if code == 429:
+        return "limite", "trop de demandes, réessaie plus tard"
+    if code == 470:
+        return "injoignable", "redirection vers un autre domaine refusée"
+    if code is not None:
+        return "injoignable", f"erreur HTTP {code}"
+    return "injoignable", "service injoignable ou délai dépassé"
+
+
+# ── mise de côté des moteurs (lot 14b) : nom, cause, fin — jamais de clé ──────
+def _etat_chemin():
+    return os.environ.get("MAREXGEN_MOTEURS_ETAT", "").strip() or None
+
+
+def _lire_etat():
+    chemin = _etat_chemin()
+    if not chemin:
+        return {}
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            donnees = json.load(f)
+        return donnees if isinstance(donnees, dict) else {}
+    except Exception:
+        return {}
+
+
+def _ecrire_etat(donnees):
+    chemin = _etat_chemin()
+    if not chemin:
+        return
+    try:
+        dossier = os.path.dirname(chemin)
+        if dossier:
+            os.makedirs(dossier, exist_ok=True)
+        tmp = f"{chemin}.{os.getpid()}.tmp"   # atomique : 2 questions en parallèle
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(donnees, f)
+        os.replace(tmp, chemin)
+    except Exception:
+        pass
+
+
+_VERROU_ETAT = threading.Lock()   # 2 questions en parallèle
+
+
+def _marquer_etat(nom, cause, fin):
+    with _VERROU_ETAT:
+        donnees = _lire_etat()
+        donnees[nom] = {"cause": cause, "fin": fin}
+        _ecrire_etat(donnees)
 
 
 def _liste_sources(reponse):
@@ -127,6 +359,8 @@ def _normaliser_sources(sources):
         if not isinstance(s, dict):
             continue
         url = _url_propre(str(s.get("url") or ""))
+        if not re.match(r"https?://", url, re.I):
+            url = ""
         if url and url in vues:
             continue
         domaine = _domaine(url)
@@ -136,20 +370,21 @@ def _normaliser_sources(sources):
                                or "Sans titre", 120),
             "domaine": domaine,
             "extrait": _nettoyer(s.get("snippet") or s.get("text")
-                                 or s.get("content") or ""),
+                                 or s.get("content") or s.get("description")
+                                 or ""),
             "url": url,
         })
     return sortie
 
 
-# ── cache disque ─────────────────────────────────────────────────────────────
+# ── cache disque (commun à tous les moteurs, lot 14b : clé sans URL) ─────────
 def _dossier_cache():
     return os.environ.get("MAREXGEN_CACHE", "").strip() or None
 
 
-def _cle_cache(route, url_base, question, n):
+def _cle_cache(route, question, n):
     normalisee = " ".join(unicodedata.normalize("NFKC", question).lower().split())
-    brut = f"{route}\n{url_base}\n{normalisee}\n{n}".encode()
+    brut = f"{route}\n{normalisee}\n{n}".encode()
     return hashlib.sha256(brut).hexdigest()
 
 
@@ -158,11 +393,11 @@ def _validite(question):
     return 1800 if any(m in bas for m in MOTS_CHAUDS) else 7 * 86400
 
 
-def _lire_cache(route, url_base, question, n, max_age=None):
+def _lire_cache(route, question, n, max_age=None):
     dossier = _dossier_cache()
     if not dossier:
         return None
-    chemin = os.path.join(dossier, f"web-{_cle_cache(route, url_base, question, n)}.json")
+    chemin = os.path.join(dossier, f"web-{_cle_cache(route, question, n)}.json")
     try:
         with open(chemin, encoding="utf-8") as f:
             entree = json.load(f)
@@ -180,14 +415,14 @@ def _lire_cache(route, url_base, question, n, max_age=None):
     return None
 
 
-def _ecrire_cache(route, url_base, question, n, sources, synthese=""):
+def _ecrire_cache(route, question, n, sources, synthese=""):
     dossier = _dossier_cache()
     if not dossier or not sources:
         return
     try:
         os.makedirs(dossier, exist_ok=True)
         chemin = os.path.join(
-            dossier, f"web-{_cle_cache(route, url_base, question, n)}.json")
+            dossier, f"web-{_cle_cache(route, question, n)}.json")
         tmp = f"{chemin}.{os.getpid()}.tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump({"quand": time.time(), "sources": sources,
@@ -244,61 +479,181 @@ def _afficher(sources, entete="", synthese="", duree=None, en_cache=False):
     print(f"{len(sources)} résultat(s)")
 
 
-def _chercher_une(route, question, n, cle, url_base, frais):
-    """(sources, synthese, entete_cache, erreur) pour une question."""
+def _simplifier(question):
+    mots = [m for m in re.sub(r"\b(?:qu|[ldnsjcmt])['’]", " ", question,
+                              flags=re.I).split()
+            if _simple(m).strip(".,;:!?") not in MOTS_VIDES_RELANCE]
+    return " ".join(mots)
+
+
+def _chercher_une(route, question, n, frais, echeance=None):
+    """(sources, synthese, entete_cache, erreur) pour une question.
+
+    « chercher » : chaîne de moteurs dans l'ordre, arrêt au premier ≥ 1.
+    corpus/profond : NWS seul (inchangé)."""
     if not frais:
-        entree = _lire_cache(route, url_base, question, n)
-        if entree:
-            quand = time.strftime("%d/%m/%Y %H:%M", time.localtime(entree["quand"]))
-            return (entree["sources"], entree.get("synthese", ""),
+        entree_cache = _lire_cache(route, question, n)
+        if entree_cache:
+            quand = time.strftime("%d/%m/%Y %H:%M",
+                                  time.localtime(entree_cache["quand"]))
+            return (entree_cache["sources"], entree_cache.get("synthese", ""),
                     f"(réponse gardée du {quand})", None)
-    try:
-        if route == "chercher":
-            params = {"q": question, "max_results": n}
-            if any(m in _simple(question) for m in MOTS_ACTUALITE):
-                params["time_range"] = "month"
-            q = urllib.parse.urlencode(params)
-            reponse = _requete(f"/search?{q}", cle, url_base, 12)
-        elif route == "corpus":
-            reponse = _requete("/rag/search", cle, url_base, 12,
-                               {"query": question, "limit": n})
-        else:
-            reponse = _requete("/deepsearch", cle, url_base, 120, {
-                "question": question, "use_corpus": True, "use_web": True,
-                "include_answer": True, "max_sources": 8}, essais=1)
-    except Exception as e:
-        code = e.code if isinstance(e, urllib.error.HTTPError) else None
-        if code is not None and code not in (502, 503, 504):
-            return None, "", "", f"erreur HTTP {code}"
-        # Secours : réponse gardée de moins de 7 jours, marquée et datée.
-        entree = _lire_cache(route, url_base, question, n, max_age=7 * 86400)
-        if entree:
-            quand = time.strftime("%d/%m/%Y %H:%M", time.localtime(entree["quand"]))
-            return (entree["sources"], entree.get("synthese", ""),
-                    f"(service indisponible : réponse gardée du {quand}, "
-                    "peut être dépassée)", None)
-        return None, "", "", (f"erreur HTTP {code}" if code else
-                              "service injoignable ou délai dépassé")
-    synthese = ""
-    if isinstance(reponse, dict):
-        synthese = str(reponse.get("answer") or reponse.get("synthese") or "")
-    sources = _normaliser_sources(_liste_sources(reponse))
-    if not sources and route == "chercher":
-        # 0 résultat : une relance avec les mots importants seulement.
-        mots = [m for m in re.sub(r"\b(?:qu|[ldnsjcmt])['’]", " ", question,
-                                  flags=re.I).split()
-                if _simple(m).strip(".,;:!?") not in MOTS_VIDES_RELANCE]
-        simplifiee = " ".join(mots)
-        if simplifiee and simplifiee.lower() != question.lower():
-            q = urllib.parse.urlencode({"q": simplifiee, "max_results": n})
+    if route != "chercher":
+        cle = _cle_moteur("nws")
+        if not cle:
+            return None, "", "", "aucune clé configurée"
+        try:
+            if route == "corpus":
+                reponse = _requete("/rag/search", cle, _base_nws(), 12,
+                                   {"query": question, "limit": n})
+            else:
+                reponse = _requete("/deepsearch", cle, _base_nws(), 120, {
+                    "question": question, "use_corpus": True, "use_web": True,
+                    "include_answer": True, "max_sources": 8}, essais=1)
+        except Exception as e:
+            code = e.code if isinstance(e, urllib.error.HTTPError) else None
+            if code is not None and code not in (502, 503, 504):
+                return None, "", "", f"erreur HTTP {code}"
+            entree_cache = _lire_cache(route, question, n, max_age=7 * 86400)
+            if entree_cache:
+                quand = time.strftime("%d/%m/%Y %H:%M",
+                                      time.localtime(entree_cache["quand"]))
+                return (entree_cache["sources"], entree_cache.get("synthese", ""),
+                        f"(service indisponible : réponse gardée du {quand}, "
+                        "peut être dépassée)", None)
+            return None, "", "", (f"erreur HTTP {code}" if code else
+                                  "service injoignable ou délai dépassé")
+        synthese = ""
+        if isinstance(reponse, dict):
+            synthese = str(reponse.get("answer") or reponse.get("synthese") or "")
+        sources = _normaliser_sources(_liste_sources(reponse))
+        if sources and not (isinstance(reponse, dict) and reponse.get("warning")):
+            _ecrire_cache(route, question, n, sources, synthese)
+        return sources, synthese, "", None
+
+    # ── chaîne de moteurs (lot 14b) ──
+    actifs = [m for m in _lire_moteurs()
+              if m.get("actif") and _configure(m)]
+    etat = _lire_etat()
+    maintenant = time.time()
+    tenus = {m["nom"] for m in actifs
+             if (etat.get(m["nom"]) or {}).get("cause") in ("refus", "credits")
+             or float((etat.get(m["nom"]) or {}).get("fin") or 0) > maintenant}
+    erreurs, sans_resultat = [], None    # 1er moteur qui a répondu « 0 »
+    # Secours « réponse gardée » : aucun moteur n'a répondu et au moins un est
+    # en panne de service (réseau/délai/5xx) — pas pour une clé ou un quota.
+    panne = False
+    fraicheur = any(m in _simple(question) for m in MOTS_ACTUALITE)
+    for i, m in enumerate(actifs):
+        nom = m["nom"]
+        if nom in tenus:
+            erreurs.append("moteur mis de côté (clé refusée ou limite atteinte)")
+            continue
+        if echeance is not None and time.time() >= echeance:
+            # Moteurs restants jamais interrogés : « 0 résultat » serait faux.
+            erreurs.append("délai dépassé")
+            sans_resultat, panne = None, True
+            break
+        restants = [x for x in actifs[i + 1:] if x["nom"] not in tenus]
+        delai = 12.0 if echeance is None else max(
+            1.0, min(12.0, echeance - time.time()))
+        # Nouvel essai : dernier moteur seulement, et s'il tient dans le budget.
+        essais = 2 if not restants and (
+            echeance is None or time.time() + 2 * delai + 1 <= echeance) else 1
+        try:
+            reponse = _appeler(nom, m, question, n, fraicheur, False,
+                               delai, essais)
+        except Exception as e:
+            code = getattr(e, "code", None)
+            if code in (401, 402, 403, 432, 433):
+                # Jusqu'à la relance de l'app ou un changement de clé/URL.
+                _marquer_etat(nom, "credits" if code in (402, 432, 433)
+                              else "refus", 0)
+                erreurs.append(f"erreur HTTP {code}")
+            elif code == 429:
+                _marquer_etat(nom, "limite", time.time() + 600)
+                erreurs.append("erreur HTTP 429")
+            elif code == 470:
+                erreurs.append("redirection vers un autre domaine refusée")
+            elif code is not None:
+                erreurs.append(f"erreur HTTP {code}")
+                panne = panne or code >= 500
+            else:
+                panne = True
+                erreurs.append("service injoignable ou délai dépassé")
+            continue
+        # Certains moteurs ignorent n (SearXNG, Jina) : on coupe ici.
+        trouve = _limiter_par_site(_parser(nom, reponse))[:n]
+        if trouve:
+            synthese = ""
+            if isinstance(reponse, dict):
+                synthese = str(reponse.get("answer")
+                               or reponse.get("synthese") or "")
+            if not (isinstance(reponse, dict) and reponse.get("warning")):
+                _ecrire_cache(route, question, n, trouve, synthese)
+            return trouve, synthese, "", None
+        sans_resultat = sans_resultat or m
+    if sans_resultat or not erreurs:
+        # Personne n'a de résultat : UNE relance simplifiée, sur le premier
+        # moteur qui a répondu.
+        simplifiee = _simplifier(question)
+        if (sans_resultat and simplifiee
+                and simplifiee.lower() != question.lower()
+                and (echeance is None or time.time() < echeance)):
+            premier = sans_resultat
+            delai = 12.0 if echeance is None else max(
+                1.0, min(12.0, echeance - time.time()))
             try:
-                reponse = _requete(f"/search?{q}", cle, url_base, 12, essais=1)
-                sources = _normaliser_sources(_liste_sources(reponse))
+                reponse = _appeler(premier["nom"], premier, simplifiee, n,
+                                   fraicheur, True, delai, 1)
+                trouve = _limiter_par_site(
+                    _parser(premier["nom"], reponse))[:n]
+                if trouve:
+                    synthese = ""
+                    if isinstance(reponse, dict):
+                        synthese = str(reponse.get("answer")
+                                       or reponse.get("synthese") or "")
+                    _ecrire_cache(route, question, n, trouve, synthese)
+                    return trouve, synthese, "", None
             except Exception:
                 pass
-    if sources and not (isinstance(reponse, dict) and reponse.get("warning")):
-        _ecrire_cache(route, url_base, question, n, sources, synthese)
-    return sources, synthese, "", None
+        return [], "", "", None          # 0 résultat(s), sortie 0
+    if panne:
+        # Aucun moteur n'a répondu : réponse gardée de moins de 7 j.
+        entree_cache = _lire_cache(route, question, n, max_age=7 * 86400)
+        if entree_cache:
+            quand = time.strftime("%d/%m/%Y %H:%M",
+                                  time.localtime(entree_cache["quand"]))
+            return (entree_cache["sources"], entree_cache.get("synthese", ""),
+                    f"(service indisponible : réponse gardée du {quand}, "
+                    "peut être dépassée)", None)
+    return None, "", "", erreurs[0]
+
+
+def _tester(moteur):
+    """web.py tester <moteur> : 1 recherche, ni cache ni mise de côté.
+    Dernière ligne = JSON {statut, message} pour le pont."""
+    def dire(statut, message, code=0):
+        print(json.dumps({"statut": statut, "message": message},
+                         ensure_ascii=False))
+        return code
+    entree = next((m for m in _lire_moteurs() if m.get("nom") == moteur), None)
+    if entree is None or moteur not in MOTEURS_ORIGINE:
+        return dire("injoignable", "moteur inconnu", 2)
+    if moteur != "searxng" and not _cle_moteur(moteur):
+        return dire("cle-refusee", "aucune clé configurée")
+    if moteur == "searxng" and not str(entree.get("url") or "").strip():
+        return dire("injoignable", "URL obligatoire")
+    try:
+        reponse = _appeler(moteur, entree, "test", 1, False, False, 12.0, 1)
+        sources = _parser(moteur, reponse)
+        return dire("ok", f"{len(sources)} résultat(s)")
+    except Exception as e:
+        statut, message = _classer(e)
+        if moteur == "searxng" and getattr(e, "code", None) == 403:
+            statut = "injoignable"
+            message = "format JSON désactivé sur l'instance (search.formats)"
+        return dire(statut, message)
 
 
 def main(argv=None):
@@ -309,13 +664,19 @@ def main(argv=None):
         p.add_argument("questions", nargs="+")
         p.add_argument("-n", type=int, default=5)
         p.add_argument("--frais", action="store_true")
+    sous.add_parser("tester").add_argument("moteur")
     args = parseur.parse_args(argv)
-    cle = os.environ.get("MAREXGEN_NWS_CLE", "")
-    url_base = os.environ.get("MAREXGEN_NWS_URL", "") or URL_DEFAUT
-    if not cle:
+    if args.commande == "tester":
+        return _tester(args.moteur)
+    n = max(1, min(30, args.n))
+    if args.commande == "chercher":
+        if not any(m.get("actif") and _configure(m)
+                   for m in _lire_moteurs()):
+            print("Recherche web indisponible : aucune clé configurée.")
+            return 2
+    elif not _cle_moteur("nws"):
         print("Recherche web indisponible : aucune clé configurée.")
         return 2
-    n = max(1, min(30, args.n))
     # Deux textes = deux recherches. Au-delà (guillemets oubliés) ou hors
     # « chercher », tous les mots forment une seule question.
     if args.commande == "chercher" and len(args.questions) == 2:
@@ -323,9 +684,10 @@ def main(argv=None):
     else:
         questions = [" ".join(args.questions)]
     debut = time.time()
+    echeance = debut + BUDGET if args.commande == "chercher" else None
     with ThreadPoolExecutor(max_workers=2) as pool:
         resultats = list(pool.map(
-            lambda q: _chercher_une(args.commande, q, n, cle, url_base, args.frais),
+            lambda q: _chercher_une(args.commande, q, n, args.frais, echeance),
             questions))
     sources, syntheses, entetes, erreurs = [], [], [], []
     vues = set()

@@ -19,10 +19,12 @@ vi.mock('./wails', () => ({
     GodmodeDeverrouiller: vi.fn(),
     GodmodeVerrouiller: vi.fn(),
     GodmodeStatut: vi.fn(),
-    NWSStatut: vi.fn(async () => ({ enregistree: true, indice: '••••wxyz' })),
-    NWSEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••wxyz' })),
-    NWSSupprimer: vi.fn(async () => ({ enregistree: false })),
-    NWSTester: vi.fn(async () => ({ ok: true, message: 'OK' })),
+    MoteurStatut: vi.fn(async (nom: string) =>
+      nom === 'nws' ? { enregistree: true, indice: '••••wxyz' } : { enregistree: false }),
+    MoteurEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••abcd' })),
+    MoteurSupprimer: vi.fn(async () => ({ enregistree: false })),
+    MoteurTester: vi.fn(async () => ({ moteur: 'tavily', statut: 'ok', message: '1 résultat(s)' })),
+    MoteursStatut: vi.fn(async () => ({ etat: {} as Record<string, { cause?: string; fin?: number }> })),
     CacheStatut: vi.fn(),
     CacheVider: vi.fn(),
     RelancerPont: vi.fn(),
@@ -3252,19 +3254,61 @@ describe('alerte secret visible (rouge + icône)', () => {
   })
 })
 
-describe('lot 13 : section Recherche web', () => {
-  it('interrupteur, clé ••••XXXX, Tester, Supprimer', async () => {
+describe('lot 14b : volet Recherche web, 9 moteurs', () => {
+  async function ouvrirRecherche() {
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
     const panneau = document.querySelector('.modale-carte') as HTMLElement
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Navigateur' }))
-    expect(await within(panneau).findByText(/clé enregistrée ••••wxyz/)).toBeTruthy()
-    expect(within(panneau).getByRole('button', { name: /Recherche web rapide/ })).toBeTruthy()
-    expect(within(panneau).getByLabelText(/Remplacer la clé API/).getAttribute('type')).toBe('password')
-    expect(within(panneau).getByRole('button', { name: 'Tester' })).toBeTruthy()
-    expect(within(panneau).getByRole('button', { name: 'Supprimer' })).toBeTruthy()
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Recherche web' }))
+    await within(panneau).findByRole('heading', { name: 'Recherche web' })
+    return panneau
+  }
+
+  it('9 cartes dans l’ordre du réglage, NWS d’abord, Jina en dernier', async () => {
+    const panneau = await ouvrirRecherche()
+    const noms = Array.from(panneau.querySelectorAll('[data-moteur]'))
+      .map((e) => (e as HTMLElement).dataset.moteur)
+    expect(noms).toEqual(['nws', 'tavily', 'exa', 'brave', 'you', 'parallel',
+      'oxylabs', 'searxng', 'jina'])
+    // monter/descendre : bornes bloquées
+    const nws = panneau.querySelector('[data-moteur="nws"]') as HTMLElement
+    const jina = panneau.querySelector('[data-moteur="jina"]') as HTMLElement
+    expect((within(nws).getByLabelText('Monter NWS') as HTMLButtonElement).disabled).toBe(true)
+    expect((within(jina).getByLabelText('Descendre Jina') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('interrupteur bloqué sans clé, URL SearXNG obligatoire, clé ••••XXXX', async () => {
+    const panneau = await ouvrirRecherche()
+    const nws = panneau.querySelector('[data-moteur="nws"]') as HTMLElement
+    const tavily = panneau.querySelector('[data-moteur="tavily"]') as HTMLElement
+    const searxng = panneau.querySelector('[data-moteur="searxng"]') as HTMLElement
+    // NWS a une clé (mock) → activable ; Tavily sans clé → désactivé bloqué.
+    await waitFor(() =>
+      expect((within(nws).getByLabelText('Activer NWS') as HTMLButtonElement).disabled).toBe(false))
+    expect((within(tavily).getByLabelText('Activer Tavily') as HTMLButtonElement).disabled).toBe(true)
+    expect(within(nws).getByText(/Clé enregistrée ••••wxyz/)).toBeTruthy()
+    // SearXNG : URL obligatoire (vide → activation bloquée), champ présent,
+    // clé facultative.
+    expect(within(searxng).getByLabelText(/URL de l'instance \(obligatoire\)/)).toBeTruthy()
+    expect((within(searxng).getByLabelText('Activer SearXNG') as HTMLButtonElement).disabled).toBe(true)
+    expect(within(searxng).getByLabelText(/Clé API \(facultative\)/)).toBeTruthy()
+  })
+
+  it('statut Test « OK » sur la carte et mise de côté affichée', async () => {
+    vi.mocked(app.MoteursStatut).mockResolvedValueOnce({
+      etat: { exa: { cause: 'refus', fin: 0 }, brave: { cause: 'limite', fin: 1000 } },
+    })
+    const panneau = await ouvrirRecherche()
+    const tavily = panneau.querySelector('[data-moteur="tavily"]') as HTMLElement
+    const exa = panneau.querySelector('[data-moteur="exa"]') as HTMLElement
+    fireEvent.click(within(tavily).getByRole('button', { name: 'Tester' }))
+    expect(await within(tavily).findByText(/OK — 1 résultat\(s\)/)).toBeTruthy()
+    expect(within(exa).getByText(/Mis de côté : clé refusée/)).toBeTruthy()
+    // Limite de 10 min déjà passée : plus rien d'affiché.
+    const brave = panneau.querySelector('[data-moteur="brave"]') as HTMLElement
+    expect(within(brave).queryByText(/Mis de côté/)).toBeNull()
   })
 })
 
@@ -3356,7 +3400,8 @@ describe('lot 14 : sources consultées', () => {
     emettre('ok', { parametres: { ...PARAMETRES_DEFAUT }, source: 'ecriture' })
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     fireEvent.click(await screen.findByText('Paramètres'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Navigateur' }))
+    const nav = await screen.findByRole('navigation', { name: 'Sections des paramètres' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Recherche web' }))
     await waitFor(() => expect(app.CacheStatut).toHaveBeenCalled())
     emettre('ok', { cache: { dossier: 'C:\\cache', taille: 2097152, fichiers: 3 } })
     expect(await screen.findByText('C:\\cache — 3 recherches, 2,0 Mo')).toBeTruthy()

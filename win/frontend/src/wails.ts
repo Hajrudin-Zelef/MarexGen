@@ -74,10 +74,11 @@ interface AppWails {
   GodmodeDeverrouiller(password: string): Promise<void>
   GodmodeVerrouiller(): Promise<void>
   GodmodeStatut(): Promise<void>
-  NWSStatut(): Promise<{ enregistree: boolean; indice?: string }>
-  NWSEnregistrer(cle: string, url: string): Promise<{ enregistree?: boolean; indice?: string; erreur?: string }>
-  NWSSupprimer(url: string): Promise<{ enregistree: boolean }>
-  NWSTester(url: string, cle: string): Promise<{ ok: boolean; message: string }>
+  MoteurStatut(nom: string): Promise<{ enregistree?: boolean; indice?: string; erreur?: string }>
+  MoteurEnregistrer(nom: string, cle: string): Promise<{ enregistree?: boolean; indice?: string; erreur?: string }>
+  MoteurSupprimer(nom: string): Promise<{ enregistree: boolean; erreur?: string }>
+  MoteurTester(nom: string): Promise<{ moteur: string; statut: string; message: string }>
+  MoteursStatut(): Promise<{ etat: Record<string, { cause?: string; fin?: number }> }>
   RelancerPont(): Promise<void>
   DefinirFocus(focus: boolean): Promise<void>
   BasculerCompact(compact: boolean): Promise<void>
@@ -185,10 +186,11 @@ export const app: AppWails = {
   GodmodeDeverrouiller: (p) => bindings().GodmodeDeverrouiller(p),
   GodmodeVerrouiller: () => bindings().GodmodeVerrouiller(),
   GodmodeStatut: () => bindings().GodmodeStatut(),
-  NWSStatut: () => bindings().NWSStatut(),
-  NWSEnregistrer: (c, u) => bindings().NWSEnregistrer(c, u),
-  NWSSupprimer: (u) => bindings().NWSSupprimer(u),
-  NWSTester: (u, c) => bindings().NWSTester(u, c),
+  MoteurStatut: (n) => bindings().MoteurStatut(n),
+  MoteurEnregistrer: (n, c) => bindings().MoteurEnregistrer(n, c),
+  MoteurSupprimer: (n) => bindings().MoteurSupprimer(n),
+  MoteurTester: (n) => bindings().MoteurTester(n),
+  MoteursStatut: () => bindings().MoteursStatut(),
   RelancerPont: () => bindings().RelancerPont(),
   DefinirFocus: (focus) => bindings().DefinirFocus(focus),
   BasculerCompact: (compact) => bindings().BasculerCompact(compact),

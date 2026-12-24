@@ -3,6 +3,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -280,3 +281,377 @@ def test_actualite_limitee_au_dernier_mois(monkeypatch, capsys):
     appels.clear()
     web.main(["chercher", "panne fuser canon"])
     assert "time_range" not in appels[0]
+
+
+# ── lot 14b : chaîne de moteurs ──────────────────────────────────────────────
+NEUF = ["nws", "tavily", "exa", "brave", "you", "parallel", "oxylabs",
+        "searxng", "jina"]
+HOSTS = {"nws": "nws.test", "tavily": "api.tavily.com", "exa": "api.exa.ai",
+         "brave": "api.search.brave.com", "you": "ydc-index.io",
+         "parallel": "api.parallel.ai", "oxylabs": "webapi.oxylabs.io",
+         "searxng": "searx.test", "jina": "s.jina.ai"}
+REPONSES = {  # forme documentée par moteur (champ natif) → 1 résultat
+    "nws": {"sources": [source("https://a.fr/1", "T1", "s1")]},
+    "tavily": {"results": [source("https://a.fr/1", "T1", "s1")]},
+    "exa": {"results": [{"url": "https://a.fr/1", "title": "T1", "text": "s1"}]},
+    "brave": {"web": {"results": [
+        {"url": "https://a.fr/1", "title": "T1", "description": "s1"}]}},
+    "you": {"results": {"web": [
+        {"url": "https://a.fr/1", "title": "T1", "description": "s1"}]}},
+    "parallel": {"results": [
+        {"url": "https://a.fr/1", "title": "T1", "excerpts": ["s1"]}]},
+    "oxylabs": {"results": [
+        {"url": "https://a.fr/1", "title": "T1", "outline": ["s1"]}]},
+    "searxng": {"results": [source("https://a.fr/1", "T1", "s1")]},
+    "jina": {"data": [{"url": "https://a.fr/1", "title": "T1", "content": "s1"}]},
+}
+
+
+def liste_moteurs(*actifs, urls=None):
+    urls = urls or {}
+    return [{"nom": n, "actif": n in actifs, "url": urls.get(n, "")}
+            for n in NEUF]
+
+
+def env_moteurs(monkeypatch, liste, cles=None, etat=None, cache=None):
+    monkeypatch.setenv("MAREXGEN_MOTEURS", json.dumps(liste))
+    for nom, cle in (cles or {"nws": "k-nws-1234" if any(
+            m["nom"] == "nws" and m["actif"] for m in liste) else ""}).items():
+        if cle:
+            nom_var = "MAREXGEN_NWS_CLE" if nom == "nws" else \
+                f"MAREXGEN_CLE_{nom.upper()}"
+            monkeypatch.setenv(nom_var, cle)
+    if etat is not None:
+        monkeypatch.setenv("MAREXGEN_MOTEURS_ETAT", str(etat))
+    if cache is not None:
+        monkeypatch.setenv("MAREXGEN_CACHE", str(cache))
+    else:
+        monkeypatch.delenv("MAREXGEN_CACHE", raising=False)
+
+
+def cap_appeler(monkeypatch, comportement):
+    """comportement(nom) → réponse | Exception ; renvoie la liste des noms."""
+    appels = []
+
+    def faux(nom, entree, question, n, fraicheur, relance, delai, essais):
+        appels.append(nom)
+        suite = comportement(nom)
+        if isinstance(suite, Exception):
+            raise suite
+        return suite
+    monkeypatch.setattr("web._appeler", faux)
+    return appels
+
+
+def http(code):
+    import urllib.error as _ue
+    return _ue.HTTPError("https://x.test/", code, "err", None, None)
+
+
+def test_chaine_ordre_arret_premier_resultat(monkeypatch):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily", "exa"),
+                cles={"nws": "k1", "tavily": "k2", "exa": "k3"})
+    appels = cap_appeler(monkeypatch,
+                         lambda nom: REPONSES[nom] if nom == "tavily" else [])
+    assert web.main(["chercher", "question"]) == 0
+    # ordre respecté, arrêt au premier résultat : exa jamais appelé.
+    assert appels == ["nws", "tavily"]
+
+
+def test_un_seul_appel_paye_par_question_deux(monkeypatch, capsys):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily", "exa"),
+                cles={"nws": "k1", "tavily": "k2", "exa": "k3"})
+    appels = cap_appeler(monkeypatch, lambda nom: REPONSES["nws"])
+    assert web.main(["chercher", "fr", "en"]) == 0
+    # 2 questions = 2 recherches payées au plus (ici 1 chacune, au 1er moteur).
+    assert appels == ["nws", "nws"]
+    assert capsys.readouterr().out.count("résultat(s)") == 1
+
+
+def test_passage_au_suivant_chaque_cas(monkeypatch):
+    import web
+    cas = [OSError("coupure"), http(401), http(402), http(403), http(429),
+           http(503), http(500)]
+    for cas_unique in cas:
+        monkeypatch.delenv("MAREXGEN_MOTEURS_ETAT", raising=False)
+        env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                    cles={"nws": "k1", "tavily": "k2"})
+        appels = cap_appeler(
+            monkeypatch,
+            lambda nom, c=cas_unique: (_ for _ in ()).throw(c)
+            if nom == "nws" else REPONSES["tavily"])
+        assert web.main(["chercher", "q"]) == 0, cas_unique
+        assert appels == ["nws", "tavily"], cas_unique
+
+
+def test_zero_resultat_passe_au_suivant(monkeypatch):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    appels = cap_appeler(monkeypatch,
+                         lambda nom: REPONSES["nws"] if nom == "tavily" else [])
+    assert web.main(["chercher", "q"]) == 0
+    assert appels == ["nws", "tavily"]
+
+
+def test_mise_de_cote_401_et_429(tmp_path, monkeypatch):
+    import web
+    etat = tmp_path / "moteurs-etat.json"
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"}, etat=etat)
+    appels = cap_appeler(monkeypatch, lambda nom: http(401) if nom == "nws"
+                         else REPONSES["tavily"])
+    assert web.main(["chercher", "q"]) == 0
+    assert json.loads(etat.read_text("utf-8"))["nws"]["cause"] == "refus"
+    # relance du processus : nws reste mis de côté, seul tavily tourne.
+    appels.clear()
+    assert web.main(["chercher", "q"]) == 0
+    assert appels == ["tavily"]
+    # 429 : 10 minutes puis repassé.
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"}, etat=etat)
+    etat.write_text(json.dumps({"nws": {"cause": "limite",
+                                        "fin": time.time() + 600}}), "utf-8")
+    appels = cap_appeler(monkeypatch, lambda nom: http(429) if nom == "nws"
+                         else REPONSES["tavily"])
+    assert web.main(["chercher", "q"]) == 0
+    assert appels == ["tavily"]
+    entree = json.loads(etat.read_text("utf-8"))["nws"]
+    assert entree["cause"] == "limite" and entree["fin"] > time.time() + 500
+    etat.write_text(json.dumps({"nws": {"cause": "limite",
+                                        "fin": time.time() - 1}}), "utf-8")
+    appels = cap_appeler(monkeypatch, lambda nom: REPONSES["nws"])
+    assert web.main(["chercher", "q"]) == 0
+    assert appels == ["nws"]
+
+
+def test_budget_total_40_secondes(monkeypatch):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily", "exa"),
+                cles={"nws": "k1", "tavily": "k2", "exa": "k3"})
+    ancien = web.BUDGET
+    web.BUDGET = 0.2
+    try:
+        appels = []
+
+        def lent(nom, *a, **k):
+            appels.append(nom)
+            time.sleep(0.25)
+            return []
+        monkeypatch.setattr("web._appeler", lent)
+        assert web.main(["chercher", "q"]) == 2
+        # le délai total coupe la chaîne : exa jamais appelé.
+        assert appels == ["nws"]
+    finally:
+        web.BUDGET = ancien
+
+
+def test_redirection_autre_domaine_refusee():
+    srv_b, vus_b = serveur({"/search": (200, UNE)})
+    class R(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location",
+                             f"http://localhost:{srv_b.server_port}/search")
+            self.end_headers()
+        def log_message(self, *a):
+            pass
+    srv_a = HTTPServer(("127.0.0.1", 0), R)
+    threading.Thread(target=srv_a.serve_forever, daemon=True).start()
+    try:
+        env = dict(os.environ, MAREXGEN_NWS_CLE="cle-secrete-1234",
+                   MAREXGEN_NWS_URL=f"http://127.0.0.1:{srv_a.server_port}",
+                   MAREXGEN_MOTEURS=json.dumps(liste_moteurs("nws")),
+                   MAREXGEN_MOTEURS_ETAT="")
+        env.pop("MAREXGEN_CACHE", None)
+        r = subprocess.run([sys.executable, os.path.join(RACINE, "src", "web.py"),
+                            "chercher", "q"], capture_output=True, text=True,
+                           env=env, timeout=30)
+        assert r.returncode == 2 and "redirection" in r.stdout
+        assert "cle-secrete" not in r.stdout + r.stderr
+        assert vus_b == []          # jamais suivie vers l'autre domaine
+    finally:
+        srv_a.shutdown()
+        srv_b.shutdown()
+
+
+def test_format_identique_neuf_moteurs(monkeypatch, capsys):
+    import web
+    for nom in NEUF:
+        env_moteurs(monkeypatch, liste_moteurs(nom, urls={"searxng": "http://searx.test"}),
+                    cles={nom: "k-secret-9999"})
+        reponses = {nom: REPONSES[nom]}
+        if nom == "nws":
+            monkeypatch.setattr("web._requete",
+                                lambda *a, **k: reponses["nws"])
+        else:
+            monkeypatch.setattr("web._effectuer",
+                                lambda *a, n=nom, **k: reponses[n])
+        assert web.main(["chercher", "question"]) == 0, nom
+        sortie = capsys.readouterr().out
+        assert "[1] T1 — a.fr" in sortie, nom
+        assert "    s1" in sortie, nom
+        assert "    https://a.fr/1" in sortie, nom
+        assert sortie.splitlines()[-1] == "1 résultat(s)", nom
+        assert "k-secret-9999" not in sortie, nom
+        assert nom not in sortie.lower().replace("nws", ""), nom
+
+
+def test_fraicheur_par_moteur(monkeypatch):
+    import web
+    captures = {}
+    for nom in NEUF:
+        env_moteurs(monkeypatch, liste_moteurs(nom, urls={"searxng": "http://searx.test"}),
+                    cles={nom: "k1"})
+        if nom == "nws":
+            def cap_nws(chemin, *a, **k):
+                captures[nom] = chemin
+                return REPONSES["nws"]
+            monkeypatch.setattr("web._requete", cap_nws)
+        else:
+            def cap(url, entetes, corps, delai, essais, n=nom):
+                captures[n] = (url, corps)
+                return REPONSES[n]
+            monkeypatch.setattr("web._effectuer", cap)
+        assert web.main(["chercher", "dernières nouvelles"]) == 0, nom
+    assert "time_range=month" in captures["nws"]
+    assert captures["tavily"][1]["time_range"] == "month"
+    assert "startPublishedDate" in captures["exa"][1]
+    assert "freshness=pm" in captures["brave"][0]
+    assert captures["you"][1]["freshness"] == "month"
+    assert "time_range=month" in captures["searxng"][0]
+    for sans in ("parallel", "oxylabs", "jina"):
+        url, corps = captures[sans]
+        texte = url + json.dumps(corps or {})
+        assert "month" not in texte and "freshness" not in texte and \
+            "PublishedDate" not in texte, sans
+
+
+def test_relance_unique_premier_moteur(monkeypatch):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    appels = cap_appeler(monkeypatch, lambda nom: [])
+    assert web.main(["chercher", "Dernières nouvelles sur l'imprimante"]) == 0
+    # nws, tavily (0 partout), puis UNE relance sur le premier moteur.
+    assert appels == ["nws", "tavily", "nws"]
+
+
+def test_secours_uniquement_si_tous_echouent(monkeypatch, capsys):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    appels = cap_appeler(monkeypatch, lambda nom: http(503) if nom == "nws"
+                         else REPONSES["tavily"])
+    assert web.main(["chercher", "prix canon"]) == 0
+    # tavily a répondu : pas de secours « réponse gardée ».
+    assert "réponse gardée" not in capsys.readouterr().out
+    assert appels == ["nws", "tavily"]
+
+
+def test_tester_une_seule_implémentation_ignore_cache(tmp_path, monkeypatch,
+                                                      capsys):
+    import web
+    cache = tmp_path / "cache"
+    env_moteurs(monkeypatch, liste_moteurs(), cles={"tavily": "k-tvly-1"},
+                cache=cache)
+    # moteur DÉSACTIVÉ : le tester fonctionne quand même.
+    captures = []
+    monkeypatch.setattr("web._effectuer",
+                        lambda *a, **k: captures.append(a) or
+                        REPONSES["tavily"])
+    assert web.main(["tester", "tavily"]) == 0
+    assert len(captures) == 1
+    statut = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert statut == {"statut": "ok", "message": "1 résultat(s)"}
+    assert not list(cache.glob("web-*"))          # ignore le cache
+    # clé refusée / injoignable : classification documentée.
+    monkeypatch.setattr("web._effectuer",
+                        lambda *a, **k: (_ for _ in ()).throw(http(401)))
+    assert web.main(["tester", "tavily"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])[
+        "statut"] == "cle-refusee"
+    monkeypatch.setattr("web._effectuer",
+                        lambda *a, **k: (_ for _ in ()).throw(http(402)))
+    assert web.main(["tester", "tavily"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])[
+        "statut"] == "credits"
+    monkeypatch.setattr("web._effectuer",
+                        lambda *a, **k: (_ for _ in ()).throw(OSError("x")))
+    assert web.main(["tester", "tavily"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])[
+        "statut"] == "injoignable"
+
+
+def test_trop_de_resultats_coupes_a_n(monkeypatch, capsys):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("searxng", urls={"searxng": "http://searx.test"}))
+    monkeypatch.setattr("web._effectuer", lambda *a, **k: {"results": [
+        {"url": f"https://s{i}.fr/", "title": f"T{i}"} for i in range(30)]})
+    assert web.main(["chercher", "canon"]) == 0
+    assert capsys.readouterr().out.endswith("5 résultat(s)\n")
+
+
+def test_zero_puis_panne_reste_zero_resultat(monkeypatch, capsys):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    appels = cap_appeler(monkeypatch, lambda nom: [] if nom == "nws" else http(500))
+    assert web.main(["chercher", "Dernières nouvelles canon"]) == 0
+    assert appels == ["nws", "tavily", "nws"]       # relance sur celui qui répond
+    assert capsys.readouterr().out.endswith("0 résultat(s)\n")
+
+
+def test_secours_malgre_un_moteur_mis_de_cote(tmp_path, monkeypatch, capsys):
+    import web
+    monkeypatch.setenv("MAREXGEN_CACHE", str(tmp_path))
+    monkeypatch.setenv("MAREXGEN_MOTEURS_ETAT", str(tmp_path / "etat.json"))
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    monkeypatch.setenv("MAREXGEN_CACHE", str(tmp_path))
+    monkeypatch.setenv("MAREXGEN_MOTEURS_ETAT", str(tmp_path / "etat.json"))
+    web._ecrire_cache("chercher", "prix canon", 5, web._normaliser_sources(
+        [source("https://a.fr/1")]))
+    vieillir(tmp_path, 3600)
+    cap_appeler(monkeypatch, lambda nom: http(401) if nom == "nws" else http(503))
+    for _ in range(2):                              # 401, puis déjà mis de côté
+        assert web.main(["chercher", "prix canon"]) == 0
+        assert "service indisponible : réponse gardée" in capsys.readouterr().out
+
+
+def test_formes_documentees_et_refus_clairs(monkeypatch, capsys):
+    import web
+    monkeypatch.setenv("MAREXGEN_CLE_PARALLEL", "k")
+    url, entetes, corps = web._construire("parallel", {}, "q", 5, False, False)
+    assert url.endswith("/v1/search") and corps["advanced_settings"] == {"max_results": 5}
+    assert entetes["User-Agent"].startswith("MarexGen")
+    _u, _e, corps = web._construire("exa", {}, "q", 5, False, False)
+    assert corps["contents"] == {"text": {"maxCharacters": 300}}
+    assert web._classer(http(429))[0] == "limite"
+    assert web._classer(http(400))[0] == "injoignable"
+    env_moteurs(monkeypatch, liste_moteurs("searxng", urls={"searxng": "http://searx.test"}))
+    monkeypatch.setattr("web._effectuer", lambda *a, **k: (_ for _ in ()).throw(http(403)))
+    web.main(["tester", "searxng"])
+    assert "format JSON désactivé" in capsys.readouterr().out
+
+
+def test_redirection_vers_http_ou_autre_domaine_refusee():
+    import urllib.request
+    import pytest
+    import web
+    garde = web._GardeDomaine()
+    req = urllib.request.Request("https://a.fr/x", headers={"Authorization": "Bearer k"})
+    for cible in ("http://a.fr/x", "https://b.fr/x"):
+        with pytest.raises(web.urllib.error.HTTPError):
+            garde.redirect_request(req, None, 302, "", {}, cible)
+    assert garde.redirect_request(req, None, 302, "", {}, "https://a.fr/y")
+
+
+def test_marquage_parallele_ne_perd_rien(tmp_path, monkeypatch):
+    import web
+    monkeypatch.setenv("MAREXGEN_MOTEURS_ETAT", str(tmp_path / "etat.json"))
+    with web.ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: web._marquer_etat(n, "refus", 0), web.MOTEURS_ORIGINE))
+    assert set(web._lire_etat()) == set(web.MOTEURS_ORIGINE)

@@ -108,8 +108,16 @@ def test_valeurs_valides_conservees():
         "executions_max": 8,
         "duree_max_tour": 600,
         "lignes_apercu": 3,
-        "nws_actif": True,
-        "nws_url": "https://nws.neva-ci.pro",
+        "moteurs": [
+            {"nom": "nws", "actif": True, "url": "https://nws.neva-ci.pro"},
+            {"nom": "tavily", "actif": False, "url": ""},
+            {"nom": "exa", "actif": False, "url": ""},
+            {"nom": "brave", "actif": False, "url": ""},
+            {"nom": "you", "actif": False, "url": ""},
+            {"nom": "parallel", "actif": False, "url": ""},
+            {"nom": "oxylabs", "actif": False, "url": ""},
+            {"nom": "searxng", "actif": False, "url": ""},
+            {"nom": "jina", "actif": False, "url": ""}],
         "cache_actif": True,
         "cache_dossier": "",
     }
@@ -256,3 +264,22 @@ def test_mode_audio_valide_conserve():
 
 def test_mode_audio_hors_liste_retombe_sur_defaut():
     assert valider_parametres({"mode_audio": "cri"})["mode_audio"] == "dictee"
+
+
+def test_l14b_migration_nws_vers_moteurs():
+    """Première lecture : nws_actif/nws_url deviennent l'entrée nws ;
+    ensuite une seule source de vérité (« moteurs »)."""
+    v = valider_parametres({"nws_actif": False, "nws_url": "https://custom"})
+    assert v["moteurs"][0] == {"nom": "nws", "actif": False,
+                               "url": "https://custom"}
+    assert len(v["moteurs"]) == 9 and v["moteurs"][1]["nom"] == "tavily"
+    assert "nws_actif" not in v and "nws_url" not in v
+    # déjà « moteurs » : ordre conservé, manquants complétés en ordre canonique
+    v2 = valider_parametres({"moteurs": [
+        {"nom": "tavily", "actif": True, "url": ""},
+        {"nom": "nws", "actif": False, "url": ""}]})
+    assert [m["nom"] for m in v2["moteurs"]][:2] == ["tavily", "nws"]
+    assert len(v2["moteurs"]) == 9
+    # valeur invalide → défauts
+    v3 = valider_parametres({"moteurs": "non"})
+    assert v3["moteurs"][0]["nom"] == "nws" and v3["moteurs"][0]["actif"]

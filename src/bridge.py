@@ -41,6 +41,7 @@ import queue
 import re
 import shutil
 import sys
+import subprocess
 import tempfile
 import threading
 import time
@@ -67,7 +68,7 @@ from bridge_securite import (code_touche_fichier_protege, detecter_secrets,
                              verifier_mot_de_passe)
 from bridge_protocol import decoder_ligne, encoder_ligne
 from bridge_sessions import Sessions, _maintenant_iso, identifiant_valide
-from bridge_settings import CLES as CLES_PARAMETRES
+from bridge_settings import CLES as CLES_PARAMETRES, MOTEURS_CONNUS
 from bridge_settings import Parametres
 from bridge_taches import Taches
 import bridge_resume
@@ -221,6 +222,7 @@ class Pont:
         self._env_transmis = False          # un tour a déjà pu lancer le noyau
         self.corpus_prechauffe = False      # lot 14 : corpus.db déjà lu une fois
         self._nws_env_perime = False        # lot 13 : noyau à recréer (env NWS changé)
+        self.cles_moteurs = {}           # lot 14b : clés en RAM (jamais en dur)
         self.sortie = None                  # SortieEvenements
         self.voyant = None
         self.interpreter = self.injection.get("interpreter")
@@ -493,9 +495,20 @@ class Pont:
                 enregistrer_secret_connu(cle)
             else:
                 os.environ.pop("MAREXGEN_NWS_CLE", None)
+            if cle:
+                self.cles_moteurs["nws"] = cle
+                self._oublier_etat("nws")
+            else:
+                self.cles_moteurs.pop("nws", None)
             if url:
-                self.parametres["nws_url"] = url
+                self._fixer_url_moteur("nws", url)
             self.repondre(commande)
+        elif nom == "recherche_cles":
+            self.commande_recherche_cles(commande)
+        elif nom == "moteur_tester":
+            self.commande_moteur_tester(commande)
+        elif nom == "moteurs_statut":
+            self.repondre(commande, etat=self._lire_etat_moteurs())
         elif nom == "stop":
             self.commande_stop(commande)
         elif nom == "continue":
@@ -1009,6 +1022,7 @@ class Pont:
             self.auth_en_cours = False
 
     def _authentifier(self, commande):
+        self._effacer_etat()   # lot 14b : démarrage du pont = fin des mises de côté
         mot_de_passe = commande.get("password") or ""
         chargeur = self.injection.get("load_coffre") or agent_chat.load_coffre
         try:
@@ -1438,6 +1452,14 @@ class Pont:
         if cle not in CLES_PARAMETRES:
             self.repondre(commande, "erreur", message=f"clé de paramètre inconnue : {cle}")
             return
+        if cle == "moteurs":
+            erreur = self._verifier_moteurs(commande.get("valeur"))
+            if erreur:
+                self.repondre(commande, "erreur", message=erreur)
+                return
+        urls_avant = ({m.get("nom"): str(m.get("url") or "")
+                       for m in self._moteurs_parametres()}
+                      if cle == "moteurs" else None)
         if cle == "cache_dossier" and str(commande.get("valeur") or "").strip():
             erreur = self._verifier_dossier_cache(str(commande["valeur"]).strip())
             if erreur:
@@ -1457,6 +1479,13 @@ class Pont:
             return
         if cle == "modele_prioritaire":
             self.choix_modele_manuel = False    # nouveau prioritaire = finit le manuel
+        if cle == "moteurs":
+            # URL changée (nws/searxng) → le moteur sort de sa mise de côté.
+            for m in self._moteurs_parametres():
+                nom_m = str(m.get("nom") or "")
+                if urls_avant is not None and \
+                        urls_avant.get(nom_m) != str(m.get("url") or ""):
+                    self._oublier_etat(nom_m)
         if cle == "corpus_dossier":
             self.corpus_nb = None               # consigne recalculée
             self.corpus_sous_dossiers = None
@@ -1925,13 +1954,210 @@ class Pont:
         threading.Thread(target=travail, daemon=True,
                          name="pont-prechauffage").start()
 
+    # ── lot 14b : moteurs de Koffi ───────────────────────────────────────
+    def _etat_moteurs_chemin(self):
+        return os.path.join(self.dossier_app, "moteurs-etat.json")
+
+    def _lire_etat_moteurs(self):
+        try:
+            with open(self._etat_moteurs_chemin(), encoding="utf-8") as f:
+                donnees = json.load(f)
+            return donnees if isinstance(donnees, dict) else {}
+        except Exception:
+            return {}
+
+    def _ecrire_etat_moteurs(self, donnees):
+        try:
+            os.makedirs(self.dossier_app, exist_ok=True)
+            chemin = self._etat_moteurs_chemin()
+            tmp = f"{chemin}.{os.getpid()}.tmp"   # atomique (2 questions en parallèle)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(donnees, f)
+            os.replace(tmp, chemin)
+        except OSError:
+            pass
+
+    def _oublier_etat(self, moteur):
+        donnees = self._lire_etat_moteurs()
+        if moteur in donnees:
+            donnees.pop(moteur, None)
+            self._ecrire_etat_moteurs(donnees)
+
+    def _effacer_etat(self):
+        try:
+            os.remove(self._etat_moteurs_chemin())
+        except OSError:
+            pass
+
+    def _moteurs_parametres(self):
+        v = self.parametres.get("moteurs")
+        if isinstance(v, list) and v:
+            return v
+        return [{"nom": "nws", "actif": True, "url": ""}]   # repli lot 13
+
+    def _url_moteur(self, nom):
+        for m in self._moteurs_parametres():
+            if m.get("nom") == nom:
+                return str(m.get("url") or "")
+        return ""
+
+    def _fixer_url_moteur(self, nom, url):
+        liste = [dict(m) for m in self._moteurs_parametres()]
+        for m in liste:
+            if m.get("nom") == nom:
+                m["url"] = str(url or "")
+        self.parametres["moteurs"] = liste
+
+    def _moteur_configure(self, nom):
+        if nom == "searxng":
+            return bool(self._url_moteur("searxng").strip())
+        if nom in MOTEURS_CONNUS:
+            var = ("MAREXGEN_NWS_CLE" if nom == "nws"
+                   else f"MAREXGEN_CLE_{nom.upper()}")
+            return bool(self.cles_moteurs.get(nom) or os.environ.get(var))
+        return False
+
+    @staticmethod
+    def _verifier_moteurs(valeur):
+        """Message d'erreur, ou "" si la liste est structurellement valide."""
+        if not isinstance(valeur, list):
+            return "moteurs : liste attendue"
+        vus = set()
+        for e in valeur:
+            if not isinstance(e, dict) or e.get("nom") not in MOTEURS_CONNUS:
+                return "moteur inconnu dans la liste"
+            if e["nom"] in vus:
+                return "moteur en double"
+            vus.add(e["nom"])
+            if not isinstance(e.get("actif"), bool):
+                return "interrupteur de moteur invalide"
+            if not isinstance(e.get("url", ""), str):
+                return "URL de moteur invalide"
+        return ""
+
+    def commande_recherche_cles(self, commande):
+        """Go transmet les clés déchiffrées (DPAPI) : RAM seulement, jamais
+        dans les paramètres ; l'environnement du noyau est posé entre deux
+        tours pour les moteurs ACTIFS (voir _synchroniser_env_nws)."""
+        cles = commande.get("cles")
+        if not isinstance(cles, dict):
+            self.repondre(commande, "erreur",
+                          message="objets {moteur: clé} attendu")
+            return
+        for moteur, cle in cles.items():
+            if moteur not in MOTEURS_CONNUS:
+                continue
+            cle = str(cle or "")
+            if cle:
+                if self.cles_moteurs.get(moteur) != cle:
+                    self.cles_moteurs[moteur] = cle
+                    enregistrer_secret_connu(cle)   # masquage valeur exacte
+                    self._oublier_etat(moteur)      # clé changée → plus de côté
+                    self._nws_env_perime = True
+            else:
+                if self.cles_moteurs.pop(moteur, None) is not None:
+                    self._nws_env_perime = True
+                var = ("MAREXGEN_NWS_CLE" if moteur == "nws"
+                       else f"MAREXGEN_CLE_{moteur.upper()}")
+                os.environ.pop(var, None)           # clé supprimée → env purgé
+                self._oublier_etat(moteur)
+        self.repondre(commande)
+
+    def commande_moteur_tester(self, commande):
+        """web.py tester <moteur> dans un thread : UNE seule implémentation
+        (web.py), clé via l'environnement du sous-processus (jamais en argv),
+        ni cache ni mise de côté."""
+        moteur = str(commande.get("moteur") or "")
+        if moteur not in MOTEURS_CONNUS:
+            self.repondre(commande, "erreur", message="moteur inconnu")
+            return
+        if not self._moteur_configure(moteur):
+            statut = "injoignable" if moteur == "searxng" else "cle-refusee"
+            message = ("URL obligatoire" if moteur == "searxng"
+                       else "aucune clé configurée")
+            self.repondre(commande, moteur=moteur, statut=statut,
+                          message=message)
+            return
+
+        def travail():
+            statut, message = "injoignable", "service injoignable ou délai dépassé"
+            try:
+                env = dict(os.environ)
+                env.pop("MAREXGEN_CACHE", None)          # le test ignore le cache
+                env["MAREXGEN_MOTEURS_ETAT"] = ""
+                env["MAREXGEN_MOTEURS"] = json.dumps(
+                    self._moteurs_parametres(), ensure_ascii=False)
+                url_nws = self._url_moteur("nws")
+                if url_nws:
+                    env["MAREXGEN_NWS_URL"] = url_nws
+                cle = self.cles_moteurs.get(moteur)
+                if cle:
+                    env["MAREXGEN_NWS_CLE" if moteur == "nws"
+                        else f"MAREXGEN_CLE_{moteur.upper()}"] = cle
+                execute = subprocess.run(
+                    [sys.executable, os.path.join(RACINE, "src", "web.py"),
+                     "tester", moteur],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=30, env=env,
+                    # Windows : pas de fenêtre noire pendant le test.
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                for ligne in reversed((execute.stdout or "").splitlines()):
+                    if ligne.strip().startswith("{"):
+                        donnees = json.loads(ligne)
+                        statut = str(donnees.get("statut") or statut)
+                        message = str(donnees.get("message") or message)
+                        break
+            except Exception:      # noqa : le test ne doit jamais faire tomber le pont
+                pass
+            self.repondre(commande, moteur=moteur, statut=statut,
+                          message=message)
+
+        threading.Thread(target=travail, daemon=True,
+                         name="pont-testeur-moteur").start()
+
     def _synchroniser_env_nws(self):
-        """Lot 13 : le noyau OI hérite de l'env à son lancement ; clé ou URL
-        changée → noyau recréé entre deux tours (jamais pendant un tour)."""
-        url = str(self.parametres.get("nws_url") or "")
-        if url and os.environ.get("MAREXGEN_NWS_URL") != url:
-            os.environ["MAREXGEN_NWS_URL"] = url
-            self._nws_env_perime = True
+        """Lot 13-14b : environnement du noyau — clés des moteurs ACTIFS
+        seulement, ordre/URL/interrupteur changés → noyau recréé entre deux
+        tours (jamais pendant un tour)."""
+        changement = False
+        moteurs = self._moteurs_parametres()
+        liste = []
+        for m in moteurs:
+            nom = str(m.get("nom") or "")
+            if nom not in MOTEURS_CONNUS:
+                continue
+            actif = bool(m.get("actif")) and self._moteur_configure(nom)
+            liste.append({"nom": nom, "actif": actif,
+                          "url": str(m.get("url") or "")})
+        brut = json.dumps(liste, ensure_ascii=False)
+        if os.environ.get("MAREXGEN_MOTEURS", "") != brut:
+            os.environ["MAREXGEN_MOTEURS"] = brut
+            changement = True
+        # Clés en RAM → env seulement si le moteur est actif (désactivé → purgé).
+        for nom, cle in list(self.cles_moteurs.items()):
+            var = ("MAREXGEN_NWS_CLE" if nom == "nws"
+                   else f"MAREXGEN_CLE_{nom.upper()}")
+            actif = next((e["actif"] for e in liste if e["nom"] == nom), False)
+            if actif:
+                if os.environ.get(var) != cle:
+                    os.environ[var] = cle
+                    changement = True
+            elif var in os.environ:
+                os.environ.pop(var, None)
+                changement = True
+        # URL de l'entrée nws (source unique : le réglage « moteurs »).
+        url_nws = str(next((m.get("url") for m in liste if m["nom"] == "nws"),
+                           "") or "")
+        if os.environ.get("MAREXGEN_NWS_URL", "") != url_nws:
+            if url_nws:
+                os.environ["MAREXGEN_NWS_URL"] = url_nws
+            else:                       # champ vidé : web.py reprend le défaut
+                os.environ.pop("MAREXGEN_NWS_URL", None)
+            changement = True
+        etat = self._etat_moteurs_chemin()
+        if os.environ.get("MAREXGEN_MOTEURS_ETAT", "") != etat:
+            os.environ["MAREXGEN_MOTEURS_ETAT"] = etat
+            changement = True
         # Lot 14 : dossier/interrupteur cache, même chemin (noyau recréé).
         dossier_cache = (self.dossier_cache()
                          if self.parametres.get("cache_actif", True) else "")
@@ -1940,6 +2166,8 @@ class Pont:
                 os.environ["MAREXGEN_CACHE"] = dossier_cache
             else:
                 os.environ.pop("MAREXGEN_CACHE", None)
+            changement = True
+        if changement:
             self._nws_env_perime = True
         if self._nws_env_perime:
             self._nws_env_perime = False
@@ -1948,9 +2176,10 @@ class Pont:
         self._env_transmis = True
 
     def web_rapide_actif(self):
-        """Recherche rapide disponible (clé transmise + interrupteur) — lot 13."""
-        return (bool(self.parametres.get("nws_actif", True))
-                and bool(os.environ.get("MAREXGEN_NWS_CLE")))
+        """Lot 14b : vrai si AU MOINS un moteur est actif et configuré
+        (clé présente ; SearXNG : URL présente, clé facultative)."""
+        return any(m.get("actif") and self._moteur_configure(str(m.get("nom")))
+                   for m in self._moteurs_parametres())
 
     def consignes_web(self):
         """Lot 13 : rôles web.py (rapide) vs browse (complexe/visuel)."""
@@ -1958,13 +2187,20 @@ class Pont:
             return []
         python = sys.executable or "python"
         web = os.path.join(RACINE, "src", "web.py")
+        # Corpus externe et recherche approfondie n'existent que chez NWS.
+        nws = any(m.get("nom") == "nws" and m.get("actif")
+                  for m in self._moteurs_parametres()) \
+            and self._moteur_configure("nws")
+        suite = (
+            '; sujet technique, veille, corpus ou RAG : '
+            f'"{python}" "{web}" corpus "<mots-clés>" ; « recherche '
+            f'approfondie » demandée : "{python}" "{web}" profond "<question>". '
+            if nws else ". ")
         return [
             "RECHERCHE WEB RAPIDE : pour chercher/fouiller sur internet, "
             "vérifier un fait dont tu doutes, ou une info à jour au-delà de "
             f'ta date de connaissances, utilise "{python}" "{web}" chercher '
-            '"<mots-clés>" ; sujet technique, veille, corpus ou RAG : '
-            f'"{python}" "{web}" corpus "<mots-clés>" ; « recherche '
-            f'approfondie » demandée : "{python}" "{web}" profond "<question>". '
+            '"<mots-clés>" ' + suite +
             "Question simple ou d'actualité : 2 recherches rapides au plus, "
             "puis réponds directement à partir des extraits obtenus (titre "
             "+ domaine) ; n'ouvre aucune page au navigateur sauf si "

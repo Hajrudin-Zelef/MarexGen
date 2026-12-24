@@ -131,7 +131,7 @@ def verifier_mot_de_passe(mot_de_passe, enregistre):
 
 FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env",
                      "marexgen_nws_cle", "secrets/nws.cle", "secrets\\nws.cle",
-                     "secrets/", "printenv", "get-childitem env:")
+                     "secrets/", "secrets\\", "marexgen_cle_", "printenv", "get-childitem env:")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 
