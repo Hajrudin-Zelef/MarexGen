@@ -729,17 +729,15 @@ export default function BarreSaisie({
         >
           {webSearch ? <IconeGlobe /> : <IconeGlobeBarre />}
         </button>
-        {(permission !== 'lecture' || godmodeActif) && (
-          <button
-            type="button"
-            className={`indicateur-bouclier bouton-permission ${permission}`}
-            onClick={surPermission}
-            aria-label={`Permissions : ${libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
-            title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
-          >
-            <IconeBouclier />
-          </button>
-        )}
+        <button
+          type="button"
+          className={`indicateur-bouclier bouton-permission ${permission}`}
+          onClick={surPermission}
+          aria-label={`Permissions : ${libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
+          title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
+        >
+          <IconeBouclier />
+        </button>
         {godmodeAttente ? (
           <input
             ref={(el) => { champRef.current = el }}

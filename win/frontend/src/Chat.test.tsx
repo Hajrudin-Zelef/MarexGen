@@ -857,8 +857,8 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
   it('icône Permissions : Lecture seule (défaut) → Écriture → Auto → Lecture, persisté', async () => {
     await connecter()
 
-    // Lecture seule (défaut) : aucun indicateur inhabituel dans la barre
-    expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
+    // Lecture seule (défaut) : le bouclier est toujours là, libellé « Lecture seule »
+    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const menu = () => document.querySelector('.menu-plus') as HTMLElement
     expect(within(menu()).getByText('Lecture seule')).toBeTruthy()
@@ -872,7 +872,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
 
     fireEvent.click(within(menu()).getByText('Permission'))
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull())
+    expect(await screen.findByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
   })
 
@@ -1131,8 +1131,8 @@ describe('sections API et Compétences (T10/T11)', () => {
       permission: 'lecture',
     })
     await connecter()
-    // lecture seule : aucun indicateur inhabituel en barre
-    expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
+    // lecture seule : le bouclier reste visible avec son libellé
+    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
 
     // réponse du volet (élévation persistée côté pont)
     emettre('ok', {
@@ -3696,11 +3696,21 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
     expect(await screen.findByRole('button', { name: 'Recherche web désactivée' })).toBeTruthy()
   })
 
-  it('en Godmode actif, le bouclier reste visible même en lecture seule', async () => {
+  it('bouclier toujours visible en lecture seule ; Godmode le signale', async () => {
     await connecter()
-    expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
     emettre('godmode', { actif: true, attente: false })
     expect(await screen.findByRole('button', { name: /Godmode actif/ })).toBeTruthy()
+  })
+
+  it('bouclier : Auto → clic → Lecture (toujours là) → clic → Écriture', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'auto' })
+    await connecter()
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Auto' })
+    fireEvent.click(bouclier)
+    expect(await screen.findByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Lecture seule' }))
+    expect(await screen.findByRole('button', { name: 'Permissions : Écriture' })).toBeTruthy()
   })
 
   it('Chat | Agent : boutons sous la barre sur l’accueil, entrée du menu + en conversation', async () => {
