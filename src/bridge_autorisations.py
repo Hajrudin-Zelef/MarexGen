@@ -7,7 +7,10 @@ infaillible (obfuscation, indirection), le verrou couvre le code exécuté via
 ``interpreter.chat``, le reste passe par la consigne.
 """
 
+import ast
 import re
+import warnings
+from urllib.parse import urlsplit
 
 # open('f', <mode>) avec un mode d'écriture — le mode est le 2e argument :
 # une chaîne courte contenant w/a/x/+. Sans virgule (open('f') = lecture),
@@ -107,3 +110,678 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
         return False
     # Autre langage (js, go, C++) : écritures de fichiers explicites.
     return any(p.search(texte) for p in _PATTERNS_AUTRES_LANGAGES)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  Lot 14g : actions sensibles — une consigne seule ne suffit pas.
+#  Le pont ouvre TOUJOURS le volet d'accord quand une raison est rendue (même
+#  Auto, Godmode, session active).
+#  Limites : les clics dans le navigateur ne passent pas par cette garde (seule
+#  la consigne ACTION SENSIBLE les couvre) ; analyse heuristique, une commande
+#  fabriquée à l'exécution peut échapper. Dans le doute : alerte.
+# ═════════════════════════════════════════════════════════════════════════════
+
+RAISON_SUPPRESSION = "suppression en masse"
+RAISON_DISQUE = "action disque"
+RAISON_REGISTRE = "modification du registre"
+RAISON_PROTECTION = "désactivation d'une protection"
+RAISON_ARRET = "arrêt ou redémarrage du PC"
+RAISON_ENVOI = "envoi de données vers l'extérieur"
+RAISON_MASQUEE = "commande masquée"
+RAISON_INCONNUE = "commande impossible à analyser"
+
+_HOTES_LOCAUX = {"localhost", "127.0.0.1", "::1"}
+_VAR = "_VAR_"                      # valeur inconnue à l'analyse
+_PROFONDEUR_MAX = 6
+_METHODES_ENVOI = {"post", "put", "patch", "delete"}
+_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>)]+")
+_RUCHE = re.compile(r"\b(HKLM|HKCU|HKCR|HKU|HKEY_\w+)\b", re.IGNORECASE)
+_SERVICES_PROTECTION = {"windefend", "mpssvc", "wscsvc", "sense", "wdnissvc"}
+
+# Langage annoncé → syntaxes essayées. « shell » = cmd sous Windows, sh ailleurs.
+_DIALECTES = {
+    "powershell": ("ps",), "ps1": ("ps",), "pwsh": ("ps",),
+    "cmd": ("cmd",), "bat": ("cmd",), "batch": ("cmd",),
+    "bash": ("sh",), "sh": ("sh",), "zsh": ("sh",),
+    "shell": ("cmd", "sh"), "console": ("cmd", "sh"),
+}
+
+
+def _hotes(texte):
+    trouves = set()
+    for m in _URL.finditer(texte or ""):
+        try:
+            hote = urlsplit(m.group(0)).hostname
+        except ValueError:
+            hote = None
+        trouves.add((hote or _VAR).lower().rstrip("."))
+    return trouves
+
+
+def _tout_local(hotes):
+    """Exception locale : au moins une adresse connue, et toutes locales."""
+    return bool(hotes) and hotes <= _HOTES_LOCAUX
+
+
+# ── lecture d'un script shell ────────────────────────────────────────────────
+class _Jeton(str):
+    cite = False                    # commençait par un guillemet
+
+
+class _Commande:
+    __slots__ = ("jetons", "pos", "tube", "boucle")
+
+    def __init__(self, tube, boucle):
+        self.jetons, self.pos, self.tube, self.boucle = [], None, tube, boucle
+
+
+_BOUCLES = {"foreach-object", "%", "foreach", "for"}
+
+
+def _lire_commandes(texte, dialecte):
+    """Commandes en position de commande, sous-expressions ( ) { } $( )
+    comprises. Un argument entre guillemets reste un argument."""
+    sortie, n = [], len(texte)
+    guillemets = '"' if dialecte == "cmd" else "'\""
+    echap = {"sh": "\\", "ps": "`", "cmd": "^"}[dialecte]
+
+    def lire(i, fin, boucle):
+        cmd, tampon, debut, cite = _Commande(False, boucle), [], None, False
+
+        def finir_jeton():
+            nonlocal tampon, debut, cite
+            if debut is not None:
+                j = _Jeton("".join(tampon))
+                j.cite = cite
+                cmd.jetons.append(j)
+                if cmd.pos is None:
+                    cmd.pos = debut
+            tampon, debut, cite = [], None, False
+
+        def finir_commande(tube=False):
+            nonlocal cmd
+            finir_jeton()
+            if cmd.jetons:
+                sortie.append(cmd)
+            cmd = _Commande(tube, boucle)
+
+        def dans_boucle():
+            return boucle or any(j.lower() in _BOUCLES for j in cmd.jetons[:1])
+
+        while i < n:
+            c = texte[i]
+            if fin and c == fin:
+                finir_commande()
+                return i + 1
+            if c == echap and i + 1 < n:
+                # Suite de ligne, sinon caractère échappé.
+                saut = 2 if texte[i + 1] == "\n" else 3 if texte[i + 1:i + 3] == "\r\n" else 0
+                if saut:
+                    finir_jeton()
+                    i += saut
+                    continue
+                if debut is None:
+                    debut = i
+                # Chemin Windows écrit dans un shell sh : on garde la barre.
+                if dialecte == "sh" and texte[i + 1].isalnum():
+                    tampon.append(c)
+                tampon.append(texte[i + 1])
+                i += 2
+                continue
+            if dialecte == "ps" and texte[i:i + 2] in ('@"', "@'"):
+                ferme = texte.find("\n" + texte[i + 1] + "@", i)
+                if debut is None:
+                    debut, cite = i, True
+                arret = n if ferme < 0 else ferme
+                tampon.append(texte[i + 2:arret])
+                i = n if ferme < 0 else ferme + 3
+                continue
+            if c in guillemets:
+                if debut is None:
+                    debut, cite = i, True
+                i += 1
+                while i < n and texte[i] != c:
+                    if c == '"' and dialecte != "cmd":
+                        if texte[i] == echap and i + 1 < n:
+                            tampon.append(texte[i + 1])
+                            i += 2
+                            continue
+                        if texte.startswith("$(", i):
+                            i = lire(i + 2, ")", boucle)
+                            tampon.append(_VAR)
+                            continue
+                    tampon.append(texte[i])
+                    i += 1
+                i += 1
+                continue
+            if c == "#" and dialecte != "cmd" and debut is None:
+                while i < n and texte[i] != "\n":
+                    i += 1
+                continue
+            if c in " \t\r":
+                finir_jeton()
+                i += 1
+                continue
+            if c in "({" and not (c == "{" and dialecte == "cmd"):
+                if c == "{" and dialecte == "sh" and texte[i + 1:i + 2] not in (" ", "\n", "\t"):
+                    if debut is None:
+                        debut = i
+                    tampon.append(c)            # ${x}, {a,b}, {}
+                    i += 1
+                    continue
+                if debut is None:
+                    debut = i
+                tampon.append(_VAR)
+                i = lire(i + 1, ")" if c == "(" else "}", dans_boucle())
+                continue
+            if c == "\n" or c == "&" or (c == ";" and dialecte != "cmd") \
+                    or (c == "`" and dialecte == "sh"):
+                finir_commande()
+                i += 1
+                continue
+            if c == "|":
+                double = texte[i + 1:i + 2] == "|"
+                finir_commande(tube=not double)
+                i += 2 if double else 1
+                continue
+            if debut is None:
+                debut = i
+            tampon.append(c)
+            i += 1
+        finir_commande()
+        return i
+
+    i = 0
+    while i < n:                    # une fermeture en trop ne coupe pas la lecture
+        i = lire(i, None, False)
+    return sortie
+
+
+def _programme(jeton):
+    nom = jeton.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    return re.sub(r"\.(exe|com)$", "", nom)
+
+
+# Mots qui précèdent la vraie commande.
+_PREFIXES = {"sudo", "doas", "nohup", "time", "exec", "command", "env", "builtin",
+             "then", "do", "else", "elif", "while", "until", "!", "return", "@",
+             "call", "stdbuf", "nice", "timeout"}
+_ENVELOPPES = {"if", "for", "xargs", "start", "start-process", "saps", "runas",
+               "find", "not", "exist", "cmd"} | _PREFIXES
+_SUPPRESSEURS = {"rm", "remove-item", "ri", "del", "rd", "rmdir", "erase"}
+_ARRETS = {"shutdown", "stop-computer", "restart-computer", "reboot", "poweroff", "halt"}
+_DANGEREUX = _SUPPRESSEURS | _ARRETS | {
+    "format", "diskpart", "clear-disk", "format-volume", "reg", "curl", "scp",
+    "sftp", "ftp", "git", "powershell", "pwsh", "cmd", "netsh", "sc", "net"}
+
+
+def _recursif(arg, dialecte):
+    a = arg.lower()
+    if a.startswith("-recurse"):
+        return not re.search(r":\s*\$?false", a)
+    if a in ("--recursive", "/s", "-r", "-rec", "-recu", "-recur", "-recurs"):
+        return True
+    if dialecte == "cmd" and re.match(r"^(/[a-z])*(/s)(/[a-z])*$", a):
+        return True
+    return bool(re.match(r"^-[rfivdI]*[rR][rRfivdI]*$", arg))
+
+
+def _tout_le_dossier(arg):
+    """« * » ou « *.* » en dernier morceau : le contenu entier d'un dossier."""
+    return bool(re.search(r"(^|[\\/])\*(\.\*)?$", arg))
+
+
+def _curl_envoie(args):
+    for i, a in enumerate(args):
+        if a.startswith("--"):
+            nom, _, valeur = a[2:].lower().partition("=")
+            if nom.startswith(("data", "json", "form", "upload-file")):
+                return True
+            if nom == "request" and (valeur or "".join(args[i + 1:i + 2]).lower()) in _METHODES_ENVOI:
+                return True
+        elif a.startswith("-") and len(a) > 1:
+            # Options groupées : -sSd @f, -d@f, -XPOST. Une option à valeur
+            # (-o, -H, -u…) termine le groupe.
+            for k, o in enumerate(a[1:], start=1):
+                if o in "dFT":
+                    return True
+                if o == "X":
+                    valeur = a[k + 1:] or "".join(args[i + 1:i + 2])
+                    if valeur.lower() in _METHODES_ENVOI:
+                        return True
+                if o in "XoHuAebcmrwxEKCYyzQtDUPh":
+                    break
+    return False
+
+
+def _valeur_option(args, nom):
+    """Valeur de -Nom X ou -Nom:X (PowerShell)."""
+    for i, a in enumerate(args):
+        cle, sep, valeur = a.partition(":")
+        if cle.lower() == nom:
+            return valeur if sep and valeur else "".join(args[i + 1:i + 2])
+    return ""
+
+
+def _hotes_copie(args):
+    """Hôtes d'une copie scp/sftp/ftp (user@hôte:chemin) ou d'une URL."""
+    trouves = set()
+    for a in args:
+        if "://" in a:
+            trouves |= _hotes(a)
+            continue
+        m = re.match(r"^(?:[^@\s]+@)?(\[[0-9A-Fa-f:]+\]|[\w.-]{2,}):", a)
+        if m:
+            trouves.add(m.group(1).strip("[]").lower())
+    return trouves
+
+
+def _git_verbe(args):
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-C", "-c", "--git-dir", "--work-tree", "--namespace"):
+            i += 2
+        elif a.startswith("-"):
+            i += 1
+        else:
+            return a.lower()
+    return ""
+
+
+def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
+    """[(raison, hôtes ou None)] d'une seule commande."""
+    if prof > _PROFONDEUR_MAX:      # emboîtement anormal : on ne laisse pas passer
+        return [(RAISON_MASQUEE, None)]
+    t = list(jetons)
+    # $r = commande, $r=commande, [type]$r = commande, VAR=valeur commande
+    if t and not getattr(t[0], "cite", False):
+        if len(t) > 2 and t[1] == "=":
+            t = t[2:]
+        else:
+            m = re.match(r"^(?:\[[^\]]*\])?\$[\w:]+=(.*)$", t[0], re.DOTALL)
+            if m:
+                t = ([m.group(1)] if m.group(1) else []) + t[1:]
+    while t and re.match(r"^[A-Za-z_]\w*=", t[0]) and not getattr(t[0], "cite", False):
+        t.pop(0)
+    if t and dialecte == "cmd" and t[0].startswith("@"):
+        t[0] = t[0][1:]
+        if not t[0]:
+            t.pop(0)
+    if not t:
+        return []
+    prog, args = _programme(t[0]), t[1:]
+    bas = [a.lower() for a in args]
+
+    def sous(texte, dial):
+        return [(r, h) for r, h, _ in _analyser_shell(texte, (dial,), prof + 1)]
+
+    if prog in ("powershell", "pwsh"):
+        i = 0
+        while i < len(args):
+            a = bas[i]
+            if re.match(r"^[-/](ec|e(n(c(o(d(e(d(c(o(m(m(a(n(d)?)?)?)?)?)?)?)?)?)?)?)?)?)$", a):
+                return [(RAISON_MASQUEE, None)]
+            if a in ("-file", "-f"):
+                return []
+            if a in ("-command", "-c"):
+                return sous(" ".join(args[i + 1:]), "ps")
+            if a.startswith("-"):
+                i += 2 if a in ("-executionpolicy", "-ep", "-ex", "-exec", "-windowstyle", "-w",
+                                "-version", "-inputformat", "-outputformat") else 1
+                continue
+            return sous(" ".join(args[i:]), "ps")
+        return []
+    if prog == "cmd":
+        for i, a in enumerate(bas):
+            if a[:2] in ("/c", "/k"):
+                return sous(" ".join([args[i][2:], *args[i + 1:]]), "cmd")
+        return []
+    if prog in ("sh", "bash", "zsh", "dash"):
+        for i, a in enumerate(args):
+            if re.match(r"^-[a-z]*c$", a) and i + 1 < len(args):
+                return sous(args[i + 1], "sh")
+        return []
+    if prog in ("iex", "invoke-expression", "eval"):
+        return sous(" ".join(args), dialecte)
+    if prog == "rem" and dialecte == "cmd":
+        return []
+
+    if prog in _ENVELOPPES:
+        trouves = []
+        if prog == "find" and "-delete" in bas:
+            trouves.append((RAISON_SUPPRESSION, None))
+        if prog in ("start-process", "saps", "start"):
+            mots = [m for a in args if not re.match(r"^-(filepath|argumentlist|args|verb|wait)$", a, re.I)
+                    for m in re.split(r"[\s,]+", a) if m]
+        else:
+            mots = args
+        for i, a in enumerate(mots):
+            if not getattr(a, "cite", False) and _programme(a) in _DANGEREUX:
+                return trouves + _analyser_jetons(mots[i:], dialecte, prof + 1,
+                                                  tube or prog == "xargs", boucle or prog == "for")
+        return trouves
+
+    if prog in ("reg",) and bas[:1] and bas[0] in ("add", "delete", "import"):
+        return [(RAISON_REGISTRE, None)]
+    if re.match(r"^(set|new|remove|clear|rename)-item(property)?$", prog) or prog in ("sp", "ri", "ni"):
+        if any(_RUCHE.search(a) for a in args):
+            return [(RAISON_REGISTRE, None)]
+    if prog in _SUPPRESSEURS:
+        if tube or boucle or any(_recursif(a, dialecte) or _tout_le_dossier(a) for a in args):
+            return [(RAISON_SUPPRESSION, None)]
+        return []
+    if prog in ("diskpart", "clear-disk", "format-volume", "initialize-disk", "remove-partition") \
+            or (prog == "format" and any(re.match(r"^[a-z]:", a) for a in bas)):
+        return [(RAISON_DISQUE, None)]
+
+    colle = " ".join(bas)
+    if (prog == "set-mppreference" and re.search(r"-disable\w+(?!\S*[\s:]+\$?false)", colle)) \
+            or (prog == "add-mppreference" and "-exclusion" in colle) \
+            or (prog in ("stop-service", "set-service", "spsv", "net", "sc")
+                and _SERVICES_PROTECTION & set(re.split(r"[\s,]+", colle))
+                and (prog in ("stop-service", "spsv") or re.search(r"\b(stop|stopped|disabled|delete)\b", colle))) \
+            or (prog == "netsh" and re.search(r"firewall\b.*\b(off|disable)\b", colle)) \
+            or (prog == "set-netfirewallprofile" and re.search(r"-enabled[\s:]+\$?false", colle)) \
+            or prog == "disable-netfirewallrule":
+        return [(RAISON_PROTECTION, None)]
+
+    if prog in _ARRETS:
+        if prog == "shutdown" and {"/a", "-a", "/?", "-c", "--help"} & set(bas):
+            return []               # annulation ou aide
+        return [(RAISON_ARRET, None)]
+
+    if prog == "curl" and dialecte == "ps" and _valeur_option(args, "-method"):
+        prog = "iwr"                # alias de Windows PowerShell
+    if prog == "curl":
+        return [(RAISON_ENVOI, _hotes(" ".join(args)))] if _curl_envoie(args) else []
+    if prog in ("iwr", "invoke-webrequest", "irm", "invoke-restmethod", "wget"):
+        if _valeur_option(args, "-method").lower() in _METHODES_ENVOI \
+                or any(a.startswith(("--post", "--method=")) for a in bas):
+            return [(RAISON_ENVOI, _hotes(" ".join(args)))]
+        return []
+    if prog in ("scp", "ftp", "sftp"):
+        return [(RAISON_ENVOI, _hotes_copie(args))]
+    if prog == "send-mailmessage":
+        serveur = _valeur_option(args, "-smtpserver").lower()
+        return [(RAISON_ENVOI, {serveur} if serveur else set())]
+    if prog == "git" and _git_verbe(args) == "push":
+        return [(RAISON_ENVOI, _hotes(" ".join(args)))]
+    if prog in _PREFIXES:
+        return _analyser_jetons(args, dialecte, prof + 1, tube, boucle)
+    return []
+
+
+def _analyser_shell(texte, dialectes, prof=0):
+    """[(raison, hôtes, position)] d'un texte shell."""
+    if prof > _PROFONDEUR_MAX:
+        return [(RAISON_MASQUEE, None, 0)]
+    res = []
+    for d in dialectes:
+        for c in _lire_commandes(texte, d):
+            for raison, hotes in _analyser_jetons(c.jetons, d, prof, c.tube, c.boucle):
+                res.append((raison, hotes, c.pos or 0))
+        if d == "ps":
+            for m in re.finditer(r"\.Upload(File|String|Data|Values)\w*\s*\(", texte, re.I):
+                res.append((RAISON_ENVOI, _hotes(texte), m.start()))
+            for m in re.finditer(r"Win32\.Registry\]::SetValue", texte, re.I):
+                res.append((RAISON_REGISTRE, None, m.start()))
+    return res
+
+
+# ── lecture d'un script Python ───────────────────────────────────────────────
+_LANCEURS = {"os.system", "os.popen", "subprocess.run", "subprocess.call",
+             "subprocess.check_call", "subprocess.check_output", "subprocess.Popen",
+             "subprocess.getoutput", "subprocess.getstatusoutput",
+             "asyncio.create_subprocess_shell", "asyncio.create_subprocess_exec"}
+_CLIENTS_HTTP = ("requests.", "httpx.", "aiohttp.", "http.client.", "urllib3.")
+
+
+class _LecteurPython:
+    def __init__(self, code):
+        self.code, self.res = code, []
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")     # « C:\\temp » dans une chaîne
+            self.arbre = ast.parse(code)
+        self.alias, self.valeurs, self.clients = {}, {}, set()
+        noeuds = list(ast.walk(self.arbre))
+        for n in noeuds:
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    self.alias[a.asname or a.name.split(".")[0]] = a.name if a.asname else a.name.split(".")[0]
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                for a in n.names:
+                    self.alias[a.asname or a.name] = f"{n.module}.{a.name}"
+        for n in noeuds:
+            if isinstance(n, ast.Assign) and len(n.targets) == 1:
+                self._retenir(n.targets[0], n.value)
+            elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
+                self._retenir(n.target, n.value)
+            elif isinstance(n, ast.withitem) and n.optional_vars is not None:
+                self._retenir(n.optional_vars, n.context_expr)
+        for n in noeuds:
+            if isinstance(n, ast.Call):
+                self._appel(n)
+            elif isinstance(n, (ast.For, ast.While, ast.ListComp)):
+                self._boucle(n)
+
+    def _retenir(self, cible, valeur):
+        nom = self._nom(cible)
+        if not nom:
+            return
+        if isinstance(valeur, ast.Call) and self._nom(valeur.func).startswith(_CLIENTS_HTTP):
+            self.clients.add(nom)
+        # Plusieurs valeurs possibles : toutes sont gardées.
+        self.valeurs.setdefault(nom, []).append(valeur)
+
+    def _nom(self, noeud):
+        if isinstance(noeud, ast.Name):
+            return self.alias.get(noeud.id, noeud.id)
+        if isinstance(noeud, ast.Attribute):
+            base = self._nom(noeud.value)
+            return f"{base}.{noeud.attr}" if base else f"?.{noeud.attr}"
+        return ""
+
+    def _textes(self, noeud, prof=0):
+        """Valeurs possibles d'une expression : str ou liste de str."""
+        if noeud is None or prof > 5:
+            return [_VAR]
+        if isinstance(noeud, ast.Constant):
+            return [noeud.value if isinstance(noeud.value, str) else str(noeud.value)]
+        if isinstance(noeud, ast.JoinedStr):
+            return ["".join(v.value if isinstance(v, ast.Constant) else _VAR for v in noeud.values)]
+        if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, (ast.Add, ast.Mod)):
+            res = []
+            for g in self._textes(noeud.left, prof + 1)[:4]:
+                if isinstance(noeud.op, ast.Mod):
+                    res.append(re.sub(r"%[srd]", _VAR, g) if isinstance(g, str) else _VAR)
+                    continue
+                for d in self._textes(noeud.right, prof + 1)[:4]:
+                    if isinstance(g, list) and isinstance(d, list):
+                        res.append(g + d)
+                    elif isinstance(g, list):
+                        res.append(g + [_VAR])
+                    else:
+                        res.append(g + (d if isinstance(d, str) else _VAR))
+            return res
+        if isinstance(noeud, (ast.List, ast.Tuple)):
+            jetons = []
+            for e in noeud.elts:
+                v = self._textes(e, prof + 1)[0]
+                jetons.append(v if isinstance(v, str) else _VAR)
+            return [jetons]
+        if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
+                and noeud.func.attr in ("format", "strip", "split"):
+            res = []
+            for v in self._textes(noeud.func.value, prof + 1):
+                if isinstance(v, str):
+                    v = re.sub(r"\{[^{}]*\}", _VAR, v) if noeud.func.attr == "format" else v
+                    res.append(v)
+            return res or [_VAR]
+        if isinstance(noeud, (ast.Name, ast.Attribute)):
+            connus = self.valeurs.get(self._nom(noeud), [])
+            return [t for v in connus for t in self._textes(v, prof + 1)] or [_VAR]
+        return [_VAR]
+
+    def _noter(self, raison, noeud, hotes=None):
+        self.res.append((raison, hotes, noeud))
+
+    def _arg(self, n, rang, *noms):
+        for kw in n.keywords:
+            if kw.arg in noms:
+                return kw.value
+        return n.args[rang] if len(n.args) > rang else None
+
+    def _hotes_de(self, noeud):
+        """Adresse écrite en clair dans l'appel ; une variable reste inconnue
+        (elle peut changer ailleurs) → alerte."""
+        if not isinstance(noeud, (ast.Constant, ast.JoinedStr)):
+            return {_VAR}
+        return _hotes(self._textes(noeud)[0]) or {_VAR}
+
+    def _boucle(self, n):
+        for m in ast.walk(n):
+            if isinstance(m, ast.Call):
+                nom = self._nom(m.func)
+                if nom in ("os.remove", "os.unlink", "os.rmdir") or nom.endswith(".unlink"):
+                    self._noter(RAISON_SUPPRESSION, m)
+                    return
+
+    def _appel(self, n):
+        nom = self._nom(n.func)
+        base, _, attr = nom.rpartition(".")
+        if nom == "shutil.rmtree":
+            self._noter(RAISON_SUPPRESSION, n)
+        elif base in ("winreg", "_winreg") and re.match(r"(Set|Create|Delete|Load|Restore)", attr):
+            self._noter(RAISON_REGISTRE, n)
+        elif nom in ("exec", "eval") and "b64decode" in self.code:
+            self._noter(RAISON_MASQUEE, n)
+        elif nom in ("smtplib.SMTP", "smtplib.SMTP_SSL"):
+            hote = self._arg(n, 0, "host")
+            self._noter(RAISON_ENVOI, n, {self._textes(hote)[0].lower()
+                                          if isinstance(hote, ast.Constant) else _VAR})
+        elif attr in ("storbinary", "storlines") and base:
+            self._noter(RAISON_ENVOI, n, set())
+        elif attr == "Send" and "outlook.application" in self.code.lower():
+            self._noter(RAISON_ENVOI, n, set())
+        elif nom in ("urllib.request.Request", "urllib.request.urlopen"):
+            data = self._arg(n, 1, "data")
+            methode = self._textes(self._arg(n, 9, "method"))[0]
+            if (data is not None and not (isinstance(data, ast.Constant) and data.value is None)) \
+                    or (isinstance(methode, str) and methode.lower() in _METHODES_ENVOI):
+                self._noter(RAISON_ENVOI, n, self._hotes_de(self._arg(n, 0, "url")))
+        elif nom in _LANCEURS:
+            self._lancer(n, nom)
+        else:
+            self._http(n, nom, base, attr)
+
+    def _http(self, n, nom, base, attr):
+        client = nom.startswith(_CLIENTS_HTTP) or base in self.clients \
+            or bool(re.search(r"(^|[._])(session|client|http|api)$", base, re.I)) \
+            or (isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Call)
+                and self._nom(n.func.value.func).startswith(_CLIENTS_HTTP))
+        if attr in _METHODES_ENVOI:
+            url = self._arg(n, 0, "url")
+            vers_url = any(isinstance(v, str) and "://" in v for v in self._textes(url)) if url is not None else False
+            if client or vers_url:
+                self._noter(RAISON_ENVOI, n, self._hotes_de(url))
+        elif attr == "request" and client:
+            methodes = {v.lower() for v in self._textes(self._arg(n, 0, "method")) if isinstance(v, str)}
+            if methodes & _METHODES_ENVOI:
+                self._noter(RAISON_ENVOI, n, self._hotes_de(self._arg(n, 1, "url")))
+
+    def _lancer(self, n, nom):
+        if nom.endswith("_exec"):
+            candidats = self._textes(ast.List(elts=list(n.args), ctx=ast.Load()))
+        else:
+            candidats = self._textes(self._arg(n, 0, "args", "cmd", "command"))
+        for v in candidats:
+            if isinstance(v, str):
+                trouves = [(r, h) for r, h, _ in _analyser_shell(v, ("cmd", "sh"))]
+            else:
+                # Liste : seuls le programme et ses options comptent.
+                trouves = _analyser_jetons(v, "sh")
+            for raison, hotes in trouves:
+                self._noter(raison, n, hotes)
+
+
+def _lignes_magiques(code):
+    """Sépare les lignes « !commande » et %%bash de Jupyter du Python."""
+    m = re.match(r"\s*%%(\w+)[^\n]*\n(.*)", code, re.DOTALL)
+    if m:
+        return "", [(m.group(2), m.group(1).lower())]
+    python, shells = [], []
+    for ligne in code.splitlines():
+        mag = re.match(r"^(\s*)(?:[\w, ]+=\s*)?(?:!{1,2}|%system\s|%sx\s)(.*)$", ligne)
+        if mag:
+            shells.append((mag.group(2), "shell"))
+            python.append(mag.group(1) + "pass")
+        else:
+            python.append(ligne)
+    return "\n".join(python), shells
+
+
+def _ligne_a(texte, pos):
+    debut = texte.rfind("\n", 0, pos) + 1
+    fin = texte.find("\n", pos)
+    return texte[debut:fin if fin >= 0 else len(texte)].strip()
+
+
+def _analyser(code, lang):
+    """[(raison, hôtes, extrait)]"""
+    if lang in _DIALECTES:
+        return [(r, h, _ligne_a(code, p)) for r, h, p in _analyser_shell(code, _DIALECTES[lang])]
+    if lang in ("javascript", "js", "node", "typescript", "ts"):
+        res = [(RAISON_SUPPRESSION, None, _ligne_a(code, m.start()))
+               for m in re.finditer(r"\brecursive\s*:\s*true[^\n]*", code)
+               if re.search(r"\brm(dir)?(Sync)?\s*\(", _ligne_a(code, m.start()))]
+        res += [(RAISON_ENVOI, _hotes(code), _ligne_a(code, m.start()))
+                for m in re.finditer(r"""\bmethod\s*:\s*['"](post|put|patch|delete)|\baxios\.(post|put|patch|delete)\b""",
+                                     code, re.I)]
+        for m in re.finditer(r"""\bexec(?:Sync)?\(\s*(['"`])(.*?)\1""", code):
+            res += [(r, h, _ligne_a(code, m.start()))
+                    for r, h, _ in _analyser_shell(m.group(2), ("cmd", "sh"))]
+        return res
+    if lang and not lang.startswith("py"):
+        return []
+    try:
+        lecteur, shells = _LecteurPython(code), []
+    except (SyntaxError, ValueError):
+        python, shells = _lignes_magiques(code)
+        try:
+            lecteur = _LecteurPython(python)
+        except (SyntaxError, ValueError):
+            lecteur = None          # Python invalide : ne s'exécutera pas
+    if not lang:                    # langage inconnu : « shutdown /r » est aussi du Python valide
+        shells = [(code, "shell"), (code, "powershell")]
+    res = []
+    for texte, dial in shells:
+        res += [(r, h, _ligne_a(texte, p))
+                for r, h, p in _analyser_shell(texte, _DIALECTES.get(dial, ("cmd", "sh")))]
+    if lecteur is not None:
+        for raison, hotes, noeud in lecteur.res:
+            source = ast.get_source_segment(lecteur.code, noeud) or ""
+            res.append((raison, hotes, " ".join(source.split())))
+    return res
+
+
+def analyser_action_sensible(code, langage=""):
+    """(raison, extrait) du premier cas sensible, sinon ("", "")."""
+    if not code or not code.strip():
+        return "", ""
+    try:
+        trouves = _analyser(code, (langage or "").strip().lower())
+    except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre
+        return RAISON_INCONNUE, code.strip().splitlines()[0]
+    # Exception locale : l'appel ET toutes les adresses du bloc sont locaux.
+    adresses = _hotes(code)
+    for raison, hotes, extrait in trouves:
+        if raison == RAISON_ENVOI and _tout_local(hotes) and adresses <= _HOTES_LOCAUX:
+            continue
+        return raison, extrait
+    return "", ""
+
+
+def action_sensible(code, langage=""):
+    """Raison courte si le bloc fait une action sensible, sinon ""."""
+    return analyser_action_sensible(code, langage)[0]

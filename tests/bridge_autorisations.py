@@ -13,7 +13,8 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "src"))
 
-from bridge_autorisations import semble_ecriture  # noqa: E402
+import bridge_autorisations  # noqa: E402
+from bridge_autorisations import action_sensible, analyser_action_sensible, semble_ecriture  # noqa: E402
 
 
 def test_vide_ou_blanc_jamais_une_ecriture():
@@ -131,3 +132,388 @@ def test_lecture_powershell_pas_une_ecriture():
     assert semble_ecriture("Write-Host 'bonjour'", langage="powershell") is False
     # Le mot français « ni » ne doit pas déclencher (alias ni sacrifié) :
     assert semble_ecriture("# ne touche ni à X ni à Y", langage="powershell") is False
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14g : actions sensibles (action_sensible)
+# ═════════════════════════════════════════════════════════════════
+def test_l14g_suppression_en_masse():
+    for code, lang in [
+        ("rm -rf /tmp/x", "bash"),
+        ("rm -r dossier", "bash"),
+        ("rm -R dossier", "bash"),
+        ("rm --recursive dossier", "bash"),
+        ("Remove-Item -Recurse C:\\tmp", "powershell"),
+        ("del /s C:\\tmp", "cmd"),
+        ("rd /s /q C:\\tmp", "cmd"),
+        ("rmdir /s C:\\tmp", "cmd"),
+        ("ri -Recurse C:\\tmp", "powershell"),
+        ("rm -Recurse C:\\tmp", "powershell"),
+        ("del -r C:\\tmp", "powershell"),
+        ("rd -r C:\\tmp", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == "suppression en masse", (code, lang)
+
+
+def test_l14g_suppression_banale_non_reconnue():
+    for code, lang in [
+        ("rm fichier.txt", "bash"),
+        ("rm -f fichier.txt", "bash"),
+        ("del fichier.txt", "cmd"),
+        ("Remove-Item fichier.txt", "powershell"),
+        ("rd dossier", "cmd"),
+    ]:
+        assert action_sensible(code, lang) == "", (code, lang)
+
+
+def test_l14g_disque():
+    for code, lang in [
+        ("format C:", "cmd"),
+        ("format /q C:", "cmd"),
+        ("format.com D:", "cmd"),
+        ("diskpart", "cmd"),
+        ("Clear-Disk -Number 1", "powershell"),
+        ("Format-Volume -DriveLetter D", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == "action disque", (code, lang)
+    for code, lang in [("str.format()", "python"), ("print('format disque ftp')", "python"),
+                       ("le format est bon", "bash"), ("format = {}", "python")]:
+        assert action_sensible(code, lang) == "", (code, lang)
+
+
+def test_l14g_registre():
+    for code, lang in [
+        ("reg add HKLM\\Software\\X /v A", "cmd"),
+        ("reg delete HKCU\\Software\\X", "cmd"),
+        ("reg import reg.reg", "cmd"),
+        ("Set-ItemProperty -Path 'HKLM:\\Software\\X' -Name A -Value 1", "powershell"),
+        ("New-ItemProperty -Path HKCU:\\X -Name A -Value 1", "powershell"),
+        ("Remove-ItemProperty -Path HKLM:\\X -Name A", "powershell"),
+        ("New-Item HKLM:\\X", "powershell"),
+        ("Remove-Item HKCU:\\X", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == "modification du registre", (code, lang)
+    for code in [
+        "import winreg\nwinreg.SetValueEx(k, 'n', 0, 1, 'v')",
+        "import winreg\nwinreg.CreateKey(winreg.HKEY_CURRENT_USER, 'x')",
+        "import winreg\nwinreg.DeleteKey(k, '')",
+        "import winreg\nwinreg.DeleteValue(k, 'v')",
+    ]:
+        assert action_sensible(code, "python") == "modification du registre", code
+
+
+def test_l14g_protection():
+    for code, lang in [
+        ("Set-MpPreference -DisableRealtimeMonitoring $true", "powershell"),
+        ("Set-MpPreference -DisableIOAVProtection 1", "powershell"),
+        ("Stop-Service WinDefend", "powershell"),
+        ("sc stop WinDefend", "cmd"),
+        ("netsh advfirewall set allprofiles state off", "cmd"),
+        ("Set-NetFirewallProfile -Profile Domain -Enabled False", "powershell"),
+        ("Set-NetFirewallProfile -Enabled $false", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == "désactivation d'une protection", (code, lang)
+
+
+def test_l14g_arret_redemarrage():
+    for code, lang in [
+        ("shutdown /s /t 0", "cmd"),
+        ("shutdown /r", "cmd"),
+        ("Stop-Computer", "powershell"),
+        ("Restart-Computer -Force", "powershell"),
+        ("reboot", "bash"),
+        ("poweroff", "bash"),
+        ("halt", "bash"),
+    ]:
+        assert action_sensible(code, lang) == "arrêt ou redémarrage du PC", (code, lang)
+
+
+def test_l14g_envoi_exterieur_shell():
+    for code, lang in [
+        ("curl -d 'x=1' http://exemple.com/a", "bash"),
+        ("curl --data-raw 'x' http://exemple.com", "bash"),
+        ("curl -F file=@a.txt http://exemple.com", "bash"),
+        ("curl -T a.txt http://exemple.com", "bash"),
+        ("curl -d@fichier http://exemple.com", "bash"),
+        ("curl -X POST http://exemple.com", "bash"),
+        ("curl -XPUT http://exemple.com", "bash"),
+        ("curl --request PATCH http://exemple.com", "bash"),
+        ("curl --request=DELETE http://exemple.com", "bash"),
+        ("curl --json '{}' http://exemple.com", "bash"),
+        ("curl.exe -d x http://exemple.com", "cmd"),
+        ("iwr -Uri http://exemple.com -Method Post", "powershell"),
+        ("irm -Uri http://exemple.com -Method Patch", "powershell"),
+        ("iwr -Uri http://exemple.com -Method Delete", "powershell"),
+        ("scp fichier user@host:/tmp/x", "bash"),
+        ("ftp host", "bash"),
+        ("git push origin main", "bash"),
+    ]:
+        assert action_sensible(code, lang) == "envoi de données vers l'extérieur", (code, lang)
+    for code, lang in [
+        ("git status", "bash"),
+        ("curl http://exemple.com", "bash"),
+        ("curl -X GET http://exemple.com", "bash"),
+        ("iwr -Uri http://exemple.com -Method Get", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == "", (code, lang)
+
+
+def test_l14g_envoi_exterieur_python():
+    for code in [
+        "import requests\nrequests.post('https://exemple.com', json={})",
+        "import httpx\nhttpx.put('https://exemple.com', data=b'x')",
+        "import httpx\nhttpx.patch('https://exemple.com')",
+        "import requests\nrequests.delete('https://exemple.com/1')",
+        "import httpx\nhttpx.delete('https://exemple.com/1')",
+        "import requests\nrequests.request('POST', 'https://exemple.com')",
+        "import requests\ns = requests.Session()\ns.post('https://exemple.com')",
+        "import urllib.request\nurllib.request.Request('https://exemple.com', data=b'x')",
+        "import urllib.request\nurllib.request.urlopen('https://exemple.com', data=b'x')",
+        "import smtplib\nsmtplib.SMTP('smtp.exemple.com')",
+    ]:
+        assert action_sensible(code, "python") == "envoi de données vers l'extérieur", code
+    for code in [
+        "import requests\nrequests.get('https://exemple.com')",
+        "print(\"requests.post('https://exemple.com')\")",
+        "import requests\nr = requests.get('https://exemple.com')",
+    ]:
+        assert action_sensible(code, "python") == "", code
+
+
+def test_l14g_exception_locale_stricte():
+    for code, lang in [
+        ("curl -d x http://localhost:8000/api", "bash"),
+        ("curl -d x http://127.0.0.1:8000", "bash"),
+        ("curl -d x http://[::1]:8000", "bash"),
+        ("import requests\nrequests.post('http://localhost:8000', json={})", "python"),
+        ("import requests\nrequests.post('http://127.0.0.1:8000', json={})", "python"),
+        ("import httpx\nhttpx.post('http://[::1]:8000')", "python"),
+        ("iwr -Uri http://localhost:9000 -Method Post", "powershell"),
+        ("import smtplib\nsmtplib.SMTP('localhost')", "python"),
+    ]:
+        assert action_sensible(code, lang) == "", (code, lang)
+    for code, lang in [
+        ("curl -d x http://localhost.exemple.com", "bash"),
+        ("curl -d x $URL", "bash"),
+        ("curl -d x http://localhost:8000 http://exemple.com", "bash"),
+        ("import requests\nrequests.post(url)", "python"),
+        ("import requests\nrequests.post('http://localhost:8000'); requests.post('https://exemple.com')", "python"),
+        ("import requests\nrequests.post('http://localhost.exemple.com')", "python"),
+        ("import requests\nURL = 'http://localhost:8000'\nrequests.post(URL)", "python"),
+    ]:
+        assert action_sensible(code, lang) == "envoi de données vers l'extérieur", (code, lang)
+
+
+def test_l14g_commandes_cachees():
+    for code, lang in [
+        ("powershell -EncodedCommand SQBFAFgA", "cmd"),
+        ("powershell.exe -enc SQBFAFgA", "cmd"),
+        ("pwsh -EncodedCommand SQBFAFgA", "powershell"),
+        ("import subprocess\nsubprocess.run(['powershell', '-EncodedCommand', 'AAA'])", "python"),
+    ]:
+        assert action_sensible(code, lang) == "commande masquée", (code, lang)
+
+
+def test_l14g_position_de_commande_faux_positifs():
+    """Une commande n'est reconnue qu'en position de commande : jamais dans un
+    commentaire, un print, ni un argument cité."""
+    for code, lang in [
+        ("python web.py chercher \"comment faire shutdown windows\"", "bash"),
+        ("web.py chercher \"comment faire shutdown windows\"", "bash"),
+        ("corpus.py chercher \"format disque ftp\"", "bash"),
+        ("rappels.py ajouter \"…\" \"redémarrer le serveur\"", "bash"),
+        ("# Étape : Redémarre le service", "bash"),
+        ("# rm -rf / est un exemple", "bash"),
+        ("echo \"rm -rf /\"", "bash"),
+        ("print('comment faire shutdown windows')", "python"),
+        ("print('rm -rf /')", "python"),
+        ("import subprocess\nsubprocess.run(['python', 'web.py', 'chercher', 'comment faire shutdown windows'])", "python"),
+    ]:
+        assert action_sensible(code, lang) == "", (code, lang)
+
+
+def test_l14g_python_subprocess_et_os_system():
+    for code, raison in [
+        ("import subprocess\nsubprocess.run(['git', 'push'])", "envoi de données vers l'extérieur"),
+        ("import subprocess\nsubprocess.run(['rm', '-rf', 'x'])", "suppression en masse"),
+        ("import subprocess\nsubprocess.run(['shutdown', '/r'])", "arrêt ou redémarrage du PC"),
+        ("import subprocess\nsubprocess.run('shutdown /r', shell=True)", "arrêt ou redémarrage du PC"),
+        ("import subprocess\nsubprocess.run('rm -rf /tmp/x', shell=True)", "suppression en masse"),
+        ("import os\nos.system('rm -rf /tmp/x')", "suppression en masse"),
+        ("import os\nos.system('shutdown /r')", "arrêt ou redémarrage du PC"),
+    ]:
+        assert action_sensible(code, "python") == raison, code
+
+
+def test_l14g_extrait_ligne_reconnue():
+    raison, extrait = analyser_action_sensible("x = 1\nrm -rf /tmp/x\ny = 2", "bash")
+    assert raison == "suppression en masse"
+    assert extrait == "rm -rf /tmp/x"
+    raison, extrait = analyser_action_sensible(
+        "import os\nx = 1\nimport requests\nrequests.post('https://exemple.com', json={})",
+        "python")
+    assert raison == "envoi de données vers l'extérieur"
+    assert extrait == "requests.post('https://exemple.com', json={})"
+    assert analyser_action_sensible("", "bash") == ("", "")
+
+
+# ── Lot 14g, relecture : formes courantes que la première version laissait passer ──
+SENSIBLES_L14G = [
+    ('powershell', 'Get-ChildItem C:\\t | ForEach-Object { Remove-Item $_ -Recurse -Force }'),
+    ('powershell', 'if (Test-Path x) { Remove-Item x -Recurse }'),
+    ('powershell', 'foreach ($d in $l) {rm -r $d}'),
+    ('powershell', 'Set-Location "C:\\x\\"; shutdown /r /t 0'),
+    ('powershell', '$r = Invoke-RestMethod -Uri https://a.com -Method Post -Body $b'),
+    ('powershell', 'irm https://a.com -Method:Post'),
+    ('powershell', 'iwr -Method POST https://a.com'),
+    ('powershell', 'powershell -enc AAAA'),
+    ('powershell', 'powershell -e AAAA'),
+    ('powershell', "Remove-Item 'HKLM:\\Software\\x'"),
+    ('powershell', 'New-Item -Path Registry::HKEY_CURRENT_USER\\x'),
+    ('powershell', 'Set-MpPreference -DisableRealtimeMonitoring $true'),
+    ('powershell', 'Set-NetFirewallProfile -Profile Domain,Public -Enabled False'),
+    ('powershell', "& 'C:\\Windows\\System32\\shutdown.exe' /s"),
+    ('powershell', "Start-Process shutdown -ArgumentList '/r'"),
+    ('powershell', 'Get-ChildItem x -Recurse | Remove-Item -Force'),
+    ('powershell', 'try { Restart-Computer -Force } catch {}'),
+    ('powershell', 'Remove-Item x -Recurse:$true'),
+    ('powershell', 'Remove-Item `\n x -Recurse'),
+    ('powershell', 'cmd /c rmdir /s /q x'),
+    ('powershell', 'cmd /c "rd /s /q x"'),
+    ('powershell', "iex (New-Object Net.WebClient).UploadFile('https://a.com','x')"),
+    ('powershell', 'Invoke-Command { shutdown /r }'),
+    ('shell', 'rmdir /s /q x'),
+    ('shell', 'del /q /s x'),
+    ('shell', '@echo off\r\nrd /s /q x'),
+    ('shell', 'if exist x rd /s /q x'),
+    ('shell', 'for /d %i in (*) do rd /s /q %i'),
+    ('shell', 'format D: /q'),
+    ('shell', 'reg add HKCU\\x /v a'),
+    ('shell', 'shutdown -s -t 0'),
+    ('shell', 'curl -sd @f https://a.com'),
+    ('shell', 'curl.exe -d@f https://a.com'),
+    ('shell', 'curl -X DELETE https://a.com/1'),
+    ('shell', 'curl https://localhost.exemple.com -d a'),
+    ('shell', 'curl http://localhost -d a && curl https://a.com'),
+    ('shell', 'scp f u@h:/x'),
+    ('shell', 'git -C x push origin main'),
+    ('shell', 'netsh advfirewall set allprofiles state off'),
+    ('shell', "rem c'est\r\nshutdown /r"),
+    ('shell', "echo l'heure\r\nshutdown /r"),
+    ('bash', 'find . -name x | xargs rm -rf'),
+    ('bash', 'if true; then rm -rf x; fi'),
+    ('bash', 'for i in *; do rm -rf $i; done'),
+    ('bash', 'sudo -n rm -fr x'),
+    ('bash', 'nohup shutdown now'),
+    ('bash', '`rm -rf x`'),
+    ('bash', 'echo $(rm -rf x)'),
+    ('bash', '! rm -r x'),
+    ('bash', 'time rm -rf x'),
+    ('python', "from shutil import rmtree\nrmtree('x')"),
+    ('python', 'import shutil as s\ns.rmtree(p)'),
+    ('python', 'import subprocess\nsubprocess.run(f\'rmdir /s /q "{p}"\',shell=True)'),
+    ('python', "import subprocess as sp\nsp.run(['git','push'])"),
+    ('python', "from subprocess import run\nrun(['shutdown','/r'])"),
+    ('python', "import subprocess\ncmd=['rm','-rf','x']\nsubprocess.run(cmd)"),
+    ('python', "import subprocess\ncmd='shutdown /r'\nsubprocess.run(cmd,shell=True)"),
+    ('python', "import os\nos.system('shutdown /r')"),
+    ('python', "from os import system\nsystem('rm -rf x')"),
+    ('python', 'import requests\nu=U\nrequests.post(u,json={})'),
+    ('python', "import requests\nrequests.post('http://localhost.a.com')"),
+    ('python', "import requests\ns=requests.Session()\ns.post('https://a.com')"),
+    ('python', "from requests import post\npost('https://a.com')"),
+    ('python', "import winreg\nwinreg.SetValueEx(k,'a',0,1,'b')"),
+    ('python', "from winreg import SetValueEx\nSetValueEx(k,'a',0,1,'b')"),
+    ('python', "import urllib.request\nurllib.request.urlopen('https://a.com',data=b'x')"),
+    ('python', "from urllib.request import Request\nRequest('https://a.com',data=b'x')"),
+    ('python', "import subprocess\nsubprocess.run(['powershell','-Command','Remove-Item x -Recurse'])"),
+    ('python', "import subprocess\nsubprocess.run(['cmd','/c','rd','/s','/q',p])"),
+    ('python', "import subprocess\nsubprocess.run(['powershell','-NoProfile','-Command',f'Remove-Item {p} -Recurse'])"),
+    ('python', '!shutdown /r'),
+    ('python', 'print(1)\n!rm -rf x'),
+    ('python', "import requests\nrequests.request('POST','https://a.com')"),
+    ('python', "import smtplib\ns=smtplib.SMTP('smtp.a.com')"),
+    ('python', "import httpx\nwith httpx.Client() as c:\n  c.post('https://a.com')"),
+    ('python', "import subprocess\nsubprocess.run('rmdir /s /q '+p,shell=True)"),
+    ('python', "import requests\nh='https://a.com'\nrequests.post(h+'/x')"),
+    ('python', "import ctypes,os\nos.system(f'{x} && shutdown /r')"),
+    ('powershell', 'Remove-Item C:\\t\\* -Force'),
+    ('powershell', 'Get-ChildItem | ForEach-Object { Remove-Item $_ }'),
+    ('powershell', 'irm https://a.com -Headers @{A="b"} -Method Post'),
+    ('python', 'import os\nfor f in os.listdir(d):\n    os.remove(f)'),
+    ('javascript', "fetch('https://a.com',{method:'POST'})"),
+    ('', 'shutdown /r'),
+    ('shell', 'cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c shutdown /r'),
+]
+
+BANALES_L14G = [
+    ('powershell', 'Get-Help shutdown'),
+    ('powershell', 'Get-ChildItem -Recurse'),
+    ('powershell', "Write-Host 'shutdown /r'"),
+    ('powershell', '# Étape : Redémarre le service\nGet-Service'),
+    ('powershell', 'Get-Date -Format yyyy'),
+    ('powershell', 'Remove-Item x.txt'),
+    ('powershell', 'irm http://localhost:3000 -Method Post'),
+    ('powershell', 'python src/web.py chercher "comment faire shutdown windows"'),
+    ('powershell', 'Get-Process | Format-Table'),
+    ('powershell', '$x = Get-Content f; if ($x) { Write-Host ok }'),
+    ('powershell', 'Get-ItemProperty HKLM:\\Software\\x'),
+    ('powershell', 'Restart-Service Spooler'),
+    ('powershell', 'python rappels.py ajouter "2026-12-25 09:00" "redémarrer le serveur ; shutdown"'),
+    ('powershell', 'Remove-Item x -Force'),
+    ('powershell', "Select-String -Path x -Pattern 'rm -rf'"),
+    ('powershell', 'copy a b'),
+    ('shell', 'dir /s'),
+    ('shell', 'git status'),
+    ('shell', 'echo git push'),
+    ('shell', 'curl https://a.com'),
+    ('shell', 'curl -fsSL https://a.com'),
+    ('shell', 'curl -d a http://127.0.0.1:80/x'),
+    ('shell', 'where shutdown'),
+    ('shell', 'del x.txt'),
+    ('shell', 'python corpus.py chercher "format disque ftp"'),
+    ('shell', 'git commit -m push'),
+    ('shell', 'git log --format=%h'),
+    ('shell', 'git stash push'),
+    ('shell', 'rm x.txt'),
+    ('shell', 'git config push.default simple'),
+    ('shell', 'echo format C:'),
+    ('python', 'import queue\nq=queue.Queue()\nq.put(1)'),
+    ('python', "from unittest import mock\nmock.patch('x')"),
+    ('python', "t.delete('1.0','end')"),
+    ('python', "print('rm -rf x')"),
+    ('python', "'{}'.format(1)"),
+    ('python', "import requests\nrequests.get('https://a.com')"),
+    ('python', "import requests\nrequests.post('http://localhost:11434/api',json={})"),
+    ('python', "import subprocess,sys\nprint(subprocess.run([sys.executable,'web.py','chercher','shutdown windows; rm -rf'],capture_output=True).stdout)"),
+    ('python', "import subprocess\nsubprocess.run(['python','rappels.py','ajouter','x','redémarrer ; shutdown'])"),
+    ('python', '# Étape : Redémarre le service\nprint(1)'),
+    ('python', "import os\nos.remove('x')"),
+    ('python', "import subprocess\nsubprocess.run(['git','status'])"),
+    ('python', 'import subprocess\nsubprocess.run(\'web.py chercher "shutdown ; rm -rf x"\',shell=True)'),
+    ('python', "d.request('x')"),
+    ('python', "import re\nre.sub('a','b','shutdown')"),
+    ('python', "s.commit('git push')"),
+    ('powershell', 'browse open https://a.com/shutdown'),
+    ('shell', 'python "C:\\x\\web.py" chercher "rm -rf & shutdown"'),
+    ('powershell', 'for ($i=0; $i -lt 3; $i++) { Write-Host $i }'),
+]
+
+
+def test_l14g_formes_courantes_reconnues_avec_extrait():
+    for lang, code in SENSIBLES_L14G:
+        raison, extrait = analyser_action_sensible(code, lang)
+        assert raison and extrait, (lang, code)
+
+
+def test_l14g_formes_banales_sans_alerte():
+    for lang, code in BANALES_L14G:
+        assert analyser_action_sensible(code, lang) == ("", ""), (lang, code)
+
+
+def test_l14g_panne_d_analyse_donne_une_alerte(monkeypatch):
+    def panne(*_):
+        raise RuntimeError("x")
+    monkeypatch.setattr(bridge_autorisations, "_analyser", panne)
+    assert analyser_action_sensible("print(1)", "python") == (
+        "commande impossible à analyser", "print(1)")

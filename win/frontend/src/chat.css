@@ -545,6 +545,18 @@
   font-weight: 700;
   color: var(--alerte);
 }
+.volet-extrait {
+  display: block;
+  font-family: var(--police-mono);
+  font-size: 12px;
+  color: var(--alerte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--alerte);
+  border-radius: 6px;
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 
 .volet-code {
   margin: 0;

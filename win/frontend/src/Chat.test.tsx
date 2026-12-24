@@ -3767,7 +3767,7 @@ describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
     expect(parId.ecriture?.nom).toBe('Build')
     expect(parId.ecriture?.description).toBe('SAM écrit, avec ton accord à chaque fois.')
     expect(parId.auto?.nom).toBe('Auto')
-    expect(parId.auto?.description).toBe('SAM écrit et exécute sans demander.')
+    expect(parId.auto?.description).toBe('SAM écrit et exécute sans demander, sauf action sensible.')
   })
 
   it('infobulle du bouclier : description + « (Shift+Tab) » à la fin, pas dans aria-label', async () => {
@@ -3890,5 +3890,42 @@ describe('barre : indicateur de mode au-dessus de la barre', () => {
     expect(screen.getByText('Mode Plan')).toBeTruthy()
     emettre('godmode', { actif: true, attente: false })
     expect(await screen.findByText('Mode Plan · Godmode')).toBeTruthy()
+  })
+})
+
+describe('lot 14g : volet action sensible', () => {
+  const SENSIBLE = {
+    code: "rm -rf /tmp/x",
+    langage: 'bash',
+    permission: 'auto',
+    mode: 'agent',
+    sensible: 'suppression en masse',
+    extrait: 'rm -rf /tmp/x',
+  }
+
+  it('affiche seulement « Action sensible : <raison> » + extrait, sans session ni élévation', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+    emettre('autorisation_demandee', SENSIBLE)
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    expect(volet.textContent).toContain('Action sensible : suppression en masse')
+    expect(volet.textContent).toContain('rm -rf /tmp/x')
+    expect(volet.textContent).not.toContain('SAM veut écrire')
+    expect(within(volet).queryByRole('button', { name: 'Autoriser cette session' })).toBeNull()
+    expect(within(volet).queryByRole('button', { name: /Passer en/ })).toBeNull()
+    fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser une fois' }))
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false)
+  })
+
+  it('même en Plan, une action sensible masque l’élévation et garde Refuser', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+    emettre('autorisation_demandee', { ...SENSIBLE, permission: 'lecture', extrait: '' })
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    expect(volet.textContent).toContain('Action sensible : suppression en masse')
+    expect(volet.textContent).not.toContain('SAM veut écrire')
+    expect(within(volet).queryByRole('button', { name: /Passer en/ })).toBeNull()
+    fireEvent.click(within(volet).getByRole('button', { name: 'Refuser' }))
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
   })
 })

@@ -10,6 +10,8 @@ export interface DemandeAutorisation {
   langage: string
   permission: string
   mode: string
+  sensible?: string // lot 14g : action sensible (raison courte)
+  extrait?: string // lot 14g : ligne reconnue (200 car. max, secrets masqués)
 }
 
 interface VoletAutorisationProps {
@@ -20,7 +22,8 @@ interface VoletAutorisationProps {
 export default function VoletAutorisation({ demande, surReponse }: VoletAutorisationProps) {
   const lectureSeule = demande.permission === 'lecture'
   const modeChat = demande.mode === 'chat'
-  const elever = lectureSeule || modeChat
+  const sensible = Boolean(demande.sensible)
+  const elever = !sensible && (lectureSeule || modeChat)
   const boutonRefuser = useRef<HTMLButtonElement>(null)
 
   // Focus initial sur Refuser (choix sûr) ; Échap = Refuser.
@@ -36,7 +39,10 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
   }
 
   let contexte: string
-  if (lectureSeule && modeChat) {
+  if (sensible) {
+    // Lot 14g : pour une action sensible, seulement « Action sensible : <raison> ».
+    contexte = `Action sensible : ${demande.sensible}`
+  } else if (lectureSeule && modeChat) {
     contexte = 'SAM veut écrire, mais tu es en Plan et en mode Chat.'
   } else if (lectureSeule) {
     contexte = 'SAM veut écrire, mais tu es en Plan.'
@@ -59,6 +65,9 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
       onKeyDown={auClavier}
     >
       <span className="volet-texte">{contexte}</span>
+      {sensible && demande.extrait && (
+        <code className="volet-extrait">{demande.extrait}</code>
+      )}
       <pre className="volet-code">{demande.code}</pre>
       <div className="volet-boutons">
         <button
@@ -68,9 +77,11 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
         >
           Autoriser une fois
         </button>
-        <button type="button" onClick={() => surReponse(true, true, false)}>
-          Autoriser cette session
-        </button>
+        {!sensible && (
+          <button type="button" onClick={() => surReponse(true, true, false)}>
+            Autoriser cette session
+          </button>
+        )}
         {elever && (
           <button
             type="button"

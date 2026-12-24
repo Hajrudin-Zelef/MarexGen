@@ -646,6 +646,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           langage: String(d.langage ?? 'python'),
           permission: String(d.permission ?? 'lecture'),
           mode: String(d.mode ?? 'agent'),
+          ...(typeof d.sensible === 'string' && d.sensible
+            ? { sensible: d.sensible }
+            : {}),
+          ...(typeof d.extrait === 'string' && d.extrait ? { extrait: d.extrait } : {}),
         })
       }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {

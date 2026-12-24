@@ -174,7 +174,7 @@ export type SectionParametres =
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 
 export const PERMISSIONS: Array<{ id: Permission; nom: string; description: string }> = [
-  { id: 'auto', nom: 'Auto', description: 'SAM écrit et exécute sans demander.' },
+  { id: 'auto', nom: 'Auto', description: 'SAM écrit et exécute sans demander, sauf action sensible.' },
   {
     id: 'lecture',
     nom: 'Plan',

@@ -1394,7 +1394,7 @@ def test_n14_consignes_chat_lecture_web_coupe_skills(pont, monkeypatch):
     assert "PERMISSION : PLAN (lecture seule)" in systeme
     assert "RECHERCHE WEB : désactivée" in systeme
     assert "SKILLS ACTIFS : code-review" in systeme
-    assert "inconnu" not in systeme
+    assert "(.agent/skills/inconnu/SKILL.md)" not in systeme  # skill inconnu filtré
 
 
 def test_n15_consignes_ecriture_seule(pont):
@@ -3803,3 +3803,250 @@ def test_l14g_prenom_accueil_jamais_envoye_au_modele(pont):
     systeme = p.interpreter().system_message
     assert "Adama" not in systeme, "le prénom d'accueil n'est jamais envoyé au modèle"
     assert "Koffi" not in systeme
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14g : actions sensibles + 3 consignes fixes
+# ═════════════════════════════════════════════════════════════════
+def test_l14g_sensible_en_auto_ouvre_le_volet(pont):
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "nettoie"})
+    p.reponse(3)
+    demande = p.nom("autorisation_demandee")
+    assert demande["sensible"] == "suppression en masse"
+    assert "rm -rf /tmp/x" in demande["extrait"]
+    assert compte(p, "tour_fin") == 0  # tour gelé
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True})
+    assert p.reponse(4)["name"] == "ok"
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["code_execute"] is True
+
+
+def test_l14g_sensible_en_godmode_ouvre_le_volet(pont):
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    authentifier(p, 1)
+    p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "/hajrudin"})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "godmode-secret-12"})
+    p.reponse(4)
+    p.push({"name": "settings_set", "id": 5, "cle": "permission", "valeur": "auto"})
+    assert p.reponse(5)["name"] == "ok"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "nettoie"})
+    p.reponse(6)
+    demande = p.nom("autorisation_demandee", depuis=depuis)
+    assert demande["sensible"] == "suppression en masse"
+    p.push({"name": "autorisation_reponse", "id": 7, "autoriser": False})
+    p.reponse(7)
+    p.nom("tour_fin", depuis=depuis)
+
+
+def test_l14g_sensible_malgre_accord_de_session(pont):
+    """Même avec « autoriser pour la session » actif (écriture normale déjà
+    acceptée), une action sensible rouvre le volet."""
+    faux = FauxInterpreterCode()
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "ecriture"})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "premier"})
+    p.reponse(3)
+    assert p.nom("autorisation_demandee")["permission"] == "ecriture"
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True, "session": True})
+    assert p.reponse(4)["name"] == "ok"
+    p.nom("tour_fin")
+    # 2e tour : action sensible → volet quand même.
+    faux._code = "rm -rf /tmp/x"
+    faux._langage = "bash"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 5, "texte": "nettoie"})
+    p.reponse(5)
+    demande = p.nom("autorisation_demandee", depuis=depuis)
+    assert demande["sensible"] == "suppression en masse"
+    p.push({"name": "autorisation_reponse", "id": 6, "autoriser": False})
+    p.reponse(6)
+    p.nom("tour_fin", depuis=depuis)
+
+
+def test_l14g_sensible_ignore_elever_et_session(pont, tmp_path):
+    """Réponse avec elever=true/session=true sur une action sensible :
+    permission et mode inchangés dans parametres.json, session non accordée."""
+    faux = FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash")
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    # Écriture d'un autre réglage : parametres.json existe avec permission/mode.
+    p.push({"name": "settings_set", "id": 10, "cle": "fond_halo", "valeur": False})
+    assert p.reponse(10)["name"] == "ok"
+
+    p.push({"name": "send", "id": 2, "texte": "nettoie"})
+    p.reponse(2)
+    demande = p.nom("autorisation_demandee")
+    assert demande["permission"] == "lecture" and demande["mode"] == "agent"
+    assert demande["sensible"] == "suppression en masse"
+
+    p.push({"name": "autorisation_reponse", "id": 3, "autoriser": True,
+            "elever": True, "session": True})
+    rep = p.reponse(3)
+    assert rep["name"] == "ok"
+    p.nom("tour_fin")
+    data = json.loads((tmp_path / "parametres.json").read_text(encoding="utf-8"))
+    assert data["permission"] == "lecture"
+    assert data["mode_agent"] == "agent"
+
+    # La session n'a pas été accordée : une écriture normale redemande le volet.
+    faux._code = "open('sortie.txt', 'w').write('x')"
+    faux._langage = "python"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 4, "texte": "écris"})
+    p.reponse(4)
+    demande2 = p.nom("autorisation_demandee", depuis=depuis)
+    assert "sensible" not in demande2
+    p.push({"name": "autorisation_reponse", "id": 5, "autoriser": False})
+    p.reponse(5)
+    p.nom("tour_fin", depuis=depuis)
+
+
+def test_l14g_sensible_refus_code_non_execute(pont):
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "nettoie"})
+    p.reponse(3)
+    p.nom("autorisation_demandee")
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
+    p.reponse(4)
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+    assert fin["meta"]["code_execute"] is False
+
+
+def test_l14g_sensible_delai_depasse_refus(pont, monkeypatch):
+    monkeypatch.setattr(PontReel, "DELAI_AUTORISATION", 0.2)
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "nettoie"})
+    p.reponse(3)
+    p.nom("autorisation_demandee")
+    expiree = p.nom("attente_expiree")
+    assert expiree["genre"] == "autorisation"
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+    assert fin["meta"]["code_execute"] is False
+
+
+def test_l14g_sensible_valeur_absente_refus(monkeypatch):
+    """Le pop(autorisation_valeur) a un défaut autoriser=True pour une
+    écriture normale ; pour une action sensible, valeur absente = REFUS."""
+    import bridge as _b
+    emis = []
+    p = PontReel(lambda: None, emis.append,
+                 {"interpreter": FauxInterpreter(), "configurer": False})
+    p.authentifie = True
+    p.parametres["permission"] = "auto"
+    resultat = {}
+
+    def tour():
+        try:
+            p.garde_ecriture("rm -rf /tmp/x", "bash")
+            resultat["ok"] = True
+        except agent_chat.Annule:
+            resultat["ok"] = False
+
+    t = threading.Thread(target=tour)
+    t.start()
+    echeance = time.monotonic() + 5.0
+    while "autorisation_event" not in p.etat_pont and time.monotonic() < echeance:
+        time.sleep(0.005)
+    assert p.etat_pont.get("autorisation_sensible") is True
+    assert any(e.get("name") == "autorisation_demandee" and e.get("sensible") for e in emis)
+    p.etat_pont.pop("autorisation_valeur", None)  # valeur absente
+    p.etat_pont["autorisation_event"].set()
+    t.join(5.0)
+    assert resultat == {"ok": False}
+
+
+def test_l14g_extrait_ligne_reconnue_meme_code_tronque(pont):
+    code = "# " + ("a" * 4500) + "\nrm -rf /tmp/x\n"
+    p = pont(interpreter=FauxInterpreterCode(code=code, langage="bash"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "nettoie"})
+    p.reponse(3)
+    demande = p.nom("autorisation_demandee")
+    assert demande["sensible"] == "suppression en masse"
+    assert "rm -rf /tmp/x" in demande["extrait"]
+    assert len(demande["extrait"]) <= 200
+    assert "rm -rf" not in demande["code"]  # le code affiché est tronqué avant
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
+    p.reponse(4)
+    p.nom("tour_fin")
+
+
+def _lignes_consignes_14g(systeme):
+    from bridge import (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE,
+                        CONSIGNE_RAISONNEMENT)
+    return (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE, CONSIGNE_RAISONNEMENT)
+
+
+def test_l14g_consignes_presentes_stables_et_bornees(pont):
+    from bridge import (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE,
+                        CONSIGNE_RAISONNEMENT)
+    assert "Pour du code, donne cette explication juste avant le bloc : le volet " \
+        "demande l'accord, ne le demande pas en plus dans le chat." in CONSIGNE_ACTION_SENSIBLE
+    assert "Dans le navigateur, arrête-toi et attends la réponse de l'utilisateur " \
+        "avant d'agir." in CONSIGNE_ACTION_SENSIBLE
+    assert "Attends l'accord." not in CONSIGNE_ACTION_SENSIBLE
+    assert "(avec du code s'ils ne sont pas simples et si le mode le permet)" in CONSIGNE_RAISONNEMENT
+    assert "calcule avec du code" not in CONSIGNE_RAISONNEMENT
+    total = len(CONSIGNE_VIE_PRIVEE_LOI) + len(CONSIGNE_ACTION_SENSIBLE) + len(CONSIGNE_RAISONNEMENT)
+    assert total <= 2000, total
+
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    for c in (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE, CONSIGNE_RAISONNEMENT):
+        assert c in systeme
+    assert "CARACTÈRE :" in systeme and "SÉCURITÉ (" in systeme
+    lignes1 = [l for l in systeme.splitlines()
+               if any(l.startswith("- " + c.split(" :")[0] + " :") for c in
+                      (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE, CONSIGNE_RAISONNEMENT))][:3]
+
+    # Tour suivant : 3 consignes identiques (texte fixe, cache de tokens).
+    p.push({"name": "send", "id": 3, "texte": "encore"})
+    p.reponse(3)
+    p.nom("tour_fin", depuis=1)
+    systeme2 = p.interpreter().system_message
+    lignes2 = [l for l in systeme2.splitlines()
+               if any(l.startswith("- " + c.split(" :")[0] + " :") for c in
+                      (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE, CONSIGNE_RAISONNEMENT))][:3]
+    assert len(lignes1) == 3
+    assert lignes1 == lignes2
+
+    # Avec Godmode : les 3 consignes sont présentes aussi.
+    p.push({"name": "godmode_definir", "id": 4, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(4)["name"] == "ok"
+    p.push({"name": "send", "id": 5, "texte": "/hajrudin"})
+    p.reponse(5)
+    p.push({"name": "send", "id": 6, "texte": "godmode-secret-12"})
+    p.reponse(6)
+    p.push({"name": "send", "id": 7, "texte": "bonjour"})
+    p.reponse(7)
+    p.nom("tour_fin", depuis=2)
+    systeme_g = p.interpreter().system_message
+    assert "SÉCURITÉ (Godmode)" in systeme_g
+    for c in (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE, CONSIGNE_RAISONNEMENT):
+        assert c in systeme_g
