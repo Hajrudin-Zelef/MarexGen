@@ -91,6 +91,10 @@ func main() {
 			defautTravail = data
 			donneesPortables = data
 		}
+	} else {
+		// Lot 14i : lancé par l'icône, l'exe part de win/build/bin et le pont
+		// (src/bridge.py, chemin relatif) était introuvable.
+		defautTravail = chemins.TrouverRacine(".", dossierExe)
 	}
 	flag.StringVar(&cmdPython, "python", defautPython,
 		"commande du pont Python, forme quotée shell — ex. `\"C:\\Python\\python.exe\" src/bridge.py`")

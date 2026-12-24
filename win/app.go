@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -779,17 +780,18 @@ func (a *App) CreerCoffre(motDePasse, motDePasseApp string, cles map[string]stri
 // pour le routage premier lancement — avec la même fenêtre de démarrage lent
 // que Authentifier/CreerCoffre (un tir unique trancherait « pas de coffre » à
 // tort quand le pont met > delaiAppel à se lever, constaté réel > 10 s).
-// Absence de réponse ou erreur vaut false.
-func (a *App) CoffreExiste() bool {
+// Pont muet ou en erreur → erreur, jamais « pas de coffre » : sinon l'app
+// redemande les clés API et le mot de passe alors que le coffre est intact.
+func (a *App) CoffreExiste() (bool, error) {
 	rep := a.reessayer(map[string]any{"name": "coffre_statut"})
 	if rep == nil {
-		return false
+		return false, errors.New("pont injoignable : coffre non vérifié")
 	}
-	if nom, _ := rep["name"].(string); nom != "ok" {
-		return false
+	configure, connu := rep["configure"].(bool)
+	if nom, _ := rep["name"].(string); nom != "ok" || !connu {
+		return false, errors.New("statut du coffre indisponible")
 	}
-	configure, _ := rep["configure"].(bool)
-	return configure
+	return configure, nil
 }
 
 // ListerNavigateurs demande les navigateurs lançables (commande navigateurs,

@@ -88,3 +88,30 @@ func TestDossierDataCreeDir(t *testing.T) {
 		t.Fatalf("DossierData() = %q, dossier non créé", got)
 	}
 }
+
+// Lot 14i : exe lancé par l'icône (répertoire courant = win/build/bin).
+func TestTrouverRacine(t *testing.T) {
+	racine := filepath.Join(t.TempDir(), "SAV MEDIATEC", "MarexGen")
+	bin := filepath.Join(racine, "win", "build", "bin")
+	for _, d := range []string{bin, filepath.Join(racine, "src")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(racine, "src", "bridge.py"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ailleurs := t.TempDir()
+	if got := TrouverRacine(bin, bin); got != racine {
+		t.Fatalf("depuis win/build/bin = %q, voulu %q", got, racine)
+	}
+	if got := TrouverRacine(ailleurs, bin); got != racine {
+		t.Fatalf("depuis un autre dossier = %q, voulu %q", got, racine)
+	}
+	if got := TrouverRacine(racine, bin); got != "." {
+		t.Fatalf("depuis la racine = %q, voulu .", got)
+	}
+	if got := TrouverRacine(ailleurs, ailleurs); got != "." {
+		t.Fatalf("introuvable = %q, voulu .", got)
+	}
+}

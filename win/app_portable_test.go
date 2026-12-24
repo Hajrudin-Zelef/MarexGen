@@ -83,14 +83,21 @@ func TestCreerCoffreTimeout(t *testing.T) {
 }
 
 // CoffreExiste : requête corrélée coffre_statut pour le routage premier
-// lancement (vrai/faux/erreur → false, jamais d'exception).
+// lancement. Pont muet ou en erreur → erreur, jamais « pas de coffre » (lot 14i).
 func TestCoffreExiste(t *testing.T) {
 	app, pont, _, _ := nouvelleAppDeTest(t)
 
-	interroger := func(reponse map[string]any) bool {
+	interroger := func(reponse map[string]any) (bool, error) {
 		avant := pont.compte()
-		fini := make(chan bool, 1)
-		go func() { fini <- app.CoffreExiste() }()
+		type resultat struct {
+			existe bool
+			err    error
+		}
+		fini := make(chan resultat, 1)
+		go func() {
+			existe, err := app.CoffreExiste()
+			fini <- resultat{existe, err}
+		}()
 		// Attendre une commande NOUVELLE (dernier() seul relit la précédente,
 		// dont le destinataire est parti — réponse perdue et faux timeout).
 		limite := time.After(2 * time.Second)
@@ -112,22 +119,22 @@ func TestCoffreExiste(t *testing.T) {
 		}
 		pont.events <- rep
 		select {
-		case v := <-fini:
-			return v
+		case r := <-fini:
+			return r.existe, r.err
 		case <-time.After(2 * time.Second):
 			t.Fatal("CoffreExiste bloqué")
-			return false
+			return false, nil
 		}
 	}
 
-	if !interroger(map[string]any{"configure": true}) {
+	if existe, err := interroger(map[string]any{"configure": true}); !existe || err != nil {
 		t.Fatal("CoffreExiste = false avec configure:true, veux true")
 	}
-	if interroger(map[string]any{"configure": false}) {
+	if existe, err := interroger(map[string]any{"configure": false}); existe || err != nil {
 		t.Fatal("CoffreExiste = true avec configure:false, veux false")
 	}
-	if interroger(map[string]any{"name": "erreur"}) {
-		t.Fatal("CoffreExiste = true sur erreur, veux false")
+	if _, err := interroger(map[string]any{"name": "erreur"}); err == nil {
+		t.Fatal("CoffreExiste sans erreur sur réponse erreur : l'app redemanderait les clés")
 	}
 }
 
@@ -135,8 +142,8 @@ func TestCoffreExisteTimeout(t *testing.T) {
 	app, _, _, _ := nouvelleAppDeTest(t)
 	app.delaiAppel = 50 * time.Millisecond
 	app.essaisAuth = 1 // une seule tentative : le test mesure UN délai
-	if app.CoffreExiste() {
-		t.Fatal("CoffreExiste = true sans réponse du pont, veux false")
+	if _, err := app.CoffreExiste(); err == nil {
+		t.Fatal("CoffreExiste sans erreur alors que le pont est muet : l'app redemanderait les clés")
 	}
 }
 
@@ -151,7 +158,10 @@ func TestCoffreExisteRetentePendantLeDemarrage(t *testing.T) {
 
 	avant := pont.compte()
 	fini := make(chan bool, 1)
-	go func() { fini <- app.CoffreExiste() }()
+	go func() {
+		existe, err := app.CoffreExiste()
+		fini <- existe && err == nil
+	}()
 
 	// Laisser la 1ʳᵉ tentative expirer SANS répondre (démarrage lent) : une
 	// 2ᵉ interrogation doit partir avec son propre id de corrélation.

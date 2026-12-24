@@ -37,6 +37,28 @@ func EstBundle(dossierExe string) bool {
 	return err == nil && !st.IsDir()
 }
 
+// TrouverRacine : racine du projet (dossier contenant src/bridge.py) pour l'exe
+// de développement win/build/bin/MarexGen.exe. Répertoire courant d'abord
+// (usage historique), sinon l'exe puis ses parents : un double-clic, une icône
+// épinglée ou le démarrage avec Windows ne partent pas de la racine. "." si
+// rien n'est trouvé (comportement historique).
+func TrouverRacine(courant, dossierExe string) string {
+	if EstBundle(courant) {
+		return "."
+	}
+	for dossier, n := dossierExe, 0; n < 5; n++ {
+		if EstBundle(dossier) {
+			return dossier
+		}
+		parent := filepath.Dir(dossier)
+		if parent == dossier {
+			break
+		}
+		dossier = parent
+	}
+	return "."
+}
+
 // DossierData : ChoisirDossierData avec les vrais dossiers système (crée
 // AppData/MarexGen si c'est lui le choisi).
 func DossierData() (string, error) {
