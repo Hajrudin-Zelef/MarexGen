@@ -1,5 +1,5 @@
-// Accueil (lot 14f) : « Bonjour, Koffi » (selon l'heure locale et le prénom
-// réglé) et 3 raccourcis arrondis qui remplissent la barre de saisie sans
+// Accueil (lot 14f) : « Bonjour » / « Bonsoir » (selon l'heure locale, prénom seulement
+// s'il est réglé) et 3 raccourcis arrondis qui remplissent la barre de saisie sans
 // envoyer. Les anciennes cartes sont parties, pas leurs fonctions :
 // « Nouvelle session » reste dans la colonne de gauche et /nouvelle,
 // « Compacter le contexte » dans le panneau Contexte et /compact, les

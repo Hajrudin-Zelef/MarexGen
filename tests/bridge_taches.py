@@ -119,7 +119,7 @@ def test_message_contient_les_donnees(tmp_path):
 
 
 def test_ligne_disque_dit_libre_et_occupe(tmp_path):
-    # Capture de Koffi : « R: 1.9 Go libres (96.9 %) » lu comme « très chargé ».
+    # Capture de l'utilisateur : « R: 1.9 Go libres (96.9 %) » lu comme « très chargé ».
     systeme = tmp_path / "systeme"
     systeme.mkdir()
     (systeme / "instantane.json").write_text(json.dumps({"disques": [

@@ -32,7 +32,7 @@ func avancer(app *App, debut time.Time, secondes int) bool {
 	return passe
 }
 
-// Le cas du test de Koffi : panneau ouvert, souris ailleurs, plus rien —
+// Le cas de test : panneau ouvert, souris ailleurs, plus rien —
 // même si la fenêtre garde le focus Windows (ce qui bloquait l'ancienne règle).
 func TestMiniApres20sSansUsage(t *testing.T) {
 	app, _, t0 := appInactivite(t)

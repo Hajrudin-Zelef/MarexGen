@@ -1,6 +1,6 @@
-"""Rappels de Koffi (lot 12) : ``<données>/rappels.json``.
+"""Rappels de l'utilisateur (lot 12) : ``<données>/rappels.json``.
 
-L'agent ajoute un rappel quand Koffi le demande (« rappelle-moi … à 15 h »)
+L'agent ajoute un rappel quand l'utilisateur le demande (« rappelle-moi … à 15 h »)
 avec la ligne de commande ; l'app Go lit ce fichier et affiche une bulle
 Windows à l'heure dite (et liste au démarrage les rappels manqués pendant
 que le PC était éteint). Go ne modifie JAMAIS rappels.json : il note les
@@ -34,7 +34,7 @@ VERROU_PERIME = 10.0     # un verrou plus vieux est celui d'un processus mort
 
 
 class ErreurRappel(ValueError):
-    """Erreur destinée à Koffi ou à l'agent (message en français)."""
+    """Erreur destinée à l'utilisateur ou à l'agent (message en français)."""
 
 
 def maintenant_local():

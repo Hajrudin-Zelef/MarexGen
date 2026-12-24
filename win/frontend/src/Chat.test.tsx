@@ -858,21 +858,21 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     await connecter()
 
     // Lecture seule (défaut) : aucun indicateur inhabituel dans la barre
-    expect(screen.queryByRole('img', { name: /Permissions/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const menu = () => document.querySelector('.menu-plus') as HTMLElement
     expect(within(menu()).getByText('Lecture seule')).toBeTruthy()
 
     fireEvent.click(within(menu()).getByText('Permission'))
-    expect((await screen.findByRole('img', { name: 'Permissions : Écriture' })).className).toContain('ecriture')
+    expect((await screen.findByRole('button', { name: 'Permissions : Écriture' })).className).toContain('ecriture')
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
 
     fireEvent.click(within(menu()).getByText('Permission'))
-    expect(await screen.findByRole('img', { name: 'Permissions : Auto' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
 
     fireEvent.click(within(menu()).getByText('Permission'))
-    await waitFor(() => expect(screen.queryByRole('img', { name: /Permissions/ })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull())
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
   })
 
@@ -1132,7 +1132,7 @@ describe('sections API et Compétences (T10/T11)', () => {
     })
     await connecter()
     // lecture seule : aucun indicateur inhabituel en barre
-    expect(screen.queryByRole('img', { name: /Permissions/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
 
     // réponse du volet (élévation persistée côté pont)
     emettre('ok', {
@@ -1140,7 +1140,7 @@ describe('sections API et Compétences (T10/T11)', () => {
       parametres: { ...PARAMETRES_DEFAUT, permission: 'ecriture' },
     })
 
-    expect(await screen.findByRole('img', { name: 'Permissions : Écriture' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Permissions : Écriture' })).toBeTruthy()
   })
 })
 
@@ -2574,7 +2574,7 @@ describe('lot 9 : tâches et résumé du matin', () => {
   it('le résumé du matin (lancé par le pont) est annoncé dans la conversation', async () => {
     await connecter()
     emettre('tour_debut', { resume_matin: true })
-    emettre('texte_delta', { texte: 'Bonjour Koffi, 2 tâches aujourd’hui.' })
+    emettre('texte_delta', { texte: 'Bonjour, 2 tâches aujourd’hui.' })
     emettre('tour_fin', { resume_matin: true, meta: { repondu: true, code_execute: false, temps: 2 } })
     expect(await screen.findByText('Résumé du matin')).toBeTruthy()
     expect(await screen.findByText(/2 tâches aujourd’hui/)).toBeTruthy()
@@ -2879,7 +2879,7 @@ describe('lot 11c : rendu propre', () => {
     expect(screen.queryByText(/TÂCHE PROPOSÉE/)).toBeNull()
   })
 
-  it('bulle de Koffi, tableau, code copiable, lien externe, actions et relancer', async () => {
+  it('bulle de l’utilisateur, tableau, code copiable, lien externe, actions et relancer', async () => {
     const ecrire = vi.fn().mockResolvedValue(undefined)
     Object.assign(navigator, { clipboard: { writeText: ecrire } })
     await connecter()
@@ -3574,13 +3574,14 @@ describe('lot 14e : réponses en un clic (ligne CHOIX)', () => {
 
 describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
   it('salutation : prénom réglé ; vide = « Bonjour » seul', async () => {
-    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, prenom: 'Awa' })
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, prenom_accueil: 'Awa' })
     await connecter()
     expect(await screen.findByRole('heading', { name: /^(Bonjour|Bonsoir), Awa$/ })).toBeTruthy()
   })
 
-  it('prénom vide : la salutation reste seule', async () => {
-    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, prenom: '' })
+  it('ancien fichier avec la clé prenom (« Koffi ») : l’accueil affiche « Bonjour » seul', async () => {
+    // La clé prenom n'existe plus : prenom_accueil reste au défaut vide.
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, prenom: 'Koffi' } as typeof PARAMETRES_DEFAUT)
     await connecter()
     expect(await screen.findByRole('heading', { name: /^(Bonjour|Bonsoir)$/ })).toBeTruthy()
   })
@@ -3668,17 +3669,38 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
   it('bouclier indicateur hors « lecture » (couleur actuelle) ; absent en lecture ; Godmode compris', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'ecriture' })
     await connecter()
-    const bouclier = await screen.findByRole('img', { name: 'Permissions : Écriture' })
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Écriture' })
     expect(bouclier.className).toContain('bouton-permission')
     expect(bouclier.className).toContain('ecriture')
     expect(screen.queryByLabelText('Recherche web désactivée')).toBeNull()
   })
 
+  it('clic sur le bouclier : cycle des permissions persisté (correctif : c’était un span)', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'ecriture' })
+    await connecter()
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Écriture' })
+    fireEvent.click(bouclier)
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'auto'))
+    expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Auto' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
+  })
+
+  it('globe toujours visible à côté du bouclier ; cliquable (web ON et OFF)', async () => {
+    await connecter()
+    // web_defaut=true → globe présent, activé (correctif : il n’apparaissait que si coupé)
+    const globe = await screen.findByRole('button', { name: 'Recherche web activée' })
+    expect(globe.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(globe)
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('web_defaut', false))
+    expect(await screen.findByRole('button', { name: 'Recherche web désactivée' })).toBeTruthy()
+  })
+
   it('en Godmode actif, le bouclier reste visible même en lecture seule', async () => {
     await connecter()
-    expect(screen.queryByRole('img', { name: /Permissions/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Permissions/ })).toBeNull()
     emettre('godmode', { actif: true, attente: false })
-    expect(await screen.findByRole('img', { name: /Godmode actif/ })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /Godmode actif/ })).toBeTruthy()
   })
 
   it('Chat | Agent : boutons sous la barre sur l’accueil, entrée du menu + en conversation', async () => {
@@ -3711,12 +3733,12 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
     fireEvent.click(await screen.findByText('Paramètres'))
     const panneau = document.querySelector('.modale-carte') as HTMLElement
     const prenom = within(panneau).getByLabelText('Prénom (accueil)') as HTMLInputElement
-    expect(prenom.value).toBe('Koffi')
+    expect(prenom.value).toBe('') // défaut vide : aucun nom imposé
     expect(prenom.getAttribute('maxlength')).toBe('30')
     fireEvent.change(prenom, { target: { value: 'Awa Marie ' } })
-    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('prenom', expect.anything())
+    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('prenom_accueil', expect.anything())
     fireEvent.blur(prenom)
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('prenom', 'Awa Marie'))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('prenom_accueil', 'Awa Marie'))
     const halo = within(panneau).getByRole('button', { name: 'Fond avec halo' })
     expect(halo.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(halo)

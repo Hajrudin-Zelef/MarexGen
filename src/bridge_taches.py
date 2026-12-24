@@ -1,6 +1,6 @@
-"""Liste de tâches de Koffi (lot 9) : ``<données>/taches.json``.
+"""Liste de tâches de l'utilisateur (lot 9) : ``<données>/taches.json``.
 
-Seul Koffi ajoute, coche ou supprime (clics dans l'app) : l'agent peut
+Seul l'utilisateur ajoute, coche ou supprime (clics dans l'app) : l'agent peut
 seulement PROPOSER une tâche (ligne « TÂCHE PROPOSÉE : … » dans sa réponse),
 que l'app n'ajoute qu'au clic sur « Ajouter ».
 

@@ -1,4 +1,4 @@
-// Panneau Tâches (lot 9) : la liste de Koffi (cocher, ajouter, supprimer en
+// Panneau Tâches (lot 9) : la liste de l'utilisateur (cocher, ajouter, supprimer en
 // deux temps comme la Mémoire), le réglage du résumé du matin et le bouton
 // « Faire le résumé maintenant ». Présentationnel : la liste vient du pont
 // (pont:ok {taches}) et les actions délèguent à Chat.tsx.

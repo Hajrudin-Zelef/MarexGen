@@ -1,4 +1,4 @@
-// Lot 9 : tâches de Koffi (miroir de src/bridge_taches.py) et détection des
+// Lot 9 : tâches de l'utilisateur (miroir de src/bridge_taches.py) et détection des
 // propositions de l'agent dans sa réponse. Une proposition n'est JAMAIS
 // ajoutée seule : Chat l'affiche avec un bouton « Ajouter ».
 

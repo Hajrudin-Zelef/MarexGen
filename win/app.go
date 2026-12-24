@@ -830,7 +830,7 @@ func (a *App) ListerTaches() {
 	a.envoyer(map[string]any{"name": "taches_lister"})
 }
 
-// AjouterTache ajoute une tâche (clic de Koffi, jamais l'agent seul).
+// AjouterTache ajoute une tâche (clic de l'utilisateur, jamais l'agent seul).
 func (a *App) AjouterTache(texte string) {
 	a.envoyer(map[string]any{"name": "tache_ajouter", "texte": texte})
 }

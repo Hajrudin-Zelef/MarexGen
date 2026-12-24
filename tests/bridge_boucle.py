@@ -1188,7 +1188,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "cache_actif": True,
         "cache_dossier": "",
         "choix_actifs": True,
-        "prenom": "Koffi",
+        "prenom_accueil": "",
         "fond_halo": True,
     }
 
@@ -2861,7 +2861,7 @@ def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
     p.push({"name": "send", "id": 6, "texte": "où est le capot ?"})
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "CORPUS : Koffi a 2 documents indexés" in systeme
+    assert "CORPUS : l'utilisateur a 2 documents indexés" in systeme
     assert "[--dossier NOM]" in systeme
     assert f'"{sys.executable}"' in systeme and "corpus.py\" chercher" in systeme
     assert str(tmp_path / "app" / "corpus.db") in systeme
@@ -2968,7 +2968,7 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     p.push({"name": "send", "id": 3, "texte": "code E225 ?"})
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "CORPUS : Koffi a 1 documents indexés" in systeme
+    assert "CORPUS : l'utilisateur a 1 documents indexés" in systeme
     assert "[--dossier NOM]" in systeme
     assert "technique = manuels" in systeme
     assert "procedures = " not in systeme        # tiroir vide non listé
@@ -3375,9 +3375,11 @@ def test_createur_hajrudin_dans_les_deux_modes(pont):
     p.reponse(2)
     p.nom("tour_fin", depuis=depart)
     systeme = p.interpreter().system_message
-    assert "Hajrudin Zelef KMA" in systeme, "normal : nom du créateur"
+    assert "Hajrudin Zelef" in systeme, "normal : nom du créateur"
+    assert "fondateur de la société Marexsoft Corporation" in systeme
+    assert "Koffi" not in systeme, "aucun prénom imposé dans les consignes"
     assert "Marexsoft Corporation" in systeme, "normal : société"
-    assert systeme.index("Hajrudin Zelef KMA") < systeme.index("SÉCURITÉ ("), \
+    assert systeme.index("Hajrudin Zelef") < systeme.index("SÉCURITÉ ("), \
         "normal : avant SÉCURITÉ"
     # Mode Godmode.
     p.push({"name": "godmode_definir", "id": 3, "password": "godmode-secret-12",
@@ -3392,8 +3394,8 @@ def test_createur_hajrudin_dans_les_deux_modes(pont):
     p.reponse(6)
     p.nom("tour_fin", depuis=depart)
     systeme = p.interpreter().system_message
-    assert "Hajrudin Zelef KMA" in systeme, "Godmode : nom du créateur"
-    assert systeme.index("Hajrudin Zelef KMA") < systeme.index("SÉCURITÉ ("), \
+    assert "Hajrudin Zelef" in systeme, "Godmode : nom du créateur"
+    assert systeme.index("Hajrudin Zelef") < systeme.index("SÉCURITÉ ("), \
         "Godmode : avant SÉCURITÉ"
 
 
@@ -3590,7 +3592,7 @@ def test_l14_changement_de_cache_recree_le_noyau(pont, tmp_path, monkeypatch):
     assert arrets and os.environ["MAREXGEN_CACHE"].endswith("cache")
 
 
-# ── lot 14b : moteurs de Koffi ───────────────────────────────────────────────
+# ── lot 14b : moteurs de l'utilisateur ──────────────────────────────────────
 def test_l14b_recherche_cles_actifs_seulement_env(pont, monkeypatch):
     """Clés en RAM, env du noyau seulement pour les moteurs actifs ;
     web_rapide_actif = ≥1 actif et configuré ; valeur exacte masquée."""
@@ -3766,24 +3768,38 @@ def test_l14e_synthese_sans_question_ni_choix(pont, monkeypatch):
     assert syntheses and "sans question ni ligne CHOIX" in syntheses[0]
 
 
-# ── lot 14f : prénom et fond avec halo ───────────────────────────────────────
-def test_l14f_prenom_et_fond_halo_reglages(pont):
+# ── lot 14f : prénom d'accueil (renommé, défaut vide) et fond avec halo ──────
+def test_l14f_prenom_accueil_et_fond_halo_reglages(pont):
     p = pont()
     authentifier(p, 1)
     p.push({"name": "settings_get", "id": 2})
     params = p.reponse(2)["parametres"]
-    assert params["prenom"] == "Koffi" and params["fond_halo"] is True
-    p.push({"name": "settings_set", "id": 3, "cle": "prenom", "valeur": "  Adama  "})
-    assert p.reponse(3)["parametres"]["prenom"] == "Adama"
+    assert params["prenom_accueil"] == "" and params["fond_halo"] is True
+    assert "prenom" not in params, "ancienne clé ignorée (ancien défaut abandonné)"
+    p.push({"name": "settings_set", "id": 3, "cle": "prenom_accueil", "valeur": "  Adama  "})
+    assert p.reponse(3)["parametres"]["prenom_accueil"] == "Adama"
     p.push({"name": "settings_set", "id": 4, "cle": "fond_halo", "valeur": False})
     assert p.reponse(4)["parametres"]["fond_halo"] is False
     # relecture depuis le disque (gardé)
     p.push({"name": "settings_get", "id": 5})
     relu = p.reponse(5)["parametres"]
-    assert relu["prenom"] == "Adama" and relu["fond_halo"] is False
+    assert relu["prenom_accueil"] == "Adama" and relu["fond_halo"] is False
     # 30 caractères au plus ; vide permis
-    p.push({"name": "settings_set", "id": 6, "cle": "prenom",
+    p.push({"name": "settings_set", "id": 6, "cle": "prenom_accueil",
             "valeur": "x" * 45})
-    assert len(p.reponse(6)["parametres"]["prenom"]) == 30
-    p.push({"name": "settings_set", "id": 7, "cle": "prenom", "valeur": "   "})
-    assert p.reponse(7)["parametres"]["prenom"] == ""
+    assert len(p.reponse(6)["parametres"]["prenom_accueil"]) == 30
+    p.push({"name": "settings_set", "id": 7, "cle": "prenom_accueil", "valeur": "   "})
+    assert p.reponse(7)["parametres"]["prenom_accueil"] == ""
+
+
+def test_l14g_prenom_accueil_jamais_envoye_au_modele(pont):
+    """Le réglage d'accueil reste local : aucune consigne ne le porte."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "prenom_accueil", "valeur": "Adama"})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "salut"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "Adama" not in systeme, "le prénom d'accueil n'est jamais envoyé au modèle"
+    assert "Koffi" not in systeme

@@ -35,7 +35,7 @@ dans `ARCHITECTURE.md`.
 | **Lot 10 — glisser-déposer + presse-papiers** | ✅ codé (à tester sur Windows) | fichiers lâchés sur la fenêtre (tous modes) et sélecteur Windows → pièces jointes envoyées par chemin ; presse-papiers : texte (bloc délimité) ou capture (PNG) avec consigne au choix |
 | **Lot 14f — nouvel accueil, barre, halo** | ✅ codé (à tester sur Windows) | salutation + 3 raccourcis, barre 56 px multi-lignes (menu + réorganisé, indicateurs, Chat \| Agent), fond halo 7 palettes contrasté 4,5:1, prénom + interrupteur Apparence |
 | **Lot 14e — réponses en un clic** | ✅ codé (à tester sur Windows) | question finale + ligne CHOIX lue/masquée (jamais affichée ni copiée), boutons sous la dernière réponse, interrupteur Agent |
-| **Lot 14b — moteurs de Koffi** | ✅ codé (à tester sur Windows) | 9 moteurs ordonnés, chaîne web.py (40 s, mise de côté), clés DPAPI par moteur, Tester, volet 9 cartes |
+| **Lot 14b — moteurs de recherche** | ✅ codé (à tester sur Windows) | 9 moteurs ordonnés, chaîne web.py (40 s, mise de côté), clés DPAPI par moteur, Tester, volet 9 cartes |
 | **Lot 14 — SAM à jour + cache** | ✅ codé (à tester sur Windows) | date/fraîcheur, cache recherches, sources consultées, images.py |
 | **Lot 13 — recherche web** | ✅ codé (à tester sur Windows) | web.py, clé DPAPI, interrupteur, rôles web/browse |
 | **Lot 11h — sécurité** | ✅ codé (à tester sur Windows) | filtres secrets entrée/sortie/flux, refus stricts, Godmode /hajrudin |

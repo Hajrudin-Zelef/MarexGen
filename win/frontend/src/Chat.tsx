@@ -1498,7 +1498,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         )}
         {vide ? (
           <Accueil
-            prenom={parametres.prenom ?? 'Koffi'}
+            prenom={parametres.prenom_accueil ?? ''}
             surRaccourci={(texte) => {
               setTexteSaisi(texte)
               window.requestAnimationFrame(() => {

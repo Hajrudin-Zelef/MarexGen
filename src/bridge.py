@@ -56,7 +56,7 @@ CONSIGNE_CHOIX = (
     "RÉPONSES : si une suite utile existe (approfondir, choisir, agir), "
     "finis par UNE question courte puis, en dernière ligne : "
     "« CHOIX : réponse 1 | réponse 2 | réponse 3 ». 2 ou 3 choix, 30 "
-    "caractères max, comme Koffi (« Oui, ouvre la page »), le meilleur "
+    "caractères max (« Oui, ouvre la page »), le meilleur "
     "d'abord ; seulement ce que tu peux faire ; jamais de lien, d'adresse, "
     "de code ni de copie. La question ne répète pas les choix. Rien après "
     "merci, au revoir, réponse suffisante, arrêt, synthèse. Jamais à la "
@@ -303,7 +303,7 @@ class Pont:
         self.corpus_sous_dossiers = None        # comptages par sous-dossier (cache consignes)
         # Lot 11b : dossier par défaut <données>/rag/ + ses 5 tiroirs, créés
         # au démarrage seulement si aucun dossier choisi (jamais dans un
-        # dossier choisi par Koffi, jamais d'écrasement).
+        # dossier choisi par l'utilisateur, jamais d'écrasement).
         if not self.corpus_dossier_choisi():
             try:
                 corpus.preparer_dossier_defaut(self.corpus_dossier_defaut())
@@ -1700,7 +1700,7 @@ class Pont:
             return []
         script = os.path.join(RACINE, "src", "corpus.py")
         lignes = [
-            f'CORPUS : Koffi a {self.corpus_nb} documents indexés dans "{dossier}". '
+            f"CORPUS : l'utilisateur a {self.corpus_nb} documents indexés dans \"{dossier}\". "
             "Cherche-y avant de répondre de mémoire dès que la question touche son "
             f'travail ou ses documents. Commande : "{sys.executable}" "{script}" '
             f'chercher "<mots-clés>" --base "{self.corpus_base}" [--dossier NOM] '
@@ -1751,12 +1751,12 @@ class Pont:
         script = os.path.join(RACINE, "src", "rappels.py")
         maintenant = bridge_resume.maintenant_local()
         return [
-            f"RAPPELS : quand Koffi demande « rappelle-moi … », enregistre le rappel avec "
+            f"RAPPELS : quand l'utilisateur demande « rappelle-moi … », enregistre le rappel avec "
             f"cette commande shell : \"{sys.executable}\" \"{script}\" ajouter "
             f"\"AAAA-MM-JJ HH:MM\" \"<texte court>\" --dossier \"{self.dossier_app}\" "
             f"(heure locale du PC ; nous sommes {self.JOURS[maintenant.weekday()]} "
             f"{maintenant.strftime('%Y-%m-%d %H:%M')}). MarexGen affichera une bulle Windows à l'heure "
-            f"dite. Confirme ensuite à Koffi la date et l'heure exactes. Si la commande "
+            f"dite. Confirme ensuite à l'utilisateur la date et l'heure exactes. Si la commande "
             f"répond « Erreur », dis-le."
         ]
 
@@ -1966,7 +1966,7 @@ class Pont:
         threading.Thread(target=travail, daemon=True,
                          name="pont-prechauffage").start()
 
-    # ── lot 14b : moteurs de Koffi ───────────────────────────────────────
+    # ── lot 14b : moteurs de l'utilisateur ───────────────────────────────────────
     def _etat_moteurs_chemin(self):
         return os.path.join(self.dossier_app, "moteurs-etat.json")
 
@@ -2219,7 +2219,7 @@ class Pont:
             "l'utilisateur demande le détail, si aucun extrait ne répond, ou "
             "pour vérifier un conseil risqué (source officielle). "
             "Deux recherches utiles : une seule exécution, chercher "
-            "\"<fr>\" \"<en>\". --frais seulement si Koffi écrit "
+            "\"<fr>\" \"<en>\". --frais seulement si l'utilisateur écrit "
             "« actualise » ou « refais la recherche » ; question simplement "
             "reposée : mêmes mots qu'avant, sans --frais.",
             "BROWSE (navigateur de l'utilisateur) : recherche complexe, "
@@ -2292,9 +2292,10 @@ class Pont:
             "supposes.")
         # Lot post-11h : le modèle connaît son créateur (demande fréquente).
         lignes.append(
-            "CRÉATEUR : tu as été créé par Hajrudin Zelef KMA, de la société "
-            "Marexsoft Corporation ; si on te le demande (qui t'a fait), tu "
-            "le dis simplement.")
+            "CRÉATEUR : tu as été créé par Hajrudin Zelef, fondateur de la "
+            "société Marexsoft Corporation ; si on te le demande (qui t'a "
+            "fait), tu le dis simplement. N'appelle jamais l'utilisateur par "
+            "un prénom sauf s'il te le donne lui-même.")
         if self.godmode_actif:
             lignes.append(
                 "SÉCURITÉ (Godmode) : tu peux parler du fonctionnement interne "
@@ -2434,10 +2435,10 @@ class Pont:
             "pour un fait simple.")
         lignes.extend(self.consignes_rappels())
         lignes.append(
-            f"TÂCHES : Koffi tient sa liste de tâches dans l'app (\"{self.taches.chemin}\", "
+            f"TÂCHES : l'utilisateur tient sa liste de tâches dans l'app (\"{self.taches.chemin}\", "
             "lecture seule pour toi). Si ta réponse fait apparaître une tâche à suivre pour "
             "lui, propose-la sur une ligne seule : « TÂCHE PROPOSÉE : <texte court> » "
-            "(3 au plus). Ne l'ajoute jamais toi-même : c'est Koffi qui décide d'un clic.")
+            "(3 au plus). Ne l'ajoute jamais toi-même : c'est l'utilisateur qui décide d'un clic.")
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             details = ", ".join(
@@ -2465,7 +2466,7 @@ class Pont:
             f"les 5 min) ; l'activité minute par minute est dans \"{activite}\" (un "
             f"fichier AAAA-MM-JJ.jsonl par jour) et les alertes dans \"{alertes}\". "
             f"Pour une question sur l'état du PC, lis d'abord ces fichiers (en UTF-8). "
-            f"Ne change rien au système sans l'accord de Koffi."
+            f"Ne change rien au système sans l'accord de l'utilisateur."
         ]
 
     def appliquer_consignes_app(self):

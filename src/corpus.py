@@ -1,4 +1,4 @@
-"""Corpus de documents personnels de Koffi (lot 11).
+"""Corpus de documents personnels de l'utilisateur (lot 11).
 
 Un dossier choisi dans l'app (sous-dossiers compris) est découpé en morceaux
 d'environ 800 caractères et rangé dans un index SQLite FTS5 (classement
@@ -75,7 +75,7 @@ documents fichier fichiers
 
 
 class ErreurLecture(Exception):
-    """Fichier illisible (message destiné à Koffi)."""
+    """Fichier illisible (message destiné à l'utilisateur)."""
 
 
 # ── lecture des formats ──────────────────────────────────────────────────────
@@ -304,7 +304,7 @@ def preparer_dossier_defaut(dossier_rag):
     """Crée <données>/rag/ et ses 5 sous-dossiers avec un README.txt chacun,
     s'ils manquent. Ne jamais rien écraser ni supprimer : un README modifié
     ou un document rangé reste tel quel. À n'appeler que pour le dossier
-    par défaut, jamais pour un dossier choisi par Koffi."""
+    par défaut, jamais pour un dossier choisi par l'utilisateur."""
     for nom, (_description, readme) in SOUS_DOSSIERS.items():
         sous = os.path.join(dossier_rag, nom)
         os.makedirs(sous, exist_ok=True)
@@ -658,7 +658,7 @@ def formater(question, resultats):
     l'extrait nettoyé. Le chemin relatif complet reste dans le dict."""
     if not resultats:
         return (f"Aucun passage trouvé dans le corpus pour « {question} ». "
-                "Dis-le à Koffi au lieu d'inventer.")
+                "Dis-le à l'utilisateur au lieu d'inventer.")
     blocs = [f"Résultats du corpus pour « {question} » ({len(resultats)}) :"]
     for i, r in enumerate(resultats, start=1):
         nom = r["fichier"].replace("\\", "/").rsplit("/", 1)[-1]

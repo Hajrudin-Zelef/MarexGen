@@ -176,15 +176,15 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               <label className="parametres-label" htmlFor="param-prenom">Prénom (accueil)</label>
               <input
                 id="param-prenom"
-                key={parametres.prenom ?? 'Koffi'}
-                defaultValue={parametres.prenom ?? 'Koffi'}
+                key={parametres.prenom_accueil ?? ''}
+                defaultValue={parametres.prenom_accueil ?? ''}
                 maxLength={30}
-                placeholder="Koffi"
+                placeholder="Aucun"
                 // Enregistré à la fin de la saisie : le pont retire les espaces
                 // de fin, « Jean Paul » deviendrait « JeanPaul » lettre à lettre.
                 onBlur={(e) => {
                   const prenom = e.target.value.trim().slice(0, 30)
-                  if (prenom !== (parametres.prenom ?? 'Koffi')) surParametre('prenom', prenom)
+                  if (prenom !== (parametres.prenom_accueil ?? '')) surParametre('prenom_accueil', prenom)
                 }}
                 onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
               />
@@ -766,7 +766,7 @@ function SecuriteGodmode() {
   )
 }
 
-// Lot 14b : les 9 moteurs de Koffi — l'ordre du réglage « moteurs » EST
+// Lot 14b : les 9 moteurs de recherche — l'ordre du réglage « moteurs » EST
 // l'ordre d'essai de web.py. Un moteur sans clé (SearXNG : sans URL) ne
 // peut pas être activé. Une seule implémentation des appels : web.py.
 const MOTEURS_NOMS: Record<string, string> = {

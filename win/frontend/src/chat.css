@@ -66,6 +66,7 @@
   background: var(--surface);
   border-right: 1px solid var(--bordure-fine);
   overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .logo-colonne {
@@ -769,14 +770,15 @@
 .select-modele {
   font: inherit;
   font-family: var(--police-mono);
-  font-size: 11.5px;
+  font-size: 13px; /* correctif : 11,5 px illisible */
   color: var(--texte);
   background: var(--surface);
   border: 1px solid var(--bordure);
   border-radius: 8px;
-  padding: 3px 6px; /* plus court : aligné sur le champ de saisie */
-  max-width: 150px; /* borné : les libellés longs tronquent */
-  min-width: 64px;
+  height: 36px; /* correctif : hauteur de la case trop petite */
+  padding: 3px 6px;
+  min-width: 180px; /* borné 180–300 px */
+  max-width: 300px;
   flex: 0 1 auto; /* responsive : rétrécit avec la barre */
   overflow: hidden;
   white-space: nowrap;
@@ -1148,7 +1150,7 @@
     flex: 0 1 auto;
     width: auto;
     min-width: 64px;
-    max-width: 150px; /* même borne que le base : jamais toute la largeur */
+    max-width: 200px; /* même borne que le base : jamais toute la largeur */
   }
 }
 
@@ -1205,6 +1207,12 @@
 .barre-zone select {
   max-width: 100%;
   text-overflow: ellipsis;
+}
+/* Ce select EST le sélecteur de modèles : la règle précédente (spécificité
+   plus forte que .select-modele seule) ne doit pas écraser 180–300 px. */
+.barre-zone .select-modele {
+  min-width: 180px;
+  max-width: 300px;
 }
 
 /* Fenêtre complète étroite : barre latérale en surcouche au dépliage. */
@@ -1537,7 +1545,7 @@
 }
 .image-reponse.pleine { max-width: 100%; cursor: zoom-out; }
 
-/* bulle de Koffi à droite, réponse SAM sans bulle */
+/* bulle de l’utilisateur à droite, réponse SAM sans bulle */
 .bloc-utilisateur { display: flex; justify-content: flex-end; margin: 10px 0 14px; }
 .bulle-utilisateur {
   max-width: 70%;
@@ -1824,7 +1832,7 @@
   height: 32px;
   flex: none;
   border-radius: 50%;
-  cursor: default;
+  cursor: pointer; /* correctif : le bouclier est un vrai bouton (cycle des permissions) */
 }
 .barre-saisie .indicateur-bouclier:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .barre-saisie .indicateur-globe-barre { color: var(--texte-secondaire); }
@@ -1862,6 +1870,14 @@
 .menu-libelle { display: inline-flex; align-items: center; gap: 8px; }
 /* Compact : la barre garde la hauteur arrondie actuelle (pas de 56 px). */
 .ecran-chat.compact .barre-saisie { min-height: 0; border-radius: 12px; padding: 8px 10px; }
+/* Compact : le sélecteur de modèles garde sa taille d'avant (11,5 px, auto) —
+   le 36 px / 13 px / 180–300 px ne s'applique qu'à la barre normale. */
+.ecran-chat.compact .select-modele {
+  height: auto;
+  font-size: 11.5px;
+  min-width: 64px;
+  max-width: 200px;
+}
 
 /* Petite fenêtre (900×600) et compact : rien de coupé, la barre reste visible.
    Marges auto : salutation + barre centrées, mais la barre d'outils compacte

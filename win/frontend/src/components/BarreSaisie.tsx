@@ -467,7 +467,7 @@ export default function BarreSaisie({
     envoyer()
   }
 
-  // Le champ change de nœud (textarea ↔ mot de passe) : Koffi tape /hajrudin
+  // Le champ change de nœud (textarea ↔ mot de passe) : l'utilisateur tape /hajrudin
   // puis son mot de passe sans devoir recliquer.
   const attenteAvant = useRef(godmodeAttente)
   useEffect(() => {
@@ -719,25 +719,26 @@ export default function BarreSaisie({
           surModeAgent={surModeAgent}
           enAccueil={enAccueil}
         />
+        <button
+          type="button"
+          className={`bouton-globe${webSearch ? ' actif' : ''}`}
+          aria-label={webSearch ? 'Recherche web activée' : 'Recherche web désactivée'}
+          aria-pressed={webSearch}
+          title={webSearch ? 'Recherche web activée' : 'Recherche web désactivée'}
+          onClick={() => surWebSearch(!webSearch)}
+        >
+          {webSearch ? <IconeGlobe /> : <IconeGlobeBarre />}
+        </button>
         {(permission !== 'lecture' || godmodeActif) && (
-          <span
+          <button
+            type="button"
             className={`indicateur-bouclier bouton-permission ${permission}`}
-            role="img"
+            onClick={surPermission}
             aria-label={`Permissions : ${libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
             title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
           >
             <IconeBouclier />
-          </span>
-        )}
-        {!webSearch && (
-          <span
-            className="indicateur-globe-barre"
-            role="img"
-            aria-label="Recherche web désactivée"
-            title="Recherche web désactivée"
-          >
-            <IconeGlobeBarre />
-          </span>
+          </button>
         )}
         {godmodeAttente ? (
           <input

@@ -33,7 +33,7 @@ export function composerMessage(texte: string, collage: Collage | null, fichiers
   if (joints.length > 0) {
     const lignes = joints.map((f) => `- "${f.chemin}"${f.dossier ? ' (dossier)' : ''}`).join('\n')
     message +=
-      '\n\n[Fichiers joints par Koffi — ouvre-les et lis-les avant de répondre ; ' +
+      "\n\n[Fichiers joints par l'utilisateur — ouvre-les et lis-les avant de répondre ; " +
       `si un fichier est illisible, dis-le au lieu d’inventer :\n${lignes}]`
   }
   return message

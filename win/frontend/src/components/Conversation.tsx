@@ -2,7 +2,7 @@
 // du réducteur dans AutoFollow. Messages figés en markdown riche
 // (react-markdown + remark-gfm + rehype-highlight), bloc vivant en texte brut
 // (re-parser à ~20 deltas/s ferait janker). Lot 11c : bulle à droite pour
-// Koffi, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
+// l'utilisateur, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
 import { memo, useRef, useState, type ReactNode } from 'react'
@@ -416,7 +416,7 @@ export default function Conversation({
 
   // Dernier méta, pas dernier bloc : un statut peut arriver après l'arrêt.
   const dernierArrete = [...blocs].reverse().find((b) => b.genre === 'meta')?.arrete === true
-  // Dernière réponse = dernier groupe assistant, sans message de Koffi après
+  // Dernière réponse = dernier groupe assistant, sans message de l'utilisateur après
   // (le méta de fin de tour qui suit ne compte pas).
   const dernierGroupeRang = items.map((it) => it.genre).lastIndexOf('groupe')
 

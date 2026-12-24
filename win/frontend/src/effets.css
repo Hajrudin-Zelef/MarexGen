@@ -21,13 +21,6 @@
   animation: fondu-monte 0.18s ease-out;
 }
 
-/* ── changement de thème adouci (bascule Clair/Sombre + palettes) ── */
-.ecran-chat,
-.colonne-gauche,
-.zone-chat {
-  transition: background-color 0.25s ease, color 0.25s ease;
-}
-
 /* ── micro-interactions : boutons, navigation, menus, cartes ── */
 button {
   transition: background-color 0.15s ease, border-color 0.15s ease,

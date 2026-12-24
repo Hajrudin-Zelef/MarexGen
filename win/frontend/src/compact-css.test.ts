@@ -19,4 +19,25 @@ describe('barre de saisie en compact (CSS)', () => {
     expect(bloc).toMatch(/\.barre-saisie \{\s*flex-wrap: wrap;/)
     expect(bloc).toMatch(/\.champ-message \{\s*order: -1;\s*flex: 1 1 100%;/)
   })
+
+  it('sélecteur de modèles : 36 px, 13 px, 180–300 px ; .barre-zone select ne l’écrase pas', () => {
+    const i = chatCss.indexOf('.select-modele {')
+    const base = chatCss.slice(i, chatCss.indexOf('}', i))
+    expect(base).toMatch(/height: 36px;/)
+    expect(base).toMatch(/font-size: 13px;/)
+    expect(base).toMatch(/min-width: 180px;/)
+    expect(base).toMatch(/max-width: 300px;/)
+    // La règle générique .barre-zone select { max-width: 100% } est neutralisée
+    // par un sélecteur plus spécifique pour le sélecteur de modèles.
+    expect(chatCss).toMatch(/\.barre-zone \.select-modele \{\s*min-width: 180px;\s*max-width: 300px;/)
+  })
+
+  it('compact : le sélecteur garde sa taille d’avant (11,5 px, auto, 64–200)', () => {
+    const j = chatCss.indexOf('.ecran-chat.compact .select-modele')
+    const bloc = chatCss.slice(j, chatCss.indexOf('}', j))
+    expect(bloc).toMatch(/height: auto;/)
+    expect(bloc).toMatch(/font-size: 11\.5px;/)
+    expect(bloc).toMatch(/min-width: 64px;/)
+    expect(bloc).toMatch(/max-width: 200px;/)
+  })
 })

@@ -3,12 +3,12 @@ import { RACCOURCIS_ACCUEIL, salutation } from './components/Accueil'
 
 describe('lot 14f : salutation et raccourcis de l’accueil', () => {
   it('« Bonjour » de 5 h à 18 h, « Bonsoir » sinon ; prénom vide = sans prénom', () => {
-    expect(salutation(4, 'Koffi')).toBe('Bonsoir, Koffi')
-    expect(salutation(5, 'Koffi')).toBe('Bonjour, Koffi')
-    expect(salutation(12, 'Koffi')).toBe('Bonjour, Koffi')
-    expect(salutation(17, 'Koffi')).toBe('Bonjour, Koffi')
-    expect(salutation(18, 'Koffi')).toBe('Bonsoir, Koffi')
-    expect(salutation(23, 'Koffi')).toBe('Bonsoir, Koffi')
+    expect(salutation(4, 'Awa')).toBe('Bonsoir, Awa')
+    expect(salutation(5, 'Awa')).toBe('Bonjour, Awa')
+    expect(salutation(12, 'Awa')).toBe('Bonjour, Awa')
+    expect(salutation(17, 'Awa')).toBe('Bonjour, Awa')
+    expect(salutation(18, 'Awa')).toBe('Bonsoir, Awa')
+    expect(salutation(23, 'Awa')).toBe('Bonsoir, Awa')
     expect(salutation(10, '')).toBe('Bonjour')
     expect(salutation(10, '   ')).toBe('Bonjour')
     expect(salutation(22, 'Awa')).toBe('Bonsoir, Awa')

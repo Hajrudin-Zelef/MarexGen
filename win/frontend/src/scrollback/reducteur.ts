@@ -19,7 +19,7 @@ export interface Bloc {
   genre: 'message' | 'activite' | 'meta'
   contenu: string
   fige: boolean
-  role?: 'user' | 'assistant' // lot 11c : bulle de Koffi vs réponse SAM
+  role?: 'user' | 'assistant' // lot 11c : bulle de l'utilisateur vs réponse SAM
   arrete?: boolean // lot 14e : tour arrêté (bloc méta) → pas de boutons CHOIX
 }
 
