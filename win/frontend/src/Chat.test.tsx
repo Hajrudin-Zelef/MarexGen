@@ -2045,7 +2045,7 @@ describe('vocal (mode_audio vocal : SAM transcrit)', () => {
     await passerEnVocal()
 
     fireEvent.click(screen.getByRole('button', { name: /Dicter/ }))
-    await waitFor(() => expect(screen.getByRole('status')).toBeTruthy())
+    expect(await screen.findByText(/micro du navigateur refusé ou indisponible/)).toBeTruthy()
     expect(app.DicteeDemarrer).not.toHaveBeenCalled()
     expect(app.EnvoyerVocal).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
@@ -3827,5 +3827,68 @@ describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
     expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', expect.anything())
     expect(screen.getByRole('button', { name: /Permissions : Plan/ })).toBeTruthy()
     emettre('godmode', { actif: false, attente: false })
+  })
+})
+
+describe('barre : indicateur de mode au-dessus de la barre', () => {
+  function indicateur(): HTMLElement {
+    return document.querySelector('.indicateur-mode') as HTMLElement
+  }
+
+  it('les 3 libellés et leur classe de couleur (Plan jaune, Build bleu, Auto vert)', async () => {
+    await connecter()
+    const plan = screen.getByRole('status')
+    expect(plan.textContent).toContain('Mode Plan')
+    expect(plan.className).toContain('indicateur-mode')
+    expect(plan.className).toContain('lecture')
+    expect(plan.querySelector('.point-mode')).toBeTruthy()
+    expect(plan.tagName).not.toBe('BUTTON') // non cliquable
+
+    // Build (clic sur le bouclier)
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Plan' }))
+    expect(await screen.findByText('Mode Build')).toBeTruthy()
+    expect(indicateur().className).toContain('ecriture')
+    // Auto (clic suivant)
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Build' }))
+    expect(await screen.findByText('Mode Auto')).toBeTruthy()
+    expect(indicateur().className).toContain('auto')
+  })
+
+  it('changement par Shift+Tab : texte coloré 1,5 s puis redevenu discret', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message')
+    vi.useFakeTimers()
+    try {
+      fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })
+      expect(indicateur().textContent).toContain('Mode Build')
+      expect(indicateur().className).toContain('en-change')
+      act(() => vi.advanceTimersByTime(1499))
+      expect(indicateur().className).toContain('en-change')
+      act(() => vi.advanceTimersByTime(1))
+      expect(indicateur().className).not.toContain('en-change')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('changement par clic sur le bouclier et par le menu + : classe en-change présente', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Plan' }))
+    expect(indicateur().textContent).toContain('Mode Build')
+    expect(indicateur().className).toContain('en-change')
+
+    // Stabiliser (le timeout précédent se termine), puis menu +
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    const menu = document.querySelector('.menu-plus') as HTMLElement
+    fireEvent.click(within(menu).getByText('Permission'))
+    expect(indicateur().textContent).toContain('Mode Auto')
+    expect(indicateur().className).toContain('en-change')
+  })
+
+  it('Godmode actif : « Mode Plan · Godmode »', async () => {
+    await connecter()
+    expect(screen.getByText('Mode Plan')).toBeTruthy()
+    emettre('godmode', { actif: true, attente: false })
+    expect(await screen.findByText('Mode Plan · Godmode')).toBeTruthy()
   })
 })

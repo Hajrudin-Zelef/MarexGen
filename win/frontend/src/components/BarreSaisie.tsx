@@ -476,6 +476,18 @@ export default function BarreSaisie({
     champRef.current?.focus()
   }, [godmodeAttente])
 
+  // Indicateur de mode : au changement (Shift+Tab, clic sur le bouclier, menu +),
+  // le texte prend la couleur du mode pendant 1,5 s puis redevient discret.
+  const [modeEnChange, setModeEnChange] = useState(false)
+  const permissionAvant = useRef(permission)
+  useEffect(() => {
+    if (permissionAvant.current === permission) return
+    permissionAvant.current = permission
+    setModeEnChange(true)
+    const minuteur = window.setTimeout(() => setModeEnChange(false), 1500)
+    return () => window.clearTimeout(minuteur)
+  }, [permission])
+
   // Lot 14f : le textarea grandit jusqu'à 8 lignes, puis défile.
   useEffect(() => {
     const el = champRef.current
@@ -708,6 +720,13 @@ export default function BarreSaisie({
           ))}
         </div>
       )}
+      <div
+        className={`indicateur-mode ${permission}${modeEnChange ? ' en-change' : ''}`}
+        role="status"
+      >
+        <span className="point-mode" aria-hidden="true" />
+        <span>{`Mode ${libellePermission(permission)}${godmodeActif ? ' · Godmode' : ''}`}</span>
+      </div>
       {dicteeEnCours ? (
         <BarreEnregistrement debut={debutDictee} surStop={gererMicro} surAnnuler={annulerMicro} />
       ) : (
