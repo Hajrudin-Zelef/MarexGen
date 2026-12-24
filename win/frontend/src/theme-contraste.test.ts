@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 // compris. cwd = win/frontend.
 const theme = readFileSync('src/theme.css', 'utf8')
 const chat = readFileSync('src/chat.css', 'utf8')
+const menus = readFileSync('src/menus.css', 'utf8')
 const PALETTES = ['bleu', 'violet', 'vert', 'vert_pur', 'bleu_ocean', 'jaune_or', 'rouge']
 
 function bloc(selecteur: string): Record<string, string> {
@@ -99,5 +100,50 @@ describe('lot 14f : contraste sur le halo (7 palettes × 2 thèmes)', () => {
 
   it('le halo ne change pas la position des enfants (panneaux et Paramètres sont en absolute)', () => {
     expect(chat).not.toMatch(/\.zone-chat > \* \{[^}]*position/)
+  })
+})
+
+describe('lot 14g : couleurs des modes Plan (jaune), Build (bleu), Auto (vert)', () => {
+  it('3 variables en clair et en sombre, indépendantes de la palette, contraste ≥ 3:1', () => {
+    for (const cle of ['perm-plan', 'perm-build', 'perm-auto']) {
+      expect(base[cle]).toBeTruthy()
+      expect(sombre[cle]).toBeTruthy()
+    }
+    // Les blocs de palette ne les redéfinissent pas (indépendantes).
+    for (const palette of PALETTES) {
+      const blocClair = bloc(`[data-palette='${palette}']`)
+      const blocSombre = bloc(`[data-theme='sombre'][data-palette='${palette}']`)
+      for (const cle of ['perm-plan', 'perm-build', 'perm-auto']) {
+        expect(blocClair[cle]).toBeUndefined()
+        expect(blocSombre[cle]).toBeUndefined()
+      }
+    }
+    const echecs: string[] = []
+    for (const [nom, ctx] of [['clair', base], ['sombre', sombre]] as const) {
+      const barre = resoudre(ctx, ctx['barre-fond'] as string)
+      for (const cle of ['perm-plan', 'perm-build', 'perm-auto']) {
+        const couleur = resoudre(ctx, ctx[cle] as string)
+        const fond = melange(couleur, barre, 0.1) // fond léger 10 % du bouton
+        const ratio = contraste(couleur, fond)
+        if (ratio < 3) echecs.push(`${nom} --${cle} ${ratio.toFixed(2)}`)
+      }
+    }
+    expect(echecs).toEqual([])
+  })
+
+  it('CSS du bouclier : icône, bordure et fond léger de chaque mode sur sa variable', () => {
+    const modes: Array<[string, string]> = [
+      ['lecture', 'perm-plan'],
+      ['ecriture', 'perm-build'],
+      ['auto', 'perm-auto'],
+    ]
+    for (const [classe, cle] of modes) {
+      const i = menus.indexOf(`.bouton-permission.${classe}`)
+      expect(i).toBeGreaterThan(-1)
+      const rule = menus.slice(i, menus.indexOf('}', i))
+      expect(rule).toContain(`color: var(--${cle})`)
+      expect(rule).toContain(`border-color: var(--${cle})`)
+      expect(rule).toContain(`color-mix(in srgb, var(--${cle}) 10%, transparent)`)
+    }
   })
 })

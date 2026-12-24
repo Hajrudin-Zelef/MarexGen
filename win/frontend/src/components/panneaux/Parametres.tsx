@@ -226,7 +226,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </div>
             <Note>
               Ces consignes sont injectées à chaque tour : en Chat, SAM répond
-              sans exécuter de code ; en Lecture seule, il ne peut ni écrire ni
+              sans exécuter de code ; en Plan, il ne peut ni écrire ni
               modifier sans le volet de confirmation ; la protection reste une
               consigne stricte, pas une sandbox système. Le volet, lui, bloque
               réellement l’exécution — mais sa détection est une heuristique à
@@ -617,13 +617,13 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             <h3>FAQ</h3>
             <h4 className="titre-fournisseur">POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?</h4>
             <Note>
-              C’est le volet de confirmation : en Écriture, SAM demande avant tout
-              code qui écrit ; en Lecture seule, il propose de passer en Écriture.
+              C’est le volet de confirmation : en Build, SAM demande avant tout
+              code qui écrit ; en Plan, il propose de passer en Build.
               La détection est une heuristique (filet, pas une analyse parfaite).
             </Note>
-            <h4 className="titre-fournisseur">LECTURE SEULE, ÇA BLOQUE QUOI ?</h4>
+            <h4 className="titre-fournisseur">PLAN, ÇA BLOQUE QUOI ?</h4>
             <Note>
-              En Lecture seule, SAM consulte et lit mais n’écrit rien sans le volet.
+              En Plan, SAM consulte et lit mais n’écrit rien sans le volet.
               C’est une consigne stricte injectée à chaque tour, pas une sandbox
               système : elle tient dans 99 % des cas, sans garantie matérielle.
             </Note>

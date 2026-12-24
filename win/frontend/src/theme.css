@@ -27,6 +27,13 @@
   --alerte: #b45309;
   --erreur: #d1242f;
 
+  /* ── Lot 14g : couleurs des modes de permission (bouclier) — Plan jaune,
+     Build bleu, Auto vert ; indépendantes de la palette, contraste icône
+     ≥ 3:1 sur le fond léger du bouton (test theme-contraste). */
+  --perm-plan: #8a6400;
+  --perm-build: #1d4ed8;
+  --perm-auto: #15803d;
+
   /* ── Lot 14f : fond et halo (dégradé radial fixe, teinte = --accent) ──
      --halo-alpha est affiné par palette : le texte secondaire reste >= 4,5:1
      sur le halo à son point le plus fort (test theme-contraste). */
@@ -57,6 +64,9 @@
   --succes: #3fb950;
   --alerte: #d29922;
   --erreur: #f85149;
+  --perm-plan: #facc15;
+  --perm-build: #60a5fa;
+  --perm-auto: #4ade80;
   --fond-page: #0b0b0f;
   --halo-alpha: 32%;
   --barre-fond: var(--carte-sombre);

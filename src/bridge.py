@@ -2328,11 +2328,11 @@ class Pont:
             lignes.append("MODE CHAT : réponds directement, sans écrire ni exécuter de code.")
         permission = self.parametres.get("permission") or "lecture"
         if permission == "lecture":
-            lignes.append("PERMISSION : LECTURE SEULE — tu peux consulter et lire, mais "
-                          "n'écris, ne modifie, ne supprime, n'installe, ne déplace rien. "
-                          "Si une écriture est nécessaire, demande le passage en écriture.")
+            lignes.append("PERMISSION : PLAN (lecture seule) — tu peux consulter et lire, "
+                          "mais n'écris, ne modifie, ne supprime, n'installe, ne déplace "
+                          "rien. Si une écriture est nécessaire, demande le passage en Build.")
         elif permission == "ecriture":
-            lignes.append("PERMISSION : ÉCRITURE — avant toute écriture, demande "
+            lignes.append("PERMISSION : BUILD (écriture) — avant toute écriture, demande "
                           "l'autorisation (un volet de validation s'affichera).")
         if self.parametres.get("web_defaut", True):
             if self.web_rapide_actif():

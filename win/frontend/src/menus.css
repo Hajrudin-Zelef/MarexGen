@@ -68,13 +68,19 @@
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 .bouton-permission:hover { background: var(--surface); }
-.bouton-permission.lecture {
-  color: var(--alerte); border-color: var(--alerte);
-  background: color-mix(in srgb, var(--alerte) 10%, transparent);
+/* Lot 14g : Plan jaune, Build bleu, Auto vert (variables theme.css,
+   une valeur clair et une sombre, indépendantes de la palette). */
+.bouton-permission.lecture { /* Plan */
+  color: var(--perm-plan); border-color: var(--perm-plan);
+  background: color-mix(in srgb, var(--perm-plan) 10%, transparent);
 }
-.bouton-permission.ecriture {
-  color: var(--succes); border-color: var(--succes);
-  background: color-mix(in srgb, var(--succes) 10%, transparent);
+.bouton-permission.ecriture { /* Build */
+  color: var(--perm-build); border-color: var(--perm-build);
+  background: color-mix(in srgb, var(--perm-build) 10%, transparent);
+}
+.bouton-permission.auto { /* Auto */
+  color: var(--perm-auto); border-color: var(--perm-auto);
+  background: color-mix(in srgb, var(--perm-auto) 10%, transparent);
 }
 
 .bouton-micro {

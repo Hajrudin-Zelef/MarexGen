@@ -51,9 +51,11 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
   Recherche web (activée / désactivée), Permission (valeur actuelle),
   Compétences, Contexte — et, en conversation, **Chat | Agent**. Le + devient
   × quand le menu est ouvert ; Échap ou un clic dehors le referme.
-- **Indicateurs dans la barre** : un petit bouclier reste visible si la
-  permission n'est pas « lecture seule » ou en Godmode ; un globe barré reste
-  visible si la recherche web est désactivée.
+- **Indicateurs dans la barre** : un bouton bouclier toujours visible donne le
+  mode de permission — **Plan** (jaune), **Build** (bleu), **Auto** (vert) — un
+  clic ou **Maj+Tab** fait tourner Plan → Build → Auto, son infobulle explique
+  le mode ; un bouton globe toujours visible (barré si la recherche web est
+  désactivée) la bascule.
 - **Texte** : « Demander à SAM » grandit jusqu'à 8 lignes (puis défile) ;
   Entrée envoie (même pendant un tour : le message part en file d'attente),
   Maj+Entrée fait une nouvelle ligne. En attente du mot de passe Godmode, un
@@ -237,7 +239,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 
 - Le mot de passe du coffre ne passe jamais dans la ligne de commande.
 - La permission est une **consigne par tour**, pas un sandbox OS : le mode
-  *Écriture* demande une confirmation (volet) avant toute écriture probable.
+  *Build* demande une confirmation (volet) avant toute écriture probable.
 - Aucun port exposé au réseau pour le partage (loopback + jeton régénéré à
   chaque partage) ; l'URL publique du tunnel n'est **pas** un mot de passe.
 - Les clés API restent dans le coffre chiffré ; elles ne sont jamais affichées

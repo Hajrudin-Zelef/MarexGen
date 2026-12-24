@@ -45,15 +45,17 @@ code (saisie dans l'UI ou `python setup_coffre.py`).
 
 ## 4. Permissions : des consignes, pas un sandbox
 
-- Les permissions (`auto` / `lecture` / `écriture`) sont des **consignes
-  injectées à chaque tour** dans le prompt de l'agent — pas un sandbox OS.
-- En mode écriture, un **volet de confirmation** s'ouvre avant toute écriture
+- Les permissions — **Plan** (`lecture`), **Build** (`ecriture`), **Auto**
+  (`auto`) — sont des **consignes injectées à chaque tour** dans le prompt de
+  l'agent — pas un sandbox OS.
+- En mode Build, un **volet de confirmation** s'ouvre avant toute écriture
   probable (fichiers, commandes destructives) ; « autoriser cette session » est
   en RAM seulement. S'il reste **10 minutes sans réponse**, l'attente expire et
   l'action est **refusée explicitement** (jamais un tour gelé ni une décision
   prise à ta place).
-- Le défaut pour un nouvel install est **lecture seule** ; `auto` est un choix
-  explicite.
+- Le défaut pour un nouvel install est **Plan** (lecture seule) ; `auto`
+  (Auto) est un choix explicite. **Maj+Tab** dans la saisie ou le bouton
+  bouclier fait tourner les modes.
 - Conséquence honnête : l'agent reste un processus Python de confiance — ne
   lancez pas l'application si vous ne faites pas confiance aux clés/API que vous
   y configurez.

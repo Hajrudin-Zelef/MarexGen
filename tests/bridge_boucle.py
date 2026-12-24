@@ -1370,7 +1370,7 @@ def test_n13_consignes_defaut_web_activee_lecture_seule(pont):
     systeme = p.interpreter().system_message
     assert "CONSIGNES APP" in systeme
     assert "RECHERCHE WEB : activée" in systeme
-    assert "LECTURE SEULE" in systeme
+    assert "PERMISSION : PLAN (lecture seule)" in systeme
     assert "MODE CHAT" not in systeme
     assert "SKILLS ACTIFS" not in systeme
 
@@ -1391,7 +1391,7 @@ def test_n14_consignes_chat_lecture_web_coupe_skills(pont, monkeypatch):
 
     systeme = p.interpreter().system_message
     assert "MODE CHAT" in systeme
-    assert "LECTURE SEULE" in systeme
+    assert "PERMISSION : PLAN (lecture seule)" in systeme
     assert "RECHERCHE WEB : désactivée" in systeme
     assert "SKILLS ACTIFS : code-review" in systeme
     assert "inconnu" not in systeme
@@ -1409,8 +1409,8 @@ def test_n15_consignes_ecriture_seule(pont):
     p.nom("tour_fin")
 
     systeme = p.interpreter().system_message
-    assert "PERMISSION : ÉCRITURE" in systeme
-    assert "LECTURE SEULE" not in systeme
+    assert "PERMISSION : BUILD (écriture)" in systeme
+    assert "PLAN (lecture seule)" not in systeme
 
 
 # ═════════════════════════════════════════════════════════════════

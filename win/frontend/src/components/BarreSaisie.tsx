@@ -596,6 +596,15 @@ export default function BarreSaisie({
   function auClavier(evenement: ClavierReact<HTMLInputElement | HTMLTextAreaElement>) {
     // Entrée pendant une composition (IME) : rien (le texte se compose).
     if (evenement.nativeEvent?.isComposing) return
+    // Maj+Tab : cycle Plan → Build → Auto, même action que le clic sur le
+    // bouclier. Avant le menu / : marche aussi menu ouvert. Touche maintenue
+    // (repeat) : événement avalé, aucun cycle en plus. Godmode (champ mot de
+    // passe) : comportement normal, pas d'interception.
+    if (evenement.key === 'Tab' && evenement.shiftKey && !godmodeAttente) {
+      evenement.preventDefault()
+      if (!evenement.repeat) surPermission()
+      return
+    }
     if (evenement.key === 'Escape' && godmodeAttente) {
       surEchap?.()
       return
@@ -734,7 +743,7 @@ export default function BarreSaisie({
           className={`indicateur-bouclier bouton-permission ${permission}`}
           onClick={surPermission}
           aria-label={`Permissions : ${libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
-          title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''}`}
+          title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''} (Shift+Tab)`}
         >
           <IconeBouclier />
         </button>

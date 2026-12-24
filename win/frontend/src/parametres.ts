@@ -174,13 +174,13 @@ export type SectionParametres =
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 
 export const PERMISSIONS: Array<{ id: Permission; nom: string; description: string }> = [
-  { id: 'auto', nom: 'Auto', description: 'SAM décide quand exécuter du code.' },
+  { id: 'auto', nom: 'Auto', description: 'SAM écrit et exécute sans demander.' },
   {
     id: 'lecture',
-    nom: 'Lecture seule',
-    description: 'Consulter et lire, sans écrire ni modifier de fichiers.',
+    nom: 'Plan',
+    description: "Lecture seule : SAM consulte, et demande ton accord avant d'écrire.",
   },
-  { id: 'ecriture', nom: 'Écriture', description: 'Toutes les actions sont autorisées.' },
+  { id: 'ecriture', nom: 'Build', description: 'SAM écrit, avec ton accord à chaque fois.' },
 ]
 
 export function libellePermission(permission: string): string {
@@ -241,8 +241,8 @@ export function parametresAmorce(): Parametres {
   }
 }
 
-// cyclePermission : Lecture seule → Écriture → Auto → Lecture (icône de la barre).
-// Le défaut est la lecture seule : Auto reste un choix explicite, jamais l'option paresseuse.
+// cyclePermission : Plan → Build → Auto → Plan (icône de la barre, Shift+Tab).
+// Le défaut est Plan (lecture seule) : Auto reste un choix explicite.
 export function cyclePermission(permission: string): Permission {
   const index = PERMISSIONS.findIndex((p) => p.id === permission)
   const suivant = PERMISSIONS[(index + 1) % PERMISSIONS.length]

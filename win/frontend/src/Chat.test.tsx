@@ -4,7 +4,7 @@ import App from './App'
 import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
 import { RangeeSources, sourcesDesEtapes } from './components/Etapes'
-import { PARAMETRES_DEFAUT } from './parametres'
+import { PARAMETRES_DEFAUT, PERMISSIONS } from './parametres'
 
 // Double du seam Task 8 : les bindings en vi.fn() et un `souscrire` qui
 // enregistre UN callback par nom d'événement (contrat wails.ts : EventsOff
@@ -854,17 +854,17 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     expect(screen.queryByLabelText('Recherche web désactivée')).toBeNull()
   })
 
-  it('icône Permissions : Lecture seule (défaut) → Écriture → Auto → Lecture, persisté', async () => {
+  it('icône Permissions : Plan (défaut) → Build → Auto → Plan, persisté', async () => {
     await connecter()
 
-    // Lecture seule (défaut) : le bouclier est toujours là, libellé « Lecture seule »
-    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    // Plan (défaut) : le bouclier est toujours là, libellé « Plan »
+    expect(screen.getByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const menu = () => document.querySelector('.menu-plus') as HTMLElement
-    expect(within(menu()).getByText('Lecture seule')).toBeTruthy()
+    expect(within(menu()).getByText('Plan')).toBeTruthy()
 
     fireEvent.click(within(menu()).getByText('Permission'))
-    expect((await screen.findByRole('button', { name: 'Permissions : Écriture' })).className).toContain('ecriture')
+    expect((await screen.findByRole('button', { name: 'Permissions : Build' })).className).toContain('ecriture')
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
 
     fireEvent.click(within(menu()).getByText('Permission'))
@@ -872,7 +872,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
 
     fireEvent.click(within(menu()).getByText('Permission'))
-    expect(await screen.findByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
   })
 
@@ -884,7 +884,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     fireEvent.click(within(panneau).getByRole('button', { name: 'Chat' }))
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_agent', 'chat'))
 
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Lecture seule' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Plan' }))
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'lecture'))
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Navigateur' }))
@@ -1020,15 +1020,15 @@ describe('volet de confirmation d’écriture (T17)', () => {
     expect(app.Autoriser).toHaveBeenCalledWith(true, true, false)
   })
 
-  it('en lecture seule : Passer en Écriture et autoriser (elever)', async () => {
+  it('en Plan : Passer en Build et autoriser (elever)', async () => {
     vi.mocked(app.Autoriser).mockResolvedValue(undefined)
     await connecter()
 
     emettre('autorisation_demandee', { ...DEMANDE, permission: 'lecture' })
 
     const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
-    expect(volet.textContent).toContain('Lecture seule')
-    fireEvent.click(within(volet).getByRole('button', { name: 'Passer en Écriture et autoriser' }))
+    expect(volet.textContent).toContain('Plan')
+    fireEvent.click(within(volet).getByRole('button', { name: 'Passer en Build et autoriser' }))
 
     expect(app.Autoriser).toHaveBeenCalledWith(true, false, true)
   })
@@ -1132,7 +1132,7 @@ describe('sections API et Compétences (T10/T11)', () => {
     })
     await connecter()
     // lecture seule : le bouclier reste visible avec son libellé
-    expect(screen.getByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
 
     // réponse du volet (élévation persistée côté pont)
     emettre('ok', {
@@ -1140,7 +1140,7 @@ describe('sections API et Compétences (T10/T11)', () => {
       parametres: { ...PARAMETRES_DEFAUT, permission: 'ecriture' },
     })
 
-    expect(await screen.findByRole('button', { name: 'Permissions : Écriture' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Permissions : Build' })).toBeTruthy()
   })
 })
 
@@ -1287,7 +1287,7 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
 
     for (const entree of [
       'POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?',
-      'LECTURE SEULE, ÇA BLOQUE QUOI ?',
+      'PLAN, ÇA BLOQUE QUOI ?',
       'OÙ SE PASSE LA RECHERCHE WEB ?',
       'PROMPT COMPACT, ÇA CHANGE QUOI ?',
     ]) {
@@ -2294,7 +2294,7 @@ describe('paramètres réorganisés (Agent allégé + Navigateur + Dictée vocal
 
     expect(within(panneau).getByRole('heading', { name: 'Agent' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: 'Chat' })).toBeTruthy()
-    expect(within(panneau).getByRole('button', { name: 'Lecture seule' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Plan' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: /Prompt compact/ })).toBeTruthy()
     expect(within(panneau).queryByRole('button', { name: /Chrome/ })).toBeNull()
     expect(within(panneau).queryByText(/Browse/)).toBeNull()
@@ -2349,7 +2349,7 @@ describe('garde-fou réorganisation : aucun réglage perdu', () => {
     // mode_agent, permission, prompt_compact
     aller('Agent')
     expect(within(panneau).getByRole('button', { name: 'Chat' })).toBeTruthy()
-    expect(within(panneau).getByRole('button', { name: 'Lecture seule' })).toBeTruthy()
+    expect(within(panneau).getByRole('button', { name: 'Plan' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: /Prompt compact/ })).toBeTruthy()
 
     // web_defaut, navigateur
@@ -3666,10 +3666,10 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
     expect(screen.queryByRole('heading', { name: /^(Bonjour|Bonsoir)/ })).toBeNull()
   })
 
-  it('bouclier indicateur hors « lecture » (couleur actuelle) ; absent en lecture ; Godmode compris', async () => {
+  it('bouclier : classe du mode (Build) et couleur dédiée ; Godmode compris', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'ecriture' })
     await connecter()
-    const bouclier = await screen.findByRole('button', { name: 'Permissions : Écriture' })
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Build' })
     expect(bouclier.className).toContain('bouton-permission')
     expect(bouclier.className).toContain('ecriture')
     expect(screen.queryByLabelText('Recherche web désactivée')).toBeNull()
@@ -3678,7 +3678,7 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
   it('clic sur le bouclier : cycle des permissions persisté (correctif : c’était un span)', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'ecriture' })
     await connecter()
-    const bouclier = await screen.findByRole('button', { name: 'Permissions : Écriture' })
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Build' })
     fireEvent.click(bouclier)
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'auto'))
     expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
@@ -3698,19 +3698,19 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
 
   it('bouclier toujours visible en lecture seule ; Godmode le signale', async () => {
     await connecter()
-    expect(await screen.findByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
     emettre('godmode', { actif: true, attente: false })
     expect(await screen.findByRole('button', { name: /Godmode actif/ })).toBeTruthy()
   })
 
-  it('bouclier : Auto → clic → Lecture (toujours là) → clic → Écriture', async () => {
+  it('bouclier : Auto → clic → Plan (toujours là) → clic → Build', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'auto' })
     await connecter()
     const bouclier = await screen.findByRole('button', { name: 'Permissions : Auto' })
     fireEvent.click(bouclier)
-    expect(await screen.findByRole('button', { name: 'Permissions : Lecture seule' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Lecture seule' }))
-    expect(await screen.findByRole('button', { name: 'Permissions : Écriture' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Plan' }))
+    expect(await screen.findByRole('button', { name: 'Permissions : Build' })).toBeTruthy()
   })
 
   it('Chat | Agent : boutons sous la barre sur l’accueil, entrée du menu + en conversation', async () => {
@@ -3754,5 +3754,78 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
     fireEvent.click(halo)
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('fond_halo', false))
     expect((document.querySelector('main.zone-chat') as HTMLElement).className).toContain('fond-uni')
+  })
+})
+
+describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
+  it('noms et descriptions des 3 modes', () => {
+    const parId = Object.fromEntries(PERMISSIONS.map((p) => [p.id, p]))
+    expect(parId.lecture?.nom).toBe('Plan')
+    expect(parId.lecture?.description).toBe(
+      "Lecture seule : SAM consulte, et demande ton accord avant d'écrire.",
+    )
+    expect(parId.ecriture?.nom).toBe('Build')
+    expect(parId.ecriture?.description).toBe('SAM écrit, avec ton accord à chaque fois.')
+    expect(parId.auto?.nom).toBe('Auto')
+    expect(parId.auto?.description).toBe('SAM écrit et exécute sans demander.')
+  })
+
+  it('infobulle du bouclier : description + « (Shift+Tab) » à la fin, pas dans aria-label', async () => {
+    await connecter()
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Plan' })
+    expect(bouclier.getAttribute('title')).toBe(
+      "Lecture seule : SAM consulte, et demande ton accord avant d'écrire. (Shift+Tab)",
+    )
+    expect(bouclier.getAttribute('aria-label')).toBe('Permissions : Plan')
+    expect(bouclier.getAttribute('aria-label')).not.toContain('Shift+Tab')
+  })
+
+  it('Shift+Tab 3 fois : Plan → Build → Auto → Plan, texte et curseur gardés', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message') as HTMLTextAreaElement
+    fireEvent.change(champ, { target: { value: 'brouillon en cours' } })
+    champ.focus()
+    champ.setSelectionRange(7, 7)
+
+    expect(fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })).toBe(false) // preventDefault
+    expect(await screen.findByRole('button', { name: 'Permissions : Build' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
+    expect(champ.value).toBe('brouillon en cours')
+    expect(champ.selectionStart).toBe(7)
+    expect(champ.selectionEnd).toBe(7)
+
+    fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })
+    expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
+    expect(champ.value).toBe('brouillon en cours')
+    expect(champ.selectionStart).toBe(7)
+
+    fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })
+    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
+    expect(champ.value).toBe('brouillon en cours')
+    expect(champ.selectionEnd).toBe(7)
+  })
+
+  it('Shift+Tab : repeat ignoré, Tab seul ignoré, champ mot de passe Godmode normal', async () => {
+    await connecter()
+    const champ = screen.getByLabelText('Message')
+
+    // Touche maintenue (repeat) : avalée, aucun changement en plus.
+    expect(fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true, repeat: true })).toBe(false)
+    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', expect.anything())
+    expect(screen.getByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+
+    // Tab seul : rien (pas de preventDefault, pas de cycle).
+    expect(fireEvent.keyDown(champ, { key: 'Tab' })).toBe(true)
+    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', expect.anything())
+
+    // Champ mot de passe Godmode : comportement normal (non intercepté).
+    emettre('godmode', { actif: false, attente: true })
+    const mdp = await screen.findByPlaceholderText('Mot de passe Godmode')
+    expect(fireEvent.keyDown(mdp, { key: 'Tab', shiftKey: true })).toBe(true)
+    expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', expect.anything())
+    expect(screen.getByRole('button', { name: /Permissions : Plan/ })).toBeTruthy()
+    emettre('godmode', { actif: false, attente: false })
   })
 })

@@ -2,7 +2,7 @@
 // de code qui écrit — le tour est gelé côté pont jusqu'à la réponse.
 // Présentationnel : la décision part via Chat.tsx (binding Autoriser).
 // Dans TOUS les modes : Autoriser une fois / cette session (sans changer la
-// politique persistée), Passer en Écriture/Agent (élévation persistée, seulement
+// politique persistée), Passer en Build/Agent (élévation persistée, seulement
 // quand la garde l'exige), Refuser. Échap = Refuser.
 import { useEffect, useRef } from 'react'
 export interface DemandeAutorisation {
@@ -37,17 +37,17 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
 
   let contexte: string
   if (lectureSeule && modeChat) {
-    contexte = 'SAM veut écrire, mais tu es en Lecture seule et en mode Chat.'
+    contexte = 'SAM veut écrire, mais tu es en Plan et en mode Chat.'
   } else if (lectureSeule) {
-    contexte = 'SAM veut écrire, mais tu es en Lecture seule.'
+    contexte = 'SAM veut écrire, mais tu es en Plan.'
   } else if (modeChat) {
     contexte = 'SAM veut exécuter du code, mais tu es en mode Chat.'
   } else {
     contexte = 'SAM veut exécuter ce code (écriture détectée).'
   }
 
-  let labelElever = 'Passer en Écriture et autoriser'
-  if (lectureSeule && modeChat) labelElever = 'Passer en Agent + Écriture et autoriser'
+  let labelElever = 'Passer en Build et autoriser'
+  if (lectureSeule && modeChat) labelElever = 'Passer en Agent + Build et autoriser'
   else if (modeChat) labelElever = 'Passer en Agent et autoriser'
 
   return (
