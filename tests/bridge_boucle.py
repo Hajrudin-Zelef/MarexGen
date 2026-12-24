@@ -1164,6 +1164,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "lignes_apercu": 3,
         "nws_actif": True,
         "nws_url": "https://nws.neva-ci.pro",
+        "cache_actif": True,
+        "cache_dossier": "",
     }
 
 
@@ -2949,8 +2951,8 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     assert "clients = " not in systeme
     assert "procedures prime sur technique" in systeme
     assert "CARTES :" in systeme and ":::carte" in systeme
-    assert "og:image" in systeme
-    assert "Google Images" in systeme and "UNE seule exécution" in systeme
+    assert "images.py" in systeme
+    assert "UNE" in systeme and "exécution" in systeme
     assert "TOUJOURS terminer par une carte « sources »" in systeme
     assert "14 caractères max" in systeme
     assert "```carte" not in systeme
@@ -3140,7 +3142,7 @@ def test_l11d_synthese_pas_coupee_par_les_paliers_du_stop(pont, monkeypatch):
 def test_l11f_js_images_et_consigne(pont):
     import shutil
     import subprocess as sp
-    from bridge import JS_IMAGES, preparer_script_images
+    from images import JS_IMAGES, preparer_script_images
     assert JS_IMAGES.strip()
     assert "```" not in JS_IMAGES
     for motif in ("return JSON.stringify", "og:image", "twitter:image",
@@ -3164,9 +3166,8 @@ def test_l11f_js_images_et_consigne(pont):
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
     assert "étape OBLIGATOIRE « # Étape : Cherche les images des produits »" in systeme
-    assert '"--file", "-"' in systeme or "--file" in systeme
-    assert "sans shell=True" in systeme
-    assert "og:image" in systeme and "encrypted-tbn" in systeme
+    assert "images.py" in systeme
+    assert "og:image" not in systeme  # lot 14 : script hors consigne
 
 
 def test_l11f_bis_consigne_chemin_court(pont):
@@ -3491,3 +3492,74 @@ def test_l13_permission_web_pointe_vers_recherche_rapide(pont, monkeypatch):
     # la voie navigateur/browse reste instruite pour ouvrir les pages et
     # agir (forme selon l'installation de browse — absente en test).
     assert "NAVIGATEUR" in systeme
+
+
+def test_l14_date_fraicheur_conseil(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    consignes = systeme.split("CONSIGNES APP :\n", 1)[1]
+    assert consignes.startswith("- DATE : nous sommes ")
+    assert "FRAÎCHEUR" in systeme and "CONSEIL RISQUÉ" in systeme
+    assert "images.py" in systeme
+
+
+def test_l14_cache_vider_laisse_etranger(pont, tmp_path):
+    import os as _os
+    (tmp_path / ("web-" + "a" * 64 + ".json")).write_text("{}")
+    (tmp_path / "important.txt").write_text("garder")
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "cache_dossier",
+            "valeur": str(tmp_path)})
+    p.reponse(2)
+    p.push({"name": "cache_vider", "id": 3})
+    assert p.reponse(3)["cache"] == {"dossier": str(tmp_path), "taille": 0, "fichiers": 0}
+    assert not list(tmp_path.glob("web-*"))
+    assert (tmp_path / "important.txt").exists()
+    (tmp_path / "fichier").write_text("x")
+    for mauvais in ("relatif/cache", str(tmp_path / "fichier")):
+        p.push({"name": "settings_set", "id": 4, "cle": "cache_dossier", "valeur": mauvais})
+        assert "dossier du cache" in p.nom("erreur")["message"]
+    p.push({"name": "cache_statut", "id": 5})
+    assert p.reponse(5)["cache"]["dossier"] == str(tmp_path)     # l'ancien reste
+
+
+def test_l14_consignes_web_desactive_et_taille(pont, monkeypatch):
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "")
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "web_defaut", "valeur": False})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "bonjour"})
+    p.nom("tour_fin")
+    consignes = p.interpreter().system_message.split("CONSIGNES APP :\n", 1)[1]
+    date = consignes.splitlines()[0]
+    assert ":" not in date.split("DATE :", 1)[1]                  # pas d'heure
+    assert "sans chercher" in consignes and "CONSEIL RISQUÉ" in consignes
+    images = next(l for l in consignes.splitlines() if "images.py" in l)
+    assert "capture_output=True" in images                        # sinon rien ne s'affiche
+
+
+def test_l14_changement_de_cache_recree_le_noyau(pont, tmp_path, monkeypatch):
+    monkeypatch.setenv("MAREXGEN_NWS_URL", "https://nws.neva-ci.pro")
+    monkeypatch.delenv("MAREXGEN_CACHE", raising=False)
+    p = pont()
+    authentifier(p, 1)
+    # Interrupteur coupé dès le départ, puis rallumé en cours de session.
+    p.push({"name": "settings_set", "id": 2, "cle": "cache_actif", "valeur": False})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "un"})
+    p.nom("tour_fin")
+    assert "MAREXGEN_CACHE" not in os.environ
+    arrets = []
+    p.interpreter().computer = type("C", (), {"terminate": lambda s: arrets.append(1)})()
+    p.push({"name": "settings_set", "id": 4, "cle": "cache_actif", "valeur": True})
+    p.reponse(4)
+    avant = len(p.evenements())
+    p.push({"name": "send", "id": 5, "texte": "deux"})
+    p.nom("tour_fin", depuis=avant)
+    assert arrets and os.environ["MAREXGEN_CACHE"].endswith("cache")

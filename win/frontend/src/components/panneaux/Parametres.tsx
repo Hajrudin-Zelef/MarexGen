@@ -1,7 +1,7 @@
 // Panneau Paramètres — navigation par sections (lots 1–3). Présentationnel :
 // la lecture/écriture des réglages et leur application passent par Chat.tsx
 // et le pont (settings_get / settings_set, list_models, skills_list).
-import type { BrowseStatut, Competence, Depenses, Parametres, PartageInfo, SectionParametres, StatutDictee } from '../../parametres'
+import type { BrowseStatut, CacheInfo, Competence, Depenses, Parametres, PartageInfo, SectionParametres, StatutDictee } from '../../parametres'
 import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
@@ -18,6 +18,7 @@ interface ParametresProps {
   surBasculerSkill: (nom: string) => void
   depenses: Depenses | null
   coffre: boolean | null
+  cache?: CacheInfo | null
   navigateurs: string[] | null
   browse: BrowseStatut | null
   dictee: StatutDictee | null
@@ -46,7 +47,62 @@ function Note({ children }: { children: string }) {
   return <p className="parametres-note">{children}</p>
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection }: ParametresProps) {
+function CacheRecherches({ parametres, cache, surParametre }: {
+  parametres: Parametres
+  cache: CacheInfo | null
+  surParametre: (cle: string, valeur: unknown) => void
+}) {
+  const [erreur, setErreur] = useState('')
+  const actif = parametres.cache_actif ?? true
+  const choisir = () => {
+    setErreur('')
+    void app
+      .ChoisirDossierCorpus()
+      .then((r) => {
+        if (r.erreur) setErreur(r.erreur)
+        else if (r.valeur) surParametre('cache_dossier', r.valeur)
+      })
+      .catch(() => setErreur('sélecteur de dossier indisponible'))
+  }
+  return (
+    <>
+      <h3>Cache des recherches</h3>
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-pressed={actif}
+          onClick={() => surParametre('cache_actif', !actif)}
+        >
+          Garder les recherches en cache
+        </button>
+        <Note>
+          Une recherche déjà faite revient tout de suite : 30 min pour
+          l'actualité, les prix et les versions, 7 jours pour le reste.
+        </Note>
+        {cache && (
+          <Note>
+            {`${cache.dossier} — ${cache.fichiers} recherche${cache.fichiers > 1 ? 's' : ''}, ${(cache.taille / 1048576).toFixed(1).replace('.', ',')} Mo`}
+          </Note>
+        )}
+        <button type="button" onClick={choisir}>
+          Choisir un dossier…
+        </button>
+        {parametres.cache_dossier && (
+          <button type="button" onClick={() => surParametre('cache_dossier', '')}>
+            Revenir au défaut
+          </button>
+        )}
+        <button type="button" disabled={!cache?.fichiers} onClick={() => void app.CacheVider()}>
+          Vider
+        </button>
+        {erreur && <Note>{erreur}</Note>}
+      </div>
+    </>
+  )
+}
+
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection }: ParametresProps) {
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -270,6 +326,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               url={parametres.nws_url ?? 'https://nws.neva-ci.pro'}
               surUrl={(u) => surParametre('nws_url', u)}
             />
+            <CacheRecherches parametres={parametres} cache={cache ?? null} surParametre={surParametre} />
             <div className="parametres-champ">
               <span className="parametres-label">Navigateur</span>
               <Note>

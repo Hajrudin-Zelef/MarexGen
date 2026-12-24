@@ -903,6 +903,15 @@ func (a *App) ChoisirDossierCorpus() Resultat {
 	return Resultat{Valeur: dossier}
 }
 
+// Cache des recherches (lot 14) : statut et vidage passent par le pont
+// (dossier connu de lui seul) ; le choix de dossier réutilise le sélecteur.
+func (a *App) CacheStatut() {
+	a.envoyer(map[string]any{"name": "cache_statut"})
+}
+func (a *App) CacheVider() {
+	a.envoyer(map[string]any{"name": "cache_vider"})
+}
+
 // OuvrirLien : lien cliqué (markdown des réponses, cartes sources) →
 // navigateur par défaut, jamais dans la WebView (elle quitterait MarexGen).
 // Schémas acceptés : https et http ; tout le reste est ignoré.

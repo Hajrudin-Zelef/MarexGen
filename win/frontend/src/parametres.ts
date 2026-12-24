@@ -20,6 +20,15 @@ export interface Parametres {
   lignes_apercu?: number // 0-10, défaut 3
   nws_actif?: boolean // lot 13 interrupteur recherche web rapide
   nws_url?: string
+  cache_actif?: boolean // lot 14
+  cache_dossier?: string
+}
+
+// Lot 14 : état réel du cache des recherches (pont:ok {cache}).
+export interface CacheInfo {
+  dossier: string
+  taille: number // octets
+  fichiers: number
 }
 
 export const PARAMETRES_DEFAUT: Parametres = {
@@ -40,6 +49,8 @@ export const PARAMETRES_DEFAUT: Parametres = {
   lignes_apercu: 3,
   nws_actif: true,
   nws_url: 'https://nws.neva-ci.pro',
+  cache_actif: true,
+  cache_dossier: '',
 }
 
 export interface PaletteInfo {

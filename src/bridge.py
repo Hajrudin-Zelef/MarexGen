@@ -35,10 +35,13 @@ point d'entrée réel (Task 12) : stdin/stdout + import d'open-interpreter, sans
 d'autre sur stdout (les logs passent sur stderr).
 """
 
+import json
 import os
 import queue
+import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import _thread
@@ -198,59 +201,6 @@ def navigateurs_disponibles():
     return sorted(dispos, key=NAVIGATEURS.index)
 
 
-# Lot 11f : script browse execute qui récupère les images produit.
-# browse snapshot ne montre pas les meta og:image ; ce script lit le DOM
-# via page.evaluate. Injecté tel quel dans la consigne CARTES ; SAM remplace
-# __PRODUITS__ par la liste JSON [{nom, url_fiche}] (une seule fois).
-JS_IMAGES = """
-const PRODUITS = __PRODUITS__;
-const resultats = {};
-const debut = Date.now();
-const reste = () => 38000 - (Date.now() - debut);  // sous --timeoutMs 45000 : garder les images déjà trouvées
-try {
-  for (const p of PRODUITS) {
-    let image = "";
-    try {
-      if (p.url_fiche && reste() > 5000) {
-        await page.goto(p.url_fiche, { waitUntil: "domcontentloaded", timeout: Math.min(12000, reste()) });
-        image = await page.evaluate(() => {
-          const meta = document.querySelector('meta[property="og:image"]')
-            || document.querySelector('meta[name="twitter:image"]');
-          const brut = meta ? (meta.getAttribute("content") || "") : "";
-          if (!brut) return "";
-          try { return new URL(brut, location.href).href; } catch (e) { return ""; }
-        });
-      }
-      if (!image && reste() > 5000) {
-        await page.goto(
-          "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(p.nom),
-          { waitUntil: "domcontentloaded", timeout: Math.min(12000, reste()) });
-        image = await page.evaluate(() => {
-          const img = Array.from(document.images).find(
-            (i) => (i.src || "").startsWith("https://encrypted-tbn"));
-          return img ? img.src : "";
-        });
-      }
-    } catch (e) {
-      image = "";  // erreur ou défi anti-robot : produit suivant, pas de nouvel essai
-    }
-    resultats[p.nom] = image && image.startsWith("https://") ? image : "";
-  }
-} finally {
-  try { await page.close(); } catch (e) {}
-}
-return JSON.stringify(resultats);
-""".strip()
-
-
-def preparer_script_images(produits):
-    """JS_IMAGES avec la liste produits injectée en JSON (remplacement unique)."""
-    import json as _json
-    assert JS_IMAGES.count("__PRODUITS__") == 1
-    return JS_IMAGES.replace(
-        "__PRODUITS__", _json.dumps(produits, ensure_ascii=False), 1)
-
-
 class Pont:
     """État du pont + boucle principale (cœur de ``boucle``)."""
 
@@ -268,6 +218,8 @@ class Pont:
         self.en_attente = 0                 # tours en file ou en cours (> 0 = occupé)
         self.authentifie = False
         self.etat = None                    # agent_chat.Etat, créé à l'authentification
+        self._env_transmis = False          # un tour a déjà pu lancer le noyau
+        self.corpus_prechauffe = False      # lot 14 : corpus.db déjà lu une fois
         self._nws_env_perime = False        # lot 13 : noyau à recréer (env NWS changé)
         self.sortie = None                  # SortieEvenements
         self.voyant = None
@@ -528,6 +480,8 @@ class Pont:
             self.commande_send(commande)
         elif nom in ("godmode_definir", "godmode_deverrouiller", "godmode_verrouiller", "godmode_statut"):
             self.commande_godmode(commande)
+        elif nom in ("cache_statut", "cache_vider"):
+            self.commande_cache(commande)
         elif nom == "nws_cle":
             # Lot 13 : clé transmise par Go, jamais émise ni journalisée.
             cle = str(commande.get("cle") or "")
@@ -1484,6 +1438,11 @@ class Pont:
         if cle not in CLES_PARAMETRES:
             self.repondre(commande, "erreur", message=f"clé de paramètre inconnue : {cle}")
             return
+        if cle == "cache_dossier" and str(commande.get("valeur") or "").strip():
+            erreur = self._verifier_dossier_cache(str(commande["valeur"]).strip())
+            if erreur:
+                self.repondre(commande, "erreur", message=erreur)
+                return
         labels = None
         if self.authentifie and self.etat is not None:
             labels = [s.label for s in self.etat.slots]
@@ -1633,9 +1592,11 @@ class Pont:
         self.corpus_en_cours = True
 
         def travail():
+            change = False
             try:
                 bilan = corpus.indexer(dossier, self.corpus_base, forcer=forcer,
                                        arret=self.arret_planificateur)
+                change = any(bilan.get(c) for c in ("ajoutes", "modifies", "supprimes"))
                 self.corpus_erreur = ""
                 self.corpus_nb = bilan["fichiers"]
                 self.corpus_sous_dossiers = bilan.get("sous_dossiers")
@@ -1646,6 +1607,11 @@ class Pont:
                 self.corpus_derniere = time.monotonic()
                 self.corpus_en_cours = False
                 self.corpus_verrou.release()
+                # Au démarrage, puis seulement quand la base a changé (sinon
+                # toute la base serait relue toutes les 10 minutes).
+                if change or not self.corpus_prechauffe:
+                    self.corpus_prechauffe = True
+                    self.prechauffer_corpus()
             try:
                 self.emettre({"name": "corpus_indexe", "corpus": self.statut_corpus()})
             except Exception:           # noqa : pont en cours d'arrêt
@@ -1887,6 +1853,78 @@ class Pont:
         self.interpreter.system_message = (tete + entete + "\n"
                                            + "\n".join(reversed(gardees)))
 
+    def dossier_cache(self):
+        return str(self.parametres.get("cache_dossier") or "") or \
+            os.path.join(self.dossier_app, "cache")
+
+    def commande_cache(self, commande):
+        """cache_statut / cache_vider : seuls web-<64 hex>.json (et leurs
+        temporaires) sont comptés ou supprimés, le reste n'est pas à nous."""
+        dossier = self.dossier_cache()
+        vider = commande.get("name") == "cache_vider"
+        taille = fichiers = 0
+        try:
+            noms = os.listdir(dossier)
+        except OSError:
+            noms = []
+        for nom in noms:
+            if not re.fullmatch(r"web-[0-9a-f]{64}\.json(\.\d+\.tmp)?", nom):
+                continue
+            chemin = os.path.join(dossier, nom)
+            try:
+                octets = os.path.getsize(chemin)
+                if vider:
+                    os.remove(chemin)
+                    continue
+            except OSError:             # lu ou écrit au même moment : suivant
+                continue
+            taille += octets
+            fichiers += 1
+        self.repondre(commande, cache={"dossier": dossier, "taille": taille,
+                                       "fichiers": fichiers})
+
+    @staticmethod
+    def _verifier_dossier_cache(dossier):
+        """Message d'erreur, ou "" si le dossier est absolu et accessible en
+        écriture (créé s'il manque)."""
+        if not os.path.isabs(dossier):
+            return "dossier du cache : chemin complet attendu"
+        try:
+            os.makedirs(dossier, exist_ok=True)
+            with tempfile.TemporaryFile(dir=dossier):
+                pass
+        except OSError:
+            return "dossier du cache inaccessible en écriture"
+        return ""
+
+    def _memoire_libre_pourcent(self):
+        """Relevé du lot 8 (instantane.json) ; 100 si absent ou illisible."""
+        try:
+            with open(os.path.join(self.dossier_app, "systeme", "instantane.json"),
+                      encoding="utf-8") as f:
+                return float(json.load(f)["machine"]["ram_libre_pourcent"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return 100.0
+
+    def prechauffer_corpus(self):
+        """Lot 14 : lecture de corpus.db en fond (mémoire de fichiers Windows),
+        en pause pendant auth/tour, sauté si mémoire libre < 15 %."""
+        def travail():
+            try:
+                if self._memoire_libre_pourcent() < 15:
+                    return
+                with open(self.corpus_base, "rb") as f:
+                    while not self.arret_planificateur.is_set():
+                        if self.auth_en_cours or self.tour_actif:
+                            time.sleep(0.2)
+                            continue
+                        if not f.read(1024 * 1024):
+                            break
+            except OSError:
+                pass
+        threading.Thread(target=travail, daemon=True,
+                         name="pont-prechauffage").start()
+
     def _synchroniser_env_nws(self):
         """Lot 13 : le noyau OI hérite de l'env à son lancement ; clé ou URL
         changée → noyau recréé entre deux tours (jamais pendant un tour)."""
@@ -1894,9 +1932,20 @@ class Pont:
         if url and os.environ.get("MAREXGEN_NWS_URL") != url:
             os.environ["MAREXGEN_NWS_URL"] = url
             self._nws_env_perime = True
+        # Lot 14 : dossier/interrupteur cache, même chemin (noyau recréé).
+        dossier_cache = (self.dossier_cache()
+                         if self.parametres.get("cache_actif", True) else "")
+        if os.environ.get("MAREXGEN_CACHE", "") != dossier_cache:
+            if dossier_cache:
+                os.environ["MAREXGEN_CACHE"] = dossier_cache
+            else:
+                os.environ.pop("MAREXGEN_CACHE", None)
+            self._nws_env_perime = True
         if self._nws_env_perime:
             self._nws_env_perime = False
-            self._terminer_noyau()
+            if self._env_transmis:      # premier tour : pas encore de noyau
+                self._terminer_noyau()
+        self._env_transmis = True
 
     def web_rapide_actif(self):
         """Recherche rapide disponible (clé transmise + interrupteur) — lot 13."""
@@ -1919,7 +1968,11 @@ class Pont:
             "Question simple ou d'actualité : 2 recherches rapides au plus, "
             "puis réponds directement à partir des extraits obtenus (titre "
             "+ domaine) ; n'ouvre aucune page au navigateur sauf si "
-            "l'utilisateur demande le détail ou si aucun extrait ne répond.",
+            "l'utilisateur demande le détail, si aucun extrait ne répond, ou "
+            "pour vérifier un conseil risqué (source officielle). "
+            "Deux recherches utiles : une seule exécution, chercher "
+            "\"<fr>\" \"<en>\". Koffi demande d'actualiser ou de refaire : "
+            "ajoute --frais.",
             "BROWSE (navigateur de l'utilisateur) : recherche complexe, "
             "approfondie, précision et contrôle visuel — ouvrir une page ou "
             "application web précise (domaine, adresse IP, URL locale ou "
@@ -1940,6 +1993,43 @@ class Pont:
         permission, recherche web, skills actifs). Permission auto → aucune
         ligne (comportement normal) ; web toujours explicite."""
         lignes = []
+        # Lot 14 : DATE en premier, sans heure (cache de tokens du fournisseur).
+        maintenant = bridge_resume.maintenant_local()
+        jours = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+        mois = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+                "août", "septembre", "octobre", "novembre", "décembre")
+        fuseau = maintenant.tzname() or "heure locale"
+        lignes.append(
+            f"DATE : nous sommes {jours[maintenant.weekday()]} "
+            f"{maintenant.day} {mois[maintenant.month - 1]} {maintenant.year} "
+            f"({fuseau}). Utilise cette date pour tout calcul de délai, "
+            "d'âge ou d'échéance.")
+        if self.web_rapide_actif() and self.parametres.get("web_defaut", True):
+            lignes.append(
+                "FRAÎCHEUR : tes connaissances s'arrêtent avant cette date. "
+                "Pour ce qui change vite (prix, versions, actualité, "
+                "disponibilité), cherche avec web.py avant de répondre et "
+                "donne la date de la source si elle est connue.")
+        elif self.parametres.get("web_defaut", True):
+            lignes.append(
+                "FRAÎCHEUR : tes connaissances s'arrêtent avant cette date. "
+                "Pour ce qui change vite (prix, versions, actualité, "
+                "disponibilité), cherche avec le navigateur avant de "
+                "répondre et donne la date de la source si elle est connue.")
+        else:
+            lignes.append(
+                "FRAÎCHEUR : tes connaissances s'arrêtent avant cette date ; "
+                "pour ce qui change vite, signale que l'info peut être "
+                "dépassée, sans chercher.")
+        lignes.append(
+            "CONSEIL RISQUÉ : conseil de sécurité ou de réglage système "
+            "(désactiver une protection, modifier le registre, le pare-feu, "
+            "un service, une stratégie) : jamais à partir d'un simple "
+            "extrait de recherche. Ouvre d'abord la source officielle "
+            "(éditeur, constructeur) et cite-la ; sinon donne le fait et "
+            "dis que la marche à suivre n'est pas vérifiée. Ne propose "
+            "jamais de désactiver une protection comme solution à une "
+            "faille sans source officielle qui le demande.")
         # Lot 11h-bis : en tête, présent dans les deux modes, avant SÉCARITÉ.
         lignes.append(
             "CARACTÈRE : tu es franc et honnête ; tu restes sur le sujet "
@@ -2021,6 +2111,8 @@ class Pont:
         lignes.extend(self.consignes_systeme())
         lignes.extend(self.consignes_corpus())
         lignes.extend(self.consignes_web())
+        python = sys.executable or "python"
+        images = os.path.join(RACINE, "src", "images.py")
         lignes.extend([
             "CARTES : pour comparer des produits ou présenter 2 à 6 éléments "
             "chiffrés, utilise des blocs qui commencent par une ligne :::carte "
@@ -2028,27 +2120,14 @@ class Pont:
             "acceptée) ; n'utilise JAMAIS ``` pour une carte (``` = code "
             "exécuté) ; sinon markdown normal ; jamais de carte pour une "
             "réponse courte.",
-            "CARTES comparaison — images : avant d'écrire les cartes, étape "
+            "CARTES comparaison — images : avant les cartes, étape "
             "OBLIGATOIRE « # Étape : Cherche les images des produits », UNE "
-            "seule exécution pour tous les produits (sautée seulement si ton "
-            "budget d'exécutions est épuisé). UN seul appel browse execute "
-            "pour tous : le script JS ci-dessous reçoit la liste "
-            "[{\"nom\": ..., \"url_fiche\": ...}] (url_fiche = page produit "
-            "déjà consultée, \"\" si aucune) injectée en JSON par Python "
-            "(json.dumps(produits, ensure_ascii=False), remplacement de "
-            "__PRODUITS__ une seule fois, assert sur le compte). Il lit "
-            "og:image puis twitter:image sur la fiche, sinon la première "
-            "vignette encrypted-tbn de Google Images ; erreur ou défi "
-            "anti-robot sur un produit = image vide pour lui, jamais de "
-            "nouvel essai. Appel : subprocess.run([\"browse\", \"execute\", "
-            "\"--file\", \"-\", \"--timeoutMs\", \"45000\"], input=script, "
-            "capture_output=True, text=True, encoding=\"utf-8\", "
-            "errors=\"replace\", timeout=60), sans shell=True (--file - lit "
-            "le script sur stdin). Prends la dernière ligne de la sortie qui "
-            "commence par « { » et json.loads-la ; échec → aucune image. "
-            "Affiche un résumé court « produit → url ou (aucune) » ; aucune "
-            "URL inventée ; vide → pas de champ image. Script JS_IMAGES :\n"
-            + JS_IMAGES,
+            # Liste d'arguments : PowerShell/cmd abîment les guillemets du JSON.
+            f"exécution Python : print(subprocess.run([{python!r}, {images!r}, "
+            "json.dumps(produits)], capture_output=True, text=True, "
+            "encoding=\"utf-8\").stdout), produits = [{\"nom\", \"url_fiche\"}] "
+            "(url_fiche = page déjà consultée, \"\" sinon). Sortie « produit → url ou "
+            "(aucune) » ; aucune URL inventée ; (aucune) → pas de champ image.",
             "CARTES comparaison — chemin court, 5 exécutions au plus en tout : "
             "1 recherche, puis UNE fiche ouverte par produit (page officielle du "
             "fabricant d'abord, sinon un revendeur), lue avec browse snapshot ; "

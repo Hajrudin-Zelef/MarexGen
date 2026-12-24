@@ -4,6 +4,7 @@
 // en mode texte). Une ligne par étape, tail des dernières lignes de sortie,
 // clic = code + sortie complète.
 import { useState } from 'react'
+import { app } from '../wails'
 
 export const LANGUES_EXECUTABLES = new Set([
   'python', 'py', 'shell', 'bash', 'sh', 'powershell', 'ps1', 'cmd',
@@ -151,12 +152,14 @@ export function decouperEtapes(
 
 export function LigneEtape({ etape, lignesApercu }: { etape: Etape; lignesApercu: number }) {
   const [ouvert, setOuvert] = useState(false)
-  const nbResultats = /(\d+) résultat\(s\)/.exec(etape.sortie)?.[1]
-  const titre =
-    nbResultats && /Recherché/.test(etape.titre)
-      ? `${etape.titre} : ${nbResultats} résultat${Number(nbResultats) > 1 ? 's' : ''}`
-      : etape.titre
-  const erreur = etape.erreur || causeErreur(etape.sortie)
+  const nbResultats = /^(\d+) résultat\(s\)\s*$/m.exec(etape.sortie)?.[1]
+  const duree = /^Durée : (.+?)\s*$/m.exec(etape.sortie)?.[1]
+  const rechercheReussie = Boolean(nbResultats) && /Recherché/.test(etape.titre)
+  const titre = rechercheReussie
+    ? `${etape.titre} : ${nbResultats} résultat${Number(nbResultats) > 1 ? 's' : ''}${duree ? ` · ${duree}` : ''}`
+    : etape.titre
+  // Un extrait peut contenir « Error » ou « HTTP 404 » : pas un échec.
+  const erreur = etape.erreur || (rechercheReussie ? '' : causeErreur(etape.sortie))
   const icone = etape.enCours ? '⟳' : erreur ? '✗' : '✓'
   const tail =
     lignesApercu > 0 && etape.sortie
@@ -240,6 +243,89 @@ export function ListeEtapes({
       {etapes.map((etape, i) => (
         <LigneEtape key={i} etape={etape} lignesApercu={lignesApercu} />
       ))}
+    </div>
+  )
+}
+
+// Lot 14 : rangée « Sources consultées », construite par l'app depuis les
+// sorties web.py et les pages browse ouvertes. Aucun lien inventé.
+export interface SourceConsultee { titre: string; domaine: string; url: string }
+
+export function sourcesDesEtapes(etapes: Etape[]): SourceConsultee[] {
+  const vues = new Set<string>()
+  const sources: SourceConsultee[] = []
+  const ajouter = (titre: string, url: string) => {
+    if (!/^https?:\/\//.test(url) || vues.has(url)) return
+    vues.add(url)
+    let domaine = ''
+    try { domaine = new URL(url).hostname.replace(/^www\./, '') } catch { return }
+    sources.push({ titre: titre || domaine, domaine, url })
+  }
+  // Pendant un tour, toutes les sorties sont rattachées à la dernière étape :
+  // dès qu'une étape a lancé web.py, on lit donc les sorties de toutes.
+  const recherche = etapes.some((e) => /web\.py/.test(e.code))
+  for (const etape of etapes) {
+    if (recherche) {
+      const lignes = etape.sortie.split(/\r?\n/)
+      for (let i = 0; i < lignes.length; i++) {
+        const m = /^\[\d+\] (.+?)(?: — ([^\s]+))?$/.exec(lignes[i] ?? '')
+        if (!m) continue
+        // Titre, extrait (facultatif), URL : lignes indentées de 4 espaces.
+        for (const suite of [lignes[i + 1], lignes[i + 2]]) {
+          if (!suite?.startsWith('    ')) break
+          if (/^\s+https?:\/\/\S+$/.test(suite)) {
+            ajouter(m[1] ?? '', suite.trim())
+            break
+          }
+        }
+      }
+    }
+    if (/\bbrowse\b/.test(etape.code) && !etape.enCours) {
+      for (const brut of etape.code.match(/https?:\/\/[^\s"'`)\]<>\\]+/g) ?? []) {
+        const url = brut.replace(/[.,;:]+$/, '')
+        // URL à trous (f-string) ou page de résultats d'un moteur : pas une source.
+        if (/[{}]/.test(url) || /^https?:\/\/(www\.)?(google|bing|duckduckgo)\.[^/]+\/(search|\?|html)/.test(url)) continue
+        ajouter('', url)
+      }
+    }
+  }
+  return sources
+}
+
+function estLocal(domaine: string): boolean {
+  return domaine === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(domaine) ||
+    domaine.endsWith('.local') || !domaine.includes('.')
+}
+
+export function RangeeSources({ etapes }: { etapes: Etape[] }) {
+  const [deplie, setDeplie] = useState(false)
+  const [logosKo, setLogosKo] = useState<Set<string>>(new Set())
+  const sources = sourcesDesEtapes(etapes)
+  if (sources.length === 0) return null
+  const visibles = deplie ? sources : sources.slice(0, 6)
+  return (
+    <div className="rangee-sources" aria-label="Sources consultées">
+      {visibles.map((s) => (
+        <button key={s.url} type="button" className="source-carte" title={s.titre}
+          onClick={() => void app.OuvrirLien(s.url)}>
+          {!estLocal(s.domaine) && !logosKo.has(s.domaine) ? (
+            <img src={`https://${s.domaine}/favicon.ico`} alt="" loading="lazy"
+              referrerPolicy="no-referrer" width={16} height={16}
+              onError={() => setLogosKo((avant) => new Set(avant).add(s.domaine))} />
+          ) : (
+            <span className="source-lettre">{s.domaine.charAt(0).toUpperCase()}</span>
+          )}
+          <span className="source-texte">
+            <span className="source-titre">{s.titre}</span>
+            {s.titre !== s.domaine && <span className="source-domaine">{s.domaine}</span>}
+          </span>
+        </button>
+      ))}
+      {!deplie && sources.length > 6 && (
+        <button type="button" className="source-carte" onClick={() => setDeplie(true)}>
+          +{sources.length - 6}
+        </button>
+      )}
     </div>
   )
 }

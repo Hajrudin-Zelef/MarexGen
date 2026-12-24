@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import App from './App'
 import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
+import { RangeeSources, sourcesDesEtapes } from './components/Etapes'
 import { PARAMETRES_DEFAUT } from './parametres'
 
 // Double du seam Task 8 : les bindings en vi.fn() et un `souscrire` qui
@@ -22,6 +23,8 @@ vi.mock('./wails', () => ({
     NWSEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••wxyz' })),
     NWSSupprimer: vi.fn(async () => ({ enregistree: false })),
     NWSTester: vi.fn(async () => ({ ok: true, message: 'OK' })),
+    CacheStatut: vi.fn(),
+    CacheVider: vi.fn(),
     RelancerPont: vi.fn(),
     BasculerCompact: vi.fn(),
     CacherFenetre: vi.fn(),
@@ -3271,5 +3274,83 @@ describe('lot 13 : titre étape web.py', () => {
     const py = '# Étape : Recherche\nsubprocess.run([py, r"C:\\x\\web.py", "chercher", "q"])'
     expect(titreEtape(py, 'python')).toBe('Recherché sur le web')
     expect(titreEtape(py.replace('"chercher"', '"corpus"'), 'python')).toBe('Recherché dans ton corpus externe')
+  })
+})
+
+describe('lot 14 : sources consultées', () => {
+  const etape = (code: string, sortie = '', enCours = false) => ({ titre: '', code, sortie, enCours, erreur: '' })
+
+  it('rangée depuis la sortie web.py, doublons retirés, carte modèle masquée', async () => {
+    await connecter()
+    const contenu = [
+      '```python',
+      'import subprocess; subprocess.run(["python", "web.py", "chercher", "q"])',
+      '```',
+      'Voici la réponse.',
+      ':::carte',
+      '{"type":"sources","liens":[{"titre":"Carte du modèle","url":"https://exemple.com/a"}]}',
+      ':::',
+    ].join('\n')
+    emettre('session_chargee', {
+      titre: 'Sources',
+      messages: [
+        { role: 'assistant', content: contenu },
+        { role: 'computer', type: 'console', content:
+          '[1] Titre — avec tiret — exemple.com\n    extrait\n    https://exemple.com/a\n' +
+          '[2] Autre — exemple.com\n    https://exemple.com/a\nDurée : 1,2 s\n1 résultat(s)' },
+      ],
+    })
+    expect(await screen.findByText('Titre — avec tiret')).toBeTruthy()
+    expect(screen.getAllByText('exemple.com')).toHaveLength(1)
+    expect(screen.queryByText('Carte du modèle')).toBeNull()
+    fireEvent.click(screen.getByText('Titre — avec tiret'))
+    expect(app.OuvrirLien).toHaveBeenCalledWith('https://exemple.com/a')
+    fireEvent.click(screen.getByText(/1 étape/))
+    expect(screen.getByText(/Recherché sur le web : 1 résultat · 1,2 s/)).toBeTruthy()
+  })
+
+  it('sorties rattachées à la dernière étape, pages browse, liens douteux', () => {
+    const sources = sourcesDesEtapes([
+      etape('run("web.py")'),
+      etape(
+        'browse navigate https://canon.fr/x, https://www.google.com/search?q=a https://s.fr/{q}',
+        '[1] A — a.fr\r\n    extrait\r\n    https://a.fr/1\r\n[2] Sans lien\r\n    javascript:alert(1)\r\n[3] Coupé — c.fr\r\n    ext',
+      ),
+    ])
+    expect(sources.map((s) => s.url)).toEqual(['https://a.fr/1', 'https://canon.fr/x'])
+    expect(sourcesDesEtapes([etape('browse navigate https://a.fr', '', true)])).toEqual([])
+    expect(sourcesDesEtapes([etape('print("browser https://a.fr")')])).toEqual([])
+  })
+
+  it('6 cartes puis +N ; logo en échec → lettre ; adresse locale → aucune requête', () => {
+    const urls = ['http://192.168.1.5/x', ...Array.from({ length: 7 }, (_, i) => `https://s${i}.fr/`)]
+    const { container } = render(<RangeeSources etapes={[etape(`browse ${urls.join(' ')}`)]} />)
+    expect(container.querySelectorAll('.source-carte')).toHaveLength(7)
+    const logos = container.querySelectorAll('img')
+    expect(logos).toHaveLength(5)
+    expect(logos[0]?.getAttribute('src')).toBe('https://s0.fr/favicon.ico')
+    fireEvent.error(logos[0] as Element)
+    expect(container.querySelectorAll('img')).toHaveLength(4)
+    fireEvent.click(screen.getByText('+2'))
+    expect(container.querySelectorAll('.source-carte')).toHaveLength(8)
+  })
+
+  it('volet cache : taille affichée, vider, dossier refusé → le dossier actif reste affiché', async () => {
+    await connecter()
+    emettre('ok', { parametres: { ...PARAMETRES_DEFAUT }, source: 'ecriture' })
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    fireEvent.click(await screen.findByText('Paramètres'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Navigateur' }))
+    await waitFor(() => expect(app.CacheStatut).toHaveBeenCalled())
+    emettre('ok', { cache: { dossier: 'C:\\cache', taille: 2097152, fichiers: 3 } })
+    expect(await screen.findByText('C:\\cache — 3 recherches, 2,0 Mo')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Vider' }))
+    expect(app.CacheVider).toHaveBeenCalled()
+    vi.mocked(app.CacheStatut).mockClear()
+    vi.mocked(app.ChoisirDossierCorpus).mockResolvedValue({ valeur: 'Z:\\refus' })
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir un dossier…' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('cache_dossier', 'Z:\\refus'))
+    await waitFor(() => expect(app.CacheStatut).toHaveBeenCalled())
+    expect(screen.getByText(/C:\\cache/)).toBeTruthy()
   })
 })

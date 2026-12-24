@@ -331,6 +331,11 @@ def connecter(base):
     os.makedirs(dossier, exist_ok=True)
     conn = sqlite3.connect(base, timeout=15)
     conn.execute("PRAGMA busy_timeout = 15000")
+    try:  # lot 14 : mmap borné à la taille de la base (max 2 Go)
+        taille = os.path.getsize(base)
+        conn.execute(f"PRAGMA mmap_size = {min(taille, 2 * 1024 ** 3)}")
+    except OSError:
+        pass
     try:
         conn.execute("PRAGMA journal_mode = WAL")   # lectures pendant l'indexation
     except sqlite3.DatabaseError:

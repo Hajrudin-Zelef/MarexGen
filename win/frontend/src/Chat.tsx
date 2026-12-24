@@ -30,7 +30,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import VoletAutorisation from './components/VoletAutorisation'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
-import type { BrowseStatut, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
+import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { TailleContexte } from './components/BarreSaisie'
 import { ajouterFichiers, composerMessage } from './pieces'
 import type { Collage, Fichier } from './pieces'
@@ -230,6 +230,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [autorisation, setAutorisation] = useState<DemandeAutorisation | null>(null)
   const [depenses, setDepenses] = useState<Depenses | null>(null)
   const [coffre, setCoffre] = useState<boolean | null>(null)
+  const [cache, setCache] = useState<CacheInfo | null>(null)
   const [navigateurs, setNavigateurs] = useState<string[] | null>(null)
   const [browse, setBrowse] = useState<BrowseStatut | null>(null)
   const [partage, setPartage] = useState<PartageInfo | null>(null)
@@ -447,6 +448,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           setPermission(String(p.permission || 'lecture'))
           setWebSearch(Boolean(p.web_defaut))
         }
+        return
+      }
+      if (d.cache && typeof d.cache === 'object') {
+        const c = d.cache as Record<string, unknown>
+        setCache({ dossier: String(c.dossier ?? ''), taille: Number(c.taille) || 0, fichiers: Number(c.fichiers) || 0 })
         return
       }
       if (Array.isArray(d.modeles)) {
@@ -791,6 +797,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       app.CoffreStatut()
     }
   }, [panneau])
+
+  // Lot 14 : dossier et taille réels du cache, relus à chaque changement (le
+  // pont peut refuser un dossier : l'écran montre alors celui resté actif).
+  const dossierCache = parametres?.cache_dossier
+  useEffect(() => {
+    if (panneau !== 'parametres') return
+    // Après l'écriture du réglage en cours, sinon on lirait l'ancien dossier.
+    ecritureParametres.current = ecritureParametres.current
+      .then(() => app.CacheStatut())
+      .catch(() => undefined)
+  }, [panneau, dossierCache])
 
   // ── slash (lot 4) : la barre ne connaît que le texte ; l'analyse et
   // l'exécution vivent ici (bindings + panneaux + transcript). « //… »
@@ -1605,6 +1622,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 surBasculerSkill={basculerSkill}
                 depenses={depenses}
                 coffre={coffre}
+                cache={cache}
                 navigateurs={navigateurs}
                 browse={browse}
                 dictee={statutDictee}

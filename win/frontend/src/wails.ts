@@ -134,6 +134,8 @@ interface AppWails {
   OuvrirDossierCorpus(chemin: string): Promise<{ valeur?: string; erreur?: string }>
   OuvrirLien(url: string): Promise<void>
   ChoisirDossierCorpus(): Promise<{ valeur?: string; erreur?: string }>
+  CacheStatut(): Promise<void>
+  CacheVider(): Promise<void>
   RappelsManques(): Promise<RappelDu[]>
   ListerRappels(): Promise<void>
   AjouterRappel(quand: string, texte: string): Promise<void>
@@ -261,6 +263,8 @@ export const app: AppWails = {
   OuvrirDossierCorpus: (chemin) => bindings().OuvrirDossierCorpus(chemin),
   OuvrirLien: (url) => bindings().OuvrirLien(url),
   ChoisirDossierCorpus: () => bindings().ChoisirDossierCorpus(),
+  CacheStatut: () => bindings().CacheStatut(),
+  CacheVider: () => bindings().CacheVider(),
   RappelsManques: async () => (await bindings().RappelsManques()) ?? [],
   ListerRappels: () => bindings().ListerRappels(),
   AjouterRappel: (quand, texte) => bindings().AjouterRappel(quand, texte),

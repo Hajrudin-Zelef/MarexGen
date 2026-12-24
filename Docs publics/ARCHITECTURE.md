@@ -242,3 +242,5 @@ Lot 11g : cartes schema/liste/statuts/chiffres (limites par troncature, icone = 
 Lot 11h : bridge_securite.py (détection/masquage secrets, réserve de flux anti-coupure, garde fichiers protégés), Godmode /hajrudin vérifié par le pont (scrypt, blocage 3 échecs/5 min, défense attente_mot_de_passe), consignes strictes/Godmode.
 
 Lot 13 : src/web.py (chercher/corpus/profond), clé chiffrée DPAPI secrets/nws.cle transmise au pont (env MAREXGEN_NWS_CLE, masquage valeur exacte, garde renforcée), interrupteur nws_actif, rôles web rapide vs browse dans la consigne.
+
+Lot 14 : DATE/FRAÎCHEUR/CONSEIL RISQUÉ en tête des consignes, cache disque web.py (MAREXGEN_CACHE, 30 min/7 j, plafond 1 Go, --frais, secours daté, 2 questions en parallèle, gzip, délai 12 s + 1 nouvel essai), images.py hors consigne, corpus mmap + préchauffage, rangée Sources consultées construite par l'app.

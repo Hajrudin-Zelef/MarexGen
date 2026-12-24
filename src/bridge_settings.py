@@ -37,6 +37,8 @@ CLES = (
     "lignes_apercu",
     "nws_actif",
     "nws_url",
+    "cache_actif",
+    "cache_dossier",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -68,6 +70,8 @@ def parametres_defaut() -> dict:
         "lignes_apercu": 3,
         "nws_actif": True,
         "nws_url": "https://nws.neva-ci.pro",
+        "cache_actif": True,
+        "cache_dossier": "",
     }
 
 
@@ -147,6 +151,8 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "lignes_apercu": _entier("lignes_apercu", 0, 10),
         "nws_actif": brut.get("nws_actif") if isinstance(brut.get("nws_actif"), bool) else defauts["nws_actif"],
         "nws_url": (_texte(brut.get("nws_url")) or defauts["nws_url"]).strip()[:LONGUEUR_MAX_CHEMIN],
+        "cache_actif": brut.get("cache_actif") if isinstance(brut.get("cache_actif"), bool) else defauts["cache_actif"],
+        "cache_dossier": (_texte(brut.get("cache_dossier")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

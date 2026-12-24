@@ -110,6 +110,8 @@ def test_valeurs_valides_conservees():
         "lignes_apercu": 3,
         "nws_actif": True,
         "nws_url": "https://nws.neva-ci.pro",
+        "cache_actif": True,
+        "cache_dossier": "",
     }
 
 

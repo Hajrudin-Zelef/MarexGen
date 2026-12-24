@@ -15,7 +15,7 @@ import { masquerPropositions } from '../taches'
 import { app } from '../wails'
 import Accueil from './Accueil'
 import { Carte, carteNouvelleAContenu } from './Cartes'
-import { decouperEtapes, ListeEtapes, type Etape } from './Etapes'
+import { decouperEtapes, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -256,11 +256,12 @@ function decouperCartes(contenu: string): Segment[] {
   return segments
 }
 
-const BlocAssistantFige = memo(function BlocAssistantFige({ contenu }: { contenu: string }) {
+const BlocAssistantFige = memo(function BlocAssistantFige({ contenu, masquerSources = false }: { contenu: string; masquerSources?: boolean }) {
   return (
     <div className="bloc-message bloc-assistant">
       {decouperCartes(masquerPropositions(contenu)).map((segment, i) =>
         segment.genre === 'carte' ? (
+          masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           carteValide(segment.contenu) ? (
             <Carte key={i} source={segment.contenu} />
           ) : (
@@ -440,14 +441,16 @@ export default function Conversation({
             </div>
           ))}
           <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
+          <RangeeSources etapes={etapes} />
         </div>
       )
     }
     return (
       <div key={groupe.cle} className="reponse">
         <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={true} />
+        <RangeeSources etapes={etapes} />
         {textes.map((texte, i) => (
-          <BlocAssistantFige key={i} contenu={texte} />
+          <BlocAssistantFige key={i} contenu={texte} masquerSources={sourcesDesEtapes(etapes).length > 0} />
         ))}
         {groupe.messages.length > 0 && (
           <ActionsReponse

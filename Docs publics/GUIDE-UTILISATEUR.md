@@ -251,3 +251,8 @@ Comparaisons de produits : une fiche par produit avec photo, puis les différenc
 ## Recherche web rapide
 
 Paramètres › Navigateur › Recherche web : colle ta clé API (champ masqué), clique Tester puis Enregistrer. L'interrupteur « Recherche web rapide (NWS) » active/désactive l'usage sans effacer la clé. Activée : SAM cherche vite des sources et vérifie les faits ; le navigateur reste pour ouvrir les pages, agir sur les sites, comparer les produits et contrôler visuellement. Désactivée : navigateur pour tout.
+
+
+## Cache des recherches
+
+Paramètres › Navigateur › Cache des recherches : les réponses de recherche sont gardées sur le disque (30 minutes pour l'actualité/prix, 7 jours sinon) pour répondre plus vite. Interrupteur, dossier au choix, Vider (ne supprime que les réponses gardées). Demande « actualise » à SAM pour forcer une recherche fraîche. Les sources consultées s'affichent en cartes au-dessus de la réponse.
