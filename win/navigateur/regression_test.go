@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -281,5 +282,76 @@ func TestRepliLitLeFichierPuisLeSupprime(t *testing.T) {
 	}
 	if c.exec.aCommande("cancel") {
 		t.Fatal("enregistrement de SAM annulé")
+	}
+}
+
+// Essai Windows du 24/12 : page immobile pendant que SAM réfléchit, l'app
+// passait en secours (7 images en tout) alors que la vidéo marchait.
+func TestPageImmobileResteEnVideo(t *testing.T) {
+	c := nouvelleConfig(t)
+	c.exec.executer = func(_ context.Context, args []string) (string, error) {
+		switch args[0] {
+		case "tabs":
+			return tabsJSON(ongletJSON("42", false, c.t0.Add(time.Second), "https://sam.test", "SAM")), nil
+		case "recording":
+			if args[2] == "start" {
+				creerPartiel(t, c.temp, "test-uuid", jpegA)
+			}
+		}
+		return "", nil
+	}
+	g := c.gestionnaire() // secours après 80 ms sans aucune image
+	g.opts.DelaiImageFigee = 250 * time.Millisecond
+	g.DebutTour()
+	g.Texte("browse navigate https://sam.test\n")
+	attendre(t, "start", func() bool { return c.exec.aCommande("recording 42 start") })
+	time.Sleep(180 * time.Millisecond)
+	if c.exec.aCommande("screenshot") || c.exec.nbCommande("recording 42 start") != 1 {
+		t.Fatalf("page immobile prise pour une panne : %v", c.exec.liste())
+	}
+	attendre(t, "relance après un long silence", func() bool { return c.exec.nbCommande("recording 42 start") >= 2 })
+	if c.exec.aCommande("screenshot") {
+		t.Fatal("secours au lieu d'une relance")
+	}
+	g.FinTour("fin")
+	if !g.Attendre(time.Second) {
+		t.Fatal("goroutine restante")
+	}
+}
+
+func TestSecoursRevientEnVideo(t *testing.T) {
+	c := nouvelleConfig(t)
+	essais := 0
+	c.exec.executer = func(_ context.Context, args []string) (string, error) {
+		switch args[0] {
+		case "tabs":
+			return tabsJSON(ongletJSON("42", false, c.t0.Add(time.Second), "https://sam.test", "SAM")), nil
+		case "recording":
+			if args[2] == "start" {
+				essais++
+				if essais == 1 {
+					return "", errors.New("onglet occupé : https://sam.test")
+				}
+				creerPartiel(t, c.temp, "test-uuid", jpegA)
+			}
+		case "screenshot":
+			return string(jpegB), nil
+		}
+		return "", nil
+	}
+	g := c.gestionnaire()
+	g.opts.DelaiRetourVideo = 60 * time.Millisecond
+	g.DebutTour()
+	g.Texte("browse navigate https://sam.test\n")
+	attendre(t, "secours", func() bool { return c.exec.aCommande("screenshot 42") })
+	attendre(t, "retour vidéo", func() bool { return c.exec.nbCommande("recording 42 start") == 2 })
+	time.Sleep(40 * time.Millisecond)
+	g.FinTour("fin")
+	if !g.Attendre(time.Second) {
+		t.Fatal("goroutine restante")
+	}
+	bilan := strings.Join(c.col.journaux(), "")
+	if !strings.Contains(bilan, "démarrage refusé") || !strings.Contains(bilan, "mode video") || strings.Contains(bilan, "sam.test") {
+		t.Fatalf("bilan = %q", bilan)
 	}
 }

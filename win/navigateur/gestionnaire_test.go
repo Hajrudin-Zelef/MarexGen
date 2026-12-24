@@ -158,6 +158,7 @@ func (c *configTest) gestionnaire() *Gestionnaire {
 		Journal:              c.col.journal,
 		Maintenant:           func() time.Time { return c.t0 },
 		DelaiCommande:        300 * time.Millisecond,
+		DelaiDemarrage:       300 * time.Millisecond,
 		IntervalleVerif:      15 * time.Millisecond,
 		IntervalleLecture:    4 * time.Millisecond,
 		IntervalleScreenshot: 4 * time.Millisecond,

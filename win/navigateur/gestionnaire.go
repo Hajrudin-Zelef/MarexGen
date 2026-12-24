@@ -24,7 +24,11 @@ const (
 	defIntervalleMinImage   = 200 * time.Millisecond
 	defDelaiSansImage       = 3 * time.Second
 	defDureeRotation        = 60 * time.Second
+	defDelaiDemarrage       = 10 * time.Second
+	defDelaiImageFigee      = 15 * time.Second
+	defDelaiRetourVideo     = 10 * time.Second
 	delaiRechercheFichier   = 500 * time.Millisecond
+	retoursVideoMax         = 3
 	messagePause            = "Pause : à toi de jouer dans Chrome"
 )
 
@@ -105,6 +109,15 @@ func NouveauGestionnaire(opts Options) *Gestionnaire {
 	}
 	if opts.DureeRotation <= 0 {
 		opts.DureeRotation = defDureeRotation
+	}
+	if opts.DelaiDemarrage <= 0 {
+		opts.DelaiDemarrage = defDelaiDemarrage
+	}
+	if opts.DelaiImageFigee <= 0 {
+		opts.DelaiImageFigee = defDelaiImageFigee
+	}
+	if opts.DelaiRetourVideo <= 0 {
+		opts.DelaiRetourVideo = defDelaiRetourVideo
 	}
 	return &Gestionnaire{opts: opts, ids: map[string]bool{}}
 }
@@ -522,7 +535,10 @@ type Session struct {
 	dernierEnvoi   time.Time
 	derniereImage  time.Time
 	premiereImage  time.Time
-	nbImages       int
+	debutOnglet    time.Time // premier onglet suivi (mesure du délai)
+	imagesVideo    int
+	imagesSecours  int
+	causeSecours   string // jamais d'adresse, de titre ni de message brut
 }
 
 func (s *Session) reveiller() {
@@ -574,7 +590,11 @@ func (s *Session) commande(args ...string) (string, error) {
 }
 
 func (s *Session) commandeFond(args ...string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), s.opts.DelaiCommande)
+	return s.commandeDelai(s.opts.DelaiCommande, args...)
+}
+
+func (s *Session) commandeDelai(delai time.Duration, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), delai)
 	defer cancel()
 	_, err := s.g.executer(ctx, args...)
 	return err
@@ -609,7 +629,11 @@ func (s *Session) imagesEnAttente() {
 	if s.premiereImage.IsZero() {
 		s.premiereImage = time.Now()
 	}
-	s.nbImages++
+	if s.mode == "repli" {
+		s.imagesSecours++
+	} else {
+		s.imagesVideo++
+	}
 	s.dernierEnvoi = time.Now()
 	img := s.pendant
 	s.pendant = nil
@@ -635,7 +659,7 @@ func (s *Session) proposerImage(img []byte) {
 // en vol (délai max seulement) : un `start` coupé laisserait un enregistrement
 // actif dans Chrome sans que l'app le sache.
 func (s *Session) demarrerEnregistrement(tab string) error {
-	err := s.commandeFond("recording", tab, "start", "--path", s.chemin,
+	err := s.commandeDelai(s.opts.DelaiDemarrage, "recording", tab, "start", "--path", s.chemin,
 		"--frameRate", "10", "--quality", "50")
 	if err != nil {
 		// Notre fichier existe : `start` a pris effet malgré l'erreur (délai
@@ -696,10 +720,16 @@ func (s *Session) derouler() {
 		}
 		delai := "-"
 		if !s.premiereImage.IsZero() {
-			delai = fmt.Sprintf("%d ms", s.premiereImage.Sub(s.debut).Milliseconds())
+			delai = fmt.Sprintf("%d ms après l'onglet (%d ms en tout)",
+				s.premiereImage.Sub(s.debutOnglet).Milliseconds(),
+				s.premiereImage.Sub(s.debut).Milliseconds())
 		}
-		s.g.journal(fmt.Sprintf("navigateur direct : 1re image %s · %d images · mode %s · arrêt %s",
-			delai, s.nbImages, modeLog, cause))
+		secours := ""
+		if s.causeSecours != "" {
+			secours = " · secours : " + s.causeSecours
+		}
+		s.g.journal(fmt.Sprintf("navigateur direct : 1re image %s · %d images vidéo, %d secours en %d s · mode %s%s · arrêt %s",
+			delai, s.imagesVideo, s.imagesSecours, int(time.Since(s.debut).Seconds()), modeLog, secours, cause))
 		s.g.finSession(s, coupe)
 	}()
 
@@ -718,7 +748,18 @@ func (s *Session) derouler() {
 	var onglet *Onglet
 	var derniereVerif time.Time
 	verifier := true
-	var debutVideo, dernieresDonnees time.Time
+	var debutVideo, dernieresDonnees, debutSecours time.Time
+	var imageRecue bool // au moins une image depuis ce `recording start`
+	var retoursVideo int
+	secours := func(raison string) {
+		s.mode = "repli"
+		s.causeSecours = raison
+		s.pendant = nil
+		s.extracteur = ExtracteurJPEG{}
+		s.partial = ""
+		s.offset = 0
+		debutSecours = time.Now()
+	}
 	var dernierEssaiScreenshot time.Time
 	var echecsTabs int
 	var echecsScreenshot int
@@ -815,6 +856,9 @@ func (s *Session) derouler() {
 				}
 				onglet = choix
 				s.onglet = choix
+				if s.debutOnglet.IsZero() {
+					s.debutOnglet = time.Now()
+				}
 				s.mode = ""
 				s.pendant = nil
 				s.extracteur = ExtracteurJPEG{}
@@ -871,13 +915,7 @@ func (s *Session) derouler() {
 
 		if s.mode == "" {
 			if etat.repliForce {
-				s.mode = "repli"
-				s.emettre(Evenement{
-					Etat:    "actif",
-					Titre:   onglet.Nom(),
-					Domaine: DomaineDe(onglet.URL),
-					Image:   "",
-				})
+				secours("SAM enregistre")
 			} else {
 				uuid := s.opts.UUID()
 				if uuid == "" {
@@ -896,12 +934,14 @@ func (s *Session) derouler() {
 				if err != nil {
 					// Déjà un enregistrement (celui de SAM) ou échec : repli
 					// sans jamais annuler l'enregistrement en cours.
-					s.mode = "repli"
-					s.extracteur = ExtracteurJPEG{}
-					s.partial = ""
-					s.offset = 0
+					if errors.Is(err, context.DeadlineExceeded) {
+						secours("démarrage trop long")
+					} else {
+						secours("démarrage refusé")
+					}
 				} else {
 					s.mode = "video"
+					imageRecue = false
 					debutVideo = time.Now()
 					s.derniereImage = time.Now()
 					s.extracteur = ExtracteurJPEG{}
@@ -941,21 +981,33 @@ func (s *Session) derouler() {
 					s.offset += int64(n)
 					dernieresDonnees = time.Now()
 					if img := s.extracteur.Ajouter(donnees); img != nil {
+						imageRecue = true
 						s.proposerImage(img)
 					}
 				}
 			}
 			s.imagesEnAttente()
-			if time.Since(s.derniereImage) >= s.opts.DelaiSansImage {
+			// Une page immobile n'envoie plus d'image : ce n'est pas une panne,
+			// la vidéo reste. Le secours est pour une vidéo jamais partie.
+			if imageRecue && time.Since(s.derniereImage) >= s.opts.DelaiImageFigee {
 				s.annulerEnregistrement(onglet.Tab)
-				s.mode = "repli"
-				s.pendant = nil
+				s.mode = ""
+				continue
+			}
+			if !imageRecue && time.Since(s.derniereImage) >= s.opts.DelaiSansImage {
+				s.annulerEnregistrement(onglet.Tab)
+				secours("aucune image")
 				echecsScreenshot = 0
 				dernierEssaiScreenshot = time.Time{}
 				continue
 			}
 		} else if s.mode == "repli" {
 			s.imagesEnAttente()
+			if !etat.repliForce && retoursVideo < retoursVideoMax && time.Since(debutSecours) >= s.opts.DelaiRetourVideo {
+				retoursVideo++
+				s.mode = ""
+				continue
+			}
 			if time.Since(dernierEssaiScreenshot) >= s.opts.IntervalleScreenshot {
 				dernierEssaiScreenshot = time.Now()
 				// browse écrit l'image dans un fichier (--output) : le nôtre,

@@ -40,4 +40,7 @@ type Options struct {
 	IntervalleMinImage   time.Duration // 5 images/s au plus
 	DelaiSansImage       time.Duration // bascule repli si aucune image (3 s)
 	DureeRotation        time.Duration // nouveau fichier (60 s)
+	DelaiDemarrage       time.Duration // délai max de `recording start` (10 s)
+	DelaiImageFigee      time.Duration // vidéo muette : enregistrement relancé (15 s)
+	DelaiRetourVideo     time.Duration // en secours : nouvel essai de la vidéo (10 s)
 }

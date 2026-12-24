@@ -26,6 +26,9 @@ func (e *executeurCLI) Executer(ctx context.Context, args ...string) (string, er
 	cmd.Stdout = &sortie
 	cmd.Stderr = &erreur
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		if ctx.Err() != nil {
+			return "", ctx.Err() // Windows rend « exit status 1 » pour un délai dépassé
+		}
 		msg := strings.TrimSpace(erreur.String())
 		if msg != "" {
 			return "", fmt.Errorf("%w : %s", err, msg)
