@@ -48,6 +48,35 @@ MOTS_VIDES_RELANCE = {"dernier", "derniers", "derniere", "dernieres",
                       "le", "la", "les", "un", "une", "des", "du", "de", "sur",
                       "pour", "avec", "dans", "the", "about", "on", "of"}
 
+# Lot 14h : mots vides du filtre de pertinence (français + anglais). Ensemble
+# distinct : MOTS_VIDES_RELANCE n'est pas modifié (relance simplifiée).
+MOTS_VIDES_FILTRE = {
+    # français : articles, pronoms, prépositions, mots de question, être/avoir/faire
+    "le", "la", "les", "un", "une", "des", "du", "de", "d", "au", "aux", "et",
+    "ou", "a", "en", "dans", "sur", "pour", "par", "avec", "sans", "chez",
+    "vers", "entre", "comme", "mais", "donc", "car", "que", "qui", "quoi",
+    "dont", "quand", "comment", "pourquoi", "combien", "quel", "quelle",
+    "quels", "quelles", "est", "sont", "etre", "suis", "es", "sommes",
+    "etes", "ai", "as", "avons", "avez", "ont", "avoir", "fait", "faire",
+    "fais", "font", "je", "tu", "il", "elle", "on", "nous", "vous", "ils",
+    "elles", "me", "te", "se", "lui", "leur", "leurs", "mon", "ma", "mes",
+    "ton", "ta", "tes", "son", "sa", "ses", "notre", "nos", "votre", "vos",
+    "ce", "cet", "cette", "ces", "cela", "ca", "ceci", "moi", "toi", "pas",
+    "plus", "moins", "tres", "bien", "tout", "tous", "toute", "toutes",
+    "aussi", "encore", "deja", "meilleur", "meilleure", "meilleurs",
+    "meilleures", "prix", "tarif", "tarifs", "cout", "coute", "cher", "chers",
+    # anglais
+    "the", "an", "of", "to", "in", "on", "for", "and", "or", "with",
+    "without", "is", "are", "was", "were", "be", "been", "being", "am", "do",
+    "does", "did", "have", "has", "had", "i", "you", "he", "she", "it", "we",
+    "they", "my", "your", "his", "her", "our", "their", "this", "that",
+    "these", "those", "what", "which", "who", "whom", "whose", "when",
+    "where", "why", "how", "best", "price", "prices", "cost", "cheap",
+    "cheapest", "top", "good", "new", "latest", "about", "from", "by", "at",
+    "as", "not", "no", "yes", "much", "many", "some", "any", "find", "search",
+    "buy", "need", "want",
+}
+
 
 # ── garde de redirection (lot 14b) : jamais une clé vers un autre domaine ────
 class _GardeDomaine(urllib.request.HTTPRedirectHandler):
@@ -486,6 +515,64 @@ def _simplifier(question):
     return " ".join(mots)
 
 
+# ── lot 14h : filtre de pertinence (route « chercher » seulement) ─────────────
+def _mots_utiles(question):
+    """Mots utiles de la question : _simple, sans MOTS_ACTUALITE,
+    MOTS_VIDES_RELANCE, MOTS_VIDES_FILTRE, années seules ni petits nombres
+    (« top 5 » : un chiffre isolé se trouve partout) ; 3 lettres au moins ou
+    contenant un chiffre (C3530). Dédupliqués, ordre conservé."""
+    utiles, vus = [], set()
+    for mot in re.findall(r"[a-z0-9]+", _simple(question)):
+        if mot in MOTS_VIDES_RELANCE or mot in MOTS_ACTUALITE \
+                or mot in MOTS_VIDES_FILTRE:
+            continue
+        # Année seule ou petit nombre ; « 3530 » reste une référence.
+        if re.fullmatch(r"(?:19|20)\d{2}|\d{1,2}", mot):
+            continue
+        if len(mot) < 3 and not any(ch.isdigit() for ch in mot):
+            continue
+        if mot not in vus:
+            vus.add(mot)
+            utiles.append(mot)
+    return utiles
+
+
+def _mot_dans_champ(mot, champ):
+    """Vrai si `mot` (déjà _simple) correspond dans `champ` (_simple) :
+    - référence avec un chiffre : sans espaces ni tirets, en partie de mot
+      (C3530 trouve « iR-ADV C3530i » et « C 3530 ») ;
+    - 6 lettres ou plus : ses 5 premières lettres au DÉBUT d'un mot ;
+    - 3 à 5 lettres (ou A4, C5) : mot entier, « s » ou « x » final accepté."""
+    if len(mot) >= 3 and any(ch.isdigit() for ch in mot):
+        compact = re.sub(r"[\s-]+", "", mot)
+        return bool(compact) and compact in re.sub(r"[\s-]+", "", champ)
+    if len(mot) >= 6:
+        prefixe = re.escape(mot[:5])
+        return re.search(r"(?<![a-z0-9])" + prefixe, champ) is not None
+    motif = r"(?<![a-z0-9])" + re.escape(mot) + r"[sx]?(?![a-z0-9])"
+    return re.search(motif, champ) is not None
+
+
+def _filtrer_pertinents(sources, question):
+    """Garde les résultats dont le titre, l'extrait ou l'URL contient au moins
+    un mot utile. Sécurité : aucun mot utile, ou tout écarté → liste d'origine.
+    Ne provoque ni nouvelle recherche ni passage au moteur suivant."""
+    if not sources:
+        return sources
+    mots = _mots_utiles(question)
+    if not mots:
+        return sources
+    gardes = []
+    for s in sources:
+        if not isinstance(s, dict):
+            continue
+        champ = _simple(" ".join(str(s.get(c) or "")
+                                 for c in ("titre", "extrait", "url")))
+        if any(_mot_dans_champ(m, champ) for m in mots):
+            gardes.append(s)
+    return gardes if gardes else sources
+
+
 def _chercher_une(route, question, n, frais, echeance=None):
     """(sources, synthese, entete_cache, erreur) pour une question.
 
@@ -583,7 +670,10 @@ def _chercher_une(route, question, n, frais, echeance=None):
                 erreurs.append("service injoignable ou délai dépassé")
             continue
         # Certains moteurs ignorent n (SearXNG, Jina) : on coupe ici.
-        trouve = _limiter_par_site(_parser(nom, reponse))[:n]
+        # Lot 14h : filtre de pertinence d'abord (un hors-sujet ne prend pas la
+        # place d'un bon résultat du même site), puis limite par site et [:n].
+        trouve = _limiter_par_site(
+            _filtrer_pertinents(_parser(nom, reponse), question))[:n]
         if trouve:
             synthese = ""
             if isinstance(reponse, dict):
@@ -606,8 +696,8 @@ def _chercher_une(route, question, n, frais, echeance=None):
             try:
                 reponse = _appeler(premier["nom"], premier, simplifiee, n,
                                    fraicheur, True, delai, 1)
-                trouve = _limiter_par_site(
-                    _parser(premier["nom"], reponse))[:n]
+                trouve = _limiter_par_site(_filtrer_pertinents(
+                    _parser(premier["nom"], reponse), question))[:n]
                 if trouve:
                     synthese = ""
                     if isinstance(reponse, dict):

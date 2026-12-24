@@ -64,6 +64,7 @@ export type EvenementScrollback =
   | { type: 'tourFin'; meta: MetaTour }
   | { type: 'suiteProposee' }
   | { type: 'erreur'; message: string }
+  | { type: 'refus'; message: string }
   | { type: 'crash'; tentative: number }
   | { type: 'sessionChargee' }
   | { type: 'chargerTranscript'; messages: MessageTranscript[] }
@@ -217,6 +218,10 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
 
     case 'erreur':
       return blocFige(etat, 'erreur', evenement.message)
+
+    case 'refus':
+      // Lot 14h : choix de l'utilisateur, pas une panne ; le tour finit normalement.
+      return blocFige(etat, 'refus', evenement.message)
 
     case 'crash':
       // §7.7 : relance auto + session rechargée — jamais un crash muet.

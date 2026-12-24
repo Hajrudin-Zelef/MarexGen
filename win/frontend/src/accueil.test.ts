@@ -14,16 +14,24 @@ describe('lot 14f : salutation et raccourcis de l’accueil', () => {
     expect(salutation(22, 'Awa')).toBe('Bonsoir, Awa')
   })
 
-  it('libellés du brief ; textes insérés dans la barre (précision 6)', () => {
+  it('lot 14h : 4 cartes (libellé, détail) et textes insérés dans la barre', () => {
     expect(RACCOURCIS_ACCUEIL.map((r) => r.libelle)).toEqual([
       'Chercher dans mes documents',
       'Comparer des produits',
       'État de mon PC',
+      'Naviguer vers…',
+    ])
+    expect(RACCOURCIS_ACCUEIL.map((r) => r.detail)).toEqual([
+      'Trouver une réponse dans le corpus',
+      'Prix, caractéristiques, photos',
+      'Disque, mémoire, services',
+      'Ouvrir une page avec le navigateur',
     ])
     expect(RACCOURCIS_ACCUEIL.map((r) => r.texte)).toEqual([
       'Cherche dans mes documents : ',
       'Compare ces produits : ',
       "Quel est l'état de mon PC ?",
+      'Naviguer vers ',
     ])
   })
 })

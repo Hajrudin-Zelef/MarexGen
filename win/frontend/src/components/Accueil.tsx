@@ -1,19 +1,22 @@
-// Accueil (lot 14f) : « Bonjour » / « Bonsoir » (selon l'heure locale, prénom seulement
-// s'il est réglé) et 3 raccourcis arrondis qui remplissent la barre de saisie sans
-// envoyer. Les anciennes cartes sont parties, pas leurs fonctions :
+// Accueil (lot 14f, cartes 14h) : « Bonjour » / « Bonsoir » (selon l'heure locale,
+// prénom seulement s'il est réglé) et 4 cartes de raccourcis qui remplissent la
+// barre de saisie sans envoyer. Les anciennes cartes sont parties, pas leurs fonctions :
 // « Nouvelle session » reste dans la colonne de gauche et /nouvelle,
 // « Compacter le contexte » dans le panneau Contexte et /compact, les
 // commandes / partout.
 export interface RaccourciAccueil {
   libelle: string
+  detail: string
   texte: string
 }
 
-// Libellés des boutons (brief) ; textes insérés dans la barre (précision 6).
+// Lot 14h : 4 cartes de l'accueil (titre + une ligne d'explication) ; textes
+// insérés dans la barre sans envoyer.
 export const RACCOURCIS_ACCUEIL: RaccourciAccueil[] = [
-  { libelle: 'Chercher dans mes documents', texte: 'Cherche dans mes documents : ' },
-  { libelle: 'Comparer des produits', texte: 'Compare ces produits : ' },
-  { libelle: 'État de mon PC', texte: "Quel est l'état de mon PC ?" },
+  { libelle: 'Chercher dans mes documents', detail: 'Trouver une réponse dans le corpus', texte: 'Cherche dans mes documents : ' },
+  { libelle: 'Comparer des produits', detail: 'Prix, caractéristiques, photos', texte: 'Compare ces produits : ' },
+  { libelle: 'État de mon PC', detail: 'Disque, mémoire, services', texte: "Quel est l'état de mon PC ?" },
+  { libelle: 'Naviguer vers…', detail: 'Ouvrir une page avec le navigateur', texte: 'Naviguer vers ' },
 ]
 
 // « Bonjour » de 5 h à 18 h, sinon « Bonsoir » ; prénom vide = sans prénom.
@@ -31,15 +34,17 @@ export default function Accueil({ prenom, surRaccourci }: {
   return (
     <div className="accueil-hero">
       <h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>
-      <div className="accueil-raccourcis">
+      <div className="grille-cartes">
         {RACCOURCIS_ACCUEIL.map((raccourci) => (
           <button
             key={raccourci.libelle}
             type="button"
-            className="raccourci-arrondi"
+            className="carte-raccourci"
+            aria-label={raccourci.libelle}
             onClick={() => surRaccourci(raccourci.texte)}
           >
-            {raccourci.libelle}
+            <span className="carte-titre">{raccourci.libelle}</span>
+            <span className="carte-detail">{raccourci.detail}</span>
           </button>
         ))}
       </div>

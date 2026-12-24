@@ -68,3 +68,23 @@ describe('indicateur de mode au-dessus de la barre (CSS)', () => {
     expect(chatCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.indicateur-mode \{ transition: none; \}/)
   })
 })
+
+describe('lot 14h : accueil en cartes et ligne de mode', () => {
+  it('grille 2×2, une colonne sous 520 px, compact = titre seul', () => {
+    expect(chatCss).toMatch(/\.grille-cartes \{\s*display: grid;\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/)
+    expect(chatCss).toMatch(/@media \(max-width: 520px\) \{\s*\.grille-cartes \{\s*grid-template-columns: 1fr;/)
+    expect(chatCss).toMatch(/\.ecran-chat\.compact \.carte-raccourci \.carte-detail \{\s*display: none;/)
+  })
+
+  it('Chat | Agent sur la ligne du mode, indicateur toujours non cliquable', () => {
+    expect(chatCss).toMatch(/\.ligne-mode \{[^}]*display: flex;[^}]*justify-content: space-between;/)
+    expect(chatCss).toMatch(/\.indicateur-mode \{[^}]*pointer-events: none;/)
+    expect(chatCss).toMatch(/\.modes-barre \{[^}]*justify-content: flex-end;/)
+    // plus de boutons sous la barre de l'accueil (margin-top: 10px retiré)
+    expect(chatCss).not.toMatch(/\.modes-barre \{[^}]*margin-top: 10px;/)
+  })
+
+  it('session active : fond léger + barre --accent à gauche', () => {
+    expect(chatCss).toMatch(/\.session-item\.actif \{[^}]*color-mix\(in srgb, var\(--accent\) 10%, transparent\);[^}]*inset 3px 0 0 var\(--accent\);/s)
+  })
+})

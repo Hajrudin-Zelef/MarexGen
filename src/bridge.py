@@ -452,13 +452,25 @@ class Pont:
             self.arret_planificateur.set()
             patches["desappliquer"]()
 
+    @staticmethod
+    def _session_est_resume(session):
+        """Lot 14h : session du résumé du matin (champ resume_matin, ou ancien
+        résumé reconnu par son titre)."""
+        if not isinstance(session, dict):
+            return False
+        if session.get("resume_matin"):
+            return True
+        return str(session.get("titre") or "").startswith("Résumé du matin —")
+
     def restaurer_session_ouverte(self):
-        """Au démarrage : la session la plus récente est rechargée (spec §7.7) ;
-        sans session, une vierge est préparée (checkpointée au premier tour)."""
+        """Au démarrage : la session la plus récente est rechargée (spec §7.7),
+        SAUF si c'est un résumé du matin (lot 14h) : une vierge est alors
+        préparée, non enregistrée tant qu'aucun message n'est envoyé (deux
+        lancements vides = aucune nouvelle session)."""
         entrees = self.sessions.lister()
         if entrees:
             session = self.sessions.lire(entrees[0]["id"])
-            if session is not None:
+            if session is not None and not self._session_est_resume(session):
                 self.activer_session(session)
                 return
         self.session_active = self.sessions.creer()
@@ -953,7 +965,10 @@ class Pont:
             return
         ecriture = semble_ecriture(code, langage)
         permission = self.parametres.get("permission") or "lecture"
-        mode = self.parametres.get("mode_agent") or "agent"
+        # Lot 14h : mode figé au début du tour ; un clic sur Chat | Agent pendant
+        # la réponse vaut pour le message suivant.
+        mode = (getattr(self, "mode_tour", None)
+                or self.parametres.get("mode_agent") or "agent")
         if sensible:
             besoin = True
         elif mode == "chat":
@@ -982,7 +997,9 @@ class Pont:
         self.etat_pont["autorisation_event"] = evenement
         self.emettre(demande)
         defaut_refus = {"autoriser": False, "session": False, "elever": False}
+        delai_depasse = False
         if not evenement.wait(timeout=self.DELAI_AUTORISATION):
+            delai_depasse = True
             # Délai dépassé : REFUS explicite — le défaut autoriser=True du
             # pop() ci-dessous ne doit JAMAIS s'appliquer sur un délai.
             self.etat_pont.pop("autorisation_event", None)
@@ -1013,21 +1030,30 @@ class Pont:
             # pour ne PAS entrer dans le chemin « double Échap → proposer suite »
             # (réservé aux générations interrompues) — arrêt net, tour terminé.
             self.etat.annule.clear()
-        if self.sortie is not None:
-            self.sortie.ligne_propre("  ⛔ Écriture refusée par la permission — non exécutée.")
+        # Lot 14h : message visible une seule fois dans le chat (l'ancien
+        # ligne_propre tombait dans la console d'étape repliée → invisible).
+        # Événement à part : un refus voulu n'est ni une panne ni la fin du tour.
+        self.emettre({"name": "refus", "message": (
+            "Pas de réponse : ce code n'a pas été exécuté." if delai_depasse
+            else "Action refusée : ce code n'a pas été exécuté.")})
         raise agent_chat.Annule()
 
     def elever_permissions(self):
-        """Élévation du volet : permission → ecriture et mode → agent, persistés
-        en UNE écriture atomique (pas d'état mixte si le disque échoue)."""
+        """Élévation du volet : mode → agent, et permission → ecriture SEULEMENT
+        si elle était sur lecture (lot 14h : en Auto, passer en Agent laisse
+        Auto). Persisté en UNE écriture atomique."""
+        if self.tour_actif:
+            self.mode_tour = "agent"        # vaut aussi pour la suite de CE tour
         try:
             valeurs = self.parametres_store.charger(skills=skills_disponibles())
-            valeurs["permission"] = "ecriture"
             valeurs["mode_agent"] = "agent"
+            if valeurs.get("permission") == "lecture":
+                valeurs["permission"] = "ecriture"
             self.parametres = self.parametres_store.ecrire(valeurs)
         except Exception as e:      # noqa : un disque en échec n'annule pas l'autorisation
-            self.parametres["permission"] = "ecriture"
             self.parametres["mode_agent"] = "agent"
+            if self.parametres.get("permission") == "lecture":
+                self.parametres["permission"] = "ecriture"
             self.emettre({"name": "erreur",
                           "message": f"paramètres non enregistrés : {e}"})
 
@@ -1653,6 +1679,7 @@ class Pont:
                 maintenant, a_faire, self.dossier_app, self.rappels_du_jour(maintenant))
             session = self.sessions.creer()
             session["titre"] = "Résumé du matin — " + maintenant.strftime("%d/%m/%Y")
+            session["resume_matin"] = True
             self.activer_session(session)
             self.tour_resume = True
             try:
@@ -2551,6 +2578,7 @@ class Pont:
             "\n\nCONSIGNES APP :\n" + "\n".join("- " + l for l in lignes))
 
     def faire_tour(self, texte, cid=None, resume=False):
+        self.mode_tour = self.parametres.get("mode_agent") or "agent"
         self.tour_actif = True
         self.tour_thread = threading.get_ident()
         self.tour_epoque = self.epoque_tour
@@ -2604,7 +2632,8 @@ class Pont:
                 meta["arrete"] = True
             self.cumuler_depense(meta)
             self.checkpointer(texte)
-            fin = {"name": "tour_fin", "meta": meta, "tour": cid}
+            fin = {"name": "tour_fin", "meta": meta, "tour": cid,
+                   "session": (self.session_active or {}).get("id")}
             if resume:
                 fin["resume_matin"] = True
             self.emettre(fin)
@@ -2621,6 +2650,7 @@ class Pont:
         finally:
             if self.epoque_tour == epoque:
                 self.tour_actif = False
+                self.mode_tour = None
             else:
                 # zombie qui sort : son ident peut être recyclé par le
                 # prochain thread de tour, on le retire de la liste muette

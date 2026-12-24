@@ -12,6 +12,7 @@ import PoigneeRedim from './PoigneeRedim'
 
 interface SidebarProps {
   sessions: SessionInfo[]
+  sessionActive?: string | null
   panneauActif: Panneau
   surPanneau: (panneau: Panneau) => void
   surNouvelleSession: () => void
@@ -57,11 +58,13 @@ const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> 
 
 function SessionItem({
   session,
+  actif,
   surOuvrir,
   surSupprimer,
   surRenommer,
 }: {
   session: SessionInfo
+  actif: boolean
   surOuvrir: (id: string) => void
   surSupprimer: (id: string) => void
   surRenommer: (id: string, titre: string) => void
@@ -94,15 +97,19 @@ function SessionItem({
       </li>
     )
   }
+  const titre = session.titre || 'Nouvelle session'
   return (
-    <li className="session-item">
+    <li
+      className={`session-item${actif ? ' actif' : ''}`}
+      aria-current={actif ? 'true' : undefined}
+    >
       <button type="button" className="session-titre" onClick={() => surOuvrir(session.id)}>
-        {session.titre || 'Sans titre'}
+        {titre}
       </button>
       <button
         type="button"
         className="bouton-session"
-        aria-label={`Renommer ${session.titre || 'cette session'}`}
+        aria-label={`Renommer ${titre}`}
         onClick={() => setEdition(true)}
       >
         ✎
@@ -110,7 +117,7 @@ function SessionItem({
       <button
         type="button"
         className="bouton-session"
-        aria-label={`Supprimer ${session.titre || 'cette session'}`}
+        aria-label={`Supprimer ${titre}`}
         onClick={() => surSupprimer(session.id)}
       >
         ✕
@@ -132,6 +139,7 @@ function IconeActualiser() {
 
 export default function Sidebar({
   sessions,
+  sessionActive = null,
   panneauActif,
   surPanneau,
   surNouvelleSession,
@@ -208,6 +216,7 @@ export default function Sidebar({
             <SessionItem
               key={session.id}
               session={session}
+              actif={session.id === sessionActive}
               surOuvrir={surOuvrirSession}
               surSupprimer={surDemanderSuppression}
               surRenommer={surRenommerSession}

@@ -3,7 +3,7 @@
 // et les sorties rattachées à la dernière étape ouverte (étapes séquentielles
 // en mode texte). Une ligne par étape, tail des dernières lignes de sortie,
 // clic = code + sortie complète.
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { app } from '../wails'
 
 export const LANGUES_EXECUTABLES = new Set([
@@ -21,6 +21,51 @@ export interface Etape {
   sortie: string
   enCours: boolean
   erreur: string
+  phraseAvant?: string // lot 14h : phrase de travail affichée au-dessus de l'étape
+}
+
+// ── Lot 14h : phrase de travail (affichage seulement) ───────────────────────
+export interface ContextePhraseTravail {
+  suiviEtape: boolean
+  texteApres: boolean
+  arrete?: boolean
+}
+
+const MOTS_INTERDITS_PHRASE = [
+  'supprim', 'effac', 'risque', 'attention', 'definiti', 'irreversible', 'envoy', 'envoi', 'pay', 'pai',
+]
+
+function sansAccents(texte: string): string {
+  return texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
+// Règle exacte du brief 14h : texte court (<= 200 car., 1 ou 2 phrases)
+// commençant par une tournure de travail, sans chiffre, « ? », gras, chemin de
+// fichier, carte, titre, liste, tableau, lien, fence ni mot à risque. Au
+// moindre doute, false : le texte reste dans la réponse.
+export function estPhraseDeTravail(texte: string, ctx: ContextePhraseTravail): boolean {
+  if (!ctx.suiviEtape || !ctx.texteApres || ctx.arrete) return false
+  const t = texte.trim()
+  if (!t || t.length > 200) return false
+  const commence =
+    /^je\b/i.test(t) ||
+    /^j['’]/i.test(t) ||
+    /^(?:d['’]accord|ok|bien|maintenant|ensuite)\s*[,:;.!-]?\s*(?:je\b|j['’])/i.test(t) ||
+    /^voyons\b/i.test(t) ||
+    /^un instant\b/i.test(t)
+  if (!commence) return false
+  if (/\d/.test(t) || t.includes('?') || /\*\*|__/.test(t)) return false
+  if (/```|:::\s*carte\b/i.test(t)) return false
+  if (/^\s{0,3}#{1,6}\s/m.test(t)) return false
+  if (/^\s*(?:[-*+]|\d+[.)])\s+/m.test(t)) return false
+  if (t.includes('|')) return false
+  if (/\[[^\]]*\]\([^)]*\)|<https?:\/\/|https?:\/\//i.test(t)) return false
+  if (/(?:[A-Za-z]:[\\/]|(?:^|\s)(?:\.{1,2}\/|~\/|\/)\S+|\b[\w.-]+[\\/][\w.-]+|\b[\w-]+\.(?:py|js|ts|tsx|jsx|json|txt|md|csv|pdf|docx|xlsx|log|ini|cfg|toml|ya?ml|html|css|exe|bat|ps1|sh|zip|png|jpe?g|gif|svg)\b)/i.test(t)) return false
+  if (/^\s*[>*_#•-]*\s*(?:t[âa]che\s+propos[ée]e|choix)\s*:/im.test(t)) return false
+  const norm = sansAccents(t)
+  if (MOTS_INTERDITS_PHRASE.some((m) => norm.includes(m))) return false
+  const phrases = t.split(/[.!?…]+(?=\s|$)/).map((p) => p.trim()).filter(Boolean)
+  return phrases.length >= 1 && phrases.length <= 2
 }
 
 function domaineDe(url: string): string {
@@ -241,7 +286,10 @@ export function ListeEtapes({
         </button>
       )}
       {etapes.map((etape, i) => (
-        <LigneEtape key={i} etape={etape} lignesApercu={lignesApercu} />
+        <Fragment key={i}>
+          {etape.phraseAvant && <div className="etape-phrase">{etape.phraseAvant}</div>}
+          <LigneEtape etape={etape} lignesApercu={lignesApercu} />
+        </Fragment>
       ))}
     </div>
   )

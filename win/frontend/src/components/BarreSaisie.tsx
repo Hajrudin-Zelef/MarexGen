@@ -720,12 +720,33 @@ export default function BarreSaisie({
           ))}
         </div>
       )}
-      <div
-        className={`indicateur-mode ${permission}${modeEnChange ? ' en-change' : ''}`}
-        role="status"
-      >
-        <span className="point-mode" aria-hidden="true" />
-        <span>{`Mode ${libellePermission(permission)}${godmodeActif ? ' · Godmode' : ''}`}</span>
+      <div className="ligne-mode">
+        <div
+          className={`indicateur-mode ${permission}${modeEnChange ? ' en-change' : ''}`}
+          role="status"
+        >
+          <span className="point-mode" aria-hidden="true" />
+          <span>{`Mode ${libellePermission(permission)}${godmodeActif ? ' · Godmode' : ''}`}</span>
+        </div>
+        <div className="modes-barre" role="group" aria-label="Mode de conversation">
+          <button
+            type="button"
+            className="mode-barre"
+            aria-pressed={modeAgent === 'chat'}
+            onClick={() => surModeAgent?.('chat')}
+          >
+            Chat
+          </button>
+          <span className="mode-barre-sep" aria-hidden="true">|</span>
+          <button
+            type="button"
+            className="mode-barre"
+            aria-pressed={modeAgent !== 'chat'}
+            onClick={() => surModeAgent?.('agent')}
+          >
+            Agent
+          </button>
+        </div>
       </div>
       {dicteeEnCours ? (
         <BarreEnregistrement debut={debutDictee} surStop={gererMicro} surAnnuler={annulerMicro} />
@@ -847,27 +868,6 @@ export default function BarreSaisie({
           </button>
         ) : null}
       </form>
-      )}
-      {enAccueil && (
-        <div className="modes-barre" role="group" aria-label="Mode de conversation">
-          <button
-            type="button"
-            className="mode-barre"
-            aria-pressed={modeAgent === 'chat'}
-            onClick={() => surModeAgent?.('chat')}
-          >
-            Chat
-          </button>
-          <span className="mode-barre-sep" aria-hidden="true">|</span>
-          <button
-            type="button"
-            className="mode-barre"
-            aria-pressed={modeAgent !== 'chat'}
-            onClick={() => surModeAgent?.('agent')}
-          >
-            Agent
-          </button>
-        </div>
       )}
       {erreurDictee && (
         <div className="erreur-dictee" role="status">

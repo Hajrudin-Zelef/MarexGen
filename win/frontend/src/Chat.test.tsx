@@ -524,6 +524,10 @@ describe('accueil (lot 14f) : salutation, raccourcis, modes', () => {
     expect(champ.value).toBe('Compare ces produits : ')
     fireEvent.click(screen.getByRole('button', { name: 'État de mon PC' }))
     expect(champ.value).toBe("Quel est l'état de mon PC ?")
+    fireEvent.click(screen.getByRole('button', { name: 'Naviguer vers…' }))
+    expect(champ.value).toBe('Naviguer vers ')
+    // lot 14h : 4 cartes dans la grille 2×2
+    expect(document.querySelectorAll('.grille-cartes .carte-raccourci').length).toBe(4)
     expect(app.EnvoyerMessage).not.toHaveBeenCalled()
   })
 
@@ -3713,28 +3717,34 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
     expect(await screen.findByRole('button', { name: 'Permissions : Build' })).toBeTruthy()
   })
 
-  it('Chat | Agent : boutons sous la barre sur l’accueil, entrée du menu + en conversation', async () => {
+  it('Chat | Agent : ligne du mode, toujours visible (accueil, conversation), cliquable', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, mode_agent: 'agent' })
     await connecter()
     const chat = await screen.findByRole('button', { name: 'Chat' })
     const agent = screen.getByRole('button', { name: 'Agent' })
     expect(chat.getAttribute('aria-pressed')).toBe('false')
     expect(agent.getAttribute('aria-pressed')).toBe('true')
+    // dans la ligne de l'indicateur, pas sous la barre
+    expect(chat.closest('.ligne-mode')).toBeTruthy()
+    expect(document.querySelectorAll('.modes-barre').length).toBe(1)
     fireEvent.click(chat)
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_agent', 'chat'))
     expect(screen.getByRole('button', { name: 'Chat' }).getAttribute('aria-pressed')).toBe('true')
-    // En conversation : mêmes effets, dans le menu +
+    // En conversation : toujours visibles et cliquables
     emettre('session_chargee', {
       titre: 'Conv',
       messages: [{ role: 'assistant', content: 'salut' }],
     })
     await screen.findByText('salut')
-    expect(screen.queryByRole('button', { name: 'Agent' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Agent' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('mode_agent', 'agent'))
+    // L'entrée du menu + reste aussi
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const menu = document.querySelector('.menu-plus') as HTMLElement
     expect(within(menu).getByText('Chat | Agent')).toBeTruthy()
     fireEvent.click(within(menu).getByText('Chat | Agent'))
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('mode_agent', 'agent'))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('mode_agent', 'chat'))
   })
 
   it('Paramètres › Apparence : prénom (30 max) et interrupteur « Fond avec halo »', async () => {
@@ -3927,5 +3937,54 @@ describe('lot 14g : volet action sensible', () => {
     expect(within(volet).queryByRole('button', { name: /Passer en/ })).toBeNull()
     fireEvent.click(within(volet).getByRole('button', { name: 'Refuser' }))
     expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
+  })
+})
+
+
+describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
+  it('session en cours en évidence (classe, aria-current) ; sans titre = « Nouvelle session »', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 's1', titre: 'Session A', 'modifié': '2026-12-24T10:00:00Z' },
+      { id: 's2', titre: '', 'modifié': '2026-12-24T09:00:00Z' },
+    ])
+    await connecter()
+    emettre('session_chargee', { session: 's1', titre: 'Session A', messages: [] })
+    await waitFor(() => {
+      const actif = document.querySelector('.session-item.actif')
+      expect(actif?.getAttribute('aria-current')).toBe('true')
+    })
+    const actif = document.querySelector('.session-item.actif') as HTMLElement
+    expect(within(actif).getByRole('button', { name: 'Session A' })).toBeTruthy()
+    expect(within(document.querySelector('.liste-sessions') as HTMLElement).getByText('Nouvelle session')).toBeTruthy()
+  })
+
+  it('Chat | Agent visible et cliquable en compact et pendant un tour, sans couper le tour', async () => {
+    await connecter()
+    const cb = ecouteurs.get('fenetre:mode')
+    expect(cb).toBeTruthy()
+    cb!({ mode: 'compact', opacite: 100 })
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'Chat' }).closest('.ligne-mode')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Agent' }).closest('.ligne-mode')).toBeTruthy()
+
+    emettre('tour_debut', {})
+    await waitFor(() => expect(document.querySelector('.bouton-arreter')).toBeTruthy())
+    const arret = document.querySelector('.bouton-arreter')
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_agent', 'chat'))
+    expect(document.querySelector('.bouton-arreter')).toBe(arret)
+  })
+})
+
+
+describe('lot 14h : refus visible dans le chat', () => {
+  it('le message de refus apparaît une seule fois, sans couper le tour ni ressembler à une panne', async () => {
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('refus', { message: "Action refusée : ce code n'a pas été exécuté." })
+    expect(await screen.findAllByText("Action refusée : ce code n'a pas été exécuté.")).toHaveLength(1)
+    expect(document.querySelector('.bloc-refus')).toBeTruthy()
+    expect(document.querySelector('.bloc-erreur')).toBeNull()
+    expect(document.querySelector('.bouton-arreter')).toBeTruthy()
   })
 })

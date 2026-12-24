@@ -613,6 +613,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (d.meta) {
           envoyer({ type: 'tourFin', meta: d.meta as MetaTour })
         }
+        // Lot 14h : la session en cours est connue dès le premier message
+        // (session vierge enregistrée au checkpoint) → ligne active + reprise.
+        if (typeof d.session === 'string' && d.session) {
+          setSessionActive(d.session)
+          memoriserSession(d.session)
+        }
         // Retour test Win11 : la liste des sessions ne se rafraîchissait pas
         // après un tour — le checkpoint vient de créer/mettre à jour la
         // session sur disque, la colonne gauche doit le refléter.
@@ -652,6 +658,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           ...(typeof d.extrait === 'string' && d.extrait ? { extrait: d.extrait } : {}),
         })
       }),
+      souscrire('pont:refus', (d: Record<string, unknown>) =>
+        envoyer({ type: 'refus', message: propre(String(d.message ?? '')) }),
+      ),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
         // Les erreurs de TOUR n'ont pas d'id ; celles de COMMANDE (settings_set,
@@ -1391,6 +1400,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       {!sidebarCachee && (
         <Sidebar
           sessions={sessions}
+          sessionActive={sessionActive}
           panneauActif={panneau}
           surPanneau={ouvrirPanneauMenu}
           surNouvelleSession={nouvelleSession}

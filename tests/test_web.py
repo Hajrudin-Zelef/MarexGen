@@ -655,3 +655,142 @@ def test_marquage_parallele_ne_perd_rien(tmp_path, monkeypatch):
     with web.ThreadPoolExecutor(8) as pool:
         list(pool.map(lambda n: web._marquer_etat(n, "refus", 0), web.MOTEURS_ORIGINE))
     assert set(web._lire_etat()) == set(web.MOTEURS_ORIGINE)
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14h : filtre de pertinence (route « chercher » seulement)
+# ═════════════════════════════════════════════════════════════════
+def _src14h(titre="", extrait="", url="https://exemple.fr/"):
+    return {"titre": titre, "domaine": "exemple.fr", "extrait": extrait, "url": url}
+
+
+def test_l14h_mots_utiles_et_mots_vides():
+    import web
+    # MOTS_VIDES_RELANCE n'est pas modifié par le nouveau filtre.
+    assert "prix" not in web.MOTS_VIDES_RELANCE
+    assert "meilleur" in web.MOTS_VIDES_FILTRE and "how" in web.MOTS_VIDES_FILTRE
+    mots = web._mots_utiles("Quel est le prix de l'imprimante Canon C3530 en 2026 ?")
+    assert "imprimante" in mots and "canon" in mots and "c3530" in mots
+    for absent in ("quel", "est", "le", "prix", "de", "en", "2026"):
+        assert absent not in mots, absent
+    assert web._mots_utiles("how what best price") == []
+    # 3 lettres au moins ou contenant un chiffre
+    assert web._mots_utiles("4k tv") == ["4k"]
+    assert web._mots_utiles("de la") == []
+    # Référence sans lettre gardée ; petit nombre écarté (il est partout).
+    assert web._mots_utiles("toner C 3530") == ["toner", "3530"]
+    assert web._mots_utiles("top 5 imprimantes") == ["imprimantes"]
+    # A4 = mot entier, pas un bout de « Canada 45 ».
+    assert web._mot_dans_champ("a4", "papier a4 blanc")
+    assert not web._mot_dans_champ("a4", "canada 45")
+
+
+def test_l14h_filtre_pertinence_regles():
+    import web
+    sources = [
+        _src14h(titre="Recette de cuisine"),
+        _src14h(titre="iR-ADV C3530i — fiche"),
+        _src14h(titre="Imprimantes laser Canon"),
+        _src14h(extrait="Un écran 24 pouces"),
+        _src14h(titre="Les arts du spectacle"),
+        _src14h(url="https://exemple.fr/pages/partir"),
+    ]
+    # hors-sujet écarté, référence C3530 reconnue (avec espaces/tirets)
+    garde = web._filtrer_pertinents(sources[:2], "imprimante canon c3530")
+    assert [s["titre"] for s in garde] == ["iR-ADV C3530i — fiche"]
+    # C 3530 reconnu aussi
+    assert web._filtrer_pertinents(
+        [_src14h(titre="Machine C 3530 réseau"), _src14h(titre="Cuisine")],
+        "référence c3530")[0]["titre"] == "Machine C 3530 réseau"
+    # accents et pluriel : écran/écrans (mot >= 6 → 5 premières lettres)
+    garde = web._filtrer_pertinents([sources[3], sources[0]], "écrans")
+    assert garde == [sources[3]]
+    garde = web._filtrer_pertinents(sources[2:4], "imprimante")
+    assert len(garde) == 1 and garde[0]["titre"] == "Imprimantes laser Canon"
+    # 3 à 5 lettres : mot entier, s/x final accepté ; « art » ne matche pas « partir »
+    garde = web._filtrer_pertinents([sources[4], sources[5]], "art")
+    assert len(garde) == 1 and garde[0]["titre"] == "Les arts du spectacle"
+    # tout écarté → liste d'origine
+    assert web._filtrer_pertinents(sources[:2], "zorglub") == sources[:2]
+    # aucun mot utile → liste d'origine
+    assert web._filtrer_pertinents(sources[:2], "le prix how what best") == sources[:2]
+    # URL contenant le mot utile → gardé
+    garde = web._filtrer_pertinents([_src14h(url="https://exemple.fr/canon-c3530")], "c3530")
+    assert len(garde) == 1
+
+
+def test_l14h_filtre_place_avant_coupe_et_cache_et_sans_moteur_suivant(
+        tmp_path, monkeypatch, capsys):
+    import web
+    cache = tmp_path / "cache"
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"}, cache=cache)
+    reponse = {"sources": [
+        {"url": "https://a.fr/c3530", "title": "iR-ADV C3530i", "snippet": "imprimante"},
+        {"url": "https://b.fr/recette", "title": "Recette de cuisine", "snippet": "gâteau"},
+    ]}
+    appels = cap_appeler(monkeypatch, lambda nom: reponse)
+    assert web.main(["chercher", "imprimante canon c3530"]) == 0
+    assert appels == ["nws"]  # un seul moteur, pas de passage au suivant
+    sortie = capsys.readouterr().out
+    assert "iR-ADV C3530i" in sortie and "Recette de cuisine" not in sortie
+    # le cache contient la liste filtrée
+    fichiers = list(cache.glob("web-*.json"))
+    assert len(fichiers) == 1
+    entree = json.loads(fichiers[0].read_text("utf-8"))
+    assert [s["titre"] for s in entree["sources"]] == ["iR-ADV C3530i"]
+    # la coupe à n s'applique APRÈS le filtre : n=1 garde le pertinent
+    web.main(["chercher", "imprimante canon c3530", "-n", "1"])
+    assert "iR-ADV C3530i" in capsys.readouterr().out
+
+
+def test_l14h_filtre_tout_ecarte_garde_origine_et_ne_passe_pas_au_suivant(monkeypatch, capsys):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    reponse = {"sources": [
+        {"url": "https://b.fr/recette", "title": "Recette de cuisine", "snippet": "gâteau"},
+    ]}
+    appels = cap_appeler(monkeypatch, lambda nom: reponse)
+    assert web.main(["chercher", "imprimante canon c3530"]) == 0
+    assert appels == ["nws"]  # liste d'origine gardée, pas de moteur suivant
+    assert "Recette de cuisine" in capsys.readouterr().out
+
+
+def test_l14h_filtre_apres_relance_simplifiee(monkeypatch, capsys):
+    import web
+    env_moteurs(monkeypatch, liste_moteurs("nws", "tavily"),
+                cles={"nws": "k1", "tavily": "k2"})
+    appels = []
+
+    def faux(nom, entree, question, n, fraicheur, relance, delai, essais):
+        appels.append((nom, question, relance))
+        if not relance:
+            return []
+        return {"sources": [
+            {"url": "https://a.fr/c3530", "title": "iR-ADV C3530i", "snippet": "imprimante"},
+            {"url": "https://b.fr/recette", "title": "Recette de cuisine", "snippet": "gâteau"},
+        ]}
+    monkeypatch.setattr("web._appeler", faux)
+    assert web.main(["chercher", "Dernières nouvelles sur l'imprimante Canon C3530"]) == 0
+    # relance simplifiée sur le premier moteur avec la question d'origine pour le filtre
+    assert appels[-1][2] is True
+    sortie = capsys.readouterr().out
+    assert "iR-ADV C3530i" in sortie and "Recette de cuisine" not in sortie
+
+
+def test_l14h_corpus_et_profond_inchanges(monkeypatch):
+    import web
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "k")
+    monkeypatch.delenv("MAREXGEN_CACHE", raising=False)
+    monkeypatch.setenv("MAREXGEN_MOTEURS", "")
+    monkeypatch.delenv("MAREXGEN_MOTEURS_ETAT", raising=False)
+    monkeypatch.setattr(web, "_requete", lambda *a, **k: {
+        "sources": [{"url": "https://ex.fr/doc", "title": "hors-sujet.md",
+                     "content": "recette de cuisine"}],
+        "answer": "Synthèse hors sujet.",
+    })
+    sources, synthese, _, _ = web._chercher_une("corpus", "imprimante canon c3530", 5, False)
+    assert sources and sources[0]["titre"] == "hors-sujet.md"
+    sources, synthese, _, _ = web._chercher_une("profond", "imprimante canon c3530", 5, False)
+    assert sources and sources[0]["titre"] == "hors-sujet.md"

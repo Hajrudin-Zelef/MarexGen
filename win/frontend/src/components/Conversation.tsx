@@ -15,7 +15,7 @@ import { masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
 import { app } from '../wails'
 import { Carte, carteNouvelleAContenu } from './Cartes'
-import { decouperEtapes, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
+import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -368,6 +368,7 @@ function ActionsReponse({
 function classeActivite(bloc: Bloc): string {
   if (bloc.id.startsWith('statut-')) return 'bloc-statut'
   if (bloc.id.startsWith('erreur-')) return 'bloc-erreur'
+  if (bloc.id.startsWith('refus-')) return 'bloc-refus'
   if (bloc.id.startsWith('crash-')) return 'bloc-crash'
   return 'bloc-suite'
 }
@@ -387,7 +388,7 @@ export default function Conversation({
 
   // Groupes assistant + sorties (lot 11d) : étapes reconstruites, sorties
   // rattachées à la dernière étape ouverte.
-  type Groupe = { cle: string; messages: Bloc[]; sorties: Bloc[]; debut: number }
+  type Groupe = { cle: string; messages: Bloc[]; sorties: Bloc[]; debut: number; fin: number }
   const items: Array<{ genre: 'bloc'; bloc: Bloc; index: number } | { genre: 'groupe'; groupe: Groupe }> = []
   for (let i = 0; i < blocs.length; i++) {
     const bloc = blocs[i] as Bloc
@@ -398,6 +399,7 @@ export default function Conversation({
       if (dernier?.genre === 'groupe') {
         if (estAssistant) dernier.groupe.messages.push(bloc)
         else dernier.groupe.sorties.push(bloc)
+        dernier.groupe.fin = i
       } else {
         items.push({
           genre: 'groupe',
@@ -406,6 +408,7 @@ export default function Conversation({
             messages: estAssistant ? [bloc] : [],
             sorties: estSortie ? [bloc] : [],
             debut: i,
+            fin: i,
           },
         })
       }
@@ -424,10 +427,19 @@ export default function Conversation({
     const vivant = groupe.messages.some((m) => !m.fige) || groupe.sorties.some((b) => !b.fige)
     const etapes: Etape[] = []
     const textes: string[] = []
+    type SegmentRendu = { genre: 'texte'; contenu: string; idx: number } | { genre: 'etape'; etape: Etape }
+    const segments: SegmentRendu[] = []
     for (const message of groupe.messages) {
       for (const segment of decouperEtapes(masquerChoix(message.contenu, { flux: !message.fige }))) {
-        if (segment.genre === 'etape') etapes.push({ ...segment.etape })
-        else if (segment.contenu.trim()) textes.push(segment.contenu)
+        if (segment.genre === 'etape') {
+          const etape = { ...segment.etape }
+          etapes.push(etape)
+          segments.push({ genre: 'etape', etape })
+        } else if (segment.contenu.trim()) {
+          const idx = textes.length
+          textes.push(segment.contenu)
+          segments.push({ genre: 'texte', contenu: segment.contenu, idx })
+        }
       }
     }
     for (const sortie of groupe.sorties) {
@@ -455,6 +467,38 @@ export default function Conversation({
     const question =
       [...blocs.slice(0, groupe.debut)].reverse().find((b) => b.genre === 'message' && b.role === 'user')
         ?.contenu ?? ''
+    // Lot 14h : tri des phrases de travail, seulement quand la réponse est
+    // figée ET non arrêtée, et seulement s'il reste du texte après la dernière
+    // étape (la vraie réponse). Affichage seulement : contenu/session intacts.
+    // Pied de page de CE tour seulement (absent d'une session rouverte).
+    const suite = blocs.slice(groupe.fin + 1)
+    const tourSuivant = suite.findIndex((b) => b.genre === 'message' && b.role === 'user')
+    const metaApres = (tourSuivant < 0 ? suite : suite.slice(0, tourSuivant)).find((b) => b.genre === 'meta')
+    const groupeArrete = metaApres?.arrete === true
+    let textesFiges = textes
+    if (!vivant && !groupeArrete) {
+      const dernierEtape = segments.map((s) => s.genre).lastIndexOf('etape')
+      const texteApres = dernierEtape >= 0 && segments
+        .slice(dernierEtape + 1)
+        .some((s) => s.genre === 'texte' && s.contenu.trim().length > 0)
+      if (dernierEtape >= 0 && texteApres) {
+        const deplaces = new Set<number>()
+        for (let i = 0; i < segments.length; i++) {
+          const segment = segments[i]
+          if (!segment || segment.genre !== 'texte' || i >= dernierEtape) continue
+          const suivante = segments.slice(i + 1).find((s) => s.genre === 'etape')
+          if (!suivante || suivante.genre !== 'etape') continue
+          const phrase = estPhraseDeTravail(segment.contenu, { suiviEtape: true, texteApres: true })
+          if (!phrase) continue
+          const propre = segment.contenu.trim()
+          suivante.etape.phraseAvant = suivante.etape.phraseAvant
+            ? `${suivante.etape.phraseAvant}\n${propre}`
+            : propre
+          deplaces.add(segment.idx)
+        }
+        if (deplaces.size > 0) textesFiges = textes.filter((_, i) => !deplaces.has(i))
+      }
+    }
     const estDerniere = groupe.messages.some((m) => blocs.indexOf(m) === dernierAssistant)
     const choix = extraireChoix(contenuComplet).choix
     if (vivant) {
@@ -482,7 +526,7 @@ export default function Conversation({
       <div key={groupe.cle} className="reponse">
         <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={true} />
         <RangeeSources etapes={etapes} />
-        {textes.map((texte, i) => (
+        {textesFiges.map((texte, i) => (
           <BlocAssistantFige key={i} contenu={texte} masquerSources={sourcesDesEtapes(etapes).length > 0} />
         ))}
         {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&

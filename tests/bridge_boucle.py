@@ -1482,9 +1482,14 @@ def test_o2_refus_interrompt_le_tour_sans_reponse(pont):
     assert p.reponse(4)["name"] == "ok"
     fin = p.nom("tour_fin")
     assert fin["meta"]["repondu"] is False
-    # le refus est visible dans le transcript, pas muet
-    assert any(ev.get("name") == "ligne_propre" and "refusée" in str(ev.get("texte"))
-               for ev in p.evenements())
+    # Lot 14h : le refus est visible une seule fois dans le chat (événement « refus », pas une erreur).
+    refus = [ev for ev in p.evenements() if ev.get("name") == "refus"
+             and ev.get("message") == "Action refusée : ce code n'a pas été exécuté."]
+    assert len(refus) == 1
+    assert not any(ev.get("name") == "erreur" for ev in p.evenements())
+    assert not any(ev.get("name") == "ligne_propre"
+                   and "Écriture refusée" in str(ev.get("texte"))
+                   for ev in p.evenements())
 
 
 def test_o3_lecture_seule_eleve_en_ecriture(pont):
@@ -2583,8 +2588,8 @@ def test_lot1_autorisation_delai_expire_refus_explicite(pont, monkeypatch):
     fin = p.nom("tour_fin")
     assert fin["meta"]["repondu"] is False
     assert fin["meta"]["code_execute"] is False
-    assert any(ev.get("name") == "ligne_propre" and "refusée" in str(ev.get("texte"))
-               for ev in p.evenements())
+    assert len([ev for ev in p.evenements() if ev.get("name") == "refus"
+                and ev.get("message") == "Pas de réponse : ce code n'a pas été exécuté."]) == 1
 
 
 
@@ -4050,3 +4055,207 @@ def test_l14g_consignes_presentes_stables_et_bornees(pont):
     assert "SÉCURITÉ (Godmode)" in systeme_g
     for c in (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE, CONSIGNE_RAISONNEMENT):
         assert c in systeme_g
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14h : sessions (résumé du matin / vierge / active) + volet
+# ═════════════════════════════════════════════════════════════════
+def _semer_session14h(store, sid, titre, messages=None, **extra):
+    s = store.creer()
+    s["id"] = sid
+    s["titre"] = titre
+    s["messages"] = messages or []
+    s["historique"] = []
+    s.update(extra)
+    store.sauver(s)
+    return s
+
+
+def test_l14h_demarrage_apres_resume_vierge_non_enregistree(pont, tmp_path):
+    store = Sessions(str(tmp_path / "sessions"))
+    _semer_session14h(store, "sess_norm", "Ancienne session",
+                      [{"role": "user", "type": "message", "content": "vieux"}])
+    time.sleep(0.02)
+    _semer_session14h(store, "sess_resume", "Résumé du matin — 24/12/2026",
+                      [{"role": "user", "type": "message", "content": "résumé"}],
+                      resume_matin=True)
+    fichier_resume = tmp_path / "sessions" / "sess_resume.json"
+    avant = fichier_resume.read_text(encoding="utf-8")
+
+    p = pont()
+    # Le résumé n'est pas rechargé au démarrage (pas de session_chargee).
+    time.sleep(0.05)
+    assert not any(ev.get("name") == "session_chargee" for ev in p.evenements())
+    p.push({"name": "list_sessions", "id": 1})
+    ids = {s["id"] for s in p.reponse(1)["sessions"]}
+    assert ids == {"sess_norm", "sess_resume"}   # vierge non enregistrée
+
+    authentifier(p, 2)
+    p.push({"name": "send", "id": 3, "texte": "premier message de la vierge"})
+    p.reponse(3)
+    fin = p.nom("tour_fin")
+    assert fin.get("session")   # la session active est connue (ligne active)
+    p.push({"name": "list_sessions", "id": 4})
+    sessions = p.reponse(4)["sessions"]
+    assert len(sessions) == 3
+    nouvelles = [s for s in sessions if s["id"] not in {"sess_norm", "sess_resume"}]
+    assert len(nouvelles) == 1
+    assert nouvelles[0]["titre"].startswith("premier message de la vierge")
+    # Le résumé reste intact.
+    assert fichier_resume.read_text(encoding="utf-8") == avant
+
+
+def test_l14h_deux_lancements_vides_aucune_nouvelle_session(tmp_path):
+    store = Sessions(str(tmp_path / "sessions"))
+    _semer_session14h(store, "sess_resume", "Résumé du matin — 24/12/2026",
+                      [{"role": "user", "type": "message", "content": "résumé"}],
+                      resume_matin=True)
+    from bridge import Pont as PontReel
+    for _ in range(2):
+        p = PontReel(lambda: None, lambda ev: None,
+                     {"interpreter": FauxInterpreter(), "configurer": False,
+                      "sessions": Sessions(str(tmp_path / "sessions")),
+                      "parametres": Parametres(str(tmp_path / "parametres.json")),
+                      "dossier_app": str(tmp_path / "app"),
+                      "planificateur": False})
+        p.restaurer_session_ouverte()
+    fichiers = sorted(f.name for f in (tmp_path / "sessions").glob("*.json"))
+    assert fichiers == ["sess_resume.json"]
+    assert store.lister()[0]["id"] == "sess_resume"
+
+
+def test_l14h_ancien_resume_sans_champ_reconnu_par_titre(pont, tmp_path):
+    store = Sessions(str(tmp_path / "sessions"))
+    _semer_session14h(store, "sess_ancien", "Résumé du matin — 01/01/2020",
+                      [{"role": "user", "type": "message", "content": "vieux résumé"}])
+    p = pont()
+    time.sleep(0.05)
+    assert not any(ev.get("name") == "session_chargee" for ev in p.evenements())
+    p.push({"name": "list_sessions", "id": 1})
+    assert {s["id"] for s in p.reponse(1)["sessions"]} == {"sess_ancien"}
+    authentifier(p, 2)
+    p.push({"name": "send", "id": 3, "texte": "nouvelle conversation"})
+    p.reponse(3)
+    p.nom("tour_fin")
+    p.push({"name": "list_sessions", "id": 4})
+    assert len(p.reponse(4)["sessions"]) == 2
+
+
+def test_l14h_resume_reste_ouvrable_et_modifiable(pont, tmp_path):
+    store = Sessions(str(tmp_path / "sessions"))
+    _semer_session14h(store, "sess_resume", "Résumé du matin — 24/12/2026",
+                      [{"role": "user", "type": "message", "content": "résumé"}],
+                      resume_matin=True)
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "open_session", "id": 2, "session": "sess_resume"})
+    assert p.reponse(2)["name"] == "ok"
+    p.nom("session_chargee", titre="Résumé du matin — 24/12/2026")
+    p.push({"name": "send", "id": 3, "texte": "note ajoutée au résumé"})
+    p.reponse(3)
+    p.nom("tour_fin")
+    sauvee = store.lire("sess_resume")
+    assert sauvee.get("resume_matin") is True
+    assert any(m.get("content") == "note ajoutée au résumé" for m in sauvee["messages"])
+    assert store.lister()[0]["id"] == "sess_resume" or any(
+        s["id"] == "sess_resume" for s in store.lister())
+
+
+def test_l14h_elever_permissions_garde_auto(pont):
+    # Auto + Chat → Auto + Agent (la permission n'est pas touchée).
+    p = pont(interpreter=FauxInterpreterCode())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
+    p.reponse(2)
+    p.push({"name": "settings_set", "id": 3, "cle": "permission", "valeur": "auto"})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "fais"})
+    p.reponse(4)
+    p.nom("autorisation_demandee")
+    p.push({"name": "autorisation_reponse", "id": 5, "autoriser": True, "elever": True})
+    p.reponse(5)
+    p.nom("tour_fin")
+    p.push({"name": "settings_get", "id": 6})
+    params = p.reponse(6)["parametres"]
+    assert params["permission"] == "auto"
+    assert params["mode_agent"] == "agent"
+    p.fermer()
+
+    # Lecture + Chat → Écriture (Build) + Agent.
+    p2 = pont(interpreter=FauxInterpreterCode())
+    authentifier(p2, 1)
+    p2.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
+    p2.reponse(2)
+    p2.push({"name": "settings_set", "id": 3, "cle": "permission", "valeur": "lecture"})
+    p2.reponse(3)
+    p2.push({"name": "send", "id": 4, "texte": "fais"})
+    p2.reponse(4)
+    p2.nom("autorisation_demandee")
+    p2.push({"name": "autorisation_reponse", "id": 5, "autoriser": True, "elever": True})
+    p2.reponse(5)
+    p2.nom("tour_fin")
+    p2.push({"name": "settings_get", "id": 6})
+    params2 = p2.reponse(6)["parametres"]
+    assert params2["permission"] == "ecriture"
+    assert params2["mode_agent"] == "agent"
+
+
+def test_l14h_mode_change_pendant_le_tour_vaut_pour_le_suivant(pont):
+    class DeuxBlocs(FauxInterpreterCode):
+        def chat(self, texte, display=False, stream=True):
+            for _ in range(2):
+                yield from super().chat(texte, display, stream)
+
+    def demandes(p):
+        return [e for e in p.evenements() if e.get("name") == "autorisation_demandee"]
+
+    def attendre_demandes(p, n):
+        limite = time.monotonic() + 5
+        while len(demandes(p)) < n and time.monotonic() < limite:
+            time.sleep(0.01)
+        assert len(demandes(p)) == n
+
+    p = pont(interpreter=DeuxBlocs())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p.reponse(2)
+    p.push({"name": "settings_set", "id": 3, "cle": "mode_agent", "valeur": "chat"})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "fais"})
+    p.reponse(4)
+    attendre_demandes(p, 1)
+    # Chat → Agent pendant le tour : le 2e bloc demande encore l'accord.
+    p.push({"name": "settings_set", "id": 5, "cle": "mode_agent", "valeur": "agent"})
+    p.reponse(5)
+    p.push({"name": "autorisation_reponse", "id": 6, "autoriser": True})
+    p.reponse(6)
+    attendre_demandes(p, 2)
+    p.push({"name": "autorisation_reponse", "id": 7, "autoriser": True})
+    p.reponse(7)
+    p.nom("tour_fin", tour=4)
+    # Message suivant : Auto + Agent, plus de volet.
+    p.push({"name": "send", "id": 8, "texte": "fais"})
+    p.reponse(8)
+    p.nom("tour_fin", tour=8)
+    assert len(demandes(p)) == 2
+
+
+def test_l14h_passer_en_agent_vaut_pour_la_suite_du_tour(pont):
+    class DeuxBlocs(FauxInterpreterCode):
+        def chat(self, texte, display=False, stream=True):
+            for _ in range(2):
+                yield from super().chat(texte, display, stream)
+
+    p = pont(interpreter=DeuxBlocs())
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p.reponse(2)
+    p.push({"name": "settings_set", "id": 3, "cle": "mode_agent", "valeur": "chat"})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "fais"})
+    p.reponse(4)
+    p.nom("autorisation_demandee")
+    p.push({"name": "autorisation_reponse", "id": 5, "autoriser": True, "elever": True})
+    p.reponse(5)
+    p.nom("tour_fin", tour=4)
+    assert len([e for e in p.evenements() if e.get("name") == "autorisation_demandee"]) == 1
