@@ -411,13 +411,22 @@ SORTIE_QH_FR = """Paramètres de gestion de l'alimentation
 """
 
 
+def test_reprise_r4_lecture_processeur_avec_qh():
+    appels = []
+    def run(args):
+        appels.append(list(args))
+        return SORTIE_QH_FR
+    pc._powercfg_windows(run=run)
+    assert appels[0][0] == "/qh"
+
+
 def test_point6_lecture_qh_deux_dernieres_valeurs():
     appels = []
     def run(args):
         appels.append(args)
         return SORTIE_QH_FR
     res = pc._powercfg_windows(run=run)
-    assert appels == [["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX"]]
+    assert appels == [["/qh", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX"]]
     assert res["secteur"] == 80 and res["batterie"] == 60
 
 
@@ -431,7 +440,7 @@ def _faux_powercfg(etat=None):
             etat["ac"] = int(args[-1])
         elif args[0] == "/setdcvalueindex":
             etat["dc"] = int(args[-1])
-        elif args[0] == "/q":
+        elif args[0] == "/qh":
             return SORTIE_QH_FR.replace("0x00000050", f"0x{etat['ac']:08x}").replace(
                 "0x0000003c", f"0x{etat['dc']:08x}")
         return ""
@@ -447,7 +456,7 @@ def test_point6_ecriture_puis_relecture_et_verifie():
     assert res["secteur"] == 50 and res["batterie"] == 50 and res["verifie"] is True
     # Windows garde 80/60 malgré la demande : jamais « vérifié ».
     _, _, run_rigide = _faux_powercfg({"ac": 80, "dc": 60})
-    res = pc._powercfg_windows(valeur=50, run=lambda args: SORTIE_QH_FR if args[0] == "/q" else "")
+    res = pc._powercfg_windows(valeur=50, run=lambda args: SORTIE_QH_FR if args[0] == "/qh" else "")
     assert res["verifie"] is False and "80" in res.get("message", "")
 
 

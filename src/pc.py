@@ -988,7 +988,7 @@ def _powercfg_windows(valeur=None, economie=None, etat=None, run=None):
     # Lecture / écriture de la limite processeur (une seule requête /qh,
     # les deux dernières valeurs = courant alternatif puis courant continu).
     def lire_processeur():
-        out = executer(["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX"])
+        out = executer(["/qh", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX"])
         vals = re.findall(r"0x([0-9a-fA-F]+)", out or "")
         if len(vals) < 2:
             raise ErreurPC("limite processeur illisible")
