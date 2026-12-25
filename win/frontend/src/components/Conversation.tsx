@@ -479,6 +479,7 @@ function ActionsReponse({
   question,
   derniere,
   enTour,
+  relancerBloque = false,
   surRelancer,
   voixEtat,
   surLireVoix,
@@ -499,6 +500,7 @@ function ActionsReponse({
   question: string
   derniere: boolean
   enTour: boolean
+  relancerBloque?: boolean
   surRelancer?: (question: string) => void
   voixEtat?: EtatVoix
   surLireVoix?: (id: string, texte: string) => void
@@ -576,7 +578,7 @@ function ActionsReponse({
             type="button"
             aria-label="Relancer"
             title="Relancer (nouveau tour, même question)"
-            disabled={enTour}
+            disabled={enTour || relancerBloque}
             onClick={() => surRelancer(question)}
           >
             <IconeRelance />
@@ -668,7 +670,7 @@ function ActionsReponse({
             <button
               key={raison}
               type="button"
-              disabled={enTour}
+              disabled={enTour || relancerBloque}
               onClick={() => surRelancer(`${question}\n\n${raison}`)}
             >
               {raison}
@@ -1071,6 +1073,7 @@ export default function Conversation({
             question={questionDemande}
             derniere={estDerniere && estDernierGroupe}
             enTour={enTour}
+            relancerBloque={choixBloques}
             surRelancer={surRelancer}
             voixEtat={voixEtat}
             surLireVoix={surLireVoix}

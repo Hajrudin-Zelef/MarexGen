@@ -103,22 +103,34 @@ func IdYoutubeValide(id string) bool {
 	return true
 }
 
+// imageActualite : fichier du cache des actualités (lot 17) servi sous
+// /actualites/<jeton> — chemin et type posés par Go seul, jamais par
+// l'écran.
+type imageActualite struct {
+	chemin string
+	type_  string
+}
+
 type ServeurMedia struct {
-	mu          sync.Mutex
-	reg         *Registre
-	jetonsParID map[string]string
-	idsParJeton map[string]string
-	ln          net.Listener
-	srv         *http.Server
-	port        int
-	arrete      bool
+	mu               sync.Mutex
+	reg              *Registre
+	jetonsParID      map[string]string
+	idsParJeton      map[string]string
+	jetonsActualites map[string]string         // chemin → jeton
+	imagesActualites map[string]imageActualite // jeton → fichier
+	ln               net.Listener
+	srv              *http.Server
+	port             int
+	arrete           bool
 }
 
 func NouveauServeurMedia(reg *Registre) *ServeurMedia {
 	return &ServeurMedia{
-		reg:         reg,
-		jetonsParID: map[string]string{},
-		idsParJeton: map[string]string{},
+		reg:              reg,
+		jetonsParID:      map[string]string{},
+		idsParJeton:      map[string]string{},
+		jetonsActualites: map[string]string{},
+		imagesActualites: map[string]imageActualite{},
 	}
 }
 
@@ -245,6 +257,47 @@ func (s *ServeurMedia) URLYoutube(id string) (string, error) {
 	return "http://localhost" + strings.TrimPrefix(adresse, "127.0.0.1") + "/youtube/" + id, nil
 }
 
+// typesImageActualite : Content-Type fixes acceptés pour les images et
+// logos des actualités (vérifiés par contenu côté moteur, jamais SVG).
+var typesImageActualite = map[string]bool{
+	"image/jpeg": true, "image/png": true, "image/gif": true,
+	"image/webp": true, "image/x-icon": true,
+}
+
+// URLActualite : adresse locale à jeton d'une image du cache des
+// actualités (lot 17). Le chemin vient du moteur Go, jamais de l'écran ;
+// le type est dans la liste fixe ci-dessus.
+func (s *ServeurMedia) URLActualite(chemin, typeImage string) (string, error) {
+	if !typesImageActualite[typeImage] {
+		return "", errors.New("type d'image refusé")
+	}
+	st, err := os.Stat(chemin)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", errors.New("image introuvable")
+	}
+	s.mu.Lock()
+	jeton, ok := s.jetonsActualites[chemin]
+	if !ok {
+		var b [jetonMediaOctets]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			s.mu.Unlock()
+			return "", err
+		}
+		jeton = hex.EncodeToString(b[:])
+		s.jetonsActualites[chemin] = jeton
+	}
+	s.imagesActualites[jeton] = imageActualite{chemin: chemin, type_: typeImage}
+	s.mu.Unlock()
+	if err := s.Demarrer(); err != nil {
+		return "", err
+	}
+	adresse := s.Adresse()
+	if adresse == "" {
+		return "", errors.New("serveur média indisponible")
+	}
+	return "http://" + adresse + "/actualites/" + jeton, nil
+}
+
 func (s *ServeurMedia) Handler() http.Handler {
 	return http.HandlerFunc(s.servir)
 }
@@ -268,6 +321,8 @@ func (s *ServeurMedia) servir(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/media/"):
 		s.servirMedia(w, r, strings.TrimPrefix(r.URL.Path, "/media/"))
+	case strings.HasPrefix(r.URL.Path, "/actualites/"):
+		s.servirActualite(w, r, strings.TrimPrefix(r.URL.Path, "/actualites/"))
 	case youtube:
 		s.servirYoutube(w, r, strings.TrimPrefix(r.URL.Path, "/youtube/"))
 	default:
@@ -321,6 +376,41 @@ func (s *ServeurMedia) servirMedia(w http.ResponseWriter, r *http.Request, jeton
 	w.Header().Set("Cache-Control", "no-store")
 	// Pas de limite de taille demandée par le client : ServeContent gère Range.
 	http.ServeContent(w, r, nom, st.ModTime(), f)
+}
+
+// servirActualite : image/logo du cache des actualités (lot 17) — Host
+// exact déjà vérifié par servir, jeton obligatoire, type fixe, nosniff.
+func (s *ServeurMedia) servirActualite(w http.ResponseWriter, r *http.Request, jeton string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "méthode non autorisée", http.StatusMethodNotAllowed)
+		return
+	}
+	if jeton == "" || strings.Contains(jeton, "/") {
+		http.NotFound(w, r)
+		return
+	}
+	s.mu.Lock()
+	image, ok := s.imagesActualites[jeton]
+	s.mu.Unlock()
+	if !ok || !typesImageActualite[image.type_] {
+		http.NotFound(w, r)
+		return
+	}
+	f, err := os.Open(image.chemin)
+	if err != nil {
+		http.Error(w, "image introuvable", http.StatusNotFound)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		http.Error(w, "image introuvable", http.StatusNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", image.type_)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeContent(w, r, filepath.Base(image.chemin), st.ModTime(), f)
 }
 
 func (s *ServeurMedia) servirYoutube(w http.ResponseWriter, r *http.Request, id string) {

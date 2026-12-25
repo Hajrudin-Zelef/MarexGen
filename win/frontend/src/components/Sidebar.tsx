@@ -26,6 +26,7 @@ interface SidebarProps {
   largeur: number
   surLargeur: (largeur: number) => void
   surReplier: () => void
+  nouveautesActu?: number // lot 17 : pastille sur « Actualités »
 }
 
 
@@ -46,6 +47,7 @@ const ICONES: Record<string, string[]> = {
   taches: ['M9 6h11M9 12h11M9 18h11', 'm3.5 6 1.5 1.5L7.5 5', 'm3.5 12 1.5 1.5L7.5 11', 'm3.5 18 1.5 1.5L7.5 17'],
   corpus: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13Z', 'M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5'],
   rappels: ['M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8', 'M10.3 21a2 2 0 0 0 3.4 0'],
+  actualites: ['M4 5h13v14H6a2 2 0 0 1-2-2V5Z', 'M17 8h3v9a2 2 0 0 1-2 2', 'M7 9h7M7 13h7M7 17h4'],
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> = [
@@ -54,6 +56,7 @@ const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> 
   { nom: 'Tâches', cible: 'taches', icone: 'taches' },
   { nom: 'Corpus', cible: 'corpus', icone: 'corpus' },
   { nom: 'Rappels', cible: 'rappels', icone: 'rappels' },
+  { nom: 'Actualités', cible: 'actualites', icone: 'actualites' },
 ]
 
 function SessionItem({
@@ -137,6 +140,15 @@ function IconeActualiser() {
   )
 }
 
+function PastilleActu({ nombre }: { nombre: number }) {
+  if (nombre <= 0) return null
+  return (
+    <span className="nav-pastille" aria-label={`${nombre} nouveauté${nombre > 1 ? 's' : ''}`}>
+      {nombre > 99 ? '99+' : nombre}
+    </span>
+  )
+}
+
 export default function Sidebar({
   sessions,
   sessionActive = null,
@@ -153,6 +165,7 @@ export default function Sidebar({
   largeur,
   surLargeur,
   surReplier,
+  nouveautesActu = 0,
 }: SidebarProps) {
   return (
     <aside className="colonne-gauche">
@@ -193,6 +206,7 @@ export default function Sidebar({
           >
             <Icone chemins={ICONES[entree.icone] ?? []} />
             {entree.nom}
+            {entree.cible === 'actualites' && <PastilleActu nombre={nouveautesActu} />}
           </button>
         ))}
       </nav>
@@ -248,10 +262,12 @@ export function SidebarRail({
   panneauActif,
   surPanneau,
   surDeplier,
+  nouveautesActu = 0,
 }: {
   panneauActif: Panneau
   surPanneau: (panneau: Panneau) => void
   surDeplier: () => void
+  nouveautesActu?: number
 }) {
   return (
     <aside className="colonne-gauche rail">
@@ -279,11 +295,14 @@ export function SidebarRail({
             key={entree.cible}
             type="button"
             className={`nav-item${panneauActif === entree.cible ? ' actif' : ''}`}
-            aria-label={entree.nom}
+            aria-label={entree.cible === 'actualites' && nouveautesActu > 0
+              ? `${entree.nom}, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
+              : entree.nom}
             title={entree.nom}
             onClick={() => surPanneau(entree.cible)}
           >
             <Icone chemins={ICONES[entree.icone] ?? []} />
+            {entree.cible === 'actualites' && <PastilleActu nombre={nouveautesActu} />}
           </button>
         ))}
       </nav>

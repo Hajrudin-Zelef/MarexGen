@@ -246,6 +246,22 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   Les rappels passés pendant que l'app était fermée sont signalés au
   démarrage (« rappel manqué »). Menu de gauche → **Rappels** : la liste,
   l'ajout à la main (date + texte) et la suppression (✕ puis Confirmer).
+- **Actualités** : menu de gauche → **Actualités** (juste sous Rappels,
+  pastille = nombre de nouveautés). Les nouvelles arrivent toutes seules
+  (52 sources : Tech, IA, Sécurité, Sciences, Sport, Côte d'Ivoire et
+  Afrique, Monde et économie, Énergies, Copieurs), relevées au
+  déverrouillage puis toutes les 10 minutes (30 si la fenêtre est
+  cachée), avec images et logo du site — **aucun modèle n'est appelé**
+  pour les afficher, donc aucun token. Onglets par sujet, sous-filtres
+  (IA, Sécurité, Foot…), grande carte à la une, clic = article dans le
+  navigateur (titre grisé ensuite), **Résumer** envoie « Résume cet
+  article en 5 points » dans le chat, **Pas intéressé** retire la carte
+  (Annuler 5 s). Sans internet, les articles en cache s'affichent avec
+  « Mis à jour à HH:MM ». **Paramètres → Actualités** : interrupteur
+  général, une case par source avec son état, ajout d'un flux RSS/Atom
+  (testé avant d'être gardé), retrait des flux ajoutés à la main,
+  « Remettre la liste d'origine ». Coffre verrouillé : ni relevé, ni
+  affichage. Aucune notification Windows pour les actualités.
 
 ## 7. Sécurité au quotidien
 

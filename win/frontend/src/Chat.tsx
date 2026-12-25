@@ -57,6 +57,9 @@ import type { EtatCorpus, ResultatCorpus } from './corpus'
 import { extrairePropositions, libelleMessageUtilisateur, lireTaches } from './taches'
 import type { Tache } from './taches'
 import Rappels from './components/panneaux/Rappels'
+import Actualites from './components/panneaux/Actualites'
+import { ETAT_ACTU_VIDE, compterNouvelles, fusionnerEtatActu, texteResume } from './actualites'
+import type { ArticleActu, EtatActu } from './actualites'
 import { fusionnerRappels, heureRappel, lireRappels } from './rappels'
 import type { Rappel } from './rappels'
 import type { InfoContexte } from './components/panneaux/Contexte'
@@ -64,7 +67,7 @@ import './chat.css'
 import './menus.css'
 import 'highlight.js/styles/github.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'actualites' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
@@ -72,6 +75,7 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
   taches: 'Tâches',
   corpus: 'Corpus',
   rappels: 'Rappels',
+  actualites: 'Actualités',
   parametres: 'Paramètres',
   profil: 'Profil',
   preferences: 'Préférences',
@@ -221,6 +225,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // Lot 12 : rappels (liste du panneau + bandeau des rappels arrivés) et
   // raccourci global (réglé dans le panneau Rappels).
   const [rappels, setRappels] = useState<Rappel[]>([])
+  // Lot 17 : actualités — état affiché, état en attente pendant la
+  // lecture (bouton « N nouvelles », la liste ne saute jamais).
+  const [actuEtat, setActuEtat] = useState<EtatActu>(ETAT_ACTU_VIDE)
+  const [actuEnAttente, setActuEnAttente] = useState<EtatActu | null>(null)
+  const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
   const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
   const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
   const [contexte, setContexte] = useState<InfoContexte | null>(null)
@@ -1115,6 +1124,27 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(d.rappels)))
         if (panneauRef.current === 'rappels') app.ListerRappels()
       }),
+      // Lot 17 : relevé terminé (ou réglage changé) → état relu. Panneau
+      // ouvert et nouveaux articles : bouton « N nouvelles », liste
+      // inchangée ; sinon l'état remplace (pastille à jour).
+      souscrire('actualites:maj', () => {
+        lireBinding(() => app.ActualitesEtat())
+          .then((etat) => {
+            if (!etat) return
+            // Corrections 8 et 9 : liste vide = affichage direct ;
+            // sinon seule la liste attend « N nouvelles », enCours /
+            // dernierReleve / sources suivent tout de suite.
+            const fusion = fusionnerEtatActu(
+              actuEtatRef.current,
+              etat,
+              panneauRef.current === 'actualites',
+            )
+            actuEtatRef.current = fusion.affiche
+            setActuEtat(fusion.affiche)
+            setActuEnAttente(fusion.enAttente)
+          })
+          .catch(() => undefined)
+      }),
       souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),
       souscrire('pont:ok', surOK),
     ]
@@ -1136,6 +1166,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     lireBinding(() => app.RappelsManques())
       .then((manques) => setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(manques))))
       .catch(() => {})
+    // Lot 17 : pastille des actualités dès l'ouverture (cache disque).
+    lireBinding(() => app.ActualitesEtat())
+      .then((etat) => {
+        if (etat) {
+          actuEtatRef.current = etat
+          setActuEtat(etat)
+        }
+      })
+      .catch(() => undefined)
     app.StatutPartage().then(setPartage).catch(() => {
       setPartage({ disponible: false, actif: false })
     })
@@ -1192,6 +1231,19 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       lireBinding(() => app.Raccourci())
         .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
         .catch(() => setRaccourci({ valeur: '', erreur: 'raccourci indisponible' }))
+    }
+    else if (panneau === 'actualites') {
+      // Affichage immédiat du cache, pastille remise à zéro.
+      lireBinding(() => app.ActualitesEtat())
+        .then((etat) => {
+          if (etat) {
+            actuEtatRef.current = { ...etat, nouveautes: 0 }
+            setActuEtat({ ...etat, nouveautes: 0 })
+            setActuEnAttente(null)
+          }
+        })
+        .catch(() => undefined)
+      void app.ActualitesMarquerVues().catch(() => undefined)
     }
     else if (panneau === 'parametres') {
       app.ListerCompetences()
@@ -2201,10 +2253,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           largeur={largeurSidebar}
           surLargeur={changerLargeurSidebar}
           surReplier={basculerSidebarAdaptee}
+          nouveautesActu={actuEnAttente && panneau !== 'actualites'
+            ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
+            : actuEtat.nouveautes}
         />
       )}
       {sidebarCachee && !compact && (
-        <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} />
+        <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
+            ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
+            : actuEtat.nouveautes} />
       )}
       <main
         className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}`}
@@ -2314,7 +2371,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surChoix={surChoix}
             choixActifs={parametres.choix_actifs ?? true}
             choixBloques={autorisation !== null || suiteProposee || godmodeAttente}
-            surRelancer={(question) => { if (!enTour) envoyerMessage(question) }}
+            surRelancer={surChoix}
             lignesApercu={parametres.lignes_apercu ?? 3}
             direct={direct}
             compact={compact}
@@ -2344,11 +2401,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         )}
         {panneau !== null && panneau !== 'parametres' && (
           <aside
-            className="panneau"
+            className={`panneau${panneau === 'actualites' ? ' panneau-actualites' : ''}`}
             role="dialog"
             aria-label={TITRES[panneau]}
-            style={{ width: largeurPanneau }}
+            style={panneau === 'actualites' ? undefined : { width: largeurPanneau }}
           >
+            {panneau !== 'actualites' && (
             <PoigneeRedim
               label="Redimensionner le panneau"
               largeur={largeurPanneau}
@@ -2358,6 +2416,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               cote="gauche"
               surLargeur={changerLargeurPanneau}
             />
+            )}
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
               <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
@@ -2427,6 +2486,37 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                       })),
                     )
                 }}
+              />
+            )}
+            {panneau === 'actualites' && (
+              <Actualites
+                etat={actuEtat}
+                nouvelles={actuEnAttente ? compterNouvelles(actuEtat.articles, actuEnAttente.articles) : 0}
+                resumeBloque={enTour || autorisation !== null || suiteProposee || godmodeAttente}
+                surAfficherNouvelles={() => {
+                  if (!actuEnAttente) return
+                  actuEtatRef.current = { ...actuEnAttente, nouveautes: 0 }
+                  setActuEtat({ ...actuEnAttente, nouveautes: 0 })
+                  setActuEnAttente(null)
+                  void app.ActualitesMarquerVues().catch(() => undefined)
+                }}
+                surResumer={(article: ArticleActu) => {
+                  // Correction 13 : même chemin bloqué que les choix
+                  // (tour, autorisation, suite, Godmode) — le texte ne
+                  // part jamais comme mot de passe.
+                  if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+                  setPanneau(null)
+                  surChoix(texteResume(article))
+                }}
+                surActualiser={() => {
+                  app
+                    .ActualitesActualiser()
+                    .then((parti) => {
+                      if (parti) setActuEtat((avant) => ({ ...avant, enCours: true }))
+                    })
+                    .catch(() => undefined)
+                }}
+                surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
               />
             )}
             {panneau === 'taches' && (

@@ -12,6 +12,7 @@
 // leurs doubles via vi.stubGlobal('window', …) et le code reste mince.
 
 import type { Parametres, PartageInfo, ResultatDictee, ResultatVocal, StatutDictee } from './parametres'
+import type { EtatActu } from './actualites'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
@@ -179,6 +180,17 @@ interface AppWails {
   RaccourciParler(): Promise<{ valeur?: string; erreur?: string }>
   DefinirRaccourciParler(texte: string): Promise<{ valeur?: string; erreur?: string }>
   EnvoyerMessageVocal(texte: string): Promise<void>
+  ActualitesEtat(): Promise<EtatActu>
+  ActualitesActualiser(): Promise<boolean>
+  ActualitesMarquerVues(): Promise<void>
+  ActualitesOuvrir(id: string): Promise<void>
+  ActualitesMasquer(id: string, masque: boolean): Promise<void>
+  ActualitesImage(id: string): Promise<ResultatFichier>
+  ActualitesDefinirActif(actif: boolean): Promise<EtatActu>
+  ActualitesSourceActif(id: string, actif: boolean): Promise<EtatActu>
+  ActualitesAjouterSource(adresse: string, categorie: string): Promise<{ etat: EtatActu; erreur?: string }>
+  ActualitesRetirerSource(id: string): Promise<{ etat: EtatActu; erreur?: string }>
+  ActualitesReinitialiserSources(): Promise<EtatActu>
   ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
   quitter(): void
   actualiser(): void
@@ -337,6 +349,17 @@ export const app: AppWails = {
   RaccourciParler: () => bindings().RaccourciParler(),
   DefinirRaccourciParler: (texte) => bindings().DefinirRaccourciParler(texte),
   EnvoyerMessageVocal: (texte) => bindings().EnvoyerMessageVocal(texte),
+  ActualitesEtat: () => bindings().ActualitesEtat(),
+  ActualitesActualiser: () => bindings().ActualitesActualiser(),
+  ActualitesMarquerVues: () => bindings().ActualitesMarquerVues(),
+  ActualitesOuvrir: (id) => bindings().ActualitesOuvrir(id),
+  ActualitesMasquer: (id, masque) => bindings().ActualitesMasquer(id, masque),
+  ActualitesImage: (id) => bindings().ActualitesImage(id),
+  ActualitesDefinirActif: (actif) => bindings().ActualitesDefinirActif(actif),
+  ActualitesSourceActif: (id, actif) => bindings().ActualitesSourceActif(id, actif),
+  ActualitesAjouterSource: (adresse, categorie) => bindings().ActualitesAjouterSource(adresse, categorie),
+  ActualitesRetirerSource: (id) => bindings().ActualitesRetirerSource(id),
+  ActualitesReinitialiserSources: () => bindings().ActualitesReinitialiserSources(),
   ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),
   quitter: () => {
     const runtime = window.runtime

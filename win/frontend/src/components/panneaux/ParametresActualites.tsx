@@ -1,0 +1,207 @@
+// Paramètres > Actualités (lot 17) : interrupteur général, une case par
+// source rangée par sujet avec son état et son logo (20 px), ajout d'un
+// flux testé avant d'être gardé, retrait des seuls flux manuels,
+// « Remettre la liste d'origine ». État tenu par Go
+// (<données>/actualites/), lu/écrit par bindings.
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
+import { app } from '../../wails'
+import {
+  CATEGORIES_AJOUT,
+  ETAT_ACTU_VIDE,
+  LIBELLES_SUJET,
+  ONGLETS,
+  etatSource,
+} from '../../actualites'
+import type { EtatActu } from '../../actualites'
+import { LogoSource } from './Actualites'
+import './actualites.css'
+
+export default function ParametresActualites() {
+  const [etat, setEtat] = useState<EtatActu | null>(null)
+  const [adresse, setAdresse] = useState('')
+  const [categorie, setCategorie] = useState('tech')
+  const [erreur, setErreur] = useState('')
+  const [ajoutEnCours, setAjoutEnCours] = useState(false)
+  const [confirmationReset, setConfirmationReset] = useState(false)
+  const [maintenant] = useState(() => Date.now())
+
+  useEffect(() => {
+    let vivant = true
+    app
+      .ActualitesEtat()
+      .then((e) => {
+        if (vivant) setEtat(e ?? ETAT_ACTU_VIDE)
+      })
+      .catch(() => {
+        if (vivant) setEtat(ETAT_ACTU_VIDE)
+      })
+    return () => {
+      vivant = false
+    }
+  }, [])
+
+  if (!etat) {
+    return <p className="parametres-note">Chargement des actualités…</p>
+  }
+
+  function appliquer(promesse: Promise<EtatActu>) {
+    promesse.then((e) => setEtat(e)).catch(() => undefined)
+  }
+
+  function ajouter(evenement: FormEvent) {
+    evenement.preventDefault()
+    if (!adresse.trim() || ajoutEnCours) return
+    setErreur('')
+    setAjoutEnCours(true)
+    app
+      .ActualitesAjouterSource(adresse.trim(), categorie)
+      .then((r) => {
+        setEtat(r.etat)
+        if (r.erreur) {
+          setErreur(r.erreur)
+        } else {
+          setAdresse('')
+        }
+      })
+      .catch(() => setErreur("Ajout impossible : l'application ne répond pas."))
+      .finally(() => setAjoutEnCours(false))
+  }
+
+  const sujets = ONGLETS.filter((o) => o.id !== 'tout')
+
+  return (
+    <section>
+      <h3>Actualités</h3>
+      <p className="parametres-note">
+        Les nouvelles arrivent toutes seules dans « Actualités » (barre
+        latérale), relevées toutes les 10 minutes. Aucun modèle n'est
+        appelé pour les afficher.
+      </p>
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-pressed={etat.actif}
+          onClick={() => appliquer(app.ActualitesDefinirActif(!etat.actif))}
+        >
+          Actualités
+        </button>
+        <p className="parametres-note">
+          {etat.actif
+            ? 'Relevé actif. Éteint : plus aucun relevé.'
+            : 'Éteint : aucun relevé, les articles en cache restent.'}
+        </p>
+      </div>
+
+      {sujets.map((sujet) => {
+        const sources = etat.sources.filter((s) => s.sujet === sujet.id)
+        if (sources.length === 0) return null
+        let sousPrecedent = ''
+        return (
+          <div key={sujet.id} className="parametres-champ">
+            <span className="parametres-label">{sujet.nom}</span>
+            {sources.map((source) => {
+              const sous = source.sousSujet ?? ''
+              const entete = sous !== sousPrecedent ? sous : ''
+              sousPrecedent = sous
+              return (
+                <div key={source.id}>
+                  {entete && (
+                    <p className="parametres-note" style={{ marginTop: 8 }}>
+                      {LIBELLES_SUJET[entete] ?? entete}
+                    </p>
+                  )}
+                  <div className="actu-param-source">
+                    <label>
+                      <input
+                        type="checkbox"
+                        checked={source.actif}
+                        onChange={(e) =>
+                          appliquer(app.ActualitesSourceActif(source.id, e.target.checked))
+                        }
+                      />
+                      <LogoSource source={source} taille={20} />
+                      <span className="actu-param-nom">{source.nom}</span>
+                      {source.en && <span className="actu-en">EN</span>}
+                      <span className="actu-param-etat">{etatSource(source, maintenant)}</span>
+                    </label>
+                    {source.manuel && (
+                      <button
+                        type="button"
+                        className="actu-param-retirer"
+                        aria-label={`Retirer ${source.nom}`}
+                        onClick={() => {
+                          app
+                            .ActualitesRetirerSource(source.id)
+                            .then((r) => {
+                              setEtat(r.etat)
+                              if (r.erreur) setErreur(r.erreur)
+                            })
+                            .catch(() => undefined)
+                        }}
+                      >
+                        Retirer
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )
+      })}
+
+      <div className="parametres-champ">
+        <span className="parametres-label">Ajouter un flux</span>
+        <form className="actu-param-ajout" onSubmit={ajouter}>
+          <input
+            type="url"
+            aria-label="Adresse du flux RSS ou Atom"
+            placeholder="https://exemple.fr/feed"
+            value={adresse}
+            onChange={(e) => setAdresse(e.target.value)}
+          />
+          <select
+            aria-label="Sujet du flux"
+            value={categorie}
+            onChange={(e) => setCategorie(e.target.value)}
+          >
+            {CATEGORIES_AJOUT.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nom}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="bouton-panneau" disabled={!adresse.trim() || ajoutEnCours}>
+            {ajoutEnCours ? 'Test du flux…' : 'Tester et ajouter'}
+          </button>
+        </form>
+        {erreur && (
+          <p className="parametres-note" role="alert">
+            {erreur}
+          </p>
+        )}
+      </div>
+
+      <div className="parametres-champ">
+        <button
+          type="button"
+          onClick={() => {
+            if (!confirmationReset) {
+              setConfirmationReset(true)
+              return
+            }
+            setConfirmationReset(false)
+            appliquer(app.ActualitesReinitialiserSources())
+          }}
+          onBlur={() => setConfirmationReset(false)}
+        >
+          {confirmationReset
+            ? 'Confirmer : flux ajoutés retirés, cases recochées'
+            : "Remettre la liste d'origine"}
+        </button>
+      </div>
+    </section>
+  )
+}

@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"marexgen/win/actualites"
 	"marexgen/win/dictee"
 	"marexgen/win/fichiers"
 	"marexgen/win/navigateur"
@@ -182,6 +183,11 @@ type App struct {
 	// Lot 14c : navigateur de SAM en direct dans le chat (Go côté app).
 	direct      *navigateur.Gestionnaire
 	directActif atomic.Bool
+
+	// Lot 17 : actualités (moteur créé à la demande, app_actualites.go).
+	actualitesMu     sync.Mutex
+	moteurActualites *actualites.Moteur
+	stopActualites   chan struct{}
 
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
@@ -439,6 +445,7 @@ func (a *App) Fermer() {
 		a.direct.Arreter("fermeture")
 		a.direct.Attendre(6 * time.Second)
 	}
+	a.arreterActualites()
 	a.mediaMu.Lock()
 	srvMedia := a.srvMedia
 	a.mediaMu.Unlock()

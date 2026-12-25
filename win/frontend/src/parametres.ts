@@ -176,6 +176,7 @@ export type SectionParametres =
   | 'agent'
   | 'navigateur'
   | 'recherche'
+  | 'actualites'
   | 'dictee'
   | 'api'
   | 'competences'

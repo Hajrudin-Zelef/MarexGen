@@ -413,3 +413,44 @@ func TestMediaCartesFichierAvecLire(t *testing.T) {
 		t.Fatalf("ExtraireCartesFichier = %#v", got)
 	}
 }
+
+// Lot 17 : images et logos des actualités servis à jeton, Host exact,
+// type fixe, nosniff — jamais de chemin dans l'adresse.
+func TestMediaActualiteJetonHostEtType(t *testing.T) {
+	dir := t.TempDir()
+	chemin := filepath.Join(dir, "image.jpg")
+	if err := os.WriteFile(chemin, []byte{0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := NouveauServeurMedia(NouveauRegistre())
+	t.Cleanup(func() { _ = s.Arreter() })
+	url, err := s.URLActualite(chemin, "image/jpeg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(url, dir) || !strings.Contains(url, "/actualites/") {
+		t.Fatalf("adresse = %q", url)
+	}
+	adresse := s.Adresse()
+	cible := url[strings.Index(url, "/actualites/"):]
+	w := requeteMedia(t, s, "GET", cible, adresse, nil)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/jpeg" ||
+		w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("GET actualité : code %d, type %q", w.Code, w.Header().Get("Content-Type"))
+	}
+	if w := requeteMedia(t, s, "GET", cible, "example.com", nil); w.Code != http.StatusForbidden {
+		t.Fatalf("Host étranger : code %d, veux 403", w.Code)
+	}
+	if w := requeteMedia(t, s, "GET", "/actualites/inconnu", adresse, nil); w.Code != http.StatusNotFound {
+		t.Fatalf("jeton inconnu : code %d, veux 404", w.Code)
+	}
+	if w := requeteMedia(t, s, "POST", cible, adresse, nil); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST : code %d, veux 405", w.Code)
+	}
+	if _, err := s.URLActualite(chemin, "image/svg+xml"); err == nil {
+		t.Fatal("SVG accepté")
+	}
+	if _, err := s.URLActualite(filepath.Join(dir, "absent.jpg"), "image/jpeg"); err == nil {
+		t.Fatal("fichier absent accepté")
+	}
+}

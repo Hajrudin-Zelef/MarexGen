@@ -8,6 +8,7 @@ import { grouper } from './Modeles'
 import { useEffect, useState } from 'react'
 import { app } from '../../wails'
 import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
+import ParametresActualites from './ParametresActualites'
 import './parametres.css'
 
 interface ParametresProps {
@@ -35,6 +36,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'agent', nom: 'Agent' },
   { id: 'navigateur', nom: 'Navigateur' },
   { id: 'recherche', nom: 'Recherche web' },
+  { id: 'actualites', nom: 'Actualités' },
   { id: 'dictee', nom: 'Voix' },
   { id: 'api', nom: 'API et Modèles' },
   { id: 'competences', nom: 'Compétences' },
@@ -836,6 +838,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </Note>
           </section>
         )}
+
+        {section === 'actualites' && <ParametresActualites />}
 
         {section === 'connecteurs' && (
           <section>

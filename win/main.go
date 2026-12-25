@@ -310,6 +310,7 @@ func main() {
 			surveillant.Demarrer()              // lance le pont, le relance en cas de crash
 			app.Demarrer()                      // relais des événements pont → frontend
 			app.demarrerRaccourci()
+			app.demarrerActualites() // lot 17 : relevé au déverrouillage puis 10/30 min
 			app.rappels.demarrer(stopSysteme)
 			go app.surveillerInactivite(stopSysteme)
 			demarrerTray(actionsTray{
