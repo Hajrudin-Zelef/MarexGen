@@ -18,7 +18,7 @@ import (
 // Enregistré dans <données>/raccourci.json.
 
 const raccourciDefaut = "Ctrl+Espace"
-const raccourciParlerDefaut = "Ctrl+Alt+Espace"
+const raccourciParlerDefaut = "Ctrl+Maj+F9"
 
 // Modificateurs RegisterHotKey.
 const (
@@ -200,7 +200,11 @@ func (a *App) demarrerRaccourci() {
 		log.Printf("raccourci global : %v", err)
 	}
 	a.mu.Unlock()
-	canonParler, errParler := a.appliquerRaccourciParler(a.raccourciParlerEnregistre())
+	enregistreParler := a.raccourciParlerEnregistre()
+	canonParler, errParler := a.appliquerRaccourciParler(enregistreParler)
+	if errParler != nil {
+		canonParler = enregistreParler // pour nommer le raccourci refusé
+	}
 	a.mu.Lock()
 	a.raccourciParlerActif, a.erreurRaccourciParler = canonParler, ""
 	if errParler != nil {

@@ -22,9 +22,7 @@ type Tunnel struct {
 func NouveauTunnel() *Tunnel {
 	return &Tunnel{
 		Chercher: exec.LookPath,
-		Executer: func(nom string, args ...string) ([]byte, error) {
-			return exec.Command(nom, args...).CombinedOutput()
-		},
+		Executer: executerReel,
 	}
 }
 
@@ -39,9 +37,7 @@ func (t *Tunnel) executer() func(string, ...string) ([]byte, error) {
 	if t.Executer != nil {
 		return t.Executer
 	}
-	return func(nom string, args ...string) ([]byte, error) {
-		return exec.Command(nom, args...).CombinedOutput()
-	}
+	return executerReel
 }
 
 // Disponible : binaire `opentunnel` en PATH ?
@@ -79,4 +75,10 @@ func (t *Tunnel) Retirer(nomRoute string) error {
 		return fmt.Errorf("route remove : %w : %s", err, sortie)
 	}
 	return nil
+}
+
+func executerReel(nom string, args ...string) ([]byte, error) {
+	cmd := exec.Command(nom, args...)
+	preparerSansFenetre(cmd)
+	return cmd.CombinedOutput()
 }

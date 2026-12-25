@@ -130,7 +130,7 @@ func TestRaccourciDemarrageEchecVisibleEtSansSysteme(t *testing.T) {
 func TestRaccourciParlerDeuxEnsembleEtAncienFichier(t *testing.T) {
 	app, _, _, _ := nouvelleAppDeTest(t)
 	app.dossierApp = t.TempDir()
-	// Ancien fichier sans « parler » : défaut Ctrl+Alt+Espace.
+	// Ancien fichier sans « parler » : défaut Ctrl+Maj+F9.
 	if err := os.WriteFile(filepath.Join(app.dossierApp, "raccourci.json"),
 		[]byte(`{"raccourci":"Ctrl+Espace"}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -144,7 +144,7 @@ func TestRaccourciParlerDeuxEnsembleEtAncienFichier(t *testing.T) {
 	if r := app.Raccourci(); r.Valeur != "Ctrl+Espace" || faux1.actif != 0x20 {
 		t.Fatalf("premier : %+v", r)
 	}
-	if r := app.RaccourciParler(); r.Valeur != "Ctrl+Alt+Espace" || faux2.actif != 0x20 {
+	if r := app.RaccourciParler(); r.Valeur != "Ctrl+Maj+F9" || faux2.actif != 0x78 {
 		t.Fatalf("parler défaut : %+v (actif %x)", r, faux2.actif)
 	}
 	faux1.rappel()
@@ -154,16 +154,16 @@ func TestRaccourciParlerDeuxEnsembleEtAncienFichier(t *testing.T) {
 	}
 	// Même touche que le premier : refus clair, rien ne change.
 	if r := app.DefinirRaccourciParler("Ctrl+Espace"); r.Erreur == "" ||
-		r.Valeur != "Ctrl+Alt+Espace" {
+		r.Valeur != "Ctrl+Maj+F9" {
 		t.Fatalf("identique au premier : %+v", r)
 	}
-	if r := app.DefinirRaccourci("Ctrl+Alt+Espace"); r.Erreur == "" {
+	if r := app.DefinirRaccourci("Ctrl+Maj+F9"); r.Erreur == "" {
 		t.Fatalf("identique à parler : %+v", r)
 	}
 	// Déjà pris par une autre app : refus, ancien remis.
 	faux2.refuser = map[uint32]bool{'K': true}
 	if r := app.DefinirRaccourciParler("Ctrl+K"); r.Erreur == "" ||
-		r.Valeur != "Ctrl+Alt+Espace" {
+		r.Valeur != "Ctrl+Maj+F9" {
 		t.Fatalf("déjà pris : %+v", r)
 	}
 	// Désactivable, relu tel quel, premier intact dans le fichier.

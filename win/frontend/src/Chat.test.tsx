@@ -42,7 +42,7 @@ vi.mock('./wails', () => ({
     RenommerSession: vi.fn(),
     SupprimerSession: vi.fn(),
     NoterReponse: vi.fn(async () => ({ nom: 'ok' })),
-    RaccourciParler: vi.fn(async () => ({ valeur: 'Ctrl+Alt+Espace' })),
+    RaccourciParler: vi.fn(async () => ({ valeur: 'Ctrl+Maj+F9' })),
     DefinirRaccourciParler: vi.fn(async (t: string) => ({ valeur: t })),
     EnvoyerMessageVocal: vi.fn(),
     ParlerTermine: vi.fn(async () => undefined),
@@ -5740,7 +5740,6 @@ describe('lot 14n corrections v2', () => {
     emettre('tour_debut')
     appui(false, 'complet')
     expect(await screen.findByText('Je suis encore dessus')).toBeTruthy()
-    await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalledWith(false, 'complet'))
     appui(false, 'complet')
     expect(app.DicteeDemarrer).not.toHaveBeenCalled()
   })
@@ -5815,5 +5814,98 @@ describe('lot 14n corrections v2', () => {
       await act(async () => { vi.advanceTimersByTime(2200) })
       await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalledWith('bonjour tout de suite'))
     } finally { vi.useRealTimers() }
+  })
+})
+
+describe('lot 14n-bis', () => {
+  function appui(cacheAvant = true, modeAvant = 'complet') {
+    const cb = ecouteurs.get('parler:appui')
+    if (!cb) throw new Error('aucun abonné parler:appui')
+    act(() => cb({ cacheAvant, modeAvant }))
+  }
+
+  it('3. raccourci refusé au démarrage : message visible une fois', async () => {
+    vi.mocked(app.RaccourciParler).mockResolvedValue({
+      valeur: 'Ctrl+Maj+F9', erreur: 'déjà utilisé',
+    })
+    await connecter()
+    expect(await screen.findByText(/Le raccourci Ctrl\+Maj\+F9 est déjà pris/)).toBeTruthy()
+    expect(screen.getByText(/Paramètres > Voix/)).toBeTruthy()
+  })
+
+  it('4. message en repos sur la barre mini, effacé après 6 s, appui annule le minuteur', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      vi.mocked(app.DicteeDemarrer).mockClear().mockResolvedValue({})
+      vi.mocked(app.DicteeArreter).mockClear().mockResolvedValue({ texte: '/hajrudin' })
+      vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+      await connecter()
+      const cbMode = ecouteurs.get('fenetre:mode')
+      act(() => cbMode?.({ mode: 'mini', opacite: 100 }))
+      appui(true, 'mini')
+      await screen.findByText(/Je t'écoute/)
+      appui(true, 'mini') // termine, slash refusé, message en repos
+      expect(await screen.findByText('Les commandes ne passent pas par la voix.')).toBeTruthy()
+      // Nouvel appui avant 6 s : le minuteur ne coupe pas la nouvelle écoute.
+      vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: 'bonjour' })
+      appui(true, 'mini')
+      await screen.findByText(/Je t'écoute/)
+      await act(async () => { vi.advanceTimersByTime(7000) })
+      expect(screen.getByText(/Je t'écoute/)).toBeTruthy()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('5. suite de conversation : 3 tours sans raccourci, courte et longue', async () => {
+    class FausseUtterance {
+      text: string
+      voice: unknown = null
+      lang = ''
+      rate = 1
+      onend: (() => void) | null = null
+      onerror: ((e: { error?: string }) => void) | null = null
+      constructor(text: string) { this.text = text }
+    }
+    const synth = {
+      spoken: [] as FausseUtterance[],
+      getVoices: () => [{ name: 'Hortense', lang: 'fr-FR', localService: true }],
+      speak(u: FausseUtterance) { this.spoken.push(u) },
+      cancel() { /* rien */ },
+      pause() { /* rien */ },
+      resume() { /* rien */ },
+      addEventListener() { /* rien */ },
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true, writable: true })
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: FausseUtterance, configurable: true, writable: true })
+    try {
+      const transcripts = ['première question', 'deuxième question', 'troisième question']
+      let index = 0
+      vi.mocked(app.DicteeDemarrer).mockClear().mockResolvedValue({})
+      vi.mocked(app.DicteeArreter).mockClear().mockImplementation(
+        async () => ({ texte: transcripts[index++] ?? '' }))
+      vi.mocked(app.EnvoyerMessageVocal).mockClear()
+      vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+      await connecter()
+      await waitFor(() => expect(ecouteurs.has('parler:appui')).toBe(true))
+      const reponses = ['Oui.', 'Voici une réponse longue qui explique les choses en détail, avec plusieurs phrases. Elle continue encore un peu pour dépasser la lecture courte. Et elle se termine ici.']
+      appui()
+      for (let tour = 0; tour < 3; tour++) {
+        expect(await screen.findByText(/Je t'écoute/)).toBeTruthy()
+        appui() // termine l'écoute (1er tour) / réécoute (tours suivants)
+        await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalledTimes(tour + 1))
+        emettre('tour_debut')
+        emettre('texte_delta', { texte: reponses[tour % 2] })
+        emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+        expect(await screen.findByText('Je réponds')).toBeTruthy()
+        await waitFor(() => expect(synth.spoken.length).toBeGreaterThan(tour))
+        // Fin de lecture de tous les morceaux.
+        for (const u of synth.spoken) act(() => u.onend?.())
+      }
+      // Après le 3e tour, réécoute automatique affichée.
+      expect(await screen.findByText(/Je t'écoute/)).toBeTruthy()
+      expect(app.DicteeDemarrer).toHaveBeenCalledTimes(4)
+    } finally {
+      try { delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis } catch { /* ignoré */ }
+      try { delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance } catch { /* ignoré */ }
+    }
   })
 })

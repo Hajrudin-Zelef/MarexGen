@@ -3,7 +3,9 @@ package dictee
 import (
 	"errors"
 	"fmt"
+	"log"
 	"os/exec"
+	"strings"
 )
 
 // Hex-1 : dictée vocale locale via le binaire `hex` (anoma.ly/hex).
@@ -33,7 +35,9 @@ func NouveauDictee() *Dictee {
 }
 
 func executerReel(nom string, args ...string) (string, error) {
-	sortie, err := exec.Command(nom, args...).CombinedOutput()
+	cmd := exec.Command(nom, args...)
+	preparerSansFenetre(cmd)
+	sortie, err := cmd.CombinedOutput()
 	if err != nil {
 		code := 1
 		if sortie, ok := err.(*exec.ExitError); ok {
@@ -64,18 +68,35 @@ func (d *Dictee) Disponible() bool {
 	return err == nil
 }
 
-// Demarrer assure Hex ouvert (`hex start` : no-op s'il tourne déjà) puis lance
-// l'enregistrement. Bloquant le temps qu'Hex réponde (première dictée lente
-// côté Hex après install/mise à jour — l'UI affiche l'état aussitôt).
+// erreurFrancaise : message montré/lu à l'utilisateur ; le texte brut de
+// Hex va seulement au journal (lot 14n-bis).
+func erreurFrancaise(contexte string, err error) error {
+	log.Printf("hex %s : %v", contexte, err)
+	if strings.Contains(strings.ToLower(err.Error()), "not listening") {
+		return errors.New("Hex est désactivé. Ouvre Hex et clique sur Activer.")
+	}
+	return errors.New("Hex ne répond pas. Ouvre Hex, puis réessaie.")
+}
+
+// Demarrer lance l'enregistrement. D'abord « dictation start » seul ;
+// seulement s'il échoue (et pas « not listening »), « hex start » puis
+// un seul réessai (moins de commandes, moins de fenêtres).
 func (d *Dictee) Demarrer() error {
 	if !d.Disponible() {
-		return fmt.Errorf("hex absent (binaire non installé)")
+		return erreurFrancaise("absent", fmt.Errorf("hex absent (binaire non installé)"))
 	}
-	if sortie, err := d.executer()("hex", "start"); err != nil {
-		return fmt.Errorf("hex start : %w : %s", err, sortie)
+	_, err := d.executer()("hex", "dictation", "start")
+	if err == nil {
+		return nil
 	}
-	if sortie, err := d.executer()("hex", "dictation", "start"); err != nil {
-		return fmt.Errorf("dictation start : %w : %s", err, sortie)
+	if strings.Contains(strings.ToLower(err.Error()), "not listening") {
+		return erreurFrancaise("dictation start", err)
+	}
+	if _, errStart := d.executer()("hex", "start"); errStart != nil {
+		return erreurFrancaise("start", errStart)
+	}
+	if _, errRetry := d.executer()("hex", "dictation", "start"); errRetry != nil {
+		return erreurFrancaise("dictation start (réessai)", errRetry)
 	}
 	return nil
 }
@@ -84,7 +105,7 @@ func (d *Dictee) Demarrer() error {
 // le texte au lieu de coller dans le champ focalisé). Silence (code 4) → "".
 func (d *Dictee) Arreter() (string, error) {
 	if !d.Disponible() {
-		return "", fmt.Errorf("hex absent (binaire non installé)")
+		return "", erreurFrancaise("absent", fmt.Errorf("hex absent (binaire non installé)"))
 	}
 	sortie, err := d.executer()("hex", "dictation", "stop", "--print")
 	if err != nil {
@@ -92,7 +113,7 @@ func (d *Dictee) Arreter() (string, error) {
 		if errors.As(err, &e) && e.Code == 4 {
 			return "", nil
 		}
-		return "", fmt.Errorf("dictation stop : %w", err)
+		return "", erreurFrancaise("dictation stop", err)
 	}
 	return sortie, nil
 }

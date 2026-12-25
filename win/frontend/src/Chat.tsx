@@ -321,12 +321,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const parlerTourRef = useRef(false)
   const fluxMicroRef = useRef<{ arreter: () => void } | null>(null)
   const minuteursParler = useRef<number[]>([])
+  const minuteurMessageParler = useRef<number | null>(null)
   const enTourRef = useRef(false)
   const autorisationRef = useRef<DemandeAutorisation | null>(null)
   const godmodeAttenteRef = useRef(false)
   const suiteProposeeRef = useRef(false)
   const dicteeEnCoursRef = useRef(false)
   const voixEtatRef = useRef('arret')
+  const demarrerEcouteParlerRef = useRef<() => void>(() => undefined)
   const [debutDictee, setDebutDictee] = useState<number | null>(null)
   const [erreurDictee, setErreurDictee] = useState<string | null>(null)
   const [sessionActive, setSessionActive] = useState<string | null>(null)
@@ -869,12 +871,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             // Voix qui ne démarre pas (aucune voix) : ne pas rester bloqué.
             window.setTimeout(() => {
               if (etatParlerRef.current === 'reponse' && parlerTourRef.current && voixEtatRef.current !== 'lecture') {
+                // Transition de fin de lecture manquée ou voix jamais
+                // démarrée : la suite de conversation a quand même lieu.
                 parlerTourRef.current = false
-                setEtatParler('repos')
-                setMessageParler('')
-                const avant = fenetreAvantParler.current
-                fenetreAvantParler.current = null
-                if (avant) void app.ParlerTermine(avant.cacheAvant, avant.modeAvant).catch(() => undefined)
+                if (reglages.voix_continuer !== false) {
+                  demarrerEcouteParlerRef.current()
+                } else {
+                  setEtatParler('repos')
+                  setMessageParler('')
+                  const avant = fenetreAvantParler.current
+                  fenetreAvantParler.current = null
+                  if (avant) void app.ParlerTermine(avant.cacheAvant, avant.modeAvant).catch(() => undefined)
+                }
               }
             }, 4000)
           } else {
@@ -1191,6 +1199,22 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       app.CoffreStatut()
     }
   }, [panneau])
+
+  // Lot 14n-bis : raccourci « Parler à SAM » refusé au démarrage, dit une fois.
+  const raccourciParlerVerifie = useRef(false)
+  useEffect(() => {
+    if (raccourciParlerVerifie.current) return
+    raccourciParlerVerifie.current = true
+    lireBinding(() => app.RaccourciParler())
+      .then((r) => {
+        if (r?.erreur) {
+          setBulleSysteme(
+            `Le raccourci ${r.valeur || 'Ctrl+Maj+F9'} est déjà pris par une autre application. ` +
+            'Choisis-en un autre dans Paramètres > Voix.')
+        }
+      })
+      .catch(() => undefined)
+  }, [])
 
   // Lot 14 : dossier et taille réels du cache, relus à chaque changement (le
   // pont peut refuser un dossier : l'écran montre alors celui resté actif).
@@ -1708,8 +1732,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     parlerTourRef.current = false
     setEtatParler('repos')
     setMessageParler(message)
-    const minuteur = window.setTimeout(() => terminerParler(), 6000)
-    minuteursParler.current.push(minuteur)
+    if (minuteurMessageParler.current !== null) {
+      window.clearTimeout(minuteurMessageParler.current)
+    }
+    minuteurMessageParler.current = window.setTimeout(() => {
+      minuteurMessageParler.current = null
+      terminerParler()
+    }, 6000)
   }, [nettoyerParler, terminerParler])
 
   const terminerEcouteParler = useCallback(() => {
@@ -1763,16 +1792,22 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setMessageParler("Je t'écoute")
     setDicteeEnCours(true)
     setDebutDictee(Date.now())
-    void app.DicteeDemarrer().then((res: ResultatDictee) => {
-      if (res.erreur) {
+    const lancerHex = (essai: number) => {
+      void app.DicteeDemarrer().then((res: ResultatDictee) => {
+        if (!res.erreur) return
+        if (essai === 0 && etatParlerRef.current === 'ecoute') {
+          window.setTimeout(() => lancerHex(1), 700)
+          return
+        }
         setDicteeEnCours(false)
         direParler(res.erreur)
         terminerParlerAvecMessage(res.erreur)
-      }
-    }).catch((e: unknown) => {
-      setDicteeEnCours(false)
-      terminerParlerAvecMessage(e instanceof Error ? e.message : 'micro impossible')
-    })
+      }).catch((e: unknown) => {
+        setDicteeEnCours(false)
+        terminerParlerAvecMessage(e instanceof Error ? e.message : 'micro impossible')
+      })
+    }
+    lancerHex(0)
     // Niveau micro + fin de phrase (audio ni enregistré ni envoyé).
     const detecteur = new DetecteurSilence()
     let parle = false
@@ -1822,6 +1857,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     })
   }, [direParler, nettoyerParler, statutDictee, terminerEcouteParler, terminerParler, terminerParlerAvecMessage])
 
+  useEffect(() => { demarrerEcouteParlerRef.current = demarrerEcouteParler }, [demarrerEcouteParler])
+
   const annulerParler = useCallback(() => {
     if (etatParlerRef.current === 'ecoute') {
       nettoyerParler()
@@ -1833,6 +1870,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [nettoyerParler, terminerParler])
 
   const appuiParler = useCallback((cacheAvant: boolean, modeAvant: string) => {
+    if (minuteurMessageParler.current !== null) {
+      window.clearTimeout(minuteurMessageParler.current)
+      minuteurMessageParler.current = null
+    }
     if (!fenetreAvantParler.current) {
       fenetreAvantParler.current = { cacheAvant, modeAvant }
     }
@@ -1841,7 +1882,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       return
     }
     if (godmodeAttenteRef.current || suiteProposeeRef.current) {
-      setMessageParler("Réponds à l'écran")
+      terminerParlerAvecMessage("Réponds à l'écran")
       direParler("Réponds à l'écran.")
       void app.DefinirMode('compact')
       return
@@ -1859,8 +1900,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     if (enTourRef.current) {
       direParler('Je suis encore dessus.')
       if (!parlerTourRef.current) {
-        terminerParler()
-        setMessageParler('Je suis encore dessus')
+        terminerParlerAvecMessage('Je suis encore dessus')
       } else {
         setMessageParler('Je suis encore dessus')
       }
@@ -2106,7 +2146,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         >
           <span className="mini-robot" aria-hidden="true">◉</span>
           <span className={`voyant-compact mini-${etatMini}`} role="status" aria-label={libelleMini} />
-          <span className="mini-texte">{etatParler !== 'repos' ? messageParler : (derniereNotif || libelleMini)}</span>
+          <span className="mini-texte">{messageParler || derniereNotif || libelleMini}</span>
           {etatParler === 'ecoute' && (
             <span className="barre-parler-niveau" aria-hidden="true">
               <span style={{ width: `${Math.round(niveauMicro * 100)}%` }} />

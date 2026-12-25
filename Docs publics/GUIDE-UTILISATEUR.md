@@ -430,7 +430,8 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 
 ## Parler à SAM (lot 14n)
 
-- Raccourci global **Ctrl+Alt+Espace** par défaut (modifiable ou désactivable dans Paramètres > Voix), ou entrée « Parler à SAM » dans le menu de l'icône. Fenêtre cachée : la petite barre s'affiche ; ouverte : elle garde sa taille. À la fin, la fenêtre revient comme avant.
+- Raccourci global **Ctrl+Maj+F9** par défaut (modifiable ou désactivable dans Paramètres > Voix), ou entrée « Parler à SAM » dans le menu de l'icône. Fenêtre cachée : la petite barre s'affiche ; ouverte : elle garde sa taille. À la fin, la fenêtre revient comme avant.
 - SAM écoute (Hex transcrit), la fin de phrase est détectée après 1,5 s de silence ; deuxième appui = terminer, Échap ou croix = annuler, rien entendu en 8 s = arrêt sans envoi, 60 s maximum. La barre dit « Je t'écoute », « Je transcris », « Je réfléchis », « Je réponds » ou « Attend ton accord », avec un voyant de niveau.
 - La réponse est lue à voix haute, courte et faite pour être écoutée. Après la réponse, SAM réécoute 8 secondes si « Continuer la conversation » est actif (Paramètres > Voix) ; « merci » ou « stop » seuls le rendorment.
 - Sécurité : aucune autorisation, aucun mot de passe, aucune commande « / » ne passe par la voix. Un accord se donne au clic à l'écran. Coffre verrouillé : SAM demande de déverrouiller d'abord, rien n'est écouté.
+- Lot 14n-bis : raccourci par défaut **Ctrl+Maj+F9** (un raccourci déjà enregistré est gardé) ; si le raccourci est déjà pris au démarrage, un message le dit dans le chat. Erreurs Hex en français : « Hex est désactivé. Ouvre Hex et clique sur Activer. » ou « Hex ne répond pas. Ouvre Hex, puis réessaie. »

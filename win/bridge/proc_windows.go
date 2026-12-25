@@ -26,7 +26,7 @@ func tuerArbre(cmd *exec.Cmd) {
 		return
 	}
 	tk := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(cmd.Process.Pid))
-	tk.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	tk.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if err := tk.Run(); err != nil {
 		_ = cmd.Process.Kill()
 	}
