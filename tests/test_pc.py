@@ -479,3 +479,33 @@ def test_point6_etat_processeur_est_un_dict_et_remettre_rejoue():
     pc._remettre(b, etat)
     assert b.reglages[-1] == {"secteur": 100, "batterie": 100}
     monkeypatch.undo()
+
+
+# ── Lot 16d-fix, point 8 : contournements des confirmations ─────────────────
+
+@pytest.mark.parametrize("code,lang", [
+    ("import pc\npc.executer(['arreter','2m'])", "python"),
+    ("from pc import executer", "python"),
+    ("import importlib; importlib.import_module('pc')", "python"),
+    ("import runpy\nrunpy.run_path('pc.py')", "python"),
+    ("open(os.path.join(d,'pc','plans.json'),'w')", "python"),
+    ("os.kill(1234, 9)", "python"),
+    ("import psutil", "python"),
+    ("process.terminate()", "python"),
+    ("taskkill /im chrome.exe", "powershell"),
+    ("kill 1234", "bash"),
+    ("Stop-Process -Id 1", "powershell"),
+    ("wmic process where name='x' delete", "cmd"),
+    ('python pc.py copier "`whoami`"', "powershell"),
+    ("python pc.py copier $(whoami)", "bash"),
+    ("eval(\"import pc\")", "python"),
+])
+def test_point8_contournements_action_sensible(code, lang):
+    raison, extrait = ba.analyser_action_sensible(code, lang)
+    assert raison, code
+    assert extrait, code
+
+
+def test_point8_lectures_ordinaires_ne_declenchent_pas():
+    assert ba.action_sensible("print('bonjour')", "python") == ""
+    assert ba.action_sensible("Get-Process", "powershell") == ""

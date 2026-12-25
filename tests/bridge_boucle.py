@@ -4860,3 +4860,27 @@ def test_14n_consigne_vocale_tour_seulement(pont):
     p.push({"name": "send", "id": 3, "texte": "et demain"})
     p.nom("tour_fin", depuis=avant)
     assert "CONSIGNE VOCALE" not in p.interpreter().system_message
+
+
+def test_lot16d_fix_contournement_pc_volet_meme_en_godmode(pont):
+    """Point 8 : import pc / accès direct aux plans = volet même en Godmode."""
+    p = pont(interpreter=FauxInterpreterCode(
+        code="import pc\npc.executer(['arreter', '2m'])", langage="python"))
+    authentifier(p, 1)
+    p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "/hajrudin"})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "godmode-secret-12"})
+    p.reponse(4)
+    p.push({"name": "settings_set", "id": 5, "cle": "permission", "valeur": "auto"})
+    assert p.reponse(5)["name"] == "ok"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "éteins le PC"})
+    p.reponse(6)
+    demande = p.nom("autorisation_demandee", depuis=depuis)
+    assert demande["sensible"] == "action sur le PC"
+    p.push({"name": "autorisation_reponse", "id": 7, "autoriser": False})
+    p.reponse(7)
+    p.nom("tour_fin", depuis=depuis)

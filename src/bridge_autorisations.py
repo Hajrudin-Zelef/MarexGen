@@ -286,8 +286,56 @@ def _verdict_pc(texte):
     return False if len(commandes) == 1 else True
 
 
-def _touche_dossier_pc(texte):
-    return bool(re.search(r"(?:^|[\s'\"(])[^\n]*?[\\/]pc[\\/](?:plans|etat|accuses|plans\.json|etat\.json|accuses\.json|plans\.json|plans)", texte, re.I)) or bool(re.search(r"[\\/]pc[\\/](?:plans|etat|accuses)", texte, re.I))
+_RE_KILL_PC = re.compile(
+    r"(?i)(?<![\w-])(kill|taskkill|pkill|killall|tskill|stop-process|spps|wmic\s+process)\b")
+_RE_FICHIERS_PC = re.compile(r"(?i)\b(plans|accuses|etat)(\.json)?(\.lock)?\b")
+_RE_PC_ISOLE = re.compile(r"""['"]pc['"]|[\\/]pc[\\/]""", re.I)
+_RE_SHELL_PC_DANGER = re.compile(r"[`$;&|<>()%^\r\n]")
+
+
+def _contournement_pc_ast(code):
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                if a.name.split(".")[0] in ("pc", "importlib", "runpy", "psutil"):
+                    return True
+        elif isinstance(n, ast.ImportFrom):
+            if (n.module or "").split(".")[0] in ("pc", "importlib", "runpy", "psutil"):
+                return True
+        elif isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name) and f.id in ("__import__", "exec", "eval", "compile"):
+                return True
+            if isinstance(f, ast.Attribute):
+                if f.attr in ("kill", "killpg", "terminate", "send_signal"):
+                    return True
+                if isinstance(f.value, ast.Name) and f.value.id == "signal":
+                    return True
+    return False
+
+
+def _contournement_pc(code):
+    """Raison si le code contourne pc.py ou touche ses fichiers/processus."""
+    if _contournement_pc_ast(code):
+        return True
+    if _RE_KILL_PC.search(code):
+        return True
+    if _RE_FICHIERS_PC.search(code) and _RE_PC_ISOLE.search(code):
+        return True
+    # Forme shell de pc.py avec substitution/métacaractères : jamais sans volet.
+    for ligne in code.splitlines():
+        m = _RE_PC_PY.search(ligne)
+        if m:
+            reste = ligne[m.end():]
+            if _RE_SHELL_PC_DANGER.search(reste):
+                return True
+    return False
 
 
 def _sans_arguments_outils(texte):
@@ -1011,6 +1059,11 @@ def analyser_action_sensible(code, langage=""):
     """(raison, extrait) du premier cas sensible, sinon ("", "")."""
     if not code or not code.strip():
         return "", ""
+    if _contournement_pc(code):
+        for ligne in code.splitlines():
+            if _RE_PC_PY.search(ligne) or _RE_KILL_PC.search(ligne):
+                return _RAISON_PC, ligne.strip()[:200]
+        return _RAISON_PC, code.strip().splitlines()[0]
     if _RE_PC_PY.search(code):
         if _verdict_pc(code):
             # Une commande C ou une forme pc.py douteuse : volet TOUJOURS,
@@ -1019,8 +1072,6 @@ def analyser_action_sensible(code, langage=""):
                 if _RE_PC_PY.search(ligne):
                     return _RAISON_PC, ligne.strip()[:200]
             return _RAISON_PC, code.strip().splitlines()[0]
-    if _touche_dossier_pc(code) and not _RE_PC_PY.search(code):
-        return _RAISON_PC_DOSSIER, code.strip().splitlines()[0]
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre
