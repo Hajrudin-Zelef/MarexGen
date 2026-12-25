@@ -308,7 +308,7 @@ def _verdict_pc_python(code):
                     return False
                 chemins.add(nom)
             elif isinstance(stmt.value, ast.Call):
-                if nom != "r" or appel_unique is not None or not _appel_pc_valide(stmt.value, chemins):
+                if appel_unique is not None or not _appel_pc_valide(stmt.value, chemins):
                     return False
                 appel_unique = stmt.value
                 resultat = nom
@@ -325,17 +325,22 @@ def _verdict_pc_python(code):
             elif isinstance(appel.func, ast.Name) and appel.func.id == "print" \
                     and len(appel.args) == 1 and not appel.keywords and resultat:
                 arg = appel.args[0]
-                ok = isinstance(arg, ast.Attribute) and arg.attr == "stdout" \
-                    and isinstance(arg.value, ast.Name) and arg.value.id == resultat
+
+                def attr_resultat(noeud, noms):
+                    return isinstance(noeud, ast.Attribute) and noeud.attr in noms \
+                        and isinstance(noeud.value, ast.Name) \
+                        and noeud.value.id == resultat
+
+                ok = attr_resultat(arg, ("stdout", "stderr", "returncode"))
+                if not ok and isinstance(arg, ast.BoolOp) and isinstance(arg.op, ast.Or) \
+                        and len(arg.values) == 2:
+                    ok = all(attr_resultat(v, ("stdout", "stderr")) for v in arg.values)
                 if not ok and isinstance(arg, ast.Call):
                     f = arg.func
                     ok = isinstance(f, ast.Attribute) and f.attr == "loads" \
                         and isinstance(f.value, ast.Name) and f.value.id == "json" \
                         and len(arg.args) == 1 and not arg.keywords \
-                        and isinstance(arg.args[0], ast.Attribute) \
-                        and arg.args[0].attr == "stdout" \
-                        and isinstance(arg.args[0].value, ast.Name) \
-                        and arg.args[0].value.id == resultat
+                        and attr_resultat(arg.args[0], ("stdout",))
                 if not ok:
                     return False
             else:

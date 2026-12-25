@@ -631,3 +631,32 @@ def test_reprise_r1_kill_en_commande_ou_processus_reel_demande():
         ("signal.raise_signal(signal.SIGTERM)", "python"),
     ]:
         assert ba.action_sensible(code, lang), (code, lang)
+
+
+# ── Lot 16d-fix paquet 2, reprise R3 : variable résultat libre ──────────────
+
+def test_reprise_r3_nom_resultat_libre_et_impressions():
+    for expr in ("res.stdout", "res.stderr", "res.returncode", "res.stdout or res.stderr"):
+        code = (
+            "import subprocess, sys\n"
+            f"PC = r'{OUTIL_PC_REEL}'\n"
+            "res = subprocess.run([sys.executable, PC, 'son', 'volume', '30'], "
+            "capture_output=True, text=True)\n"
+            f"print({expr})\n"
+        )
+        assert ba._verdict_pc(code) is False, expr
+        assert ba.action_sensible(code, "python") == "", expr
+    code_json = (
+        "import subprocess, sys, json\n"
+        f"PC = r'{OUTIL_PC_REEL}'\n"
+        "sortie = subprocess.run([sys.executable, PC, 'son', 'volume', '30'], capture_output=True, text=True)\n"
+        "print(json.loads(sortie.stdout))\n"
+    )
+    assert ba._verdict_pc(code_json) is False
+    invalide = (
+        "import subprocess, sys\n"
+        f"PC = r'{OUTIL_PC_REEL}'\n"
+        "res = subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n"
+        "print(res.args)\n"
+    )
+    assert ba._verdict_pc(invalide) is True
