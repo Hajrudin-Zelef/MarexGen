@@ -744,3 +744,25 @@ def test_point7_capture_fenetre_printwindow_recupere_hwnd_et_restaure(monkeypatc
     assert "PrintWindow($h, $dc, 2)" in vus["script"]
     assert appels[0] == (4242, 9) and appels[-1] == (4242, 6)
     assert os.path.isfile(r["fichier"])
+
+
+# ── Lot 16d-fix paquet 2, point 10 : consigne ───────────────────────────────
+
+def test_point10_consigne_forme_exacte_et_commandes():
+    import bridge
+    p = bridge.Pont(None, None)
+    p.authentifie = True
+    c = p.consigne_pc()
+    assert len(c) <= 900, len(c)
+    for cmd in pc.COMMANDES_B | pc.COMMANDES_C:
+        assert " ".join(cmd) in c, cmd
+    assert "subprocess.run([sys.executable, PC, <mots>], capture_output=True, text=True)" in c
+    assert f'PC = r"{OUTIL_PC_REEL}"' in c
+    code = (
+        "import subprocess, sys\n"
+        f"PC = r\"{OUTIL_PC_REEL}\"\n"
+        "subprocess.run([sys.executable, PC, \"son\", \"volume\", \"30\"], capture_output=True, text=True)\n"
+    )
+    assert ba._verdict_pc(code) is False
+    p.authentifie = False
+    assert p.consigne_pc() == ""
