@@ -766,3 +766,55 @@ def test_point10_consigne_forme_exacte_et_commandes():
     assert ba._verdict_pc(code) is False
     p.authentifie = False
     assert p.consigne_pc() == ""
+
+
+# ── Lot 16d-fix paquet 2, point 11 : luminosité WMI puis DDC/CI ─────────────
+
+def test_point11_wmi_lit_la_luminosite_en_premier():
+    b = object.__new__(pc.BackendWindows)
+    scripts = []
+    def ps(script, variables=None, timeout=20):
+        scripts.append(script)
+        if "WmiMonitorBrightness" in script and "WmiSetBrightness" not in script:
+            return {"CurrentBrightness": 40}
+        return {}
+    b._powershell = ps
+    assert b.luminosite() == {"luminosite": 40}
+    assert any("Get-CimInstance" in s and "WmiMonitorBrightness" in s for s in scripts)
+
+
+def test_point11_wmi_absent_puis_ddc_50_et_destroy_chaque_handle():
+    import ctypes.wintypes as wt
+    b = object.__new__(pc.BackendWindows)
+    b.wt = wt
+    b._powershell = lambda *a, **k: None
+    b._moniteurs = lambda: [111, 222]
+    etat = {"cur": 20}
+    appels = []
+    def setp(ptr, val):
+        ctypes.cast(ptr, ctypes.POINTER(wt.DWORD))[0] = val
+    class D:
+        def GetMonitorBrightness(self, h, mn, cur, mx):
+            h = int(h)
+            appels.append(("get", h))
+            if h != 111:
+                return False
+            setp(mn, 20); setp(cur, etat["cur"]); setp(mx, 80)
+            return True
+        def SetMonitorBrightness(self, h, val):
+            h, val = int(h), int(val)
+            appels.append(("set", h, val))
+            if h == 111:
+                etat["cur"] = val
+            return True
+        def DestroyPhysicalMonitor(self, h):
+            appels.append(("destroy", int(h)))
+            return True
+    b.dx = D()
+    res = b.regler_luminosite(50)
+    assert ("set", 111, 50) in appels
+    assert ("destroy", 111) in appels and ("destroy", 222) in appels
+    assert res["luminosite"] == 50
+    appels.clear()
+    assert b.luminosite() == {"luminosite": 50}
+    assert ("destroy", 111) in appels and ("destroy", 222) in appels

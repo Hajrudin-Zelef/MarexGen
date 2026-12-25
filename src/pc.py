@@ -494,7 +494,11 @@ class BackendWindows(Backend):
         dwm.DwmGetWindowAttribute.restype = ctypes.c_long
         u.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
         u.MonitorFromWindow.restype = wintypes.HANDLE
-        u.MonitorFromWindow.restype = wintypes.HANDLE
+        proc_moniteurs = _FUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p,
+                                   ctypes.c_void_p, wintypes.LPARAM)
+        u.EnumDisplayMonitors.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
+                                          proc_moniteurs, wintypes.LPARAM]
+        u.EnumDisplayMonitors.restype = wintypes.BOOL
         k.GetCurrentProcess.argtypes = []
         k.GetCurrentProcess.restype = wintypes.HANDLE
         o.CoTaskMemFree.argtypes = [ctypes.c_void_p]
@@ -813,42 +817,103 @@ try {
     def sortie_audio(self, sortie):
         raise ErreurPC("changement de sortie audio refusé par Windows (ouvre ms-settings:sound)")
 
+    def _wmi_luminosite(self):
+        res = self._powershell(
+            "(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness | "
+            "Select-Object -First 1).CurrentBrightness", timeout=10)
+        val = None
+        if isinstance(res, dict):
+            val = res.get("CurrentBrightness")
+        elif isinstance(res, (int, float)) and not isinstance(res, bool):
+            val = res
+        elif isinstance(res, str):
+            try:
+                val = float(res.strip())
+            except ValueError:
+                val = None
+        if val is None:
+            return None
+        try:
+            n = int(round(float(val)))
+        except (TypeError, ValueError):
+            return None
+        return n if 0 <= n <= 100 else None
+
+    def _wmi_regler(self, v):
+        res = self._powershell(
+            "$m = Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightnessMethods | "
+            "Select-Object -First 1; if ($null -eq $m) { throw 'luminosité WMI absente' }; "
+            "Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness "
+            "-Arguments @{ Timeout = [uint32]0; Brightness = [byte]$env:PC_LUM } | Out-Null; '{}'",
+            {"PC_LUM": int(v)}, timeout=10)
+        if res is None:
+            raise ErreurPC("luminosité WMI absente")
+
     def _moniteurs(self):
         handles = []
         class PHYS(ctypes.Structure):
             _fields_ = [("hPhysicalMonitor", self.wt.HANDLE), ("description", self.wt.WCHAR * 128)]
-        # Parcours des fenêtres pour obtenir des HMONITOR distincts.
-        vus = set()
-        hwnd = self.u.GetTopWindow(None)
-        while hwnd:
-            hm = self.u.MonitorFromWindow(hwnd, 2)
-            if hm and int(hm) not in vus:
-                vus.add(int(hm))
-                n = self.wt.DWORD(0)
-                if self.dx.GetNumberOfPhysicalMonitorsFromHMONITOR(hm, ctypes.byref(n)) and n.value:
-                    arr = (PHYS * n.value)()
-                    if self.dx.GetPhysicalMonitorsFromHMONITOR(hm, n.value, arr):
-                        for i in range(n.value):
-                            handles.append((arr[i].hPhysicalMonitor, arr[i].description))
-            hwnd = self.u.GetWindow(hwnd, 2)
+
+        def cb(hm, _hdc, _rect, _lparam):
+            n = self.wt.DWORD(0)
+            if self.dx.GetNumberOfPhysicalMonitorsFromHMONITOR(hm, ctypes.byref(n)) and n.value:
+                arr = (PHYS * n.value)()
+                if self.dx.GetPhysicalMonitorsFromHMONITOR(hm, n.value, ctypes.cast(arr, ctypes.c_void_p)):
+                    for i in range(n.value):
+                        handles.append(arr[i].hPhysicalMonitor)
+            return True
+
+        proc = _FUNCTYPE(self.wt.BOOL, ctypes.c_void_p, ctypes.c_void_p,
+                         ctypes.c_void_p, self.wt.LPARAM)(cb)
+        self.u.EnumDisplayMonitors(None, None, proc, 0)
         return handles
 
     def luminosite(self):
-        for h, _ in self._moniteurs():
-            mn, cur, mx = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
-            if self.dx.GetMonitorBrightness(h, ctypes.byref(mn), ctypes.byref(cur), ctypes.byref(mx)):
-                return {"luminosite": int(round(100 * cur.value / max(1, mx.value)))}
-        raise ErreurPC("cet écran ne permet pas le réglage de luminosité")
+        try:
+            w = self._wmi_luminosite()
+        except Exception:
+            w = None
+        if w is not None:
+            return {"luminosite": w}
+        handles = self._moniteurs()
+        try:
+            for h in handles:
+                mn, cur, mx = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
+                if self.dx.GetMonitorBrightness(h, ctypes.byref(mn), ctypes.byref(cur), ctypes.byref(mx)):
+                    return {"luminosite": _ddc_pourcentage(mn.value, cur.value, mx.value)}
+            raise ErreurPC("cet écran ne permet pas le réglage de luminosité")
+        finally:
+            for h in handles:
+                self.dx.DestroyPhysicalMonitor(h)
 
     def regler_luminosite(self, v):
-        for h, _ in self._moniteurs():
-            mn, cur, mx = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
-            if self.dx.GetMonitorBrightness(h, ctypes.byref(mn), ctypes.byref(cur), ctypes.byref(mx)):
-                cible = max(mn.value, int(round(mx.value * v / 100)))
-                if not self.dx.SetMonitorBrightness(h, cible):
-                    raise ErreurPC("Windows a refusé la luminosité")
-                return self.luminosite()
-        raise ErreurPC("cet écran ne permet pas le réglage de luminosité")
+        try:
+            self._wmi_regler(v)
+            w = self._wmi_luminosite()
+            if w is not None:
+                return {"luminosite": w}
+        except Exception:
+            pass
+        handles = self._moniteurs()
+        try:
+            modifie, resultat = False, None
+            for h in handles:
+                mn, cur, mx = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
+                if self.dx.GetMonitorBrightness(h, ctypes.byref(mn), ctypes.byref(cur), ctypes.byref(mx)):
+                    cible = _ddc_cible(mn.value, mx.value, v)
+                    if not self.dx.SetMonitorBrightness(h, cible):
+                        raise ErreurPC("Windows a refusé la luminosité")
+                    modifie = True
+                    if resultat is None:
+                        mn2, cur2, mx2 = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
+                        if self.dx.GetMonitorBrightness(h, ctypes.byref(mn2), ctypes.byref(cur2), ctypes.byref(mx2)):
+                            resultat = _ddc_pourcentage(mn2.value, cur2.value, mx2.value)
+            if not modifie:
+                raise ErreurPC("cet écran ne permet pas le réglage de luminosité")
+            return {"luminosite": resultat if resultat is not None else v}
+        finally:
+            for h in handles:
+                self.dx.DestroyPhysicalMonitor(h)
 
     def _reg(self, chemin, nom, valeur=None):
         import winreg
@@ -986,6 +1051,14 @@ try {
         except Exception as e:
             res["powercfg"] = {"etat": "erreur", "erreur": str(e)[:120]}
         return res
+
+
+def _ddc_pourcentage(mn, cur, mx):
+    return int(round(100 * (cur - mn) / max(1, mx - mn)))
+
+
+def _ddc_cible(mn, mx, v):
+    return max(mn, min(mx, mn + int(round((mx - mn) * v / 100))))
 
 
 def _lire_guid_schema(sortie):
