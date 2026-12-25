@@ -5,6 +5,7 @@ package main
 // au démarrage ; les arrêts/redémarrages restants sont annulés.
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,7 +40,8 @@ func (a *App) demarrerPlansPC(stop <-chan struct{}) {
 			cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", scriptRadioPlan)
 			cmd.Env = append(os.Environ(), "PC_RADIO_PLAN="+genre)
 			cmd.SysProcAttr = sysProcHide()
-			return cmd.Start()
+			sortie, err := cmd.Output()
+			return lireEtatRadio(sortie, err)
 		}
 		return nil
 	}
@@ -63,7 +65,19 @@ func cacherLancer(nom string, args ...string) error {
 	return cmd.Start()
 }
 
-const scriptRadioPlan = `
+// lireEtatRadio : succès seulement si Windows a relu l'état « On ».
+func lireEtatRadio(sortie []byte, err error) error {
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(sortie)) != "On" {
+		return errors.New("état radio non relu : " + strings.TrimSpace(string(sortie)))
+	}
+	return nil
+}
+
+const scriptRadioPlan = "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " +
+	"$OutputEncoding = [Console]::OutputEncoding; $ErrorActionPreference = 'Stop'; " + `
 $genre = $env:PC_RADIO_PLAN
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $null = [Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType=WindowsRuntime]
@@ -73,8 +87,12 @@ $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
 function Attendre($op) { $t = $asTask.MakeGenericMethod($op.GetType().GenericTypeArguments[0]).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; return $t.Result }
 $null = Attendre ([Windows.Devices.Radios.Radio]::RequestAccessAsync())
 $radios = Attendre ([Windows.Devices.Radios.Radio]::GetRadiosAsync())
+$cible = $null
 foreach ($r in $radios) {
   $k = if ($genre -eq 'bluetooth') { [Windows.Devices.Radios.RadioKind]::Bluetooth } else { [Windows.Devices.Radios.RadioKind]::WiFi }
-  if ($r.Kind -eq $k) { $null = Attendre ($r.SetStateAsync([Windows.Devices.Radios.RadioState]::On)); break }
+  if ($r.Kind -eq $k) { $cible = $r; break }
 }
+if ($null -eq $cible) { throw 'radio absente' }
+$null = Attendre ($cible.SetStateAsync([Windows.Devices.Radios.RadioState]::On))
+[Console]::Out.Write([string]$cible.State)
 `
