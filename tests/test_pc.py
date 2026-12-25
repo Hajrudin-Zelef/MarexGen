@@ -576,3 +576,40 @@ def test_point9_tout_le_reste_demande_confirmation():
     for code, lang in cas:
         assert ba._verdict_pc(code) is True, code
         assert ba.action_sensible(code, lang), code
+
+
+# ── Lot 16d-fix paquet 2, reprise R1 : kill seulement en commande ───────────
+
+def test_reprise_r1_kill_dans_un_texte_ne_demande_pas():
+    for code, lang in [
+        ('media.py chercher "Kill Bill"', "bash"),
+        ('python src/media.py chercher "Kill Bill"', "bash"),
+        ('python src/web.py "comment kill un process"', "bash"),
+        ("print('kill')", "python"),
+        ("print('taskkill /im chrome.exe')", "python"),
+        ("texte = 'signal.SIGKILL'; print(texte)", "python"),
+        ("signal.SIGTERM", "python"),
+    ]:
+        assert ba.action_sensible(code, lang) == "", (code, lang)
+
+
+def test_reprise_r1_kill_en_commande_ou_processus_reel_demande():
+    for code, lang in [
+        ("kill 1234", "bash"),
+        ("kill -9 1234", "bash"),
+        ("pkill chrome", "bash"),
+        ("killall chrome", "bash"),
+        ("tskill 1234", "cmd"),
+        ("taskkill /im chrome.exe", "powershell"),
+        ("Stop-Process -Name chrome", "powershell"),
+        ("wmic process where name='x' delete", "cmd"),
+        ('os.system("kill 1234")', "python"),
+        ('subprocess.run(["kill", "1234"])', "python"),
+        ("process.terminate()", "python"),
+        ("proc.terminate()", "python"),
+        ("os.kill(1234, 9)", "python"),
+        ("import psutil", "python"),
+        ("psutil.Process(1).terminate()", "python"),
+        ("signal.raise_signal(signal.SIGTERM)", "python"),
+    ]:
+        assert ba.action_sensible(code, lang), (code, lang)

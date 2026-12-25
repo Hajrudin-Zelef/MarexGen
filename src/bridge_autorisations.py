@@ -409,6 +409,8 @@ def _contournement_pc_ast(code):
             arbre = ast.parse(code)
     except (SyntaxError, ValueError):
         return False
+    noms_processus = {"process", "processus", "proc", "p", "ps", "child", "children",
+                      "subprocess", "psutil", "os"}
     for n in ast.walk(arbre):
         if isinstance(n, ast.Import):
             for a in n.names:
@@ -422,9 +424,20 @@ def _contournement_pc_ast(code):
             if isinstance(f, ast.Name) and f.id in ("__import__", "exec", "eval", "compile"):
                 return True
             if isinstance(f, ast.Attribute):
-                if f.attr in ("kill", "killpg", "terminate", "send_signal"):
-                    return True
-                if isinstance(f.value, ast.Name) and f.value.id == "signal":
+                attr = f.attr
+                base = f.value
+                if isinstance(base, ast.Name):
+                    if base.id == "os" and attr in ("kill", "killpg"):
+                        return True
+                    if base.id == "psutil":
+                        return True
+                    if base.id == "signal" and attr in ("raise_signal", "pthread_kill"):
+                        return True
+                    if attr in ("kill", "terminate", "send_signal") \
+                            and base.id.lower() in noms_processus:
+                        return True
+                elif attr in ("kill", "terminate", "send_signal") \
+                        and "psutil" in ast.unparse(base).lower() if hasattr(ast, "unparse") else False:
                     return True
     return False
 
@@ -432,8 +445,6 @@ def _contournement_pc_ast(code):
 def _contournement_pc(code):
     """Raison si le code contourne pc.py ou touche ses fichiers/processus."""
     if _contournement_pc_ast(code):
-        return True
-    if _RE_KILL_PC.search(code):
         return True
     if _RE_FICHIERS_PC.search(code) and _RE_PC_ISOLE.search(code):
         return True
@@ -708,7 +719,8 @@ _PREFIXES = {"sudo", "doas", "nohup", "time", "exec", "command", "env", "builtin
 _ENVELOPPES = {"if", "for", "xargs", "start", "start-process", "saps", "runas",
                "find", "not", "exist", "cmd"} | _PREFIXES
 _SUPPRESSEURS = {"rm", "remove-item", "ri", "del", "rd", "rmdir", "erase"}
-_ARRETS = {"shutdown", "stop-computer", "restart-computer", "reboot", "poweroff", "halt"}
+_ARRETS = {"shutdown", "stop-computer", "restart-computer", "reboot", "poweroff", "halt",
+           "kill", "pkill", "killall", "tskill"}
 _DANGEREUX = _SUPPRESSEURS | _ARRETS | {
     "format", "diskpart", "clear-disk", "format-volume", "reg", "curl", "scp",
     "sftp", "ftp", "git", "powershell", "pwsh", "cmd", "netsh", "sc", "net"}
@@ -885,7 +897,8 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
             or prog == "disable-netfirewallrule":
         return [(RAISON_PROTECTION, None)]
 
-    if prog in ("taskkill", "stop-process", "powercfg"):
+    if prog in ("taskkill", "stop-process", "powercfg") \
+            or (prog == "wmic" and any("process" in a.lower() for a in args)):
         return [(RAISON_ARRET, None)]
     if prog in _ARRETS:
         if prog == "shutdown" and {"/a", "-a", "/?", "-c", "--help"} & set(bas):
@@ -1172,7 +1185,7 @@ def analyser_action_sensible(code, langage=""):
         return "", ""
     if _contournement_pc(code):
         for ligne in code.splitlines():
-            if _RE_PC_PY.search(ligne) or _RE_KILL_PC.search(ligne):
+            if _RE_PC_PY.search(ligne):
                 return _RAISON_PC, ligne.strip()[:200]
         return _RAISON_PC, code.strip().splitlines()[0]
     if _RE_PC_PY.search(code):
