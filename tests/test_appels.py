@@ -8,7 +8,7 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RACINE, "src"))
 
 import agent_chat  # noqa: E402
-from bridge_appels import INCOMPLET, avec_reprise, recuperer  # noqa: E402
+from bridge_appels import INCOMPLET, avec_reprise, recuperer, recuperer_html  # noqa: E402
 from bridge_patches import appliquer_patches  # noqa: E402
 
 D = "｜｜DSML｜｜ "
@@ -101,6 +101,52 @@ def test_reponses_normales_inchangees():
         obtenu = list(avec_reprise(agent_chat.run_text_llm_corrige)(
             _Llm(brut), {"messages": [{"role": "system", "content": "x"}]}))
         assert obtenu == attendu
+
+
+CODE_HTML = "# Étape : Cherche le clip\nimport subprocess\nprint(1 &lt; 2, r[-1500:])\n"
+HTML = '<blockquote> </blockquote>\n<pre><code class="language-python">' + CODE_HTML + "</code></pre>\n"
+
+
+def test_code_en_html_execute_et_jamais_affiche():
+    llm, codes, texte = _tour("Je cherche.\n" + HTML)
+    assert codes == [{"type": "code", "format": "python", "content":
+                      "# Étape : Cherche le clip\nimport subprocess\nprint(1 < 2, r[-1500:])\n"}]
+    assert "<pre" not in texte and "<blockquote" not in texte and "Je cherche." in texte
+    assert len(llm.appels) == 1
+
+
+def test_code_html_sur_une_ligne_relance():
+    plat = '<pre><code class="language-python"># Étape : Cherche import subprocess print(1) </code></pre>'
+    llm, codes, texte = _tour(plat, "```python\nprint(1)\n```")
+    assert "".join(c["content"] for c in codes).strip() == "print(1)"
+    assert "<pre" not in texte and len(llm.appels) == 2
+
+
+def test_code_nu_avec_etape_relance():
+    llm, codes, _ = _tour("# Étape : Cherche\nprint(1)\n", "```python\nprint(1)\n```")
+    assert codes and len(llm.appels) == 2
+
+
+@pytest.mark.parametrize("brut", [
+    'Exemple :\n<pre><code class="language-python">print(1)</code></pre>',      # sans étape
+    'Page :\n<pre>du texte</pre>\nEt 3 < 5, <b>gras</b>.',
+    "<blockquote>citation</blockquote> fin",
+    "a <", "x <pre",
+])
+def test_html_montre_a_l_utilisateur_reste_du_texte(brut):
+    llm, codes, texte = _tour(brut)
+    assert not codes and texte == brut and len(llm.appels) == 1
+
+
+def test_html_stop_ni_code_ni_relance():
+    llm, codes, texte = _tour(HTML, arret=lambda: True)
+    assert not codes and len(llm.appels) == 1 and "<pre" in texte
+
+
+def test_html_douteux_jamais_execute():
+    for brut in (HTML + "Voilà.", HTML + HTML, HTML.replace("</code></pre>", ""),
+                 HTML.replace("language-python", "language-json"), HTML.replace("import", "import (")):
+        assert recuperer_html(brut) is None
 
 
 def test_pose_par_le_pont_et_restaure():
