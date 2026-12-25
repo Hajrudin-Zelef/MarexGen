@@ -669,3 +669,78 @@ def test_reprise_r3_nom_resultat_libre_et_impressions():
         "print(res.args)\n"
     )
     assert ba._verdict_pc(invalide) is True
+
+
+# ── Lot 16d-fix paquet 2, point 7 : capture ─────────────────────────────────
+
+class _BackendCapture(FauxBackend):
+    def __init__(self, fenetres):
+        super().__init__()
+        self._vues = fenetres
+        self.capture_appels = []
+    def fenetres_visibles(self):
+        return list(self._vues)
+    def fenetre_cible(self, cible=None):
+        if cible:
+            for f in self._vues:
+                if cible.casefold() in f["titre"].casefold() or cible.casefold() in f["processus"].casefold():
+                    return f
+            raise pc.ErreurPC("fenêtre introuvable")
+        return self._vues[-1]
+    def capture(self, cible=None):
+        self.capture_appels.append(cible)
+        return {"fichier": "C:/data/pc/captures/x.png", "nom": "x.png"}
+
+
+def test_point7_capture_ecran_refuse_si_une_interdite_est_visible(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = _BackendCapture([
+        {"id": "1", "titre": "Ma banque en ligne", "processus": "chrome.exe"},
+        {"id": "2", "titre": "Bloc-notes", "processus": "notepad.exe"},
+    ])
+    with pytest.raises(pc.ErreurPC) as err:
+        pc.executer(["capture"], backend=b)
+    assert "fenêtre protégée est visible" in str(err.value)
+    assert "capture une fenêtre précise" in str(err.value)
+    assert b.capture_appels == []
+    r = pc.executer(["capture", "--fenetre", "notepad"], backend=b)
+    assert b.capture_appels == ["notepad"]
+    assert "fichier" in r and "carte" in r
+
+
+def test_point7_refus_ecran_parle_de_marexgen_si_visible(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = _BackendCapture([
+        {"id": "1", "titre": "MarexGen", "processus": "MarexGen.exe"},
+        {"id": "2", "titre": "Bloc-notes", "processus": "notepad.exe"},
+    ])
+    with pytest.raises(pc.ErreurPC) as err:
+        pc.executer(["capture"], backend=b)
+    assert "réduis MarexGen ou choisis une fenêtre" in str(err.value)
+
+
+def test_point7_capture_fenetre_printwindow_recupere_hwnd_et_restaure(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = object.__new__(pc.BackendWindows)
+    f = {"id": "4242", "titre": "Bloc-notes", "processus": "notepad.exe", "reduite": True}
+    b.fenetre_cible = lambda cible: f
+    appels = []
+    class U:
+        def ShowWindow(self, hwnd, cmd):
+            appels.append((int(hwnd), cmd))
+            return True
+    b.u = U()
+    vus = {}
+    def ps(script, variables=None, timeout=20):
+        vus["script"] = script
+        vus["vars"] = variables
+        with open(variables["PC_CAPTURE"], "wb") as fh:
+            fh.write(b"PNG")
+        return {}
+    b._powershell = ps
+    r = b.capture("notepad")
+    assert vus["vars"]["PC_HWND"] == 4242
+    assert "PrintWindow" in vus["script"] and "CopyFromScreen" not in vus["script"]
+    assert "PrintWindow($h, $dc, 2)" in vus["script"]
+    assert appels[0] == (4242, 9) and appels[-1] == (4242, 6)
+    assert os.path.isfile(r["fichier"])

@@ -337,6 +337,10 @@ class Backend:
     def theme(self, valeur): self._non("thème")
     def ouvrir_settings(self, uri): self._non("page Windows")
     def fenetres(self): self._non("fenêtres")
+    def fenetres_visibles(self):
+        return [f for f in self.fenetres() if not f.get("reduite")]
+    def fenetre_est_interdite(self, f):
+        return fenetre_interdite(f.get("titre", ""), f.get("processus", ""))
     def activer_fenetre(self, cible): self._non("fenêtre")
     def reduire_tout(self): self._non("fenêtres")
     def cote_a_cote(self, a, b): self._non("fenêtres")
@@ -357,6 +361,30 @@ class Backend:
 
 PREFIXE_PS = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
               "$OutputEncoding = [Console]::OutputEncoding; $ErrorActionPreference = 'Stop'; ")
+
+SCRIPT_CAPTURE_ECRAN = (
+    "Add-Type -AssemblyName System.Drawing; Add-Type -AssemblyName System.Windows.Forms; "
+    "$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height; "
+    "$g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); "
+    "$bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png); '{}'")
+
+SCRIPT_CAPTURE_FENETRE = r"""
+Add-Type -AssemblyName System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class PW {
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+}
+'@
+$h = [IntPtr][long]$env:PC_HWND; $r = New-Object PW+R; [void][PW]::GetWindowRect($h, [ref]$r)
+$bmp = New-Object Drawing.Bitmap ($r.Ri-$r.L), ($r.B-$r.T)
+$g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
+$ok = [PW]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc)
+if (-not $ok) { throw 'capture refusée' }
+$bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png)
+"""
 
 _FUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
 
@@ -860,23 +888,44 @@ try {
         return {"lance": str(res[0].get("nom")), "verifie": False}
 
     def capture(self, cible=None):
-        f = self.fenetre_cible(cible) if cible else self.fenetre_cible(None)
-        interdit = fenetre_interdite(f["titre"], f["processus"])
-        if interdit:
-            raise ErreurPC(interdit)
+        if cible is None:
+            visibles = self.fenetres_visibles()
+            if any(self.fenetre_est_interdite(x) for x in visibles):
+                raise ErreurPC(self._refus_capture_ecran(visibles))
+            f = None
+            script = SCRIPT_CAPTURE_ECRAN
+            variables = {}
+        else:
+            f = self.fenetre_cible(cible)
+            interdit = self.fenetre_est_interdite(f)
+            if interdit:
+                raise ErreurPC(interdit)
+            script = SCRIPT_CAPTURE_FENETRE
+            variables = {"PC_HWND": int(f["id"])}
         dossier = os.path.join(dossier_pc(), "captures")
         os.makedirs(dossier, exist_ok=True)
         nom = f"pc-capture-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.png"
         chemin = os.path.join(dossier, nom)
-        self._powershell(
-            "Add-Type -AssemblyName System.Drawing; Add-Type -AssemblyName System.Windows.Forms; "
-            "$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height; "
-            "$g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); "
-            "$bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png); '{}'",
-            {"PC_CAPTURE": chemin}, timeout=20)
+        variables["PC_CAPTURE"] = chemin
+        reduite = bool(f and f.get("reduite"))
+        if reduite:
+            self.u.ShowWindow(int(f["id"]), 9)  # SW_RESTORE
+        try:
+            self._powershell(script, variables, timeout=20)
+        finally:
+            if reduite:
+                self.u.ShowWindow(int(f["id"]), 6)  # SW_MINIMIZE
         if not os.path.isfile(chemin):
             raise ErreurPC("capture impossible")
         return {"fichier": chemin, "nom": nom, "fenetre": f, "jeton": "capture"}
+
+    @staticmethod
+    def _refus_capture_ecran(visibles):
+        marexgen = any("marexgen" in str(f.get("processus", "")).lower() for f in visibles)
+        if marexgen:
+            return ("une fenêtre protégée est visible (réduis MarexGen ou choisis une fenêtre) ; "
+                    "capture une fenêtre précise")
+        return "une fenêtre protégée est visible ; capture une fenêtre précise"
 
     def lire_fenetre(self, cible=None, debut=0):
         f = self.fenetre_cible(cible)
@@ -1125,6 +1174,10 @@ def executer(argv, backend=None, maintenant=None):
                 cible = _valider_nom(args[1], "fenêtre")
             elif args:
                 raise ErreurPC("arguments capture invalides")
+            if cible is None:
+                visibles = backend.fenetres_visibles()
+                if any(backend.fenetre_est_interdite(f) for f in visibles):
+                    raise ErreurPC(BackendWindows._refus_capture_ecran(visibles))
             res = backend.capture(cible)
             if "fichier" in res:
                 res.setdefault("carte", ':::carte {"type":"fichier","chemin":' + json.dumps(res["fichier"]) + '} :::')
