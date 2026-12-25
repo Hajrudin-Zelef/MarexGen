@@ -3394,6 +3394,9 @@ describe('lot 14 : sources consultées', () => {
     ])
     expect(sources.map((s) => s.url)).toEqual(['https://a.fr/1', 'https://canon.fr/x'])
     expect(sourcesDesEtapes([etape('browse navigate https://a.fr', '', true)])).toEqual([])
+    expect(sourcesDesEtapes([etape("['sites.py', 'ouvrir', 'github']", '{"tab": 4, "url": "https://github.com/", "titre": "GitHub"}')])).toEqual([
+      { titre: 'GitHub', domaine: 'github.com', url: 'https://github.com/' },
+    ])
     expect(sourcesDesEtapes([etape('print("browser https://a.fr")')])).toEqual([])
   })
 

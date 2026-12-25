@@ -161,9 +161,10 @@ def _verdict_fichiers(texte):
 _MEDIA_COMMANDES = {
     "chercher", "vlc", "mpc", "vlc-pause", "vlc-lecture", "vlc-stop",
     "vlc-plein-ecran", "vlc-avance", "vlc-volume", "vlc-etat", "disponible",
+    "youtube", "ouvrir",            # src/sites.py
 }
-_RE_MEDIA_PY = re.compile(r"(?<![\w-])m[ée]dia\.py\b|(?<![\w-])media\.py\b", re.IGNORECASE)
-_RE_MEDIA_SHELL = re.compile(r"""(?<![\w-])m[ée]dia\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_RE_MEDIA_PY = re.compile(r"(?<![\w-])(?:m[ée]dia|sites)\.py\b", re.IGNORECASE)
+_RE_MEDIA_SHELL = re.compile(r"""(?<![\w-])(?:m[ée]dia|sites)\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
 
 
 def _shell_media_ok(texte):

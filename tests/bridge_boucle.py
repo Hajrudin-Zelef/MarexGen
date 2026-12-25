@@ -4495,6 +4495,25 @@ def test_l14k_bis_contenu_interdit_refuse_meme_en_godmode(pont):
     assert interdit("subprocess.run(['python','media.py','chercher','pédophilie'])")
 
 
+def test_l14k_ter_sites_directs(pont):
+    from bridge_autorisations import semble_ecriture
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    lignes = [l for l in p.interpreter().system_message.splitlines() if l.startswith("- SITES DIRECTS :")]
+    assert len(lignes) == 1 and "sites.py" in lignes[0] and "aucune recherche web avant" in lignes[0]
+    import sites
+    citees = lignes[0].split("Sites connus : ")[1].split(" ; sinon")[0].split(", ")
+    for nom in citees:
+        assert sites.adresse(nom).startswith("https://"), nom
+    base = "subprocess.run([sys.executable, r'C:\\M\\src\\sites.py', "
+    assert not semble_ecriture(base + "'youtube', 'modèle format'], timeout=45)", "python")
+    assert not semble_ecriture(base + "'ouvrir', 'github', '--chercher', 'rm del'], timeout=45)", "python")
+    assert semble_ecriture(base + "'youtube', 'a'])\nos.remove('x')", "python")
+
+
 def test_l14k_consigne_medias_stable_bornee_et_absente_en_chat(pont):
     p = pont()
     authentifier(p, 1)

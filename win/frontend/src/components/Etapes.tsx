@@ -328,6 +328,12 @@ export function sourcesDesEtapes(etapes: Etape[]): SourceConsultee[] {
         }
       }
     }
+    // Lot 14k-ter : page réellement ouverte par sites.py, lue dans sa sortie.
+    if (/sites\.py/.test(etape.code) && !etape.enCours) {
+      for (const m of etape.sortie.matchAll(/^\{"tab":.*?"url": "(https?:\/\/[^"]+)", "titre": "([^"]*)"/gm)) {
+        ajouter(m[2] ?? '', m[1] ?? '')
+      }
+    }
     if (/\bbrowse\b/.test(etape.code) && !etape.enCours) {
       for (const brut of etape.code.match(/https?:\/\/[^\s"'`)\]<>\\]+/g) ?? []) {
         const url = brut.replace(/[.,;:]+$/, '')

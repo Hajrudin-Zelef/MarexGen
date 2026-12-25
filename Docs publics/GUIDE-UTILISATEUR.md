@@ -384,3 +384,9 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - **Aperçu PDF** : le texte « Lecteur PDF indisponible ? » qui s'affichait même quand tout marchait est retiré ; il ne reste que le bouton « Ouvrir avec ».
 - **Fermer / Afficher** : « Fermer » retire le lecteur (vidéo, musique ou YouTube) et coupe le son ; il reste une ligne avec « Afficher ».
 - **Contenu interdit** : pornographie, contenu sexuel impliquant un mineur, violences réelles filmées, propagande terroriste et copies pirates sont refusés dans tous les modes, Godmode compris, sans volet d'accord. Le contrôle automatique porte sur les mots (nom du fichier, dossier, titre, recherche, adresse) dans `src/contenu_interdit.py` et `win/fichiers/interdit.go` ; l'image n'est pas analysée, donc un fichier au nom neutre n'est pas détecté.
+
+## Sites directs (lot 14k-ter)
+
+- **YouTube** : `src/sites.py youtube "<mots>"` lit la page de résultats sans ouvrir le navigateur (10 s au plus), rend 5 vidéos avec titre, chaîne, durée, et dit si la vidéo accepte d'être lue dans le chat.
+- **Sites populaires** : `ouvrir <site> [--chercher "<mots>"] [--lire]` va droit à l'adresse, sans recherche web avant (Google, Gmail, Hotmail, WhatsApp, Claude, ChatGPT, Gemini, DeepSeek, GitHub, Hugging Face, OpenRouter, OpenCode, LDLC…). La liste est dans `SITES`.
+- **Délais** : la page est rendue dès que son contenu est là, sans attendre images et vidéos ; tout s'arrête après 20 s au plus au lieu de rester bloqué.

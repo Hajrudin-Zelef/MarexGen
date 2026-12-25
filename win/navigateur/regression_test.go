@@ -355,3 +355,19 @@ func TestSecoursRevientEnVideo(t *testing.T) {
 		t.Fatalf("bilan = %q", bilan)
 	}
 }
+
+// Lot 14k-ter : sites.py ouvre lui-même la page ; l'écran en direct doit suivre.
+func TestSitesOuvrirCompteCommeNavigate(t *testing.T) {
+	for _, code := range []string{
+		`subprocess.run([py, r'C:\M\src\sites.py', 'ouvrir', 'github'])`,
+		`python "C:\M\src\sites.py" ouvrir github`,
+	} {
+		occ := commandesBrowse(code, false)
+		if len(occ) != 1 || occ[0].cmd != "navigate" {
+			t.Fatalf("%s : %+v", code, occ)
+		}
+	}
+	if occ := commandesBrowse(`[py, 'sites.py', 'youtube', 'gaou']`, false); len(occ) != 0 {
+		t.Fatalf("youtube n'ouvre pas le navigateur : %+v", occ)
+	}
+}

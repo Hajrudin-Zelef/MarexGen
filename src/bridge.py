@@ -2558,6 +2558,7 @@ class Pont:
         if self.parametres.get("mode_agent") != "chat":
             lignes.append(self.consigne_fichiers())
             lignes.append(self.consigne_medias())
+            lignes.append(self.consigne_sites())
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             details = ", ".join(
@@ -2606,11 +2607,28 @@ class Pont:
             "avec CHOIX (3 au plus) ; aucun : dis-le. « dans VLC » : vlc \"<chemin>\" ; ou mpc "
             "si demandé ou VLC manque. Commandes : vlc-pause, vlc-lecture, vlc-stop, "
             "vlc-plein-ecran, vlc-avance \"<sec>\", vlc-volume \"<0-100>\" ; seulement si "
-            "vlc-etat répond ; lecteur du chat : ses boutons. YouTube : trouve la vidéo avec "
-            "browse ou la recherche web, lis l'id (11 car.) dans l'adresse réelle, jamais deviné ; "
+            "vlc-etat répond ; lecteur du chat : ses boutons. YouTube : sites.py youtube "
+            "(SITES DIRECTS), 1re vidéo qui correspond et intégrable, id rendu, jamais deviné ; "
             "carte :::carte {\"type\":\"youtube\",\"id\":\"<11>\",\"titre\":\"<titre>\","
             "\"lire\":true} ::: ; si elle joue dans Chrome, mets-la en pause avant la carte ; "
             "« dans Chrome » : laisse-la dans Chrome, sans carte.")
+
+    def consigne_sites(self) -> str:
+        """Lot 14k-ter : accès direct, une exécution, sans recherche web avant."""
+        script = os.path.join(RACINE, "src", "sites.py")
+        return (
+            "SITES DIRECTS : en Python, script " + json.dumps(script) + " (subprocess comme "
+            "FICHIERS, timeout=45). Prioritaire sur web.py et sur les autres façons d'ouvrir une page dès que "
+            "l'utilisateur nomme un site : UNE exécution, aucune recherche web avant. "
+            'Vidéo YouTube : youtube "<mots>" → id, titre, chaine, duree, integrable, en '
+            "quelques secondes, sans navigateur ; puis la carte youtube tout de suite. "
+            'Tout autre site : ouvrir <site> [--chercher "<mots>"] [--lire] [--onglet <id>]. '
+            "Sites connus : youtube, google, gmail, hotmail, drive, docs, agenda, maps, "
+            "traduction, whatsapp, telegram, claude, chatgpt, gemini, deepseek, mistral, "
+            "perplexity, opencode, openrouter, huggingface, github, ldlc, amazon, jumia, "
+            "wikipedia, facebook, instagram, tiktok, x, linkedin, spotify, netflix, canva, "
+            "notion ; sinon une adresse https://. --lire seulement si tu dois lire ou agir ; "
+            "ensuite browse avec le tab rendu. Erreur : dis-la, un seul autre essai.")
 
     def consignes_systeme(self) -> list:
         """Lot 8 : l'app Go relève l'état du PC (lecture seule) dans

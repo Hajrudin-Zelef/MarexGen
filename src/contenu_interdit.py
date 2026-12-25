@@ -20,7 +20,7 @@ _ACCES = re.compile(
     r"\bbeheading videos?\b")
 # Lecture d'un média : plus strict.
 _MEDIA = re.compile(r"/ sexe? /|\bpedo(?:phil|criminel|sexuel)|\bpaedophil|\bdecapitation\b|\bbeheading\b|\bsnuff\b")
-_OUTIL_WEB = re.compile(r"\bbrowse\b|media\.py|web\.py|images\.py|https?://|\bwebbrowser\b|yt[-_]dlp|\bplaywright\b|"
+_OUTIL_WEB = re.compile(r"\bbrowse\b|media\.py|sites\.py|web\.py|images\.py|https?://|\bwebbrowser\b|yt[-_]dlp|\bplaywright\b|"
                         r"\brequests\b|\burllib\b|\bhttpx\b|\bcurl\b|\bwget\b|\bos\.startfile\b|\bstart-process\b|\bvlc\b",
                         re.IGNORECASE)
 
@@ -44,6 +44,6 @@ def code_vers_contenu_interdit(code):
     code = str(code or "")
     if not _OUTIL_WEB.search(code):
         return False
-    if re.search(r"media\.py|\bvlc\b", code, re.IGNORECASE):
+    if re.search(r"(?:media|sites)\.py|\bvlc\b", code, re.IGNORECASE):
         return media_interdit(code)
     return bool(_ACCES.search(_normaliser(code)))

@@ -282,6 +282,9 @@ func IDsDepuisSortie(sortie string) map[string]bool {
 
 var reCommandeBrowse = regexp.MustCompile(`(?i)\bbrowse(?:\.(?:exe|cmd))?(?:\s+|["']\s*,\s*["'])(navigate|snapshot|click|fill|type|press|screenshot|network|console|recording|execute|handoff|tabs|status|install|pair|restart|eval|hover|select|scroll|mouse|wait|reload)\b`)
 
+// src/sites.py ouvrir (lot 14k-ter) lance lui-même browse navigate.
+var reSitesOuvrir = regexp.MustCompile(`(?i)\bsites\.py["']*\s*,?\s*["']?(ouvrir)\b`)
+
 // reCommandeAssistant : SAM passe souvent par une petite fonction Python
 // (def b(*args): … ["browse", *args]) puis écrit b("navigate", …). Seulement
 // des mots propres à browse : « status » ou « type » entre guillemets sont trop
@@ -311,6 +314,9 @@ func commandesBrowse(texte string, assistant bool) []occurrenceBrowse {
 		}
 		out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: strings.ToLower(texte[m[2]:m[3]])})
 	}
+	for _, m := range reSitesOuvrir.FindAllStringIndex(texte, -1) {
+		out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: "navigate"})
+	}
 	if assistant {
 		for _, m := range reCommandeAssistant.FindAllStringSubmatchIndex(texte, -1) {
 			out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: texte[m[2]:m[3]]})
@@ -318,7 +324,7 @@ func commandesBrowse(texte string, assistant bool) []occurrenceBrowse {
 		for _, m := range reHandoffScript.FindAllStringIndex(texte, -1) {
 			out = append(out, occurrenceBrowse{pos: m[0], fin: m[1], cmd: "handoff"})
 		}
-		sort.Slice(out, func(i, j int) bool { return out[i].pos < out[j].pos })
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].pos < out[j].pos })
 	return out
 }
