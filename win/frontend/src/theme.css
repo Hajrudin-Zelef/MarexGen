@@ -50,6 +50,35 @@
   --texte-sombre: #ececf1;
   --texte-sombre-secondaire: #9aa0ab;
   --bordure-sombre: #26262e;
+  /* ── Lot 16A B2 : thème de code maison (façon VS Code clair), en
+     variables ; remplace github.css. Mêmes valeurs pour toutes les
+     palettes, seul le clair/sombre change. ── */
+  --code-texte: #1f2328;
+  --code-mot-cle: #0000ff;
+  --code-controle: #af00db;
+  --code-chaine: #a31515;
+  --code-commentaire: #008000;
+  --code-nombre: #098658;
+  --code-fonction: #795e26;
+  --code-type: #267f99;
+  --code-variable: #001080;
+  --code-cle-json: #0451a5;
+  /* ── Lot 16A B3 : rôles du texte de réponse, dérivés de l'accent de
+     la palette (référence : palette bleue claire, valeurs maquette).
+     Contraste ≥ 4,5:1 par rôle texte, 7 palettes × 2 thèmes
+     (theme-contraste.test.ts). ── */
+  --role-texte: #3a3f48;
+  --role-titre: #1f3a68;
+  --role-sous-titre: #46618f;
+  --role-gras: #14161a;
+  --role-code-inline: #34507f;
+  --role-code-inline-fond: #f3f5f8;
+  --role-puce: #9fb0cc;
+  --role-citation: #c3cfe2;
+  --role-tableau-ligne: #e6eaf0;
+  --role-bloc-fond: #fafbfc;
+  --role-bloc-bord: #eceef1;
+  --role-lien: #1569ea;
 }
 
 [data-theme='sombre'] {
@@ -72,6 +101,29 @@
   --barre-fond: var(--carte-sombre);
   --barre-bordure: var(--bordure);
   --barre-ombre: 0 10px 30px rgba(0, 0, 0, 0.45);
+  /* Lot 16A B2 : thème de code sombre (façon VS Code sombre). */
+  --code-texte: #d4d4d4;
+  --code-mot-cle: #569cd6;
+  --code-controle: #c586c0;
+  --code-chaine: #ce9178;
+  --code-commentaire: #6a9955;
+  --code-nombre: #b5cea8;
+  --code-fonction: #dcdcaa;
+  --code-type: #4ec9b0;
+  --code-variable: #9cdcfe;
+  --code-cle-json: #9cdcfe;
+  --role-texte: #c9cdd6;
+  --role-titre: #a9c3ec;
+  --role-sous-titre: #93aedb;
+  --role-gras: #f2f3f7;
+  --role-code-inline: #a9c3ec;
+  --role-code-inline-fond: #171b24;
+  --role-puce: #5b6e8f;
+  --role-citation: #33415e;
+  --role-tableau-ligne: #232833;
+  --role-bloc-fond: #10131a;
+  --role-bloc-bord: #222836;
+  --role-lien: #4f8ff7;
 }
 
 /* ── palettes d'accent (theme clair) — mêmes identifiants que bridge_settings ── */
@@ -80,6 +132,18 @@
   --accent-fonce: #1759c4;
   --accent-contraste: #ffffff;
   --halo-alpha: 8%;
+  --role-texte: #3a3f48;
+  --role-titre: #1f3a68;
+  --role-sous-titre: #46618f;
+  --role-gras: #14161a;
+  --role-code-inline: #34507f;
+  --role-code-inline-fond: #f3f5f8;
+  --role-puce: #9fb0cc;
+  --role-citation: #c3cfe2;
+  --role-tableau-ligne: #e6eaf0;
+  --role-bloc-fond: #fafbfc;
+  --role-bloc-bord: #eceef1;
+  --role-lien: #1569ea;
 }
 
 [data-palette='violet'] {
@@ -87,6 +151,18 @@
   --accent-fonce: #6429c9;
   --accent-contraste: #ffffff;
   --halo-alpha: 7%;
+  --role-texte: #403a48;
+  --role-titre: #3c1f68;
+  --role-sous-titre: #63468f;
+  --role-gras: #17141a;
+  --role-code-inline: #51347f;
+  --role-code-inline-fond: #f5f3f8;
+  --role-puce: #b09fcc;
+  --role-citation: #cfc3e2;
+  --role-tableau-ligne: #eae6f0;
+  --role-bloc-fond: #fbfafc;
+  --role-bloc-bord: #eeecf1;
+  --role-lien: #7c3aed;
 }
 
 [data-palette='vert'] {
@@ -94,6 +170,18 @@
   --accent-fonce: #0b7f58;
   --accent-contraste: #ffffff;
   --halo-alpha: 9%;
+  --role-texte: #3a4844;
+  --role-titre: #1f6851;
+  --role-sous-titre: #3c7a67;
+  --role-gras: #141a18;
+  --role-code-inline: #337b64;
+  --role-code-inline-fond: #f3f8f6;
+  --role-puce: #9fccbe;
+  --role-citation: #c3e2d8;
+  --role-tableau-ligne: #e6f0ed;
+  --role-bloc-fond: #fafcfb;
+  --role-bloc-bord: #ecf1ef;
+  --role-lien: #0b7e57;
 }
 
 [data-palette='vert_pur'] {
@@ -101,6 +189,18 @@
   --accent-fonce: #12823c;
   --accent-contraste: #ffffff;
   --halo-alpha: 10%;
+  --role-texte: #3a4840;
+  --role-titre: #1f683c;
+  --role-sous-titre: #3e7e57;
+  --role-gras: #141a17;
+  --role-code-inline: #337b4f;
+  --role-code-inline-fond: #f3f8f5;
+  --role-puce: #9fccb0;
+  --role-citation: #c3e2cf;
+  --role-tableau-ligne: #e6f0ea;
+  --role-bloc-fond: #fafcfb;
+  --role-bloc-bord: #ecf1ee;
+  --role-lien: #117f3a;
 }
 
 [data-palette='bleu_ocean'] {
@@ -108,6 +208,18 @@
   --accent-fonce: #0b5d73;
   --accent-contraste: #ffffff;
   --halo-alpha: 8%;
+  --role-texte: #3a4448;
+  --role-titre: #1f5668;
+  --role-sous-titre: #437788;
+  --role-gras: #14181a;
+  --role-code-inline: #346d7f;
+  --role-code-inline-fond: #f3f7f8;
+  --role-puce: #9fc2cc;
+  --role-citation: #c3dbe2;
+  --role-tableau-ligne: #e6eef0;
+  --role-bloc-fond: #fafcfc;
+  --role-bloc-bord: #ecf0f1;
+  --role-lien: #0e7490;
 }
 
 [data-palette='jaune_or'] {
@@ -115,6 +227,18 @@
   --accent-fonce: #92420a;
   --accent-contraste: #ffffff;
   --halo-alpha: 8%;
+  --role-texte: #48413a;
+  --role-titre: #68401f;
+  --role-sous-titre: #8f6746;
+  --role-gras: #1a1714;
+  --role-code-inline: #7f5634;
+  --role-code-inline-fond: #f8f5f3;
+  --role-puce: #ccb39f;
+  --role-citation: #e2d1c3;
+  --role-tableau-ligne: #f0eae6;
+  --role-bloc-fond: #fcfbfa;
+  --role-bloc-bord: #f1eeec;
+  --role-lien: #b45309;
 }
 
 [data-palette='rouge'] {
@@ -122,6 +246,18 @@
   --accent-fonce: #b91c1c;
   --accent-contraste: #ffffff;
   --halo-alpha: 7%;
+  --role-texte: #483b3a;
+  --role-titre: #68211f;
+  --role-sous-titre: #8f4846;
+  --role-gras: #1a1414;
+  --role-code-inline: #7f3634;
+  --role-code-inline-fond: #f8f3f3;
+  --role-puce: #cca09f;
+  --role-citation: #e2c3c3;
+  --role-tableau-ligne: #f0e6e6;
+  --role-bloc-fond: #fcfafa;
+  --role-bloc-bord: #f1ecec;
+  --role-lien: #dc2626;
 }
 
 /* ── palettes d'accent (theme sombre) — teintes plus claires, contraste adapté ── */
@@ -130,6 +266,18 @@
   --accent-fonce: #6ba2fa;
   --accent-contraste: #08111f;
   --halo-alpha: 32%;
+  --role-texte: #c9cdd6;
+  --role-titre: #a9c3ec;
+  --role-sous-titre: #93aedb;
+  --role-gras: #f2f3f7;
+  --role-code-inline: #a9c3ec;
+  --role-code-inline-fond: #171b24;
+  --role-puce: #5b6e8f;
+  --role-citation: #33415e;
+  --role-tableau-ligne: #232833;
+  --role-bloc-fond: #10131a;
+  --role-bloc-bord: #222836;
+  --role-lien: #4f8ff7;
 }
 
 [data-theme='sombre'][data-palette='violet'] {
@@ -137,6 +285,18 @@
   --accent-fonce: #bda6fc;
   --accent-contraste: #140b26;
   --halo-alpha: 29%;
+  --role-texte: #cdc9d6;
+  --role-titre: #b9a9ec;
+  --role-sous-titre: #a693db;
+  --role-gras: #f4f2f7;
+  --role-code-inline: #b9a9ec;
+  --role-code-inline-fond: #1b1724;
+  --role-puce: #695b8f;
+  --role-citation: #40335e;
+  --role-tableau-ligne: #282333;
+  --role-bloc-fond: #13101a;
+  --role-bloc-bord: #292236;
+  --role-lien: #a78bfa;
 }
 
 [data-theme='sombre'][data-palette='vert'] {
@@ -144,6 +304,18 @@
   --accent-fonce: #5ce0b0;
   --accent-contraste: #062016;
   --halo-alpha: 24%;
+  --role-texte: #c9d6d2;
+  --role-titre: #a9ecd3;
+  --role-sous-titre: #93dbc1;
+  --role-gras: #f2f7f6;
+  --role-code-inline: #a9ecd3;
+  --role-code-inline-fond: #172420;
+  --role-puce: #5b8f7d;
+  --role-citation: #335e51;
+  --role-tableau-ligne: #23332e;
+  --role-bloc-fond: #101a17;
+  --role-bloc-bord: #223630;
+  --role-lien: #34d399;
 }
 
 [data-theme='sombre'][data-palette='vert_pur'] {
@@ -151,6 +323,18 @@
   --accent-fonce: #74e79a;
   --accent-contraste: #052312;
   --halo-alpha: 23%;
+  --role-texte: #c9d6cf;
+  --role-titre: #a9ecc1;
+  --role-sous-titre: #93dbae;
+  --role-gras: #f2f7f5;
+  --role-code-inline: #a9ecc1;
+  --role-code-inline-fond: #17241d;
+  --role-puce: #5b8f6f;
+  --role-citation: #335e45;
+  --role-tableau-ligne: #23332a;
+  --role-bloc-fond: #101a14;
+  --role-bloc-bord: #22362b;
+  --role-lien: #4ade80;
 }
 
 [data-theme='sombre'][data-palette='bleu_ocean'] {
@@ -158,6 +342,18 @@
   --accent-fonce: #5ce1f4;
   --accent-contraste: #042127;
   --halo-alpha: 23%;
+  --role-texte: #c9d3d6;
+  --role-titre: #a9e4ec;
+  --role-sous-titre: #93d1db;
+  --role-gras: #f2f5f7;
+  --role-code-inline: #a9e4ec;
+  --role-code-inline-fond: #172124;
+  --role-puce: #5b878f;
+  --role-citation: #33565e;
+  --role-tableau-ligne: #233033;
+  --role-bloc-fond: #10181a;
+  --role-bloc-bord: #223236;
+  --role-lien: #22d3ee;
 }
 
 [data-theme='sombre'][data-palette='jaune_or'] {
@@ -165,6 +361,18 @@
   --accent-fonce: #fcd34d;
   --accent-contraste: #241a03;
   --halo-alpha: 22%;
+  --role-texte: #d6d3c9;
+  --role-titre: #ecd9a9;
+  --role-sous-titre: #dbc793;
+  --role-gras: #f7f7f2;
+  --role-code-inline: #ecd9a9;
+  --role-code-inline-fond: #242117;
+  --role-puce: #8f815b;
+  --role-citation: #5e5433;
+  --role-tableau-ligne: #333023;
+  --role-bloc-fond: #1a1810;
+  --role-bloc-bord: #363222;
+  --role-lien: #fbbf24;
 }
 
 [data-theme='sombre'][data-palette='rouge'] {
@@ -172,73 +380,125 @@
   --accent-fonce: #fca5a5;
   --accent-contraste: #280808;
   --halo-alpha: 30%;
+  --role-texte: #d6cac9;
+  --role-titre: #eca9a9;
+  --role-sous-titre: #db9393;
+  --role-gras: #f7f3f2;
+  --role-code-inline: #eca9a9;
+  --role-code-inline-fond: #241817;
+  --role-puce: #8f5c5b;
+  --role-citation: #5e3533;
+  --role-tableau-ligne: #332423;
+  --role-bloc-fond: #1a1110;
+  --role-bloc-bord: #362422;
+  --role-lien: #f87171;
 }
 
-/* ── coloration syntaxique en thème sombre (équivalent github-dark) ──
-   Les règles highlight.js/github.css (thème clair) restent chargées ; ces
-   sélecteurs plus spécifiques les remplacent sous [data-theme='sombre']. */
-[data-theme='sombre'] pre code.hljs {
-  background: #161b22;
-  color: #c9d1d9;
+/* ── Lot 16A B2 : coloration syntaxique maison (remplace github.css) ──
+   Les classes hljs-* pointent sur les variables --code-* ci-dessus :
+   clair et sombre partagent les mêmes règles, seules les variables
+   changent. L'aperçu de fichier (fond toujours sombre) redéfinit les
+   variables en sombre dans chat.css. */
+code.hljs {
+  color: var(--code-texte);
+  background: transparent;
 }
 
-[data-theme='sombre'] .hljs-comment,
-[data-theme='sombre'] .hljs-quote {
-  color: #8b949e;
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-doctag,
+.hljs-template-tag,
+.hljs-name,
+.hljs-section,
+.hljs-literal,
+.hljs-variable.language_ {
+  color: var(--code-mot-cle);
 }
 
-[data-theme='sombre'] .hljs-keyword,
-[data-theme='sombre'] .hljs-selector-tag,
-[data-theme='sombre'] .hljs-doctag,
-[data-theme='sombre'] .hljs-template-tag {
-  color: #ff7b72;
+.hljs-controle,
+.hljs-meta {
+  color: var(--code-controle);
 }
 
-[data-theme='sombre'] .hljs-string,
-[data-theme='sombre'] .hljs-regexp,
-[data-theme='sombre'] .hljs-addition {
-  color: #a5d6ff;
+.hljs-string,
+.hljs-regexp,
+.hljs-char,
+.hljs-code,
+.hljs-formula {
+  color: var(--code-chaine);
 }
 
-[data-theme='sombre'] .hljs-number,
-[data-theme='sombre'] .hljs-literal,
-[data-theme='sombre'] .hljs-meta,
-[data-theme='sombre'] .hljs-attr,
-[data-theme='sombre'] .hljs-attribute,
-[data-theme='sombre'] .hljs-selector-attr,
-[data-theme='sombre'] .hljs-selector-pseudo {
-  color: #79c0ff;
+.hljs-comment,
+.hljs-quote {
+  color: var(--code-commentaire);
 }
 
-[data-theme='sombre'] .hljs-title,
-[data-theme='sombre'] .hljs-title.function_,
-[data-theme='sombre'] .hljs-section,
-[data-theme='sombre'] .hljs-name {
-  color: #d2a8ff;
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: var(--code-nombre);
 }
 
-[data-theme='sombre'] .hljs-built_in,
-[data-theme='sombre'] .hljs-type,
-[data-theme='sombre'] .hljs-variable,
-[data-theme='sombre'] .hljs-template-variable {
-  color: #ffa657;
+.hljs-title,
+.hljs-title.function_,
+.hljs-built_in,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--code-fonction);
 }
 
-[data-theme='sombre'] .hljs-symbol,
-[data-theme='sombre'] .hljs-bullet,
-[data-theme='sombre'] .hljs-link {
-  color: #a5d6ff;
+.hljs-title.class_,
+.hljs-type,
+.hljs-invite {
+  color: var(--code-type);
 }
 
-[data-theme='sombre'] .hljs-deletion {
-  color: #ffdcd7;
+.hljs-invite {
+  font-weight: 600;
 }
 
-[data-theme='sombre'] .hljs-emphasis {
+.hljs-variable,
+.hljs-template-variable,
+.hljs-attr,
+.hljs-attribute,
+.hljs-property,
+.hljs-selector-attr,
+.hljs-selector-pseudo {
+  color: var(--code-variable);
+}
+
+/* Clé JSON/YAML : rôle dédié (l'attribut HTML reste en variable). */
+code.language-json .hljs-attr,
+code.language-yaml .hljs-attr,
+code.language-yml .hljs-attr {
+  color: var(--code-cle-json);
+}
+
+.hljs-operator,
+.hljs-punctuation,
+.hljs-tag,
+.hljs-subst {
+  color: var(--code-texte);
+}
+
+.hljs-link {
+  color: var(--code-variable);
+  text-decoration: underline;
+}
+
+.hljs-addition {
+  color: var(--succes);
+}
+
+.hljs-deletion {
+  color: var(--erreur);
+}
+
+.hljs-emphasis {
   font-style: italic;
 }
 
-[data-theme='sombre'] .hljs-strong {
+.hljs-strong {
   font-weight: 700;
 }
 

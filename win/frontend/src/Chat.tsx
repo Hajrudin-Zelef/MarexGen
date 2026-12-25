@@ -58,6 +58,9 @@ import { extrairePropositions, libelleMessageUtilisateur, lireTaches } from './t
 import type { Tache } from './taches'
 import Rappels from './components/panneaux/Rappels'
 import Actualites from './components/panneaux/Actualites'
+import MonPC from './components/panneaux/MonPC'
+import { ETAT_MONPC_VIDE } from './monpc'
+import type { EtatSante } from './monpc'
 import { ETAT_ACTU_VIDE, compterNouvelles, fusionnerEtatActu, texteResume } from './actualites'
 import type { ArticleActu, EtatActu } from './actualites'
 import { fusionnerRappels, heureRappel, lireRappels } from './rappels'
@@ -65,9 +68,8 @@ import type { Rappel } from './rappels'
 import type { InfoContexte } from './components/panneaux/Contexte'
 import './chat.css'
 import './menus.css'
-import 'highlight.js/styles/github.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'actualites' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'actualites' | 'monpc' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
@@ -76,6 +78,7 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
   corpus: 'Corpus',
   rappels: 'Rappels',
   actualites: 'Actualités',
+  monpc: 'Mon PC',
   parametres: 'Paramètres',
   profil: 'Profil',
   preferences: 'Préférences',
@@ -234,9 +237,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // de défilement retrouvés au retour, dans la même ouverture de l'app.
   const [actuMontee, setActuMontee] = useState(false)
   if (panneau === 'actualites' && !actuMontee) setActuMontee(true)
+  // Lot 16A : même mécanique pour la page « Mon PC » (montée une fois,
+  // cachée derrière le chat, sections dépliées et position retrouvées).
+  const [monpcEtat, setMonpcEtat] = useState<EtatSante>(ETAT_MONPC_VIDE)
+  const [monpcMontee, setMonpcMontee] = useState(false)
+  if (panneau === 'monpc' && !monpcMontee) setMonpcMontee(true)
+  // Pages pleines (Actualités, Mon PC) : le chat est caché et inerte
+  // derrière, l'entrée de la page est active à la place d'« Accueil ».
+  const pagePleine = panneau === 'actualites' || panneau === 'monpc'
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
-  // la page Actualités — on la quitte (le chat compact reprend).
-  if (compact && panneau === 'actualites') setPanneau(null)
+  // une page pleine — on la quitte (le chat compact reprend).
+  if (compact && pagePleine) setPanneau(null)
   const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
   const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
   const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
@@ -1153,6 +1164,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           })
           .catch(() => undefined)
       }),
+      // Lot 16A : relevé « Mon PC » terminé → état relu (le niveau en
+      // charge utile ne sert qu'à savoir que c'est fini).
+      souscrire('monpc:maj', () => {
+        lireBinding(() => app.MonPCEtat())
+          .then((etat) => {
+            if (etat) setMonpcEtat(etat)
+          })
+          .catch(() => undefined)
+      }),
       souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),
       souscrire('pont:ok', surOK),
     ]
@@ -1252,6 +1272,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         })
         .catch(() => undefined)
       void app.ActualitesMarquerVues().catch(() => undefined)
+    }
+    else if (panneau === 'monpc') {
+      lireBinding(() => app.MonPCEtat())
+        .then((etat) => {
+          if (etat) setMonpcEtat(etat)
+        })
+        .catch(() => undefined)
     }
     else if (panneau === 'parametres') {
       app.ListerCompetences()
@@ -1489,6 +1516,41 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     },
     [enTour, autorisation, suiteProposee, godmodeAttente, envoyerMessage],
   )
+
+  // Lot 16A « Demander à SAM » : retour au chat, question posée dans la
+  // saisie SANS l'envoyer. Choix brouillon : un texte déjà saisi n'est
+  // jamais écrasé — la question est ajoutée à la suite, séparée par un
+  // espace. Même garde que Résumer/surChoix (tour, autorisation, suite,
+  // Godmode) : le texte ne part jamais comme mot de passe.
+  const demanderMonPC = useCallback(
+    (question: string) => {
+      if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+      setPanneau(null)
+      setTexteSaisi((avant) =>
+        avant.trim() ? `${avant.replace(/\s+$/, '')} ${question}` : question)
+      window.requestAnimationFrame(() => {
+        const champ = zoneChatRef.current?.querySelector('.champ-message-saisie') as HTMLTextAreaElement | null
+        champ?.focus()
+        try {
+          champ?.setSelectionRange(champ.value.length, champ.value.length)
+        } catch { /* input */ }
+      })
+    },
+    [enTour, autorisation, suiteProposee, godmodeAttente],
+  )
+
+  // Lot 16A « Vérifier maintenant » : retour immédiat de Go (enCours
+  // dit si le relevé est parti, anti-spam sinon) ; la fin arrive par
+  // l'événement « monpc:maj » ci-dessus, qui relit MonPCEtat.
+  const verifierMonPC = useCallback(async (): Promise<EtatSante | null> => {
+    try {
+      const etat = await app.MonPCVerifierMaintenant()
+      if (etat) setMonpcEtat(etat)
+      return etat ?? null
+    } catch {
+      return null
+    }
+  }, [])
 
   // ── lot 10 : fichiers joints et presse-papiers ──
   const joindre = useCallback((infos: InfoFichier[]) => {
@@ -2247,13 +2309,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           panneauActif={panneau}
           surPanneau={ouvrirPanneauMenu}
           surNouvelleSession={() => {
-            // Lot 17-bis : « + » quitte la page Actualités (les autres
-            // panneaux, eux, ne changent pas).
-            if (panneau === 'actualites') setPanneau(null)
+            // Lot 17-bis : « + » quitte une page pleine (Actualités,
+            // Mon PC) ; les autres panneaux, eux, ne changent pas.
+            if (pagePleine) setPanneau(null)
             nouvelleSession()
           }}
           surOuvrirSession={(id) => {
-            if (panneau === 'actualites') setPanneau(null)
+            if (pagePleine) setPanneau(null)
             ouvrirSession(id)
           }}
           surDemanderSuppression={demanderSuppression}
@@ -2272,7 +2334,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
-          attenteReponse={panneau === 'actualites' &&
+          attenteReponse={pagePleine &&
             (autorisation !== null || suiteProposee || godmodeAttente)}
         />
       )}
@@ -2280,20 +2342,21 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
-          attenteReponse={panneau === 'actualites' &&
+          attenteReponse={pagePleine &&
             (autorisation !== null || suiteProposee || godmodeAttente)} />
       )}
       <main
-        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
+        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${pagePleine ? ' page-pleine-affichee' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
         ref={zoneChatRef}
       >
-        {/* Lot 17-bis : page Actualités affichée = chat monté derrière,
-            caché et inerte (texte, fichiers, position, réponse en cours
-            conservés ; le flux continue). Rien du chat n'apparaît. */}
+        {/* Lot 17-bis : page pleine affichée (Actualités, Mon PC) =
+            chat monté derrière, caché et inerte (texte, fichiers,
+            position, réponse en cours conservés ; le flux continue).
+            Rien du chat n'apparaît. */}
         <div
-          className={`chat-contenu${vide ? ' accueil-vide' : ''}${panneau === 'actualites' ? ' chat-masque' : ''}`}
-          inert={panneau === 'actualites'}
-          aria-hidden={panneau === 'actualites' || undefined}
+          className={`chat-contenu${vide ? ' accueil-vide' : ''}${pagePleine ? ' chat-masque' : ''}`}
+          inert={pagePleine}
+          aria-hidden={pagePleine || undefined}
         >
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
@@ -2427,7 +2490,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             }}
           />
         )}
-        {panneau !== null && panneau !== 'parametres' && panneau !== 'actualites' && (
+        {panneau !== null && panneau !== 'parametres' && !pagePleine && (
           <aside
             className="panneau"
             role="dialog"
@@ -2839,6 +2902,26 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                   .catch(() => undefined)
               }}
               surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
+            />
+          </div>
+        )}
+        {/* Lot 16A : la page « Mon PC », même mécanique qu'Actualités
+            (pleine place, montée une fois puis cachée derrière le
+            chat ; retour Accueil / session / « + » / autre panneau /
+            Paramètres). */}
+        {monpcMontee && (
+          <div
+            className={`page-monpc${panneau === 'monpc' ? '' : ' page-masquee'}`}
+            inert={panneau !== 'monpc'}
+            aria-hidden={panneau !== 'monpc' || undefined}
+          >
+            <MonPC
+              etat={monpcEtat}
+              demandeBloquee={enTour || autorisation !== null || suiteProposee || godmodeAttente}
+              visible={panneau === 'monpc'}
+              surVerifier={verifierMonPC}
+              surDemander={demanderMonPC}
+              surOuvrirParametres={() => ouvrirSectionParametres('monpc')}
             />
           </div>
         )}

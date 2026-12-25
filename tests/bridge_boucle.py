@@ -1455,7 +1455,8 @@ def test_17bis_consigne_code_a_montrer_tous_modes(pont):
     assert CONSIGNE_CODE_A_MONTRER == (
         "CODE À MONTRER : commandes ou code que l'utilisateur va copier "
         "(switch, routeur, serveur, autre machine, fichier de configuration, "
-        "exemple) : un seul bloc ~~~langage ... ~~~, une commande par ligne, "
+        "exemple) : un seul bloc ~~~langage ... ~~~ (nomme le vrai langage ou "
+        "la marque : huawei, cisco…, pas text), une commande par ligne, "
         "jamais en liste à puces, jamais ``` (exécuté sur ce PC). ``` sert "
         "seulement à ce que TU exécutes ici, avec sa ligne # Étape.")
     assert "\n" not in CONSIGNE_CODE_A_MONTRER
@@ -1471,6 +1472,28 @@ def test_17bis_consigne_code_a_montrer_tous_modes(pont):
     p.nom("tour_fin", depuis=depuis)
     systeme = p.interpreter().system_message
     assert "MODE CHAT" in systeme and CONSIGNE_CODE_A_MONTRER in systeme
+
+
+def test_16a_consigne_format_reponse_tous_modes(pont):
+    """Lot 16A B3 : une ligne, agent et Chat."""
+    from bridge import CONSIGNE_FORMAT_REPONSE
+    assert CONSIGNE_FORMAT_REPONSE == (
+        "FORMAT : réponse de plus de 5 lignes : titres courts (##, ###) et "
+        "noms importants en gras, sans excès ; réponse courte : simple "
+        "texte, sans titre.")
+    assert "\n" not in CONSIGNE_FORMAT_REPONSE
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "explique les VLAN"})
+    p.nom("tour_fin")
+    assert CONSIGNE_FORMAT_REPONSE in p.interpreter().system_message
+    p.push({"name": "settings_set", "id": 3, "cle": "mode_agent", "valeur": "chat"})
+    assert p.reponse(3)["name"] == "ok"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 4, "texte": "explique les VLAN"})
+    p.nom("tour_fin", depuis=depuis)
+    systeme = p.interpreter().system_message
+    assert "MODE CHAT" in systeme and CONSIGNE_FORMAT_REPONSE in systeme
 
 
 # ═════════════════════════════════════════════════════════════════

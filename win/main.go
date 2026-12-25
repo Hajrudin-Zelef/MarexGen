@@ -229,6 +229,14 @@ func main() {
 	if source := systeme.NouvelleSource(); source != nil {
 		collecteur := systeme.NouveauCollecteur(source, filepath.Join(dossierApp, "systeme"),
 			func(titre, corps string) { app.notifieur.Notifier(titre, corps) })
+		// Lot 16A : « Mon PC » sur le même collecteur. Coffre
+		// verrouillé = pas de relevé ; fin de relevé signalée à
+		// l'écran (« monpc:maj », niveau seul).
+		collecteur.Deverrouille = func() bool { return !app.coffreVerrouille() }
+		collecteur.Emettre = relais.Emit
+		app.monPCMu.Lock()
+		app.collecteurSysteme = collecteur
+		app.monPCMu.Unlock()
 		collecteur.Demarrer(stopSysteme)
 	}
 	// Lot 14n : « Parler à SAM » — cachée : petite barre mini sans voler

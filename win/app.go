@@ -16,6 +16,7 @@ import (
 	"marexgen/win/fichiers"
 	"marexgen/win/navigateur"
 	"marexgen/win/partage"
+	"marexgen/win/systeme"
 )
 
 // App : couche Wails de MarexGen — bindings exposés au frontend (Task 8+) et
@@ -188,6 +189,13 @@ type App struct {
 	actualitesMu     sync.Mutex
 	moteurActualites *actualites.Moteur
 	stopActualites   chan struct{}
+
+	// Lot 16A : « Mon PC » — le collecteur système du lot 8, posé par
+	// main sous Windows (app_monpc.go) ; ouvrirPageWindows injectable
+	// (tests), adresse toujours fixe côté Go.
+	monPCMu           sync.Mutex
+	collecteurSysteme *systeme.Collecteur
+	ouvrirPageWindows func(string) error
 
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once
@@ -446,6 +454,12 @@ func (a *App) Fermer() {
 		a.direct.Attendre(6 * time.Second)
 	}
 	a.arreterActualites()
+	a.monPCMu.Lock()
+	collecteur := a.collecteurSysteme
+	a.monPCMu.Unlock()
+	if collecteur != nil {
+		collecteur.FermerSante() // lot 16A : arrête les relevés « Mon PC »
+	}
 	a.mediaMu.Lock()
 	srvMedia := a.srvMedia
 	a.mediaMu.Unlock()

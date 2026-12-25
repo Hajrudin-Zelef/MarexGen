@@ -2,7 +2,7 @@
 // Télécharger, Fermer ; Échap et clic dehors ferment ; le focus revient où il
 // était. HTML et SVG sont montrés comme du texte, jamais exécutés.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import hljs from 'highlight.js/lib/common'
+import { colorerHtml, echapperHtml, ressembleReseau } from '../code-couleur'
 import { app } from '../wails'
 import type { ApercuFichier } from '../wails'
 import { ActionsFichier } from './FichierCarte'
@@ -30,12 +30,8 @@ const LANGUES: Record<string, string> = {
 }
 
 function colorerLigne(ligne: string, langue: string | null): string {
-  if (!langue || !hljs.getLanguage(langue)) return ligne.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  try {
-    return hljs.highlight(ligne, { language: langue, ignoreIllegals: true }).value
-  } catch {
-    return ligne.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  }
+  if (!langue) return echapperHtml(ligne)
+  return colorerHtml(ligne, langue) ?? echapperHtml(ligne)
 }
 
 // Texte long : seules les lignes visibles sont montées (1 Mo sans ralentir).
@@ -44,7 +40,12 @@ export function ApercuTexte({ texte, nom }: { texte: string; nom: string }) {
   const lignes = useMemo(() => texte.split(/\r\n|\r|\n/), [texte])
   const ext = extensionDe(nom)
   const htmlOuSvg = ext === 'html' || ext === 'htm' || ext === 'svg'
-  const langue = !htmlOuSvg && texte.length <= 200_000 ? (LANGUES[ext] ?? null) : null
+  const langueBrute = !htmlOuSvg && texte.length <= 200_000 ? (LANGUES[ext] ?? null) : null
+  // Lot 16A : un .txt/.cfg qui ressemble à de la configuration réseau est
+  // coloré avec la grammaire reseau ; sinon texte simple.
+  const langue = langueBrute === 'plaintext' || langueBrute === null
+    ? (!htmlOuSvg && texte.length <= 200_000 && ressembleReseau(texte) ? 'reseau' : langueBrute)
+    : langueBrute
   const zone = useRef<HTMLDivElement>(null)
   const [debut, setDebut] = useState(0)
   const [hauteur, setHauteur] = useState(600)
@@ -64,7 +65,7 @@ export function ApercuTexte({ texte, nom }: { texte: string; nom: string }) {
       <div className="apercu-ligne" key={i}>
         <span className="apercu-ligne-numero" aria-hidden="true">{i + 1}</span>
         {html !== null ? (
-          <code className="apercu-ligne-texte hljs" dangerouslySetInnerHTML={{ __html: html || ' ' }} />
+          <code className={`apercu-ligne-texte hljs${langue ? ` language-${langue}` : ''}`} dangerouslySetInnerHTML={{ __html: html || ' ' }} />
         ) : (
           <code className="apercu-ligne-texte">{l || ' '}</code>
         )}

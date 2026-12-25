@@ -1,14 +1,15 @@
 // Rendu de la conversation (spec §4.2 + §5.4, lot 11c rendu propre) : blocs
 // du réducteur dans AutoFollow. Messages figés en markdown riche
-// (react-markdown + remark-gfm + rehype-highlight), bloc vivant en texte brut
-// (re-parser à ~20 deltas/s ferait janker). Lot 11c : bulle à droite pour
+// (react-markdown + remark-gfm + coloration maison code-couleur). Lot 16A :
+// le bloc vivant rend le même markdown, throttlé à 5 fois/s (re-parser à
+// ~20 deltas/s ferait janker) : même rendu pendant l'écriture, sans saut
+// au gel. Lot 11c : bulle à droite pour
 // l'utilisateur, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import rehypeHighlight from 'rehype-highlight'
 import AutoFollow, { type ApiDefilement } from '../scrollback/AutoFollow'
 import MesDemandes, { libellesDemandes } from './MesDemandes'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
@@ -28,7 +29,9 @@ export { masquerLigneSources } from '../reponse'
 import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
 import { markdownPartage } from '../partage'
 import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
-import { decouperBlocsMontres, nettoyerCopieCode } from '../code-montre'
+import { nettoyerCopieCode } from '../code-montre'
+import { rehypeCodeCouleur } from '../code-couleur'
+import CodeBloc from './CodeBloc'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -79,8 +82,6 @@ function texteDe(noeud: unknown): string {
 }
 
 // ── code en bloc : langue + Copier ; ```carte → carte riche ─────────────────
-const SEUIL_LIGNES_CODE = 12
-
 // Lot 17-bis : le markdown ne dit pas si un bloc vient d'une fence ~~~
 // (code à montrer) ou ``` (code exécuté). Ce plugin remark le retrouve par
 // la position du nœud dans le texte source et pose la classe code-montre :
@@ -103,8 +104,8 @@ function remarkBlocsMontres(source: string) {
         while (i < source.length && /[ \t>]/.test(source[i] ?? '')) i += 1
         if (source[i] === '~') {
           // Garder language-xxx à côté de code-montre : sans elle,
-          // l'étiquette du langage est vide et rehype-highlight ne
-          // colore plus le bloc figé.
+          // l'étiquette du langage est vide et la coloration
+          // (code-couleur) ne colore plus le bloc figé.
           const langue = noeud.lang?.trim()
           noeud.data = {
             ...(noeud.data ?? {}),
@@ -129,9 +130,12 @@ const LANGUES_EXECUTABLES = new Set([
   'javascript', 'js', 'node', 'typescript', 'ts', 'ruby', 'php', 'applescript',
 ])
 
+// Lot 16A : pendant l'écriture, un bloc de code n'est jamais replié
+// (on voit ce qui s'écrit) ; le repli vaut pour le rendu figé.
+const ContexteEcriture = createContext(false)
+
 function PreCode({ children }: { children?: ReactNode }) {
-  const [copie, setCopie] = useState(false)
-  const [ouvert, setOuvert] = useState(false)
+  const enEcriture = useContext(ContexteEcriture)
   const enfant = Array.isArray(children) ? children[0] : children
   const props =
     enfant !== null && typeof enfant === 'object' && 'props' in enfant
@@ -147,50 +151,23 @@ function PreCode({ children }: { children?: ReactNode }) {
   const source = nettoyerCopieCode(texteDe(children).replace(/\n$/, ''))
   if (langue === 'carte' && carteValide(source)) return <Carte source={source} />
   // JSON invalide / type inconnu : bloc de code normal, jamais d'erreur.
-  const lignes = source.split('\n').length
   if (!montre && LANGUES_EXECUTABLES.has(langue.toLowerCase())) {
-    return <CodeExecutable source={source} lignes={lignes} />
+    return <CodeExecutable source={source} langue={langue} />
   }
-  const pliable = lignes > SEUIL_LIGNES_CODE
   return (
-    <div className="code-bloc" data-code-montre={montre || undefined}>
-      <div className="code-entete">
-        <span className="code-langue">{langue}</span>
-        <button
-          type="button"
-          className="bouton-copier-code"
-          aria-label="Copier le code"
-          onClick={() => {
-            void navigator.clipboard?.writeText(source).then(() => {
-              setCopie(true)
-              setTimeout(() => setCopie(false), 1500)
-            })
-          }}
-        >
-          {copie ? 'Copié' : 'Copier'}
-        </button>
-      </div>
-      <pre className={pliable && !ouvert ? 'code-reduit' : undefined}>{children}</pre>
-      {pliable && (
-        <button
-          type="button"
-          className="bouton-code-toggle"
-          onClick={() => setOuvert((o) => !o)}
-          aria-expanded={ouvert}
-        >
-          {ouvert ? '▲ réduire' : `▼ tout afficher (${lignes} lignes)`}
-        </button>
-      )}
-    </div>
+    <CodeBloc source={source} etiquette={langue} montre={montre} enEcriture={enEcriture}>
+      {children}
+    </CodeBloc>
   )
 }
 
 // Code exécuté (lot 11c-bis) : appel repliable, replié une fois la réponse
-// figée (ce composant ne vit que dans le rendu figé), Copier une fois déplié.
+// figée (ce composant ne vit que dans le rendu figé). Déplié : même bloc
+// coloré et même règle de repli que partout (lot 16A), Copier complet.
 // État local : le memo du bloc figé ne bloque pas le bascule au clic.
-function CodeExecutable({ source, lignes }: { source: string; lignes: number }) {
+function CodeExecutable({ source, langue }: { source: string; langue: string }) {
   const [ouvert, setOuvert] = useState(false)
-  const [copie, setCopie] = useState(false)
+  const lignes = source.split('\n').length
   return (
     <div className="bloc-appel">
       <button
@@ -201,59 +178,7 @@ function CodeExecutable({ source, lignes }: { source: string; lignes: number }) 
       >
         <span aria-hidden="true">{ouvert ? '▾' : '▸'}</span> Code exécuté ({lignes} lignes)
       </button>
-      {ouvert && (
-        <div className="code-bloc">
-          <div className="code-entete">
-            <span className="code-langue" />
-            <button
-              type="button"
-              className="bouton-copier-code"
-              aria-label="Copier le code"
-              onClick={() => {
-                void navigator.clipboard?.writeText(source).then(() => {
-                  setCopie(true)
-                  setTimeout(() => setCopie(false), 1500)
-                })
-              }}
-            >
-              {copie ? 'Copié' : 'Copier'}
-            </button>
-          </div>
-          <pre>
-            <code>{source}</code>
-          </pre>
-        </div>
-      )}
-    </div>
-  )
-}
-
-// Lot 17-bis : pendant l'écriture, un bloc ~~~ est déjà un vrai bloc de
-// code avec Copier (le reste du bloc vivant reste en texte brut).
-function BlocMontreVivant({ langue, contenu }: { langue: string; contenu: string }) {
-  const [copie, setCopie] = useState(false)
-  const source = nettoyerCopieCode(contenu)
-  return (
-    <div className="code-bloc" data-code-montre="true">
-      <div className="code-entete">
-        <span className="code-langue">{langue}</span>
-        <button
-          type="button"
-          className="bouton-copier-code"
-          aria-label="Copier le code"
-          onClick={() => {
-            void navigator.clipboard?.writeText(source).then(() => {
-              setCopie(true)
-              setTimeout(() => setCopie(false), 1500)
-            })
-          }}
-        >
-          {copie ? 'Copié' : 'Copier'}
-        </button>
-      </div>
-      <pre>
-        <code>{contenu}</code>
-      </pre>
+      {ouvert && <CodeBloc source={source} etiquette={langue} langue={langue} />}
     </div>
   )
 }
@@ -313,19 +238,13 @@ const COMPOSANTS_MD = {
 }
 
 // ── messages ─────────────────────────────────────────────────────────────────
-const BlocAssistantFige = memo(function BlocAssistantFige({
-  contenu,
-  masquerSources = false,
-  fichiersConnus,
-  surApercuFichier,
-  surOuvrirAvec,
-  surAfficherDossier,
-  vlcDispo = false,
-  lectureAuto = false,
-  compact = false,
-}: {
+// Segments d'une réponse (texte markdown / cartes), même rendu figé et
+// pendant l'écriture (lot 16A) : seule différence, une carte incomplète
+// pendant l'écriture dit « en préparation » et le code n'est pas replié.
+interface SegmentsProps {
   contenu: string
   masquerSources?: boolean
+  enEcriture?: boolean
   fichiersConnus?: Record<string, Fichier>
   surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
   surOuvrirAvec?: (f: Fichier) => void
@@ -333,11 +252,23 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
   vlcDispo?: boolean
   lectureAuto?: boolean
   compact?: boolean
-}) {
-  const affiche = masquerSources ? masquerLigneSources(contenu) : contenu
+}
+
+const SegmentsAssistant = memo(function SegmentsAssistant({
+  contenu,
+  masquerSources = false,
+  enEcriture = false,
+  fichiersConnus,
+  surApercuFichier,
+  surOuvrirAvec,
+  surAfficherDossier,
+  vlcDispo = false,
+  lectureAuto = false,
+  compact = false,
+}: SegmentsProps) {
   return (
-    <div className="bloc-message bloc-assistant">
-      {decouperCartes(masquerPropositions(affiche)).map((segment, i) =>
+    <ContexteEcriture.Provider value={enEcriture}>
+      {decouperCartes(contenu).map((segment, i) =>
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           estCarteVoix(segment.contenu) ? null :
@@ -345,7 +276,8 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
             <CarteFichier
               key={i}
               source={segment.contenu}
-              autoLire={lectureAuto}
+              enAttente={enEcriture || undefined}
+              autoLire={enEcriture ? undefined : lectureAuto}
               vlcDispo={vlcDispo}
               compact={compact}
               fichiersConnus={fichiersConnus}
@@ -357,18 +289,16 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
             <CarteYoutube
               key={i}
               info={carteYoutubeDe(segment.contenu)!}
-              autoLire={lectureAuto}
+              autoLire={enEcriture ? false : lectureAuto}
               compact={compact}
             />
           ) : estCarteYoutube(segment.contenu) ? null :
           carteValide(segment.contenu) ? (
             <Carte key={i} source={segment.contenu} />
+          ) : enEcriture ? (
+            <span key={i} className="carte-en-preparation">Carte en préparation…</span>
           ) : (
-            <div key={i} className="code-bloc">
-              <pre>
-                <code>{segment.contenu}</code>
-              </pre>
-            </div>
+            <CodeBloc key={i} source={segment.contenu} etiquette="json" langue="json" />
           )
         ) : segment.genre === 'carte-en-cours' ? (
           estCarteVoix(segment.contenu) ? null :
@@ -389,16 +319,77 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
           <ReactMarkdown
             key={i}
             remarkPlugins={[remarkGfm, [remarkBlocsMontres, segment.contenu]]}
-            rehypePlugins={[rehypeHighlight]}
+            rehypePlugins={[rehypeCodeCouleur]}
             components={COMPOSANTS_MD}
           >
             {segment.contenu}
           </ReactMarkdown>
         ),
       )}
+    </ContexteEcriture.Provider>
+  )
+})
+
+const BlocAssistantFige = memo(function BlocAssistantFige({
+  contenu,
+  masquerSources = false,
+  ...reste
+}: SegmentsProps) {
+  const affiche = masquerSources ? masquerLigneSources(contenu) : contenu
+  return (
+    <div className="bloc-message bloc-assistant">
+      <SegmentsAssistant
+        contenu={masquerPropositions(affiche)}
+        masquerSources={masquerSources}
+        {...reste}
+      />
     </div>
   )
 })
+
+// Lot 16A : pendant l'écriture, même markdown que le figé mais re-rendu
+// au plus 5 fois par seconde (200 ms), bloc en cours seulement : les
+// deltas (~20/s) ne re-parsent ni ne recolorent à chaque fois, et le
+// gel ne fait pas sauter la mise en page.
+function useTexteThrottle(texte: string, delai = 200): string {
+  const [affiche, setAffiche] = useState(texte)
+  const dernier = useRef(0)
+  const minuteur = useRef<number | null>(null)
+  const enAttente = useRef(texte)
+  useEffect(() => {
+    enAttente.current = texte
+    const maintenant = Date.now()
+    const ecoule = maintenant - dernier.current
+    if (ecoule >= delai) {
+      dernier.current = maintenant
+      setAffiche(texte)
+    } else if (minuteur.current === null) {
+      minuteur.current = window.setTimeout(() => {
+        minuteur.current = null
+        dernier.current = Date.now()
+        setAffiche(enAttente.current)
+      }, delai - ecoule)
+    }
+  }, [texte, delai])
+  useEffect(() => () => {
+    if (minuteur.current !== null) window.clearTimeout(minuteur.current)
+  }, [])
+  return affiche
+}
+
+function TexteVivant({ texte, masquerSources = false, ...reste }: Omit<SegmentsProps, 'contenu'> & { texte: string }) {
+  const affiche = useTexteThrottle(texte)
+  return (
+    <div className="bloc-message bloc-assistant bloc-vivant">
+      <SegmentsAssistant
+        contenu={masquerSources ? masquerLigneSources(affiche) : affiche}
+        masquerSources={masquerSources}
+        enEcriture
+        {...reste}
+      />
+    </div>
+  )
+}
 
 // Lot 14e : réponses en un clic — boutons natifs (Tab + lecteur d'écran),
 // un seul envoi même en double-clic.
@@ -997,6 +988,7 @@ export default function Conversation({
             ? 'Cherche dans tes documents'
             : 'Sortie',
           code: '',
+          langue: '',
           sortie: sortie.contenu,
           enCours: !sortie.fige,
           erreur: '',
@@ -1065,59 +1057,17 @@ export default function Conversation({
       return (
         <div key={groupe.cle} className="reponse">
           {textes.map((texte, i) => (
-            <div key={i} className="bloc-message bloc-assistant bloc-vivant">
-              {decouperCartes(sourcesAffichees ? masquerLigneSources(texte) : texte).map((segment, j) =>
-                segment.genre === 'texte' ? (
-                  <Fragment key={j}>
-                    {decouperBlocsMontres(segment.contenu).map((morceau, k) =>
-                      morceau.genre === 'montre' ? (
-                        <BlocMontreVivant
-                          key={k}
-                          langue={morceau.langue}
-                          contenu={morceau.contenu}
-                        />
-                      ) : (
-                        <span key={k}>{morceau.contenu}</span>
-                      ),
-                    )}
-                  </Fragment>
-                ) : segment.genre === 'carte' && estCarteVoix(segment.contenu) ? null :
-                segment.genre === 'carte' && carteFichierDe(segment.contenu) ? (
-                  <CarteFichier
-                    key={j}
-                    source={segment.contenu}
-                    enAttente
-                    fichiersConnus={fichiersConnus}
-                    surApercuFichier={surApercuFichier}
-                    surOuvrirAvec={surOuvrirAvec}
-                    surAfficherDossier={surAfficherDossier}
-                  />
-                ) : segment.genre === 'carte' && carteYoutubeDe(segment.contenu) ? (
-                  <CarteYoutube
-                    key={j}
-                    info={carteYoutubeDe(segment.contenu)!}
-                    autoLire={false}
-                    compact={compact}
-                  />
-                ) : segment.genre === 'carte' && estCarteYoutube(segment.contenu) ? null :
-                segment.genre === 'carte-en-cours' && estCarteVoix(segment.contenu) ? null :
-                segment.genre === 'carte-en-cours' && carteFichierEnAttente(segment.contenu) ? (
-                  <CarteFichier
-                    key={j}
-                    source={segment.contenu}
-                    enAttente
-                    fichiersConnus={fichiersConnus}
-                    surApercuFichier={surApercuFichier}
-                    surOuvrirAvec={surOuvrirAvec}
-                    surAfficherDossier={surAfficherDossier}
-                  />
-                ) : segment.genre === 'carte' && carteValide(segment.contenu) ? (
-                  <Carte key={j} source={segment.contenu} />
-                ) : (
-                  <span key={j} className="carte-en-preparation">Carte en préparation…</span>
-                ),
-              )}
-            </div>
+            <TexteVivant
+              key={i}
+              texte={texte}
+              masquerSources={sourcesAffichees}
+              fichiersConnus={fichiersConnus}
+              surApercuFichier={surApercuFichier}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+              vlcDispo={vlcDispo}
+              compact={compact}
+            />
           ))}
           <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
           <RangeeSources etapes={etapes} />

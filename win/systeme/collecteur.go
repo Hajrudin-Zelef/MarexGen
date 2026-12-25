@@ -58,6 +58,9 @@ type Collecteur struct {
 	alertes         map[string]bool // "jour|cause"
 	alertesChargees bool
 	dernierePurge   string // jour de la dernière purge de l'activité
+
+	// Lot 16A : moteur « Mon PC » (sante.go), même collecteur.
+	champsSante
 }
 
 // NouveauCollecteur : dossier = <données>/systeme (créé au besoin).
@@ -81,6 +84,7 @@ func NouveauCollecteur(source Source, dossier string, notifier Notifier) *Collec
 // inattendue) est journalisée et n'arrête ni la boucle ni l'app.
 func (c *Collecteur) Demarrer(stop <-chan struct{}) {
 	go c.boucle(stop)
+	go c.boucleSante(stop) // lot 16A : relevés « Mon PC »
 }
 
 func (c *Collecteur) boucle(stop <-chan struct{}) {
@@ -452,7 +456,9 @@ func (c *Collecteur) alertesDemarrage(programmes []ProgrammeDemarrage) {
 
 // ── alertes : une bulle par cause et par jour, mémorisées dans alertes.jsonl ──
 
-func (c *Collecteur) alerter(cause, titre, corps string) {
+// alerter : vrai si l'alerte est vraiment partie, faux si la limite
+// d'une par cause et par jour l'a bloquée.
+func (c *Collecteur) alerter(cause, titre, corps string) bool {
 	maintenant := c.maintenant()
 	jour := maintenant.Format("2006-01-02")
 	c.chargerAlertes(maintenant)
@@ -462,7 +468,7 @@ func (c *Collecteur) alerter(cause, titre, corps string) {
 	c.alertes[cle] = true
 	c.mu.Unlock()
 	if deja {
-		return
+		return false
 	}
 	a := Alerte{Date: maintenant, Jour: jour, Cause: cause, Titre: titre, Corps: corps}
 	if err := c.ajouterLigne(filepath.Join(c.dossier, "alertes.jsonl"), a); err != nil {
@@ -471,6 +477,7 @@ func (c *Collecteur) alerter(cause, titre, corps string) {
 	if c.notifier != nil {
 		c.notifier(titre, corps)
 	}
+	return true
 }
 
 // chargerAlertes : une fois, relit les alertes des 7 derniers jours (pas de

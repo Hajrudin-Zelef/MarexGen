@@ -177,6 +177,7 @@ export type SectionParametres =
   | 'navigateur'
   | 'recherche'
   | 'actualites'
+  | 'monpc'
   | 'dictee'
   | 'api'
   | 'competences'

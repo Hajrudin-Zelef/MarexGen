@@ -212,24 +212,24 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     expect(document.querySelector('pre code')).toBeTruthy()
   })
 
-  it('retour test Win11 : code long → replié avec bouton discret ; code court → sans bouton', async () => {
+  it('lot 16A : code de 40 lignes → replié, bouton « Afficher les 16 lignes restantes »', async () => {
     await connecter()
 
     emettre('tour_debut')
     emettre(
       'texte_delta',
-      { texte: "Analyse :\n```text\n" + Array.from({ length: 20 }, (_, i) => `ligne_${i} = ${i}`).join('\n') + "\n```" },
+      { texte: "Analyse :\n```text\n" + Array.from({ length: 40 }, (_, i) => `ligne_${i} = ${i}`).join('\n') + "\n```" },
     )
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
 
-    const bouton = await screen.findByRole('button', { name: /tout afficher \(\d+ lignes\)/ })
+    const bouton = await screen.findByRole('button', { name: 'Afficher les 16 lignes restantes' })
     expect(document.querySelector('pre.code-reduit')).toBeTruthy() // replié par défaut
     fireEvent.click(bouton)
     expect(document.querySelector('pre.code-reduit')).toBeNull() // déplié
-    expect(screen.getByRole('button', { name: '▲ réduire' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Réduire' })).toBeTruthy()
   })
 
-  it('code court (≤ 12 lignes) : rendu normal sans bouton', async () => {
+  it('code court (≤ 30 lignes) : rendu normal sans bouton', async () => {
     await connecter()
 
     emettre('tour_debut')
@@ -237,17 +237,17 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
     emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
 
     await waitFor(() => expect(document.querySelector('pre code')).toBeTruthy())
-    expect(screen.queryByRole('button', { name: /tout afficher/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Afficher les/ })).toBeNull()
   })
 
-  it('bloc VIVANT rendu en texte brut mono (revue finale : pas de re-parse markdown par delta)', async () => {
+  it('lot 16A : bloc VIVANT en markdown throttlé (même rendu, pas de re-parse par delta)', async () => {
     await connecter()
 
     emettre('texte_delta', { texte: "Voici :\n```python\nprint('x')\n```" })
 
     const vivant = await screen.findByText(/Voici :/)
-    expect(vivant.closest('.bloc-vivant')).toBeTruthy() // rendu sans react-markdown
-    expect(document.querySelector('pre code')).toBeNull() // pas de coloration avant le gel
+    expect(vivant.closest('.bloc-vivant')).toBeTruthy()
+    expect(document.querySelector('pre code')).toBeNull() // code python = étape, pas un bloc
   })
 
   it('statut périodique affiché sans ANSI, puis retiré par statut_efface', async () => {
@@ -2924,7 +2924,8 @@ describe('lot 11c : rendu propre', () => {
     expect(screen.getByText('4').className).toContain('nombre')
     fireEvent.click(screen.getByRole('button', { name: /1 étape(?!s)/ }))
     fireEvent.click(screen.getByRole('button', { name: /Exécute du code/ }))
-    expect(screen.getByText(/print\("salut"\)/)).toBeTruthy()
+    // Lot 16A : code déplié coloré (spans hljs), texte complet présent.
+    expect(document.querySelector('.etape-details')?.textContent).toContain('print("salut")')
     fireEvent.click(screen.getByRole('link', { name: 'Voir' }))
     expect(app.OuvrirLien).toHaveBeenCalledWith('https://mediatec-ci.com')
     fireEvent.click(screen.getByRole('button', { name: 'Relancer' }))
@@ -3033,14 +3034,15 @@ describe('lot 11c-bis : cartes :::carte et appels repliables', () => {
     fireEvent.click(await screen.findByRole('button', { name: /1 étape(?!s)/ }))
     const entete = screen.getByRole('button', { name: /Exécute du code \(python\)/ })
     expect(entete.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText(/print\("bourrage"\)/)).toBeNull()
+    expect(document.body.textContent).not.toContain('print("bourrage")')
     expect(screen.getByText(/texte d’explication/)).toBeTruthy()
     fireEvent.click(entete)
     expect(entete.getAttribute('aria-expanded')).toBe('true')
-    expect(await screen.findByText(/print\("bourrage"\)/)).toBeTruthy()
+    // Lot 16A : code déplié coloré (spans hljs), texte complet présent.
+    expect(document.querySelector('.etape-details')?.textContent).toContain('print("bourrage")')
     fireEvent.click(entete)
     expect(entete.getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByText(/print\("bourrage"\)/)).toBeNull()
+    expect(document.body.textContent).not.toContain('print("bourrage")')
   })
 
   it('session rechargée : sorties computer repliées, en-tête corpus', async () => {

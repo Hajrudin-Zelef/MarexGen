@@ -101,3 +101,16 @@ export function decouperBlocsMontres(texte: string): SegmentMontre[] {
   pousser()
   return segments
 }
+
+// Lot 16A B1 : repli des longs blocs de code, même règle partout
+// (bloc montré, code exécuté, étapes, sorties d'outils) : 24 lignes
+// visibles, jamais replié pour cacher 6 lignes ou moins — un bloc de
+// 30 lignes ou moins n'est donc jamais replié. Rend le nombre de lignes
+// cachées si replié, 0 = jamais replié.
+export const LIGNES_VISIBLES_CODE = 24
+export const LIGNES_CACHEES_MIN = 6
+
+export function lignesCachees(lignes: number): number {
+  const cachees = lignes - LIGNES_VISIBLES_CODE
+  return cachees > LIGNES_CACHEES_MIN ? cachees : 0
+}

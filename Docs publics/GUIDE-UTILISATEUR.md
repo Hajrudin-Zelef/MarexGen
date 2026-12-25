@@ -265,6 +265,26 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   (testé avant d'être gardé), retrait des flux ajoutés à la main,
   « Remettre la liste d'origine ». Coffre verrouillé : ni relevé, ni
   affichage. Aucune notification Windows pour les actualités.
+- **Mon PC** : menu de gauche → **Mon PC** (juste sous Actualités) : une
+  page pleine place du chat, comme Actualités, qui montre la santé de ton
+  PC **en lecture seule** — MarexGen regarde et explique, il n'installe,
+  ne met à jour, ne supprime et ne répare rien, et ne demande jamais les
+  droits administrateur. En haut, l'état général en une phrase et l'heure
+  du relevé ; puis une ligne par section (mises à jour Windows,
+  applications, sécurité, disque, batterie si le PC en a une, plantages,
+  place occupée), les points à corriger d'abord, l'état écrit en toutes
+  lettres (À corriger / À surveiller / OK / Non lu), clic = détail.
+  Jamais « tout va bien » si une section n'a pas pu être lue : la raison
+  est affichée. **Vérifier maintenant** relance un relevé (au plus une
+  fois par minute). Les seuls boutons ouvrent une page de Windows
+  (Windows Update, Sécurité Windows, Stockage, Batterie, Applications
+  installées) ou **Demander à SAM** : retour au chat, question posée dans
+  la saisie sans l'envoyer et sans effacer un brouillon (désactivé si SAM
+  attend une réponse, une autorisation ou le mot de passe Godmode).
+  Historique des changements d'état sur 30 jours en bas de page.
+  Alertes (une par cause et par jour) : **Paramètres → Mon PC**, une case
+  par alerte et une pour tout couper. Coffre verrouillé : ni relevé, ni
+  affichage.
 
 ## 7. Sécurité au quotidien
 

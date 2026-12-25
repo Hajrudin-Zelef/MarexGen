@@ -6,6 +6,7 @@
 import { Fragment, useState } from 'react'
 import { app } from '../wails'
 import { fermetureFence, ouvertureFence, type Fence } from '../code-montre'
+import CodeBloc from './CodeBloc'
 
 export const LANGUES_EXECUTABLES = new Set([
   'python', 'py', 'shell', 'bash', 'sh', 'powershell', 'ps1', 'cmd',
@@ -19,6 +20,7 @@ export function pluriel(n: number, singulier: string, plurielMot: string): strin
 export interface Etape {
   titre: string
   code: string
+  langue?: string // lot 16A : coloration du code déplié
   sortie: string
   enCours: boolean
   erreur: string
@@ -182,6 +184,7 @@ export function decouperEtapes(
         etape: {
           titre: "Résultat d'outil",
           code: '',
+          langue: '',
           sortie: sortie.join('\n'),
           enCours: !ferme && i >= lignes.length,
           erreur: '',
@@ -207,6 +210,7 @@ export function decouperEtapes(
         etape: {
           titre: titreEtape(texteCode, langue),
           code: texteCode,
+          langue,
           sortie: '',
           enCours: !ferme && i >= lignes.length,
           erreur: '',
@@ -266,10 +270,17 @@ export function LigneEtape({ etape, lignesApercu }: { etape: Etape; lignesApercu
       )}
       {ouvert && (
         <div className="etape-details">
-          <pre>
-            <code>{etape.code}</code>
-          </pre>
-          {etape.sortie && <div className="bloc-console">{etape.sortie}</div>}
+          {etape.code && (
+            <CodeBloc source={etape.code} etiquette={etape.langue ?? ''} langue={etape.langue ?? ''} />
+          )}
+          {etape.sortie && (
+            <CodeBloc
+              source={etape.sortie.replace(/\n$/, '')}
+              etiquette="Sortie"
+              texteSimple
+              libelleCopie="Copier la sortie"
+            />
+          )}
         </div>
       )}
     </div>

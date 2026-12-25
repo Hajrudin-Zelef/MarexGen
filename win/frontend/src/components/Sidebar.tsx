@@ -27,7 +27,7 @@ interface SidebarProps {
   surLargeur: (largeur: number) => void
   surReplier: () => void
   nouveautesActu?: number // lot 17 : pastille sur « Actualités »
-  attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page Actualités ouverte, SAM attend)
+  attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte — Actualités ou Mon PC — SAM attend)
 }
 
 
@@ -49,6 +49,7 @@ const ICONES: Record<string, string[]> = {
   corpus: ['M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13Z', 'M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5'],
   rappels: ['M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8', 'M10.3 21a2 2 0 0 0 3.4 0'],
   actualites: ['M4 5h13v14H6a2 2 0 0 1-2-2V5Z', 'M17 8h3v9a2 2 0 0 1-2 2', 'M7 9h7M7 13h7M7 17h4'],
+  monpc: ['M3 4h18v12H3z', 'M12 16v4', 'M8.5 20h7'],
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> = [
@@ -58,6 +59,7 @@ const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> 
   { nom: 'Corpus', cible: 'corpus', icone: 'corpus' },
   { nom: 'Rappels', cible: 'rappels', icone: 'rappels' },
   { nom: 'Actualités', cible: 'actualites', icone: 'actualites' },
+  { nom: 'Mon PC', cible: 'monpc', icone: 'monpc' },
 ]
 
 function SessionItem({

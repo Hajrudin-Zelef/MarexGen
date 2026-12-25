@@ -1,0 +1,330 @@
+/* Lot 16A : page « Mon PC » (pleine place du chat, comme Actualités)
+   + section Paramètres > Mon PC. Thèmes clair/sombre via les
+   variables existantes (theme.css) : --succes / --alerte / --erreur
+   ont leurs valeurs dans les deux thèmes. */
+
+/* ── bascule chat / page (Chat.tsx, même mécanique qu'Actualités) ── */
+.page-monpc.page-masquee {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.page-monpc {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.zone-chat.page-pleine-affichee {
+  background: var(--fond-page);
+  overflow: hidden;
+}
+
+.zone-chat.page-pleine-affichee > .page-actualites,
+.zone-chat.page-pleine-affichee > .page-monpc {
+  flex-shrink: 1;
+  min-height: 0;
+}
+
+.ecran-chat.avec-raisonnement .zone-chat.page-pleine-affichee {
+  padding-right: 0;
+}
+
+/* ── la page ─────────────────────────────────────────────────────── */
+.monpc-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Le conteneur qui défile fait toute la largeur ; colonne 760 px. */
+.monpc-zone {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.monpc-colonne {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 24px 48px;
+  box-sizing: border-box;
+}
+
+.monpc-entete {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 28px 0 10px;
+}
+
+.monpc-entete-texte {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.monpc-titre-page {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--texte);
+}
+
+.monpc-titre-page:focus {
+  outline: none;
+}
+
+.monpc-etat-general {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--texte);
+}
+
+.monpc-releve {
+  margin: 0;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+}
+
+.monpc-entete-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-top: 6px;
+}
+
+.monpc-bouton,
+.monpc-reglages {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.monpc-bouton:hover:not(:disabled),
+.monpc-reglages:hover {
+  border-color: var(--accent);
+}
+
+.monpc-bouton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.monpc-bouton:focus-visible,
+.monpc-reglages:focus-visible,
+.monpc-ligne:focus-visible,
+.monpc-replie summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.monpc-note {
+  margin: 6px 0;
+  font-size: 12.5px;
+  color: var(--texte-secondaire);
+}
+
+.monpc-avis {
+  margin: 8px 0;
+  font-size: 12.5px;
+  color: var(--alerte);
+}
+
+.monpc-actions-globales {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0 4px;
+}
+
+/* ── pastilles et état écrit (jamais la couleur seule) ───────────── */
+.monpc-pastille {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  align-self: center;
+  background: var(--texte-secondaire);
+}
+
+.monpc-pastille.niveau-vert { background: var(--succes); }
+.monpc-pastille.niveau-orange { background: var(--alerte); }
+.monpc-pastille.niveau-rouge { background: var(--erreur); }
+.monpc-pastille.niveau-inconnu {
+  background: transparent;
+  border: 2px solid var(--texte-secondaire);
+  box-sizing: border-box;
+}
+
+.monpc-etat-ecrit {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--texte-secondaire);
+}
+
+.monpc-etat-ecrit.niveau-vert { color: var(--succes); }
+.monpc-etat-ecrit.niveau-orange { color: var(--alerte); }
+.monpc-etat-ecrit.niveau-rouge { color: var(--erreur); }
+
+/* ── une ligne par section, détail déplié dessous ────────────────── */
+.monpc-sections {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.monpc-section {
+  border-bottom: 1px solid var(--bordure-fine);
+}
+
+.monpc-ligne {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--texte);
+  background: transparent;
+  border: 0;
+  padding: 14px 4px;
+  cursor: pointer;
+}
+
+.monpc-ligne:hover {
+  background: var(--surface);
+}
+
+.monpc-ligne-texte {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.monpc-ligne-nom {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.monpc-ligne-phrase {
+  font-size: 13px;
+  color: var(--texte-secondaire);
+}
+
+.monpc-chevron {
+  flex: none;
+  color: var(--texte-secondaire);
+  font-size: 13px;
+}
+
+.monpc-detail {
+  padding: 2px 4px 16px 22px;
+  font-size: 13.5px;
+  color: var(--texte);
+}
+
+.monpc-detail h3 {
+  margin: 12px 0 4px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.monpc-constat {
+  margin: 6px 0;
+}
+
+.monpc-erreur {
+  margin: 6px 0;
+  color: var(--erreur);
+}
+
+.monpc-liste {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+
+.monpc-liste li {
+  padding: 3px 0;
+  line-height: 1.45;
+}
+
+.monpc-detail-meta {
+  color: var(--texte-secondaire);
+  font-size: 12.5px;
+}
+
+.monpc-replie {
+  margin: 8px 0;
+}
+
+.monpc-replie summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 4px 0;
+}
+
+.monpc-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+/* ── historique 30 jours ─────────────────────────────────────────── */
+.monpc-historique {
+  margin-top: 28px;
+}
+
+.monpc-historique h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--texte);
+}
+
+.monpc-historique-liste {
+  font-size: 13px;
+}
+
+/* ── Paramètres > Mon PC ─────────────────────────────────────────── */
+.monpc-param-case {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.monpc-param-case input {
+  flex: none;
+}
+
+.monpc-param-case.desactivee {
+  opacity: 0.55;
+  cursor: default;
+}

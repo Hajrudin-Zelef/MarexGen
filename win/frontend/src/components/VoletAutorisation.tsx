@@ -4,7 +4,8 @@
 // Dans TOUS les modes : Autoriser une fois / cette session (sans changer la
 // politique persistée), Passer en Build/Agent (élévation persistée, seulement
 // quand la garde l'exige), Refuser. Échap = Refuser.
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { colorerHtml, echapperHtml, langueEffective } from '../code-couleur'
 export interface DemandeAutorisation {
   code: string
   langage: string
@@ -38,6 +39,12 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
     }
   }
 
+  const htmlCode = useMemo(
+    () => colorerHtml(demande.code, demande.langage || 'python'),
+    [demande.code, demande.langage],
+  )
+  const langueCode = langueEffective(demande.langage || 'python', demande.code)
+
   let contexte: string
   if (sensible) {
     // Lot 14g : pour une action sensible, seulement « Action sensible : <raison> ».
@@ -68,7 +75,12 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
       {sensible && demande.extrait && (
         <code className="volet-extrait">{demande.extrait}</code>
       )}
-      <pre className="volet-code">{demande.code}</pre>
+      <pre className="volet-code">
+        <code
+          className={`hljs${langueCode ? ` language-${langueCode}` : ''}`}
+          dangerouslySetInnerHTML={{ __html: htmlCode ?? echapperHtml(demande.code) }}
+        />
+      </pre>
       <div className="volet-boutons">
         <button
           type="button"

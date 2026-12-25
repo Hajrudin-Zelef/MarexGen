@@ -13,6 +13,8 @@
 
 import type { Parametres, PartageInfo, ResultatDictee, ResultatVocal, StatutDictee } from './parametres'
 import type { EtatActu } from './actualites'
+import { ETAT_MONPC_VIDE, REGLAGES_ALERTES_DEFAUT } from './monpc'
+import type { EtatSante, ReglagesAlertesSante } from './monpc'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
@@ -191,6 +193,11 @@ interface AppWails {
   ActualitesAjouterSource(adresse: string, categorie: string): Promise<{ etat: EtatActu; erreur?: string }>
   ActualitesRetirerSource(id: string): Promise<{ etat: EtatActu; erreur?: string }>
   ActualitesReinitialiserSources(): Promise<EtatActu>
+  MonPCEtat(): Promise<EtatSante>
+  MonPCVerifierMaintenant(): Promise<EtatSante>
+  MonPCOuvrirPageWindows(cle: string): Promise<ResultatFichier>
+  MonPCReglagesAlertes(): Promise<ReglagesAlertesSante>
+  MonPCDefinirReglagesAlertes(r: ReglagesAlertesSante): Promise<ReglagesAlertesSante>
   ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
   quitter(): void
   actualiser(): void
@@ -360,6 +367,44 @@ export const app: AppWails = {
   ActualitesAjouterSource: (adresse, categorie) => bindings().ActualitesAjouterSource(adresse, categorie),
   ActualitesRetirerSource: (id) => bindings().ActualitesRetirerSource(id),
   ActualitesReinitialiserSources: () => bindings().ActualitesReinitialiserSources(),
+  // Lot 16A « Mon PC » : hors Wails (navigateur de dev), repli propre —
+  // état inconnu explicite, jamais un faux « tout va bien », pas
+  // d'exception dans la page ni dans Paramètres.
+  MonPCEtat: async () => {
+    try {
+      return (await bindings().MonPCEtat()) ?? ETAT_MONPC_VIDE
+    } catch {
+      return { ...ETAT_MONPC_VIDE, phrase: "Mon PC est disponible dans l'application de bureau." }
+    }
+  },
+  MonPCVerifierMaintenant: async () => {
+    try {
+      return (await bindings().MonPCVerifierMaintenant()) ?? ETAT_MONPC_VIDE
+    } catch {
+      return { ...ETAT_MONPC_VIDE, phrase: "Mon PC est disponible dans l'application de bureau." }
+    }
+  },
+  MonPCOuvrirPageWindows: async (cle) => {
+    try {
+      return (await bindings().MonPCOuvrirPageWindows(cle)) ?? {}
+    } catch {
+      return { erreur: 'page Windows indisponible hors de l’application de bureau' }
+    }
+  },
+  MonPCReglagesAlertes: async () => {
+    try {
+      return (await bindings().MonPCReglagesAlertes()) ?? REGLAGES_ALERTES_DEFAUT
+    } catch {
+      return REGLAGES_ALERTES_DEFAUT
+    }
+  },
+  MonPCDefinirReglagesAlertes: async (r) => {
+    try {
+      return (await bindings().MonPCDefinirReglagesAlertes(r)) ?? r
+    } catch {
+      return r // hors Wails : choix de session seulement, rien n'est persisté
+    }
+  },
   ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),
   quitter: () => {
     const runtime = window.runtime

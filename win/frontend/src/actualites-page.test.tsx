@@ -191,7 +191,9 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     // Cachée derrière la page (rien dans la page), pas perdue : le flux
     // a continué dans le chat monté.
     expect(document.querySelector('.page-actualites')?.textContent).not.toContain('Réponse en cours')
-    expect(document.querySelector('.chat-contenu')?.textContent).toContain('et sa suite')
+    // Lot 16A : rendu vivant throttlé à 5/s, la suite arrive sous 200 ms.
+    await waitFor(() =>
+      expect(document.querySelector('.chat-contenu')?.textContent).toContain('et sa suite'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
     await screen.findByText(/Réponse en cours et sa suite/)
