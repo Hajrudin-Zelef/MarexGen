@@ -985,23 +985,33 @@ def _powercfg_windows(valeur=None, economie=None, etat=None, run=None):
             res["message"] = f"Windows a gardé {apres}"
         return res
 
-    # Lecture / écriture de la limite processeur par alias non localisé.
+    # Lecture / écriture de la limite processeur (une seule requête /qh,
+    # les deux dernières valeurs = courant alternatif puis courant continu).
+    def lire_processeur():
+        out = executer(["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX"])
+        vals = re.findall(r"0x([0-9a-fA-F]+)", out or "")
+        if len(vals) < 2:
+            raise ErreurPC("limite processeur illisible")
+        return {"secteur": int(vals[-2], 16), "batterie": int(vals[-1], 16)}
+
     if valeur is None:
-        vals = {}
-        for suffixe, nom in (("", "secteur"), ("-DC", "batterie")):
-            try:
-                out = executer(["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX" + suffixe])
-                m = re.search(r"0x([0-9a-fA-F]+)", out)
-                vals[nom] = int(m.group(1), 16) if m else None
-            except Exception:
-                vals[nom] = None
-        return {"processeur": vals}
-    if valeur < 50 or valeur > 100:
-        raise ErreurPC("limite processeur entre 50 et 100 %")
-    executer(["/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
-    executer(["/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
+        return lire_processeur()
+    if isinstance(valeur, dict):
+        if "secteur" not in valeur or "batterie" not in valeur:
+            raise ErreurPC("limite processeur invalide")
+        ac = _valider_int(valeur["secteur"], 50, 100, "limite processeur")
+        dc = _valider_int(valeur["batterie"], 50, 100, "limite processeur")
+    else:
+        ac = dc = _valider_int(valeur, 50, 100, "limite processeur")
+    executer(["/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(ac)])
+    executer(["/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(dc)])
     executer(["/setactive", "SCHEME_CURRENT"])
-    return {"processeur": valeur}
+    apres = lire_processeur()
+    ok = apres["secteur"] == ac and apres["batterie"] == dc
+    res = {"secteur": apres["secteur"], "batterie": apres["batterie"], "verifie": ok}
+    if not ok:
+        res["message"] = f"Windows a gardé {apres}"
+    return res
 
 def backend_par_defaut():
     return BackendWindows() if os.name == "nt" else Backend()
@@ -1191,10 +1201,18 @@ def executer(argv, backend=None, maintenant=None):
             if len(args) != 1:
                 raise ErreurPC("limite processeur (50 à 100) attendue")
             v = _valider_int(args[0], 50, 100, "limite processeur")
-            avant = json.dumps(backend.processeur())
-            etat.avant("processeur", avant)
+            avant = backend.processeur()
+            etat.avant("processeur", dict(avant) if isinstance(avant, dict) else avant)
             apres = backend.processeur(valeur=v)
-            return _resultat(avant=avant, apres=apres)
+            if isinstance(apres, dict):
+                verifie = apres.get("verifie")
+                if verifie is None:
+                    verifie = apres.get("secteur") == v and apres.get("batterie") == v
+                message = apres.get("message", "")
+            else:
+                verifie = False
+                message = ""
+            return _resultat(avant=avant, apres=apres, verifie=verifie, message=message)
         if cmd == "economie":
             if len(args) != 1 or args[0].lower() not in ("on", "off"):
                 raise ErreurPC("economie on ou off attendu")
@@ -1265,12 +1283,19 @@ def _remettre(backend, etat):
                 res.append({"reglage": "economie", **r})
             elif cle == "processeur":
                 avant = backend.processeur()
-                try:
-                    v = int(valeur)
-                    backend.processeur(valeur=v)
-                except Exception:
-                    pass
-                res.append({"reglage": "processeur", "avant": avant, "apres": backend.processeur()})
+                if isinstance(valeur, dict):
+                    s = _valider_int(valeur.get("secteur"), 50, 100, "limite processeur")
+                    b = _valider_int(valeur.get("batterie"), 50, 100, "limite processeur")
+                    apres = backend.processeur(valeur={"secteur": s, "batterie": b})
+                    ok = isinstance(apres, dict) and apres.get("secteur") == s and apres.get("batterie") == b
+                else:
+                    v = _valider_int(valeur, 50, 100, "limite processeur")
+                    apres = backend.processeur(valeur=v)
+                    ok = isinstance(apres, dict) and apres.get("secteur") == v and apres.get("batterie") == v
+                entree = {"reglage": "processeur", "avant": avant, "apres": apres, "verifie": ok}
+                if not ok:
+                    entree["message"] = f"écart après remise : Windows a gardé {apres}"
+                res.append(entree)
         except Exception as e:
             res.append({"reglage": cle, "message": "demandé, mais je n'ai pas pu remettre : " + str(e)[:120]})
     etat.effacer()

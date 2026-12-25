@@ -395,3 +395,87 @@ def test_point5_remettre_economie(monkeypatch, tmp_path):
     res = pc._remettre(b, etat)
     assert b.economie == [False]
     assert any(x.get("reglage") == "economie" for x in res["remis"])
+
+
+# ── Lot 16d-fix, point 6 : limite du processeur ──────────────────────────────
+
+SORTIE_QH_FR = """Paramètres de gestion de l'alimentation
+  Alias du sous-groupe : SUB_PROCESSOR
+  Alias du paramètre : PROCTHROTTLEMAX
+  Valeur minimale possible : 0x00000000
+  Valeur maximale possible : 0x00000064
+  Index de paramètre actuel du courant alternatif : 0x00000050
+  Index de paramètre actuel du courant continu : 0x0000003c
+"""
+
+
+def test_point6_lecture_qh_deux_dernieres_valeurs():
+    appels = []
+    def run(args):
+        appels.append(args)
+        return SORTIE_QH_FR
+    res = pc._powercfg_windows(run=run)
+    assert appels == [["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX"]]
+    assert res["secteur"] == 80 and res["batterie"] == 60
+
+
+def _faux_powercfg(etat=None):
+    if etat is None:
+        etat = {"ac": 80, "dc": 60}
+    appels = []
+    def run(args):
+        appels.append(list(args))
+        if args[0] == "/setacvalueindex":
+            etat["ac"] = int(args[-1])
+        elif args[0] == "/setdcvalueindex":
+            etat["dc"] = int(args[-1])
+        elif args[0] == "/q":
+            return SORTIE_QH_FR.replace("0x00000050", f"0x{etat['ac']:08x}").replace(
+                "0x0000003c", f"0x{etat['dc']:08x}")
+        return ""
+    return etat, appels, run
+
+
+def test_point6_ecriture_puis_relecture_et_verifie():
+    etat, appels, run = _faux_powercfg()
+    res = pc._powercfg_windows(valeur=50, run=run)
+    assert ["/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", "50"] in appels
+    assert ["/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", "50"] in appels
+    assert ["/setactive", "SCHEME_CURRENT"] in appels
+    assert res["secteur"] == 50 and res["batterie"] == 50 and res["verifie"] is True
+    # Windows garde 80/60 malgré la demande : jamais « vérifié ».
+    _, _, run_rigide = _faux_powercfg({"ac": 80, "dc": 60})
+    res = pc._powercfg_windows(valeur=50, run=lambda args: SORTIE_QH_FR if args[0] == "/q" else "")
+    assert res["verifie"] is False and "80" in res.get("message", "")
+
+
+def test_point6_etat_processeur_est_un_dict_et_remettre_rejoue():
+    monkeypatch = pytest.MonkeyPatch()
+    import tempfile
+    tmp = tempfile.mkdtemp()
+    monkeypatch.setenv("MAREXGEN_APP", tmp)
+    class B(FauxBackend):
+        def __init__(self):
+            super().__init__()
+            self.etat_proc = {"ac": 100, "dc": 100}
+            self.reglages = []
+        def processeur(self, valeur=None, economie=None):
+            if valeur is None:
+                return {"secteur": self.etat_proc["ac"], "batterie": self.etat_proc["dc"]}
+            if isinstance(valeur, dict):
+                self.reglages.append(dict(valeur))
+                self.etat_proc = {"ac": valeur["secteur"], "dc": valeur["batterie"]}
+            else:
+                self.reglages.append(valeur)
+                self.etat_proc = {"ac": valeur, "dc": valeur}
+            return {"secteur": self.etat_proc["ac"], "batterie": self.etat_proc["dc"]}
+    b = B()
+    r = pc.executer(["processeur", "50"], backend=b)
+    assert r["verifie"] is True and r["apres"]["secteur"] == 50
+    etat = pc.EtatJour()
+    assert isinstance(etat.ancienne("processeur"), dict)
+    assert etat.ancienne("processeur") == {"secteur": 100, "batterie": 100}
+    b.etat_proc = {"ac": 30, "dc": 40}
+    pc._remettre(b, etat)
+    assert b.reglages[-1] == {"secteur": 100, "batterie": 100}
+    monkeypatch.undo()
