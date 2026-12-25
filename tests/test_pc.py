@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 RACINE = Path(__file__).resolve().parent.parent
+OUTIL_PC_REEL = str((RACINE / "src" / "pc.py").resolve())
 sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "src"))
 
@@ -108,7 +109,7 @@ def test_commandes_b_et_c_et_verdict(monkeypatch, tmp_path):
     assert pc.classer_commande(["fermer", "Bloc-notes"]) == "C"
     assert pc.classer_commande(["wifi", "off"]) == "C"
     assert pc.classer_commande(["inconnue"]) == "inconnu"
-    assert ba.semble_ecriture('"python.exe" "src/pc.py" son volume 50') is False
+    assert ba.semble_ecriture(f'"python.exe" "{OUTIL_PC_REEL}" son volume 50') is False
     assert ba.semble_ecriture('os.system("python src/pc.py son volume 50")') is True
     assert ba.action_sensible('os.system("python src/pc.py fermer Bloc-notes")', "python")[0]
     assert ba.semble_ecriture('os.system("python src/pc.py fermer Bloc-notes; rm -rf /")') is True
@@ -515,14 +516,13 @@ def test_point8_lectures_ordinaires_ne_declenchent_pas():
 # ── Lot 16d-fix, point 9 : verdict B strict ─────────────────────────────────
 
 def test_point9_formes_exactes_sans_question():
-    shell = (r'"C:\Users\sam\AppData\Local\MarexGen\python\python.exe" '
-             r'"C:\Users\sam\src\pc.py" son volume 30')
+    shell = f'"python.exe" "{OUTIL_PC_REEL}" son volume 30'
     assert ba._verdict_pc(shell) is False
     assert ba.semble_ecriture(shell, "bash") is False
     assert ba.action_sensible(shell, "bash") == ""
     py = (
         "import subprocess, sys, json\n"
-        "PC = r\"C:\\Users\\sam\\src\\pc.py\"\n"
+        f"PC = r\"{OUTIL_PC_REEL}\"\n"
         "r = subprocess.run([sys.executable, PC, \"son\", \"volume\", \"30\"],\n"
         "                   capture_output=True, text=True, timeout=20)\n"
         "print(json.loads(r.stdout))\n"
@@ -532,7 +532,7 @@ def test_point9_formes_exactes_sans_question():
     assert ba.action_sensible(py, "python") == ""
     py_join = (
         "import subprocess, sys, os\n"
-        "PC = os.path.join(r'C:\\Users\\sam', 'src', 'pc.py')\n"
+        f"PC = os.path.join(r'{RACINE}', 'src', 'pc.py')\n"
         "subprocess.run([sys.executable, PC, 'son', 'volume', '30'], capture_output=True, text=True)\n"
     )
     assert ba._verdict_pc(py_join) is False
@@ -541,33 +541,33 @@ def test_point9_formes_exactes_sans_question():
 
 def test_point9_tout_le_reste_demande_confirmation():
     cas = [
-        ('"C:\\Python\\python.exe" "C:\\src\\pc.py" arreter 10m', "bash"),
-        ('"C:\\Python\\python.exe" "C:\\src\\pc.py" fermer Bloc-notes', "bash"),
-        ('python pc.py son volume 50; rm -rf /', "bash"),
+        (f'"python.exe" "{OUTIL_PC_REEL}" arreter 10m', "bash"),
+        (f'"python.exe" "{OUTIL_PC_REEL}" fermer Bloc-notes', "bash"),
+        (f'python "{OUTIL_PC_REEL}" son volume 50; rm -rf /', "bash"),
         ('notepad.exe pc.py son volume 50', "bash"),
         (
             "import subprocess, sys\n"
-            "PC = r'C:\\src\\pc.py'\n"
+            f"PC = r'{OUTIL_PC_REEL}'\n"
             "subprocess.run([sys.executable, PC, 'son', 'volume', '30'], capture_output=True, text=True)\n"
             "os.remove('x')\n",
             "python",
         ),
         (
             "import subprocess, sys\n"
-            "PC = r'C:\\src\\pc.py'\n"
+            f"PC = r'{OUTIL_PC_REEL}'\n"
             "subprocess.run([sys.executable, PC, 'son', 'volume', var], capture_output=True)\n",
             "python",
         ),
         (
             "import subprocess, sys\n"
-            "PC = r'C:\\src\\pc.py'\n"
+            f"PC = r'{OUTIL_PC_REEL}'\n"
             "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n"
             "subprocess.run([sys.executable, PC, 'son', 'muet', 'on'])\n",
             "python",
         ),
         (
             "import subprocess, sys\n"
-            "PC = r'C:\\src\\pc.py'\n"
+            f"PC = r'{OUTIL_PC_REEL}'\n"
             "subprocess.run([sys.executable, PC, 'son', 'volume', '30'], shell=True)\n",
             "python",
         ),
@@ -576,6 +576,24 @@ def test_point9_tout_le_reste_demande_confirmation():
     for code, lang in cas:
         assert ba._verdict_pc(code) is True, code
         assert ba.action_sensible(code, lang), code
+
+
+def test_reprise_r2_chemin_exact_de_l_outil_uniquement():
+    shell = f'"python.exe" "{OUTIL_PC_REEL}" son volume 30'
+    assert ba._verdict_pc(shell) is False
+    py = (f"import subprocess, sys\nPC = r'{OUTIL_PC_REEL}'\n"
+          "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n")
+    assert ba._verdict_pc(py) is False
+    for faux in ("evilpc.py", r"C:\\tmp\\pc.py", "/tmp/pc.py", "/tmp/src/pc.py"):
+        sh = f'"python.exe" "{faux}" son volume 30'
+        assert ba._verdict_pc(sh) is True, faux
+        code = (f"import subprocess, sys\nPC = r'{faux}'\n"
+                "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n")
+        assert ba._verdict_pc(code) is True, faux
+        jo = ("import subprocess, sys, os\n"
+              f"PC = os.path.join('/tmp', 'pc.py')\n"
+              "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n")
+        assert ba._verdict_pc(jo) is True
 
 
 # ── Lot 16d-fix paquet 2, reprise R1 : kill seulement en commande ───────────

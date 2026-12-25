@@ -8,6 +8,7 @@ infaillible (obfuscation, indirection), le verrou couvre le code exécuté via
 """
 
 import ast
+import os
 import re
 import warnings
 from urllib.parse import urlsplit
@@ -236,7 +237,20 @@ def _verdict_media(texte):
 # Lot 16d : outil src/pc.py. Commande B exacte = pas de question ; C =
 # question ; commande inconnue, arguments invalides ou autre code mélangé =
 # question. Lecture/écriture du dossier <données>/pc/ hors pc.py = question.
-_RE_PC_PY = re.compile(r"(?<![\w-])pc\.py\b", re.IGNORECASE)
+_RE_PC_PY = re.compile(r"pc\.py\b", re.IGNORECASE)
+_OUTIL_PC_REEL = os.path.normcase(os.path.abspath(os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc.py"))))
+
+
+def _normaliser_chemin_pc(valeur):
+    v = str(valeur or "").strip().strip("\"'")
+    if not v:
+        return ""
+    return os.path.normcase(os.path.abspath(os.path.normpath(v)))
+
+
+def _est_outil_pc(valeur):
+    return bool(valeur) and _normaliser_chemin_pc(valeur) == _OUTIL_PC_REEL
 _RAISON_PC = "action sur le PC"
 _RAISON_PC_DOSSIER = "écriture dans le dossier pc"
 
@@ -259,13 +273,13 @@ def _exe_python(jeton):
 
 def _chemin_pc_valide(noeud):
     if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
-        return noeud.value.replace("\\", "/").rsplit("/", 1)[-1].lower().endswith("pc.py")
+        return _est_outil_pc(noeud.value)
     if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
             and noeud.func.attr == "join" and isinstance(noeud.func.value, ast.Attribute) \
             and noeud.func.value.attr == "path" and isinstance(noeud.func.value.value, ast.Name) \
             and noeud.func.value.value.id == "os" and noeud.args and not noeud.keywords \
             and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in noeud.args):
-        return noeud.args[-1].value.replace("\\", "/").rsplit("/", 1)[-1].lower().endswith("pc.py")
+        return _est_outil_pc(os.path.join(*[a.value for a in noeud.args]))
     return False
 
 
@@ -380,7 +394,9 @@ def _verdict_pc(texte):
     if m:
         exe = m.group(1) or m.group(2) or m.group(3)
         reste = m.group(7)
-        if _exe_python(exe) and not _RE_SHELL_PC_INTERDIT.search(reste) and not _RE_PC_PY.search(reste):
+        chemin = m.group(4) or m.group(5) or m.group(6)
+        if _exe_python(exe) and _est_outil_pc(chemin) \
+                and not _RE_SHELL_PC_INTERDIT.search(reste) and not _RE_PC_PY.search(reste):
             try:
                 import shlex
                 toks = shlex.split(reste)
