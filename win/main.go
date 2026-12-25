@@ -171,6 +171,8 @@ func main() {
 		afficher()
 		if args == "monpc" {
 			relais.Emit("monpc:ouvrir")
+		} else if args != "" {
+			app.ActionBulle(args)
 		}
 	})
 	// Mode compact : runtime fenêtre, dossier de fenetre.json (même dossier
@@ -333,7 +335,8 @@ func main() {
 			surveillant.Demarrer()              // lance le pont, le relance en cas de crash
 			app.Demarrer()                      // relais des événements pont → frontend
 			app.demarrerRaccourci()
-			app.demarrerActualites() // lot 17 : relevé au déverrouillage puis 10/30 min
+			app.demarrerActualites()         // lot 17 : relevé au déverrouillage puis 10/30 min
+			app.demarrerPlansPC(stopSysteme) // lot 16d : plans PC tenus par l'app
 			app.rappels.demarrer(stopSysteme)
 			go app.surveillerInactivite(stopSysteme)
 			demarrerTray(actionsTray{

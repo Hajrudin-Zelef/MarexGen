@@ -111,8 +111,9 @@ type App struct {
 	// accumulateur de 1re ligne de réponse, infobulle de l'icône.
 	fenetre       *etatFenetre
 	notifieur     Notifieur
-	surTour       func(enCours bool) // posé par main : infobulle de l'icône
-	ligneReponse  string             // 1re ligne en cours d'accumulation (protégée par mu)
+	actionBulle   func(args string) bool // lot 16d : bouton Annuler des plans PC
+	surTour       func(enCours bool)     // posé par main : infobulle de l'icône
+	ligneReponse  string                 // 1re ligne en cours d'accumulation (protégée par mu)
 	ligneComplete bool
 
 	// Mode compact (compact.go).

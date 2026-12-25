@@ -367,6 +367,13 @@ func (c *Collecteur) releverSection(cle string) {
 		c.etatSante.calculerGeneral()
 		c.sauverEtat()
 		c.santeMu.Unlock()
+		if c.Emettre != nil {
+			c.Emettre("monpc:maj", c.EtatSante().Niveau)
+		}
+		return
+	}
+	if c.Emettre != nil {
+		c.Emettre("monpc:maj", c.EtatSante().Niveau)
 	}
 }
 

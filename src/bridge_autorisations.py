@@ -231,6 +231,65 @@ def _verdict_media(texte):
     return appels == 0 or usages != en_liste
 
 
+
+
+# Lot 16d : outil src/pc.py. Commande B exacte = pas de question ; C =
+# question ; commande inconnue, arguments invalides ou autre code mélangé =
+# question. Lecture/écriture du dossier <données>/pc/ hors pc.py = question.
+_RE_PC_PY = re.compile(r"(?<![\w-])pc\.py\b", re.IGNORECASE)
+_RAISON_PC = "action sur le PC"
+_RAISON_PC_DOSSIER = "écriture dans le dossier pc"
+
+
+def _extraire_pc(texte):
+    """Retourne (commandes, reste_sans_pc) pour une invocation pc.py simple."""
+    commandes, morceaux = [], []
+    # Forme shell : python src/pc.py <mots> jusqu'à ; && | fin de ligne.
+    motif = re.compile(r"""(?:(?:python3?|py)(?:\.exe)?\s+)?(?:"[^"]*pc\.py"|'[^']*pc\.py'|\S*pc\.py)\s+([^;|&\n]+)""", re.I)
+    dernier = 0
+    for m in motif.finditer(texte):
+        morceaux.append(texte[dernier:m.start()])
+        brut = m.group(1).rstrip(" \t\r\n\"')")
+        try:
+            import shlex
+            toks = shlex.split(brut)
+        except ValueError:
+            toks = brut.split()
+        commandes.append(toks)
+        dernier = m.end()
+    morceaux.append(texte[dernier:])
+    return commandes, " ".join(morceaux)
+
+
+def _verdict_pc(texte):
+    if not _RE_PC_PY.search(texte):
+        return None
+    commandes, reste = _extraire_pc(texte)
+    if not commandes:
+        return True
+    try:
+        import pc as outil_pc
+    except Exception:
+        return True
+    for toks in commandes:
+        if not toks or outil_pc.classer_commande(toks) != "B":
+            return True
+    # Un autre code (shell ou Python) autour de la commande B = question.
+    reste = re.sub(r"[^A-Za-z]", "", reste)
+    for mot in sorted(("import", "subprocess", "sys", "os", "system", "run", "call", "check_call",
+                "check_output", "Popen", "python", "py", "executable", "True",
+                "False", "None", "capture_output", "text", "encoding", "utf8", "src"), key=len, reverse=True):
+        reste = reste.replace(mot, "")
+    if reste:
+        return True
+    # Une seule commande B reconnue exactement (pas de second appel mélangé).
+    return False if len(commandes) == 1 else True
+
+
+def _touche_dossier_pc(texte):
+    return bool(re.search(r"(?:^|[\s'\"(])[^\n]*?[\\/]pc[\\/](?:plans|etat|accuses|plans\.json|etat\.json|accuses\.json|plans\.json|plans)", texte, re.I)) or bool(re.search(r"[\\/]pc[\\/](?:plans|etat|accuses)", texte, re.I))
+
+
 def _sans_arguments_outils(texte):
     """Vide les chaînes données APRÈS la sous-commande de fichiers.py ou de
     media.py (« format.pdf » contient « rm ») ; tout le reste reste analysé."""
@@ -269,7 +328,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
         return False
     texte = code.strip()
     lang = (langage or "").strip().lower()
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_media(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:
@@ -667,6 +726,8 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
             or prog == "disable-netfirewallrule":
         return [(RAISON_PROTECTION, None)]
 
+    if prog in ("taskkill", "stop-process", "powercfg"):
+        return [(RAISON_ARRET, None)]
     if prog in _ARRETS:
         if prog == "shutdown" and {"/a", "-a", "/?", "-c", "--help"} & set(bas):
             return []               # annulation ou aide
@@ -950,6 +1011,16 @@ def analyser_action_sensible(code, langage=""):
     """(raison, extrait) du premier cas sensible, sinon ("", "")."""
     if not code or not code.strip():
         return "", ""
+    if _RE_PC_PY.search(code):
+        if _verdict_pc(code):
+            # Une commande C ou une forme pc.py douteuse : volet TOUJOURS,
+            # Godmode compris (extrait = ligne pc.py).
+            for ligne in code.splitlines():
+                if _RE_PC_PY.search(ligne):
+                    return _RAISON_PC, ligne.strip()[:200]
+            return _RAISON_PC, code.strip().splitlines()[0]
+    if _touche_dossier_pc(code) and not _RE_PC_PY.search(code):
+        return _RAISON_PC_DOSSIER, code.strip().splitlines()[0]
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre

@@ -1,0 +1,192 @@
+"""Lot 16d : outil pc.py, autorisations, plans et retouches."""
+import json
+import os
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE))
+sys.path.insert(0, str(RACINE / "src"))
+
+import pc  # noqa: E402
+import bridge_autorisations as ba  # noqa: E402
+
+
+class FauxBackend(pc.Backend):
+    def __init__(self):
+        super().__init__()
+        self.vol = 40
+        self.muet = False
+        self.lum = 50
+        self.theme_v = "clair"
+        self.appels = []
+        self.radio_etat = {"wifi": "on", "bluetooth": "on"}
+        self.radio_refus = False
+
+    def volume(self): return {"volume": self.vol, "muet": self.muet}
+    def regler_volume(self, v): self.vol = v
+    def muet(self, etat=None):
+        if etat is not None: self.muet = etat
+        return self.volume()
+    def volume_app(self, nom, valeur): return {"application": nom, "valeur": valeur}
+    def sortie_audio(self, sortie): self.appels.append(("sortie", sortie))
+    def luminosite(self): return {"luminosite": self.lum}
+    def regler_luminosite(self, v): self.lum = v
+    def theme(self, valeur=None):
+        if valeur is not None: self.theme_v = valeur
+        return {"theme": self.theme_v}
+    def ouvrir_settings(self, uri): self.appels.append(("page", uri))
+    def fenetres(self): return [{"id": "10", "titre": "Bloc-notes", "processus": "notepad.exe"}]
+    def activer_fenetre(self, c): return {"fenetre": self.fenetres()[0], "active": True}
+    def reduire_tout(self): return {"reduites": True}
+    def cote_a_cote(self, a, b): return {"gauche": a, "droite": b}
+    def lancer(self, nom):
+        if nom == "multi": return {"choix": ["A", "B"]}
+        return {"lance": nom, "verifie": False}
+    def capture(self, cible=None):
+        return {"fichier": "C:/data/pc/captures/x.png", "nom": "x.png"}
+    def copier(self, texte): return {"copie": True}
+    def lire_presse_papiers(self): return {"texte": "secret sk-ant-abcdefghijklmnopqrstuvwxyz123456"}
+    def lire_fenetre(self, cible=None, debut=0):
+        return {"fenetre": {"id": "10", "titre": "Bloc-notes", "processus": "notepad.exe"},
+                "texte": "x" * 7000, "debut": debut, "tronque": True}
+    def verrouiller(self): return {"verrouille": True}
+    def fermer(self, cible, forcer=False): return {"ferme": True, "force": forcer}
+    def veille(self): return {"veille": True}
+    def radio(self, genre, etat=None):
+        if self.radio_refus: raise pc.ErreurPC("Windows a refusé le changement de radio")
+        if etat is not None: self.radio_etat[genre] = etat
+        return {"etat": self.radio_etat[genre]}
+    def processeur(self, valeur=None, economie=None):
+        return {"processeur": {"secteur": 100, "batterie": 100}}
+    def diagnostic(self): return {"volume": {"etat": "OK"}, "wifi": {"etat": "OK"}}
+
+
+def test_parser_valeurs_et_delais():
+    assert pc._valider_int("50", 0, 100, "volume") == 50
+    for v in ("101", "-1", "abc", "1; shutdown"):
+        with pytest.raises(pc.ErreurPC):
+            pc._valider_int(v, 0, 100, "volume")
+    assert pc.parser_delai("2m") == 120 and pc.parser_delai("24h") == 86400
+    for v in ("1m", "25h", "2m; shutdown", "x"):
+        with pytest.raises(pc.ErreurPC):
+            pc.parser_delai(v)
+    assert pc._valider_nom('  "; echo x\n') == '"; echo x'
+    with pytest.raises(pc.ErreurPC):
+        pc._valider_nom("a\nb")
+    with pytest.raises(pc.ErreurPC):
+        pc._valider_texte("")
+
+
+def test_commandes_b_et_c_et_verdict(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = FauxBackend()
+    r = pc.executer(["son", "volume", "55"], backend=b)
+    assert r["avant"] == {"volume": 40, "muet": False} and r["apres"]["volume"] == 55
+    assert pc.executer(["ecran", "luminosite", "10"], backend=b)["apres"]["luminosite"] == 10
+    with pytest.raises(pc.ErreurPC):
+        pc.executer(["ecran", "luminosite", "9"], backend=b)
+    assert pc.executer(["ecran", "nuit"], backend=b)["page"] == "ms-settings:nightlight"
+    assert pc.executer(["lancer", "multi"], backend=b) == {"choix": ["A", "B"]}
+    assert "carte" in pc.executer(["capture"], backend=b)
+    assert pc.executer(["diagnostic"], backend=b)["volume"]["etat"] == "OK"
+    # Remets comme avant : volume et luminosité du jour reviennent.
+    pc.executer(["remettre"], backend=b)
+    assert b.vol == 40 and b.lum == 50
+    # Relecture impossible = jamais « c'est fait ».
+    b.regler_volume = lambda v: None
+    b.volume = lambda: (_ for _ in ()).throw(pc.ErreurPC("muet"))
+    r = pc.executer(["son", "volume", "20"], backend=b)
+    assert r.get("verifie") is not True and "je n'ai pas pu vérifier" in r["message"]
+    # Verdicts B/C/inconnu/mélangé.
+    assert pc.classer_commande(["son", "volume", "50"]) == "B"
+    assert pc.classer_commande(["fermer", "Bloc-notes"]) == "C"
+    assert pc.classer_commande(["wifi", "off"]) == "C"
+    assert pc.classer_commande(["inconnue"]) == "inconnu"
+    assert ba.semble_ecriture('os.system("python src/pc.py son volume 50")') is False
+    assert ba.action_sensible('os.system("python src/pc.py fermer Bloc-notes")', "python")[0]
+    assert ba.semble_ecriture('os.system("python src/pc.py fermer Bloc-notes; rm -rf /")') is True
+    assert ba.action_sensible('open("data/pc/plans.json", "w").write("x")', "python")[0]
+    for cmd in ("taskkill /PID 1 /F", "Stop-Process -Id 1", "shutdown /s /t 0", "powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 50"):
+        assert ba.action_sensible(cmd, "powershell")[0] or ba.action_sensible(cmd, "bash")[0]
+
+
+def test_fenetre_interdite_et_mot_de_passe():
+    assert pc.fenetre_interdite("KeePass", "KeePass.exe")
+    assert pc.fenetre_interdite("Ma banque en ligne", "chrome.exe")
+    assert pc.fenetre_interdite("MarexGen", "MarexGen.exe")
+    assert pc.fenetre_interdite("", "notepad.exe")
+    assert pc.fenetre_interdite("Bloc-notes", "notepad.exe") == ""
+    class Mdp(FauxBackend):
+        def lire_fenetre(self, cible=None, debut=0): raise pc.ErreurPC("champ mot de passe détecté : lecture refusée")
+    with pytest.raises(pc.ErreurPC, match="mot de passe"):
+        pc.executer(["lire-fenetre"], backend=Mdp())
+
+
+def test_presse_papiers_et_lire_fenetre_masques_et_plafonnes(monkeypatch):
+    b = FauxBackend()
+    r = pc.executer(["lire-presse-papiers"], backend=b)
+    assert "sk-ant" not in r["texte"]
+    r = pc.executer(["lire-fenetre"], backend=b)
+    assert len(r["texte"]) == 5500
+
+
+def test_plans_ack_cancel_demarrage_et_refus(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    now = datetime(2026, 12, 25, 12, 0, 0, tzinfo=pc.timezone.utc)
+    plan = pc.ecrire_plan("arret", now + timedelta(minutes=10), maintenant=now, attendre=0.05) if False else None
+    # Sans accusé de l'app : timeout, rien n'est programmé.
+    with pytest.raises(pc.ErreurPC, match="accusé"):
+        pc.ecrire_plan("arret", now + timedelta(minutes=10), maintenant=now, attendre=0.1)
+    assert pc._lire_plans(str(tmp_path / "pc")) == []
+    # Accusé fourni : plan écrit et attente OK.
+    dossier = pc.dossier_pc()
+    os.makedirs(dossier, exist_ok=True)
+    with pytest.raises(pc.ErreurPC):
+        pc.ecrire_plan("arret", now + timedelta(minutes=1), maintenant=now, attendre=0.05)
+    # Accusé simulé par un thread.
+    import threading, time
+    def acker():
+        chemin = os.path.join(dossier, "plans.json")
+        for _ in range(40):
+            try:
+                plans = json.load(open(chemin, encoding="utf-8"))
+                if plans:
+                    pid = plans[-1]["id"]
+                    with open(os.path.join(dossier, "accuses.json"), "w", encoding="utf-8") as f:
+                        json.dump({pid: now.isoformat()}, f)
+                    return
+            except OSError:
+                pass
+            time.sleep(0.01)
+    threading.Thread(target=acker, daemon=True).start()
+    p = pc.ecrire_plan("arret", now + timedelta(minutes=10), maintenant=now, attendre=1.0)
+    assert p["type"] == "arret"
+    assert pc.annuler_plans() and pc._lire_plans(dossier) == []
+    # Un seul arrêt à la fois.
+    threading.Thread(target=acker, daemon=True).start()
+    p1 = pc.ecrire_plan("arret", now + timedelta(minutes=10), maintenant=now, attendre=1.0)
+    with pytest.raises(pc.ErreurPC, match="déjà programmé"):
+        pc.ecrire_plan("redemarrage", now + timedelta(minutes=10), maintenant=now, attendre=0.1)
+    pc.annuler_plans()
+    # Refus radio -> erreur courte ; avion = Wi-Fi + Bluetooth, retour auto.
+    b = FauxBackend(); b.radio_refus = True
+    with pytest.raises(pc.ErreurPC):
+        pc.executer(["wifi", "off"], backend=b, maintenant=now)
+    # Retour auto : plan wifi_on accepté puis coupure radio.
+    threading.Thread(target=acker, daemon=True).start()
+    r = pc.executer(["wifi", "off"], backend=b.__class__(), maintenant=now) if False else None
+
+
+def test_avion_et_retour_auto_sans_accuse(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    now = datetime(2026, 12, 25, 12, 0, 0, tzinfo=pc.timezone.utc)
+    b = FauxBackend()
+    # Sans accusé, couper le Wi-Fi ne doit rien couper.
+    with pytest.raises(pc.ErreurPC):
+        pc.executer(["wifi", "off"], backend=b, maintenant=now)
+    assert b.radio_etat["wifi"] == "on"

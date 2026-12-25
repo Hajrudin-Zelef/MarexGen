@@ -337,6 +337,7 @@ type conseilIgnore struct {
 type JourUsage struct {
 	Date    string `json:"date"`
 	Minutes int    `json:"minutes"`
+	Releve  bool   `json:"releve"`
 }
 
 type AppliUsage struct {

@@ -670,7 +670,7 @@ function BilanSemaineBloc({ etat }: { etat: EtatSante }) {
             {(bilan.jours ?? []).map((j) => (
               <li key={j.date}>
                 <span>{jourLisible(`${j.date}T12:00:00`) ?? j.date}</span>
-                <span className="monpc-detail-meta"> — {dureeUsageLisible(j.minutes)}</span>
+                <span className="monpc-detail-meta"> — {j.releve === false ? 'pas de relevé' : dureeUsageLisible(j.minutes)}</span>
               </li>
             ))}
           </ul>

@@ -196,6 +196,7 @@ export interface Conseil {
 export interface JourUsage {
   date: string
   minutes: number
+  releve?: boolean
 }
 
 export interface AppliUsage {

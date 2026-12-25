@@ -1,0 +1,1168 @@
+"""Lot 16d : outil pc.py — commander le PC, uniquement sur demande explicite.
+
+    python pc.py son volume|plus|moins|muet|app|sortie ...
+    python pc.py ecran luminosite|theme|nuit ...
+    python pc.py fenetres lister|devant|reduire-tout|cote-a-cote ...
+    python pc.py lancer <nom> | capture [--fenetre <id|nom>] | copier <texte>
+    python pc.py minuteur <quand> <texte> | verrouiller | remettre | annuler [id]
+    python pc.py diagnostic
+    python pc.py fermer <id|nom> [--forcer] | veille | arreter <delai> | redemarrer <delai>
+    python pc.py wifi|bluetooth|avion on|off | processeur <50-100> | economie on|off
+    python pc.py lire-presse-papiers | lire-fenetre [--fenetre <id|nom>] [--debut N]
+
+Une ligne JSON sur stdout (UTF-8), erreurs courtes en français. Aucune valeur
+venue de SAM n'est collée dans un script ou une commande : elle passe par des
+arguments validés ou des variables d'environnement fixes.
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import rappels
+from fichiers import Erreur
+try:
+    import bridge_securite
+    _masquer = bridge_securite.masquer
+except Exception:  # pragma: no cover
+    def _masquer(texte):
+        return texte
+
+MAX_TEXTE = 5500
+CAPTURES_JOURS = 30
+FORBIDDEN_WINDOW = re.compile(
+    r"keepass|bitwarden|1password|dashlane|lastpass|keeper|roboform|nordpass|"
+    r"proton\s*pass|gestionnaire\s+de\s+mots|password\s+manager|"
+    r"banque|bank|paypal|stripe|wise|orange\s*money|mtn\s*momo|wave|visa|mastercard|"
+    r"impots|impôts|tax|paiement|payment|checkout|"
+    r"inprivate|incognito|navigation\s+priv[ée]e|private\s+browsing|"
+    r"marexgen",
+    re.IGNORECASE,
+)
+FORBIDDEN_PROCESS = re.compile(
+    r"keepass|bitwarden|1password|dashlane|lastpass|keeper|roboform|nordpass|"
+    r"marexgen|bank|banque|paypal|stripe|wise",
+    re.IGNORECASE,
+)
+PROCESSUS_WINDOWS = {
+    "system", "system idle process", "smss.exe", "csrss.exe", "wininit.exe",
+    "services.exe", "lsass.exe", "winlogon.exe", "explorer.exe", "svchost.exe",
+    "dwm.exe", "fontdrvhost.exe", "msmpeng.exe", "mssense.exe", "securityhealthservice.exe",
+    "nissrv.exe", "widgets.exe", "searchhost.exe", "sihost.exe", "taskhostw.exe",
+    "ctfmon.exe", "spoolsv.exe", "audiodg.exe", "conhost.exe", "registry",
+    "memory compression", "secure system", "antimalware service executable",
+}
+
+COMMANDES_B = {
+    ("son", "volume"), ("son", "plus"), ("son", "moins"), ("son", "muet"),
+    ("son", "app"), ("son", "sortie"), ("ecran", "luminosite"), ("ecran", "theme"),
+    ("ecran", "nuit"), ("fenetres", "lister"), ("fenetres", "devant"),
+    ("fenetres", "reduire-tout"), ("fenetres", "cote-a-cote"), ("lancer",),
+    ("capture",), ("copier",), ("minuteur",), ("verrouiller",), ("diagnostic",),
+    ("remettre",), ("annuler",),
+}
+COMMANDES_C = {
+    ("fermer",), ("veille",), ("arreter",), ("redemarrer",), ("wifi",),
+    ("bluetooth",), ("avion",), ("processeur",), ("economie",),
+    ("lire-presse-papiers",), ("lire-fenetre",),
+}
+PLAN_TYPES = {"arret", "redemarrage", "wifi_on", "bluetooth_on"}
+
+
+class ErreurPC(Erreur):
+    pass
+
+
+def dossier_pc(dossier=None):
+    if dossier:
+        return os.path.abspath(str(dossier))
+    base = os.environ.get("MAREXGEN_APP", "").strip() or "data"
+    return os.path.abspath(os.path.join(base, "pc"))
+
+
+def _ecrire_atomique(chemin, donnees):
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    tmp = f"{chemin}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(donnees, f, ensure_ascii=False, indent=1)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, chemin)
+
+
+def _lire_json(chemin, defaut):
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return defaut
+
+
+class EtatJour:
+    """Anciennes valeurs des réglages du jour pour « remets comme avant »."""
+    def __init__(self, dossier=None, maintenant=None):
+        self.chemin = os.path.join(dossier_pc(dossier), "etat.json")
+        self.jour = (maintenant or datetime.now()).strftime("%Y-%m-%d")
+
+    def _lire(self):
+        d = _lire_json(self.chemin, {})
+        if not isinstance(d, dict) or d.get("jour") != self.jour or not isinstance(d.get("reglages"), dict):
+            return {"jour": self.jour, "reglages": {}}
+        return d
+
+    def avant(self, cle, valeur):
+        d = self._lire()
+        if cle not in d["reglages"]:
+            d["reglages"][cle] = valeur
+            _ecrire_atomique(self.chemin, d)
+
+    def ancienne(self, cle):
+        return self._lire()["reglages"].get(cle)
+
+    def toutes(self):
+        return self._lire()["reglages"]
+
+    def effacer(self):
+        _ecrire_atomique(self.chemin, {"jour": self.jour, "reglages": {}})
+
+
+def _valider_nom(valeur, quoi="nom"):
+    if not isinstance(valeur, str):
+        raise ErreurPC(f"{quoi} invalide")
+    v = valeur.strip()
+    if not v or len(v) > 200 or any(ord(c) < 32 for c in v):
+        raise ErreurPC(f"{quoi} invalide")
+    return v
+
+
+def _valider_int(valeur, mini, maxi, quoi):
+    if isinstance(valeur, bool):
+        raise ErreurPC(f"{quoi} invalide")
+    try:
+        n = int(str(valeur), 10)
+    except (TypeError, ValueError):
+        raise ErreurPC(f"{quoi} invalide")
+    if n < mini or n > maxi:
+        raise ErreurPC(f"{quoi} hors limites ({mini} à {maxi})")
+    return n
+
+
+def parser_delai(texte):
+    """« 10m », « 90s », « 2h » → secondes ; bornes 2 min à 24 h."""
+    m = re.fullmatch(r"\s*(\d+)\s*([smh])\s*", str(texte or ""), re.I)
+    if not m:
+        raise ErreurPC("délai invalide (ex. 10m, 2h)")
+    secondes = int(m.group(1)) * {"s": 1, "m": 60, "h": 3600}[m.group(2).lower()]
+    if secondes < 120 or secondes > 86400:
+        raise ErreurPC("délai entre 2 minutes et 24 heures")
+    return secondes
+
+
+def _iso_futur(dt):
+    return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def _lire_plans(dossier):
+    liste = _lire_json(os.path.join(dossier_pc(dossier), "plans.json"), [])
+    return liste if isinstance(liste, list) else []
+
+
+def _accuses(dossier):
+    d = _lire_json(os.path.join(dossier_pc(dossier), "accuses.json"), {})
+    return d if isinstance(d, dict) else {}
+
+
+def ecrire_plan(type_plan, quand, dossier=None, maintenant=None, attendre=3.0):
+    """Écrit un plan validé, attend l'accusé de réception de MarexGen (3 s)."""
+    if type_plan not in PLAN_TYPES:
+        raise ErreurPC("type de plan refusé")
+    maintenant = maintenant or datetime.now().astimezone()
+    if isinstance(quand, datetime):
+        dt = quand
+    else:
+        try:
+            dt = datetime.fromisoformat(str(quand))
+        except ValueError:
+            raise ErreurPC("date du plan invalide")
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=maintenant.tzinfo)
+    dt = dt.astimezone(timezone.utc)
+    maintenant = maintenant.astimezone(timezone.utc)
+    delta = (dt - maintenant).total_seconds()
+    if type_plan in ("arret", "redemarrage"):
+        if delta < 120 or delta > 86400:
+            raise ErreurPC("arrêt ou redémarrage entre 2 minutes et 24 heures")
+        for p in _lire_plans(dossier):
+            if isinstance(p, dict) and p.get("type") in ("arret", "redemarrage"):
+                raise ErreurPC("un arrêt ou redémarrage est déjà programmé")
+    elif type_plan in ("wifi_on", "bluetooth_on"):
+        if delta < 0 or delta > 86400:
+            raise ErreurPC("retour automatique hors limites")
+    plan = {
+        "id": secrets.token_hex(8), "type": type_plan,
+        "quand": _iso_futur(dt), "cree": _iso_futur(maintenant),
+    }
+    plans = _lire_plans(dossier)
+    plans.append(plan)
+    chemin = os.path.join(dossier_pc(dossier), "plans.json")
+    _ecrire_atomique(chemin, plans)
+    fin = time.monotonic() + max(0.0, float(attendre))
+    while time.monotonic() < fin:
+        if plan["id"] in _accuses(dossier):
+            return plan
+        time.sleep(0.05)
+    # Pas d'accusé : on retire notre plan, rien n'est programmé.
+    restants = [p for p in _lire_plans(dossier) if not (isinstance(p, dict) and p.get("id") == plan["id"])]
+    _ecrire_atomique(chemin, restants)
+    raise ErreurPC("MarexGen n'a pas accusé réception : rien n'est programmé")
+
+
+def annuler_plans(dossier=None, identifiant=None):
+    chemin = os.path.join(dossier_pc(dossier), "plans.json")
+    plans = _lire_plans(dossier)
+    gardes, retires = [], []
+    for p in plans:
+        if not isinstance(p, dict):
+            continue
+        if identifiant is None or p.get("id") == identifiant:
+            retires.append(p)
+        else:
+            gardes.append(p)
+    if identifiant is not None and not retires:
+        raise ErreurPC("plan introuvable")
+    _ecrire_atomique(chemin, gardes)
+    return retires
+
+
+def _resultat(avant=None, apres=None, message="", **extra):
+    obj = {}
+    if avant is not None:
+        obj["avant"] = avant
+    if apres is not None:
+        obj["apres"] = apres
+        obj["verifie"] = True
+    if message:
+        obj["message"] = message
+    obj.update(extra)
+    return obj
+
+
+def _relire(lecteur, cle):
+    try:
+        return lecteur()
+    except Exception:
+        return None
+
+
+def _regler(etat, cle, setter, lecteur, valeur, apres_attendu=None):
+    avant = _relire(lecteur, cle)
+    if avant is not None:
+        etat.avant(cle, avant)
+    try:
+        setter(valeur)
+    except Exception as e:
+        raise ErreurPC(str(e) or "action refusée")
+    apres = _relire(lecteur, cle)
+    if apres is None:
+        return _resultat(avant=avant if avant is not None else "inconnu", message="demandé, mais je n'ai pas pu vérifier")
+    return _resultat(avant=avant if avant is not None else "inconnu", apres=apres)
+
+
+def fenetre_interdite(titre, processus=""):
+    t, p = str(titre or ""), str(processus or "")
+    if FORBIDDEN_WINDOW.search(t) or FORBIDDEN_PROCESS.search(p) or FORBIDDEN_WINDOW.search(p):
+        return "fenêtre interdite (mot de passe, banque, paiement, navigation privée ou MarexGen)"
+    if not t.strip():
+        return "fenêtre sans titre : refus par prudence"
+    return ""
+
+
+def _valider_texte(valeur, maxi=50000):
+    if not isinstance(valeur, str) or not valeur.strip():
+        raise ErreurPC("texte vide")
+    if len(valeur) > maxi:
+        raise ErreurPC(f"texte trop long ({maxi} caractères max)")
+    return valeur
+
+
+# ── Backend Windows (ctypes déclarés : argtypes et restype partout) ───────────
+class Backend:
+    """Backend réel ; chaque méthode échoue proprement hors Windows."""
+    def __init__(self):
+        self.win = os.name == "nt"
+
+    def _non(self, quoi="action"):
+        raise ErreurPC(f"{quoi} indisponible sur ce système")
+
+    def volume(self): self._non("volume")
+    def regler_volume(self, v): self._non("volume")
+    def muet(self, etat=None): self._non("muet")
+    def volume_app(self, nom, valeur): self._non("volume application")
+    def sortie_audio(self, sortie): self._non("sortie audio")
+    def luminosite(self): self._non("luminosité")
+    def regler_luminosite(self, v): self._non("luminosité")
+    def theme(self, valeur): self._non("thème")
+    def ouvrir_settings(self, uri): self._non("page Windows")
+    def fenetres(self): self._non("fenêtres")
+    def activer_fenetre(self, cible): self._non("fenêtre")
+    def reduire_tout(self): self._non("fenêtres")
+    def cote_a_cote(self, a, b): self._non("fenêtres")
+    def lancer(self, nom): self._non("lancement")
+    def capture(self, cible=None): self._non("capture")
+    def copier(self, texte): self._non("presse-papiers")
+    def lire_presse_papiers(self): self._non("presse-papiers")
+    def lire_fenetre(self, cible=None, debut=0): self._non("lecture de fenêtre")
+    def fenetre_cible(self, cible=None): self._non("fenêtre")
+    def verrouiller(self): self._non("verrouillage")
+    def fermer(self, cible, forcer=False): self._non("fermeture")
+    def veille(self): self._non("veille")
+    def radio(self, genre, etat=None): self._non("radio")
+    def processeur(self, valeur=None, economie=None): self._non("processeur")
+    def diagnostic(self): self._non("diagnostic")
+
+
+class BackendWindows(Backend):
+    def __init__(self):
+        super().__init__()
+        self._libs()
+
+    def _libs(self):
+        from ctypes import wintypes
+        self.wt = wintypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        d = ctypes.WinDLL("dxva2", use_last_error=True)
+        o = ctypes.WinDLL("ole32", use_last_error=True)
+        p = ctypes.WinDLL("powrprof", use_last_error=True)
+        self.u, self.k, self.dx, self.ole, self.powr = u, k, d, o, p
+        # user32 — signatures officielles (HWND = uintptr, BOOL = int, LPARAM = intptr)
+        decl = [
+            (u, "IsWindow", [wintypes.HWND], wintypes.BOOL),
+            (u, "IsWindowVisible", [wintypes.HWND], wintypes.BOOL),
+            (u, "IsIconic", [wintypes.HWND], wintypes.BOOL),
+            (u, "GetWindowTextW", [wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int], ctypes.c_int),
+            (u, "GetWindowTextLengthW", [wintypes.HWND], ctypes.c_int),
+            (u, "GetForegroundWindow", [], wintypes.HWND),
+            (u, "GetTopWindow", [wintypes.HWND], wintypes.HWND),
+            (u, "GetWindow", [wintypes.HWND, wintypes.UINT], wintypes.HWND),
+            (u, "GetWindowThreadProcessId", [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
+            (u, "ShowWindow", [wintypes.HWND, ctypes.c_int], wintypes.BOOL),
+            (u, "SetForegroundWindow", [wintypes.HWND], wintypes.BOOL),
+            (u, "GetWindowRect", [wintypes.HWND, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
+            (u, "MoveWindow", [wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.BOOL], wintypes.BOOL),
+            (u, "PostMessageW", [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM], wintypes.BOOL),
+            (u, "LockWorkStation", [], wintypes.BOOL),
+            (u, "OpenClipboard", [wintypes.HWND], wintypes.BOOL),
+            (u, "EmptyClipboard", [], wintypes.BOOL),
+            (u, "CloseClipboard", [], wintypes.BOOL),
+            (u, "GetClipboardData", [wintypes.UINT], wintypes.HANDLE),
+            (u, "SetClipboardData", [wintypes.UINT, wintypes.HANDLE], wintypes.HANDLE),
+            (u, "EnumWindows", [ctypes.c_void_p, wintypes.LPARAM], wintypes.BOOL),
+            (k, "GlobalAlloc", [wintypes.UINT, ctypes.c_size_t], wintypes.HGLOBAL),
+            (k, "GlobalLock", [wintypes.HGLOBAL], ctypes.c_void_p),
+            (k, "GlobalUnlock", [wintypes.HGLOBAL], wintypes.BOOL),
+            (k, "OpenProcess", [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
+            (k, "CloseHandle", [wintypes.HANDLE], wintypes.BOOL),
+            (k, "QueryFullProcessImageNameW", [wintypes.HANDLE, wintypes.DWORD, ctypes.c_wchar_p, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
+            (o, "CoInitialize", [ctypes.c_void_p], ctypes.c_long),
+            (o, "CoCreateInstance", [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], ctypes.c_long),
+            (o, "CoUninitialize", [], None),
+            (self.powr, "SetSuspendState", [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_ubyte], ctypes.c_ubyte),
+            (d, "GetNumberOfPhysicalMonitorsFromHMONITOR", [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
+            (d, "GetPhysicalMonitorsFromHMONITOR", [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p], wintypes.BOOL),
+            (d, "GetMonitorBrightness", [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
+            (d, "SetMonitorBrightness", [wintypes.HANDLE, wintypes.DWORD], wintypes.BOOL),
+            (d, "DestroyPhysicalMonitor", [wintypes.HANDLE], wintypes.BOOL),
+        ]
+        for lib, nom, args, ret in decl:
+            fn = getattr(lib, nom)
+            fn.argtypes = args
+            fn.restype = ret
+        dwm = ctypes.WinDLL("dwmapi", use_last_error=True)
+        self.dwm = dwm
+        dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
+        u.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        u.MonitorFromWindow.restype = wintypes.HANDLE
+        u.MonitorFromWindow.restype = wintypes.HANDLE
+        k.GetCurrentProcess.argtypes = []
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        o.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+        o.CoTaskMemFree.restype = None
+
+    def _powershell(self, script, variables=None, timeout=20):
+        env = os.environ.copy()
+        for k, v in (variables or {}).items():
+            env[k] = str(v)
+        creation = 0x08000000
+        p = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, env=env, creationflags=creation,
+        )
+        if p.returncode != 0:
+            raise ErreurPC((p.stderr or p.stdout or "Windows a refusé l'action").strip()[:200])
+        try:
+            return json.loads((p.stdout or "").strip() or "{}")
+        except ValueError:
+            return p.stdout.strip()
+
+    def ouvrir_settings(self, uri):
+        if uri not in ("ms-settings:sound", "ms-settings:nightlight", "ms-settings:network-wifi",
+                       "ms-settings:bluetooth", "ms-settings:network-airplanemode"):
+            raise ErreurPC("page Windows refusée")
+        subprocess.Popen(["cmd.exe", "/c", "start", "", uri], creationflags=0x08000000)
+
+    def _titre(self, hwnd):
+        n = self.u.GetWindowTextLengthW(hwnd)
+        if n <= 0:
+            return ""
+        buf = ctypes.create_unicode_buffer(n + 1)
+        self.u.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value[:300]
+
+    def _processus(self, hwnd):
+        pid = self.wt.DWORD(0)
+        self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = self.k.OpenProcess(0x1000, False, pid.value)
+        if not h:
+            return "-"
+        try:
+            buf = ctypes.create_unicode_buffer(512)
+            taille = self.wt.DWORD(512)
+            if self.k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(taille)):
+                return os.path.basename(buf.value)
+        finally:
+            self.k.CloseHandle(h)
+        return "-"
+
+    def _cachee(self, hwnd):
+        val = ctypes.c_int(0)
+        h = self.dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(val), ctypes.sizeof(val))
+        return h == 0 and val.value != 0
+
+    def fenetres(self):
+        liste = []
+        hwnd = self.u.GetTopWindow(None)
+        while hwnd:
+            if self.u.IsWindowVisible(hwnd) and not self.u.IsIconic(hwnd) and not self._cachee(hwnd):
+                titre = self._titre(hwnd)
+                if titre:
+                    liste.append({"id": str(int(hwnd)), "titre": titre, "processus": self._processus(hwnd)})
+            hwnd = self.u.GetWindow(hwnd, 2)  # GW_HWNDNEXT
+        return liste
+
+    def fenetre_cible(self, cible=None):
+        fen = self.fenetres()
+        if cible:
+            c = str(cible).strip()
+            for f in fen:
+                if f["id"] == c or f["titre"].casefold() == c.casefold():
+                    return f
+            for f in fen:
+                if c.casefold() in f["titre"].casefold():
+                    return f
+            raise ErreurPC("fenêtre introuvable")
+        # Première fenêtre sous MarexGen (visible, non réduite, non masquée, titrée).
+        fen_mar = self.u.GetForegroundWindow()
+        if fen_mar and "marexgen" in (self._processus(fen_mar) or "").lower():
+            for f in fen:
+                if f["id"] != str(int(fen_mar)):
+                    return f
+        for f in fen:
+            if "marexgen" not in (f["processus"] or "").lower():
+                return f
+        raise ErreurPC("aucune fenêtre lisible devant MarexGen")
+
+    def activer_fenetre(self, cible):
+        f = self.fenetre_cible(cible)
+        hwnd = int(f["id"])
+        self.u.ShowWindow(hwnd, 9)  # SW_RESTORE
+        ok = self.u.SetForegroundWindow(hwnd)
+        return {"fenetre": f, "active": bool(ok)}
+
+    def reduire_tout(self):
+        hwnd = self.u.GetForegroundWindow()
+        # Simule le bouton « Afficher le bureau » : réduit les fenêtres visibles.
+        for f in self.fenetres():
+            self.u.ShowWindow(int(f["id"]), 6)  # SW_MINIMIZE
+        return {"reduites": True}
+
+    def cote_a_cote(self, a, b):
+        fa, fb = self.fenetre_cible(a), self.fenetre_cible(b)
+        re = self.wt.RECT()
+        self.u.GetWindowRect(int(self.u.GetForegroundWindow()), ctypes.byref(re))
+        if re.right - re.left < 400:
+            ecran_w, ecran_h = 1280, 800
+        else:
+            ecran_w, ecran_h = re.right - re.left, re.bottom - re.top
+        moitie = ecran_w // 2
+        for f, x in ((fa, 0), (fb, moitie)):
+            self.u.ShowWindow(int(f["id"]), 9)
+            self.u.MoveWindow(int(f["id"]), x, 0, moitie, ecran_h, True)
+        return {"gauche": fa, "droite": fb}
+
+    def verrouiller(self):
+        if not self.u.LockWorkStation():
+            raise ErreurPC("verrouillage refusé par Windows")
+        return {"verrouille": True}
+
+    def copier(self, texte):
+        if not self.u.OpenClipboard(None):
+            raise ErreurPC("presse-papiers occupé")
+        try:
+            self.u.EmptyClipboard()
+            data = (str(texte) + "\0").encode("utf-16-le")
+            h = self.k.GlobalAlloc(0x0002, len(data))
+            if not h:
+                raise ErreurPC("presse-papiers mémoire insuffisante")
+            p = self.k.GlobalLock(h)
+            ctypes.memmove(p, data, len(data))
+            self.k.GlobalUnlock(h)
+            if not self.u.SetClipboardData(13, h):  # CF_UNICODETEXT
+                raise ErreurPC("écriture du presse-papiers refusée")
+            return {"copie": True, "longueur": len(texte)}
+        finally:
+            self.u.CloseClipboard()
+
+    def lire_presse_papiers(self):
+        if not self.u.OpenClipboard(None):
+            raise ErreurPC("presse-papiers occupé")
+        try:
+            h = self.u.GetClipboardData(13)
+            if not h:
+                return {"texte": ""}
+            p = self.k.GlobalLock(h)
+            try:
+                texte = ctypes.wstring_at(p)
+            finally:
+                self.k.GlobalUnlock(h)
+            return {"texte": _masquer(texte)}
+        finally:
+            self.u.CloseClipboard()
+
+    def _radio_ps(self, genre, etat=None):
+        script = r'''
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioKind, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioState, Windows.System.Devices, ContentType=WindowsRuntime]
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Attendre($op) { $t = $asTask.MakeGenericMethod($op.GetType().GenericTypeArguments[0]).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; return $t.Result }
+try {
+  $acces = Attendre ([Windows.Devices.Radios.Radio]::RequestAccessAsync())
+  $radios = Attendre ([Windows.Devices.Radios.Radio]::GetRadiosAsync())
+  $genre = $env:PC_RADIO
+  $cible = $null
+  foreach ($r in $radios) {
+    if (($genre -eq 'wifi' -and $r.Kind -eq [Windows.Devices.Radios.RadioKind]::WiFi) -or ($genre -eq 'bluetooth' -and $r.Kind -eq [Windows.Devices.Radios.RadioKind]::Bluetooth)) { $cible = $r; break }
+  }
+  if ($null -eq $cible) { [PSCustomObject]@{ ok=$false; etat='absente'; acces=[string]$acces } | ConvertTo-Json -Compress; exit 0 }
+  if ($env:PC_RADIO_ETAT) {
+    $voulu = if ($env:PC_RADIO_ETAT -eq 'on') { [Windows.Devices.Radios.RadioState]::On } else { [Windows.Devices.Radios.RadioState]::Off }
+    $null = Attendre ($cible.SetStateAsync($voulu))
+  }
+  [PSCustomObject]@{ ok=$true; etat=([string]$cible.State).ToLower(); acces=[string]$acces } | ConvertTo-Json -Compress
+} catch {
+  [PSCustomObject]@{ ok=$false; etat='refus'; erreur=$_.Exception.Message } | ConvertTo-Json -Compress
+}
+'''
+        vars = {"PC_RADIO": genre, "PC_RADIO_ETAT": etat or ""}
+        return self._powershell(script, vars, timeout=20)
+
+    def radio(self, genre, etat=None):
+        res = self._radio_ps(genre, etat)
+        if not isinstance(res, dict) or not res.get("ok"):
+            page = {"wifi": "ms-settings:network-wifi", "bluetooth": "ms-settings:bluetooth"}.get(genre, "ms-settings:network-airplanemode")
+            try:
+                self.ouvrir_settings(page)
+            except Exception:
+                pass
+            msg = "radio absente" if isinstance(res, dict) and res.get("etat") == "absente" else "Windows a refusé le changement de radio"
+            raise ErreurPC(msg)
+        return {"etat": res.get("etat", "inconnu")}
+
+    def veille(self):
+        if not self.powr.SetSuspendState(0, 0, 0):
+            raise ErreurPC("veille refusée par Windows")
+        return {"veille": True}
+
+    def fermer(self, cible, forcer=False):
+        f = self.fenetre_cible(cible)
+        titre, proc = str(f["titre"]), str(f["processus"])
+        interdit = fenetre_interdite(titre, proc)
+        if interdit:
+            raise ErreurPC(interdit)
+        bas = proc.lower()
+        if bas in PROCESSUS_WINDOWS or any(x in bas for x in ("msmpeng", "mssense", "securityhealth", "marexgen")):
+            raise ErreurPC("fermeture refusée : processus de Windows, antivirus ou MarexGen")
+        hwnd = int(f["id"])
+        if forcer:
+            pid = self.wt.DWORD(0)
+            self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            self._powershell("Stop-Process -Id $env:PC_PID -Force -ErrorAction Stop; '{}'", {"PC_PID": int(pid.value)})
+            return {"ferme": True, "force": True, "fenetre": f}
+        self.u.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        for _ in range(10):
+            time.sleep(0.5)
+            if not self.u.IsWindow(hwnd):
+                return {"ferme": True, "force": False, "fenetre": f}
+        raise ErreurPC("application encore ouverte après 5 s (proposer de forcer)")
+
+    def _audio_com(self):
+        from ctypes import wintypes
+        class GUID(ctypes.Structure):
+            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+        def guid(s):
+            u = uuid.UUID(s)
+            g = GUID()
+            g.Data1, g.Data2, g.Data3 = u.time_low, u.time_mid, u.time_hi_version
+            for i, b in enumerate(u.bytes[8:]):
+                g.Data4[i] = b
+            return g
+        CLSID = guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
+        IID_ENUM = guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
+        IID_VOL = guid("5CDF2C82-841E-4546-9722-0CF74078229A")
+        self.ole.CoInitialize(None)
+        enum = ctypes.c_void_p()
+        hr = self.ole.CoCreateInstance(ctypes.byref(CLSID), None, 0x17, ctypes.byref(IID_ENUM), ctypes.byref(enum))
+        if hr != 0 or not enum.value:
+            raise ErreurPC("audio Windows indisponible")
+        def call(ptr, idx, restype, *argtypes):
+            vt = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p))[0]
+            table = ctypes.cast(vt, ctypes.POINTER(ctypes.c_void_p))
+            proto = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)
+            fn = proto(table[idx])
+            return fn(ptr, *([a for a in argtypes] and []) ) if False else fn
+        # GetDefaultAudioEndpoint(eRender=0, eConsole=0)
+        proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))
+        table = ctypes.cast(ctypes.cast(enum, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        fn = proto(table[4])
+        device = ctypes.c_void_p()
+        if fn(enum, 0, 0, ctypes.byref(device)) != 0 or not device.value:
+            raise ErreurPC("sortie audio introuvable")
+        # IMMDevice::Activate(refiid, CLSCTX_ALL=0x17, params, void**)
+        proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
+        table = ctypes.cast(ctypes.cast(device, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        fn = proto(table[3])
+        vol = ctypes.c_void_p()
+        if fn(device, ctypes.byref(IID_VOL), 0x17, None, ctypes.byref(vol)) != 0 or not vol.value:
+            raise ErreurPC("volume Windows indisponible")
+        return vol
+
+    def _appel_vol(self, vol, idx, restype, *argtypes):
+        table = ctypes.cast(ctypes.cast(vol, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+        fn = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[idx])
+        return fn
+
+    def volume(self):
+        from ctypes import wintypes
+        vol = self._audio_com()
+        val = ctypes.c_float()
+        fn = self._appel_vol(vol, 7, ctypes.c_long, ctypes.POINTER(ctypes.c_float))
+        if fn(vol, ctypes.byref(val)) != 0:
+            raise ErreurPC("lecture du volume refusée")
+        mute = self.wt.BOOL(0)
+        fnm = self._appel_vol(vol, 13, ctypes.c_long, ctypes.POINTER(self.wt.BOOL))
+        fnm(vol, ctypes.byref(mute))
+        return {"volume": int(round(val.value * 100)), "muet": bool(mute.value)}
+
+    def regler_volume(self, v):
+        vol = self._audio_com()
+        fn = self._appel_vol(vol, 5, ctypes.c_long, ctypes.c_float)
+        if fn(vol, ctypes.c_float(v / 100.0)) != 0:
+            raise ErreurPC("Windows a refusé le volume")
+        return self.volume()
+
+    def muet(self, etat=None):
+        vol = self._audio_com()
+        if etat is None:
+            cur = self.volume()
+            return cur
+        fn = self._appel_vol(vol, 12, ctypes.c_long, self.wt.BOOL)
+        if fn(vol, self.wt.BOOL(1 if etat else 0)) != 0:
+            raise ErreurPC("Windows a refusé le muet")
+        return self.volume()
+
+    def volume_app(self, nom, valeur):
+        # Application volume : non exposé simplement sans dépendance ; dire la limite.
+        raise ErreurPC("volume par application indisponible sans mixeur tiers")
+
+    def sortie_audio(self, sortie):
+        raise ErreurPC("changement de sortie audio refusé par Windows (ouvre ms-settings:sound)")
+
+    def _moniteurs(self):
+        handles = []
+        class PHYS(ctypes.Structure):
+            _fields_ = [("hPhysicalMonitor", self.wt.HANDLE), ("description", self.wt.WCHAR * 128)]
+        # Parcours des fenêtres pour obtenir des HMONITOR distincts.
+        vus = set()
+        hwnd = self.u.GetTopWindow(None)
+        while hwnd:
+            hm = self.u.MonitorFromWindow(hwnd, 2)
+            if hm and int(hm) not in vus:
+                vus.add(int(hm))
+                n = self.wt.DWORD(0)
+                if self.dx.GetNumberOfPhysicalMonitorsFromHMONITOR(hm, ctypes.byref(n)) and n.value:
+                    arr = (PHYS * n.value)()
+                    if self.dx.GetPhysicalMonitorsFromHMONITOR(hm, n.value, arr):
+                        for i in range(n.value):
+                            handles.append((arr[i].hPhysicalMonitor, arr[i].description))
+            hwnd = self.u.GetWindow(hwnd, 2)
+        return handles
+
+    def luminosite(self):
+        for h, _ in self._moniteurs():
+            mn, cur, mx = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
+            if self.dx.GetMonitorBrightness(h, ctypes.byref(mn), ctypes.byref(cur), ctypes.byref(mx)):
+                return {"luminosite": int(round(100 * cur.value / max(1, mx.value)))}
+        raise ErreurPC("cet écran ne permet pas le réglage de luminosité")
+
+    def regler_luminosite(self, v):
+        for h, _ in self._moniteurs():
+            mn, cur, mx = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
+            if self.dx.GetMonitorBrightness(h, ctypes.byref(mn), ctypes.byref(cur), ctypes.byref(mx)):
+                cible = max(mn.value, int(round(mx.value * v / 100)))
+                if not self.dx.SetMonitorBrightness(h, cible):
+                    raise ErreurPC("Windows a refusé la luminosité")
+                return self.luminosite()
+        raise ErreurPC("cet écran ne permet pas le réglage de luminosité")
+
+    def _reg(self, chemin, nom, valeur=None):
+        import winreg
+        if valeur is None:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chemin) as k:
+                return winreg.QueryValueEx(k, nom)[0]
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, chemin, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.SetValueEx(k, nom, 0, winreg.REG_DWORD, int(valeur))
+        return self._reg(chemin, nom)
+
+    def theme(self, valeur=None):
+        cle = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        if valeur is None:
+            return {"theme": "sombre" if self._reg(cle, "AppsUseLightTheme") == 0 else "clair"}
+        self._reg(cle, "AppsUseLightTheme", 0 if valeur == "sombre" else 1)
+        self._reg(cle, "SystemUsesLightTheme", 0 if valeur == "sombre" else 1)
+        return self.theme()
+
+    def lancer(self, nom):
+        res = self._powershell(
+            "$a = @(Get-StartApps -ErrorAction Stop | Where-Object { $_.Name -like ('*' + $env:PC_NOM + '*') } | Select-Object -First 4); "
+            "$a | ForEach-Object { [PSCustomObject]@{ nom=$_.Name; id=$_.AppID } } | ConvertTo-Json -Compress",
+            {"PC_NOM": nom}, timeout=15)
+        if isinstance(res, dict):
+            res = [res]
+        if not res:
+            raise ErreurPC("aucune application du menu Démarrer ne correspond")
+        exact = [x for x in res if str(x.get("nom", "")).casefold() == nom.casefold()]
+        if len(exact) == 1:
+            res = exact
+        if len(res) > 1:
+            return {"choix": [str(x.get("nom")) for x in res[:3]]}
+        appid = str(res[0].get("id"))
+        if not re.fullmatch(r"[\w.!{}~\\-]+", appid):
+            raise ErreurPC("application du menu Démarrer invalide")
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{appid}"], creationflags=0x08000000)
+        return {"lance": str(res[0].get("nom")), "verifie": False}
+
+    def capture(self, cible=None):
+        f = self.fenetre_cible(cible) if cible else self.fenetre_cible(None)
+        interdit = fenetre_interdite(f["titre"], f["processus"])
+        if interdit:
+            raise ErreurPC(interdit)
+        dossier = os.path.join(dossier_pc(), "captures")
+        os.makedirs(dossier, exist_ok=True)
+        nom = f"pc-capture-{datetime.now().strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}.png"
+        chemin = os.path.join(dossier, nom)
+        self._powershell(
+            "Add-Type -AssemblyName System.Drawing; Add-Type -AssemblyName System.Windows.Forms; "
+            "$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height; "
+            "$g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); "
+            "$bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png); '{}'",
+            {"PC_CAPTURE": chemin}, timeout=20)
+        if not os.path.isfile(chemin):
+            raise ErreurPC("capture impossible")
+        return {"fichier": chemin, "nom": nom, "fenetre": f, "jeton": "capture"}
+
+    def lire_fenetre(self, cible=None, debut=0):
+        f = self.fenetre_cible(cible)
+        interdit = fenetre_interdit = fenetre_interdite(f["titre"], f["processus"])
+        if interdit:
+            raise ErreurPC(interdit)
+        res = self._powershell(
+            "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
+            "$e = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:PC_HWND); "
+            "$all = $e.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition); "
+            "$out = @(); $mdp = $false; foreach ($x in $all) { try { if ($x.Current.IsPassword) { $mdp = $true; break }; "
+            "$n = [string]$x.Current.Name; if ($n) { $out += $n } } catch {} }; "
+            "[PSCustomObject]@{ texte=($out -join \"`n\"); motDePasse=$mdp } | ConvertTo-Json -Compress",
+            {"PC_HWND": int(f["id"])}, timeout=20)
+        if not isinstance(res, dict):
+            raise ErreurPC("lecture de la fenêtre impossible")
+        if res.get("motDePasse"):
+            raise ErreurPC("champ mot de passe détecté : lecture refusée")
+        texte = _masquer(str(res.get("texte") or ""))
+        texte = texte[debut:debut + MAX_TEXTE]
+        return {"fenetre": f, "texte": texte, "debut": debut, "tronque": len(texte) >= MAX_TEXTE}
+
+    def processeur(self, valeur=None, economie=None):
+        return _powercfg_windows(valeur=valeur, economie=economie)
+
+    def diagnostic(self):
+        res = {}
+        for nom, fn in (("volume", self.volume), ("luminosite", self.luminosite)):
+            try:
+                res[nom] = {"etat": "OK", "valeur": fn()}
+            except Exception as e:
+                res[nom] = {"etat": "erreur", "erreur": str(e)[:120]}
+        try:
+            w = self.fenetres()
+            res["fenetres"] = {"etat": "OK", "nombre": len(w)}
+        except Exception as e:
+            res["fenetres"] = {"etat": "erreur", "erreur": str(e)[:120]}
+        for radio in ("wifi", "bluetooth"):
+            try:
+                r = self._radio_ps(radio)
+                res[radio] = {"etat": "OK" if r.get("ok") else "non disponible", "valeur": r.get("etat")}
+            except Exception as e:
+                res[radio] = {"etat": "erreur", "erreur": str(e)[:120]}
+        try:
+            res["powercfg"] = {"etat": "OK", "valeur": _powercfg_windows()}
+        except Exception as e:
+            res["powercfg"] = {"etat": "erreur", "erreur": str(e)[:120]}
+        return res
+
+
+def _powercfg_windows(valeur=None, economie=None):
+    creation = 0x08000000
+    def run(args):
+        p = subprocess.run(["powercfg.exe"] + args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=creation)
+        if p.returncode != 0:
+            raise ErreurPC("Windows a refusé le changement d'alimentation")
+        return p.stdout
+    def lire_active():
+        out = run(["/getactivescheme"])
+        m = re.search(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", out)
+        return m.group(1) if m else None
+    if economie is not None:
+        if economie:
+            run(["/setactive", "SCHEME_MIN"])
+        return {"actif": economie}
+    # Lecture du secteur/batterie par alias non localisé.
+    if valeur is None:
+        vals = {}
+        for suffixe, nom in (("", "secteur"), ("-DC", "batterie")):
+            try:
+                out = run(["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX" + suffixe])
+                m = re.search(r"0x([0-9a-fA-F]+)", out)
+                vals[nom] = int(m.group(1), 16) if m else None
+            except Exception:
+                vals[nom] = None
+        return {"processeur": vals}
+    if valeur < 50 or valeur > 100:
+        raise ErreurPC("limite processeur entre 50 et 100 %")
+    run(["/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
+    run(["/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
+    run(["/setactive", "SCHEME_CURRENT"])
+    return {"processeur": valeur}
+
+
+def backend_par_defaut():
+    return BackendWindows() if os.name == "nt" else Backend()
+
+
+def _commande_categorie(argv):
+    if not argv:
+        return None
+    tete = argv[0].lower()
+    if len(argv) >= 2 and (tete, argv[1].lower()) in COMMANDES_B:
+        return "B"
+    if len(argv) >= 2 and (tete, argv[1].lower()) in COMMANDES_C:
+        return "C"
+    if (tete,) in COMMANDES_B:
+        return "B"
+    if (tete,) in COMMANDES_C:
+        return "C"
+    return None
+
+
+def classer_commande(argv):
+    """Verdict d'autorisation : « B » (sans question), « C » (question), « inconnu »."""
+    cat = _commande_categorie(argv)
+    if cat is None:
+        return "inconnu"
+    return cat
+
+
+def executer(argv, backend=None, maintenant=None):
+    backend = backend or backend_par_defaut()
+    maintenant = maintenant or datetime.now().astimezone()
+    if not argv:
+        raise ErreurPC("commande pc.py manquante")
+    cat = _commande_categorie(argv)
+    if cat is None:
+        raise ErreurPC("commande pc.py inconnue ou incomplète")
+    cmd = argv[0].lower()
+    args = argv[1:]
+    sub = args[0].lower() if args else ""
+    etat = EtatJour(maintenant=maintenant)
+    try:
+        if cmd == "diagnostic":
+            return backend.diagnostic()
+        if cmd == "son":
+            if sub == "volume":
+                if len(args) != 2:
+                    raise ErreurPC("volume attendu entre 0 et 100")
+                v = _valider_int(args[1], 0, 100, "volume")
+                return _regler(etat, "volume", backend.regler_volume, backend.volume, v)
+            if sub == "plus":
+                cur = backend.volume()["volume"]
+                return _regler(etat, "volume", backend.regler_volume, backend.volume, min(100, cur + 10))
+            if sub == "moins":
+                cur = backend.volume()["volume"]
+                return _regler(etat, "volume", backend.regler_volume, backend.volume, max(0, cur - 10))
+            if sub == "muet":
+                if len(args) != 2 or args[1].lower() not in ("on", "off", "basculer"):
+                    raise ErreurPC("muet attendu on, off ou basculer")
+                v = args[1].lower()
+                if v == "basculer":
+                    v = "off" if backend.volume().get("muet") else "on"
+                return _regler(etat, "muet", lambda x: backend.muet(x == "on"), backend.volume, v)
+            if sub == "app":
+                if len(args) != 3:
+                    raise ErreurPC("son app <nom> <0-100|muet>")
+                nom = _valider_nom(args[1], "application")
+                cible = _valider_int(args[2], 0, 100, "volume") if args[2].isdigit() else args[2].lower()
+                if cible not in ("muet",) and not isinstance(cible, int):
+                    raise ErreurPC("volume application invalide")
+                return {"application": nom, "apres": backend.volume_app(nom, cible), "verifie": True}
+            if sub == "sortie":
+                if len(args) != 2 or args[1].lower() not in ("casque", "haut-parleurs"):
+                    raise ErreurPC("sortie attendue casque ou haut-parleurs")
+                return _regler(etat, "sortie", backend.sortie_audio, lambda: None, args[1].lower())
+            raise ErreurPC("commande son invalide")
+        if cmd == "ecran":
+            if sub == "luminosite":
+                if len(args) != 2:
+                    raise ErreurPC("luminosité attendue entre 10 et 100")
+                v = _valider_int(args[1], 10, 100, "luminosité")
+                return _regler(etat, "luminosite", backend.regler_luminosite, backend.luminosite, v)
+            if sub == "theme":
+                if len(args) != 2 or args[1].lower() not in ("sombre", "clair"):
+                    raise ErreurPC("thème attendu sombre ou clair")
+                return _regler(etat, "theme", backend.theme, backend.theme, args[1].lower())
+            if sub == "nuit":
+                backend.ouvrir_settings("ms-settings:nightlight")
+                return {"page": "ms-settings:nightlight", "message": "mode nuit : page Windows ouverte (pas d'API publique)"}
+            raise ErreurPC("commande ecran invalide")
+        if cmd == "fenetres":
+            if sub == "lister":
+                return {"fenetres": backend.fenetres()}
+            if sub == "devant":
+                if len(args) != 2:
+                    raise ErreurPC("fenêtre attendue")
+                return backend.activer_fenetre(_valider_nom(args[1], "fenêtre"))
+            if sub == "reduire-tout":
+                return backend.reduire_tout()
+            if sub == "cote-a-cote":
+                if len(args) != 3:
+                    raise ErreurPC("deux fenêtres attendues")
+                return backend.cote_a_cote(_valider_nom(args[1], "fenêtre"), _valider_nom(args[2], "fenêtre"))
+            raise ErreurPC("commande fenetres invalide")
+        if cmd == "lancer":
+            if len(args) != 1:
+                raise ErreurPC("nom d'application attendu")
+            return backend.lancer(_valider_nom(args[0], "application"))
+        if cmd == "capture":
+            cible = None
+            if len(args) == 2 and args[0] == "--fenetre":
+                cible = _valider_nom(args[1], "fenêtre")
+            elif args:
+                raise ErreurPC("arguments capture invalides")
+            res = backend.capture(cible)
+            if "fichier" in res:
+                res.setdefault("carte", ':::carte {"type":"fichier","chemin":' + json.dumps(res["fichier"]) + '} :::')
+            return res
+        if cmd == "copier":
+            if len(args) != 1:
+                raise ErreurPC("texte à copier attendu")
+            texte = _valider_texte(args[0])
+            return {"copie": backend.copier(texte), "verifie": False}
+        if cmd == "minuteur":
+            if len(args) != 2:
+                raise ErreurPC("minuteur <quand> <texte>")
+            r = rappels.Rappels(dossier_pc()).ajouter(args[0], args[1], maintenant=maintenant)
+            return {"rappel": r}
+        if cmd == "verrouiller":
+            if args:
+                raise ErreurPC("arguments verrouiller invalides")
+            return backend.verrouiller()
+        if cmd == "annuler":
+            if len(args) > 1:
+                raise ErreurPC("annuler [id]")
+            return {"annules": annuler_plans(identifiant=args[0] if args else None)}
+        if cmd == "remettre":
+            if args:
+                raise ErreurPC("arguments remettre invalides")
+            return _remettre(backend, etat)
+        if cmd == "fermer":
+            forcer = False
+            cible = None
+            for a in args:
+                if a == "--forcer":
+                    forcer = True
+                elif cible is None:
+                    cible = _valider_nom(a, "fenêtre")
+                else:
+                    raise ErreurPC("arguments fermer invalides")
+            if not cible:
+                raise ErreurPC("fenêtre à fermer attendue")
+            return backend.fermer(cible, forcer=forcer)
+        if cmd == "veille":
+            if args:
+                raise ErreurPC("arguments veille invalides")
+            return backend.veille()
+        if cmd in ("arreter", "redemarrer"):
+            if len(args) != 1:
+                raise ErreurPC("délai attendu (2m à 24h)")
+            secondes = parser_delai(args[0])
+            type_plan = "arret" if cmd == "arreter" else "redemarrage"
+            quand = maintenant + timedelta(seconds=secondes)
+            plan = ecrire_plan(type_plan, quand, maintenant=maintenant)
+            return {"plan": plan, "message": "MarexGen tiendra le délai ; si MarexGen est fermé, l'action n'aura pas lieu."}
+        if cmd in ("wifi", "bluetooth", "avion"):
+            if len(args) != 1 or args[0].lower() not in ("on", "off"):
+                raise ErreurPC("état attendu : on ou off")
+            cible = args[0].lower()
+            if cmd == "avion":
+                # Mode avion = Wi-Fi et Bluetooth coupés (pas le mode avion Windows).
+                if cible == "off":
+                    plan_w = ecrire_plan("wifi_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
+                    plan_b = ecrire_plan("bluetooth_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
+                    backend.radio("wifi", "off")
+                    backend.radio("bluetooth", "off")
+                    return {"wifi": "off", "bluetooth": "off", "messages": ["Wi-Fi et Bluetooth coupés.", "Retour automatique dans 5 min."], "plans": [plan_w, plan_b]}
+                backend.radio("wifi", "on")
+                backend.radio("bluetooth", "on")
+                return {"wifi": "on", "bluetooth": "on"}
+            if cible == "off" and cmd in ("wifi", "bluetooth"):
+                plan = ecrire_plan(cmd + "_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
+                before = backend.radio(cmd, "off")
+                return {"radio": cmd, "etat": before.get("etat", "off"), "plan": plan, "message": "Retour automatique dans 5 min."}
+            return backend.radio(cmd, cible)
+        if cmd == "processeur":
+            if len(args) != 1:
+                raise ErreurPC("limite processeur (50 à 100) attendue")
+            v = _valider_int(args[0], 50, 100, "limite processeur")
+            avant = json.dumps(backend.processeur())
+            etat.avant("processeur", avant)
+            apres = backend.processeur(valeur=v)
+            return _resultat(avant=avant, apres=apres)
+        if cmd == "economie":
+            if len(args) != 1 or args[0].lower() not in ("on", "off"):
+                raise ErreurPC("economie on ou off attendu")
+            v = args[0].lower() == "on"
+            avant = etat.ancienne("economie")
+            if avant is None:
+                try:
+                    avant = backend.processeur().get("actif")
+                except Exception:
+                    avant = "inconnu"
+                etat.avant("economie", avant)
+            return _resultat(avant=avant, apres=backend.processeur(economie=v))
+        if cmd == "lire-presse-papiers":
+            if args:
+                raise ErreurPC("arguments invalides")
+            res = backend.lire_presse_papiers()
+            res["texte"] = _masquer(str(res.get("texte") or ""))[:MAX_TEXTE]
+            return res
+        if cmd == "lire-fenetre":
+            cible, debut = None, 0
+            i = 0
+            while i < len(args):
+                if args[i] == "--fenetre" and i + 1 < len(args):
+                    cible = _valider_nom(args[i + 1], "fenêtre"); i += 2
+                elif args[i] == "--debut" and i + 1 < len(args):
+                    debut = _valider_int(args[i + 1], 0, 10_000_000, "debut"); i += 2
+                else:
+                    raise ErreurPC("arguments lire-fenetre invalides")
+            res = backend.lire_fenetre(cible, debut)
+            res["texte"] = _masquer(str(res.get("texte") or ""))[:MAX_TEXTE]
+            return res
+    except ErreurPC:
+        raise
+    except Erreur as e:
+        raise ErreurPC(str(e))
+    except Exception as e:
+        raise ErreurPC(str(e)[:200] or "action impossible")
+    raise ErreurPC("commande inconnue")
+
+
+def _remettre(backend, etat):
+    anciennes = etat.toutes()
+    if not anciennes:
+        return {"message": "aucun réglage à remettre aujourd'hui"}
+    res = []
+    for cle, valeur in anciennes.items():
+        try:
+            if cle == "volume":
+                avant = backend.volume()
+                v = valeur.get("volume") if isinstance(valeur, dict) else valeur
+                backend.regler_volume(_valider_int(v, 0, 100, "volume"))
+                apres = backend.volume()
+                res.append({"reglage": "volume", "avant": avant, "apres": apres})
+            elif cle == "muet":
+                avant = backend.muet()
+                voulu = valeur.get("muet") if isinstance(valeur, dict) else valeur == "on"
+                backend.muet(bool(voulu))
+                res.append({"reglage": "muet", "avant": avant, "apres": backend.muet()})
+            elif cle == "luminosite":
+                avant = backend.luminosite()
+                v = valeur.get("luminosite") if isinstance(valeur, dict) else valeur
+                backend.regler_luminosite(_valider_int(v, 10, 100, "luminosité"))
+                res.append({"reglage": "luminosite", "avant": avant, "apres": backend.luminosite()})
+            elif cle == "theme":
+                avant = backend.theme()
+                v = valeur.get("theme") if isinstance(valeur, dict) else valeur
+                backend.theme(v)
+                res.append({"reglage": "theme", "avant": avant, "apres": backend.theme()})
+            elif cle == "processeur":
+                avant = backend.processeur()
+                try:
+                    v = int(valeur)
+                    backend.processeur(valeur=v)
+                except Exception:
+                    pass
+                res.append({"reglage": "processeur", "avant": avant, "apres": backend.processeur()})
+        except Exception as e:
+            res.append({"reglage": cle, "message": "demandé, mais je n'ai pas pu remettre : " + str(e)[:120]})
+    etat.effacer()
+    return {"remis": res}
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        resultat = executer(argv)
+        sortie = json.dumps(resultat, ensure_ascii=False)
+        sys.stdout.write(sortie + "\n")
+        return 0
+    except (ErreurPC, Erreur) as e:
+        sys.stdout.write(json.dumps({"erreur": str(e)}, ensure_ascii=False) + "\n")
+        return 1
+    except Exception as e:
+        sys.stdout.write(json.dumps({"erreur": "action impossible : " + str(e)[:160]}, ensure_ascii=False) + "\n")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

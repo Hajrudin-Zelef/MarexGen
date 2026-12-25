@@ -106,7 +106,7 @@ func construireBilan(dossier string, etat EtatSante, maintenant time.Time) Bilan
 				appSecondes[cle] += sec
 			}
 		}
-		b.Jours = append(b.Jours, JourUsage{Date: date, Minutes: int(math.Round(float64(secondes) / 60))})
+		b.Jours = append(b.Jours, JourUsage{Date: date, Minutes: int(math.Round(float64(secondes) / 60)), Releve: len(echantillons) > 0})
 	}
 	for cle, sec := range appSecondes {
 		minutes := int(math.Round(float64(sec) / 60))

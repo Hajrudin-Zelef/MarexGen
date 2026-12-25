@@ -83,6 +83,14 @@ type Notifieur interface {
 }
 
 // DefinirFocus : binding frontend — focus/blur de window.
+// ActionBulle : action d'un bouton de bulle (lot 16d, plans PC).
+func (a *App) ActionBulle(args string) bool {
+	if a.actionBulle == nil {
+		return false
+	}
+	return a.actionBulle(args)
+}
+
 func (a *App) DefinirFocus(focus bool) {
 	a.fenetre.definirFocus(focus)
 }

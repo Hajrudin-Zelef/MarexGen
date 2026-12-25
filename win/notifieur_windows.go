@@ -29,6 +29,18 @@ func (notifieurToast) NotifierCible(titre, corps, cible string) {
 	notifierToast(titre, corps, cible)
 }
 
+func (notifieurToast) NotifierPlan(titre, corps, actionArgs string) bool {
+	n := toast.Notification{
+		AppID: "MarexGen", Title: titre, Body: corps,
+		Actions: []toast.Action{{Type: "protocol", Content: "Annuler", Arguments: actionArgs}},
+	}
+	if err := n.Push(); err != nil {
+		log.Printf("bulle de plan : %v", err)
+		return false
+	}
+	return true
+}
+
 func notifierToast(titre, corps, cible string) {
 	n := toast.Notification{
 		AppID:               "MarexGen",
