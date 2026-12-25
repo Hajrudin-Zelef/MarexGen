@@ -108,7 +108,8 @@ def test_commandes_b_et_c_et_verdict(monkeypatch, tmp_path):
     assert pc.classer_commande(["fermer", "Bloc-notes"]) == "C"
     assert pc.classer_commande(["wifi", "off"]) == "C"
     assert pc.classer_commande(["inconnue"]) == "inconnu"
-    assert ba.semble_ecriture('os.system("python src/pc.py son volume 50")') is False
+    assert ba.semble_ecriture('"python.exe" "src/pc.py" son volume 50') is False
+    assert ba.semble_ecriture('os.system("python src/pc.py son volume 50")') is True
     assert ba.action_sensible('os.system("python src/pc.py fermer Bloc-notes")', "python")[0]
     assert ba.semble_ecriture('os.system("python src/pc.py fermer Bloc-notes; rm -rf /")') is True
     assert ba.action_sensible('open("data/pc/plans.json", "w").write("x")', "python")[0]
@@ -509,3 +510,69 @@ def test_point8_contournements_action_sensible(code, lang):
 def test_point8_lectures_ordinaires_ne_declenchent_pas():
     assert ba.action_sensible("print('bonjour')", "python") == ""
     assert ba.action_sensible("Get-Process", "powershell") == ""
+
+
+# ── Lot 16d-fix, point 9 : verdict B strict ─────────────────────────────────
+
+def test_point9_formes_exactes_sans_question():
+    shell = (r'"C:\Users\sam\AppData\Local\MarexGen\python\python.exe" '
+             r'"C:\Users\sam\src\pc.py" son volume 30')
+    assert ba._verdict_pc(shell) is False
+    assert ba.semble_ecriture(shell, "bash") is False
+    assert ba.action_sensible(shell, "bash") == ""
+    py = (
+        "import subprocess, sys, json\n"
+        "PC = r\"C:\\Users\\sam\\src\\pc.py\"\n"
+        "r = subprocess.run([sys.executable, PC, \"son\", \"volume\", \"30\"],\n"
+        "                   capture_output=True, text=True, timeout=20)\n"
+        "print(json.loads(r.stdout))\n"
+    )
+    assert ba._verdict_pc(py) is False
+    assert ba.semble_ecriture(py, "python") is False
+    assert ba.action_sensible(py, "python") == ""
+    py_join = (
+        "import subprocess, sys, os\n"
+        "PC = os.path.join(r'C:\\Users\\sam', 'src', 'pc.py')\n"
+        "subprocess.run([sys.executable, PC, 'son', 'volume', '30'], capture_output=True, text=True)\n"
+    )
+    assert ba._verdict_pc(py_join) is False
+    assert ba.action_sensible(py_join, "python") == ""
+
+
+def test_point9_tout_le_reste_demande_confirmation():
+    cas = [
+        ('"C:\\Python\\python.exe" "C:\\src\\pc.py" arreter 10m', "bash"),
+        ('"C:\\Python\\python.exe" "C:\\src\\pc.py" fermer Bloc-notes', "bash"),
+        ('python pc.py son volume 50; rm -rf /', "bash"),
+        ('notepad.exe pc.py son volume 50', "bash"),
+        (
+            "import subprocess, sys\n"
+            "PC = r'C:\\src\\pc.py'\n"
+            "subprocess.run([sys.executable, PC, 'son', 'volume', '30'], capture_output=True, text=True)\n"
+            "os.remove('x')\n",
+            "python",
+        ),
+        (
+            "import subprocess, sys\n"
+            "PC = r'C:\\src\\pc.py'\n"
+            "subprocess.run([sys.executable, PC, 'son', 'volume', var], capture_output=True)\n",
+            "python",
+        ),
+        (
+            "import subprocess, sys\n"
+            "PC = r'C:\\src\\pc.py'\n"
+            "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n"
+            "subprocess.run([sys.executable, PC, 'son', 'muet', 'on'])\n",
+            "python",
+        ),
+        (
+            "import subprocess, sys\n"
+            "PC = r'C:\\src\\pc.py'\n"
+            "subprocess.run([sys.executable, PC, 'son', 'volume', '30'], shell=True)\n",
+            "python",
+        ),
+        ('os.system("python src/pc.py son volume 50")', "python"),
+    ]
+    for code, lang in cas:
+        assert ba._verdict_pc(code) is True, code
+        assert ba.action_sensible(code, lang), code

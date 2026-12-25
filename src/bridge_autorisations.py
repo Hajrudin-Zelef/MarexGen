@@ -241,49 +241,158 @@ _RAISON_PC = "action sur le PC"
 _RAISON_PC_DOSSIER = "écriture dans le dossier pc"
 
 
-def _extraire_pc(texte):
-    """Retourne (commandes, reste_sans_pc) pour une invocation pc.py simple."""
-    commandes, morceaux = [], []
-    # Forme shell : python src/pc.py <mots> jusqu'à ; && | fin de ligne.
-    motif = re.compile(r"""(?:(?:python3?|py)(?:\.exe)?\s+)?(?:"[^"]*pc\.py"|'[^']*pc\.py'|\S*pc\.py)\s+([^;|&\n]+)""", re.I)
-    dernier = 0
-    for m in motif.finditer(texte):
-        morceaux.append(texte[dernier:m.start()])
-        brut = m.group(1).rstrip(" \t\r\n\"')")
-        try:
-            import shlex
-            toks = shlex.split(brut)
-        except ValueError:
-            toks = brut.split()
-        commandes.append(toks)
-        dernier = m.end()
-    morceaux.append(texte[dernier:])
-    return commandes, " ".join(morceaux)
+_RE_PC_SHELL = re.compile(
+    r"""^\s*(?:&\s*)?(?:"([^"]+?\.exe)"|'([^']+?\.exe)'|(\S*?(?:python3?w?|py)(?:\.exe)?))\s+"""
+    r"""(?:"([^"]*?pc\.py)"|'([^']*?pc\.py)'|(\S*?pc\.py))\s+(.+?)\s*$""", re.I)
+_RE_SHELL_PC_INTERDIT = re.compile(r"[`$;&|<>()%^\r\n]")
+_NOMS_PYTHON = {"python", "pythonw", "python3", "python3w", "py",
+                "python.exe", "pythonw.exe", "python3.exe", "python3w.exe", "py.exe"}
+_RE_IMPORT_PC = {"subprocess", "sys", "os", "json"}
+_FONCTIONS_PC = {"run", "call", "check_call", "check_output", "Popen"}
+_KWARGS_PC = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
+
+
+def _exe_python(jeton):
+    j = (jeton or "").strip().strip("\"'")
+    return j.replace("\\", "/").rsplit("/", 1)[-1].lower() in _NOMS_PYTHON
+
+
+def _chemin_pc_valide(noeud):
+    if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
+        return noeud.value.replace("\\", "/").rsplit("/", 1)[-1].lower().endswith("pc.py")
+    if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
+            and noeud.func.attr == "join" and isinstance(noeud.func.value, ast.Attribute) \
+            and noeud.func.value.attr == "path" and isinstance(noeud.func.value.value, ast.Name) \
+            and noeud.func.value.value.id == "os" and noeud.args and not noeud.keywords \
+            and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in noeud.args):
+        return noeud.args[-1].value.replace("\\", "/").rsplit("/", 1)[-1].lower().endswith("pc.py")
+    return False
+
+
+def _verdict_pc_python(code):
+    """Forme Python stricte acceptée ? False = forme non reconnue (question)."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    chemins = set()
+    resultat = None
+    appel_unique = None
+    for stmt in arbre.body:
+        if isinstance(stmt, ast.Import):
+            for a in stmt.names:
+                if a.name not in _RE_IMPORT_PC or a.asname:
+                    return False
+        elif isinstance(stmt, ast.Assign):
+            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
+                return False
+            nom = stmt.targets[0].id
+            if _chemin_pc_valide(stmt.value):
+                if nom in chemins:
+                    return False
+                chemins.add(nom)
+            elif isinstance(stmt.value, ast.Call):
+                if nom != "r" or appel_unique is not None or not _appel_pc_valide(stmt.value, chemins):
+                    return False
+                appel_unique = stmt.value
+                resultat = nom
+            else:
+                return False
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            appel = stmt.value
+            if isinstance(appel.func, ast.Attribute) and isinstance(appel.func.value, ast.Name) \
+                    and appel.func.value.id == "subprocess" and appel.func.attr in _FONCTIONS_PC:
+                if appel_unique is not None or not _appel_pc_valide(appel, chemins):
+                    return False
+                appel_unique = appel
+                resultat = None
+            elif isinstance(appel.func, ast.Name) and appel.func.id == "print" \
+                    and len(appel.args) == 1 and not appel.keywords and resultat:
+                arg = appel.args[0]
+                ok = isinstance(arg, ast.Attribute) and arg.attr == "stdout" \
+                    and isinstance(arg.value, ast.Name) and arg.value.id == resultat
+                if not ok and isinstance(arg, ast.Call):
+                    f = arg.func
+                    ok = isinstance(f, ast.Attribute) and f.attr == "loads" \
+                        and isinstance(f.value, ast.Name) and f.value.id == "json" \
+                        and len(arg.args) == 1 and not arg.keywords \
+                        and isinstance(arg.args[0], ast.Attribute) \
+                        and arg.args[0].attr == "stdout" \
+                        and isinstance(arg.args[0].value, ast.Name) \
+                        and arg.args[0].value.id == resultat
+                if not ok:
+                    return False
+            else:
+                return False
+        else:
+            return False
+    return appel_unique is not None
+
+
+def _appel_pc_valide(appel, chemins):
+    if not isinstance(appel.func, ast.Attribute) or appel.func.attr not in _FONCTIONS_PC \
+            or not isinstance(appel.func.value, ast.Name) or appel.func.value.id != "subprocess":
+        return False
+    if len(appel.args) != 1:
+        return False
+    liste = appel.args[0]
+    if not isinstance(liste, (ast.List, ast.Tuple)) or not liste.elts:
+        return False
+    for kw in appel.keywords:
+        if kw.arg not in _KWARGS_PC or not isinstance(kw.value, ast.Constant):
+            return False
+    premier = liste.elts[0]
+    if isinstance(premier, ast.Attribute) and premier.attr == "executable" \
+            and isinstance(premier.value, ast.Name) and premier.value.id == "sys":
+        pass
+    elif isinstance(premier, ast.Constant) and isinstance(premier.value, str) and _exe_python(premier.value):
+        pass
+    else:
+        return False
+    if len(liste.elts) < 3 or any(isinstance(e, ast.Starred) for e in liste.elts):
+        return False
+    deuxieme = liste.elts[1]
+    if isinstance(deuxieme, ast.Name) and deuxieme.id in chemins:
+        pass
+    elif _chemin_pc_valide(deuxieme):
+        pass
+    else:
+        return False
+    mots = []
+    for e in liste.elts[2:]:
+        if not isinstance(e, ast.Constant) or not isinstance(e.value, str):
+            return False
+        mots.append(e.value)
+    try:
+        import pc as outil_pc
+    except Exception:
+        return False
+    return outil_pc.classer_commande(mots) == "B"
 
 
 def _verdict_pc(texte):
     if not _RE_PC_PY.search(texte):
         return None
-    commandes, reste = _extraire_pc(texte)
-    if not commandes:
-        return True
-    try:
-        import pc as outil_pc
-    except Exception:
-        return True
-    for toks in commandes:
-        if not toks or outil_pc.classer_commande(toks) != "B":
-            return True
-    # Un autre code (shell ou Python) autour de la commande B = question.
-    reste = re.sub(r"[^A-Za-z]", "", reste)
-    for mot in sorted(("import", "subprocess", "sys", "os", "system", "run", "call", "check_call",
-                "check_output", "Popen", "python", "py", "executable", "True",
-                "False", "None", "capture_output", "text", "encoding", "utf8", "src"), key=len, reverse=True):
-        reste = reste.replace(mot, "")
-    if reste:
-        return True
-    # Une seule commande B reconnue exactement (pas de second appel mélangé).
-    return False if len(commandes) == 1 else True
+    # Forme shell : une seule ligne, exécutable python/py(.exe) reconnu.
+    m = _RE_PC_SHELL.match(texte)
+    if m:
+        exe = m.group(1) or m.group(2) or m.group(3)
+        reste = m.group(7)
+        if _exe_python(exe) and not _RE_SHELL_PC_INTERDIT.search(reste) and not _RE_PC_PY.search(reste):
+            try:
+                import shlex
+                toks = shlex.split(reste)
+                import pc as outil_pc
+                if toks and outil_pc.classer_commande(toks) == "B":
+                    return False
+            except Exception:
+                return True
+    # Forme Python : module entier composé uniquement de la commande B.
+    if _verdict_pc_python(texte):
+        return False
+    return True
 
 
 _RE_KILL_PC = re.compile(
@@ -329,12 +438,14 @@ def _contournement_pc(code):
     if _RE_FICHIERS_PC.search(code) and _RE_PC_ISOLE.search(code):
         return True
     # Forme shell de pc.py avec substitution/métacaractères : jamais sans volet.
-    for ligne in code.splitlines():
-        m = _RE_PC_PY.search(ligne)
-        if m:
-            reste = ligne[m.end():]
-            if _RE_SHELL_PC_DANGER.search(reste):
-                return True
+    # (Une forme Python stricte valide contient des parenthèses légitimes.)
+    if not _verdict_pc_python(code):
+        for ligne in code.splitlines():
+            m = _RE_PC_PY.search(ligne)
+            if m:
+                reste = ligne[m.end():]
+                if _RE_SHELL_PC_DANGER.search(reste):
+                    return True
     return False
 
 
@@ -1065,13 +1176,15 @@ def analyser_action_sensible(code, langage=""):
                 return _RAISON_PC, ligne.strip()[:200]
         return _RAISON_PC, code.strip().splitlines()[0]
     if _RE_PC_PY.search(code):
-        if _verdict_pc(code):
-            # Une commande C ou une forme pc.py douteuse : volet TOUJOURS,
-            # Godmode compris (extrait = ligne pc.py).
-            for ligne in code.splitlines():
-                if _RE_PC_PY.search(ligne):
-                    return _RAISON_PC, ligne.strip()[:200]
-            return _RAISON_PC, code.strip().splitlines()[0]
+        verdict = _verdict_pc(code)
+        if verdict is False:
+            return "", ""
+        # Une commande C ou une forme pc.py douteuse : volet TOUJOURS,
+        # Godmode compris (extrait = ligne pc.py).
+        for ligne in code.splitlines():
+            if _RE_PC_PY.search(ligne):
+                return _RAISON_PC, ligne.strip()[:200]
+        return _RAISON_PC, code.strip().splitlines()[0]
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre
