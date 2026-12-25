@@ -10,6 +10,7 @@ type actionsTray struct {
 	cacher          func()
 	quitter         func()
 	basculerCompact func()
+	parler          func()
 	estCache        func() bool
 	estAuto         func() bool
 	poserAuto       func(bool) error

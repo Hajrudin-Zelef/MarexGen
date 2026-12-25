@@ -127,6 +127,7 @@ def test_valeurs_valides_conservees():
         "voix_nom": "",
         "voix_vitesse": 1.0,
         "voix_auto": False,
+        "voix_continuer": True,
         "meta_ouverte": False,
         "raisonnement": {},
     }

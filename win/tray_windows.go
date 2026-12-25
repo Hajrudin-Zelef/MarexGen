@@ -25,6 +25,7 @@ type actionsTray struct {
 	cacher          func() // cacher la fenêtre (l'app continue)
 	quitter         func() // vrai arrêt : retirer l'icône puis runtime.Quit
 	basculerCompact func() // bascule complet/compact + afficher
+	parler          func() // « Parler à SAM »
 	estCache        func() bool
 	estAuto         func() bool
 	poserAuto       func(bool) error
@@ -66,6 +67,12 @@ func surTrayPret(actions actionsTray) {
 	ouvrir.Click(func() { go actions.afficher() })
 	compact := systray.AddMenuItem("Mode compact", "Petite fenêtre toujours au premier plan")
 	compact.Click(func() { go actions.basculerCompact() })
+	parler := systray.AddMenuItem("Parler à SAM", "Lui parler à la voix")
+	parler.Click(func() {
+		if actions.parler != nil {
+			go actions.parler()
+		}
+	})
 	auto := systray.AddMenuItemCheckbox(
 		"Lancer au démarrage de Windows",
 		"Démarrer MarexGen (caché) à l'ouverture de session",

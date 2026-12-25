@@ -164,12 +164,17 @@ type App struct {
 	ouvrirParametresVocaux func(string) error     // lot 14l : ms-settings:speech (injectable)
 
 	// Lot 12 : raccourci global et rappels.
-	raccourci       RaccourciGlobal
-	surRaccourci    func()     // afficher/cacher le panneau compact (main)
-	raccourciMu     sync.Mutex // sérialise DefinirRaccourci
-	raccourciActif  string     // protégés par mu
-	erreurRaccourci string
-	rappels         *surveillantRappels
+	raccourci             RaccourciGlobal
+	surRaccourci          func() // afficher/cacher le panneau compact (main)
+	raccourciParler       RaccourciGlobal
+	surParler             func() // « Parler à SAM » (main)
+	surParlerTermine      func(cacheAvant bool, modeAvant string)
+	raccourciParlerActif  string
+	erreurRaccourciParler string
+	raccourciMu           sync.Mutex // sérialise DefinirRaccourci
+	raccourciActif        string     // protégés par mu
+	erreurRaccourci       string
+	rappels               *surveillantRappels
 
 	dicteeMoteur  moteurDictee // binaire hex (défaut : dictee.NouveauDictee)
 	dossierVocaux string       // vocaux reçus (défaut : data/vocaux)
@@ -233,6 +238,7 @@ type Parametres struct {
 	VoixNom           string          `json:"voix_nom"`
 	VoixVitesse       float64         `json:"voix_vitesse"`
 	VoixAuto          bool            `json:"voix_auto"`
+	VoixContinuer     bool            `json:"voix_continuer"`
 	MetaOuverte       bool            `json:"meta_ouverte"`
 	Raisonnement      map[string]bool `json:"raisonnement"`
 }
@@ -244,7 +250,7 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
-		NavigateurDirect: true, VoixVitesse: 1.0, Raisonnement: map[string]bool{},
+		NavigateurDirect: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{},
 	}
 }
 
@@ -657,6 +663,12 @@ func (a *App) EnvoyerMessage(texte string) {
 	a.envoyer(map[string]any{"name": "send", "texte": texte})
 }
 
+// EnvoyerMessageVocal : même chemin qu'un message tapé, consigne vocale
+// pour ce tour seulement côté pont (lot 14n).
+func (a *App) EnvoyerMessageVocal(texte string) {
+	a.envoyer(map[string]any{"name": "send", "texte": texte, "vocal": true})
+}
+
 // Arreter interrompt le tour en cours (commande stop du pont).
 func (a *App) Arreter() {
 	a.envoyer(map[string]any{"name": "stop"})
@@ -1062,6 +1074,9 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["voix_auto"].(bool); ok {
 		p.VoixAuto = v
+	}
+	if v, ok := d["voix_continuer"].(bool); ok {
+		p.VoixContinuer = v
 	}
 	if v, ok := d["meta_ouverte"].(bool); ok {
 		p.MetaOuverte = v

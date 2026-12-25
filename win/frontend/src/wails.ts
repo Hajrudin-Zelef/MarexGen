@@ -176,6 +176,10 @@ interface AppWails {
   SupprimerRappel(id: string): Promise<void>
   Raccourci(): Promise<{ valeur?: string; erreur?: string }>
   DefinirRaccourci(texte: string): Promise<{ valeur?: string; erreur?: string }>
+  RaccourciParler(): Promise<{ valeur?: string; erreur?: string }>
+  DefinirRaccourciParler(texte: string): Promise<{ valeur?: string; erreur?: string }>
+  EnvoyerMessageVocal(texte: string): Promise<void>
+  ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
   quitter(): void
   actualiser(): void
 }
@@ -330,6 +334,10 @@ export const app: AppWails = {
   SupprimerRappel: (id) => bindings().SupprimerRappel(id),
   Raccourci: () => bindings().Raccourci(),
   DefinirRaccourci: (texte) => bindings().DefinirRaccourci(texte),
+  RaccourciParler: () => bindings().RaccourciParler(),
+  DefinirRaccourciParler: (texte) => bindings().DefinirRaccourciParler(texte),
+  EnvoyerMessageVocal: (texte) => bindings().EnvoyerMessageVocal(texte),
+  ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),
   quitter: () => {
     const runtime = window.runtime
     if (!runtime?.Quit) {

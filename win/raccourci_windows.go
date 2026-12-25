@@ -28,12 +28,13 @@ var (
 )
 
 const (
-	idRaccourci = 0x4D47 // « MG »
-	wmHotkey    = 0x0312
-	wmQuit      = 0x0012
-	wmUser      = 0x0400
-	pmNoRemove  = 0x0000
-	modNoRepeat = 0x4000
+	idRaccourci       = 0x4D47 // « MG » panneau compact
+	idRaccourciParler = 0x4D48 // « MH » parler à SAM
+	wmHotkey          = 0x0312
+	wmQuit            = 0x0012
+	wmUser            = 0x0400
+	pmNoRemove        = 0x0000
+	modNoRepeat       = 0x4000
 )
 
 type msgWin struct {
@@ -47,12 +48,13 @@ type msgWin struct {
 }
 
 type raccourciWindows struct {
+	id   int32
 	mu   sync.Mutex
 	tid  uint32
 	fini chan struct{}
 }
 
-func nouveauRaccourciGlobal() RaccourciGlobal { return &raccourciWindows{} }
+func nouveauRaccourciGlobal(id int32) RaccourciGlobal { return &raccourciWindows{id: id} }
 
 func (r *raccourciWindows) Enregistrer(modificateurs, touche uint32, rappel func()) error {
 	r.Retirer()
@@ -64,7 +66,7 @@ func (r *raccourciWindows) Enregistrer(modificateurs, touche uint32, rappel func
 		var m msgWin
 		// Crée la file de messages du thread avant que Retirer puisse y poster.
 		procPeekMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, wmUser, wmUser, pmNoRemove)
-		ok, _, err := procRegisterHotKey.Call(0, idRaccourci, uintptr(modificateurs|modNoRepeat), uintptr(touche))
+		ok, _, err := procRegisterHotKey.Call(0, uintptr(r.id), uintptr(modificateurs|modNoRepeat), uintptr(touche))
 		if ok == 0 {
 			resultat <- fmt.Errorf("raccourci déjà utilisé par une autre application (%v)", err)
 			return
@@ -78,11 +80,11 @@ func (r *raccourciWindows) Enregistrer(modificateurs, touche uint32, rappel func
 			if int32(ret) <= 0 { // 0 = WM_QUIT, -1 = erreur
 				break
 			}
-			if m.message == wmHotkey && m.wParam == idRaccourci && rappel != nil {
+			if m.message == wmHotkey && m.wParam == uintptr(r.id) && rappel != nil {
 				go rappel() // jamais de travail dans la boucle de messages
 			}
 		}
-		procUnregisterHotKey.Call(0, idRaccourci)
+		procUnregisterHotKey.Call(0, uintptr(r.id))
 	}()
 	return <-resultat
 }

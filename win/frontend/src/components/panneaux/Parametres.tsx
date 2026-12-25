@@ -237,6 +237,18 @@ function SamParle({
         </button>
         <Note>Désactivé par défaut : SAM lit chaque réponse à la fin du tour.</Note>
       </div>
+      <RaccourciParler />
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-pressed={parametres.voix_continuer !== false}
+          onClick={() => surParametre('voix_continuer', parametres.voix_continuer === false)}
+        >
+          Continuer la conversation
+        </button>
+        <Note>Après une réponse lue à voix haute, SAM réécoute 8 secondes.</Note>
+      </div>
       <div className="parametres-champ">
         <button type="button" onClick={essayer}>
           Essayer
@@ -1146,5 +1158,42 @@ function MoteursRecherche({ parametres, surParametre }: {
         )
       })}
     </>
+  )
+}
+
+function RaccourciParler() {
+  const [valeur, setValeur] = useState('')
+  const [saisie, setSaisie] = useState<string | null>(null)
+  const [erreur, setErreur] = useState('')
+  useEffect(() => {
+    let vivant = true
+    app.RaccourciParler().then((r) => {
+      if (!vivant) return
+      setValeur(r.valeur ?? '')
+      setErreur(r.erreur ?? '')
+    }).catch(() => undefined)
+    return () => { vivant = false }
+  }, [])
+  const appliquer = (texte: string) => {
+    app.DefinirRaccourciParler(texte).then((r) => {
+      setValeur(r.valeur ?? '')
+      setErreur(r.erreur ?? '')
+      setSaisie(null)
+    }).catch((e: unknown) => setErreur(e instanceof Error ? e.message : 'raccourci impossible'))
+  }
+  return (
+    <div className="parametres-champ">
+      <label className="parametres-label" htmlFor="raccourci-parler">
+        Raccourci « Parler à SAM »
+      </label>
+      <div>
+        <input id="raccourci-parler" value={saisie ?? valeur}
+          onChange={(e) => setSaisie(e.target.value)} />
+        <button type="button" onClick={() => appliquer(saisie ?? valeur)}>Appliquer</button>
+        <button type="button" disabled={!valeur} onClick={() => appliquer('')}>Désactiver</button>
+      </div>
+      <Note>{valeur ? `Actif : ${valeur}` : 'Raccourci désactivé.'}</Note>
+      {erreur && <p className="parametres-note" role="status">{erreur}</p>}
+    </div>
   )
 }

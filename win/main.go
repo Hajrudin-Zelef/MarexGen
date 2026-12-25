@@ -209,7 +209,8 @@ func main() {
 	}
 	// Lot 12 : raccourci global (afficher/cacher le panneau compact) et
 	// rappels (bulles à l'heure dite, toujours affichées).
-	app.raccourci = nouveauRaccourciGlobal()
+	app.raccourci = nouveauRaccourciGlobal(idRaccourci)
+	app.raccourciParler = nouveauRaccourciGlobal(idRaccourciParler)
 	app.surRaccourci = func() {
 		if !app.fenetre.estCache() && app.fenetre.modeActuel() == modeCompact {
 			cacher()
@@ -229,6 +230,44 @@ func main() {
 		collecteur := systeme.NouveauCollecteur(source, filepath.Join(dossierApp, "systeme"),
 			func(titre, corps string) { app.notifieur.Notifier(titre, corps) })
 		collecteur.Demarrer(stopSysteme)
+	}
+	// Lot 14n : « Parler à SAM » — cachée : petite barre mini sans voler
+	// le focus autant que Wails le permet ; ouverte : taille gardée.
+	app.surParler = func() {
+		cacheAvant := app.fenetre.estCache()
+		modeAvant := app.fenetre.modeActuel()
+		app.mu.Lock()
+		verrouille := app.motDePasse == ""
+		app.mu.Unlock()
+		if cacheAvant && verrouille {
+			// Écran de connexion : fenêtre complète, pas la barre mini.
+			app.DefinirMode(modeComplet)
+			afficher()
+		} else if cacheAvant {
+			app.DefinirMode(modeMini)
+			if !afficherSansFocus() {
+				if ctx := relais.contexte(); ctx != nil {
+					runtime.WindowShow(ctx)
+				}
+			}
+			app.fenetre.definirCache(false)
+		}
+		if verrouille {
+			relais.Emit("parler:verrouille", map[string]any{
+				"cacheAvant": cacheAvant, "modeAvant": modeAvant})
+			return
+		}
+		relais.Emit("parler:appui", map[string]any{
+			"cacheAvant": cacheAvant, "modeAvant": modeAvant})
+	}
+	app.surParlerTermine = func(cacheAvant bool, modeAvant string) {
+		// Toujours restaurer le mode d'avant ; cacher seulement si cachée.
+		if modeAvant == modeComplet || modeAvant == modeCompact || modeAvant == modeMini {
+			app.DefinirMode(modeAvant)
+		}
+		if cacheAvant {
+			cacher()
+		}
 	}
 	app.surAfficherCompact = func() {
 		app.BasculerCompact(true) // réduire AVANT d'afficher : pas de flash plein écran
@@ -284,12 +323,20 @@ func main() {
 					app.BasculerCompact(app.fenetre.modeActuel() != modeCompact)
 					afficher()
 				},
+				parler: func() {
+					if app.surParler != nil {
+						app.surParler()
+					}
+				},
 			})
 		},
 		OnShutdown: func(ctx context.Context) {
 			stopSystemeOnce.Do(func() { close(stopSysteme) })
 			if app.raccourci != nil {
 				app.raccourci.Retirer()
+			}
+			if app.raccourciParler != nil {
+				app.raccourciParler.Retirer()
 			}
 			app.sauverFenetre() // si on quitte en mode compact
 			app.Fermer()        // termine le relais (contrat de fermeture Evenements())

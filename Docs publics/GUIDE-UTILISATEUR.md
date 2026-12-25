@@ -427,3 +427,10 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - Au-dessus de la réponse, un bouton discret « Raisonnement · 3 s » (seulement si un raisonnement a vraiment été reçu) rouvre celui de cette réponse, y compris après réouverture de la session. Clic dans le vide, Échap ou croix ferment ; Échap ferme la colonne avant d'arrêter la voix ou le tour.
 - Le raisonnement est enregistré avec la session, à part des messages (20 000 caractères par réponse, 50 réponses au plus) : jamais renvoyé au modèle, jamais dans la copie, le partage ni la voix. Après un Stop ou une erreur, ce qui a été reçu reste consultable.
 - Les tirets « Mes demandes » sont horizontaux et suivent la couleur d'accent du thème (visible = pleine et plus large), en clair comme en sombre.
+
+## Parler à SAM (lot 14n)
+
+- Raccourci global **Ctrl+Alt+Espace** par défaut (modifiable ou désactivable dans Paramètres > Voix), ou entrée « Parler à SAM » dans le menu de l'icône. Fenêtre cachée : la petite barre s'affiche ; ouverte : elle garde sa taille. À la fin, la fenêtre revient comme avant.
+- SAM écoute (Hex transcrit), la fin de phrase est détectée après 1,5 s de silence ; deuxième appui = terminer, Échap ou croix = annuler, rien entendu en 8 s = arrêt sans envoi, 60 s maximum. La barre dit « Je t'écoute », « Je transcris », « Je réfléchis », « Je réponds » ou « Attend ton accord », avec un voyant de niveau.
+- La réponse est lue à voix haute, courte et faite pour être écoutée. Après la réponse, SAM réécoute 8 secondes si « Continuer la conversation » est actif (Paramètres > Voix) ; « merci » ou « stop » seuls le rendorment.
+- Sécurité : aucune autorisation, aucun mot de passe, aucune commande « / » ne passe par la voix. Un accord se donne au clic à l'écran. Coffre verrouillé : SAM demande de déverrouiller d'abord, rien n'est écouté.

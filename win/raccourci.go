@@ -18,6 +18,7 @@ import (
 // Enregistré dans <données>/raccourci.json.
 
 const raccourciDefaut = "Ctrl+Espace"
+const raccourciParlerDefaut = "Ctrl+Alt+Espace"
 
 // Modificateurs RegisterHotKey.
 const (
@@ -107,44 +108,85 @@ func codeTouche(cle string) (uint32, string, error) {
 
 type fichierRaccourci struct {
 	Raccourci *string `json:"raccourci"`
+	Parler    *string `json:"parler,omitempty"`
+}
+
+func (a *App) lireFichierRaccourci() fichierRaccourci {
+	brut, err := os.ReadFile(filepath.Join(a.dossierDonnees(), "raccourci.json"))
+	if err != nil {
+		return fichierRaccourci{}
+	}
+	var f fichierRaccourci
+	if json.Unmarshal(brut, &f) != nil {
+		return fichierRaccourci{}
+	}
+	return f
+}
+
+func (a *App) ecrireFichierRaccourci(f fichierRaccourci) {
+	brut, _ := json.Marshal(f)
+	if err := systeme.EcrireAtomique(filepath.Join(a.dossierDonnees(), "raccourci.json"), brut); err != nil {
+		log.Printf("raccourci.json : %v", err)
+	}
 }
 
 // raccourciEnregistre : valeur de raccourci.json, défaut si absent/illisible.
 func (a *App) raccourciEnregistre() string {
-	brut, err := os.ReadFile(filepath.Join(a.dossierDonnees(), "raccourci.json"))
-	if err != nil {
-		return raccourciDefaut
-	}
-	var f fichierRaccourci
-	if json.Unmarshal(brut, &f) != nil || f.Raccourci == nil {
+	f := a.lireFichierRaccourci()
+	if f.Raccourci == nil {
 		return raccourciDefaut
 	}
 	return *f.Raccourci
 }
 
+// raccourciParlerEnregistre : ancien fichier sans « parler » = défaut.
+func (a *App) raccourciParlerEnregistre() string {
+	f := a.lireFichierRaccourci()
+	if f.Parler == nil {
+		return raccourciParlerDefaut
+	}
+	return *f.Parler
+}
+
 // appliquerRaccourci : (ré)enregistre auprès du système. Texte vide =
 // désactivé. Rend la forme canonique.
-func (a *App) appliquerRaccourci(texte string) (string, error) {
-	if a.raccourci == nil {
+func appliquerRaccourciSur(instance RaccourciGlobal, texte string, rappel func()) (string, error) {
+	if instance == nil {
 		return "", errors.New("raccourci global indisponible sur ce système")
 	}
 	texte = strings.TrimSpace(texte)
 	if texte == "" {
-		a.raccourci.Retirer()
+		instance.Retirer()
 		return "", nil
 	}
 	mods, touche, canon, err := analyserRaccourci(texte)
 	if err != nil {
 		return "", err
 	}
-	if err := a.raccourci.Enregistrer(mods, touche, func() {
-		if a.surRaccourci != nil {
-			a.surRaccourci()
+	if err := instance.Enregistrer(mods, touche, func() {
+		if rappel != nil {
+			rappel()
 		}
 	}); err != nil {
 		return "", err
 	}
 	return canon, nil
+}
+
+func (a *App) appliquerRaccourci(texte string) (string, error) {
+	return appliquerRaccourciSur(a.raccourci, texte, func() {
+		if a.surRaccourci != nil {
+			a.surRaccourci()
+		}
+	})
+}
+
+func (a *App) appliquerRaccourciParler(texte string) (string, error) {
+	return appliquerRaccourciSur(a.raccourciParler, texte, func() {
+		if a.surParler != nil {
+			a.surParler()
+		}
+	})
 }
 
 // demarrerRaccourci : au démarrage (main) — échec journalisé et gardé
@@ -156,6 +198,14 @@ func (a *App) demarrerRaccourci() {
 	if err != nil {
 		a.erreurRaccourci = err.Error()
 		log.Printf("raccourci global : %v", err)
+	}
+	a.mu.Unlock()
+	canonParler, errParler := a.appliquerRaccourciParler(a.raccourciParlerEnregistre())
+	a.mu.Lock()
+	a.raccourciParlerActif, a.erreurRaccourciParler = canonParler, ""
+	if errParler != nil {
+		a.erreurRaccourciParler = errParler.Error()
+		log.Printf("raccourci parler : %v", errParler)
 	}
 	a.mu.Unlock()
 }
@@ -177,7 +227,14 @@ func (a *App) DefinirRaccourci(texte string) Resultat {
 	defer a.raccourciMu.Unlock()
 	a.mu.Lock()
 	ancien := a.raccourciActif
+	actifParler := a.raccourciParlerActif
 	a.mu.Unlock()
+	if texte != "" {
+		if _, _, canonVise, errAnalyse := analyserRaccourci(texte); errAnalyse == nil &&
+			canonVise != "" && canonVise == actifParler {
+			return Resultat{Valeur: ancien, Erreur: "ce raccourci est déjà celui de « Parler à SAM »"}
+		}
+	}
 	canon, err := a.appliquerRaccourci(texte)
 	if err != nil {
 		if ancien != "" {
@@ -190,12 +247,65 @@ func (a *App) DefinirRaccourci(texte string) Resultat {
 		a.mu.Unlock()
 		return Resultat{Valeur: ancien, Erreur: err.Error()}
 	}
-	brut, _ := json.Marshal(fichierRaccourci{Raccourci: &canon})
-	if err := systeme.EcrireAtomique(filepath.Join(a.dossierDonnees(), "raccourci.json"), brut); err != nil {
-		log.Printf("raccourci.json : %v", err)
-	}
+	f := a.lireFichierRaccourci()
+	f.Raccourci = &canon
+	a.ecrireFichierRaccourci(f)
 	a.mu.Lock()
 	a.raccourciActif, a.erreurRaccourci = canon, ""
 	a.mu.Unlock()
 	return Resultat{Valeur: canon}
+}
+
+// RaccourciParler : binding — raccourci « Parler à SAM » actif ou erreur.
+func (a *App) RaccourciParler() Resultat {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.erreurRaccourciParler != "" {
+		return Resultat{Valeur: a.raccourciParlerActif, Erreur: a.erreurRaccourciParler}
+	}
+	return Resultat{Valeur: a.raccourciParlerActif}
+}
+
+// DefinirRaccourciParler : change (ou désactive avec "") le raccourci
+// « Parler à SAM ». Refus s'il est identique au premier ou déjà pris.
+func (a *App) DefinirRaccourciParler(texte string) Resultat {
+	a.raccourciMu.Lock()
+	defer a.raccourciMu.Unlock()
+	a.mu.Lock()
+	ancien := a.raccourciParlerActif
+	actifPremier := a.raccourciActif
+	a.mu.Unlock()
+	if texte != "" {
+		if _, _, canonVise, errAnalyse := analyserRaccourci(texte); errAnalyse == nil &&
+			canonVise != "" && canonVise == actifPremier {
+			return Resultat{Valeur: ancien, Erreur: "ce raccourci est déjà celui du panneau compact"}
+		}
+	}
+	canon, err := a.appliquerRaccourciParler(texte)
+	if err != nil {
+		if ancien != "" {
+			if _, errRetour := a.appliquerRaccourciParler(ancien); errRetour != nil {
+				ancien = ""
+			}
+		}
+		a.mu.Lock()
+		a.raccourciParlerActif = ancien
+		a.mu.Unlock()
+		return Resultat{Valeur: ancien, Erreur: err.Error()}
+	}
+	f := a.lireFichierRaccourci()
+	f.Parler = &canon
+	a.ecrireFichierRaccourci(f)
+	a.mu.Lock()
+	a.raccourciParlerActif, a.erreurRaccourciParler = canon, ""
+	a.mu.Unlock()
+	return Resultat{Valeur: canon}
+}
+
+// ParlerTermine : binding frontend — remet la fenêtre comme avant l'appui
+// « Parler à SAM » (cachée si elle l'était, mode d'origine restauré).
+func (a *App) ParlerTermine(cacheAvant bool, modeAvant string) {
+	if a.surParlerTermine != nil {
+		a.surParlerTermine(cacheAvant, modeAvant)
+	}
 }

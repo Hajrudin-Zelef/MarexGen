@@ -126,3 +126,54 @@ func TestRaccourciDemarrageEchecVisibleEtSansSysteme(t *testing.T) {
 		t.Fatal("sans système : erreur attendue")
 	}
 }
+
+func TestRaccourciParlerDeuxEnsembleEtAncienFichier(t *testing.T) {
+	app, _, _, _ := nouvelleAppDeTest(t)
+	app.dossierApp = t.TempDir()
+	// Ancien fichier sans « parler » : défaut Ctrl+Alt+Espace.
+	if err := os.WriteFile(filepath.Join(app.dossierApp, "raccourci.json"),
+		[]byte(`{"raccourci":"Ctrl+Espace"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	faux1, faux2 := &fauxRaccourci{}, &fauxRaccourci{}
+	app.raccourci, app.raccourciParler = faux1, faux2
+	appels, appelsParler := 0, 0
+	app.surRaccourci = func() { appels++ }
+	app.surParler = func() { appelsParler++ }
+	app.demarrerRaccourci()
+	if r := app.Raccourci(); r.Valeur != "Ctrl+Espace" || faux1.actif != 0x20 {
+		t.Fatalf("premier : %+v", r)
+	}
+	if r := app.RaccourciParler(); r.Valeur != "Ctrl+Alt+Espace" || faux2.actif != 0x20 {
+		t.Fatalf("parler défaut : %+v (actif %x)", r, faux2.actif)
+	}
+	faux1.rappel()
+	faux2.rappel()
+	if appels != 1 || appelsParler != 1 {
+		t.Fatal("les deux raccourcis doivent vivre ensemble")
+	}
+	// Même touche que le premier : refus clair, rien ne change.
+	if r := app.DefinirRaccourciParler("Ctrl+Espace"); r.Erreur == "" ||
+		r.Valeur != "Ctrl+Alt+Espace" {
+		t.Fatalf("identique au premier : %+v", r)
+	}
+	if r := app.DefinirRaccourci("Ctrl+Alt+Espace"); r.Erreur == "" {
+		t.Fatalf("identique à parler : %+v", r)
+	}
+	// Déjà pris par une autre app : refus, ancien remis.
+	faux2.refuser = map[uint32]bool{'K': true}
+	if r := app.DefinirRaccourciParler("Ctrl+K"); r.Erreur == "" ||
+		r.Valeur != "Ctrl+Alt+Espace" {
+		t.Fatalf("déjà pris : %+v", r)
+	}
+	// Désactivable, relu tel quel, premier intact dans le fichier.
+	if r := app.DefinirRaccourciParler(""); r.Valeur != "" || r.Erreur != "" {
+		t.Fatalf("désactivé : %+v", r)
+	}
+	if v := app.raccourciParlerEnregistre(); v != "" {
+		t.Fatalf("désactivé relu : %q", v)
+	}
+	if v := app.raccourciEnregistre(); v != "Ctrl+Espace" {
+		t.Fatalf("premier perdu : %q", v)
+	}
+}

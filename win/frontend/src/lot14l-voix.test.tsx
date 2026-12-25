@@ -14,6 +14,8 @@ vi.mock('./wails', () => ({
   app: {
     OuvrirReglagesVocaux: vi.fn(async () => ({ valeur: 'ms-settings:speech' })),
     OuvrirLien: vi.fn(async () => undefined),
+    RaccourciParler: vi.fn(async () => ({ valeur: 'Ctrl+Alt+Espace' })),
+    DefinirRaccourciParler: vi.fn(async (t: string) => ({ valeur: t })),
   },
   souscrire: vi.fn(),
 }))

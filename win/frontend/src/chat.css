@@ -2760,7 +2760,7 @@
 .conversation { position: relative; }
 .conversation:has(.mes-demandes) .flux { padding-right: 60px; }
 .mes-demandes {
-  position: absolute; top: 18px; bottom: 18px; right: 10px;
+  position: absolute; top: 52px; bottom: 18px; right: 10px;
   width: 24px; z-index: 2; display: flex; justify-content: center;
 }
 .mes-demandes-tirets {
@@ -2835,3 +2835,31 @@
   word-break: break-word; font-size: 13px; line-height: 1.55;
   color: var(--texte-secondaire);
 }
+
+/* Lot 14n : barre « Parler à SAM ». */
+.barre-parler {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px;
+  z-index: 60; display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-radius: 999px;
+  background: var(--surface-elevee, var(--surface)); color: var(--texte);
+  border: 1px solid var(--bordure); box-shadow: 0 12px 34px rgb(0 0 0 / 30%);
+  font-size: 13px;
+}
+.barre-parler-niveau {
+  width: 64px; height: 6px; border-radius: 3px; background: var(--bordure);
+  overflow: hidden;
+}
+.barre-parler-niveau > span {
+  display: block; height: 100%; background: var(--accent);
+  transition: width 100ms linear;
+}
+.barre-parler button {
+  font: inherit; background: transparent; border: 0; color: inherit; cursor: pointer;
+}
+
+.mini-croix-parler {
+  position: absolute; top: 4px; right: 6px; z-index: 2;
+  font: inherit; background: transparent; border: 0; cursor: pointer;
+  color: var(--texte); padding: 4px 6px;
+}
+.ecran-mini { position: relative; }

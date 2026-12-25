@@ -1223,6 +1223,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "voix_nom": "",
         "voix_vitesse": 1.0,
         "voix_auto": False,
+        "voix_continuer": True,
         "meta_ouverte": False,
         "raisonnement": {},
     }
@@ -4794,3 +4795,19 @@ def test_l14mbis_raisonnement_secret_coupe_masque_et_enregistre(tmp_path):
     enregistre = p.session_active["raisonnements"]["d-x-1"]["texte"]
     assert secret not in enregistre and "…" in enregistre
     assert p.session_active["messages"] == []
+
+
+def test_14n_consigne_vocale_tour_seulement(pont):
+    """Lot 14n : consigne vocale sur le tour dicté seulement, absente de la
+    session et du tour suivant."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "quelle heure", "vocal": True})
+    p.nom("tour_fin")
+    assert "CONSIGNE VOCALE" in p.interpreter().system_message
+    assert "3 phrases au plus" in p.interpreter().system_message
+    assert "CONSIGNE VOCALE" not in str(p.injection["sessions"].lister())
+    avant = len(p.evenements())
+    p.push({"name": "send", "id": 3, "texte": "et demain"})
+    p.nom("tour_fin", depuis=avant)
+    assert "CONSIGNE VOCALE" not in p.interpreter().system_message

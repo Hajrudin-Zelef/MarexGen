@@ -73,3 +73,18 @@ func opacitePlateforme(pourcent int) error {
 	}
 	return nil
 }
+
+var procShowWindow = user32.NewProc("ShowWindow")
+
+const swShowNoActivate = 4 // SW_SHOWNOACTIVATE
+
+// afficherSansFocus : montre notre fenêtre sans prendre le focus de
+// l'application en cours (lot 14n, barre mini).
+func afficherSansFocus() bool {
+	h, err := notreFenetre()
+	if err != nil {
+		return false
+	}
+	procShowWindow.Call(h, swShowNoActivate)
+	return true
+}

@@ -840,7 +840,7 @@ class Pont:
         with self.verrou_file:
             en_file = self.en_attente > 0
             self.en_attente += 1
-            self.file_tours.put(("tour", texte, commande.get("id")))
+            self.file_tours.put(("tour", (texte, commande.get("vocal") is True), commande.get("id")))
         if en_file:
             self.repondre(commande, file=True)
         else:
@@ -2090,8 +2090,10 @@ class Pont:
                     # posé qu'à l'intérieur de faire_tour (sinon, après une fin
                     # forcée, la boucle repartait sans attendre ce tour).
                     epoque = self.epoque_tour
+                    texte_tour, vocal_tour = charge if isinstance(charge, tuple) else (charge, False)
                     fil = threading.Thread(target=self.faire_tour,
-                                           args=(charge, cid), daemon=True,
+                                           args=(texte_tour, cid), kwargs={"vocal": vocal_tour},
+                                           daemon=True,
                                            name="pont-tour")
                     fil.start()
                     while fil.is_alive() and self.epoque_tour == epoque:
@@ -2845,7 +2847,7 @@ class Pont:
         self.interpreter.system_message += (
             "\n\nCONSIGNES APP :\n" + "\n".join("- " + l for l in lignes))
 
-    def faire_tour(self, texte, cid=None, resume=False):
+    def faire_tour(self, texte, cid=None, resume=False, vocal=False):
         self.mode_tour = self.parametres.get("mode_agent") or "agent"
         self.tour_actif = True
         self.tour_thread = threading.get_ident()
@@ -2882,6 +2884,20 @@ class Pont:
             agent_chat.appliquer_prompt(self.interpreter)
             self.plafonner_souvenirs()
             self.appliquer_consignes_app()
+            if self.interpreter is not None:
+                # Retire une éventuelle consigne vocale du tour précédent.
+                marqueur = "\n\nCONSIGNE VOCALE (ce tour seulement)"
+                if marqueur in self.interpreter.system_message:
+                    self.interpreter.system_message = \
+                        self.interpreter.system_message.split(marqueur)[0]
+            if vocal and self.interpreter is not None:
+                # Lot 14n : consigne de ce tour seulement — prompt système
+                # reconstruit à chaque tour, jamais affichée ni enregistrée.
+                self.interpreter.system_message += (
+                    "\n\nCONSIGNE VOCALE (ce tour seulement) : la demande a été "
+                    "dictée et ta réponse sera lue à voix haute. Réponse courte "
+                    "faite pour être écoutée, 3 phrases au plus sauf si "
+                    "l'utilisateur veut plus de détail, pas de tableau.")
             avant = len(self.historique)
             agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                      self.voyant, self.historique)

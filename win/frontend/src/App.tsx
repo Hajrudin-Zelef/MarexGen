@@ -91,6 +91,31 @@ export default function App() {
     }
   }, [])
 
+  // Lot 14n : coffre verrouillé, « Parler à SAM » dit de déverrouiller,
+  // rien n'est écouté (la fenêtre s'est ouverte côté Go).
+  useEffect(() => {
+    try {
+      return souscrire('parler:verrouille', (d: { cacheAvant?: boolean; modeAvant?: string }) => {
+        if (connecteRef.current) return
+        try {
+          const synth = window.speechSynthesis
+          if (synth) {
+            const voix = synth.getVoices().find((v) => v.lang.toLowerCase().startsWith('fr'))
+            const u = new SpeechSynthesisUtterance("Déverrouille-moi d'abord.")
+            if (voix) u.voice = voix
+            u.lang = 'fr-FR'
+            synth.speak(u)
+          }
+        } catch { /* voix indisponible : l'écran de connexion est là */ }
+        void app.ParlerTermine(false, d?.modeAvant ?? 'complet').catch(() => undefined)
+      })
+    } catch {
+      return undefined
+    }
+    // Re-posé à chaque connexion/déconnexion : EventsOff de Chat retire
+    // tous les écouteurs du nom au démontage.
+  }, [])
+
   useEffect(() => {
     if (!reprise) return
     let vivant = true

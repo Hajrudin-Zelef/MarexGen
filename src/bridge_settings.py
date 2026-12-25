@@ -46,6 +46,7 @@ CLES = (
     "voix_nom",
     "voix_vitesse",
     "voix_auto",
+    "voix_continuer",
     "meta_ouverte",
     "raisonnement",
 )
@@ -173,6 +174,7 @@ def parametres_defaut() -> dict:
         "voix_nom": "",             # lot 14l : voix choisie ("" = automatique)
         "voix_vitesse": 1.0,        # lot 14l : vitesse 0.7 à 1.5
         "voix_auto": False,         # lot 14l : lire les réponses (défaut non)
+        "voix_continuer": True,     # lot 14n : continuer la conversation vocale
         "meta_ouverte": False,      # lot 14m : ligne de méta dépliée
         "raisonnement": {},         # lot 14m : réglage par "Fournisseur|label"
     }
@@ -262,6 +264,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "voix_nom": _voix_nom(brut.get("voix_nom")),
         "voix_vitesse": _voix_vitesse(brut.get("voix_vitesse")),
         "voix_auto": brut.get("voix_auto") if isinstance(brut.get("voix_auto"), bool) else defauts["voix_auto"],
+        "voix_continuer": brut.get("voix_continuer") if isinstance(brut.get("voix_continuer"), bool) else defauts["voix_continuer"],
         "meta_ouverte": brut.get("meta_ouverte") if isinstance(brut.get("meta_ouverte"), bool) else defauts["meta_ouverte"],
         "raisonnement": _raisonnement(brut.get("raisonnement")),
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),

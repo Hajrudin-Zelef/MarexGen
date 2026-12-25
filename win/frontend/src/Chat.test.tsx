@@ -42,6 +42,10 @@ vi.mock('./wails', () => ({
     RenommerSession: vi.fn(),
     SupprimerSession: vi.fn(),
     NoterReponse: vi.fn(async () => ({ nom: 'ok' })),
+    RaccourciParler: vi.fn(async () => ({ valeur: 'Ctrl+Alt+Espace' })),
+    DefinirRaccourciParler: vi.fn(async (t: string) => ({ valeur: t })),
+    EnvoyerMessageVocal: vi.fn(),
+    ParlerTermine: vi.fn(async () => undefined),
     EnregistrerPartage: vi.fn(async () => ({ valeur: 'C:/sortie.md' })),
     ListerMemoire: vi.fn(),
     Memoriser: vi.fn(),
@@ -5563,5 +5567,253 @@ describe('lot 14m-bis corrections v2', () => {
     await screen.findByText('Réponse sans raisonnement')
     expect(screen.queryByRole('button', { name: /Raisonnement/ })).toBeNull()
     expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull()
+  })
+})
+
+describe('lot 14n : parler à SAM', () => {
+  function appui(cacheAvant = true, modeAvant = 'complet') {
+    const cb = ecouteurs.get('parler:appui')
+    if (!cb) throw new Error('aucun abonné parler:appui')
+    act(() => cb({ cacheAvant, modeAvant }))
+  }
+  async function preparer(transcript: string) {
+    vi.mocked(app.DicteeDemarrer).mockClear().mockResolvedValue({})
+    vi.mocked(app.DicteeArreter).mockClear().mockResolvedValue({ texte: transcript })
+    vi.mocked(app.EnvoyerMessageVocal).mockClear()
+    vi.mocked(app.ParlerTermine).mockClear()
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+    await connecter()
+    await waitFor(() => expect(ecouteurs.has('parler:appui')).toBe(true))
+  }
+
+  it('appui, deuxième appui termine, envoi vocal, réponse, fenêtre remise', async () => {
+    await preparer('quelle heure est-il')
+    appui()
+    expect(await screen.findByText(/Je t'écoute/)).toBeTruthy()
+    await waitFor(() => expect(app.DicteeDemarrer).toHaveBeenCalledOnce())
+    appui() // deuxième appui = terminer
+    await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalledWith('quelle heure est-il'))
+    expect(await screen.findByText('Je réfléchis')).toBeTruthy()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Il est midi.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    expect(await screen.findByText('Je réponds')).toBeTruthy()
+  })
+
+  it('« stop » seul : se rendort sans appeler le modèle, fenêtre remise', async () => {
+    await preparer('stop')
+    appui()
+    await screen.findByText(/Je t'écoute/)
+    appui()
+    await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalledWith(true, 'complet'))
+    expect(app.EnvoyerMessageVocal).not.toHaveBeenCalled()
+  })
+
+  it('commande slash dictée refusée', async () => {
+    await preparer('/hajrudin')
+    appui()
+    await screen.findByText(/Je t'écoute/)
+    appui()
+    expect(await screen.findByText('Les commandes ne passent pas par la voix.')).toBeTruthy()
+    expect(app.EnvoyerMessageVocal).not.toHaveBeenCalled()
+    expect(app.EnvoyerMessage).not.toHaveBeenCalledWith('/hajrudin')
+  })
+
+  it('annulation Échap sans envoi', async () => {
+    await preparer('bonjour')
+    appui()
+    await screen.findByText(/Je t'écoute/)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalled())
+    expect(app.EnvoyerMessageVocal).not.toHaveBeenCalled()
+  })
+
+  it('appui pendant le travail : ne coupe rien', async () => {
+    await preparer('bonjour')
+    emettre('tour_debut')
+    appui(false, 'complet')
+    expect(await screen.findByText('Je suis encore dessus')).toBeTruthy()
+    expect(app.DicteeDemarrer).not.toHaveBeenCalled()
+  })
+
+  it('autorisation : jamais acceptée à la voix, accord à l’écran', async () => {
+    await preparer('oui')
+    appui()
+    await screen.findByText(/Je t'écoute/)
+    appui()
+    await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalledWith('oui'))
+    emettre('tour_debut')
+    emettre('autorisation_demandee', { code: 'x', langage: 'python', permission: 'ecriture', mode: 'agent' })
+    expect(await screen.findByText('Attend ton accord')).toBeTruthy()
+    expect(app.Autoriser).not.toHaveBeenCalled()
+  })
+
+  it('tirets Mes demandes sous le bouton Mode compact (top 52px)', async () => {
+    const fs = await import('node:fs')
+    const css = fs.readFileSync('src/chat.css', 'utf8')
+    expect(css).toMatch(/\.mes-demandes \{\s*\n\s*position: absolute; top: 52px;/)
+  })
+})
+
+describe('lot 14n corrections v2', () => {
+  function appui(cacheAvant = true, modeAvant = 'complet') {
+    const cb = ecouteurs.get('parler:appui')
+    if (!cb) throw new Error('aucun abonné parler:appui')
+    act(() => cb({ cacheAvant, modeAvant }))
+  }
+  async function preparer(transcript: string, disponible = true) {
+    vi.mocked(app.DicteeDemarrer).mockClear().mockResolvedValue({})
+    vi.mocked(app.DicteeArreter).mockClear().mockResolvedValue({ texte: transcript })
+    vi.mocked(app.EnvoyerMessageVocal).mockClear()
+    vi.mocked(app.ParlerTermine).mockClear()
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible })
+    await connecter()
+    await waitFor(() => expect(ecouteurs.has('parler:appui')).toBe(true))
+  }
+  function fauxMicro(niveaux: { valeur: number }) {
+    const flux = { getTracks: () => [{ stop: vi.fn() }] }
+    Object.defineProperty(navigator, 'mediaDevices', {
+      configurable: true,
+      value: { getUserMedia: vi.fn(async () => flux) },
+    })
+    class FauxAudio {
+      createMediaStreamSource() { return { connect: vi.fn() } }
+      createAnalyser() {
+        return {
+          fftSize: 512,
+          getByteTimeDomainData(d: Uint8Array) {
+            d.fill(128 + Math.round(niveaux.valeur * 128))
+          },
+        }
+      }
+      close() { return Promise.resolve() }
+    }
+    Object.defineProperty(window, 'AudioContext', { configurable: true, value: FauxAudio })
+  }
+
+  it('2. 8 s sans parole détectée : transcription quand même, silence = rendort', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      fauxMicro({ valeur: 0 })
+      await preparer('')
+      appui()
+      await screen.findByText(/Je t'écoute/)
+      await act(async () => { vi.advanceTimersByTime(8100) })
+      await waitFor(() => expect(app.DicteeArreter).toHaveBeenCalled())
+      await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalled())
+      expect(app.EnvoyerMessageVocal).not.toHaveBeenCalled()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('3. micro navigateur refusé : pas de coupure à 8 s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      Object.defineProperty(navigator, 'mediaDevices', {
+        configurable: true,
+        value: { getUserMedia: vi.fn(async () => { throw new Error('refusé') }) },
+      })
+      await preparer('bonjour')
+      appui()
+      await screen.findByText(/micro du navigateur refusé/)
+      await act(async () => { vi.advanceTimersByTime(9000) })
+      expect(app.DicteeArreter).not.toHaveBeenCalled()
+      appui() // deuxième appui termine
+      await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalledWith('bonjour'))
+    } finally { vi.useRealTimers() }
+  })
+
+  it('4. tour arrêté : retour au repos, fenêtre remise, demande tapée non lue', async () => {
+    await preparer('bonjour')
+    appui()
+    await screen.findByText(/Je t'écoute/)
+    appui()
+    await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalled())
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Réponse partielle' })
+    emettre('tour_fin', { meta: { repondu: true, arrete: true, code_execute: false, temps: 1 } })
+    await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalledWith(true, 'complet'))
+    expect(screen.queryByText('Je réponds')).toBeNull()
+  })
+
+  it('5. appui pendant le travail et la lecture de « encore dessus » : pas d’écoute', async () => {
+    await preparer('bonjour')
+    emettre('tour_debut')
+    appui(false, 'complet')
+    expect(await screen.findByText('Je suis encore dessus')).toBeTruthy()
+    await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalledWith(false, 'complet'))
+    appui(false, 'complet')
+    expect(app.DicteeDemarrer).not.toHaveBeenCalled()
+  })
+
+  it('6. suite proposée : aucune écoute, « Réponds à l’écran »', async () => {
+    await preparer('oui')
+    emettre('suite_proposee', {})
+    appui(false, 'complet')
+    expect(await screen.findByText("Réponds à l'écran")).toBeTruthy()
+    expect(app.DicteeDemarrer).not.toHaveBeenCalled()
+    expect(app.EnvoyerMessageVocal).not.toHaveBeenCalled()
+  })
+
+  it('7b. autorisation en complet ouvert : pas de réduction en compact', async () => {
+    await preparer('fais le')
+    vi.mocked(app.DefinirMode).mockClear()
+    appui(false, 'complet')
+    await screen.findByText(/Je t'écoute/)
+    appui(false, 'complet')
+    await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalled())
+    emettre('tour_debut')
+    emettre('autorisation_demandee', { code: 'x', langage: 'python', permission: 'ecriture', mode: 'agent' })
+    expect(await screen.findByText('Attend ton accord')).toBeTruthy()
+    expect(app.DefinirMode).not.toHaveBeenCalledWith('compact')
+  })
+
+  it('8. barre mini : croix et voyant de niveau pendant l’écoute', async () => {
+    const niveaux = { valeur: 0.2 }
+    fauxMicro(niveaux)
+    await preparer('bonjour')
+    const cb = ecouteurs.get('fenetre:mode')
+    act(() => cb?.({ mode: 'mini', opacite: 100 }))
+    appui(true, 'mini')
+    expect(await screen.findByRole('button', { name: 'Annuler l’écoute' })).toBeTruthy()
+    await waitFor(() => expect(document.querySelector('.barre-mini .barre-parler-niveau')).toBeTruthy())
+  })
+
+  it('9. Hex absent : message et lien gardés 6 s', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      await preparer('', false)
+      appui()
+      expect(await screen.findByText(/Hex est absent/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: /Paramètres > Voix/ })).toBeTruthy()
+      expect(app.ParlerTermine).not.toHaveBeenCalled()
+      await act(async () => { vi.advanceTimersByTime(6100) })
+      await waitFor(() => expect(app.ParlerTermine).toHaveBeenCalled())
+    } finally { vi.useRealTimers() }
+  })
+
+  it('10. dictée bouton micro en cours : appui refusé, un seul DicteeDemarrer', async () => {
+    await preparer('bonjour')
+    vi.mocked(app.DicteeDemarrer).mockClear()
+    const micro = screen.getByRole('button', { name: /Dicter|micro/i })
+    fireEvent.click(micro)
+    await waitFor(() => expect(app.DicteeDemarrer).toHaveBeenCalledOnce())
+    appui(false, 'complet')
+    expect(await screen.findByText('Le micro est déjà utilisé')).toBeTruthy()
+    expect(app.DicteeDemarrer).toHaveBeenCalledOnce()
+  })
+
+  it('1. faux micro : parler tout de suite puis silence = envoi', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const niveaux = { valeur: 0.25 }
+      fauxMicro(niveaux)
+      await preparer('bonjour tout de suite')
+      appui()
+      await screen.findByText(/Je t'écoute/)
+      await act(async () => { vi.advanceTimersByTime(600) })
+      niveaux.valeur = 0
+      await act(async () => { vi.advanceTimersByTime(2200) })
+      await waitFor(() => expect(app.EnvoyerMessageVocal).toHaveBeenCalledWith('bonjour tout de suite'))
+    } finally { vi.useRealTimers() }
   })
 })

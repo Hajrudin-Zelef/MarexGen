@@ -27,6 +27,7 @@ import { arreterTousMedias } from './media'
 import { basculerRaisonnement, etatRaisonnement as etatRaisonnementBouton } from './raisonnement'
 import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pauseVoix, reprendre as reprendreVoix, texteALire, aUnMediaAutomatique, LECTURE_DIRECTE, type EtatVoix } from './voix'
 import { texteSansEtapes } from './components/Etapes'
+import { DetecteurSilence, estCommandeSlash, estStopOuMerci } from './parler'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar, { SidebarRail } from './components/Sidebar'
 import PoigneeRedim from './components/PoigneeRedim'
@@ -311,6 +312,21 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [partage, setPartage] = useState<PartageInfo | null>(null)
   const [statutDictee, setStatutDictee] = useState<StatutDictee | null>(null)
   const [dicteeEnCours, setDicteeEnCours] = useState(false)
+  // Lot 14n : « Parler à SAM ».
+  const [etatParler, setEtatParler] = useState<'repos' | 'ecoute' | 'transcription' | 'reflexion' | 'reponse' | 'accord'>('repos')
+  const [messageParler, setMessageParler] = useState('')
+  const [niveauMicro, setNiveauMicro] = useState(0)
+  const etatParlerRef = useRef(etatParler)
+  const fenetreAvantParler = useRef<{ cacheAvant: boolean; modeAvant: string } | null>(null)
+  const parlerTourRef = useRef(false)
+  const fluxMicroRef = useRef<{ arreter: () => void } | null>(null)
+  const minuteursParler = useRef<number[]>([])
+  const enTourRef = useRef(false)
+  const autorisationRef = useRef<DemandeAutorisation | null>(null)
+  const godmodeAttenteRef = useRef(false)
+  const suiteProposeeRef = useRef(false)
+  const dicteeEnCoursRef = useRef(false)
+  const voixEtatRef = useRef('arret')
   const [debutDictee, setDebutDictee] = useState<number | null>(null)
   const [erreurDictee, setErreurDictee] = useState<string | null>(null)
   const [sessionActive, setSessionActive] = useState<string | null>(null)
@@ -741,6 +757,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         // ligne utilisateur l'annonce dans la conversation.
         if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
         envoyer({ type: 'tourDebut' })
+        enTourRef.current = true
         setEnTour(true)
         setSuiteProposee(false)
         setFile((n) => Math.max(0, n - 1))
@@ -844,7 +861,32 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         const reglages = parametresRef.current
         const doitLire = !erreurTourRef.current && meta?.arrete !== true &&
           meta?.repondu !== false && !aUnMediaAutomatique(reponseTexte) &&
-          (reglages.voix_auto === true || voixDemandee)
+          (reglages.voix_auto === true || voixDemandee || parlerTourRef.current)
+        if (parlerTourRef.current) {
+          if (doitLire) {
+            setEtatParler('reponse')
+            setMessageParler('Je réponds')
+            // Voix qui ne démarre pas (aucune voix) : ne pas rester bloqué.
+            window.setTimeout(() => {
+              if (etatParlerRef.current === 'reponse' && parlerTourRef.current && voixEtatRef.current !== 'lecture') {
+                parlerTourRef.current = false
+                setEtatParler('repos')
+                setMessageParler('')
+                const avant = fenetreAvantParler.current
+                fenetreAvantParler.current = null
+                if (avant) void app.ParlerTermine(avant.cacheAvant, avant.modeAvant).catch(() => undefined)
+              }
+            }, 4000)
+          } else {
+            // Arrêté, erreur ou rien à lire : retour au repos, fenêtre remise.
+            parlerTourRef.current = false
+            setEtatParler('repos')
+            setMessageParler('')
+            const avant = fenetreAvantParler.current
+            fenetreAvantParler.current = null
+            if (avant) void app.ParlerTermine(avant.cacheAvant, avant.modeAvant).catch(() => undefined)
+          }
+        }
         if (doitLire) {
           const lu = texteALire(texteSansEtapes([reponseTexte]))
           if (lu) {
@@ -897,14 +939,28 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:godmode', (d: Record<string, unknown>) => {
         setGodmodeActif(Boolean(d.actif))
+        godmodeAttenteRef.current = Boolean(d.attente)
         setGodmodeAttente(Boolean(d.attente))
         if (d.message) setBulleSysteme(String(d.message))
       }),
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
+        suiteProposeeRef.current = true
         setSuiteProposee(true)
       }),
       souscrire('pont:autorisation_demandee', (d: Record<string, unknown>) => {
+        if (parlerTourRef.current) {
+          setEtatParler('accord')
+          setMessageParler('Attend ton accord')
+          const reglages = parametresRef.current
+          lireVoix('parler-sam', "J'ai besoin de ton accord à l'écran.", {
+            voixNom: reglages.voix_nom ?? '', vitesse: reglages.voix_vitesse ?? 1,
+          })
+          const avant = fenetreAvantParler.current
+          if (avant && (avant.cacheAvant || avant.modeAvant === 'mini')) {
+            void app.DefinirMode('compact')
+          }
+        }
         if (modeRef.current === 'mini') {
           setNotifsMini((n) => n + 1)
           setDerniereNotif('Attend ton accord')
@@ -933,6 +989,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           erreurTourRef.current = true
           setEnTour(false)
           if (colonneAuto.current) fermerColonneRaisonnement(false)
+          if (parlerTourRef.current) {
+            parlerTourRef.current = false
+            setEtatParler('repos')
+            setMessageParler(String(d.message ?? 'Le modèle a échoué.'))
+            const reglages = parametresRef.current
+            lireVoix('parler-sam', 'Le modèle a échoué.', {
+              voixNom: reglages.voix_nom ?? '', vitesse: reglages.voix_vitesse ?? 1,
+            })
+            const avant = fenetreAvantParler.current
+            fenetreAvantParler.current = null
+            if (avant) void app.ParlerTermine(avant.cacheAvant, avant.modeAvant).catch(() => undefined)
+          }
         }
       }),
       // §7.6 : l'App Go ré-authentifie automatiquement le pont relancé après
@@ -1600,6 +1668,265 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       })
   }, [dicteeEnCours])
 
+
+  // ── lot 14n : « Parler à SAM » ──
+  useEffect(() => { etatParlerRef.current = etatParler }, [etatParler])
+  useEffect(() => { enTourRef.current = enTour }, [enTour])
+  useEffect(() => { autorisationRef.current = autorisation }, [autorisation])
+  useEffect(() => { godmodeAttenteRef.current = godmodeAttente }, [godmodeAttente])
+  useEffect(() => { suiteProposeeRef.current = suiteProposee }, [suiteProposee])
+  useEffect(() => { dicteeEnCoursRef.current = dicteeEnCours }, [dicteeEnCours])
+  useEffect(() => { voixEtatRef.current = voixEtat.etat }, [voixEtat.etat])
+
+  const direParler = useCallback((texte: string) => {
+    const reglages = parametresRef.current
+    lireVoix('parler-sam', texte, {
+      voixNom: reglages.voix_nom ?? '', vitesse: reglages.voix_vitesse ?? 1,
+    })
+  }, [])
+
+  const nettoyerParler = useCallback(() => {
+    minuteursParler.current.forEach((m) => window.clearTimeout(m))
+    minuteursParler.current = []
+    fluxMicroRef.current?.arreter()
+    fluxMicroRef.current = null
+    setNiveauMicro(0)
+  }, [])
+
+  const terminerParler = useCallback(() => {
+    nettoyerParler()
+    parlerTourRef.current = false
+    setEtatParler('repos')
+    setMessageParler('')
+    const avant = fenetreAvantParler.current
+    fenetreAvantParler.current = null
+    if (avant) void app.ParlerTermine(avant.cacheAvant, avant.modeAvant).catch(() => undefined)
+  }, [nettoyerParler])
+
+  const terminerParlerAvecMessage = useCallback((message: string) => {
+    nettoyerParler()
+    parlerTourRef.current = false
+    setEtatParler('repos')
+    setMessageParler(message)
+    const minuteur = window.setTimeout(() => terminerParler(), 6000)
+    minuteursParler.current.push(minuteur)
+  }, [nettoyerParler, terminerParler])
+
+  const terminerEcouteParler = useCallback(() => {
+    if (etatParlerRef.current !== 'ecoute') return
+    nettoyerParler()
+    setEtatParler('transcription')
+    setMessageParler('Je transcris')
+    void app.DicteeArreter().then((res: ResultatDictee) => {
+      setDicteeEnCours(false)
+      setDebutDictee(null)
+      const texte = (res.texte ?? '').trim()
+      if (res.erreur) {
+        direParler(res.erreur)
+        terminerParlerAvecMessage(res.erreur)
+        return
+      }
+      if (!texte || estStopOuMerci(texte)) {
+        terminerParler()
+        return
+      }
+      if (estCommandeSlash(texte)) {
+        direParler('Les commandes ne passent pas par la voix.')
+        terminerParlerAvecMessage('Les commandes ne passent pas par la voix.')
+        return
+      }
+      if (godmodeAttenteRef.current || suiteProposeeRef.current) {
+        direParler("Réponds à l'écran.")
+        terminerParlerAvecMessage("Réponds à l'écran.")
+        return
+      }
+      parlerTourRef.current = true
+      setEtatParler('reflexion')
+      setMessageParler('Je réfléchis')
+      dernierEnvoiBrut.current = texte
+      app.EnvoyerMessageVocal(texte)
+      envoyer({ type: 'messageUtilisateur', texte })
+    }).catch((e: unknown) => {
+      setDicteeEnCours(false)
+      terminerParlerAvecMessage(e instanceof Error ? e.message : 'transcription impossible')
+    })
+  }, [direParler, envoyer, nettoyerParler, terminerParler, terminerParlerAvecMessage])
+
+  const demarrerEcouteParler = useCallback(() => {
+    if (statutDictee && !statutDictee.disponible) {
+      direParler('Hex est absent. Ouvre les paramètres, section voix.')
+      terminerParlerAvecMessage('Hex est absent : voir Paramètres > Voix.')
+      return
+    }
+    arreterVoix()
+    setEtatParler('ecoute')
+    setMessageParler("Je t'écoute")
+    setDicteeEnCours(true)
+    setDebutDictee(Date.now())
+    void app.DicteeDemarrer().then((res: ResultatDictee) => {
+      if (res.erreur) {
+        setDicteeEnCours(false)
+        direParler(res.erreur)
+        terminerParlerAvecMessage(res.erreur)
+      }
+    }).catch((e: unknown) => {
+      setDicteeEnCours(false)
+      terminerParlerAvecMessage(e instanceof Error ? e.message : 'micro impossible')
+    })
+    // Niveau micro + fin de phrase (audio ni enregistré ni envoyé).
+    const detecteur = new DetecteurSilence()
+    let parle = false
+    const minuteur8 = window.setTimeout(() => {
+      // Rien détecté en 8 s : on transcrit quand même (Hex rend vide si
+      // c'est vraiment du silence, SAM se rendort).
+      if (!parle) terminerEcouteParler()
+    }, 8000)
+    const minuteur60 = window.setTimeout(() => terminerEcouteParler(), 60_000)
+    minuteursParler.current.push(minuteur8, minuteur60)
+    const media = navigator.mediaDevices
+    if (!media?.getUserMedia) {
+      window.clearTimeout(minuteur8)
+      setMessageParler("Je t'écoute — appuie encore pour terminer.")
+      return
+    }
+    void media.getUserMedia({ audio: true }).then((flux) => {
+      if (etatParlerRef.current !== 'ecoute') {
+        flux.getTracks().forEach((t) => t.stop())
+        return
+      }
+      const contexte = new AudioContext()
+      const source = contexte.createMediaStreamSource(flux)
+      const analyseur = contexte.createAnalyser()
+      analyseur.fftSize = 512
+      source.connect(analyseur)
+      const donnees = new Uint8Array(analyseur.fftSize)
+      const intervalle = window.setInterval(() => {
+        analyseur.getByteTimeDomainData(donnees)
+        let somme = 0
+        for (const v of donnees) somme += ((v - 128) / 128) ** 2
+        const niveau = Math.sqrt(somme / donnees.length)
+        setNiveauMicro(Math.min(1, niveau * 4))
+        if (detecteur.mesurer(niveau, Date.now())) terminerEcouteParler()
+        if (detecteur.aParle) parle = true
+      }, 100)
+      fluxMicroRef.current = {
+        arreter: () => {
+          window.clearInterval(intervalle)
+          flux.getTracks().forEach((t) => t.stop())
+          void contexte.close().catch(() => undefined)
+        },
+      }
+    }).catch(() => {
+      window.clearTimeout(minuteur8)
+      setMessageParler("Je t'écoute — micro du navigateur refusé, appuie encore pour terminer.")
+    })
+  }, [direParler, nettoyerParler, statutDictee, terminerEcouteParler, terminerParler, terminerParlerAvecMessage])
+
+  const annulerParler = useCallback(() => {
+    if (etatParlerRef.current === 'ecoute') {
+      nettoyerParler()
+      void app.DicteeArreter().catch(() => undefined)
+      setDicteeEnCours(false)
+    }
+    arreterVoix()
+    terminerParler()
+  }, [nettoyerParler, terminerParler])
+
+  const appuiParler = useCallback((cacheAvant: boolean, modeAvant: string) => {
+    if (!fenetreAvantParler.current) {
+      fenetreAvantParler.current = { cacheAvant, modeAvant }
+    }
+    if (etatParlerRef.current === 'ecoute') {
+      terminerEcouteParler()
+      return
+    }
+    if (godmodeAttenteRef.current || suiteProposeeRef.current) {
+      setMessageParler("Réponds à l'écran")
+      direParler("Réponds à l'écran.")
+      void app.DefinirMode('compact')
+      return
+    }
+    if (autorisationRef.current !== null) {
+      setEtatParler('accord')
+      setMessageParler('Attend ton accord')
+      direParler("J'ai besoin de ton accord à l'écran.")
+      const avant = fenetreAvantParler.current
+      if (avant.cacheAvant || avant.modeAvant === 'mini') void app.DefinirMode('compact')
+      return
+    }
+    // Travail en cours AVANT la parole : « Je suis encore dessus » se lit
+    // pendant le tour, un appui ne doit pas lancer d'écoute.
+    if (enTourRef.current) {
+      direParler('Je suis encore dessus.')
+      if (!parlerTourRef.current) {
+        terminerParler()
+        setMessageParler('Je suis encore dessus')
+      } else {
+        setMessageParler('Je suis encore dessus')
+      }
+      return
+    }
+    if (dicteeEnCoursRef.current) {
+      terminerParlerAvecMessage('Le micro est déjà utilisé')
+      return
+    }
+    if (voixEtat.etat === 'lecture') {
+      arreterVoix()
+      demarrerEcouteParler()
+      return
+    }
+    demarrerEcouteParler()
+  }, [demarrerEcouteParler, direParler, terminerEcouteParler, terminerParler,
+    terminerParlerAvecMessage, voixEtat.etat])
+
+  useEffect(() => {
+    try {
+      return souscrire('parler:appui', (d: { cacheAvant?: boolean; modeAvant?: string }) => {
+        appuiParler(d?.cacheAvant === true, d?.modeAvant ?? 'complet')
+      })
+    } catch {
+      return undefined
+    }
+  }, [appuiParler])
+
+  // Échap annule l'écoute ; fermeture/veille : micro arrêté.
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && etatParlerRef.current === 'ecoute') {
+        e.preventDefault()
+        e.stopPropagation()
+        annulerParler()
+      }
+    }
+    const fermeture = () => {
+      if (etatParlerRef.current === 'ecoute') annulerParler()
+    }
+    window.addEventListener('keydown', touche, true)
+    window.addEventListener('pagehide', fermeture)
+    window.addEventListener('beforeunload', fermeture)
+    return () => {
+      window.removeEventListener('keydown', touche, true)
+      window.removeEventListener('pagehide', fermeture)
+      window.removeEventListener('beforeunload', fermeture)
+    }
+  }, [annulerParler])
+
+  // Suite de conversation : après la réponse lue, réécoute 8 s (jamais
+  // pendant qu'il parle). Sinon, fenêtre remise comme avant.
+  const voixPrecedente = useRef(voixEtat.etat)
+  useEffect(() => {
+    const avant = voixPrecedente.current
+    voixPrecedente.current = voixEtat.etat
+    if (avant !== 'lecture' || voixEtat.etat !== 'arret') return
+    if (etatParlerRef.current !== 'reponse' || !parlerTourRef.current) return
+    parlerTourRef.current = false
+    if (parametresRef.current.voix_continuer !== false) {
+      demarrerEcouteParler()
+    } else {
+      terminerParler()
+    }
+  }, [voixEtat.etat, demarrerEcouteParler, terminerParler])
+
   // ── vocal (mode_audio vocal : l'audio part, SAM transcrit) ──
   function blobVersBase64(blob: Blob): Promise<string> {
     return new Promise((resolve, reject) => {
@@ -1779,13 +2106,22 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         >
           <span className="mini-robot" aria-hidden="true">◉</span>
           <span className={`voyant-compact mini-${etatMini}`} role="status" aria-label={libelleMini} />
-          <span className="mini-texte">{derniereNotif || libelleMini}</span>
+          <span className="mini-texte">{etatParler !== 'repos' ? messageParler : (derniereNotif || libelleMini)}</span>
+          {etatParler === 'ecoute' && (
+            <span className="barre-parler-niveau" aria-hidden="true">
+              <span style={{ width: `${Math.round(niveauMicro * 100)}%` }} />
+            </span>
+          )}
           {notifsMini > 0 && (
             <span className="mini-compteur" aria-label={`${notifsMini} notification(s)`}>
               {notifsMini}
             </span>
           )}
         </button>
+        {etatParler !== 'repos' && (
+          <button type="button" className="mini-croix-parler"
+            aria-label="Annuler l’écoute" onClick={annulerParler}>✕</button>
+        )}
       </div>
     )
   }
@@ -2074,6 +2410,22 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               <p className="panneau-texte">Bientôt disponible.</p>
             )}
           </aside>
+        )}
+        {(etatParler !== 'repos' || messageParler) && (
+          <div className="barre-parler" role="status" aria-label={messageParler}>
+            <span>{messageParler}</span>
+            {etatParler === 'ecoute' && (
+              <span className="barre-parler-niveau" aria-hidden="true">
+                <span style={{ width: `${Math.round(niveauMicro * 100)}%` }} />
+              </span>
+            )}
+            {messageParler.includes('Hex est absent') && (
+              <button type="button" onClick={() => ouvrirSectionParametres('dictee')}>
+                Paramètres &gt; Voix
+              </button>
+            )}
+            <button type="button" aria-label="Annuler l’écoute" onClick={annulerParler}>✕</button>
+          </div>
         )}
         {colonneRaisonnement !== null && raisonnements[colonneRaisonnement] && (
           <aside className="colonne-raisonnement" role="dialog" aria-label="Raisonnement">
