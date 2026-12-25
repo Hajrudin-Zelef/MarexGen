@@ -353,6 +353,50 @@ class Backend:
 PREFIXE_PS = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
               "$OutputEncoding = [Console]::OutputEncoding; $ErrorActionPreference = 'Stop'; ")
 
+_FUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+
+# Table unique des numéros de méthode COM (endpointvolume.h, mmdeviceapi.h,
+# audiopolicy.h, propsys.h) — relevée dans Docs Prive/archives/lot16d-fix.txt.
+COM_INDEX = {
+    "IAudioEndpointVolume_SetScalar": 7,
+    "IAudioEndpointVolume_GetScalar": 9,
+    "IAudioEndpointVolume_SetMute": 14,
+    "IAudioEndpointVolume_GetMute": 15,
+    "IMMDeviceEnumerator_EnumAudioEndpoints": 3,
+    "IMMDeviceEnumerator_GetDefaultAudioEndpoint": 4,
+    "IMMDevice_Activate": 3,
+    "IMMDevice_OpenPropertyStore": 4,
+    "IMMDevice_GetId": 5,
+    "IMMDevice_GetState": 6,
+    "IAudioSessionManager2_GetAudioSessionControl": 3,
+    "IAudioSessionManager2_GetSimpleAudioVolume": 4,
+    "IAudioSessionManager2_GetSessionEnumerator": 5,
+    "IAudioSessionEnumerator_GetCount": 3,
+    "IAudioSessionEnumerator_GetSession": 4,
+    "IAudioSessionControl2_GetProcessId": 14,
+    "IAudioSessionControl2_IsSystemSoundsSession": 15,
+    "ISimpleAudioVolume_SetMasterVolume": 3,
+    "ISimpleAudioVolume_GetMasterVolume": 4,
+    "ISimpleAudioVolume_SetMute": 5,
+    "ISimpleAudioVolume_GetMute": 6,
+    "IMMDeviceCollection_GetCount": 3,
+    "IMMDeviceCollection_Item": 4,
+    "IPropertyStore_GetValue": 5,
+}
+
+
+def _vt(ptr, idx, *argtypes):
+    table = ctypes.cast(ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+                        ctypes.POINTER(ctypes.c_void_p))
+    return _FUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(table[idx])
+
+
+def _release(ptr):
+    if ptr and ptr.value:
+        table = ctypes.cast(ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+                            ctypes.POINTER(ctypes.c_void_p))
+        _FUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(table[2])(ptr)
+
 
 class BackendWindows(Backend):
     def __init__(self):
@@ -646,10 +690,12 @@ try {
                 return {"ferme": True, "force": False, "fenetre": f}
         raise ErreurPC("application encore ouverte après 5 s (proposer de forcer)")
 
+    @contextmanager
     def _audio_com(self):
         from ctypes import wintypes
         class GUID(ctypes.Structure):
-            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
+            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
+                        ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
         def guid(s):
             u = uuid.UUID(s)
             g = GUID()
@@ -660,65 +706,71 @@ try {
         CLSID = guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
         IID_ENUM = guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
         IID_VOL = guid("5CDF2C82-841E-4546-9722-0CF74078229A")
-        self.ole.CoInitialize(None)
+        uninit = False
         enum = ctypes.c_void_p()
-        hr = self.ole.CoCreateInstance(ctypes.byref(CLSID), None, 0x17, ctypes.byref(IID_ENUM), ctypes.byref(enum))
-        if hr != 0 or not enum.value:
-            raise ErreurPC("audio Windows indisponible")
-        def call(ptr, idx, restype, *argtypes):
-            vt = ctypes.cast(ptr, ctypes.POINTER(ctypes.c_void_p))[0]
-            table = ctypes.cast(vt, ctypes.POINTER(ctypes.c_void_p))
-            proto = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)
-            fn = proto(table[idx])
-            return fn(ptr, *([a for a in argtypes] and []) ) if False else fn
-        # GetDefaultAudioEndpoint(eRender=0, eConsole=0)
-        proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))
-        table = ctypes.cast(ctypes.cast(enum, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-        fn = proto(table[4])
         device = ctypes.c_void_p()
-        if fn(enum, 0, 0, ctypes.byref(device)) != 0 or not device.value:
-            raise ErreurPC("sortie audio introuvable")
-        # IMMDevice::Activate(refiid, CLSCTX_ALL=0x17, params, void**)
-        proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))
-        table = ctypes.cast(ctypes.cast(device, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-        fn = proto(table[3])
         vol = ctypes.c_void_p()
-        if fn(device, ctypes.byref(IID_VOL), 0x17, None, ctypes.byref(vol)) != 0 or not vol.value:
-            raise ErreurPC("volume Windows indisponible")
-        return vol
-
-    def _appel_vol(self, vol, idx, restype, *argtypes):
-        table = ctypes.cast(ctypes.cast(vol, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-        fn = ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[idx])
-        return fn
+        try:
+            hr_init = self.ole.CoInitialize(None)
+            if hr_init not in (0, 1):
+                raise ErreurPC("audio Windows indisponible")
+            uninit = True
+            hr = self.ole.CoCreateInstance(ctypes.byref(CLSID), None, 0x17,
+                                           ctypes.byref(IID_ENUM), ctypes.byref(enum))
+            if hr < 0 or not enum.value:
+                raise ErreurPC("audio Windows indisponible")
+            hr = _vt(enum, COM_INDEX["IMMDeviceEnumerator_GetDefaultAudioEndpoint"],
+                     ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
+                enum, 0, 0, ctypes.byref(device))
+            if hr < 0 or not device.value:
+                raise ErreurPC("sortie audio introuvable")
+            hr = _vt(device, COM_INDEX["IMMDevice_Activate"],
+                     ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                     ctypes.POINTER(ctypes.c_void_p))(
+                device, ctypes.byref(IID_VOL), 0x17, None, ctypes.byref(vol))
+            if hr < 0 or not vol.value:
+                raise ErreurPC("volume Windows indisponible")
+            yield vol
+        finally:
+            _release(vol)
+            _release(device)
+            _release(enum)
+            if uninit:
+                self.ole.CoUninitialize()
 
     def volume(self):
         from ctypes import wintypes
-        vol = self._audio_com()
-        val = ctypes.c_float()
-        fn = self._appel_vol(vol, 7, ctypes.c_long, ctypes.POINTER(ctypes.c_float))
-        if fn(vol, ctypes.byref(val)) != 0:
-            raise ErreurPC("lecture du volume refusée")
-        mute = self.wt.BOOL(0)
-        fnm = self._appel_vol(vol, 13, ctypes.c_long, ctypes.POINTER(self.wt.BOOL))
-        fnm(vol, ctypes.byref(mute))
-        return {"volume": int(round(val.value * 100)), "muet": bool(mute.value)}
+        with self._audio_com() as vol:
+            val = ctypes.c_float()
+            hr = _vt(vol, COM_INDEX["IAudioEndpointVolume_GetScalar"],
+                     ctypes.POINTER(ctypes.c_float))(vol, ctypes.byref(val))
+            if hr < 0:
+                raise ErreurPC("lecture du volume refusée")
+            mute = wintypes.BOOL(0)
+            hr = _vt(vol, COM_INDEX["IAudioEndpointVolume_GetMute"],
+                     ctypes.POINTER(wintypes.BOOL))(vol, ctypes.byref(mute))
+            if hr < 0:
+                raise ErreurPC("lecture du muet refusée")
+            return {"volume": int(round(val.value * 100)), "muet": bool(mute.value)}
 
     def regler_volume(self, v):
-        vol = self._audio_com()
-        fn = self._appel_vol(vol, 5, ctypes.c_long, ctypes.c_float)
-        if fn(vol, ctypes.c_float(v / 100.0)) != 0:
-            raise ErreurPC("Windows a refusé le volume")
+        with self._audio_com() as vol:
+            hr = _vt(vol, COM_INDEX["IAudioEndpointVolume_SetScalar"],
+                     ctypes.c_float, ctypes.c_void_p)(
+                vol, ctypes.c_float(v / 100.0), None)
+            if hr < 0:
+                raise ErreurPC("Windows a refusé le volume")
         return self.volume()
 
     def muet(self, etat=None):
-        vol = self._audio_com()
         if etat is None:
-            cur = self.volume()
-            return cur
-        fn = self._appel_vol(vol, 12, ctypes.c_long, self.wt.BOOL)
-        if fn(vol, self.wt.BOOL(1 if etat else 0)) != 0:
-            raise ErreurPC("Windows a refusé le muet")
+            return self.volume()
+        with self._audio_com() as vol:
+            hr = _vt(vol, COM_INDEX["IAudioEndpointVolume_SetMute"],
+                     self.wt.BOOL, ctypes.c_void_p)(
+                vol, self.wt.BOOL(1 if etat else 0), None)
+            if hr < 0:
+                raise ErreurPC("Windows a refusé le muet")
         return self.volume()
 
     def volume_app(self, nom, valeur):

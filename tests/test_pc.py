@@ -1,4 +1,5 @@
 """Lot 16d : outil pc.py, autorisations, plans et retouches."""
+import ctypes
 import json
 import os
 import sys
@@ -190,3 +191,135 @@ def test_avion_et_retour_auto_sans_accuse(monkeypatch, tmp_path):
     with pytest.raises(pc.ErreurPC):
         pc.executer(["wifi", "off"], backend=b, maintenant=now)
     assert b.radio_etat["wifi"] == "on"
+
+
+# ── Lot 16d-fix, point 1 : COM audio ─────────────────────────────────────────
+
+def _fake_com_ptr(callbacks, n=24):
+    """Objet COM minimal : callbacks {index: (restype, argtypes, fn)}."""
+    table = (ctypes.c_void_p * n)()
+    garde = []
+    for idx, (restype, argtypes, fn) in callbacks.items():
+        cb = pc._FUNCTYPE(restype, ctypes.c_void_p, *argtypes)(fn)
+        garde.append(cb)
+        table[idx] = ctypes.cast(cb, ctypes.c_void_p).value
+    enveloppe = ctypes.pointer(ctypes.c_void_p(ctypes.addressof(table)))
+    ptr = ctypes.cast(enveloppe, ctypes.c_void_p)
+    return ptr, (table, garde, enveloppe)
+
+
+def test_point1_table_com_gelée():
+    attendu = {
+        "IAudioEndpointVolume_SetScalar": 7,
+        "IAudioEndpointVolume_GetScalar": 9,
+        "IAudioEndpointVolume_SetMute": 14,
+        "IAudioEndpointVolume_GetMute": 15,
+        "IMMDeviceEnumerator_EnumAudioEndpoints": 3,
+        "IMMDeviceEnumerator_GetDefaultAudioEndpoint": 4,
+        "IMMDevice_Activate": 3,
+        "IMMDevice_OpenPropertyStore": 4,
+        "IMMDevice_GetId": 5,
+        "IMMDevice_GetState": 6,
+        "IAudioSessionManager2_GetAudioSessionControl": 3,
+        "IAudioSessionManager2_GetSimpleAudioVolume": 4,
+        "IAudioSessionManager2_GetSessionEnumerator": 5,
+        "IAudioSessionEnumerator_GetCount": 3,
+        "IAudioSessionEnumerator_GetSession": 4,
+        "IAudioSessionControl2_GetProcessId": 14,
+        "IAudioSessionControl2_IsSystemSoundsSession": 15,
+        "ISimpleAudioVolume_SetMasterVolume": 3,
+        "ISimpleAudioVolume_GetMasterVolume": 4,
+        "ISimpleAudioVolume_SetMute": 5,
+        "ISimpleAudioVolume_GetMute": 6,
+        "IMMDeviceCollection_GetCount": 3,
+        "IMMDeviceCollection_Item": 4,
+        "IPropertyStore_GetValue": 5,
+    }
+    assert pc.COM_INDEX == attendu
+
+
+def test_point1_volume_lit_9_15_et_ecrit_7_14_avec_guid_null():
+    from contextlib import contextmanager
+    import ctypes.wintypes as wt
+    appels = []
+
+    def get_scalar(_p, sortie):
+        sortie[0] = 0.4
+        return 0
+
+    def get_mute(_p, sortie):
+        sortie[0] = 0
+        return 0
+
+    def set_scalar(_p, valeur, guid):
+        appels.append(("set_scalar", float(valeur), guid))
+        return 1  # S_FALSE accepté
+
+    def set_mute(_p, valeur, guid):
+        appels.append(("set_mute", int(valeur), guid))
+        return 1
+
+    vol, garde = _fake_com_ptr({
+        9: (ctypes.c_long, [ctypes.POINTER(ctypes.c_float)], get_scalar),
+        15: (ctypes.c_long, [ctypes.POINTER(wt.BOOL)], get_mute),
+        7: (ctypes.c_long, [ctypes.c_float, ctypes.c_void_p], set_scalar),
+        14: (ctypes.c_long, [wt.BOOL, ctypes.c_void_p], set_mute),
+    })
+    b = object.__new__(pc.BackendWindows)
+    b.wt = wt
+
+    @contextmanager
+    def audio():
+        yield vol
+
+    b._audio_com = audio
+    assert b.volume() == {"volume": 40, "muet": False}
+    assert appels == []
+    b.regler_volume(60)
+    b.muet(True)
+    assert len(appels) == 2 and appels[0][0] == "set_scalar" and abs(appels[0][1] - 0.6) < 1e-6 and appels[0][2] is None and appels[1] == ("set_mute", 1, None)
+
+
+def test_point1_audio_com_release_chaque_objet_et_uninit():
+    import ctypes.wintypes as wt
+    liberes = []
+    uninit = []
+
+    def release(nom):
+        def fn(_p):
+            liberes.append(nom)
+            return 0
+        return (ctypes.c_ulong, [], fn)
+
+    vol, g1 = _fake_com_ptr({2: release("vol")})
+    # Activate reçoit un byref de c_void_p : on écrit la valeur pointée.
+    def activate(_p, _iid, _ctx, _par, sortie):
+        ctypes.cast(sortie, ctypes.POINTER(ctypes.c_void_p))[0] = vol.value
+        return 0
+    device, g2 = _fake_com_ptr({
+        2: release("device"),
+        3: (ctypes.c_long, [ctypes.c_void_p, wt.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], activate),
+    })
+
+    def get_default(_p, _flux, _role, sortie):
+        ctypes.cast(sortie, ctypes.POINTER(ctypes.c_void_p))[0] = device.value
+        return 0
+    enum, g3 = _fake_com_ptr({
+        2: release("enum"),
+        4: (ctypes.c_long, [ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p)], get_default),
+    })
+
+    class FauxOle:
+        def CoInitialize(self, _):
+            return 0
+        def CoUninitialize(self):
+            uninit.append(1)
+        def CoCreateInstance(self, _clsid, _out, _ctx, _iid, sortie):
+            ctypes.cast(sortie, ctypes.POINTER(ctypes.c_void_p))[0] = enum.value
+            return 0
+    b = object.__new__(pc.BackendWindows)
+    b.ole = FauxOle()
+    with b._audio_com() as v:
+        assert v.value == vol.value
+    assert liberes == ["vol", "device", "enum"]
+    assert uninit == [1]
