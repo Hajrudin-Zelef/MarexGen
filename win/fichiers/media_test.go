@@ -310,11 +310,12 @@ func TestMediaYoutubePageMinimaleEtCSP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(url, "http://127.0.0.1:") || !strings.HasSuffix(url, "/youtube/"+id) {
+	if !strings.HasPrefix(url, "http://localhost:") || !strings.HasSuffix(url, "/youtube/"+id) {
 		t.Fatalf("URL YouTube = %q", url)
 	}
 	cible := "/youtube/" + id
-	w := requeteMedia(t, s, "GET", cible, adresse, nil)
+	local := "localhost:" + strings.Split(adresse, ":")[1]
+	w := requeteMedia(t, s, "GET", cible, local, nil)
 	if w.Code != 200 {
 		t.Fatalf("page YouTube : code %d", w.Code)
 	}

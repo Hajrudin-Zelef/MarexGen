@@ -80,7 +80,7 @@ vi.mock('./wails', () => ({
     OuvrirAvec: vi.fn(),
     AfficherDansDossier: vi.fn(),
     MediaUrl: vi.fn(async () => ({ valeur: 'http://127.0.0.1:4321/media/test' })),
-    YoutubeUrl: vi.fn(async () => ({ valeur: 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ' })),
+    YoutubeUrl: vi.fn(async () => ({ valeur: 'http://localhost:4321/youtube/dQw4w9WgXcQ' })),
     LireDansVlc: vi.fn(async () => ({ valeur: '' })),
     VlcDisponible: vi.fn(async () => true),
     CorpusStatut: vi.fn(),
@@ -4542,7 +4542,7 @@ describe('lot 14k : médias, YouTube et lecture automatique', () => {
   })
 
   it('YouTube : id invalide ignoré ; session rouverte sans iframe ni connexion', async () => {
-    vi.mocked(app.YoutubeUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ' })
+    vi.mocked(app.YoutubeUrl).mockReset().mockResolvedValue({ valeur: 'http://localhost:4321/youtube/dQw4w9WgXcQ' })
     await connecter()
     emettre('tour_debut', {})
     emettre('texte_delta', { texte: ':::carte {"type":"youtube","id":"court","titre":"Mauvais"} :::' })
@@ -4565,7 +4565,7 @@ describe('lot 14k : médias, YouTube et lecture automatique', () => {
   })
 
   it('YouTube : lecture auto après un tour en direct, bouton Ouvrir sur YouTube', async () => {
-    vi.mocked(app.YoutubeUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ' })
+    vi.mocked(app.YoutubeUrl).mockReset().mockResolvedValue({ valeur: 'http://localhost:4321/youtube/dQw4w9WgXcQ' })
     await connecter()
     emettre('tour_debut', {})
     emettre('texte_delta', {
@@ -4578,7 +4578,7 @@ describe('lot 14k : médias, YouTube et lecture automatique', () => {
       expect(f).toBeTruthy()
       return f as HTMLIFrameElement
     })
-    expect(iframe.getAttribute('src')).toBe('http://127.0.0.1:4321/youtube/dQw4w9WgXcQ')
+    expect(iframe.getAttribute('src')).toBe('http://localhost:4321/youtube/dQw4w9WgXcQ')
     fireEvent.click(screen.getByRole('button', { name: 'Ouvrir sur YouTube' }))
     expect(app.OuvrirLien).toHaveBeenCalledWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
   })

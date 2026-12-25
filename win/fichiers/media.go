@@ -240,7 +240,9 @@ func (s *ServeurMedia) URLYoutube(id string) (string, error) {
 	if adresse == "" {
 		return "", errors.New("serveur média indisponible")
 	}
-	return "http://" + adresse + "/youtube/" + id, nil
+	// « localhost », pas 127.0.0.1 : YouTube refuse beaucoup de clips (« Cette
+	// vidéo n'est pas disponible ») quand le Referer est une adresse IP nue.
+	return "http://localhost" + strings.TrimPrefix(adresse, "127.0.0.1") + "/youtube/" + id, nil
 }
 
 func (s *ServeurMedia) Handler() http.Handler {
@@ -256,15 +258,17 @@ func (s *ServeurMedia) servir(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "serveur arrêté", http.StatusServiceUnavailable)
 		return
 	}
-	// Host exactement 127.0.0.1:<port> : protection contre le DNS rebinding.
-	if r.Host != fmt.Sprintf("127.0.0.1:%d", port) {
+	// Host exact : protection contre le DNS rebinding. « localhost » ne vaut
+	// que pour la page YouTube, jamais pour les fichiers de l'utilisateur.
+	youtube := strings.HasPrefix(r.URL.Path, "/youtube/")
+	if r.Host != fmt.Sprintf("127.0.0.1:%d", port) && !(youtube && r.Host == fmt.Sprintf("localhost:%d", port)) {
 		http.Error(w, "hôte refusé", http.StatusForbidden)
 		return
 	}
 	switch {
 	case strings.HasPrefix(r.URL.Path, "/media/"):
 		s.servirMedia(w, r, strings.TrimPrefix(r.URL.Path, "/media/"))
-	case strings.HasPrefix(r.URL.Path, "/youtube/"):
+	case youtube:
 		s.servirYoutube(w, r, strings.TrimPrefix(r.URL.Path, "/youtube/"))
 	default:
 		http.NotFound(w, r)

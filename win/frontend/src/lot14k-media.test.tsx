@@ -19,7 +19,7 @@ vi.mock('./wails', () => ({
 }))
 
 const URL_MEDIA = 'http://127.0.0.1:4321/media/jeton123'
-const URL_YT = 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ'
+const URL_YT = 'http://localhost:4321/youtube/dQw4w9WgXcQ'
 let playMock: ReturnType<typeof vi.spyOn>
 let pauseMock: ReturnType<typeof vi.spyOn>
 

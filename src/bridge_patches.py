@@ -21,7 +21,7 @@
   OpenRouter V4.1 Flash 1214 + tarif dans ``OPENROUTER_MODELES``/``PRIX`` — le backend
   ``agent_chat.py`` reste inchangé, ``desappliquer`` restaure liste et tarifs.
 
-``appliquer_patches(agent_chat, emettre, etat_pont)`` remplace les 4 symboles et renvoie
+``appliquer_patches(agent_chat, emettre, etat_pont)`` remplace ces symboles et renvoie
 ``{"desappliquer": ...}`` qui restaure les originaux (identité ``is``) et ferme sans flush
 les ``ThrottleTexte`` restants (aucun minuteur orphelin, aucune émission après coup).
 """
@@ -32,6 +32,7 @@ import weakref
 
 import agent_chat
 from agent_chat import Rendu
+from bridge_appels import avec_reprise
 from bridge_modeles import appliquer as appliquer_modeles
 from bridge_protocol import tronquer_texte_evenement
 
@@ -262,13 +263,14 @@ def load_coffre_pont(mot_de_passe):
 
 
 def appliquer_patches(agent_chat, emettre, etat_pont):
-    """Remplace les 4 symboles terminal de agent_chat ; renvoie ``{"desappliquer": ...}``."""
+    """Remplace les symboles terminal de agent_chat ; renvoie ``{"desappliquer": ...}``."""
     global _EMETTEUR
     originaux = {
         "Rendu": agent_chat.Rendu,
         "proposer_suite": agent_chat.proposer_suite,
         "Surveillant": agent_chat.Surveillant,
         "load_coffre": agent_chat.load_coffre,
+        "run_text_llm_corrige": agent_chat.run_text_llm_corrige,
     }
 
     def proposer_suite_pont():
@@ -298,6 +300,9 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     agent_chat.Rendu = RenduBrut
     agent_chat.proposer_suite = proposer_suite_pont
     agent_chat.Surveillant = SurveillantPont
+    # Lu par configurer_interpreter : à poser avant lui.
+    agent_chat.run_text_llm_corrige = avec_reprise(
+        agent_chat.run_text_llm_corrige, lambda: bool(etat_pont.get("arret_demande")))
     agent_chat.load_coffre = load_coffre_pont
     restaurer_modeles = appliquer_modeles(agent_chat)   # slug OpenRouter 1214 + tarif
 
