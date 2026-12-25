@@ -143,6 +143,7 @@ export function extraireBlocFichiers(contenu: string): BlocFichiers | null {
 export interface CarteFichierInfo {
   chemin: string
   nom: string
+  lire: boolean
 }
 
 // Répare le SEUL champ chemin d'une carte {"type":"fichier",...} : les barres
@@ -163,7 +164,8 @@ export function carteFichierDe(source: string): CarteFichierInfo | null {
   if (m) chemin = (m[1] ?? '').replace(/\\\\/g, '\\')
   else if (typeof parse?.chemin === 'string') chemin = parse.chemin
   if (!chemin) return null
-  return { chemin, nom: nomDeChemin(chemin) }
+  const lire = parse?.lire === true || /"lire"\s*:\s*true\b/.test(source)
+  return { chemin, nom: nomDeChemin(chemin), lire }
 }
 
 // Pendant l'écriture : le JSON peut être encore incomplet ; on extrait quand
@@ -175,7 +177,7 @@ export function carteFichierEnAttente(source: string): CarteFichierInfo | null {
   const m = /"chemin"\s*:\s*"([^"\n]*)/.exec(source)
   if (!m || !m[1]) return null
   const chemin = m[1].replace(/\\\\/g, '\\')
-  return { chemin, nom: nomDeChemin(chemin) }
+  return { chemin, nom: nomDeChemin(chemin), lire: false }
 }
 
 // Chemins des cartes fichier d'une réponse assistant (10 au plus, dédoublonnés).
@@ -190,4 +192,45 @@ export function extraireCartesFichier(contenu: string): string[] {
     if (chemins.length >= 10) break
   }
   return chemins
+}
+
+// ── Lot 14k : carte YouTube ─────────────────────────────────────────────────
+export interface CarteYoutubeInfo {
+  id: string
+  titre: string
+  lire: boolean
+}
+
+const RE_ID_YOUTUBE = /^[A-Za-z0-9_-]{11}$/
+
+export function estCarteYoutube(source: string): boolean {
+  return /"type"\s*:\s*"youtube"/.test(source)
+}
+
+// Carte {"type":"youtube","id":"…","titre":"…","lire":true}. id contrôlé
+// strictement (11 caractères) ; sinon null : carte ignorée, jamais d'adresse
+// libre ni d'iframe.
+export function carteYoutubeDe(source: string): CarteYoutubeInfo | null {
+  let parse: Record<string, unknown> | null = null
+  try {
+    const d: unknown = JSON.parse(source)
+    if (d && typeof d === 'object' && !Array.isArray(d)) parse = d as Record<string, unknown>
+  } catch {
+    parse = null
+  }
+  if (parse?.type !== 'youtube' && !estCarteYoutube(source)) return null
+  let id = ''
+  if (typeof parse?.id === 'string') id = parse.id
+  else {
+    const m = /"id"\s*:\s*"([^"]*)"/.exec(source)
+    if (m) id = m[1] ?? ''
+  }
+  if (!RE_ID_YOUTUBE.test(id)) return null
+  let titre = typeof parse?.titre === 'string' ? parse.titre : ''
+  if (!titre) {
+    const m = /"titre"\s*:\s*"([^"]*)"/.exec(source)
+    if (m) titre = m[1] ?? ''
+  }
+  const lire = parse?.lire === true || /"lire"\s*:\s*true\b/.test(source)
+  return { id, titre, lire }
 }

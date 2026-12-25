@@ -1,0 +1,111 @@
+// Lot 14k : médias locaux (formats autorisés, un seul média à la fois).
+import { extensionDe } from './pieces'
+
+export const EXT_VIDEO = new Set([
+  'mp4', 'm4v', 'webm', 'mov', 'mkv', 'avi', 'wmv',
+])
+export const EXT_AUDIO = new Set([
+  'mp3', 'm4a', 'aac', 'wav', 'ogg', 'opus', 'flac', 'wma',
+])
+export const EXT_VLC_DIRECT = new Set(['avi', 'wmv', 'wma'])
+export const EXT_PLAYLIST = new Set(['m3u', 'm3u8', 'pls', 'xspf', 'asx', 'wpl', 'cue'])
+
+export function estListeLecture(nom: string): boolean {
+  return EXT_PLAYLIST.has(extensionDe(nom))
+}
+
+export function genreMedia(nom: string): 'video' | 'audio' | null {
+  if (estListeLecture(nom)) return null
+  const ext = extensionDe(nom)
+  if (EXT_VIDEO.has(ext)) return 'video'
+  if (EXT_AUDIO.has(ext)) return 'audio'
+  return null
+}
+
+export function estMedia(nom: string): boolean {
+  return genreMedia(nom) !== null
+}
+
+export function estVlcDirect(nom: string): boolean {
+  return !estListeLecture(nom) && EXT_VLC_DIRECT.has(extensionDe(nom))
+}
+
+// ── un seul média à la fois ────────────────────────────────────────────────
+const lecteurs = new Set<HTMLMediaElement>()
+const arretsYoutube = new Set<() => void>()
+
+export function enregistrerMedia(el: HTMLMediaElement): void {
+  lecteurs.add(el)
+}
+
+export function oublierMedia(el: HTMLMediaElement): void {
+  try {
+    el.pause()
+  } catch {
+    /* jsdom / navigateur */
+  }
+  lecteurs.delete(el)
+}
+
+// Appelé au démarrage d'un média local : met les autres en pause et arrête
+// un éventuel lecteur YouTube actif.
+export function jouerMedia(el: HTMLMediaElement): void {
+  for (const autre of lecteurs) {
+    if (autre === el) continue
+    try {
+      autre.pause()
+    } catch {
+      /* ignoré */
+    }
+  }
+  for (const stop of [...arretsYoutube]) {
+    try {
+      stop()
+    } catch {
+      /* ignoré */
+    }
+  }
+}
+
+// Appelé quand une iframe YouTube démarre : coupe les médias locaux et les
+// autres lecteurs YouTube.
+export function jouerYoutube(stop: () => void): void {
+  for (const el of lecteurs) {
+    try {
+      el.pause()
+    } catch {
+      /* ignoré */
+    }
+  }
+  for (const autre of [...arretsYoutube]) {
+    if (autre !== stop) {
+      try {
+        autre()
+      } catch {
+        /* ignoré */
+      }
+    }
+  }
+  arretsYoutube.add(stop)
+}
+
+export function retirerYoutube(stop: () => void): void {
+  arretsYoutube.delete(stop)
+}
+
+export function arreterTousMedias(): void {
+  for (const el of lecteurs) {
+    try {
+      el.pause()
+    } catch {
+      /* ignoré */
+    }
+  }
+  for (const stop of [...arretsYoutube]) {
+    try {
+      stop()
+    } catch {
+      /* ignoré */
+    }
+  }
+}

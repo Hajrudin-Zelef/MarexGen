@@ -147,9 +147,19 @@ type App struct {
 	dialogueEnregistrement func(nom string) (string, error)
 	ouvrirAvecFichier      func(chemin string) error
 	afficherFichier        func(chemin string) error
-	dialogueDossier        func() (string, error) // lot 11 : dossier du corpus
-	ouvrirExplorateur      func(string) error     // lot 11b : injectable (tests)
-	ouvrirLien             func(string)           // lot 11c : navigateur par défaut (injectable)
+	// Lot 14k : serveur média local, outil Python media.py (VLC/MPC).
+	mediaMu           sync.Mutex
+	srvMedia          *fichiers.ServeurMedia
+	pythonMedia       string
+	scriptMedia       string
+	envMedia          []string // même dossier de données que le pont (vlc.json partagé)
+	lancerVlcMedia    func(chemin string) Resultat
+	vlcDisponibleFn   func() bool
+	vlcDispoCalcule   bool
+	vlcDispoValeur    bool
+	dialogueDossier   func() (string, error) // lot 11 : dossier du corpus
+	ouvrirExplorateur func(string) error     // lot 11b : injectable (tests)
+	ouvrirLien        func(string)           // lot 11c : navigateur par défaut (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci       RaccourciGlobal
@@ -415,6 +425,12 @@ func (a *App) Fermer() {
 	if a.direct != nil {
 		a.direct.Arreter("fermeture")
 		a.direct.Attendre(6 * time.Second)
+	}
+	a.mediaMu.Lock()
+	srvMedia := a.srvMedia
+	a.mediaMu.Unlock()
+	if srvMedia != nil {
+		_ = srvMedia.Arreter()
 	}
 	a.fermeOnce.Do(func() { close(a.ferme) })
 	if demarre {

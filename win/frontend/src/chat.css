@@ -2535,3 +2535,177 @@
   filter: grayscale(0.6);
 }
 .carte-fichier-message { margin: 6px 0 10px; display: inline-flex; max-width: 100%; }
+
+/* ── Lot 14k : lecteurs média et carte YouTube ── */
+.lecteur-media {
+  margin: 8px 0 10px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 12px;
+  background: var(--surface);
+  padding: 8px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lecteur-video,
+.lecteur-audio,
+.lecteur-vlc-direct,
+.lecteur-format-refuse,
+.youtube-carte {
+  width: min(100%, 640px);
+}
+.lecteur-video-cadre {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  background: #000;
+  border-radius: 8px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lecteur-video-element {
+  width: 100%;
+  height: 100%;
+  max-width: 640px;
+  max-height: 360px;
+  object-fit: contain;
+  display: block;
+  background: #000;
+}
+.lecteur-barre,
+.lecteur-vlc-corps {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  min-width: 0;
+}
+.lecteur-nom {
+  font-weight: 600;
+  color: var(--texte);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.lecteur-detail {
+  font-size: 11.5px;
+  color: var(--texte-secondaire);
+  flex: 0 0 auto;
+}
+.lecteur-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.lecteur-actions .fichier-action { margin: 0; }
+.lecteur-avis,
+.lecteur-erreur > span:last-child,
+.youtube-erreur {
+  font-size: 11.5px;
+  color: var(--texte-secondaire);
+}
+.lecteur-audio {
+  padding: 10px 12px;
+}
+.lecteur-audio audio { display: none; }
+.lecteur-audio-corps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.lecteur-audio-controles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lecteur-audio-bouton {
+  min-width: 64px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bordure);
+  background: var(--surface-elevee);
+  color: var(--texte);
+  cursor: pointer;
+  font-size: 12px;
+}
+.lecteur-audio-position { flex: 1 1 140px; min-width: 100px; }
+.lecteur-audio-volume { width: 70px; }
+.lecteur-audio-temps {
+  font-size: 11.5px;
+  color: var(--texte-secondaire);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lecteur-vlc-direct,
+.lecteur-format-refuse {
+  padding: 10px 12px;
+}
+.youtube-carte {
+  margin: 8px 0 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.youtube-cadre {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  background: #000;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.youtube-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+.youtube-gris {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  border-radius: 10px;
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure-fine);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--texte-secondaire);
+  filter: grayscale(0.5);
+}
+.youtube-titre {
+  font-size: 12.5px;
+  text-align: center;
+  padding: 0 8px;
+  color: var(--texte);
+}
+.youtube-lire {
+  padding: 6px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte);
+  cursor: pointer;
+}
+.youtube-actions .fichier-action { margin: 0; }
+.ecran-chat.compact .lecteur-media,
+.ecran-chat.compact .youtube-carte {
+  max-width: 100%;
+  width: 100%;
+}
+.ecran-chat.compact .lecteur-video-cadre,
+.ecran-chat.compact .youtube-cadre,
+.ecran-chat.compact .youtube-gris {
+  max-height: 240px;
+}

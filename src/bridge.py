@@ -2539,6 +2539,7 @@ class Pont:
             "(3 au plus). Ne l'ajoute jamais toi-même : c'est l'utilisateur qui décide d'un clic.")
         if self.parametres.get("mode_agent") != "chat":
             lignes.append(self.consigne_fichiers())
+            lignes.append(self.consigne_medias())
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             details = ", ".join(
@@ -2574,6 +2575,24 @@ class Pont:
             'fichier créé en fin de réponse : :::carte {"type":"fichier",'
             '"chemin":"<chemin rendu>"} ::: (10 au plus). Dans un document, '
             "blocs de code avec ~~~, jamais ``` (exécuté).")
+
+    def consigne_medias(self) -> str:
+        """Lot 14k : une seule entrée MÉDIAS, fixe (≤ 900 caractères hors
+        chemins), absente en mode Chat."""
+        script = os.path.join(RACINE, "src", "media.py")
+        return (
+            "MÉDIAS : en Python, script " + json.dumps(script) + " (subprocess comme FICHIERS). "
+            'Vidéo ou musique du PC : chercher "<mots>" [--genre video|audio] → 20 résultats '
+            "(chemin, nom, taille, date). Montre le bon : :::carte {\"type\":\"fichier\","
+            "\"chemin\":\"<chemin>\",\"lire\":true} ::: ; plusieurs proches : demande lequel "
+            "avec CHOIX (3 au plus) ; aucun : dis-le. « dans VLC » : vlc \"<chemin>\" ; ou mpc "
+            "si demandé ou VLC manque. Commandes : vlc-pause, vlc-lecture, vlc-stop, "
+            "vlc-plein-ecran, vlc-avance \"<sec>\", vlc-volume \"<0-100>\" ; seulement si "
+            "vlc-etat répond ; lecteur du chat : ses boutons. YouTube : trouve la vidéo avec "
+            "browse ou la recherche web, lis l'id (11 car.) dans l'adresse réelle, jamais deviné ; "
+            "carte :::carte {\"type\":\"youtube\",\"id\":\"<11>\",\"titre\":\"<titre>\","
+            "\"lire\":true} ::: ; si elle joue dans Chrome, mets-la en pause avant la carte ; "
+            "« dans Chrome » : laisse-la dans Chrome, sans carte.")
 
     def consignes_systeme(self) -> list:
         """Lot 8 : l'app Go relève l'état du PC (lecture seule) dans

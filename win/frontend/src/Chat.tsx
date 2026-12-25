@@ -23,6 +23,7 @@ import {
 } from './parametres'
 import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
+import { arreterTousMedias } from './media'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar, { SidebarRail } from './components/Sidebar'
 import PoigneeRedim from './components/PoigneeRedim'
@@ -233,6 +234,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // aperçu ouvert (état éphémère, jamais dans la session).
   const [fichiersConnus, setFichiersConnus] = useState<Record<string, Fichier>>({})
   const [apercu, setApercu] = useState<{ fichier: Fichier; images?: Fichier[] } | null>(null)
+  // Lot 14k : VLC présent (bouton « Lire dans VLC ») et lecture automatique
+  // seulement après un tour fini dans cette fenêtre (jamais à la réouverture).
+  const [vlcDispo, setVlcDispo] = useState(false)
+  const [lectureAuto, setLectureAuto] = useState(false)
   const memoriserFichiersConnus = useCallback((liste: Fichier[]) => {
     setFichiersConnus((avant) => {
       const suite = { ...avant }
@@ -307,6 +312,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
 
   const ouvrirSession = useCallback((id: string) => {
+    arreterTousMedias()
+    setLectureAuto(false)
     memoriserSession(id)
     app.OuvrirSession(id)
   }, [])
@@ -536,6 +543,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }
       if (typeof d.session === 'string') {
         envoyer({ type: 'sessionChargee' })
+        arreterTousMedias()
+        setLectureAuto(false)
         setRelance(null)
         setPontEpuise(false)
         setSessionActive(d.session || null)
@@ -602,6 +611,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     [rafraichirSessions, appliquerParametres],
   )
 
+  // La permission de lecture auto s'éteint vite : revenir au chat (après les
+  // Paramètres, un changement de taille…) ne doit pas relancer un média.
+  useEffect(() => {
+    if (!lectureAuto) return
+    const minuterie = window.setTimeout(() => setLectureAuto(false), 10_000)
+    return () => window.clearTimeout(minuterie)
+  }, [lectureAuto])
+
+  // Lot 14k : quitter l'écran de chat coupe tout média encore en cours.
+  useEffect(() => () => arreterTousMedias(), [])
+
   // ── souscriptions (une fois pour la vie de l'écran) ──
   useEffect(() => {
     // ligne/ligne_propre : lignes d'information du CLI (⏹, ⤷ bascule, ✗…)
@@ -617,6 +637,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         texteTour.current = ''
         directMasque.current = false
         setDirect(null)
+        setLectureAuto(false)
         // Lot 9 : le résumé du matin part du pont, pas de la saisie — une
         // ligne utilisateur l'annonce dans la conversation.
         if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
@@ -646,6 +667,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         // suite), seul le pied de page méta est absent.
         setEnTour(false)
         setSuiteProposee(false)
+        setLectureAuto(true)
         setAutorisation(null) // filet : le volet ne survit jamais à la fin du tour
         if (modeRef.current === 'mini') {
           setNotifsMini((n) => n + 1)
@@ -783,6 +805,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         directMasque.current = false
         setDirect(null)
+        arreterTousMedias()
+        setLectureAuto(false)
         envoyer({ type: 'sessionChargee' })
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
@@ -860,6 +884,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     app.StatutDictee().then(setStatutDictee).catch(() => {
       setStatutDictee({ disponible: false })
     })
+    // Lot 14k : VLC installé ? (bouton « Lire dans VLC » absent sinon).
+    lireBinding(() => app.VlcDisponible())
+      .then((dispo) => setVlcDispo(Boolean(dispo)))
+      .catch(() => setVlcDispo(false))
     // Reprise après actualisation UNIQUEMENT (témoin reprise d'App) : la
     // session mémorisée est rouverte sans ressaisie (id inconnu → erreur
     // pont, sans crash). Un login frais atterrit sur l'accueil.
@@ -1676,6 +1704,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surApercuFichier={ouvrirApercu}
             surOuvrirAvec={ouvrirAvecFichier}
             surAfficherDossier={afficherFichierDossier}
+            vlcDispo={vlcDispo}
+            lectureAuto={lectureAuto}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && (
@@ -1989,9 +2019,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           <Apercu
             fichier={apercu.fichier}
             images={apercu.images}
-            surFermer={() => setApercu(null)}
+            surFermer={() => {
+              arreterTousMedias()
+              setApercu(null)
+            }}
             surOuvrirAvec={ouvrirAvecFichier}
             surAfficherDossier={afficherFichierDossier}
+            vlcDispo={vlcDispo}
+            compact={compact}
           />
         )}
         {autorisation && (

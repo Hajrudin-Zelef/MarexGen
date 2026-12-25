@@ -13,8 +13,11 @@ import AutoFollow from '../scrollback/AutoFollow'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
-import { carteFichierDe, carteFichierEnAttente, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { estMedia } from '../media'
 import CarteFichier from './CarteFichier'
+import CarteYoutube from './CarteYoutube'
+import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
 import { app } from '../wails'
 import { Carte, carteNouvelleAContenu } from './Cartes'
@@ -40,6 +43,8 @@ interface ConversationProps {
   surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
   surOuvrirAvec?: (f: Fichier) => void
   surAfficherDossier?: (f: Fichier) => void
+  vlcDispo?: boolean
+  lectureAuto?: boolean
 }
 
 function texteDe(noeud: unknown): string {
@@ -288,6 +293,9 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
   surApercuFichier,
   surOuvrirAvec,
   surAfficherDossier,
+  vlcDispo = false,
+  lectureAuto = false,
+  compact = false,
 }: {
   contenu: string
   masquerSources?: boolean
@@ -295,6 +303,9 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
   surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
   surOuvrirAvec?: (f: Fichier) => void
   surAfficherDossier?: (f: Fichier) => void
+  vlcDispo?: boolean
+  lectureAuto?: boolean
+  compact?: boolean
 }) {
   const affiche = masquerSources ? masquerLigneSources(contenu) : contenu
   return (
@@ -306,12 +317,22 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
             <CarteFichier
               key={i}
               source={segment.contenu}
+              autoLire={lectureAuto}
+              vlcDispo={vlcDispo}
+              compact={compact}
               fichiersConnus={fichiersConnus}
               surApercuFichier={surApercuFichier}
               surOuvrirAvec={surOuvrirAvec}
               surAfficherDossier={surAfficherDossier}
             />
-          ) :
+          ) : carteYoutubeDe(segment.contenu) ? (
+            <CarteYoutube
+              key={i}
+              info={carteYoutubeDe(segment.contenu)!}
+              autoLire={lectureAuto}
+              compact={compact}
+            />
+          ) : estCarteYoutube(segment.contenu) ? null :
           carteValide(segment.contenu) ? (
             <Carte key={i} source={segment.contenu} />
           ) : (
@@ -435,12 +456,16 @@ function BulleUtilisateur({
   surApercuFichier,
   surOuvrirAvec,
   surAfficherDossier,
+  vlcDispo = false,
+  compact = false,
 }: {
   contenu: string
   fichiersConnus?: Record<string, Fichier>
   surApercuFichier?: (f: Fichier, images?: Fichier[]) => void
   surOuvrirAvec?: (f: Fichier) => void
   surAfficherDossier?: (f: Fichier) => void
+  vlcDispo?: boolean
+  compact?: boolean
 }) {
   const extrait = extraireBlocFichiers(contenu)
   if (!extrait) return <div className="bulle-utilisateur">{contenu}</div>
@@ -471,14 +496,25 @@ function BulleUtilisateur({
       {autres.length > 0 && (
         <div className="fichiers-message">
           {autres.map((f, i) => (
-            <PieceFichier
-              key={`${f.chemin ?? f.nom}-${i}`}
-              fichier={f}
-              variante="message"
-              surApercu={(x) => surApercuFichier?.(x)}
-              surOuvrirAvec={surOuvrirAvec}
-              surAfficherDossier={surAfficherDossier}
-            />
+            estMedia(f.nom) && !f.dossier ? (
+              <LecteurMedia
+                key={`${f.chemin ?? f.nom}-${i}`}
+                fichier={f}
+                vlcDispo={vlcDispo}
+                compact={compact}
+                surOuvrirAvec={surOuvrirAvec}
+                surAfficherDossier={surAfficherDossier}
+              />
+            ) : (
+              <PieceFichier
+                key={`${f.chemin ?? f.nom}-${i}`}
+                fichier={f}
+                variante="message"
+                surApercu={(x) => surApercuFichier?.(x)}
+                surOuvrirAvec={surOuvrirAvec}
+                surAfficherDossier={surAfficherDossier}
+              />
+            )
           ))}
         </div>
       )}
@@ -510,6 +546,8 @@ export default function Conversation({
   surApercuFichier,
   surOuvrirAvec,
   surAfficherDossier,
+  vlcDispo = false,
+  lectureAuto = false,
 }: ConversationProps) {
   const blocs = etat.blocs
   const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
@@ -670,7 +708,15 @@ export default function Conversation({
                     surOuvrirAvec={surOuvrirAvec}
                     surAfficherDossier={surAfficherDossier}
                   />
-                ) : segment.genre === 'carte-en-cours' && carteFichierEnAttente(segment.contenu) ? (
+                ) : segment.genre === 'carte' && carteYoutubeDe(segment.contenu) ? (
+                  <CarteYoutube
+                    key={j}
+                    info={carteYoutubeDe(segment.contenu)!}
+                    autoLire={false}
+                    compact={compact}
+                  />
+                ) : segment.genre === 'carte' && estCarteYoutube(segment.contenu) ? null :
+                segment.genre === 'carte-en-cours' && carteFichierEnAttente(segment.contenu) ? (
                   <CarteFichier
                     key={j}
                     source={segment.contenu}
@@ -708,6 +754,9 @@ export default function Conversation({
             surApercuFichier={surApercuFichier}
             surOuvrirAvec={surOuvrirAvec}
             surAfficherDossier={surAfficherDossier}
+            vlcDispo={vlcDispo}
+            lectureAuto={lectureAuto && estDerniere && estDernierGroupe}
+            compact={compact}
           />
         ))}
         {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
@@ -748,6 +797,8 @@ export default function Conversation({
                       surApercuFichier={surApercuFichier}
                       surOuvrirAvec={surOuvrirAvec}
                       surAfficherDossier={surAfficherDossier}
+                      vlcDispo={vlcDispo}
+                      compact={compact}
                     />
                   </div>
                 )

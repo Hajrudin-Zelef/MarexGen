@@ -70,9 +70,9 @@ describe('lot 14j-2 : carte fichier, barres obliques inverses', () => {
   it('répare le seul champ chemin si le JSON est invalide', () => {
     const brut = '{"type":"fichier","chemin":"C:\\Users\\SAV\\rapport.pdf"}'
     expect(() => JSON.parse(brut)).toThrow()
-    expect(carteFichierDe(brut)).toEqual({ chemin: 'C:\\Users\\SAV\\rapport.pdf', nom: 'rapport.pdf' })
+    expect(carteFichierDe(brut)).toEqual({ chemin: 'C:\\Users\\SAV\\rapport.pdf', nom: 'rapport.pdf', lire: false })
     expect(carteFichierDe('{"type":"fichier","chemin":"C:\\\\temp\\\\a.csv"}')).toEqual({
-      chemin: 'C:\\temp\\a.csv', nom: 'a.csv',
+      chemin: 'C:\\temp\\a.csv', nom: 'a.csv', lire: false,
     })
     expect(carteFichierDe('{"type":"fiche","titre":"x"}')).toBeNull()
     expect(carteFichierDe('pas une carte')).toBeNull()

@@ -155,6 +155,10 @@ interface AppWails {
   TelechargerFichier(id: string): Promise<ResultatFichier>
   OuvrirAvec(id: string): Promise<ResultatFichier>
   AfficherDansDossier(id: string): Promise<ResultatFichier>
+  MediaUrl(id: string): Promise<ResultatFichier>
+  YoutubeUrl(id: string): Promise<ResultatFichier>
+  LireDansVlc(id: string): Promise<ResultatFichier>
+  VlcDisponible(): Promise<boolean>
   CorpusStatut(): Promise<void>
   CorpusReindexer(): Promise<void>
   CorpusChercher(question: string, dossier: string): Promise<void>
@@ -290,6 +294,16 @@ export const app: AppWails = {
   TelechargerFichier: (id) => bindings().TelechargerFichier(id),
   OuvrirAvec: (id) => bindings().OuvrirAvec(id),
   AfficherDansDossier: (id) => bindings().AfficherDansDossier(id),
+  MediaUrl: (id) => bindings().MediaUrl(id),
+  YoutubeUrl: (id) => bindings().YoutubeUrl(id),
+  LireDansVlc: (id) => bindings().LireDansVlc(id),
+  VlcDisponible: async () => {
+    try {
+      return Boolean(await bindings().VlcDisponible())
+    } catch {
+      return false
+    }
+  },
   CorpusStatut: () => bindings().CorpusStatut(),
   CorpusReindexer: () => bindings().CorpusReindexer(),
   CorpusChercher: (question, dossier) => bindings().CorpusChercher(question, dossier),

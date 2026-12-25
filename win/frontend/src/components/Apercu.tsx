@@ -6,6 +6,8 @@ import hljs from 'highlight.js/lib/common'
 import { app } from '../wails'
 import type { ApercuFichier } from '../wails'
 import { ActionsFichier } from './FichierCarte'
+import LecteurMedia from './LecteurMedia'
+import { estMedia } from '../media'
 import { estExecutable, extensionDe, urlFichier, type Fichier } from '../pieces'
 
 interface ApercuProps {
@@ -14,6 +16,8 @@ interface ApercuProps {
   surFermer: () => void
   surOuvrirAvec: (f: Fichier) => void
   surAfficherDossier: (f: Fichier) => void
+  vlcDispo?: boolean
+  compact?: boolean
 }
 
 const LANGUES: Record<string, string> = {
@@ -100,7 +104,7 @@ function BlocAction({ fichier, surOuvrirAvec, surAfficherDossier }: {
   )
 }
 
-export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surAfficherDossier }: ApercuProps) {
+export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surAfficherDossier, vlcDispo = false, compact = false }: ApercuProps) {
   const [meta, setMeta] = useState<ApercuFichier | null>(null)
   const [index, setIndex] = useState(() => Math.max(0, (images ?? []).findIndex((i) => i === fichier || (i.id !== undefined && i.id === fichier.id))))
   const [avis, setAvis] = useState<string | null>(null)
@@ -189,6 +193,7 @@ export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surA
   const nomAffiche = meta?.nom || courant.nom
   const executable = meta?.executable ?? estExecutable(courant.nom)
   const fichierCourant: Fichier = { ...courant, nom: nomAffiche, executable }
+  const media = estMedia(nomAffiche)
 
   return (
     <div
@@ -219,6 +224,16 @@ export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surA
             <div className="apercu-chargement">Chargement de l’aperçu…</div>
           ) : meta.type === 'introuvable' || meta.erreur === 'Fichier introuvable' ? (
             <div className="apercu-carte-info grise">Fichier introuvable</div>
+          ) : media && courant.id ? (
+            <LecteurMedia
+              key={courant.id}
+              fichier={{ ...fichierCourant, id: courant.id }}
+              vlcDispo={vlcDispo}
+              compact={compact}
+              dansApercu
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
           ) : meta.tropGrand ? (
             <div className="apercu-carte-info">
               <strong>Trop grand pour l’aperçu</strong>
@@ -266,7 +281,6 @@ export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surA
                 />
               )}
               <div className="apercu-pdf-repli apercu-carte-info">
-                <span>Lecteur PDF indisponible ?</span>
                 <BlocAction fichier={{ ...fichierCourant, id: courant.id }} surOuvrirAvec={surOuvrirAvec} surAfficherDossier={surAfficherDossier} />
               </div>
             </>

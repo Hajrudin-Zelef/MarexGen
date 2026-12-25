@@ -155,6 +155,112 @@ def _verdict_fichiers(texte):
     return appels == 0 or usages != en_liste
 
 
+# Lot 14k : l'outil src/media.py. Toutes les commandes connues (chercher,
+# VLC, MPC, disponible) sont des lectures/actions sans écriture ; une
+# sous-commande absente ou variable reste incertaine (volet).
+_MEDIA_COMMANDES = {
+    "chercher", "vlc", "mpc", "vlc-pause", "vlc-lecture", "vlc-stop",
+    "vlc-plein-ecran", "vlc-avance", "vlc-volume", "vlc-etat", "disponible",
+}
+_RE_MEDIA_PY = re.compile(r"(?<![\w-])m[ée]dia\.py\b|(?<![\w-])media\.py\b", re.IGNORECASE)
+_RE_MEDIA_SHELL = re.compile(r"""(?<![\w-])m[ée]dia\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+
+
+def _shell_media_ok(texte):
+    appels = _RE_MEDIA_SHELL.findall(texte)
+    return len(appels) == len(_RE_MEDIA_PY.findall(texte)) and all(a in _MEDIA_COMMANDES for a in appels)
+
+
+def _verdict_media(texte):
+    """None : media.py absent ; True : écriture/incertain ; False : commandes connues."""
+    if not _RE_MEDIA_PY.search(texte):
+        return None
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(texte)
+    except (SyntaxError, ValueError):
+        return not _shell_media_ok(texte)
+
+    def cite(noeud):
+        return isinstance(noeud, ast.Constant) and isinstance(noeud.value, str) \
+            and bool(_RE_MEDIA_PY.search(noeud.value)) and not _RE_MEDIA_SHELL.search(noeud.value)
+
+    def est_script(noeud):
+        return (isinstance(noeud, ast.Name) and noeud.id in noms) or (
+            not isinstance(noeud, (ast.List, ast.Tuple)) and any(cite(n) for n in ast.walk(noeud)))
+
+    noms = set()
+    scripts_nommes = set()
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                and not isinstance(n.value, (ast.List, ast.Tuple)) \
+                and any(cite(x) and _RE_MEDIA_PY.search(x.value).end() == len(x.value.rstrip())
+                        for x in ast.walk(n.value)) \
+                and not any(isinstance(x, (ast.List, ast.Tuple)) for x in ast.walk(n.value)):
+            noms.add(n.targets[0].id)
+            scripts_nommes.update(id(x) for x in ast.walk(n.value) if cite(x))
+    vus, appels = set(scripts_nommes), 0
+    for n in ast.walk(arbre):
+        if not isinstance(n, (ast.List, ast.Tuple)):
+            continue
+        for i, element in enumerate(n.elts):
+            if not est_script(element):
+                continue
+            suivant = n.elts[i + 1] if i + 1 < len(n.elts) else None
+            if not (isinstance(suivant, ast.Constant) and suivant.value in _MEDIA_COMMANDES):
+                return True
+            appels += 1
+            vus.update(id(x) for x in ast.walk(element) if cite(x))
+    # Reste : script cité dans une chaîne shell complète (« … media.py chercher … »).
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and _RE_MEDIA_SHELL.search(n.value):
+            if not _shell_media_ok(n.value):
+                return True
+            appels += 1
+            vus.update(id(x) for x in ast.walk(n) if cite(x))
+        elif cite(n) and id(n) not in vus:
+            if not _shell_media_ok(n.value):
+                return True
+            appels += 1
+    usages = sum(isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in noms
+                 for n in ast.walk(arbre))
+    en_liste = sum(isinstance(e, ast.Name) and e.id in noms for n in ast.walk(arbre)
+                   if isinstance(n, (ast.List, ast.Tuple)) for e in n.elts)
+    return appels == 0 or usages != en_liste
+
+
+def _sans_arguments_outils(texte):
+    """Vide les chaînes données APRÈS la sous-commande de fichiers.py ou de
+    media.py (« format.pdf » contient « rm ») ; tout le reste reste analysé."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(texte)
+    except (SyntaxError, ValueError):
+        return texte
+    lignes = texte.encode("utf-8").splitlines(keepends=True)
+    debuts = [0]
+    for ligne in lignes:
+        debuts.append(debuts[-1] + len(ligne))
+    connues = _MEDIA_COMMANDES | {"lire"}
+    zones = set()
+    for n in ast.walk(arbre):
+        if not isinstance(n, (ast.List, ast.Tuple)):
+            continue
+        rang = next((i for i, e in enumerate(n.elts) if i and isinstance(e, ast.Constant)
+                     and isinstance(e.value, str) and e.value in connues), None)
+        if rang is None:
+            continue
+        for e in n.elts[rang:]:
+            if isinstance(e, ast.Constant) and isinstance(e.value, str):
+                zones.add((debuts[e.lineno - 1] + e.col_offset, debuts[e.end_lineno - 1] + e.end_col_offset))
+    octets = b"".join(lignes)
+    for debut, fin in sorted(zones, reverse=True):
+        octets = octets[:debut] + b'""' + octets[fin:]
+    return octets.decode("utf-8", errors="replace")
+
+
 def semble_ecriture(code: str, langage: str = "") -> bool:
     """True si le bloc ressemble à une écriture (fichier, suppression,
     installation, mutation SQL). Vide/blanc → False."""
@@ -162,9 +268,13 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
         return False
     texte = code.strip()
     lang = (langage or "").strip().lower()
-    verdict_fichiers = _verdict_fichiers(texte)
-    if verdict_fichiers is True:
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_media(texte)) if v is not None]
+    if any(verdicts):
         return True
+    if verdicts:
+        # Outil connu : ses arguments sont neutres, mais le reste du bloc
+        # (os.remove, open(…, "w"), del…) garde l'analyse normale.
+        texte = _sans_arguments_outils(texte)
     if lang == "sql":
         return bool(_PATTERNS_SQL.search(texte))
     if lang in ("bash", "sh", "shell", "powershell", "ps1", "cmd", "console"):

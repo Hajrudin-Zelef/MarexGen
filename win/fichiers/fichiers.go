@@ -163,6 +163,10 @@ func verifierCheminBrut(chemin string) error {
 	if estPeripheriqueReserve(base) {
 		return errors.New("périphérique réservé refusé")
 	}
+	// Lot 14k : une liste de lecture peut ouvrir des adresses → refusée partout.
+	if EstListeLecture(base) {
+		return errors.New("liste de lecture refusée")
+	}
 	if estProtege(chemin) {
 		return errors.New("fichier protégé refusé")
 	}

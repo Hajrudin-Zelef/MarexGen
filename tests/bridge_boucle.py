@@ -4423,3 +4423,81 @@ def test_l14j2_tour_fin_liste_fichiers_depuis_carte(pont):
     p2.reponse(2)
     assert "fichiers" not in p2.nom("tour_fin")
     p2.fermer()
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14k : permissions media.py, consigne MÉDIAS
+# ═════════════════════════════════════════════════════════════════
+def test_l14k_permissions_media_non_ecriture(pont):
+    codes = [
+        "import subprocess, sys\nsubprocess.run([sys.executable, r'C:\\MarexGen\\src\\media.py', 'chercher', 'film été', '--genre', 'video'])",
+        "import subprocess, sys\nsubprocess.run([sys.executable, r'C:\\MarexGen\\src\\media.py', 'vlc', r'C:\\temp\\rm\\film.mp4'])",
+        "import subprocess, sys\nsubprocess.run([sys.executable, r'C:\\MarexGen\\src\\media.py', 'vlc-pause'])",
+        "import subprocess, sys\nsubprocess.run([sys.executable, r'C:\\MarexGen\\src\\media.py', 'mpc', r'C:\\temp\\film.mkv'])",
+    ]
+    for permission in ("lecture", "ecriture", "auto"):
+        for code in codes:
+            p = pont(interpreter=FauxInterpreterCode(code=code))
+            authentifier(p, 1)
+            p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": permission})
+            p.reponse(2)
+            p.push({"name": "send", "id": 3, "texte": "regarde un film"})
+            p.reponse(3)
+            fin = p.nom("tour_fin")
+            assert fin["meta"]["repondu"] is True, (permission, code)
+            assert compte(p, "autorisation_demandee") == 0, (permission, code)
+            p.fermer()
+    from bridge_autorisations import semble_ecriture
+    for cmd in ("chercher", "vlc", "vlc-pause", "vlc-lecture", "vlc-stop",
+                "vlc-plein-ecran", "vlc-avance", "vlc-volume", "vlc-etat", "mpc"):
+        assert not semble_ecriture(f"subprocess.run([sys.executable, 'media.py', '{cmd}', 'x'])", "python")
+    # Sous-commande dans une variable / inconnue : prudence, volet.
+    assert semble_ecriture("subprocess.run([sys.executable, 'media.py', cmd])", "python")
+
+
+def test_l14k_outil_connu_ne_cache_pas_une_ecriture():
+    from bridge_autorisations import semble_ecriture
+    media = "import subprocess, sys, os\nr = subprocess.run([sys.executable, 'media.py', 'vlc-etat'])\n"
+    lire = "import subprocess, sys, os\nr = subprocess.run([sys.executable, 'fichiers.py', 'lire', 'C:\\\\format.pdf'])\n"
+    for base in (media, lire):
+        assert not semble_ecriture(base, "python")
+        for suite in ("os.remove('x.txt')", "open('a.txt', 'w').write('x')", "import shutil; shutil.rmtree('d')",
+                      "subprocess.run(['cmd', '/c', 'del', 'lire', 'x'])", "os.system('del x.txt')"):
+            assert semble_ecriture(base + suite, "python"), suite
+    assert semble_ecriture("python media.py vlc-etat; del x.txt", "shell")
+
+
+def test_l14k_consigne_medias_stable_bornee_et_absente_en_chat(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    lignes = [l for l in systeme.splitlines() if l.startswith("- MÉDIAS :")]
+    assert len(lignes) == 1
+    ligne = lignes[0]
+    for attendu in ("media.py", "chercher", "lire", "vlc-etat", "CHOIX",
+                    "youtube", "Chrome", "jamais", "vlc-pause", "mpc"):
+        assert attendu in ligne, attendu
+    assert '"lire":true' in ligne or '"lire": true' in ligne
+    sans_chemins = re.sub(r'"[^"]*[\\\\/][^"]*"', '""', ligne)
+    assert len(sans_chemins) <= 900 + 3, len(sans_chemins)
+    # stable d'un tour à l'autre
+    p.push({"name": "send", "id": 3, "texte": "encore"})
+    p.reponse(3)
+    p.nom("tour_fin", depuis=1)
+    lignes2 = [l for l in p.interpreter().system_message.splitlines()
+               if l.startswith("- MÉDIAS :")]
+    assert lignes2 == [ligne]
+    p.fermer()
+
+    pc = pont()
+    authentifier(pc, 1)
+    pc.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
+    pc.reponse(2)
+    pc.push({"name": "send", "id": 3, "texte": "bonjour"})
+    pc.reponse(3)
+    pc.nom("tour_fin")
+    assert "MÉDIAS :" not in pc.interpreter().system_message
+    pc.fermer()

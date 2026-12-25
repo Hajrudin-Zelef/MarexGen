@@ -79,6 +79,10 @@ vi.mock('./wails', () => ({
     TelechargerFichier: vi.fn(),
     OuvrirAvec: vi.fn(),
     AfficherDansDossier: vi.fn(),
+    MediaUrl: vi.fn(async () => ({ valeur: 'http://127.0.0.1:4321/media/test' })),
+    YoutubeUrl: vi.fn(async () => ({ valeur: 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ' })),
+    LireDansVlc: vi.fn(async () => ({ valeur: '' })),
+    VlcDisponible: vi.fn(async () => true),
     CorpusStatut: vi.fn(),
     CorpusReindexer: vi.fn(),
     CorpusChercher: vi.fn(),
@@ -123,6 +127,7 @@ beforeEach(() => {
   vi.mocked(app.ParametresEcrire).mockResolvedValue({ nom: 'ok' })
   vi.mocked(app.RappelsManques).mockResolvedValue([])
   vi.mocked(app.Raccourci).mockResolvedValue({ valeur: 'Ctrl+Espace' })
+  vi.mocked(app.VlcDisponible).mockResolvedValue(true)
 })
 
 afterEach(() => {
@@ -4497,5 +4502,123 @@ describe('lot 14j-2 : carte « fichier » de SAM', () => {
     expect(screen.queryByRole('button', { name: 'Ouvrir avec' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Afficher dans le dossier' }))
     expect(app.AfficherDansDossier).toHaveBeenCalledWith('e1')
+  })
+})
+
+describe('lot 14k : médias, YouTube et lecture automatique', () => {
+  it('lire:true : lecture auto après un tour en direct, jamais à la réouverture', async () => {
+    vi.mocked(app.DecrireFichiers).mockReset()
+    vi.mocked(app.MediaUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/media/m1' })
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\film.mp4'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'm1', nom: 'film.mp4', chemin, taille: 1000 },
+    ] as never)
+    emettre('tour_debut', {})
+    emettre('texte_delta', {
+      texte: ':::carte {"type":"fichier","chemin":"C:\\\\Users\\\\SAV\\\\film.mp4","lire":true} :::',
+    })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 }, fichiers: [chemin] })
+    await waitFor(() => expect(app.MediaUrl).toHaveBeenCalledWith('m1'))
+    await waitFor(() => expect(document.querySelector('video.lecteur-video-element')).toBeTruthy())
+    await waitFor(() => expect(play).toHaveBeenCalled())
+    expect(document.querySelector('video')?.getAttribute('src')).toBe('http://127.0.0.1:4321/media/m1')
+    play.mockClear()
+    pause.mockClear()
+
+    // Session rouverte : lecteur présent, aucune lecture automatique.
+    emettre('session_chargee', {
+      messages: [{ role: 'assistant', content: ':::carte {"type":"fichier","chemin":"C:\\\\Users\\\\SAV\\\\film.mp4","lire":true} :::' }],
+    })
+    await waitFor(() => expect(document.querySelector('video.lecteur-video-element')).toBeTruthy())
+    await waitFor(() => expect(app.DecrireFichiers).toHaveBeenCalledWith([chemin]))
+    await waitFor(() => expect(app.MediaUrl).toHaveBeenCalled())
+    expect(play).not.toHaveBeenCalled()
+  })
+
+  it('YouTube : id invalide ignoré ; session rouverte sans iframe ni connexion', async () => {
+    vi.mocked(app.YoutubeUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ' })
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: ':::carte {"type":"youtube","id":"court","titre":"Mauvais"} :::' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await waitFor(() => expect(document.querySelector('.bloc-message')).toBeTruthy())
+    expect(document.body.textContent).not.toContain('Mauvais')
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(app.YoutubeUrl).not.toHaveBeenCalled()
+
+    emettre('session_chargee', {
+      messages: [{
+        role: 'assistant',
+        content: ':::carte {"type":"youtube","id":"dQw4w9WgXcQ","titre":"Ma vidéo","lire":true} :::',
+      }],
+    })
+    expect(await screen.findByRole('button', { name: 'Lire' })).toBeTruthy()
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(app.YoutubeUrl).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Ouvrir sur YouTube' })).toBeTruthy()
+  })
+
+  it('YouTube : lecture auto après un tour en direct, bouton Ouvrir sur YouTube', async () => {
+    vi.mocked(app.YoutubeUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/youtube/dQw4w9WgXcQ' })
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', {
+      texte: ':::carte {"type":"youtube","id":"dQw4w9WgXcQ","titre":"Clip","lire":true} :::',
+    })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ'))
+    const iframe = await waitFor(() => {
+      const f = document.querySelector('iframe.youtube-iframe') as HTMLIFrameElement | null
+      expect(f).toBeTruthy()
+      return f as HTMLIFrameElement
+    })
+    expect(iframe.getAttribute('src')).toBe('http://127.0.0.1:4321/youtube/dQw4w9WgXcQ')
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir sur YouTube' }))
+    expect(app.OuvrirLien).toHaveBeenCalledWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+  })
+
+  it('changement de session : arrête le son du lecteur', async () => {
+    vi.mocked(app.DecrireFichiers).mockReset()
+    vi.mocked(app.MediaUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/media/m1' })
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockImplementation(() => Promise.resolve())
+    const pause = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => undefined)
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\film.mp4'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'm1', nom: 'film.mp4', chemin, taille: 1000 },
+    ] as never)
+    emettre('session_chargee', {
+      messages: [{ role: 'assistant', content: ':::carte {"type":"fichier","chemin":"C:\\\\Users\\\\SAV\\\\film.mp4"} :::' }],
+    })
+    const video = await waitFor(() => {
+      const v = document.querySelector('video.lecteur-video-element') as HTMLVideoElement | null
+      expect(v).toBeTruthy()
+      return v as HTMLVideoElement
+    })
+    fireEvent.play(video)
+    pause.mockClear()
+    emettre('session_chargee', { messages: [] })
+    await waitFor(() => expect(pause).toHaveBeenCalled())
+    expect(document.querySelector('video')).toBeNull()
+  })
+
+  it('bouton Lire dans VLC absent si VLC manque', async () => {
+    vi.mocked(app.VlcDisponible).mockResolvedValue(false)
+    vi.mocked(app.DecrireFichiers).mockReset()
+    vi.mocked(app.MediaUrl).mockReset().mockResolvedValue({ valeur: 'http://127.0.0.1:4321/media/m1' })
+    await connecter()
+    const chemin = 'C:\\Users\\SAV\\film.mp4'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'm1', nom: 'film.mp4', chemin, taille: 1000 },
+    ] as never)
+    emettre('session_chargee', {
+      messages: [{ role: 'assistant', content: ':::carte {"type":"fichier","chemin":"C:\\\\Users\\\\SAV\\\\film.mp4"} :::' }],
+    })
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Lire dans VLC' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
   })
 })

@@ -99,3 +99,13 @@ describe('lot 14j-1 : bouton ↓ hors des zones cliquables et chargement direct'
     expect(chatCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.direct-chargement-points \{ animation: none; \}/)
   })
 })
+
+describe('lot 14k : lecteurs média en compact', () => {
+  it('vidéo et YouTube gardent les proportions, largeur pleine et hauteur bornée', () => {
+    expect(chatCss).toMatch(/\.lecteur-video-cadre \{[^}]*aspect-ratio: 16 \/ 9;[^}]*max-height: 360px;/s)
+    expect(chatCss).toMatch(/\.lecteur-video-element \{[^}]*max-width: 640px;[^}]*max-height: 360px;[^}]*object-fit: contain;/s)
+    expect(chatCss).toMatch(/\.ecran-chat\.compact \.lecteur-media,\s*\.ecran-chat\.compact \.youtube-carte \{[^}]*max-width: 100%;[^}]*width: 100%;/s)
+    expect(chatCss).toMatch(/\.ecran-chat\.compact \.lecteur-video-cadre,[^}]*max-height: 240px;/s)
+    expect(chatCss).toMatch(/\.lecteur-audio-corps \{[^}]*flex-direction: column;/s)
+  })
+})

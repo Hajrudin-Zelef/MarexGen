@@ -336,3 +336,6 @@ def test_extraire_chemins_cartes_reparation_et_limite():
     beaucoup = "\n".join(f':::carte {{"type":"fichier","chemin":"C:\\\\t\\\\f{i}.txt"}} :::'
                          for i in range(14))
     assert len(fichiers.extraire_chemins_cartes(beaucoup)) == 10
+    # Lot 14k : le champ lire:true ne change rien à l'extraction des chemins.
+    avec_lire = ':::carte {"type":"fichier","chemin":"C:\\\\temp\\\\film.mp4","lire":true} :::'
+    assert fichiers.extraire_chemins_cartes(avec_lire) == [r"C:\temp\film.mp4"]

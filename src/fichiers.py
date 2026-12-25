@@ -43,6 +43,7 @@ EXT_TEXTE = {
 }
 EXT_CREATION = EXT_TEXTE | {"pdf"}
 EXT_IMAGES = {"png", "jpg", "jpeg", "webp", "gif", "bmp"}
+EXT_LISTES_LECTURE = {"m3u", "m3u8", "pls", "xspf", "asx", "wpl", "cue"}
 EXT_EXECUTABLES = {
     "exe", "msi", "bat", "cmd", "ps1", "vbs", "js", "lnk", "scr", "reg", "com",
     "cpl", "hta", "jar", "msp", "pif", "vbe", "jse", "ws", "wsf", "wsh", "msc",
@@ -94,6 +95,13 @@ def _reserve(base):
     return nom in RESERVES
 
 
+def est_liste_lecture(nom):
+    """Listes de lecture refusées partout (elles peuvent ouvrir des adresses)."""
+    base = _base(nom).lower().rstrip(". ")
+    ext = os.path.splitext(base)[1].lstrip(".")
+    return ext in EXT_LISTES_LECTURE
+
+
 def verifier_chemin_brut(chemin):
     """Tous les refus SANS aucun accès disque. Réseau (\\ ou //) d'abord."""
     if chemin is None or str(chemin).strip() == "":
@@ -115,6 +123,8 @@ def verifier_chemin_brut(chemin):
     base = _base(chemin)
     if base and _reserve(base):
         raise Erreur("périphérique réservé refusé")
+    if est_liste_lecture(chemin):
+        raise Erreur("liste de lecture refusée")
     if est_protege(chemin):
         raise Erreur("fichier protégé refusé")
     return chemin
