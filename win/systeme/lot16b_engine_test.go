@@ -361,3 +361,29 @@ func TestLot16bBilanCache5MinHorsVerrou(t *testing.T) {
 		t.Fatalf("bilan après 5 min doit être recalculé : %+v", frais)
 	}
 }
+
+// santePanique : la lecture du réseau panique, le reste répond.
+type santePanique struct{ *fausseSante }
+
+func (santePanique) Reseau(context.Context) ([]byte, error) { panic("adresse invalide") }
+
+func TestLot16bPaniqueUneSectionNArretePasLesAutres(t *testing.T) {
+	src := nouvelleFausseSante()
+	src.regler(CleImprimantes, []byte(`{"service":{"nom":"Spooler","etat":"Running"},"imprimantes":[],"travaux":[]}`), nil)
+	src.regler(CleAppareils, []byte(`{"appareils":[]}`), nil)
+	c, _, _, _ := nouveauSante(t, src)
+	c.source = santePanique{src}
+	cles := []string{CleReseau, CleImprimantes, CleAppareils}
+	for passage := 1; passage <= 2; passage++ { // le 2e prouve qu'aucun verrou n'est resté pris
+		c.releverSections(cles)
+		etat := c.EtatSante()
+		if r := etat.Reseau; r.Niveau != "inconnu" || r.Erreur == "" || r.EssaiLe.IsZero() ||
+			strings.Contains(r.Erreur, "adresse invalide") {
+			t.Fatalf("passage %d, réseau : %+v", passage, r.BaseSection)
+		}
+		if etat.Imprimantes.ReleveLe.IsZero() || etat.Appareils.ReleveLe.IsZero() {
+			t.Fatalf("passage %d, sections suivantes non relevées : %+v / %+v",
+				passage, etat.Imprimantes.BaseSection, etat.Appareils.BaseSection)
+		}
+	}
+}

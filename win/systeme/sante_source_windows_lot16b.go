@@ -246,11 +246,13 @@ func lireWlanWindows() ([]carteReseauBrute, bool) {
 		if info.State != 1 { // WLAN_INTERFACE_STATE_CONNECTED
 			continue
 		}
+		// WlanQueryInterface : la taille (*uint32) vient AVANT l'adresse
+		// des données (**void), puis le type, facultatif (0).
 		var taille uint32
 		var dataPtr uintptr
 		const opcodeCurrentConnection = 7
 		r, _, _ = procWlanQueryInterface.Call(uintptr(handle), uintptr(unsafe.Pointer(&info.InterfaceGUID)),
-			opcodeCurrentConnection, 0, uintptr(unsafe.Pointer(&dataPtr)), uintptr(unsafe.Pointer(&taille)))
+			opcodeCurrentConnection, 0, uintptr(unsafe.Pointer(&taille)), uintptr(unsafe.Pointer(&dataPtr)), 0)
 		if r == 5 {
 			// ERROR_ACCESS_DENIED : localisation refusée, à remonter.
 			return nil, true
@@ -281,7 +283,7 @@ func lireWlanWindows() ([]carteReseauBrute, bool) {
 		var canalPtr uintptr
 		const opcodeChannel = 8
 		r, _, _ = procWlanQueryInterface.Call(uintptr(handle), uintptr(unsafe.Pointer(&info.InterfaceGUID)),
-			opcodeChannel, 0, uintptr(unsafe.Pointer(&canalPtr)), uintptr(unsafe.Pointer(&canalTaille)))
+			opcodeChannel, 0, uintptr(unsafe.Pointer(&canalTaille)), uintptr(unsafe.Pointer(&canalPtr)), 0)
 		if r == 5 {
 			return nil, true
 		}

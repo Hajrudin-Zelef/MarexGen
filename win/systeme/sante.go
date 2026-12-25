@@ -21,6 +21,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -333,7 +334,7 @@ func (c *Collecteur) releverSection(cle string) {
 		}
 		c.santeMu.Unlock()
 	}
-	err := c.lireSection(ctx, cle, maintenant)
+	err := c.lireSectionSure(ctx, cle, maintenant)
 	if c.ctxSante.Err() != nil {
 		return // fermeture : pas une erreur de section
 	}
@@ -367,6 +368,19 @@ func (c *Collecteur) releverSection(cle string) {
 		c.sauverEtat()
 		c.santeMu.Unlock()
 	}
+}
+
+// lireSectionSure : une panique dans une section devient une erreur de
+// cette section ; les suivantes sont lues quand même. Le détail va au
+// journal local, l'écran garde une raison en français.
+func (c *Collecteur) lireSectionSure(ctx context.Context, cle string, maintenant time.Time) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("santé du PC : section %s : panique récupérée : %v\n%s", cle, r, debug.Stack())
+			err = errors.New("erreur interne pendant la lecture")
+		}
+	}()
+	return c.lireSection(ctx, cle, maintenant)
 }
 
 // lireSection : lit et range une section. Erreur = section illisible.
