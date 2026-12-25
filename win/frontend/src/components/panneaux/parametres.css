@@ -154,3 +154,37 @@
 .moteur-statut[data-statut='cle-refusee'],
 .moteur-statut[data-statut='limite'],
 .moteur-statut[data-statut='credits'] { color: var(--alerte); }
+
+/* Lot 14l : volet Voix */
+.parametres-voix-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.parametres-voix-item {
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte);
+  cursor: pointer;
+  font-size: 12.5px;
+}
+.parametres-voix-item.actif,
+.parametres-voix-item[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.parametres-voix-vide {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+}
+.parametres-vitesse {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.parametres-vitesse input[type='range'] { flex: 1 1 auto; }

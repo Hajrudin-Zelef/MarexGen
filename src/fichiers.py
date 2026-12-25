@@ -525,6 +525,25 @@ def _chemin_carte(source):
     return chemin_json
 
 
+_RE_TYPE_VOIX = re.compile(r'"type"\s*:\s*"voix"')
+
+
+def est_carte_voix(source):
+    """Carte {"type":"voix"} (champs inconnus ignorés, JSON invalide toléré)."""
+    try:
+        donnees = json.loads(source)
+        if isinstance(donnees, dict):
+            return donnees.get("type") == "voix"
+    except Exception:
+        pass
+    return bool(_RE_TYPE_VOIX.search(source or ""))
+
+
+def contient_carte_voix(texte):
+    """Lot 14l : la réponse finale contient-elle une carte voix ?"""
+    return any(est_carte_voix(m.group(1)) for m in _RE_CARTE.finditer(texte or ""))
+
+
 def extraire_chemins_cartes(texte, maxi=MAX_FICHIERS_CARTE):
     """Chemins des cartes fichier d'une réponse assistant, dans l'ordre,
     dédoublonnés, 10 au plus ; JSON invalide à cause des \\ réparé."""

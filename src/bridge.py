@@ -140,7 +140,7 @@ from bridge_settings import Parametres
 from bridge_taches import Taches
 import bridge_resume
 import corpus
-from fichiers import extraire_chemins_cartes
+from fichiers import contient_carte_voix, extraire_chemins_cartes
 from rappels import Rappels
 
 # ── portable (Task 2) : redirection AppData via env, backend inchangé ──
@@ -2559,6 +2559,7 @@ class Pont:
             lignes.append(self.consigne_fichiers())
             lignes.append(self.consigne_medias())
             lignes.append(self.consigne_sites())
+            lignes.append(self.consigne_voix())
         skills = self.parametres.get("skills_actifs") or []
         if skills:
             details = ", ".join(
@@ -2629,6 +2630,14 @@ class Pont:
             "wikipedia, facebook, instagram, tiktok, x, linkedin, spotify, netflix, canva, "
             "notion ; sinon une adresse https://. --lire seulement si tu dois lire ou agir ; "
             "ensuite browse avec le tab rendu. Erreur : dis-la, un seul autre essai.")
+
+    def consigne_voix(self) -> str:
+        """Lot 14l : une seule entrée VOIX, fixe, ≤ 300 caractères, absente
+        en mode Chat."""
+        return (
+            "VOIX : si l'utilisateur demande de lire à voix haute (« lis-moi ça à voix "
+            'haute »), ajoute à la fin :::carte {"type":"voix"} ::: ; l\'app lit la '
+            "réponse. N'écris jamais de code pour parler (ni pyttsx3, ni SAPI, ni PowerShell).")
 
     def consignes_systeme(self) -> list:
         """Lot 8 : l'app Go relève l'état du PC (lecture seule) dans
@@ -2718,17 +2727,21 @@ class Pont:
             self.cumuler_depense(meta)
             self.checkpointer(texte)
             fichiers_tour = []
+            voix_tour = False
             if repondu and self.historique:
                 dernier = self.historique[-1]
                 if isinstance(dernier, dict):
-                    fichiers_tour = extraire_chemins_cartes(
-                        str(dernier.get("agent") or ""))
+                    texte_dernier = str(dernier.get("agent") or "")
+                    fichiers_tour = extraire_chemins_cartes(texte_dernier)
+                    voix_tour = contient_carte_voix(texte_dernier)
             fin = {"name": "tour_fin", "meta": meta, "tour": cid,
                    "session": (self.session_active or {}).get("id")}
             if resume:
                 fin["resume_matin"] = True
             if fichiers_tour:
                 fin["fichiers"] = fichiers_tour
+            if voix_tour:
+                fin["voix"] = True
             self.emettre(fin)
         except KeyboardInterrupt:
             if self.epoque_tour == epoque:

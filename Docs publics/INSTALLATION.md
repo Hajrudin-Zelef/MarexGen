@@ -181,7 +181,7 @@ le dossier. Données dans `%APPDATA%\MarexGen`.
 | « aucune clé API dans le coffre » | Aucun fournisseur configuré | Crée le coffre, ajoute une clé (§2.4) |
 | Navigation ne s'ouvre pas | Chromium absent | Dev : `python -m playwright install chromium` ; portable : réassemble le bundle |
 | Partage téléphone indisponible | OpenTunnel n'a **pas de binaire Windows** (amont Unix-only) | Attendre l'amont ; code conservé, section Remote replie honnêtement |
-| Dictée/vocal indisponibles | Binaire `hex` absent | Installe Hex (section Paramètres → Agent) |
+| Dictée/vocal indisponibles | Binaire `hex` absent | Installe Hex (section Paramètres → Voix) |
 
 ---
 

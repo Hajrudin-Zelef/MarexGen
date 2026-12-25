@@ -26,6 +26,9 @@ export interface Parametres {
   prenom_accueil?: string // lot 14f : salutation de l'accueil (30 max, jamais envoyé au modèle)
   fond_halo?: boolean // lot 14f : fond avec halo de couleur
   navigateur_direct?: boolean // lot 14c : voir le navigateur de SAM en direct
+  voix_nom?: string // lot 14l : voix choisie ('' = automatique)
+  voix_vitesse?: number // lot 14l : 0.7 à 1.5 (défaut 1)
+  voix_auto?: boolean // lot 14l : lire les réponses (défaut non)
 }
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
@@ -74,6 +77,9 @@ export const PARAMETRES_DEFAUT: Parametres = {
   prenom_accueil: '',
   fond_halo: true,
   navigateur_direct: true,
+  voix_nom: '',
+  voix_vitesse: 1,
+  voix_auto: false,
 }
 
 export interface PaletteInfo {

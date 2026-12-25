@@ -68,6 +68,22 @@ export function estPhraseDeTravail(texte: string, ctx: ContextePhraseTravail): b
   return phrases.length >= 1 && phrases.length <= 2
 }
 
+// Lot 14l : texte de la réponse tel qu'il est affiché, pour la voix. Le code
+// exécuté, ses sorties et les phrases de travail sont dans les étapes : ni lus.
+export function texteSansEtapes(contenus: string[]): string {
+  const segments = contenus.flatMap((c) => decouperEtapes(c))
+    .filter((s) => s.genre === 'etape' || s.contenu.trim())
+  const derniere = segments.map((s) => s.genre).lastIndexOf('etape')
+  const texteApres = derniere >= 0 && derniere < segments.length - 1
+  return segments
+    .flatMap((s, i) => {
+      if (s.genre !== 'texte') return []
+      const travail = i < derniere && estPhraseDeTravail(s.contenu, { suiviEtape: true, texteApres })
+      return travail ? [] : [s.contenu]
+    })
+    .join('\n\n')
+}
+
 function domaineDe(url: string): string {
   try {
     return new URL(url).hostname.replace(/^www\./, '')

@@ -88,7 +88,7 @@ MarexGen.exe -python "C:\Users\Nom Composé\MarexGen\.venv\Scripts\python.exe" s
 |---|---|---|
 | Chromium introuvable | Playwright non installé | Dev : `python -m playwright install chromium` ; portable : réassemble le bundle |
 | Browse indisponible | Binaire `browse` absent ou relais injoignable | Paramètres → Navigateur → aide d'installation (`irm https://opencode.ai/browse/install.ps1 | iex`) ; repli Chromium honnête |
-| Dictée indisponible | Binaire `hex` absent | Paramètres → Agent → aide d'installation ; premier lancement lent |
+| Dictée indisponible | Binaire `hex` absent | Paramètres → Voix → aide d'installation ; premier lancement lent |
 | Vocal en mojibake | Encodage Windows | Corrigé côté pont (UTF-8 forcé) ; réessaie avec un fichier récent |
 | Remote indisponible (Windows) | OpenTunnel Unix-only | Aucun binaire Windows — limité par l'amont, pas par l'app |
 

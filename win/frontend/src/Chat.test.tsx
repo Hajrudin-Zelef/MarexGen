@@ -5,6 +5,7 @@ import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
 import { RangeeSources, sourcesDesEtapes } from './components/Etapes'
 import { PARAMETRES_DEFAUT, PERMISSIONS } from './parametres'
+import { lire as lireVoixMoteur } from './voix'
 
 // Double du seam Task 8 : les bindings en vi.fn() et un `souscrire` qui
 // enregistre UN callback par nom d'événement (contrat wails.ts : EventsOff
@@ -89,6 +90,7 @@ vi.mock('./wails', () => ({
     ChoisirDossierCorpus: vi.fn(),
     OuvrirDossierCorpus: vi.fn(),
     OuvrirLien: vi.fn(),
+    OuvrirReglagesVocaux: vi.fn(async () => ({ valeur: 'ms-settings:speech' })),
     RappelsManques: vi.fn(),
     ListerRappels: vi.fn(),
     AjouterRappel: vi.fn(),
@@ -801,7 +803,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
       'Apparence',
       'Agent',
       'Navigateur',
-      'Dictée vocale',
+      'Voix',
       'API et Modèles',
       'Compétences',
       'Crédit API',
@@ -1945,11 +1947,11 @@ describe('réglage audio (dicter vs vocal)', () => {
     const entree = await screen.findByText('Paramètres')
     fireEvent.click(within(entree.closest('.menu-avatar') as HTMLElement).getByText('Paramètres'))
     const panneau = document.querySelector('.modale-carte') as HTMLElement
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Dictée vocale' }))
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Voix' }))
     return panneau
   }
 
-  it('Dictée vocale : champ Audio propose Dicter et Vocal, Vocal persiste', async () => {
+  it('Voix : champ Audio propose Dicter et Vocal, Vocal persiste', async () => {
     const panneau = await ouvrirSectionAgent()
 
     expect(within(panneau).getByText(/Audio/)).toBeTruthy()
@@ -2079,12 +2081,12 @@ describe('paramètres plein écran', () => {
     const panneau = await ouvrirModale()
 
     expect(panneau.classList.contains('plein-ecran')).toBe(true)
-    // Les 11 sections sont listées (onglets : Agent allégé + Navigateur + Dictée vocale).
+    // Les 11 sections sont listées (onglets : Agent allégé + Navigateur + Voix).
     for (const nom of [
       'Apparence',
       'Agent',
       'Navigateur',
-      'Dictée vocale',
+      'Voix',
       'API et Modèles',
       'Compétences',
       'Crédit API',
@@ -2277,7 +2279,7 @@ describe('colonnes redimensionnables (sidebar + panneau)', () => {
   })
 })
 
-describe('paramètres réorganisés (Agent allégé + Navigateur + Dictée vocale)', () => {
+describe('paramètres réorganisés (Agent allégé + Navigateur + Voix)', () => {
   async function ouvrirSection(section: string): Promise<HTMLElement> {
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
@@ -2296,7 +2298,7 @@ describe('paramètres réorganisés (Agent allégé + Navigateur + Dictée vocal
     const panneau = document.querySelector('.modale-carte') as HTMLElement
 
     for (const nom of [
-      'Apparence', 'Agent', 'Navigateur', 'Dictée vocale', 'API et Modèles',
+      'Apparence', 'Agent', 'Navigateur', 'Voix', 'API et Modèles',
       'Compétences', 'Crédit API', 'Coffre', 'FAQ', 'Connecteurs', 'Remote',
     ]) {
       expect(within(panneau).getByRole('button', { name: nom })).toBeTruthy()
@@ -2333,9 +2335,9 @@ describe('paramètres réorganisés (Agent allégé + Navigateur + Dictée vocal
   })
 
   it('Dictée vocale regroupe Hex et Audio', async () => {
-    const panneau = await ouvrirSection('Dictée vocale')
+    const panneau = await ouvrirSection('Voix')
 
-    expect(within(panneau).getByRole('heading', { name: 'Dictée vocale' })).toBeTruthy()
+    expect(within(panneau).getByRole('heading', { name: 'Voix' })).toBeTruthy()
     emettre('ok', { installe: false, relais: false, navigateurs: [] })
     expect(app.StatutDictee).toHaveBeenCalled()
     fireEvent.click(within(panneau).getByRole('button', { name: 'Vocal' }))
@@ -2375,7 +2377,7 @@ describe('garde-fou réorganisation : aucun réglage perdu', () => {
     )
 
     // mode_audio
-    aller('Dictée vocale')
+    aller('Voix')
     expect(within(panneau).getByRole('button', { name: 'Vocal' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: 'Dicter' })).toBeTruthy()
 
@@ -4623,5 +4625,294 @@ describe('lot 14k : médias, YouTube et lecture automatique', () => {
     await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Lire dans VLC' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
+  })
+})
+
+describe('lot 14l : bouton Écouter, lecture automatique et arrêts', () => {
+  class FausseUtterance {
+    text: string
+    voice: unknown = null
+    lang = ''
+    rate = 1
+    onend: (() => void) | null = null
+    onerror: ((e: { error?: string }) => void) | null = null
+    constructor(text: string) { this.text = text }
+  }
+  function installerVoix() {
+    const synth = {
+      spoken: [] as FausseUtterance[],
+      pauses: 0, resumes: 0, cancels: 0,
+      getVoices() {
+        return [
+          { name: 'Hortense', lang: 'fr-FR', localService: true },
+          { name: 'Élodie', lang: 'fr-CA', localService: true },
+        ]
+      },
+      speak(u: FausseUtterance) { this.spoken.push(u) },
+      cancel() { this.cancels += 1 },
+      pause() { this.pauses += 1 },
+      resume() { this.resumes += 1 },
+      addEventListener() { /* ignoré */ },
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true, writable: true })
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: FausseUtterance, configurable: true, writable: true })
+    return synth
+  }
+  afterEach(() => {
+    try { delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis } catch { /* ignoré */ }
+    try { delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance } catch { /* ignoré */ }
+  })
+
+  it('bouton Écouter absent pendant le flux, puis Écouter → Pause/Arrêter → Reprendre/Arrêter → Écouter', async () => {
+    const synth = installerVoix()
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Bonjour le monde.' })
+    expect(screen.queryByRole('button', { name: 'Écouter' })).toBeNull()
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    const ecouter = await screen.findByRole('button', { name: 'Écouter' })
+    fireEvent.click(ecouter)
+    expect(synth.spoken.length).toBe(1)
+    expect(synth.spoken[0]?.text).toContain('Bonjour le monde')
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Arrêter' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Écouter' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+    expect(synth.pauses).toBe(1)
+    const reprendre = await screen.findByRole('button', { name: 'Reprendre' })
+    expect(screen.getByRole('button', { name: 'Arrêter' })).toBeTruthy()
+    const reprises = synth.resumes
+    fireEvent.click(reprendre)
+    expect(synth.resumes).toBe(reprises + 1)
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter' }))
+    expect(synth.cancels).toBeGreaterThan(0)
+    expect(await screen.findByRole('button', { name: 'Écouter' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull()
+  })
+
+  it('mode compact : le bouton Écouter est présent', async () => {
+    installerVoix()
+    await connecter()
+    const cb = ecouteurs.get('fenetre:mode')
+    cb?.({ mode: 'compact', opacite: 100 })
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Bonjour en compact.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    expect(await screen.findByRole('button', { name: 'Écouter' })).toBeTruthy()
+  })
+
+  it('lecture auto seulement en direct, jamais session rouverte/erreur/refus/arrêt/média auto', async () => {
+    installerVoix()
+    vi.mocked(app.ParametresLire).mockResolvedValue({
+      ...PARAMETRES_DEFAUT, voix_auto: true, voix_nom: 'Élodie', voix_vitesse: 1.2,
+    })
+    await connecter()
+    const synth = (window as unknown as { speechSynthesis: { spoken: FausseUtterance[] } }).speechSynthesis
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Réponse à lire.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await waitFor(() => expect(synth.spoken.length).toBe(1))
+    expect(synth.spoken[0]?.text).toContain('Réponse à lire')
+    expect(synth.spoken[0]?.rate).toBe(1.2)
+    expect((synth.spoken[0]?.voice as { name?: string }).name).toBe('Élodie')
+
+    // Session rouverte : rien.
+    const avant = synth.spoken.length
+    emettre('session_chargee', {
+      messages: [{ role: 'assistant', content: 'Réponse à lire.' }],
+    })
+    await waitFor(() => expect(document.body.textContent).toContain('Réponse à lire'))
+    expect(synth.spoken.length).toBe(avant)
+
+    // Erreur pendant le tour : rien.
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Réponse erreur.' })
+    emettre('erreur', { message: 'boom' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    expect(synth.spoken.length).toBe(avant)
+
+    // Refus : rien.
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Réponse refus.' })
+    emettre('refus', { message: 'Action refusée' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    expect(synth.spoken.length).toBe(avant)
+
+    // Tour arrêté : rien.
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'Réponse arrêtée.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1, arrete: true } })
+    expect(synth.spoken.length).toBe(avant)
+
+    // Une carte média lance déjà : pas de voix.
+    const chemin = 'C:\\film.mp4'
+    vi.mocked(app.DecrireFichiers).mockResolvedValue([
+      { id: 'm1', nom: 'film.mp4', chemin, taille: 100 },
+    ] as never)
+    vi.mocked(app.MediaUrl).mockResolvedValue({ valeur: 'http://127.0.0.1:4321/media/m1' })
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: ':::carte {"type":"fichier","chemin":"C:\\\\film.mp4","lire":true} :::' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 }, fichiers: [chemin] })
+    await waitFor(() => expect(app.DecrireFichiers).toHaveBeenCalledWith([chemin]))
+    expect(synth.spoken.length).toBe(avant)
+  })
+
+  it('tour avec code exécuté : seule la réponse affichée est lue, en auto et au bouton', async () => {
+    installerVoix()
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, voix_auto: true })
+    await connecter()
+    const synth = (window as unknown as { speechSynthesis: { spoken: FausseUtterance[] } }).speechSynthesis
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\n# Étape : Cherche\nprint(1)\n```\nVoici ta réponse.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+    await waitFor(() => expect(synth.spoken.map((u) => u.text)).toEqual(['Voici ta réponse.']))
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrêter' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Écouter' }))
+    expect(synth.spoken.map((u) => u.text)).toEqual(['Voici ta réponse.', 'Voici ta réponse.'])
+  })
+
+  it('carte voix : lue même si voix_auto est non, invisible, rien à la réouverture', async () => {
+    const synth = installerVoix()
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', {
+      texte: 'Voici la réponse.\n:::carte {"type":"voix","inconnu":1} :::',
+    })
+    expect(document.body.textContent).not.toContain(':::carte')
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await waitFor(() => expect(synth.spoken.length).toBe(1))
+    expect(synth.spoken[0]?.text).toContain('Voici la réponse')
+    expect(document.body.textContent).not.toContain('inconnu')
+    expect(document.querySelector('.code-bloc')).toBeNull()
+    const avant = synth.spoken.length
+    emettre('session_chargee', {
+      messages: [{ role: 'assistant', content: 'Voici.\n:::carte {"type":"voix"} :::' }],
+    })
+    await waitFor(() => expect(document.body.textContent).toContain('Voici.'))
+    expect(synth.spoken.length).toBe(avant)
+    expect(document.body.textContent).not.toContain(':::carte')
+  })
+
+  it('arrêts immédiats : envoi, micro, Échap, changement de session, démontage', async () => {
+    const synth = installerVoix()
+    vi.mocked(app.StatutDictee).mockResolvedValue({ disponible: true })
+    vi.mocked(app.DicteeDemarrer).mockResolvedValue({})
+    vi.mocked(app.DicteeArreter).mockResolvedValue({ texte: '' })
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: 'À lire.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    const ecouter = await screen.findByRole('button', { name: 'Écouter' })
+
+    // Envoi d'un message.
+    fireEvent.click(ecouter)
+    expect(synth.spoken.length).toBe(1)
+    const avantEnvoi = synth.cancels
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Bonjour' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avantEnvoi))
+    expect(await screen.findByRole('button', { name: 'Écouter' })).toBeTruthy()
+
+    // Micro (Dicter).
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Écouter' }))
+    const avantMicro = synth.cancels
+    fireEvent.click(screen.getByRole('button', { name: 'Dicter au micro' }))
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avantMicro))
+    expect(app.DicteeDemarrer).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter la dictée' }))
+
+    // Échap.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Écouter' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Écouter' }))
+    const avantEchap = synth.cancels
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avantEchap))
+    expect(await screen.findByRole('button', { name: 'Écouter' })).toBeTruthy()
+
+    // Changement de session.
+    fireEvent.click(screen.getByRole('button', { name: 'Écouter' }))
+    const avantSession = synth.cancels
+    emettre('session_chargee', { messages: [] })
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avantSession))
+
+    // Fermeture de l'app / démontage.
+    emettre('session_chargee', { messages: [{ role: 'assistant', content: 'À lire.' }] })
+    fireEvent.click(await screen.findByRole('button', { name: 'Écouter' }))
+    const avantFermeture = synth.cancels
+    cleanup()
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avantFermeture))
+  })
+})
+
+describe('lot 14l : autres arrêts (Stop, suppression, déconnexion)', () => {
+  class FausseUtterance2 {
+    text: string
+    voice: unknown = null
+    lang = ''
+    rate = 1
+    onend: (() => void) | null = null
+    onerror: ((e: { error?: string }) => void) | null = null
+    constructor(text: string) { this.text = text }
+  }
+  function installerVoix2() {
+    const synth = {
+      spoken: [] as FausseUtterance2[],
+      cancels: 0,
+      getVoices() { return [{ name: 'Hortense', lang: 'fr-FR', localService: true }] },
+      speak(u: FausseUtterance2) { this.spoken.push(u) },
+      cancel() { this.cancels += 1 },
+      pause() {},
+      resume() {},
+      addEventListener() {},
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true, writable: true })
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: FausseUtterance2, configurable: true, writable: true })
+    return synth
+  }
+  afterEach(() => {
+    try { delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis } catch { /* ignoré */ }
+    try { delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance } catch { /* ignoré */ }
+  })
+
+  it('bouton Stop du tour arrête la voix', async () => {
+    const synth = installerVoix2()
+    await connecter()
+    emettre('tour_debut', {})
+    lireVoixMoteur('r1', 'Bonjour')
+    expect(synth.spoken.length).toBe(1)
+    const avant = synth.cancels
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrêter' }))
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avant))
+  })
+
+  it('suppression de session et déconnexion arrêtent la voix', async () => {
+    const synth = installerVoix2()
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 's1', titre: 'Session A', 'modifié': '2026-12-24T10:00:00Z' },
+    ])
+    vi.mocked(app.SupprimerSession).mockResolvedValue(undefined)
+    vi.mocked(app.Deconnecter).mockResolvedValue(undefined)
+    await connecter()
+    emettre('session_chargee', { session: 's1', titre: 'Session A', messages: [] })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Supprimer Session A' })).toBeTruthy())
+    lireVoixMoteur('r1', 'Bonjour')
+    let avant = synth.cancels
+    fireEvent.click(screen.getByRole('button', { name: 'Supprimer Session A' }))
+    const volet = await screen.findByRole('dialog', { name: /Supprimer Session A/ })
+    fireEvent.click(within(volet).getByRole('button', { name: /^Supprimer$/ }))
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avant))
+
+    lireVoixMoteur('r2', 'Encore')
+    avant = synth.cancels
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    const menu = (await screen.findByText('Paramètres')).closest('.menu-avatar') as HTMLElement
+    fireEvent.click(within(menu).getByText('Déconnexion'))
+    await waitFor(() => expect(synth.cancels).toBeGreaterThan(avant))
+    await screen.findByLabelText('Mot de passe')
   })
 })

@@ -854,7 +854,7 @@ export default function BarreSaisie({
               ? modeAudio === 'vocal'
                 ? 'Enregistrer un vocal — SAM le transcrira lui-même'
                 : 'Dicter au micro (Hex) — la transcription s’insère dans la saisie, jamais envoyée directement'
-              : 'Dictée indisponible : installe Hex (voir Paramètres → Agent)'
+              : 'Dictée indisponible : installe Hex (voir Paramètres → Voix)'
           }
           disabled={!dicteeDispo}
           onClick={gererMicro}

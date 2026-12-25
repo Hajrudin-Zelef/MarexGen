@@ -124,6 +124,9 @@ def test_valeurs_valides_conservees():
         "prenom_accueil": "",
         "fond_halo": True,
         "navigateur_direct": True,
+        "voix_nom": "",
+        "voix_vitesse": 1.0,
+        "voix_auto": False,
     }
 
 
@@ -314,3 +317,24 @@ def test_l14c_navigateur_direct_defaut_valide_et_garde():
     assert valider_parametres({})["navigateur_direct"] is True
     assert valider_parametres({"navigateur_direct": False})["navigateur_direct"] is False
     assert valider_parametres({"navigateur_direct": "non"})["navigateur_direct"] is True
+
+def test_l14l_voix_reglages_defaut_validation_et_ancien_fichier(tmp_path):
+    d = valider_parametres({})
+    assert d["voix_nom"] == "" and d["voix_vitesse"] == 1.0 and d["voix_auto"] is False
+    assert {"voix_nom", "voix_vitesse", "voix_auto"} <= set(CLES)
+    v = valider_parametres({"voix_nom": "  Microsoft Hortense  ", "voix_vitesse": 1.25,
+                            "voix_auto": True})
+    assert v["voix_nom"] == "Microsoft Hortense"
+    assert v["voix_vitesse"] == 1.25 and v["voix_auto"] is True
+    assert len(valider_parametres({"voix_nom": "x" * 300})["voix_nom"]) == 200
+    assert valider_parametres({"voix_nom": 42})["voix_nom"] == ""
+    for brut, attendu in [(0.5, 0.7), (2.0, 1.5), (float("nan"), 1.0),
+                          (float("inf"), 1.0), ("vite", 1.0), (True, 1.0)]:
+        assert valider_parametres({"voix_vitesse": brut})["voix_vitesse"] == attendu, brut
+    assert valider_parametres({"voix_auto": "oui"})["voix_auto"] is False
+    # Ancien fichier sans clés voix : valable, défauts appliqués.
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"theme": "sombre", "mode_audio": "vocal"}), encoding="utf-8")
+    charge = store(tmp_path).charger()
+    assert charge["theme"] == "sombre" and charge["voix_nom"] == ""
+    assert charge["voix_vitesse"] == 1.0 and charge["voix_auto"] is False

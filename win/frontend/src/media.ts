@@ -38,6 +38,39 @@ export function estVlcDirect(nom: string): boolean {
 // ── un seul média à la fois ────────────────────────────────────────────────
 const lecteurs = new Set<HTMLMediaElement>()
 const arretsYoutube = new Set<() => void>()
+let arretVoix: (() => void) | null = null
+
+// Lot 14l : voix.ts enregistre ici l'arrêt de la synthèse vocale (pas de
+// dépendance circulaire : media.ts ne connaît pas le module voix).
+export function enregistrerArretVoix(fn: () => void): void {
+  arretVoix = fn
+}
+
+function stopperVoix(): void {
+  try {
+    arretVoix?.()
+  } catch {
+    /* ignoré */
+  }
+}
+
+// Lot 14l : « Écouter » met en pause les médias du chat et arrête YouTube.
+export function preparerVoix(): void {
+  for (const el of lecteurs) {
+    try {
+      el.pause()
+    } catch {
+      /* ignoré */
+    }
+  }
+  for (const stop of [...arretsYoutube]) {
+    try {
+      stop()
+    } catch {
+      /* ignoré */
+    }
+  }
+}
 
 export function enregistrerMedia(el: HTMLMediaElement): void {
   lecteurs.add(el)
@@ -55,6 +88,7 @@ export function oublierMedia(el: HTMLMediaElement): void {
 // Appelé au démarrage d'un média local : met les autres en pause et arrête
 // un éventuel lecteur YouTube actif.
 export function jouerMedia(el: HTMLMediaElement): void {
+  stopperVoix()
   for (const autre of lecteurs) {
     if (autre === el) continue
     try {
@@ -75,6 +109,7 @@ export function jouerMedia(el: HTMLMediaElement): void {
 // Appelé quand une iframe YouTube démarre : coupe les médias locaux et les
 // autres lecteurs YouTube.
 export function jouerYoutube(stop: () => void): void {
+  stopperVoix()
   for (const el of lecteurs) {
     try {
       el.pause()

@@ -24,6 +24,8 @@ import {
 import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import { arreterTousMedias } from './media'
+import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pauseVoix, reprendre as reprendreVoix, texteALire, aUnMediaAutomatique, LECTURE_DIRECTE, type EtatVoix } from './voix'
+import { texteSansEtapes } from './components/Etapes'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar, { SidebarRail } from './components/Sidebar'
 import PoigneeRedim from './components/PoigneeRedim'
@@ -36,7 +38,7 @@ import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { TailleContexte } from './components/BarreSaisie'
-import { ajouterFichiers, composerMessage, extraireBlocFichiers, extraireCartesFichier } from './pieces'
+import { ajouterFichiers, composerMessage, estCarteVoix, extraireBlocFichiers, extraireCartesFichier } from './pieces'
 import type { Collage, Fichier } from './pieces'
 import type { InfoFichier } from './wails'
 import Memoire from './components/panneaux/Memoire'
@@ -238,6 +240,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // seulement après un tour fini dans cette fenêtre (jamais à la réouverture).
   const [vlcDispo, setVlcDispo] = useState(false)
   const [lectureAuto, setLectureAuto] = useState(false)
+  // Lot 14l : état du moteur vocal, erreur affichée, et repères du tour.
+  const [voixEtat, setVoixEtat] = useState<EtatVoix>({ id: null, etat: 'arret', erreur: null })
+  const [erreurVoix, setErreurVoix] = useState<string | null>(null)
+  const parametresRef = useRef(parametres)
+  const erreurTourRef = useRef(false)
+  useEffect(() => {
+    parametresRef.current = parametres
+  }, [parametres])
   const memoriserFichiersConnus = useCallback((liste: Fichier[]) => {
     setFichiersConnus((avant) => {
       const suite = { ...avant }
@@ -313,6 +323,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   const ouvrirSession = useCallback((id: string) => {
     arreterTousMedias()
+    arreterVoix()
     setLectureAuto(false)
     memoriserSession(id)
     app.OuvrirSession(id)
@@ -544,6 +555,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       if (typeof d.session === 'string') {
         envoyer({ type: 'sessionChargee' })
         arreterTousMedias()
+        arreterVoix()
         setLectureAuto(false)
         setRelance(null)
         setPontEpuise(false)
@@ -619,8 +631,38 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     return () => window.clearTimeout(minuterie)
   }, [lectureAuto])
 
-  // Lot 14k : quitter l'écran de chat coupe tout média encore en cours.
-  useEffect(() => () => arreterTousMedias(), [])
+  // Lot 14l : abonnement à l'état du moteur vocal.
+  useEffect(() => abonnerEtatVoix((suivant) => {
+    setVoixEtat(suivant)
+    if (suivant.erreur) setErreurVoix(suivant.erreur)
+  }), [])
+
+  // Lot 14k/14l : quitter l'écran de chat coupe médias et voix.
+  useEffect(() => () => {
+    arreterTousMedias()
+    arreterVoix()
+  }, [])
+  useEffect(() => {
+    const avantFermeture = () => arreterVoix()
+    window.addEventListener('beforeunload', avantFermeture)
+    window.addEventListener('pagehide', avantFermeture)
+    return () => {
+      window.removeEventListener('beforeunload', avantFermeture)
+      window.removeEventListener('pagehide', avantFermeture)
+    }
+  }, [])
+
+  // Lot 14l : Échap arrête la voix seulement si rien d'autre ne prend Échap
+  // (menu slash/godmode, aperçu, panneau, volet, suppression, tour en cours).
+  useEffect(() => {
+    const auClavier = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (apercu || panneau !== null || autorisation || suppression || godmodeAttente || enTour) return
+      arreterVoix()
+    }
+    window.addEventListener('keydown', auClavier)
+    return () => window.removeEventListener('keydown', auClavier)
+  }, [apercu, panneau, autorisation, suppression, godmodeAttente, enTour])
 
   // ── souscriptions (une fois pour la vie de l'écran) ──
   useEffect(() => {
@@ -638,6 +680,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         directMasque.current = false
         setDirect(null)
         setLectureAuto(false)
+        arreterVoix()
+        setErreurVoix(null)
+        erreurTourRef.current = false
         // Lot 9 : le résumé du matin part du pont, pas de la saisie — une
         // ligne utilisateur l'annonce dans la conversation.
         if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
@@ -661,6 +706,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       ),
       souscrire('pont:statut_efface', () => envoyer({ type: 'statutEfface' })),
       souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
+        const reponseTexte = texteTour.current
         setDirect(null)
         // Revue finale : tour_fin SANS meta (garde) — formaterMeta planterait
         // sur meta.temps ; le tour se termine quand même (bouton Arrêter,
@@ -700,6 +746,24 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         // après un tour — le checkpoint vient de créer/mettre à jour la
         // session sur disque, la colonne gauche doit le refléter.
         void rafraichirSessions()
+        // Lot 14l : lecture automatique (paramètre ou carte voix) seulement
+        // pour un tour en direct réussi, sans média déjà lancé par une carte.
+        const meta = d.meta as MetaTour | undefined
+        const voixDemandee = d.voix === true || estCarteVoix(reponseTexte)
+        const reglages = parametresRef.current
+        const doitLire = !erreurTourRef.current && meta?.arrete !== true &&
+          meta?.repondu !== false && !aUnMediaAutomatique(reponseTexte) &&
+          (reglages.voix_auto === true || voixDemandee)
+        if (doitLire) {
+          const lu = texteALire(texteSansEtapes([reponseTexte]))
+          if (lu) {
+            setErreurVoix(null)
+            lireVoix(LECTURE_DIRECTE, lu, {
+              voixNom: reglages.voix_nom ?? '',
+              vitesse: reglages.voix_vitesse ?? 1,
+            })
+          }
+        }
       }),
       souscrire('pont:navigateur_direct', (d: Record<string, unknown> = {}) => {
         const etat = String(d.etat ?? '')
@@ -765,15 +829,19 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           ...(typeof d.extrait === 'string' && d.extrait ? { extrait: d.extrait } : {}),
         })
       }),
-      souscrire('pont:refus', (d: Record<string, unknown>) =>
-        envoyer({ type: 'refus', message: propre(String(d.message ?? '')) }),
-      ),
+      souscrire('pont:refus', (d: Record<string, unknown>) => {
+        erreurTourRef.current = true
+        envoyer({ type: 'refus', message: propre(String(d.message ?? '')) })
+      }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
         // Les erreurs de TOUR n'ont pas d'id ; celles de COMMANDE (settings_set,
         // mémoire, compact…) en ont un et ne doivent pas débloquer la barre
         // pendant qu'un tour continue.
-        if (d.id === undefined) setEnTour(false)
+        if (d.id === undefined) {
+          erreurTourRef.current = true
+          setEnTour(false)
+        }
       }),
       // §7.6 : l'App Go ré-authentifie automatiquement le pont relancé après
       // crash (pont:crash ci-dessous) avec le mot de passe retenu — l'utilisateur
@@ -787,6 +855,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       ),
       souscrire('pont:crash', (d: Record<string, unknown>) => {
         setDirect(null)
+        erreurTourRef.current = true
         envoyer({ type: 'crash', tentative: Number(d.tentative ?? 0) })
         setRelance(Number(d.tentative ?? 0))
         // Lot stabilité : état épuisé du superviseur → bouton de relance
@@ -806,6 +875,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         directMasque.current = false
         setDirect(null)
         arreterTousMedias()
+        arreterVoix()
         setLectureAuto(false)
         envoyer({ type: 'sessionChargee' })
         setPropositions([]) // propositions liées à l'ancienne conversation
@@ -1116,6 +1186,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // « message » (envoyé avec les pièces jointes, à vider).
   const envoyerMessage = useCallback(
     (texte: string, pieces?: { collage: Collage | null; fichiers: Fichier[] }): 'slash' | 'message' => {
+      arreterVoix()
+      setErreurVoix(null)
       if (godmodeAttente) {
         void app.GodmodeDeverrouiller(texte)
         return 'slash'
@@ -1224,6 +1296,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const arreter = useCallback(() => {
     // Lot 14c : clic sur Arrêter = bloc disparu aussitôt ; le nettoyage Go
     // (cancel) continue en arrière-plan.
+    arreterVoix()
+    erreurTourRef.current = true
     directMasque.current = true
     setDirect(null)
     app.Arreter()
@@ -1240,6 +1314,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const ouvrirApercu = useCallback((f: Fichier, images?: Fichier[]) => {
     setApercu({ fichier: f, images })
   }, [])
+  // Lot 14l : lecture d'une réponse (bouton Écouter), réglages du moment.
+  const lireReponse = useCallback((id: string, texte: string) => {
+    setErreurVoix(null)
+    lireVoix(id, texte, {
+      voixNom: parametres.voix_nom ?? '',
+      vitesse: parametres.voix_vitesse ?? 1,
+    })
+  }, [parametres.voix_nom, parametres.voix_vitesse])
   const ouvrirAvecFichier = useCallback((f: Fichier) => {
     if (f.id) void Promise.resolve(app.OuvrirAvec(f.id)).then((r) => { if (r?.erreur) setAvisSaisie(r.erreur) }).catch(() => undefined)
   }, [])
@@ -1253,6 +1335,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
 
   const nouvelleSession = useCallback(() => {
+    arreterTousMedias()
+    arreterVoix()
+    setLectureAuto(false)
     app.NouvelleSession()
   }, [])
 
@@ -1270,6 +1355,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const confirmerSuppression = useCallback(() => {
     if (!suppression) return
     const { id } = suppression
+    arreterVoix()
     setSuppression(null)
     app.SupprimerSession(id) // envoi sec : refresh via pont:ok {supprime}
     if (id === sessionActive) {
@@ -1299,6 +1385,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
 
   const basculerDictee = useCallback(() => {
+    arreterVoix()
     if (dicteeEnCours) {
       // Arrêt : le transcript s'insère dans la saisie (jamais envoyé direct).
       void app
@@ -1374,6 +1461,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }
 
   const demarrerVocal = useCallback(() => {
+    arreterVoix()
     setErreurDictee(null)
     setDicteeEnCours(true)
     setDebutDictee(Date.now())
@@ -1575,6 +1663,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           modeleActif={modeleActif}
           relance={relance}
           surDeconnexion={async () => {
+            arreterVoix()
             await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
             surDeconnexion()        // retour à l'écran de connexion
           }}
@@ -1706,6 +1795,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surAfficherDossier={afficherFichierDossier}
             vlcDispo={vlcDispo}
             lectureAuto={lectureAuto}
+            voixEtat={voixEtat}
+            surLireVoix={lireReponse}
+            surPauseVoix={pauseVoix}
+            surReprendreVoix={reprendreVoix}
+            surArreterVoix={arreterVoix}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && (
@@ -1955,6 +2049,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </button>
           </div>
         )}
+        {erreurVoix && (
+          <div className="bulle-systeme bulle-alerte erreur-voix" role="status">
+            <span>{erreurVoix}</span>
+            <button type="button" onClick={() => setErreurVoix(null)}>
+              Fermer
+            </button>
+          </div>
+        )}
         <BarreSaisie
           enAccueil={vide}
           modeAgent={parametres.mode_agent ?? 'agent'}
@@ -1963,6 +2065,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           godmodeActif={godmodeActif}
           surEchap={() => {
             setGodmodeAttente(false)
+            arreterVoix()
             void app.GodmodeVerrouiller()
           }}
           texte={texteSaisi}

@@ -148,19 +148,20 @@ type App struct {
 	ouvrirAvecFichier      func(chemin string) error
 	afficherFichier        func(chemin string) error
 	// Lot 14k : serveur média local, outil Python media.py (VLC/MPC).
-	mediaMu           sync.Mutex
-	srvMedia          *fichiers.ServeurMedia
-	pythonMedia       string
-	scriptMedia       string
-	dirMedia          string   // répertoire de travail du pont (chemins relatifs)
-	envMedia          []string // même dossier de données que le pont (vlc.json partagé)
-	lancerVlcMedia    func(chemin string) Resultat
-	vlcDisponibleFn   func() bool
-	vlcDispoCalcule   bool
-	vlcDispoValeur    bool
-	dialogueDossier   func() (string, error) // lot 11 : dossier du corpus
-	ouvrirExplorateur func(string) error     // lot 11b : injectable (tests)
-	ouvrirLien        func(string)           // lot 11c : navigateur par défaut (injectable)
+	mediaMu                sync.Mutex
+	srvMedia               *fichiers.ServeurMedia
+	pythonMedia            string
+	scriptMedia            string
+	dirMedia               string   // répertoire de travail du pont (chemins relatifs)
+	envMedia               []string // même dossier de données que le pont (vlc.json partagé)
+	lancerVlcMedia         func(chemin string) Resultat
+	vlcDisponibleFn        func() bool
+	vlcDispoCalcule        bool
+	vlcDispoValeur         bool
+	dialogueDossier        func() (string, error) // lot 11 : dossier du corpus
+	ouvrirExplorateur      func(string) error     // lot 11b : injectable (tests)
+	ouvrirLien             func(string)           // lot 11c : navigateur par défaut (injectable)
+	ouvrirParametresVocaux func(string) error     // lot 14l : ms-settings:speech (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci       RaccourciGlobal
@@ -229,6 +230,9 @@ type Parametres struct {
 	DureeMaxTour      int      `json:"duree_max_tour"`
 	LignesApercu      int      `json:"lignes_apercu"`
 	NavigateurDirect  bool     `json:"navigateur_direct"`
+	VoixNom           string   `json:"voix_nom"`
+	VoixVitesse       float64  `json:"voix_vitesse"`
+	VoixAuto          bool     `json:"voix_auto"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -238,7 +242,7 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
-		NavigateurDirect: true,
+		NavigateurDirect: true, VoixVitesse: 1.0,
 	}
 }
 
@@ -1033,6 +1037,18 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["navigateur_direct"].(bool); ok {
 		p.NavigateurDirect = v
+	}
+	if v, ok := d["voix_nom"].(string); ok {
+		p.VoixNom = v
+	}
+	switch v := d["voix_vitesse"].(type) {
+	case float64:
+		p.VoixVitesse = v
+	case int:
+		p.VoixVitesse = float64(v)
+	}
+	if v, ok := d["voix_auto"].(bool); ok {
+		p.VoixAuto = v
 	}
 	if brut, ok := d["skills_actifs"].([]any); ok {
 		skills := make([]string, 0, len(brut))

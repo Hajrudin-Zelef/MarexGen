@@ -234,3 +234,15 @@ export function carteYoutubeDe(source: string): CarteYoutubeInfo | null {
   const lire = parse?.lire === true || /"lire"\s*:\s*true\b/.test(source)
   return { id, titre, lire }
 }
+
+// ── Lot 14l : carte voix (invisible, déclenche la lecture) ─────────────────
+export function estCarteVoix(source: string): boolean {
+  let parse: Record<string, unknown> | null = null
+  try {
+    const d: unknown = JSON.parse(source)
+    if (d && typeof d === 'object' && !Array.isArray(d)) parse = d as Record<string, unknown>
+  } catch {
+    parse = null
+  }
+  return parse?.type === 'voix' || /"type"\s*:\s*"voix"/.test(source)
+}

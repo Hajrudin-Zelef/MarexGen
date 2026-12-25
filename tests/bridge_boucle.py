@@ -1217,6 +1217,9 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "prenom_accueil": "",
         "fond_halo": True,
         "navigateur_direct": True,
+        "voix_nom": "",
+        "voix_vitesse": 1.0,
+        "voix_auto": False,
     }
 
 
@@ -4548,3 +4551,53 @@ def test_l14k_consigne_medias_stable_bornee_et_absente_en_chat(pont):
     pc.nom("tour_fin")
     assert "MÉDIAS :" not in pc.interpreter().system_message
     pc.fermer()
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14l : consigne VOIX et relevé de la carte voix
+# ═════════════════════════════════════════════════════════════════
+def test_l14l_consigne_voix_stable_bornee_et_absente_en_chat(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    p.nom("tour_fin")
+    lignes = [l for l in p.interpreter().system_message.splitlines() if l.startswith("- VOIX :")]
+    assert len(lignes) == 1
+    ligne = lignes[0]
+    assert len(ligne) <= 300, len(ligne)
+    for attendu in ("voix", "lis-moi", ":::carte", '"type":"voix"', "jamais",
+                    "pyttsx3", "SAPI", "PowerShell"):
+        assert attendu in ligne, attendu
+    p.push({"name": "send", "id": 3, "texte": "encore"})
+    p.reponse(3)
+    p.nom("tour_fin", depuis=1)
+    assert [l for l in p.interpreter().system_message.splitlines()
+            if l.startswith("- VOIX :")] == [ligne]
+    p.fermer()
+    pc = pont()
+    authentifier(pc, 1)
+    pc.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
+    pc.reponse(2)
+    pc.push({"name": "send", "id": 3, "texte": "bonjour"})
+    pc.reponse(3)
+    pc.nom("tour_fin")
+    assert "VOIX :" not in pc.interpreter().system_message
+    pc.fermer()
+
+
+def test_l14l_tour_fin_voix_depuis_carte(pont):
+    reponse = 'Voici.\n:::carte {"type":"voix","inconnu":1} :::'
+    p = pont(interpreter=FauxInterpreter(chunks_pour={"voix": chunks_message(reponse)}))
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "voix"})
+    p.reponse(2)
+    fin = p.nom("tour_fin")
+    assert fin.get("voix") is True
+    p.fermer()
+    p2 = pont(interpreter=FauxInterpreter())
+    authentifier(p2, 1)
+    p2.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p2.reponse(2)
+    assert "voix" not in p2.nom("tour_fin")
+    p2.fermer()

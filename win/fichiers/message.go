@@ -46,6 +46,7 @@ func ExtraireJoints(contenu string) []string {
 var reCarte = regexp.MustCompile(`(?s):::carte\s+(.*?)\s*:::`)
 var reCheminCarte = regexp.MustCompile(`"chemin"\s*:\s*"([^"]*)"`)
 var reTypeFichier = regexp.MustCompile(`"type"\s*:\s*"fichier"`)
+var reTypeVoix = regexp.MustCompile(`"type"\s*:\s*"voix"`)
 
 // cheminCarteFichier : répare le seul champ chemin (barres obliques inverses
 // de Windows) d'une carte {"type":"fichier","chemin":"…"}.
@@ -74,4 +75,15 @@ func ExtraireCartesFichier(contenu string) []string {
 		}
 	}
 	return chemins
+}
+
+// ContientCarteVoix : vraie si la réponse contient une carte {"type":"voix"}
+// (les champs inconnus sont ignorés). Lot 14l.
+func ContientCarteVoix(contenu string) bool {
+	for _, m := range reCarte.FindAllStringSubmatch(contenu, -1) {
+		if reTypeVoix.MatchString(m[1]) {
+			return true
+		}
+	}
+	return false
 }

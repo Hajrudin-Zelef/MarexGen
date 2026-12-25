@@ -159,6 +159,7 @@ interface AppWails {
   YoutubeUrl(id: string, titre: string): Promise<ResultatFichier>
   LireDansVlc(id: string): Promise<ResultatFichier>
   VlcDisponible(): Promise<boolean>
+  OuvrirReglagesVocaux(): Promise<ResultatFichier>
   CorpusStatut(): Promise<void>
   CorpusReindexer(): Promise<void>
   CorpusChercher(question: string, dossier: string): Promise<void>
@@ -302,6 +303,13 @@ export const app: AppWails = {
       return Boolean(await bindings().VlcDisponible())
     } catch {
       return false
+    }
+  },
+  OuvrirReglagesVocaux: async () => {
+    try {
+      return (await bindings().OuvrirReglagesVocaux()) ?? {}
+    } catch {
+      return { erreur: 'réglages vocaux de Windows indisponibles' }
     }
   },
   CorpusStatut: () => bindings().CorpusStatut(),

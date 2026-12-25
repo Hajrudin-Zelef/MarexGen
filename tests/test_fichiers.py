@@ -339,3 +339,18 @@ def test_extraire_chemins_cartes_reparation_et_limite():
     # Lot 14k : le champ lire:true ne change rien à l'extraction des chemins.
     avec_lire = ':::carte {"type":"fichier","chemin":"C:\\\\temp\\\\film.mp4","lire":true} :::'
     assert fichiers.extraire_chemins_cartes(avec_lire) == [r"C:\temp\film.mp4"]
+
+
+def test_l14l_carte_voix_acceptee_champs_inconnus_ignores():
+    from fichiers import _RE_CARTE
+    assert fichiers.contient_carte_voix(':::carte {"type":"voix"} :::')
+    assert fichiers.contient_carte_voix(
+        'Texte.\n:::carte {"type":"voix","inconnu":1,"extra":{"a":[1,2]}} :::\nFin.')
+    assert fichiers.contient_carte_voix(":::carte {\"type\": \"voix\"} :::")
+    assert not fichiers.contient_carte_voix("pas de carte")
+    assert not fichiers.contient_carte_voix(':::carte {"type":"fiche","titre":"x"} :::')
+    assert not fichiers.contient_carte_voix(':::carte {"type":"fichier","chemin":"C:\\\\a.txt"} :::')
+    # L'extraction des cartes fichier reste intacte avec une carte voix.
+    assert fichiers.extraire_chemins_cartes(
+        ':::carte {"type":"voix"} :::\n:::carte {"type":"fichier","chemin":"C:\\\\a.txt"} :::'
+    ) == [r"C:\a.txt"]

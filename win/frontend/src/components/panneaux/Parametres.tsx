@@ -7,6 +7,7 @@ import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
 import { useEffect, useState } from 'react'
 import { app } from '../../wails'
+import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
 import './parametres.css'
 
 interface ParametresProps {
@@ -34,7 +35,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'agent', nom: 'Agent' },
   { id: 'navigateur', nom: 'Navigateur' },
   { id: 'recherche', nom: 'Recherche web' },
-  { id: 'dictee', nom: 'Dictée vocale' },
+  { id: 'dictee', nom: 'Voix' },
   { id: 'api', nom: 'API et Modèles' },
   { id: 'competences', nom: 'Compétences' },
   { id: 'credit', nom: 'Crédit API' },
@@ -98,6 +99,149 @@ function CacheRecherches({ parametres, cache, surParametre }: {
           Vider
         </button>
         {erreur && <Note>{erreur}</Note>}
+      </div>
+    </>
+  )
+}
+
+function SamParle({
+  parametres,
+  surParametre,
+}: {
+  parametres: Parametres
+  surParametre: (cle: string, valeur: unknown) => void
+}) {
+  const [groupes, setGroupes] = useState<GroupesVoix>({ francaises: [], autres: [], enLigne: [] })
+  const [etat, setEtat] = useState<EtatVoix>({ id: null, etat: 'arret', erreur: null })
+  useEffect(() => {
+    setGroupes(rafraichirVoix())
+    const offVoix = surVoixChangees(() => setGroupes(lireVoixDisponibles()))
+    const offEtat = abonnerEtatVoix(setEtat)
+    return () => {
+      offVoix()
+      offEtat()
+    }
+  }, [])
+  const voixChoisie = parametres.voix_nom ?? ''
+  const vitesse = Number.isFinite(Number(parametres.voix_vitesse)) ? Number(parametres.voix_vitesse) : 1
+  const essayer = () => {
+    lireVoix('essai', 'Bonjour, je suis SAM.', { voixNom: voixChoisie, vitesse })
+  }
+  return (
+    <>
+      <h4>SAM parle</h4>
+      <Note>
+        Voix locales de Windows : gratuit, sans internet, ton texte reste sur le
+        PC. Les voix en ligne envoient le texte à Microsoft.
+      </Note>
+      <div className="parametres-champ">
+        <span className="parametres-label">Voix</span>
+        <div className="parametres-voix-liste">
+          <button
+            type="button"
+            className={`parametres-voix-item${voixChoisie === '' ? ' actif' : ''}`}
+            aria-pressed={voixChoisie === ''}
+            onClick={() => surParametre('voix_nom', '')}
+          >
+            Automatique (voix française)
+          </button>
+          {groupes.francaises.map((v) => (
+            <button
+              key={`fr-${v.nom}`}
+              type="button"
+              className={`parametres-voix-item${voixChoisie === v.nom ? ' actif' : ''}`}
+              aria-pressed={voixChoisie === v.nom}
+              aria-label={v.nom}
+              title={v.lang}
+              onClick={() => surParametre('voix_nom', v.nom)}
+            >
+              {v.nom}
+            </button>
+          ))}
+        </div>
+        {groupes.francaises.length === 0 && (
+          <div className="parametres-voix-vide">
+            <p className="parametres-note">Aucune voix française sur ce PC</p>
+            <button type="button" onClick={() => void app.OuvrirReglagesVocaux()}>
+              Ajouter une voix
+            </button>
+          </div>
+        )}
+      </div>
+      {groupes.autres.length > 0 && (
+        <div className="parametres-champ">
+          <span className="parametres-label">Autres langues</span>
+          <div className="parametres-voix-liste">
+            {groupes.autres.map((v) => (
+              <button
+                key={`autre-${v.nom}`}
+                type="button"
+                className={`parametres-voix-item${voixChoisie === v.nom ? ' actif' : ''}`}
+                aria-pressed={voixChoisie === v.nom}
+                aria-label={v.nom}
+                title={v.lang}
+                onClick={() => surParametre('voix_nom', v.nom)}
+              >
+                {v.nom}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {groupes.enLigne.length > 0 && (
+        <div className="parametres-champ">
+          <span className="parametres-label">En ligne</span>
+          <Note>Le texte lu est envoyé à Microsoft</Note>
+          <div className="parametres-voix-liste">
+            {groupes.enLigne.map((v) => (
+              <button
+                key={`ligne-${v.nom}`}
+                type="button"
+                className={`parametres-voix-item${voixChoisie === v.nom ? ' actif' : ''}`}
+                aria-pressed={voixChoisie === v.nom}
+                aria-label={v.nom}
+                title={v.lang}
+                onClick={() => surParametre('voix_nom', v.nom)}
+              >
+                {v.nom}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="voix-vitesse">
+          Vitesse
+        </label>
+        <div className="parametres-vitesse">
+          <input
+            id="voix-vitesse"
+            type="range"
+            min={0.7}
+            max={1.5}
+            step={0.1}
+            value={vitesse}
+            onChange={(e) => surParametre('voix_vitesse', Number(e.target.value))}
+          />
+          <span>{vitesse.toFixed(1).replace('.', ',')}×</span>
+        </div>
+      </div>
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-pressed={parametres.voix_auto === true}
+          onClick={() => surParametre('voix_auto', !(parametres.voix_auto === true))}
+        >
+          Lire les réponses à voix haute
+        </button>
+        <Note>Désactivé par défaut : SAM lit chaque réponse à la fin du tour.</Note>
+      </div>
+      <div className="parametres-champ">
+        <button type="button" onClick={essayer}>
+          Essayer
+        </button>
+        {etat.erreur && <p className="parametres-note" role="status">{etat.erreur}</p>}
       </div>
     </>
   )
@@ -231,7 +375,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               consigne stricte, pas une sandbox système. Le volet, lui, bloque
               réellement l’exécution — mais sa détection est une heuristique à
               patterns (filet, pas une analyse parfaite). La navigation vit dans
-              l’onglet Navigateur, la voix dans Dictée vocale.
+              l’onglet Navigateur, la voix dans Voix.
             </Note>
 
             <div className="parametres-champ">
@@ -449,7 +593,9 @@ export default function Parametres({ parametres, surParametre, modeles, competen
 
         {section === 'dictee' && (
           <section>
-            <h3>Dictée vocale</h3>
+            <h3>Voix</h3>
+            <SamParle parametres={parametres} surParametre={surParametre} />
+            <h4>Tu parles à SAM</h4>
             <Note>
               Parler à SAM : dicte dans la barre (tu relis avant d’envoyer) ou
               envoie un vocal (SAM le transcrit lui-même). Le micro de la barre
@@ -651,12 +797,13 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               invisible, signale-le. En visible sur ton profil, SAM voit tes
               sessions connectées.
             </Note>
-            <h4 className="titre-fournisseur">OÙ EST LA DICTÉE VOCALE ?</h4>
+            <h4 className="titre-fournisseur">OÙ EST LA VOIX ?</h4>
             <Note>
-              Onglet Dictée vocale : Dicter insère la transcription dans la
-              saisie (tu relis avant d’envoyer), Vocal envoie l’audio et SAM le
-              transcrit lui-même avec Hex pendant son tour. Sans Hex, le micro
-              reste désactivé.
+              Onglet Voix : SAM parle avec les voix françaises locales de Windows
+              (voix, vitesse, essai, lecture automatique) ; Dicter insère la
+              transcription dans la saisie (tu relis avant d’envoyer), Vocal
+              envoie l’audio et SAM le transcrit lui-même avec Hex pendant son
+              tour. Sans Hex, le micro reste désactivé.
             </Note>
             <h4 className="titre-fournisseur">PROMPT COMPACT, ÇA CHANGE QUOI ?</h4>
             <Note>

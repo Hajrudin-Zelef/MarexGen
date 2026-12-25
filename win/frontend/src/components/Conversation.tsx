@@ -5,7 +5,7 @@
 // l'utilisateur, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
-import { memo, useRef, useState, type ReactNode } from 'react'
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -13,15 +13,18 @@ import AutoFollow from '../scrollback/AutoFollow'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
-import { carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
 import { estMedia } from '../media'
 import CarteFichier from './CarteFichier'
 import CarteYoutube from './CarteYoutube'
 import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
 import { app } from '../wails'
-import { Carte, carteNouvelleAContenu } from './Cartes'
-import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, type Etape } from './Etapes'
+import { Carte } from './Cartes'
+import { carteValide, decouperCartes, masquerLigneSources } from '../reponse'
+import { LECTURE_DIRECTE, texteALire, type EtatVoix } from '../voix'
+export { masquerLigneSources } from '../reponse'
+import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape } from './Etapes'
 import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 
 interface ConversationProps {
@@ -45,6 +48,11 @@ interface ConversationProps {
   surAfficherDossier?: (f: Fichier) => void
   vlcDispo?: boolean
   lectureAuto?: boolean
+  voixEtat?: EtatVoix
+  surLireVoix?: (id: string, texte: string) => void
+  surPauseVoix?: () => void
+  surReprendreVoix?: () => void
+  surArreterVoix?: () => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -163,19 +171,6 @@ function CodeExecutable({ source, lignes }: { source: string; lignes: number }) 
   )
 }
 
-function carteValide(source: string): boolean {
-  try {
-    const d: unknown = JSON.parse(source)
-    if (Array.isArray(d)) return d.length > 0 && d.every((x) => (x as { type?: string })?.type === 'fiche')
-    const type = (d as { type?: string } | null)?.type
-    if (['encadre', 'fiche', 'sources'].includes(type ?? '')) return true
-    return ['schema', 'liste', 'statuts', 'chiffres'].includes(type ?? '') &&
-      carteNouvelleAContenu(d as Record<string, unknown>)
-  } catch {
-    return false
-  }
-}
-
 function LienExterne({ href, children }: { href?: string; children?: ReactNode }) {
   return (
     <a
@@ -231,61 +226,6 @@ const COMPOSANTS_MD = {
 }
 
 // ── messages ─────────────────────────────────────────────────────────────────
-// Découpe :::carte … ::: (lot 11c-bis : ```carte partait à l'exécution).
-// Segment carte complet → Carte (JSON invalide → bloc de code) ; non fermé
-// en flux → « Carte en préparation… » au lieu du JSON brut.
-type Segment = { genre: 'texte' | 'carte' | 'carte-en-cours'; contenu: string }
-function decouperCartes(contenu: string): Segment[] {
-  const segments: Segment[] = []
-  const lignes = contenu.split('\n')
-  let tampon: string[] = []
-  let dansCarte = false
-  let json: string[] = []
-  const pousserTexte = () => {
-    if (tampon.length) segments.push({ genre: 'texte', contenu: tampon.join('\n') })
-    tampon = []
-  }
-  for (const ligne of lignes) {
-    // Forme sur une ligne (le modèle copie parfois l'exemple) : :::carte {…} :::
-    const enLigne = !dansCarte ? /^\s*:::carte\s+(.+?)\s*:::\s*$/.exec(ligne) : null
-    if (enLigne) {
-      pousserTexte()
-      segments.push({ genre: 'carte', contenu: enLigne[1] ?? '' })
-    } else if (!dansCarte && /^\s*:::carte\s*(\S.*)?$/.test(ligne)) {
-      // ouverture, éventuellement suivie du début du JSON sur la même ligne
-      const reste = /^\s*:::carte\s*(.*)$/.exec(ligne)?.[1] ?? ''
-      pousserTexte()
-      dansCarte = true
-      json = reste ? [reste] : []
-      continue
-    } else if (dansCarte && /:::\s*$/.test(ligne)) {
-      // fermeture seule ou collée à la fin du JSON : « …} ::: »
-      const avant = ligne.replace(/:::\s*$/, '').trimEnd()
-      if (avant) json.push(avant)
-      segments.push({ genre: 'carte', contenu: json.join('\n') })
-      dansCarte = false
-    } else if (dansCarte) {
-      json.push(ligne)
-    } else {
-      tampon.push(ligne)
-    }
-  }
-  if (dansCarte) segments.push({ genre: 'carte-en-cours', contenu: json.join('\n') })
-  else pousserTexte()
-  return segments
-}
-
-// Lot 14c : ligne entière « Sources : … » / « Source(s) : … » masquée à
-// l'affichage seulement quand des pastilles sont affichées (Copier et la
-// session gardent le texte d'origine). Une ligne qui ne commence pas par ce
-// libellé reste.
-export function masquerLigneSources(texte: string): string {
-  return texte
-    .split('\n')
-    .filter((ligne) => !/^\s*Source(?:\(s\)|s)?\s*:/i.test(ligne))
-    .join('\n')
-}
-
 const BlocAssistantFige = memo(function BlocAssistantFige({
   contenu,
   masquerSources = false,
@@ -313,6 +253,7 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
       {decouperCartes(masquerPropositions(affiche)).map((segment, i) =>
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
+          estCarteVoix(segment.contenu) ? null :
           carteFichierDe(segment.contenu) ? (
             <CarteFichier
               key={i}
@@ -343,6 +284,7 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
             </div>
           )
         ) : segment.genre === 'carte-en-cours' ? (
+          estCarteVoix(segment.contenu) ? null :
           carteFichierEnAttente(segment.contenu) ? (
             <CarteFichier
               key={i}
@@ -397,19 +339,37 @@ function RangeeChoix({ choix, surChoix }: { choix: string[]; surChoix?: (texte: 
 }
 
 function ActionsReponse({
+  idVoix,
+  texteAffiche,
   contenu,
   question,
   derniere,
   enTour,
   surRelancer,
+  voixEtat,
+  surLireVoix,
+  surPauseVoix,
+  surReprendreVoix,
+  surArreterVoix,
 }: {
+  idVoix: string
+  texteAffiche: string
   contenu: string
   question: string
   derniere: boolean
   enTour: boolean
   surRelancer?: (question: string) => void
+  voixEtat?: EtatVoix
+  surLireVoix?: (id: string, texte: string) => void
+  surPauseVoix?: () => void
+  surReprendreVoix?: () => void
+  surArreterVoix?: () => void
 }) {
   const [copie, setCopie] = useState(false)
+  const texteLu = useMemo(() => texteALire(texteAffiche), [texteAffiche])
+  const enLecture = !!voixEtat && voixEtat.etat !== 'arret' &&
+    (voixEtat.id === idVoix || (derniere && voixEtat.id === LECTURE_DIRECTE))
+  const enPause = enLecture && voixEtat?.etat === 'pause'
   return (
     <div className={`actions-reponse${derniere ? ' toujours' : ''}`}>
       <button
@@ -429,6 +389,36 @@ function ActionsReponse({
         </svg>
         {copie ? 'Copié' : ''}
       </button>
+      {texteLu && !enLecture && (
+        <button
+          type="button"
+          aria-label="Écouter"
+          title="Écouter la réponse"
+          onClick={() => surLireVoix?.(idVoix, texteLu)}
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+          </svg>
+          Écouter
+        </button>
+      )}
+      {enLecture && !enPause && (
+        <button type="button" aria-label="Pause" title="Mettre la lecture en pause" onClick={() => surPauseVoix?.()}>
+          Pause
+        </button>
+      )}
+      {enPause && (
+        <button type="button" aria-label="Reprendre" title="Reprendre la lecture" onClick={() => surReprendreVoix?.()}>
+          Reprendre
+        </button>
+      )}
+      {enLecture && (
+        <button type="button" aria-label="Arrêter" title="Arrêter la lecture" onClick={() => surArreterVoix?.()}>
+          Arrêter
+        </button>
+      )}
       {question && surRelancer && (
         <button
           type="button"
@@ -548,6 +538,11 @@ export default function Conversation({
   surAfficherDossier,
   vlcDispo = false,
   lectureAuto = false,
+  voixEtat,
+  surLireVoix,
+  surPauseVoix,
+  surReprendreVoix,
+  surArreterVoix,
 }: ConversationProps) {
   const blocs = etat.blocs
   const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
@@ -698,7 +693,8 @@ export default function Conversation({
               {decouperCartes(sourcesAffichees ? masquerLigneSources(texte) : texte).map((segment, j) =>
                 segment.genre === 'texte' ? (
                   <span key={j}>{segment.contenu}</span>
-                ) : segment.genre === 'carte' && carteFichierDe(segment.contenu) ? (
+                ) : segment.genre === 'carte' && estCarteVoix(segment.contenu) ? null :
+                segment.genre === 'carte' && carteFichierDe(segment.contenu) ? (
                   <CarteFichier
                     key={j}
                     source={segment.contenu}
@@ -716,6 +712,7 @@ export default function Conversation({
                     compact={compact}
                   />
                 ) : segment.genre === 'carte' && estCarteYoutube(segment.contenu) ? null :
+                segment.genre === 'carte-en-cours' && estCarteVoix(segment.contenu) ? null :
                 segment.genre === 'carte-en-cours' && carteFichierEnAttente(segment.contenu) ? (
                   <CarteFichier
                     key={j}
@@ -765,11 +762,18 @@ export default function Conversation({
         )}
         {groupe.messages.length > 0 && (
           <ActionsReponse
+            idVoix={groupe.cle}
+            texteAffiche={texteSansEtapes(groupe.messages.map((m) => m.contenu))}
             contenu={contenuComplet}
             question={question}
             derniere={estDerniere}
             enTour={enTour}
             surRelancer={surRelancer}
+            voixEtat={voixEtat}
+            surLireVoix={surLireVoix}
+            surPauseVoix={surPauseVoix}
+            surReprendreVoix={surReprendreVoix}
+            surArreterVoix={surArreterVoix}
           />
         )}
       </div>

@@ -7,6 +7,7 @@ les mêmes retries que ``bridge_sessions`` (verrous transitoires Windows).
 """
 
 import json
+import math
 import os
 import time
 
@@ -42,6 +43,9 @@ CLES = (
     "prenom_accueil",
     "fond_halo",
     "navigateur_direct",
+    "voix_nom",
+    "voix_vitesse",
+    "voix_auto",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -105,6 +109,23 @@ def _prenom_accueil(valeur, defaut):
     return valeur.strip()[:30]
 
 
+def _voix_nom(valeur):
+    """Lot 14l : nom de la voix choisie (200 max, "" = automatique)."""
+    if not isinstance(valeur, str):
+        return ""
+    return valeur.strip()[:200]
+
+
+def _voix_vitesse(valeur):
+    """Lot 14l : vitesse 0.7 à 1.5, valeur finie ; sinon défaut 1.0."""
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return 1.0
+    vitesse = float(valeur)
+    if not math.isfinite(vitesse):
+        return 1.0
+    return max(0.7, min(1.5, vitesse))
+
+
 def parametres_defaut() -> dict:
     """Valeurs par défaut, dict neuf à chaque appel (jamais partagé)."""
     return {
@@ -130,6 +151,9 @@ def parametres_defaut() -> dict:
         "prenom_accueil": "",       # lot 14f : salutation de l'accueil (30 max)
         "fond_halo": True,          # lot 14f : fond avec halo de couleur
         "navigateur_direct": True,  # lot 14c : voir le navigateur de SAM en direct
+        "voix_nom": "",             # lot 14l : voix choisie ("" = automatique)
+        "voix_vitesse": 1.0,        # lot 14l : vitesse 0.7 à 1.5
+        "voix_auto": False,         # lot 14l : lire les réponses (défaut non)
     }
 
 
@@ -214,6 +238,9 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "prenom_accueil": _prenom_accueil(brut.get("prenom_accueil"), defauts["prenom_accueil"]),
         "fond_halo": brut.get("fond_halo") if isinstance(brut.get("fond_halo"), bool) else defauts["fond_halo"],
         "navigateur_direct": brut.get("navigateur_direct") if isinstance(brut.get("navigateur_direct"), bool) else defauts["navigateur_direct"],
+        "voix_nom": _voix_nom(brut.get("voix_nom")),
+        "voix_vitesse": _voix_vitesse(brut.get("voix_vitesse")),
+        "voix_auto": brut.get("voix_auto") if isinstance(brut.get("voix_auto"), bool) else defauts["voix_auto"],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,
