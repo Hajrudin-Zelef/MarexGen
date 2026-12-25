@@ -29,6 +29,12 @@ const redirectionsMax = 5
 
 var errAdresseRefusee = errors.New("adresse refusée")
 
+// Sentinelles pour la raison de panne courte (lot 17-bis, raisonPanne).
+var (
+	errReponseTropGrosse  = errors.New("réponse trop grosse")
+	errTropDeRedirections = errors.New("trop de redirections")
+)
+
 // ipRefusee : vraie pour toute adresse qui n'est pas une adresse publique
 // routable — locale, privée, lien-local, CGNAT, multicast, réservée,
 // non spécifiée. On refuse large : un flux public n'a rien à faire là.
@@ -266,7 +272,7 @@ func (c *clientSur) httpClient(httpDepart bool) *http.Client {
 		Transport: c.transportPartage(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= redirectionsMax {
-				return fmt.Errorf("trop de redirections (%d)", redirectionsMax)
+				return fmt.Errorf("%w (%d)", errTropDeRedirections, redirectionsMax)
 			}
 			// Chaque redirection est revalidée ; la résolution de la
 			// nouvelle adresse repassera par composer (filtre IP).
@@ -320,7 +326,7 @@ func (c *clientSur) obtenir(ctx context.Context, adresse string, entetes map[str
 		return nil, err
 	}
 	if !tronquer && int64(len(corps)) > maxOctets {
-		return nil, fmt.Errorf("réponse trop grosse (plus de %d octets)", maxOctets)
+		return nil, fmt.Errorf("%w (plus de %d octets)", errReponseTropGrosse, maxOctets)
 	}
 	return &reponseHTTP{
 		Statut:    resp.StatusCode,

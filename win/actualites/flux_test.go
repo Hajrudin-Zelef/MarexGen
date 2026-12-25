@@ -159,10 +159,10 @@ func TestCleURLNormalisation(t *testing.T) {
 	}
 }
 
-func TestSourcesOrigine52(t *testing.T) {
+func TestSourcesOrigine57(t *testing.T) {
 	sources := sourcesOrigine()
-	if len(sources) != 52 {
-		t.Fatalf("%d sources, veux 52", len(sources))
+	if len(sources) != 57 {
+		t.Fatalf("%d sources, veux 57", len(sources))
 	}
 	vues := map[string]bool{}
 	for _, s := range sources {

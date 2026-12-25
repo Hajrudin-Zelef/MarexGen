@@ -6,25 +6,39 @@ import { decouperCartes, masquerLigneSources } from './reponse'
 import { extraireBlocFichiers } from './pieces'
 import { masquerPropositions } from './taches'
 import type { SourceConsultee } from './components/Etapes'
+import { fermetureFence, nettoyerCopieCode, ouvertureFence, type Fence } from './code-montre'
 
+// Lot 17-bis : le code à montrer (~~~) fait partie de la réponse partagée,
+// tel quel ; seul le code exécuté (```) est retiré. Un ``` cité dans un
+// bloc ~~~ reste du contenu.
 function retirerCodeExecute(texte: string): string {
   const lignes = texte.split('\n')
   const gardees: string[] = []
-  let dansCode = false
+  let montre: Fence | null = null
+  let execute: Fence | null = null
   for (const ligne of lignes) {
-    const ouverture = /^```([\w-]+)?\s*$/.exec(ligne.trim())
-    const fermeture = /^```\s*$/.test(ligne.trim())
-    if (!dansCode && ouverture) {
-      dansCode = true
+    if (montre) {
+      gardees.push(nettoyerCopieCode(ligne))
+      if (fermetureFence(ligne, montre)) montre = null
       continue
     }
-    if (dansCode) {
-      if (fermeture) dansCode = false
+    if (execute) {
+      if (fermetureFence(ligne, execute)) execute = null
       continue
     }
-    gardees.push(ligne)
+    const ouverture = ouvertureFence(ligne)
+    if (ouverture?.char === '~') {
+      montre = ouverture
+      gardees.push(nettoyerCopieCode(ligne))
+    } else if (ouverture) {
+      execute = ouverture
+    } else {
+      gardees.push(ligne)
+    }
   }
-  // Un bloc non fermé n'est pas recopié.
+  // Bloc montré non fermé : on le ferme pour un Markdown valide. Un bloc
+  // exécuté non fermé n'est pas recopié.
+  if (montre) gardees.push('~'.repeat(montre.longueur))
   return gardees.join('\n')
 }
 

@@ -1,49 +1,174 @@
-/* Lot 17 : écran Actualités + section Paramètres > Actualités.
+/* Lot 17-bis : page Actualités (pleine place du chat, bord à bord) +
+   fil une colonne + section Paramètres > Actualités.
    Thèmes clair/sombre via les variables existantes (theme.css). */
 
-.panneau-actualites {
-  width: min(920px, calc(100% - 40px));
-}
-
-.actu-panneau {
+/* ── bascule chat / page (Chat.tsx) ────────────────────────────────
+   Le chat reste monté derrière la page, caché et inerte (attribut
+   inert + aria-hidden côté Chat.tsx) : texte saisi, fichiers joints,
+   position de lecture et réponse en cours sont conservés, le flux
+   continue. visibility (pas display:none) garde les dimensions et
+   donc les positions de défilement internes. Même traitement pour la
+   page quand le chat revient : onglet, sous-filtre et position du fil
+   sont retrouvés tels quels. */
+.chat-contenu {
+  position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 0;
   flex: 1;
-  padding: 10px 14px 14px;
-  gap: 8px;
+  min-width: 0;
+  min-height: 0;
 }
 
-.actu-barre {
+/* Accueil centré : mêmes règles que .zone-chat.accueil-vide (chat.css),
+   portées par l'enveloppe du chat. */
+.chat-contenu.accueil-vide { overflow-y: auto; }
+.chat-contenu.accueil-vide > * { flex-shrink: 0; }
+.chat-contenu.accueil-vide > .accueil-hero { margin-top: auto; }
+.chat-contenu.accueil-vide > .barre-zone { margin-bottom: auto; }
+.chat-contenu.accueil-vide .menu-plus {
+  max-height: calc(50vh - 40px);
+  overflow-y: auto;
+}
+
+.chat-contenu.chat-masque,
+.page-actualites.page-masquee {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.page-actualites {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Page bord à bord : pas de halo d'accueil, et la colonne
+   Raisonnement (cachée avec le chat) ne resserre pas la page. */
+.zone-chat.page-actualites-affichee {
+  background: var(--fond-page);
+  overflow: hidden;
+}
+
+/* Accueil vide : .zone-chat.accueil-vide > * pose flex-shrink: 0 —
+   la page, elle, doit tenir dans la hauteur et défiler dedans. */
+.zone-chat.page-actualites-affichee > .page-actualites {
+  flex-shrink: 1;
+  min-height: 0;
+}
+.ecran-chat.avec-raisonnement .zone-chat.page-actualites-affichee {
+  padding-right: 0;
+}
+
+/* ── la page et son fil ──────────────────────────────────────────── */
+.actu-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Le conteneur qui défile fait toute la largeur (molette dans les
+   marges comprise) ; la colonne centrée vit dedans. */
+.actu-zone {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.actu-colonne {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 24px 48px;
+  box-sizing: border-box;
+}
+
+.actu-entete {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 16px;
+  padding: 28px 0 14px;
+}
+
+.actu-entete-texte {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.actu-titre-page {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--texte);
+}
+
+.actu-titre-page:focus {
+  outline: none;
 }
 
 .actu-maj {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--texte-secondaire);
 }
 
-.actu-actualiser {
+.actu-entete-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-top: 6px;
+}
+
+.actu-actualiser,
+.actu-reglages {
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--texte);
   background: var(--surface-elevee);
   border: 1px solid var(--bordure);
-  border-radius: 7px;
-  padding: 5px 10px;
+  border-radius: 8px;
+  padding: 6px 12px;
   cursor: pointer;
 }
 
-.actu-actualiser:hover:not(:disabled) {
+.actu-reglages {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+}
+
+.actu-actualiser:hover:not(:disabled),
+.actu-reglages:hover {
   border-color: var(--accent);
 }
 
 .actu-actualiser:disabled {
   opacity: 0.55;
   cursor: default;
+}
+
+/* Onglets + sous-filtres collés en haut au défilement. Le fond couvre
+   la colonne ; les marges latérales restent à la zone qui défile. */
+.actu-collant {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0 10px;
+  background: var(--fond-page);
 }
 
 .actu-onglets {
@@ -54,12 +179,12 @@
 
 .actu-onglet {
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--texte-secondaire);
   background: transparent;
   border: 1px solid transparent;
   border-radius: 999px;
-  padding: 5px 11px;
+  padding: 6px 12px;
   cursor: pointer;
 }
 
@@ -82,12 +207,12 @@
 
 .actu-pastille {
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--texte-secondaire);
   background: var(--surface);
   border: 1px solid var(--bordure-fine);
   border-radius: 999px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   cursor: pointer;
 }
 
@@ -97,112 +222,93 @@
   font-weight: 700;
 }
 
+/* « N nouvelles » flotte sous les onglets collés : la liste ne saute
+   ni ne se décale quand il apparaît. */
 .actu-nouvelles {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
-  align-self: center;
   color: var(--accent-contraste);
   background: var(--accent);
   border: 1px solid var(--accent);
   border-radius: 999px;
   padding: 6px 14px;
   cursor: pointer;
+  box-shadow: 0 6px 18px rgb(23 24 28 / 18%);
+  white-space: nowrap;
 }
 
-.actu-zone {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.actu-grille {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
-}
-
-.actu-carte {
+/* ── un article du fil : pas de cadre, un espace net entre deux ──── */
+.actu-fil {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--bordure-fine);
-  border-radius: 12px;
-  background: var(--surface-elevee);
-  overflow: hidden;
 }
 
-.actu-carte.actu-une {
-  grid-column: 1 / -1;
+.actu-article {
+  display: flex;
+  gap: 12px;
+  padding: 22px 0;
 }
 
-.actu-carte-principal {
+.actu-article:first-child {
+  padding-top: 14px;
+}
+
+/* Logo du site (32 px) dans la marge gauche ; tout le reste est
+   aligné à sa droite. */
+.actu-logo-colonne {
+  flex: none;
+  width: 32px;
+  padding-top: 2px;
+}
+
+.actu-article-corps {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.actu-article-tete {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+}
+
+.actu-titre-ligne {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
   font: inherit;
+}
+
+.actu-titre {
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
   text-align: left;
   color: var(--texte);
   background: transparent;
   border: none;
-  padding: 0 0 10px;
+  padding: 0;
   cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  flex: 1;
-}
-
-.actu-carte-principal:focus-visible,
-.actu-onglet:focus-visible,
-.actu-pastille:focus-visible,
-.actu-actions button:focus-visible,
-.actu-actualiser:focus-visible,
-.actu-nouvelles:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-.actu-vignette {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  aspect-ratio: 16 / 9;
-  border-radius: 12px 12px 0 0;
-  overflow: hidden;
-  color: #ffffff;
-}
-
-.actu-une .actu-vignette {
-  aspect-ratio: 21 / 9;
-}
-
-.actu-vignette img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-/* Fonds colorés par sujet (pas d'image : jamais de cadre vide). */
-.actu-vignette.sujet-tech { background: linear-gradient(135deg, #1e6feb, #0b3d91); }
-.actu-vignette.sujet-sciences { background: linear-gradient(135deg, #7c3aed, #3b1470); }
-.actu-vignette.sujet-sport { background: linear-gradient(135deg, #16a34a, #14532d); }
-.actu-vignette.sujet-ci-afrique { background: linear-gradient(135deg, #ea580c, #7c2d12); }
-.actu-vignette.sujet-monde-eco { background: linear-gradient(135deg, #0e7490, #164e63); }
-.actu-vignette.sujet-copieurs { background: linear-gradient(135deg, #475569, #1e293b); }
-
-.actu-titre {
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.35;
-  padding: 0 12px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
-.actu-une .actu-titre {
-  font-size: 19px;
-  -webkit-line-clamp: 3;
+.actu-titre:hover {
+  text-decoration: underline;
 }
 
 .actu-titre.actu-ouvert {
@@ -210,30 +316,167 @@
   font-weight: 500;
 }
 
-.actu-description {
+.actu-date {
+  flex: none;
   font-size: 12px;
   color: var(--texte-secondaire);
-  line-height: 1.45;
-  padding: 0 12px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  white-space: nowrap;
+  padding-top: 3px;
+}
+
+/* Bouton « ... » et son menu. */
+.actu-menu-points {
+  position: relative;
+  flex: none;
+}
+
+.actu-points {
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  width: 30px;
+  height: 28px;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.actu-points:hover {
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border-color: var(--bordure-fine);
+}
+
+.actu-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 6;
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(23 24 28 / 14%);
+}
+
+.actu-menu button {
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  color: var(--texte);
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.actu-menu button:hover,
+.actu-menu button:focus-visible {
+  background: var(--surface);
+  outline: none;
 }
 
 .actu-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  padding: 0 12px;
-  font-size: 11px;
+  margin: 4px 0 0;
+  font-size: 12px;
   color: var(--texte-secondaire);
 }
 
-.actu-logo {
+.actu-source {
+  font-weight: 700;
+  color: var(--texte);
+}
+
+.actu-en {
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid var(--bordure);
   border-radius: 4px;
+  padding: 0 4px;
+}
+
+.actu-description {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--texte-secondaire);
+  cursor: pointer;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+/* Image à ses proportions, jamais déformée ni recadrée : dimensions
+   naturelles bornées à 420 × 320. Pas d'image = rien du tout. */
+.actu-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(420px, 100%);
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 12px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+.actu-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.actu-actions button {
+  font: inherit;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 7px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.actu-actions button:hover:not(:disabled) {
+  color: var(--texte);
+  border-color: var(--accent);
+}
+
+.actu-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.actu-titre:focus-visible,
+.actu-onglet:focus-visible,
+.actu-pastille:focus-visible,
+.actu-actions button:focus-visible,
+.actu-actualiser:focus-visible,
+.actu-reglages:focus-visible,
+.actu-nouvelles:focus-visible,
+.actu-points:focus-visible,
+.actu-annuler button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.actu-logo {
+  border-radius: 25%;
   object-fit: cover;
   flex: none;
+  display: block;
 }
 
 .actu-logo-pastille {
@@ -254,75 +497,38 @@
 .actu-logo-pastille.sujet-monde-eco { background: #0e7490; }
 .actu-logo-pastille.sujet-copieurs { background: #475569; }
 
-.actu-source {
-  font-weight: 700;
-  color: var(--texte);
-}
-
-.actu-en {
-  font-size: 9.5px;
-  font-weight: 700;
-  border: 1px solid var(--bordure);
-  border-radius: 4px;
-  padding: 0 4px;
-}
-
-.actu-aussi {
-  padding: 0 12px;
-  font-size: 11px;
-  color: var(--texte-secondaire);
-}
-
-.actu-actions {
-  display: flex;
-  gap: 6px;
-  padding: 0 12px 12px;
-}
-
-.actu-actions button {
-  font: inherit;
-  font-size: 11px;
-  color: var(--texte-secondaire);
-  background: transparent;
-  border: 1px solid var(--bordure-fine);
-  border-radius: 7px;
-  padding: 4px 9px;
-  cursor: pointer;
-}
-
-.actu-actions button:hover:not(:disabled) {
-  color: var(--texte);
-  border-color: var(--accent);
-}
-
-.actu-actions button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .actu-sentinelle {
   height: 1px;
 }
 
+/* « Article retiré. Annuler » : flotte en bas de la page, 5 s. */
 .actu-annuler {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 18px;
+  z-index: 7;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 14px;
   background: var(--surface-elevee);
   border: 1px solid var(--bordure);
-  border-radius: 9px;
-  padding: 8px 12px;
-  font-size: 12px;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(23 24 28 / 16%);
+  padding: 9px 14px;
+  font-size: 13px;
+  color: var(--texte);
+  white-space: nowrap;
 }
 
 .actu-annuler button {
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--accent);
   background: transparent;
   border: none;
+  padding: 0;
   cursor: pointer;
 }
 
@@ -360,6 +566,24 @@
   line-height: 13px;
   font-size: 9px;
   padding: 0 3px;
+}
+
+/* Point « SAM attend ta réponse » sur « Accueil » (page Actualités
+   ouverte : rien ne s'affiche dans la page). */
+.nav-point-attente {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--alerte);
+  flex: none;
+}
+
+.rail .nav-point-attente {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  margin-left: 0;
 }
 
 /* Paramètres > Actualités */

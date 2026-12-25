@@ -72,6 +72,14 @@ type Source struct {
 	Manuel    bool   `json:"manuel,omitempty"`
 	Actif     bool   `json:"actif"`
 	EN        bool   `json:"en,omitempty"` // source en anglais (mention « EN »)
+	// Lecteur (lot 17-bis) : "" = flux RSS/Atom ; sinon lecteur spécial
+	// (voir lecteurs.go) pour les sources sans RSS.
+	Lecteur string `json:"lecteur,omitempty"`
+
+	// delai : délai de relevé propre à la source (0 = délai normal).
+	// Interne, jamais persisté ni envoyé à l'écran : reposé depuis la
+	// liste d'origine à chaque chargement (charger).
+	delai time.Duration
 
 	// État du dernier relevé (persisté, affiché dans les paramètres).
 	ETag           string    `json:"etag,omitempty"`
@@ -81,6 +89,10 @@ type Source struct {
 	Echecs         int       `json:"echecs,omitempty"`
 	ProchainEssai  time.Time `json:"prochainEssai,omitempty"`
 	EnPanne        bool      `json:"enPanne,omitempty"`
+	// RaisonPanne (lot 17-bis) : raison courte du dernier échec
+	// (« 403 », « délai dépassé », « adresse refusée »…), affichée à
+	// côté de « ne répond pas » ; effacée au premier succès.
+	RaisonPanne string `json:"raisonPanne,omitempty"`
 
 	// Logo du site (ajout lot 17) : adresse locale à jeton remplie par
 	// l'app ; le moteur ne connaît que le fichier du cache.
@@ -139,8 +151,19 @@ type Etat struct {
 	Verrouille    bool      `json:"verrouille,omitempty"`
 }
 
-// sourcesOrigine : les 52 flux du lot 17 (testés depuis la Côte d'Ivoire
-// le 25/12/2026). L'ordre est celui de l'écran des paramètres.
+// anciennesAdresses : adresses précédentes d'une source d'origine dont
+// l'adresse a changé (clé = adresse actuelle). Sert à la migration de
+// l'état enregistré : la source garde sa case et son état, l'ancienne
+// adresse ne reste pas en double (voir charger, moteur.go).
+var anciennesAdresses = map[string][]string{
+	"https://www.usine-digitale.fr/arc/outboundfeeds/rss/": {
+		"https://www.usine-digitale.fr/rss", // lot 17, remplacée au lot 17-bis
+	},
+}
+
+// sourcesOrigine : les 57 sources des lots 17 et 17-bis (testées depuis
+// la Côte d'Ivoire le 25/12/2026). L'ordre est celui de l'écran des
+// paramètres.
 func sourcesOrigine() []Source {
 	type entree struct {
 		nom, url, sujet, sous string
@@ -157,10 +180,16 @@ func sourcesOrigine() []Source {
 		{"Journal du Geek", "https://www.journaldugeek.com/feed/", SujetTech, "", false},
 		{"Developpez.com", "https://www.developpez.com/index/rss", SujetTech, "", false},
 		{"Korben", "https://korben.info/feed", SujetTech, "", false},
+		{"Clubic", "https://www.clubic.com/feed/rss", SujetTech, "", false},
+		{"Tom's Hardware", "https://www.tomshardware.fr/feed/", SujetTech, "", false},
+		{"Hardware Cooking", "https://www.hardwarecooking.fr/feed/", SujetTech, "", false},
 		// Tech > IA
 		{"ActuIA", "https://www.actuia.com/feed/", SujetTech, SousIA, false},
-		{"L'Usine Digitale", "https://www.usine-digitale.fr/rss", SujetTech, SousIA, false},
+		{"L'Usine Digitale", "https://www.usine-digitale.fr/arc/outboundfeeds/rss/", SujetTech, SousIA, false},
 		{"Hugging Face", "https://huggingface.co/blog/feed.xml", SujetTech, SousIA, true},
+		// Tech > IA, sans RSS : lecteurs spéciaux (lecteurs.go).
+		{"Hugging Face Papers", "https://huggingface.co/api/daily_papers?limit=15", SujetTech, SousIA, true},
+		{"Artificial Analysis", "https://artificialanalysis.ai/articles", SujetTech, SousIA, true},
 		// Tech > Sécurité
 		{"CERT-FR", "https://www.cert.ssi.gouv.fr/feed/", SujetTech, SousSecurite, false},
 		{"IT-Connect", "https://www.it-connect.fr/feed/", SujetTech, SousSecurite, false},
@@ -214,10 +243,23 @@ func sourcesOrigine() []Source {
 	}
 	sources := make([]Source, 0, len(entrees))
 	for _, e := range entrees {
-		sources = append(sources, Source{
+		source := Source{
 			ID: idSource(e.url), Nom: e.nom, URL: e.url,
 			Sujet: e.sujet, SousSujet: e.sous, Actif: true, EN: e.en,
-		})
+		}
+		// Cas particuliers (lot 17-bis) : lecteurs spéciaux et délai
+		// allongé. Repérés par le nom, vérifiés par les tests.
+		switch e.nom {
+		case "Hugging Face Papers":
+			source.Lecteur = lecteurHuggingFacePapers
+		case "Artificial Analysis":
+			source.Lecteur = lecteurArtificialAnalysis
+		case "Tonernews":
+			// Gros flux lent (1 000 articles, 1,4 Mo) : 25 s au lieu
+			// de 10, pour cette source seulement.
+			source.delai = 25 * time.Second
+		}
+		sources = append(sources, source)
 	}
 	return sources
 }

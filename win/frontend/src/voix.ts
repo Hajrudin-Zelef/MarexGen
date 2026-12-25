@@ -4,6 +4,7 @@ import { masquerLigneSources, decouperCartes } from './reponse'
 import { masquerChoix } from './choix'
 import { carteFichierDe, carteYoutubeDe, nomDeChemin } from './pieces'
 import { enregistrerArretVoix, estMedia, preparerVoix } from './media'
+import { fermetureFence, ouvertureFence, type Fence } from './code-montre'
 
 export interface VoixInfo {
   nom: string
@@ -477,21 +478,25 @@ function titresCarte(source: string): string[] {
 function traiterTexte(texte: string): string[] {
   const lignes = texte.split(/\r?\n/)
   const sortie: string[] = []
-  let dansCode = false
+  // Lot 17-bis : la voix ne lit pas les blocs de code, montrés (~~~) ou
+  // exécutés (```) ; la fence suivie est celle d'ouverture (un ``` cité
+  // dans un bloc ~~~ ne le referme pas).
+  let fenceCode: Fence | null = null
   let dansTable = false
   for (const brute of lignes) {
     const l = brute.trim()
-    if (/^(```|~~~)/.test(l)) {
-      if (!dansCode) {
-        sortie.push('bloc de code')
-        dansCode = true
-      } else {
-        dansCode = false
-      }
+    if (fenceCode) {
+      if (fermetureFence(brute, fenceCode)) fenceCode = null
       dansTable = false
       continue
     }
-    if (dansCode) continue
+    const ouverture = ouvertureFence(brute)
+    if (ouverture) {
+      sortie.push('bloc de code')
+      fenceCode = ouverture
+      dansTable = false
+      continue
+    }
     if (!l) {
       dansTable = false
       continue

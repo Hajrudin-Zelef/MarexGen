@@ -2,6 +2,7 @@
 // :::carte … :::, validation des cartes riches et masquage de la ligne
 // « Sources : … ». Partagés entre Conversation et le texte lu à voix haute.
 import { carteNouvelleAContenu } from './components/Cartes'
+import { fermetureFence, ouvertureFence, type Fence } from './code-montre'
 
 export type Segment = { genre: 'texte' | 'carte' | 'carte-en-cours'; contenu: string }
 
@@ -31,7 +32,23 @@ export function decouperCartes(contenu: string): Segment[] {
     if (tampon.length) segments.push({ genre: 'texte', contenu: tampon.join('\n') })
     tampon = []
   }
+  // Lot 17-bis : un :::carte cité dans un bloc de code (~~~ ou ```) reste
+  // du code, il ne découpe pas la réponse.
+  let fence: Fence | null = null
   for (const ligne of lignes) {
+    if (!dansCarte && fence) {
+      tampon.push(ligne)
+      if (fermetureFence(ligne, fence)) fence = null
+      continue
+    }
+    if (!dansCarte) {
+      const ouverture = ouvertureFence(ligne)
+      if (ouverture) {
+        fence = ouverture
+        tampon.push(ligne)
+        continue
+      }
+    }
     // Forme sur une ligne (le modèle copie parfois l'exemple) : :::carte {…} :::
     const enLigne = !dansCarte ? /^\s*:::carte\s+(.+?)\s*:::\s*$/.exec(ligne) : null
     if (enLigne) {

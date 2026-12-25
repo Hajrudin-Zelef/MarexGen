@@ -229,6 +229,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // lecture (bouton « N nouvelles », la liste ne saute jamais).
   const [actuEtat, setActuEtat] = useState<EtatActu>(ETAT_ACTU_VIDE)
   const [actuEnAttente, setActuEnAttente] = useState<EtatActu | null>(null)
+  // Lot 17-bis : la page Actualités, une fois ouverte, reste montée
+  // (cachée) quand on revient au chat — onglet, sous-filtre et position
+  // de défilement retrouvés au retour, dans la même ouverture de l'app.
+  const [actuMontee, setActuMontee] = useState(false)
+  if (panneau === 'actualites' && !actuMontee) setActuMontee(true)
+  // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
+  // la page Actualités — on la quitte (le chat compact reprend).
+  if (compact && panneau === 'actualites') setPanneau(null)
   const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
   const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
   const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
@@ -2238,8 +2246,16 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           sessionActive={sessionActive}
           panneauActif={panneau}
           surPanneau={ouvrirPanneauMenu}
-          surNouvelleSession={nouvelleSession}
-          surOuvrirSession={ouvrirSession}
+          surNouvelleSession={() => {
+            // Lot 17-bis : « + » quitte la page Actualités (les autres
+            // panneaux, eux, ne changent pas).
+            if (panneau === 'actualites') setPanneau(null)
+            nouvelleSession()
+          }}
+          surOuvrirSession={(id) => {
+            if (panneau === 'actualites') setPanneau(null)
+            ouvrirSession(id)
+          }}
           surDemanderSuppression={demanderSuppression}
           surRenommerSession={renommerSession}
           modeleActif={modeleActif}
@@ -2256,17 +2272,29 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
+          attenteReponse={panneau === 'actualites' &&
+            (autorisation !== null || suiteProposee || godmodeAttente)}
         />
       )}
       {sidebarCachee && !compact && (
         <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
-            : actuEtat.nouveautes} />
+            : actuEtat.nouveautes}
+          attenteReponse={panneau === 'actualites' &&
+            (autorisation !== null || suiteProposee || godmodeAttente)} />
       )}
       <main
-        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}`}
+        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
         ref={zoneChatRef}
       >
+        {/* Lot 17-bis : page Actualités affichée = chat monté derrière,
+            caché et inerte (texte, fichiers, position, réponse en cours
+            conservés ; le flux continue). Rien du chat n'apparaît. */}
+        <div
+          className={`chat-contenu${vide ? ' accueil-vide' : ''}${panneau === 'actualites' ? ' chat-masque' : ''}`}
+          inert={panneau === 'actualites'}
+          aria-hidden={panneau === 'actualites' || undefined}
+        >
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
             {pontEpuise ? (
@@ -2399,14 +2427,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             }}
           />
         )}
-        {panneau !== null && panneau !== 'parametres' && (
+        {panneau !== null && panneau !== 'parametres' && panneau !== 'actualites' && (
           <aside
-            className={`panneau${panneau === 'actualites' ? ' panneau-actualites' : ''}`}
+            className="panneau"
             role="dialog"
             aria-label={TITRES[panneau]}
-            style={panneau === 'actualites' ? undefined : { width: largeurPanneau }}
+            style={{ width: largeurPanneau }}
           >
-            {panneau !== 'actualites' && (
             <PoigneeRedim
               label="Redimensionner le panneau"
               largeur={largeurPanneau}
@@ -2416,7 +2443,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               cote="gauche"
               surLargeur={changerLargeurPanneau}
             />
-            )}
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
               <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
@@ -2486,37 +2512,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                       })),
                     )
                 }}
-              />
-            )}
-            {panneau === 'actualites' && (
-              <Actualites
-                etat={actuEtat}
-                nouvelles={actuEnAttente ? compterNouvelles(actuEtat.articles, actuEnAttente.articles) : 0}
-                resumeBloque={enTour || autorisation !== null || suiteProposee || godmodeAttente}
-                surAfficherNouvelles={() => {
-                  if (!actuEnAttente) return
-                  actuEtatRef.current = { ...actuEnAttente, nouveautes: 0 }
-                  setActuEtat({ ...actuEnAttente, nouveautes: 0 })
-                  setActuEnAttente(null)
-                  void app.ActualitesMarquerVues().catch(() => undefined)
-                }}
-                surResumer={(article: ArticleActu) => {
-                  // Correction 13 : même chemin bloqué que les choix
-                  // (tour, autorisation, suite, Godmode) — le texte ne
-                  // part jamais comme mot de passe.
-                  if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
-                  setPanneau(null)
-                  surChoix(texteResume(article))
-                }}
-                surActualiser={() => {
-                  app
-                    .ActualitesActualiser()
-                    .then((parti) => {
-                      if (parti) setActuEtat((avant) => ({ ...avant, enCours: true }))
-                    })
-                    .catch(() => undefined)
-                }}
-                surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
               />
             )}
             {panneau === 'taches' && (
@@ -2801,6 +2796,51 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         )}
         {autorisation && (
           <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />
+        )}
+        </div>
+        {/* Lot 17-bis : la page Actualités prend toute la place du chat,
+            bord à bord à droite de la barre latérale — ni cadre, ni
+            ombre, ni fermeture. Retour par la barre latérale seulement
+            (Accueil, une session, « + ») ; un autre panneau ou
+            Paramètres quitte aussi la page. Montée une fois, elle reste
+            cachée derrière le chat pour retrouver onglet et position. */}
+        {actuMontee && (
+          <div
+            className={`page-actualites${panneau === 'actualites' ? '' : ' page-masquee'}`}
+            inert={panneau !== 'actualites'}
+            aria-hidden={panneau !== 'actualites' || undefined}
+          >
+            <Actualites
+              etat={actuEtat}
+              nouvelles={actuEnAttente ? compterNouvelles(actuEtat.articles, actuEnAttente.articles) : 0}
+              resumeBloque={enTour || autorisation !== null || suiteProposee || godmodeAttente}
+              visible={panneau === 'actualites'}
+              surAfficherNouvelles={() => {
+                if (!actuEnAttente) return
+                actuEtatRef.current = { ...actuEnAttente, nouveautes: 0 }
+                setActuEtat({ ...actuEnAttente, nouveautes: 0 })
+                setActuEnAttente(null)
+                void app.ActualitesMarquerVues().catch(() => undefined)
+              }}
+              surResumer={(article: ArticleActu) => {
+                // Correction 13 : même chemin bloqué que les choix
+                // (tour, autorisation, suite, Godmode) — le texte ne
+                // part jamais comme mot de passe.
+                if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+                setPanneau(null)
+                surChoix(texteResume(article))
+              }}
+              surActualiser={() => {
+                app
+                  .ActualitesActualiser()
+                  .then((parti) => {
+                    if (parti) setActuEtat((avant) => ({ ...avant, enCours: true }))
+                  })
+                  .catch(() => undefined)
+              }}
+              surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
+            />
+          </div>
         )}
       </main>
     </div>

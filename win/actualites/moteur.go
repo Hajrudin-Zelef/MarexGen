@@ -17,12 +17,14 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -78,6 +80,10 @@ type Moteur struct {
 	Deverrouille  func() bool
 	FenetreCachee func() bool
 	maintenant    func() time.Time
+	// delaiParDefaut : délai de relevé quand la source n'a pas le sien
+	// (0 = delaiFlux). Point d'injection interne pour les tests du
+	// délai allongé (Tonernews, 25 s) sans attendre 25 s.
+	delaiParDefaut time.Duration
 
 	// Correction v3-1 : contexte annulable du moteur, utilisé par les
 	// flux, images, pages et logos. Fermer() l'annule : quitter l'app
@@ -267,7 +273,7 @@ func cleURL(adresse string) string {
 // ── persistance ─────────────────────────────────────────────────────────────
 
 // charger : lu une fois, sous verrou. Fichier absent/illisible → état
-// d'origine (interrupteur allumé, 52 sources) ; un fichier illisible est
+// d'origine (interrupteur allumé, 57 sources) ; un fichier illisible est
 // mis de côté (.illisible) plutôt qu'écrasé en silence.
 func (m *Moteur) charger() {
 	if m.charge {
@@ -302,18 +308,133 @@ func (m *Moteur) charger() {
 	if m.etat.DatesSansDate == nil {
 		m.etat.DatesSansDate = map[string]dateSansDate{}
 	}
-	// Les sources d'origine ajoutées par une version plus récente du
-	// programme rejoignent la liste (désactivées si l'utilisateur avait
-	// tout éteint ? non : actives, comme à la première installation —
-	// mais seulement si l'interrupteur général est allumé).
-	presentes := map[string]bool{}
-	for _, s := range m.etat.Sources {
-		presentes[s.ID] = true
-	}
-	for _, s := range sourcesOrigine() {
-		if !presentes[s.ID] {
-			m.etat.Sources = append(m.etat.Sources, s)
+	m.fusionnerSourcesOrigine()
+}
+
+// fusionnerSourcesOrigine : migration de la liste enregistrée vers la
+// liste d'origine du programme (lot 17-bis). Les nouvelles sources
+// d'origine arrivent toutes seules (actives, comme à la première
+// installation). Une source d'origine déjà enregistrée garde sa case
+// cochée ou non et son état de relevé ; si son adresse a changé
+// (reconnue par son ancienne adresse connue ou par son nom), elle prend
+// la nouvelle adresse, son ETag / Last-Modified et son état de panne
+// sont effacés (ils appartiennent à l'ancienne adresse) et ses articles suivent le
+// nouvel identifiant — l'ancienne ne reste pas en double. Les champs
+// d'identité (nom, sujet, EN, lecteur, délai) sont rafraîchis depuis
+// l'origine ; les sources ajoutées à la main ne sont pas touchées,
+// sauf doublon exact d'une source d'origine.
+func (m *Moteur) fusionnerSourcesOrigine() {
+	origines := sourcesOrigine()
+	parID := map[string]int{}       // identifiant d'origine → indice
+	parAncienne := map[string]int{} // ancienne adresse → indice
+	parNom := map[string]int{}      // nom d'origine → indice
+	for i, o := range origines {
+		parID[o.ID] = i
+		parNom[o.Nom] = i
+		for _, ancienne := range anciennesAdresses[o.URL] {
+			parAncienne[ancienne] = i
 		}
+	}
+	// origineDe : indice de la source d'origine correspondant à une
+	// source enregistrée, -1 si aucune (source manuelle ou retirée de
+	// la liste d'origine : gardée telle quelle).
+	origineDe := func(s Source) int {
+		if i, ok := parID[s.ID]; ok {
+			return i
+		}
+		if s.Manuel {
+			return -1
+		}
+		if i, ok := parAncienne[s.URL]; ok {
+			return i
+		}
+		if i, ok := parNom[s.Nom]; ok {
+			return i
+		}
+		return -1
+	}
+	prises := make([]bool, len(origines))
+	// Décision par source enregistrée : indice d'origine à fusionner,
+	// -1 = gardée telle quelle, -2 = doublon retiré. Les sources
+	// d'origine réclament leur place avant les manuelles : un doublon
+	// ajouté à la main ne vole pas la case de la source d'origine.
+	decisions := make([]int, len(m.etat.Sources))
+	for passe := 0; passe < 2; passe++ {
+		for j, s := range m.etat.Sources {
+			if (passe == 0) == s.Manuel {
+				continue
+			}
+			i := origineDe(s)
+			switch {
+			case i < 0:
+				decisions[j] = -1
+			case prises[i]:
+				decisions[j] = -2
+			default:
+				prises[i] = true
+				decisions[j] = i
+			}
+		}
+	}
+	remap := map[string]string{} // ancien identifiant → nouveau
+	gardees := make([]Source, 0, len(m.etat.Sources)+len(origines))
+	for j, s := range m.etat.Sources {
+		switch decisions[j] {
+		case -1:
+			gardees = append(gardees, s)
+		case -2:
+			// Doublon (ancienne adresse restée à côté de la nouvelle,
+			// ou même adresse ajoutée à la main) : retiré, ses
+			// articles passent à la source d'origine.
+			if origine := origines[origineDe(s)]; s.ID != origine.ID {
+				remap[s.ID] = origine.ID
+			}
+		default:
+			origine := origines[decisions[j]]
+			if s.URL != origine.URL {
+				s.ETag = ""
+				s.Modifie = ""
+				// Les échecs de l'ancienne adresse ne doivent pas
+				// retarder la nouvelle (jusqu'à 60 min d'attente).
+				s.Echecs = 0
+				s.ProchainEssai = time.Time{}
+				s.EnPanne = false
+				s.RaisonPanne = ""
+			}
+			if s.ID != origine.ID {
+				remap[s.ID] = origine.ID
+			}
+			s.ID = origine.ID
+			s.Nom = origine.Nom
+			s.URL = origine.URL
+			s.Sujet = origine.Sujet
+			s.SousSujet = origine.SousSujet
+			s.EN = origine.EN
+			s.Lecteur = origine.Lecteur
+			s.delai = origine.delai
+			s.Manuel = false
+			gardees = append(gardees, s)
+		}
+	}
+	for i, origine := range origines {
+		if !prises[i] {
+			gardees = append(gardees, origine)
+		}
+	}
+	m.etat.Sources = gardees
+	if len(remap) > 0 {
+		for i := range m.etat.Articles {
+			if nouveau, ok := remap[m.etat.Articles[i].SourceID]; ok {
+				m.etat.Articles[i].SourceID = nouveau
+			}
+		}
+		for cle, d := range m.etat.DatesSansDate {
+			if nouveau, ok := remap[d.SourceID]; ok {
+				d.SourceID = nouveau
+				m.etat.DatesSansDate[cle] = d
+			}
+		}
+		m.indexInvalide = true
 	}
 }
 
@@ -838,11 +959,16 @@ func (m *Moteur) ReleverAsync(forcer bool) bool {
 	}
 	if m.enCours {
 		// Correction v3-2 : demandé pendant un autre relevé, il part
-		// juste après au lieu d'être perdu.
-		m.releveEnAttente = true
-		if forcer {
-			m.releveForcerAtt = true
+		// juste après au lieu d'être perdu. Lot 17-bis : seulement
+		// pour une demande forcée — la demande automatique de la
+		// boucle (20 s) pendant un relevé long est ignorée, pas
+		// rejouée pour rien juste après.
+		if !forcer {
+			m.mu.Unlock()
+			return false
 		}
+		m.releveEnAttente = true
+		m.releveForcerAtt = true
 		m.mu.Unlock()
 		return true
 	}
@@ -911,7 +1037,7 @@ func (m *Moteur) relever(forcer bool) {
 			defer groupe.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
-			ctx, annuler := context.WithTimeout(m.ctx, delaiFlux)
+			ctx, annuler := context.WithTimeout(m.ctx, m.delaiSource(source))
 			defer annuler()
 			articles, _, etag, modifie, err := m.releverFlux(ctx, source)
 			resultats <- resultat{
@@ -973,6 +1099,7 @@ func (m *Moteur) relever(forcer bool) {
 		if r.err != nil && !r.nonModif {
 			source.Echecs++
 			source.EnPanne = true
+			source.RaisonPanne = raisonPanne(r.err)
 			espacement := []time.Duration{10 * time.Minute, 30 * time.Minute, 60 * time.Minute}
 			pas := source.Echecs - 1
 			if pas >= len(espacement) {
@@ -983,6 +1110,7 @@ func (m *Moteur) relever(forcer bool) {
 		}
 		source.Echecs = 0
 		source.EnPanne = false
+		source.RaisonPanne = ""
 		source.ProchainEssai = time.Time{}
 		source.DernierSucces = maintenant
 		if !r.nonModif {
@@ -1023,8 +1151,61 @@ func (m *Moteur) relever(forcer bool) {
 
 var errNonModifie = errors.New("flux non modifié (304)")
 
-// releverFlux : un flux — GET conditionnel, borne 5 Mo, lecture, filtre
-// du contenu interdit, tri par date, 40 plus récents.
+// delaiSource : délai de relevé d'une source — le sien si elle en a un
+// (Tonernews : 25 s), sinon le délai normal.
+func (m *Moteur) delaiSource(source Source) time.Duration {
+	if source.delai > 0 {
+		return source.delai
+	}
+	if m.delaiParDefaut > 0 {
+		return m.delaiParDefaut
+	}
+	return delaiFlux
+}
+
+// erreurStatut : le site a répondu autre chose que 200/304. Le code
+// sert de raison de panne courte (« 403 »).
+type erreurStatut struct{ code int }
+
+func (e erreurStatut) Error() string { return fmt.Sprintf("le site répond %d", e.code) }
+
+// erreurIllisible : corps reçu mais illisible (flux cassé, JSON cassé,
+// page changée, zéro article lu). Le message reste celui de l'erreur
+// d'origine (ajout de source) ; le type sert à la raison de panne.
+type erreurIllisible struct{ err error }
+
+func (e erreurIllisible) Error() string { return e.err.Error() }
+func (e erreurIllisible) Unwrap() error { return e.err }
+
+// raisonPanne : raison courte d'un échec de relevé, affichée à côté de
+// « ne répond pas » dans les paramètres (lot 17-bis).
+func raisonPanne(err error) string {
+	var statut erreurStatut
+	var illisible erreurIllisible
+	var reseau net.Error
+	switch {
+	case errors.Is(err, errAdresseRefusee):
+		return "adresse refusée"
+	case errors.Is(err, context.DeadlineExceeded),
+		errors.As(err, &reseau) && reseau.Timeout():
+		return "délai dépassé"
+	case errors.As(err, &statut):
+		return strconv.Itoa(statut.code)
+	case errors.Is(err, errReponseTropGrosse):
+		return "flux trop gros"
+	case errors.Is(err, errTropDeRedirections):
+		return "trop de redirections"
+	case errors.As(err, &illisible):
+		return "flux illisible"
+	default:
+		return "injoignable"
+	}
+}
+
+// releverFlux : un flux — GET conditionnel, borne 5 Mo, lecture (flux
+// RSS/Atom ou lecteur spécial, lot 17-bis), filtre du contenu interdit,
+// tri par date, 40 plus récents. La borne de taille est la même pour
+// les lecteurs spéciaux, page HTML comprise.
 func (m *Moteur) releverFlux(ctx context.Context, source Source) ([]articleBrut, string, string, string, error) {
 	entetes := map[string]string{}
 	if source.ETag != "" {
@@ -1032,6 +1213,12 @@ func (m *Moteur) releverFlux(ctx context.Context, source Source) ([]articleBrut,
 	}
 	if source.Modifie != "" {
 		entetes["If-Modified-Since"] = source.Modifie
+	}
+	switch source.Lecteur {
+	case lecteurHuggingFacePapers:
+		entetes["Accept"] = "application/json"
+	case lecteurArtificialAnalysis:
+		entetes["Accept"] = "text/html, */*;q=0.5"
 	}
 	rep, err := m.client.obtenir(ctx, source.URL, entetes, tailleFluxMax, false)
 	if err != nil {
@@ -1041,11 +1228,21 @@ func (m *Moteur) releverFlux(ctx context.Context, source Source) ([]articleBrut,
 		return nil, "", source.ETag, source.Modifie, errNonModifie
 	}
 	if rep.Statut != http.StatusOK {
-		return nil, "", "", "", fmt.Errorf("le site répond %d", rep.Statut)
+		return nil, "", "", "", erreurStatut{code: rep.Statut}
 	}
-	articles, titreFlux, err := lireFlux(rep.Corps, charsetDepuisType(rep.Entetes.Get("Content-Type")), rep.URLFinale)
+	charset := charsetDepuisType(rep.Entetes.Get("Content-Type"))
+	var articles []articleBrut
+	titreFlux := ""
+	switch source.Lecteur {
+	case lecteurHuggingFacePapers:
+		articles, err = lirePapiersHF(rep.Corps, charset, rep.URLFinale)
+	case lecteurArtificialAnalysis:
+		articles, err = lireArticlesAA(rep.Corps, charset, rep.URLFinale)
+	default:
+		articles, titreFlux, err = lireFlux(rep.Corps, charset, rep.URLFinale)
+	}
 	if err != nil {
-		return nil, "", "", "", err
+		return nil, "", "", "", erreurIllisible{err: err}
 	}
 	maintenant := m.maintenant()
 	gardees := articles[:0]

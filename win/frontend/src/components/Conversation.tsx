@@ -5,7 +5,7 @@
 // l'utilisateur, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
@@ -28,6 +28,7 @@ export { masquerLigneSources } from '../reponse'
 import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
 import { markdownPartage } from '../partage'
 import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
+import { decouperBlocsMontres, nettoyerCopieCode } from '../code-montre'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -80,6 +81,49 @@ function texteDe(noeud: unknown): string {
 // ── code en bloc : langue + Copier ; ```carte → carte riche ─────────────────
 const SEUIL_LIGNES_CODE = 12
 
+// Lot 17-bis : le markdown ne dit pas si un bloc vient d'une fence ~~~
+// (code à montrer) ou ``` (code exécuté). Ce plugin remark le retrouve par
+// la position du nœud dans le texte source et pose la classe code-montre :
+// PreCode affiche alors un vrai bloc avec Copier, jamais replié comme du
+// code exécuté, même en python/bash/powershell.
+interface NoeudMd {
+  type?: string
+  lang?: string | null
+  position?: { start?: { offset?: number } }
+  data?: { hProperties?: Record<string, unknown> }
+  children?: NoeudMd[]
+}
+
+function remarkBlocsMontres(source: string) {
+  return (arbre: NoeudMd) => {
+    const visiter = (noeud: NoeudMd) => {
+      const debut = noeud.position?.start?.offset
+      if (noeud.type === 'code' && debut !== undefined) {
+        let i = debut
+        while (i < source.length && /[ \t>]/.test(source[i] ?? '')) i += 1
+        if (source[i] === '~') {
+          // Garder language-xxx à côté de code-montre : sans elle,
+          // l'étiquette du langage est vide et rehype-highlight ne
+          // colore plus le bloc figé.
+          const langue = noeud.lang?.trim()
+          noeud.data = {
+            ...(noeud.data ?? {}),
+            hProperties: {
+              ...(noeud.data?.hProperties ?? {}),
+              className: [
+                ...(langue ? [`language-${langue}`] : []),
+                'code-montre',
+              ],
+            },
+          }
+        }
+      }
+      noeud.children?.forEach(visiter)
+    }
+    visiter(arbre)
+  }
+}
+
 const LANGUES_EXECUTABLES = new Set([
   'python', 'py', 'shell', 'bash', 'sh', 'powershell', 'ps1', 'cmd',
   'javascript', 'js', 'node', 'typescript', 'ts', 'ruby', 'php', 'applescript',
@@ -93,18 +137,23 @@ function PreCode({ children }: { children?: ReactNode }) {
     enfant !== null && typeof enfant === 'object' && 'props' in enfant
       ? ((enfant as { props: Record<string, unknown> }).props ?? {})
       : {}
-  const classe = typeof props.className === 'string' ? props.className : ''
+  const classe = Array.isArray(props.className)
+    ? props.className.join(' ')
+    : typeof props.className === 'string'
+      ? props.className
+      : ''
   const langue = /language-([\w-]+)/.exec(classe)?.[1] ?? ''
-  const source = texteDe(children).replace(/\n$/, '')
+  const montre = classe.split(/\s+/).includes('code-montre')
+  const source = nettoyerCopieCode(texteDe(children).replace(/\n$/, ''))
   if (langue === 'carte' && carteValide(source)) return <Carte source={source} />
   // JSON invalide / type inconnu : bloc de code normal, jamais d'erreur.
   const lignes = source.split('\n').length
-  if (LANGUES_EXECUTABLES.has(langue.toLowerCase())) {
+  if (!montre && LANGUES_EXECUTABLES.has(langue.toLowerCase())) {
     return <CodeExecutable source={source} lignes={lignes} />
   }
   const pliable = lignes > SEUIL_LIGNES_CODE
   return (
-    <div className="code-bloc">
+    <div className="code-bloc" data-code-montre={montre || undefined}>
       <div className="code-entete">
         <span className="code-langue">{langue}</span>
         <button
@@ -175,6 +224,36 @@ function CodeExecutable({ source, lignes }: { source: string; lignes: number }) 
           </pre>
         </div>
       )}
+    </div>
+  )
+}
+
+// Lot 17-bis : pendant l'écriture, un bloc ~~~ est déjà un vrai bloc de
+// code avec Copier (le reste du bloc vivant reste en texte brut).
+function BlocMontreVivant({ langue, contenu }: { langue: string; contenu: string }) {
+  const [copie, setCopie] = useState(false)
+  const source = nettoyerCopieCode(contenu)
+  return (
+    <div className="code-bloc" data-code-montre="true">
+      <div className="code-entete">
+        <span className="code-langue">{langue}</span>
+        <button
+          type="button"
+          className="bouton-copier-code"
+          aria-label="Copier le code"
+          onClick={() => {
+            void navigator.clipboard?.writeText(source).then(() => {
+              setCopie(true)
+              setTimeout(() => setCopie(false), 1500)
+            })
+          }}
+        >
+          {copie ? 'Copié' : 'Copier'}
+        </button>
+      </div>
+      <pre>
+        <code>{contenu}</code>
+      </pre>
     </div>
   )
 }
@@ -309,7 +388,7 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
         ) : (
           <ReactMarkdown
             key={i}
-            remarkPlugins={[remarkGfm]}
+            remarkPlugins={[remarkGfm, [remarkBlocsMontres, segment.contenu]]}
             rehypePlugins={[rehypeHighlight]}
             components={COMPOSANTS_MD}
           >
@@ -544,7 +623,7 @@ function ActionsReponse({
     }
   }, [menuPartage])
   const copierReponse = () => {
-    void navigator.clipboard?.writeText(masquerChoix(contenu)).then(() => {
+    void navigator.clipboard?.writeText(nettoyerCopieCode(masquerChoix(contenu))).then(() => {
       setAvisPartage('Copié')
       setTimeout(() => setAvisPartage(null), 1500)
     })
@@ -989,7 +1068,19 @@ export default function Conversation({
             <div key={i} className="bloc-message bloc-assistant bloc-vivant">
               {decouperCartes(sourcesAffichees ? masquerLigneSources(texte) : texte).map((segment, j) =>
                 segment.genre === 'texte' ? (
-                  <span key={j}>{segment.contenu}</span>
+                  <Fragment key={j}>
+                    {decouperBlocsMontres(segment.contenu).map((morceau, k) =>
+                      morceau.genre === 'montre' ? (
+                        <BlocMontreVivant
+                          key={k}
+                          langue={morceau.langue}
+                          contenu={morceau.contenu}
+                        />
+                      ) : (
+                        <span key={k}>{morceau.contenu}</span>
+                      ),
+                    )}
+                  </Fragment>
                 ) : segment.genre === 'carte' && estCarteVoix(segment.contenu) ? null :
                 segment.genre === 'carte' && carteFichierDe(segment.contenu) ? (
                   <CarteFichier

@@ -1,10 +1,14 @@
-// Panneau Actualités (lot 17) : onglets par sujet, sous-filtres en
-// pastilles, grande carte à la une puis cartes à vignette arrondie,
-// logo du site (16 px) à côté du nom de la source, bouton « N nouvelles »
-// sans saut de liste, Résumer / Pas intéressé + Annuler 5 s.
-// Présentationnel : l'état vient de Chat.tsx ; les actions ponctuelles
-// (ouvrir, masquer, image d'une carte visible) passent par les bindings.
+// Page Actualités (lot 17, devenue page pleine au lot 17-bis) : une
+// seule colonne centrée (760 px au plus) qui défile sur toute la
+// hauteur, onglets et sous-filtres collés en haut, logo du site (32 px)
+// dans la marge gauche de chaque article, bouton « N nouvelles » sans
+// saut de liste, Résumer / « ... » > Pas intéressé + Annuler 5 s.
+// Présentationnel : l'état vient de Chat.tsx ; le composant reste monté
+// (caché) quand on quitte la page, donc onglet, sous-filtre et position
+// de défilement sont retrouvés au retour. Les actions ponctuelles
+// (ouvrir, masquer, image d'un article visible) passent par les bindings.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import { app } from '../../wails'
 import {
   ONGLETS,
@@ -19,30 +23,9 @@ import './actualites.css'
 
 const FENETRE = 40 // articles rendus par tranche (défilement fluide à 800)
 
-// Icônes des sujets (fond coloré si pas d'image) : traits simples.
-const ICONES_SUJET: Record<string, string[]> = {
-  tech: ['M8 8h8v8H8z', 'M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2'],
-  sciences: ['M10 3h4M11 3v6l-5 9a2 2 0 0 0 2 3h8a2 2 0 0 0 2-3l-5-9V3', 'M8 15h8'],
-  sport: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'],
-  'ci-afrique': ['M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11Z', 'M12 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z'],
-  'monde-eco': ['M3 17l6-6 4 4 8-8', 'M15 7h6v6'],
-  copieurs: ['M6 9V3h12v6', 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2', 'M6 14h12v7H6z'],
-}
-
-function IconeSujet({ sujet }: { sujet: string }) {
-  const chemins = ICONES_SUJET[sujet] ?? ICONES_SUJET.tech ?? []
-  return (
-    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {chemins.map((d, i) => (
-        <path key={i} d={d} />
-      ))}
-    </svg>
-  )
-}
-
-// LogoSource : logo du site (16 px, coins arrondis) ou pastille ronde
-// colorée avec la première lettre du site.
+// LogoSource : logo du site (coins arrondis) ou pastille ronde colorée
+// avec la première lettre du site. 32 px dans le fil, 20 px dans
+// Paramètres > Actualités.
 export function LogoSource({ source, taille = 16 }: { source?: SourceActu; taille?: number }) {
   const [casse, setCasse] = useState(false)
   const [logoPrecedent, setLogoPrecedent] = useState(source?.logo)
@@ -75,18 +58,99 @@ export function LogoSource({ source, taille = 16 }: { source?: SourceActu; taill
   )
 }
 
+// MenuPoints : bouton « ... » de l'article et son menu (« Pas
+// intéressé »). Clavier : flèches dans le menu, Échap referme et rend
+// le focus au bouton ; clic dehors referme.
+function MenuPoints({
+  article,
+  surPasInteresse,
+}: {
+  article: ArticleActu
+  surPasInteresse: (article: ArticleActu) => void
+}) {
+  const [ouvert, setOuvert] = useState(false)
+  const bouton = useRef<HTMLButtonElement | null>(null)
+  const menu = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!ouvert) return
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+    const auClic = (e: MouseEvent) => {
+      if (!menu.current?.contains(e.target as Node) && e.target !== bouton.current) {
+        setOuvert(false)
+      }
+    }
+    document.addEventListener('mousedown', auClic)
+    return () => document.removeEventListener('mousedown', auClic)
+  }, [ouvert])
+
+  function auClavier(evenement: KeyboardEvent<HTMLDivElement>) {
+    const items = Array.from(
+      menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
+    )
+    const index = items.indexOf(document.activeElement as HTMLElement)
+    if (evenement.key === 'Escape') {
+      evenement.preventDefault()
+      setOuvert(false)
+      bouton.current?.focus()
+    } else if (evenement.key === 'ArrowDown' || evenement.key === 'ArrowUp') {
+      evenement.preventDefault()
+      const pas = evenement.key === 'ArrowDown' ? 1 : -1
+      items[(index + pas + items.length) % items.length]?.focus()
+    } else if (evenement.key === 'Home') {
+      evenement.preventDefault()
+      items[0]?.focus()
+    } else if (evenement.key === 'End') {
+      evenement.preventDefault()
+      items[items.length - 1]?.focus()
+    } else if (evenement.key === 'Tab') {
+      setOuvert(false)
+    }
+  }
+
+  return (
+    <span className="actu-menu-points">
+      <button
+        ref={bouton}
+        type="button"
+        className="actu-points"
+        aria-haspopup="menu"
+        aria-expanded={ouvert}
+        aria-label={`Plus d'actions pour « ${article.titre} »`}
+        onClick={() => setOuvert((v) => !v)}
+      >
+        …
+      </button>
+      {ouvert && (
+        <div ref={menu} className="actu-menu" role="menu" onKeyDown={auClavier}>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOuvert(false)
+              surPasInteresse(article)
+            }}
+          >
+            Pas intéressé
+          </button>
+        </div>
+      )}
+    </span>
+  )
+}
+
 interface CarteProps {
   article: ArticleActu
   source?: SourceActu
-  une: boolean
   maintenant: number
   resumeBloque: boolean
+  visible: boolean
   surOuvrir: (article: ArticleActu) => void
   surResumer: (article: ArticleActu) => void
   surPasInteresse: (article: ArticleActu) => void
 }
 
-function Carte({ article, source, une, maintenant, resumeBloque, surOuvrir, surResumer, surPasInteresse }: CarteProps) {
+function Carte({ article, source, maintenant, resumeBloque, visible, surOuvrir, surResumer, surPasInteresse }: CarteProps) {
   const [image, setImage] = useState(article.image ?? '')
   const [imageCassee, setImageCassee] = useState(false)
   const ref = useRef<HTMLElement | null>(null)
@@ -98,10 +162,12 @@ function Carte({ article, source, une, maintenant, resumeBloque, surOuvrir, surR
     if (article.image) setImage(article.image)
   }
 
-  // Carte visible sans image : Go télécharge (candidates du flux, sinon
-  // og:image une seule fois) et rend une adresse locale à jeton.
+  // Article visible sans image : Go télécharge (candidates du flux,
+  // sinon og:image une seule fois) et rend une adresse locale à jeton.
+  // Page cachée (chat affiché) : aucune demande — l'observateur, lui,
+  // verrait quand même la géométrie de la page masquée.
   useEffect(() => {
-    if (image || demande.current) return
+    if (!visible || image || demande.current) return
     const element = ref.current
     if (!element) return
     const charger = () => {
@@ -129,50 +195,79 @@ function Carte({ article, source, une, maintenant, resumeBloque, surOuvrir, surR
     )
     observateur.observe(element)
     return () => observateur.disconnect()
-  }, [article.id, image])
+  }, [article.id, image, visible])
 
   const afficheImage = image && !imageCassee
+  const ouvrir = () => surOuvrir(article)
   return (
-    <article ref={ref} className={`actu-carte${une ? ' actu-une' : ''}`}>
-      <button
-        type="button"
-        className="actu-carte-principal"
-        onClick={() => surOuvrir(article)}
-        aria-label={`${article.titre} — ${article.source}, ${ilYA(article.date, maintenant)}`}
-      >
-        <span className={`actu-vignette sujet-${article.sujet}`}>
-          {afficheImage ? (
-            <img src={image} alt="" loading="lazy" onError={() => setImageCassee(true)} />
-          ) : (
-            <IconeSujet sujet={article.sujet} />
-          )}
-        </span>
-        <span className={`actu-titre${article.ouvert ? ' actu-ouvert' : ''}`}>{article.titre}</span>
-        {une && article.description && <span className="actu-description">{article.description}</span>}
-        <span className="actu-meta">
-          <LogoSource source={source} taille={16} />
+    <article ref={ref} className="actu-article">
+      <span className="actu-logo-colonne">
+        <LogoSource source={source} taille={32} />
+      </span>
+      <div className="actu-article-corps">
+        <div className="actu-article-tete">
+          <h2 className="actu-titre-ligne">
+            <button
+              type="button"
+              className={`actu-titre${article.ouvert ? ' actu-ouvert' : ''}`}
+              onClick={ouvrir}
+              aria-label={`${article.titre} — ${article.source}, ${ilYA(article.date, maintenant)}`}
+            >
+              {article.titre}
+            </button>
+          </h2>
+          <time className="actu-date" dateTime={article.date}>
+            {ilYA(article.date, maintenant)}
+          </time>
+          <MenuPoints article={article} surPasInteresse={surPasInteresse} />
+        </div>
+        <p className="actu-meta">
           <span className="actu-source">{article.source}</span>
           {article.en && <span className="actu-en" title="Article en anglais">EN</span>}
-          <span className="actu-date">{ilYA(article.date, maintenant)}</span>
-        </span>
-        {article.aussiSur && article.aussiSur.length > 0 && (
-          <span className="actu-aussi">aussi sur : {article.aussiSur.join(', ')}</span>
+          {article.aussiSur && article.aussiSur.length > 0 && (
+            <span className="actu-aussi">aussi sur : {article.aussiSur.join(', ')}</span>
+          )}
+        </p>
+        {article.description && (
+          // Clic souris seulement : au clavier et au lecteur d'écran,
+          // l'action est le titre (même ouverture), pas de doublon.
+          <p className="actu-description" onClick={ouvrir}>
+            {article.description}
+          </p>
         )}
-      </button>
-      <span className="actu-actions">
-        <button
-          type="button"
-          disabled={resumeBloque}
-          title={resumeBloque ? 'Indisponible pour le moment' : undefined}
-          onClick={() => surResumer(article)}
-        >
-          Résumer
-        </button>
-        <button type="button" onClick={() => surPasInteresse(article)}>
-          Pas intéressé
-        </button>
-      </span>
+        {afficheImage && (
+          <img
+            src={image}
+            alt=""
+            loading="lazy"
+            className="actu-image"
+            onClick={ouvrir}
+            onError={() => setImageCassee(true)}
+          />
+        )}
+        <span className="actu-actions">
+          <button
+            type="button"
+            disabled={resumeBloque}
+            aria-label={`Résumer « ${article.titre} »`}
+            title={resumeBloque ? 'Indisponible pour le moment' : undefined}
+            onClick={() => surResumer(article)}
+          >
+            Résumer
+          </button>
+        </span>
+      </div>
     </article>
+  )
+}
+
+function IconeReglages() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.2" />
+      <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1" />
+    </svg>
   )
 }
 
@@ -180,6 +275,9 @@ interface ActualitesProps {
   etat: EtatActu
   nouvelles: number // articles arrivés pendant la lecture
   resumeBloque: boolean
+  // false quand le chat est affiché : la page reste montée (onglet,
+  // sous-filtre, position conservés) mais ne demande aucune image.
+  visible?: boolean
   surAfficherNouvelles: () => void
   surResumer: (article: ArticleActu) => void
   surActualiser: () => void
@@ -190,6 +288,7 @@ export default function Actualites({
   etat,
   nouvelles,
   resumeBloque,
+  visible = true,
   surAfficherNouvelles,
   surResumer,
   surActualiser,
@@ -208,6 +307,8 @@ export default function Actualites({
   // l'observateur (sinon retour sur « Tout » = bloqué à 40 articles).
   const [sentinellePresente, setSentinellePresente] = useState(false)
   const zone = useRef<HTMLDivElement | null>(null)
+  const titrePage = useRef<HTMLHeadingElement | null>(null)
+  const boutonAnnuler = useRef<HTMLButtonElement | null>(null)
 
   useEffect(() => {
     const id = window.setInterval(() => setMaintenant(Date.now()), 60000)
@@ -216,6 +317,19 @@ export default function Actualites({
   useEffect(() => () => {
     if (minuteurAnnuler.current) window.clearTimeout(minuteurAnnuler.current)
   }, [])
+
+  // Arrivée sur la page (navigation) : le focus va au titre, le lecteur
+  // d'écran annonce la page. preventScroll : le titre défile avec la
+  // page, un focus ordinaire ramènerait le fil en haut au retour.
+  useEffect(() => {
+    if (visible) titrePage.current?.focus({ preventScroll: true })
+  }, [visible])
+
+  // « Pas intéressé » : l'article disparaît sous le focus — on le pose
+  // sur Annuler, le temps des 5 s.
+  useEffect(() => {
+    if (annulable) boutonAnnuler.current?.focus()
+  }, [annulable])
 
   const sourcesParId = useMemo(() => {
     const map = new Map<string, SourceActu>()
@@ -233,6 +347,7 @@ export default function Actualites({
 
   // Chargement au défilement : fenêtre croissante, jamais tout le DOM.
   useEffect(() => {
+    if (!visible) return
     const element = sentinelle.current
     if (!element || typeof IntersectionObserver === 'undefined') return
     const observateur = new IntersectionObserver(
@@ -245,13 +360,32 @@ export default function Actualites({
     )
     observateur.observe(element)
     return () => observateur.disconnect()
-  }, [articles.length, sentinellePresente])
+  }, [articles.length, sentinellePresente, visible])
 
   function choisirOnglet(id: string) {
     setOnglet(id)
     setSousFiltre(null)
     setFenetre(FENETRE)
     if (zone.current) zone.current.scrollTop = 0
+  }
+
+  // Onglets au clavier : flèches / Début / Fin déplacent et activent.
+  function ongletsAuClavier(evenement: KeyboardEvent<HTMLDivElement>) {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(evenement.key)) return
+    const onglets = Array.from(
+      evenement.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    )
+    const index = onglets.indexOf(document.activeElement as HTMLButtonElement)
+    if (index === -1) return
+    evenement.preventDefault()
+    const cible =
+      evenement.key === 'Home'
+        ? 0
+        : evenement.key === 'End'
+          ? onglets.length - 1
+          : (index + (evenement.key === 'ArrowRight' ? 1 : -1) + onglets.length) % onglets.length
+    onglets[cible]?.focus()
+    onglets[cible]?.click()
   }
 
   function ouvrir(article: ArticleActu) {
@@ -280,111 +414,151 @@ export default function Actualites({
     void app.ActualitesMasquer(id, false).catch(() => undefined)
   }
 
+  const entete = (
+    <header className="actu-entete">
+      <div className="actu-entete-texte">
+        <h1 ref={titrePage} tabIndex={-1} className="actu-titre-page">
+          Actualités
+        </h1>
+        <span className="actu-maj" role="status">
+          {etat.enCours ? 'Mise à jour…' : heureMiseAJour(etat.dernierReleve)}
+        </span>
+      </div>
+      <span className="actu-entete-actions">
+        <button type="button" className="actu-actualiser" onClick={surActualiser} disabled={etat.enCours}>
+          Actualiser
+        </button>
+        <button
+          type="button"
+          className="actu-reglages"
+          aria-label="Réglages des actualités"
+          title="Paramètres > Actualités"
+          onClick={surOuvrirParametres}
+        >
+          <IconeReglages />
+        </button>
+      </span>
+    </header>
+  )
+
   if (!etat.actif) {
     return (
-      <div className="contenu-panneau actu-panneau">
-        <p className="panneau-vide">Les actualités sont désactivées.</p>
-        <button type="button" className="bouton-panneau" onClick={surOuvrirParametres}>
-          Ouvrir Paramètres &gt; Actualités
-        </button>
+      <div className="actu-zone" ref={zone}>
+        <div className="actu-colonne">
+          {entete}
+          <p className="panneau-vide">Les actualités sont désactivées.</p>
+          <button type="button" className="bouton-panneau" onClick={surOuvrirParametres}>
+            Ouvrir Paramètres &gt; Actualités
+          </button>
+        </div>
       </div>
     )
   }
 
   const rendus = articles.slice(0, fenetre)
   return (
-    <div className="actu-panneau">
-      <div className="actu-barre">
-        <span className="actu-maj" role="status">
-          {etat.enCours ? 'Mise à jour…' : heureMiseAJour(etat.dernierReleve)}
-        </span>
-        <button type="button" className="actu-actualiser" onClick={surActualiser} disabled={etat.enCours}>
-          Actualiser
-        </button>
-      </div>
-      <div className="actu-onglets" role="tablist" aria-label="Sujets des actualités">
-        {ONGLETS.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            role="tab"
-            aria-selected={onglet === o.id}
-            className={`actu-onglet${onglet === o.id ? ' actif' : ''}`}
-            onClick={() => choisirOnglet(o.id)}
-          >
-            {o.nom}
-          </button>
-        ))}
-      </div>
-      {(SOUS_FILTRES[onglet] ?? []).length > 0 && (
-        <div className="actu-sous-filtres" role="group" aria-label="Sous-sujets">
-          {(SOUS_FILTRES[onglet] ?? []).map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              aria-pressed={sousFiltre === s.id}
-              className={`actu-pastille${sousFiltre === s.id ? ' actif' : ''}`}
-              onClick={() => {
-                setSousFiltre(sousFiltre === s.id ? null : s.id)
-                setFenetre(FENETRE)
-              }}
-            >
-              {s.nom}
-            </button>
-          ))}
-        </div>
-      )}
-      {nouvelles > 0 && (
-        <button
-          type="button"
-          className="actu-nouvelles"
-          onClick={() => {
-            surAfficherNouvelles()
-            if (zone.current) zone.current.scrollTop = 0
-          }}
-        >
-          {nouvelles} nouvelle{nouvelles > 1 ? 's' : ''}
-        </button>
-      )}
+    <div className="actu-page">
+      {/* Le conteneur qui défile fait toute la largeur : la molette
+          marche aussi dans les marges, la colonne est centrée dedans. */}
       <div className="actu-zone" ref={zone}>
-        {articles.length === 0 ? (
-          <p className="panneau-vide">
-            {etat.enCours
-              ? 'Relevé des sources en cours…'
-              : 'Aucun article pour le moment. Les nouvelles arrivent toutes seules, ou clique sur Actualiser.'}
-          </p>
-        ) : (
-          <div className="actu-grille">
-            {rendus.map((article, i) => (
-              <Carte
-                key={article.id}
-                article={article}
-                source={sourcesParId.get(article.sourceId)}
-                une={i === 0}
-                maintenant={maintenant}
-                resumeBloque={resumeBloque}
-                surOuvrir={ouvrir}
-                surResumer={surResumer}
-                surPasInteresse={pasInteresse}
-              />
-            ))}
+        <div className="actu-colonne">
+          {entete}
+          <div className="actu-collant">
+            <div
+              className="actu-onglets"
+              role="tablist"
+              aria-label="Sujets des actualités"
+              onKeyDown={ongletsAuClavier}
+            >
+              {ONGLETS.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={onglet === o.id}
+                  aria-controls="actu-fil"
+                  className={`actu-onglet${onglet === o.id ? ' actif' : ''}`}
+                  onClick={() => choisirOnglet(o.id)}
+                >
+                  {o.nom}
+                </button>
+              ))}
+            </div>
+            {(SOUS_FILTRES[onglet] ?? []).length > 0 && (
+              <div className="actu-sous-filtres" role="group" aria-label="Sous-sujets">
+                {(SOUS_FILTRES[onglet] ?? []).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={sousFiltre === s.id}
+                    className={`actu-pastille${sousFiltre === s.id ? ' actif' : ''}`}
+                    onClick={() => {
+                      setSousFiltre(sousFiltre === s.id ? null : s.id)
+                      setFenetre(FENETRE)
+                    }}
+                  >
+                    {s.nom}
+                  </button>
+                ))}
+              </div>
+            )}
+            {nouvelles > 0 && (
+              <button
+                type="button"
+                className="actu-nouvelles"
+                onClick={() => {
+                  surAfficherNouvelles()
+                  if (zone.current) zone.current.scrollTop = 0
+                }}
+              >
+                {nouvelles} nouvelle{nouvelles > 1 ? 's' : ''}
+              </button>
+            )}
           </div>
-        )}
-        {fenetre < articles.length && (
           <div
-            ref={(element) => {
-              sentinelle.current = element
-              setSentinellePresente(element !== null)
-            }}
-            className="actu-sentinelle"
-            aria-hidden="true"
-          />
-        )}
+            className="actu-fil"
+            id="actu-fil"
+            role="tabpanel"
+            aria-label={ONGLETS.find((o) => o.id === onglet)?.nom ?? 'Actualités'}
+          >
+            {articles.length === 0 ? (
+              <p className="panneau-vide">
+                {etat.enCours
+                  ? 'Relevé des sources en cours…'
+                  : 'Aucun article pour le moment. Les nouvelles arrivent toutes seules, ou clique sur Actualiser.'}
+              </p>
+            ) : (
+              rendus.map((article) => (
+                <Carte
+                  key={article.id}
+                  article={article}
+                  source={sourcesParId.get(article.sourceId)}
+                  maintenant={maintenant}
+                  resumeBloque={resumeBloque}
+                  visible={visible}
+                  surOuvrir={ouvrir}
+                  surResumer={surResumer}
+                  surPasInteresse={pasInteresse}
+                />
+              ))
+            )}
+          </div>
+          {fenetre < articles.length && (
+            <div
+              ref={(element) => {
+                sentinelle.current = element
+                setSentinellePresente(element !== null)
+              }}
+              className="actu-sentinelle"
+              aria-hidden="true"
+            />
+          )}
+        </div>
       </div>
       {annulable && (
         <div className="actu-annuler" role="status">
           <span>Article retiré.</span>
-          <button type="button" onClick={annuler}>
+          <button ref={boutonAnnuler} type="button" onClick={annuler}>
             Annuler
           </button>
         </div>

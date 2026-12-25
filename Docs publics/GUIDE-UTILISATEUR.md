@@ -247,15 +247,18 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   démarrage (« rappel manqué »). Menu de gauche → **Rappels** : la liste,
   l'ajout à la main (date + texte) et la suppression (✕ puis Confirmer).
 - **Actualités** : menu de gauche → **Actualités** (juste sous Rappels,
-  pastille = nombre de nouveautés). Les nouvelles arrivent toutes seules
-  (52 sources : Tech, IA, Sécurité, Sciences, Sport, Côte d'Ivoire et
+  pastille = nombre de nouveautés) : une page pleine place du chat, le
+  chat reste conservé derrière (retour par Accueil, une session ou « + » ;
+  petit point sur Accueil si SAM attend ta réponse). Les nouvelles
+  arrivent toutes seules
+  (57 sources : Tech, IA, Sécurité, Sciences, Sport, Côte d'Ivoire et
   Afrique, Monde et économie, Énergies, Copieurs), relevées au
   déverrouillage puis toutes les 10 minutes (30 si la fenêtre est
   cachée), avec images et logo du site — **aucun modèle n'est appelé**
   pour les afficher, donc aucun token. Onglets par sujet, sous-filtres
-  (IA, Sécurité, Foot…), grande carte à la une, clic = article dans le
+  (IA, Sécurité, Foot…), fil en une colonne, clic = article dans le
   navigateur (titre grisé ensuite), **Résumer** envoie « Résume cet
-  article en 5 points » dans le chat, **Pas intéressé** retire la carte
+  article en 5 points » dans le chat, **Pas intéressé** (bouton « ... » de l'article) retire l'article
   (Annuler 5 s). Sans internet, les articles en cache s'affichent avec
   « Mis à jour à HH:MM ». **Paramètres → Actualités** : interrupteur
   général, une case par source avec son état, ajout d'un flux RSS/Atom

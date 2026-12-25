@@ -1449,6 +1449,30 @@ def test_n15_consignes_ecriture_seule(pont):
     assert "PLAN (lecture seule)" not in systeme
 
 
+def test_17bis_consigne_code_a_montrer_tous_modes(pont):
+    """Lot 17-bis point 5a : consigne exacte, une ligne, agent et Chat."""
+    from bridge import CONSIGNE_CODE_A_MONTRER
+    assert CONSIGNE_CODE_A_MONTRER == (
+        "CODE À MONTRER : commandes ou code que l'utilisateur va copier "
+        "(switch, routeur, serveur, autre machine, fichier de configuration, "
+        "exemple) : un seul bloc ~~~langage ... ~~~, une commande par ligne, "
+        "jamais en liste à puces, jamais ``` (exécuté sur ce PC). ``` sert "
+        "seulement à ce que TU exécutes ici, avec sa ligne # Étape.")
+    assert "\n" not in CONSIGNE_CODE_A_MONTRER
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "commandes pour un switch"})
+    p.nom("tour_fin")
+    assert CONSIGNE_CODE_A_MONTRER in p.interpreter().system_message
+    p.push({"name": "settings_set", "id": 3, "cle": "mode_agent", "valeur": "chat"})
+    assert p.reponse(3)["name"] == "ok"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 4, "texte": "commandes pour un switch"})
+    p.nom("tour_fin", depuis=depuis)
+    systeme = p.interpreter().system_message
+    assert "MODE CHAT" in systeme and CONSIGNE_CODE_A_MONTRER in systeme
+
+
 # ═════════════════════════════════════════════════════════════════
 #  (o) volet de confirmation d'écriture (T16)
 # ═════════════════════════════════════════════════════════════════

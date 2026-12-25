@@ -5,6 +5,7 @@
 // clic = code + sortie complète.
 import { Fragment, useState } from 'react'
 import { app } from '../wails'
+import { fermetureFence, ouvertureFence, type Fence } from '../code-montre'
 
 export const LANGUES_EXECUTABLES = new Set([
   'python', 'py', 'shell', 'bash', 'sh', 'powershell', 'ps1', 'cmd',
@@ -135,16 +136,25 @@ export function decouperEtapes(
     if (tampon.length) segments.push({ genre: 'texte', contenu: tampon.join('\n') })
     tampon = []
   }
-  let dansFence = false
+  // Lot 17-bis : un bloc ~~~ (code à montrer) et un bloc ``` non exécutable
+  // restent du texte jusqu'à leur fermeture — un ```python dedans n'est pas
+  // une étape, et <tool_result> y reste du code.
+  let fenceTexte: Fence | null = null
   while (i < lignes.length) {
-    const ouverture = /^```([\w-]+)?\s*$/.exec(lignes[i] ?? '')
-    const langue = (ouverture?.[1] ?? '').toLowerCase()
-    if (ouverture && !LANGUES_EXECUTABLES.has(langue)) {
-      // Fence non exécutable : texte, et <tool_result> y reste du code.
-      dansFence = !dansFence
-      tampon.push(lignes[i] ?? '')
+    const ligne = lignes[i] ?? ''
+    if (fenceTexte) {
+      tampon.push(ligne)
+      if (fermetureFence(ligne, fenceTexte)) fenceTexte = null
       i += 1
-    } else if (!dansFence && /^\s*<tool_result>/.test(lignes[i] ?? '')) {
+      continue
+    }
+    const ouverture = ouvertureFence(ligne)
+    const langue = ouverture?.langue ?? ''
+    if (ouverture && (ouverture.char === '~' || !LANGUES_EXECUTABLES.has(langue))) {
+      fenceTexte = ouverture
+      tampon.push(ligne)
+      i += 1
+    } else if (/^\s*<tool_result>/.test(ligne)) {
       // Lot 11e : résultat d'outil brut → étape repliée, hors du texte.
       pousser()
       const sortie: string[] = []
@@ -183,7 +193,7 @@ export function decouperEtapes(
       i += 1
       let ferme = false
       while (i < lignes.length) {
-        if (/^```\s*$/.test(lignes[i] ?? '')) {
+        if (fermetureFence(lignes[i] ?? '', ouverture)) {
           ferme = true
           i += 1
           break

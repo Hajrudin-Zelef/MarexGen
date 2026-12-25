@@ -139,6 +139,13 @@ describe('lot 17 : logique actualités', () => {
   it('états de source', () => {
     const maintenant = Date.now()
     expect(etatSource({ ...source, enPanne: true }, maintenant)).toBe('ne répond pas')
+    // Lot 17-bis : la raison courte suit « ne répond pas ».
+    expect(etatSource({ ...source, enPanne: true, raisonPanne: '403' }, maintenant)).toBe(
+      'ne répond pas — 403',
+    )
+    expect(etatSource({ ...source, enPanne: true, raisonPanne: '  ' }, maintenant)).toBe(
+      'ne répond pas',
+    )
     expect(etatSource(source, maintenant)).toBe('pas encore relevé')
     expect(
       etatSource(
@@ -149,7 +156,7 @@ describe('lot 17 : logique actualités', () => {
   })
 })
 
-describe('lot 17 : panneau Actualités', () => {
+describe('lot 17-bis : page Actualités (fil une colonne)', () => {
   function rendre(extra: Partial<Parameters<typeof Actualites>[0]> = {}) {
     const props = {
       etat: etatAvec([article('a', 'tech'), article('b', 'sport')]),
@@ -165,12 +172,66 @@ describe('lot 17 : panneau Actualités', () => {
     return props
   }
 
-  it('affiche les cartes, le logo lettre et « il y a »', () => {
-    rendre()
+  it('en-tête de page, articles du fil, logo lettre 32 px et « il y a »', () => {
+    const props = rendre()
+    expect(screen.getByRole('heading', { level: 1, name: 'Actualités' })).toBeTruthy()
+    expect(screen.getByText(/^Mis à jour à \d{2}:\d{2}$/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Actualiser' }))
+    expect(props.surActualiser).toHaveBeenCalledTimes(1)
+    // Bouton réglages : ouvre Paramètres > Actualités (mécanisme existant).
+    fireEvent.click(screen.getByRole('button', { name: 'Réglages des actualités' }))
+    expect(props.surOuvrirParametres).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Article a')).toBeTruthy()
     expect(screen.getAllByText('il y a 12 min').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('E').length).toBeGreaterThan(0) // pastille lettre
+    const pastille = screen.getAllByText('E')[0] as HTMLElement // pastille lettre
+    expect(pastille.style.width).toBe('32px')
     expect(screen.getByRole('tab', { name: 'Tout' })).toBeTruthy()
+    // Pas de grande carte à la une, pas de cadre : que des articles du fil.
+    expect(document.querySelector('.actu-une')).toBeNull()
+    expect(document.querySelectorAll('.actu-article')).toHaveLength(2)
+  })
+
+  it('article sans image : rien, pas de fond coloré ni icône sujet', () => {
+    const { container } = render(
+      <Actualites
+        etat={etatAvec([article('a', 'tech', { description: 'Texte court de a' })])}
+        nouvelles={0}
+        resumeBloque={false}
+        surAfficherNouvelles={vi.fn()}
+        surResumer={vi.fn()}
+        surActualiser={vi.fn()}
+        surOuvrirParametres={vi.fn()}
+      />,
+    )
+    expect(container.querySelector('.actu-image')).toBeNull()
+    expect(container.querySelector('.actu-vignette')).toBeNull()
+    expect(screen.getByText('Texte court de a')).toBeTruthy()
+  })
+
+  it('clic texte et image : ouverture par le binding, titre grisé', () => {
+    render(
+      <Actualites
+        etat={etatAvec([
+          article('a', 'tech', {
+            description: 'Texte court de a',
+            image: 'http://127.0.0.1:1234/actualites/jeton-a',
+          }),
+        ])}
+        nouvelles={0}
+        resumeBloque={false}
+        surAfficherNouvelles={vi.fn()}
+        surResumer={vi.fn()}
+        surActualiser={vi.fn()}
+        surOuvrirParametres={vi.fn()}
+      />,
+    )
+    const image = document.querySelector('img.actu-image') as HTMLImageElement
+    expect(image.getAttribute('src')).toContain('/actualites/')
+    fireEvent.click(screen.getByText('Texte court de a'))
+    expect(app.ActualitesOuvrir).toHaveBeenCalledWith('a')
+    fireEvent.click(image)
+    expect(app.ActualitesOuvrir).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('Article a').className).toContain('actu-ouvert')
   })
 
   it('logo image quand il existe', () => {
@@ -189,10 +250,14 @@ describe('lot 17 : panneau Actualités', () => {
     expect(props.surAfficherNouvelles).toHaveBeenCalledTimes(1)
   })
 
-  it('Pas intéressé puis Annuler', async () => {
+  it('menu « ... » : Pas intéressé puis Annuler 5 s', async () => {
     rendre()
-    const boutons = screen.getAllByRole('button', { name: 'Pas intéressé' })
-    fireEvent.click(boutons[0] as HTMLElement)
+    // « Pas intéressé » vit dans le menu « ... », pas sur l'article.
+    expect(screen.queryByRole('menuitem', { name: 'Pas intéressé' })).toBeNull()
+    const points = screen.getAllByRole('button', { name: /Plus d'actions/ })
+    fireEvent.click(points[0] as HTMLElement)
+    expect((points[0] as HTMLElement).getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pas intéressé' }))
     expect(screen.queryByText('Article a')).toBeNull()
     expect(app.ActualitesMasquer).toHaveBeenCalledWith('a', true)
     fireEvent.click(screen.getByRole('button', { name: 'Annuler' }))
@@ -202,24 +267,35 @@ describe('lot 17 : panneau Actualités', () => {
 
   it('Résumer envoie l’article, désactivé pendant un tour', () => {
     const props = rendre()
-    fireEvent.click(screen.getAllByRole('button', { name: 'Résumer' })[0] as HTMLElement)
+    fireEvent.click(screen.getAllByRole('button', { name: /^Résumer/ })[0] as HTMLElement)
     expect(props.surResumer).toHaveBeenCalledWith(expect.objectContaining({ id: 'a' }))
     cleanup()
     rendre({ resumeBloque: true })
-    const bouton = screen.getAllByRole('button', { name: 'Résumer' })[0] as HTMLButtonElement
+    const bouton = screen.getAllByRole('button', { name: /^Résumer/ })[0] as HTMLButtonElement
     expect(bouton.disabled).toBe(true)
   })
 
-  it('clic carte : ouverture par le binding, titre grisé', () => {
+  it('menu « ... » au clavier : Échap referme et rend le focus', () => {
     rendre()
-    fireEvent.click(screen.getByRole('button', { name: /Article a/ }))
+    const points = screen.getAllByRole('button', { name: /Plus d'actions/ })[0] as HTMLElement
+    fireEvent.click(points)
+    const item = screen.getByRole('menuitem', { name: 'Pas intéressé' })
+    expect(document.activeElement).toBe(item)
+    fireEvent.keyDown(item, { key: 'Escape' })
+    expect(screen.queryByRole('menuitem', { name: 'Pas intéressé' })).toBeNull()
+    expect(document.activeElement).toBe(points)
+  })
+
+  it('clic titre : ouverture par le binding, titre grisé', () => {
+    rendre()
+    fireEvent.click(screen.getByRole('button', { name: /^Article a —/ }))
     expect(app.ActualitesOuvrir).toHaveBeenCalledWith('a')
     expect(screen.getByText('Article a').className).toContain('actu-ouvert')
   })
 
   it('correction 13 : Résumer grisé quand un choix est bloqué', () => {
     rendre({ resumeBloque: true })
-    for (const bouton of screen.getAllByRole('button', { name: 'Résumer' })) {
+    for (const bouton of screen.getAllByRole('button', { name: /^Résumer/ })) {
       expect((bouton as HTMLButtonElement).disabled).toBe(true)
     }
   })
@@ -255,6 +331,23 @@ describe('lot 17 : panneau Actualités', () => {
     }
   })
 
+  it('onglets au clavier : flèche droite active l’onglet suivant', () => {
+    rendre({
+      etat: etatAvec([
+        article('ia1', 'tech', { sousSujet: 'ia' }),
+        article('sport1', 'sport'),
+      ]),
+    })
+    const tout = screen.getByRole('tab', { name: 'Tout' })
+    tout.focus()
+    fireEvent.keyDown(tout, { key: 'ArrowRight' })
+    const tech = screen.getByRole('tab', { name: 'Tech' })
+    expect(tech.getAttribute('aria-selected')).toBe('true')
+    expect(document.activeElement).toBe(tech)
+    expect(screen.queryByText('Article sport1')).toBeNull()
+    expect(screen.getByRole('tabpanel', { name: 'Tech' })).toBeTruthy()
+  })
+
   it('onglet et sous-filtre', () => {
     rendre({
       etat: etatAvec([
@@ -275,6 +368,10 @@ describe('lot 17 : Paramètres > Actualités', () => {
     etat.sources = [
       { ...source, dernierArticle: new Date(Date.now() - 600000).toISOString() },
       { ...source, id: 's2', nom: 'Panne', url: 'https://panne.fr/feed', enPanne: true, manuel: true },
+      {
+        ...source, id: 's3', nom: 'Refus', url: 'https://refus.fr/feed',
+        enPanne: true, raisonPanne: '403',
+      },
     ]
     vi.mocked(app.ActualitesEtat).mockResolvedValue(etat)
     vi.mocked(app.ActualitesAjouterSource).mockResolvedValue({
@@ -285,6 +382,8 @@ describe('lot 17 : Paramètres > Actualités', () => {
     await waitFor(() => expect(screen.getByText('Exemple')).toBeTruthy())
     expect(screen.getByText(/OK · dernier article/)).toBeTruthy()
     expect(screen.getByText('ne répond pas')).toBeTruthy()
+    // Lot 17-bis : raison de panne affichée à côté de « ne répond pas ».
+    expect(screen.getByText('ne répond pas — 403')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Retirer Panne' })).toBeTruthy()
     // Ajout : testé avant d'être gardé, erreur affichée.
     fireEvent.change(screen.getByLabelText('Adresse du flux RSS ou Atom'), {

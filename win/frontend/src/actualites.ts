@@ -30,6 +30,7 @@ export interface SourceActu {
   en?: boolean
   logo?: string // adresse locale à jeton
   enPanne?: boolean
+  raisonPanne?: string // lot 17-bis : raison courte (403, délai dépassé…)
   dernierSucces?: string
   dernierArticle?: string
 }
@@ -190,7 +191,10 @@ export function texteResume(article: ArticleActu): string {
 
 // etatSource : libellé d'état dans Paramètres > Actualités.
 export function etatSource(source: SourceActu, maintenant: number): string {
-  if (source.enPanne) return 'ne répond pas'
+  if (source.enPanne) {
+    const raison = source.raisonPanne?.trim()
+    return raison ? `ne répond pas — ${raison}` : 'ne répond pas'
+  }
   if (source.dernierArticle && !source.dernierArticle.startsWith('0001')) {
     return `OK · dernier article ${ilYA(source.dernierArticle, maintenant)}`
   }

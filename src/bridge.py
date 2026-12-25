@@ -104,6 +104,15 @@ CONSIGNE_RAISONNEMENT = (
     "seulement les raisons utiles."
 )
 
+# Lot 17-bis : code à montrer (switch, routeur, config…) en bloc ~~~, jamais
+# ``` (exécuté sur ce PC). Tous les modes, Chat compris.
+CONSIGNE_CODE_A_MONTRER = (
+    "CODE À MONTRER : commandes ou code que l'utilisateur va copier "
+    "(switch, routeur, serveur, autre machine, fichier de configuration, "
+    "exemple) : un seul bloc ~~~langage ... ~~~, une commande par ligne, "
+    "jamais en liste à puces, jamais ``` (exécuté sur ce PC). ``` sert "
+    "seulement à ce que TU exécutes ici, avec sa ligne # Étape.")
+
 # Lot 14e : réponses en un clic — ajoutée en toute DERNIÈRE ligne des
 # consignes (l'ordre des autres lignes ne change pas : cache de tokens).
 CONSIGNE_CHOIX = (
@@ -2722,6 +2731,9 @@ class Pont:
         lignes.append(
             "Commence chaque bloc de code par un commentaire "
             "# Étape : <ce que tu fais, 6 mots max, en français>.")
+        # Lot 17-bis : tous les modes (Chat compris), hors des blocs
+        # conditionnels ci-dessous.
+        lignes.append(CONSIGNE_CODE_A_MONTRER)
         lignes.append(
             "Dès qu'une source fiable répond à la question, réponds tout de "
             "suite avec ce que tu as, en citant la source ; signale ce qui "

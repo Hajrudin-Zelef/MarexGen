@@ -269,6 +269,9 @@ var formatsDate = []string{
 	"Mon, 02 Jan 2006 15:04 -0700", "Mon, 2 Jan 2006 15:04 -0700",
 	"2006-01-02T15:04:05", "2006-01-02 15:04:05 -0700",
 	"2006-01-02 15:04:05", "2006-01-02",
+	// Jour en toutes lettres (lot 17-bis, Artificial Analysis :
+	// « December 24, 2026 »). Sans fuseau : UTC, comme les autres.
+	"January 2, 2006", "Jan 2, 2006", "2 January 2006",
 }
 
 // analyserDate : RFC 822, RFC 3339 et variantes (jour à un chiffre,

@@ -27,6 +27,7 @@ interface SidebarProps {
   surLargeur: (largeur: number) => void
   surReplier: () => void
   nouveautesActu?: number // lot 17 : pastille sur « Actualités »
+  attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page Actualités ouverte, SAM attend)
 }
 
 
@@ -166,6 +167,7 @@ export default function Sidebar({
   surLargeur,
   surReplier,
   nouveautesActu = 0,
+  attenteReponse = false,
 }: SidebarProps) {
   return (
     <aside className="colonne-gauche">
@@ -192,10 +194,12 @@ export default function Sidebar({
         <button
           type="button"
           className={`nav-item${panneauActif === null ? ' actif' : ''}`}
+          aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : undefined}
           onClick={() => surPanneau(null)}
         >
           <Icone chemins={ICONES.accueil ?? []} />
           Accueil
+          {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
         </button>
         {NAV.map((entree) => (
           <button
@@ -263,11 +267,13 @@ export function SidebarRail({
   surPanneau,
   surDeplier,
   nouveautesActu = 0,
+  attenteReponse = false,
 }: {
   panneauActif: Panneau
   surPanneau: (panneau: Panneau) => void
   surDeplier: () => void
   nouveautesActu?: number
+  attenteReponse?: boolean
 }) {
   return (
     <aside className="colonne-gauche rail">
@@ -284,11 +290,12 @@ export function SidebarRail({
         <button
           type="button"
           className={`nav-item${panneauActif === null ? ' actif' : ''}`}
-          aria-label="Accueil"
-          title="Accueil"
+          aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
+          title={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
           onClick={() => surPanneau(null)}
         >
           <Icone chemins={ICONES.accueil ?? []} />
+          {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
         </button>
         {NAV.map((entree) => (
           <button
