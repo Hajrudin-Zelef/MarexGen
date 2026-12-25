@@ -77,6 +77,10 @@ COMMANDES_C = {
     ("lire-presse-papiers",), ("lire-fenetre",),
 }
 PLAN_TYPES = {"arret", "redemarrage", "wifi_on", "bluetooth_on"}
+SCHEME_MAX = "a1841308-3541-4fab-bc81-f71556f20b4a"
+SCHEME_MIN = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+SCHEME_BALANCED = "381b4222-f694-41f0-9685-ff5bb260df2e"
+_GUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
 
 class ErreurPC(Erreur):
@@ -347,6 +351,7 @@ class Backend:
     def veille(self): self._non("veille")
     def radio(self, genre, etat=None): self._non("radio")
     def processeur(self, valeur=None, economie=None): self._non("processeur")
+    def economie_mode(self, actif, etat=None): self._non("économie")
     def diagnostic(self): self._non("diagnostic")
 
 
@@ -897,6 +902,18 @@ try {
     def processeur(self, valeur=None, economie=None):
         return _powercfg_windows(valeur=valeur, economie=economie)
 
+    def economie_mode(self, actif, etat=None):
+        try:
+            return _powercfg_windows(economie=actif, etat=etat)
+        except ErreurPC as e:
+            if actif and "mode économie absent" in str(e):
+                try:
+                    self.ouvrir_settings("ms-settings:powersleep")
+                except Exception:
+                    pass
+                raise ErreurPC("mode économie absent de ce PC, page ouverte")
+            raise
+
     def diagnostic(self):
         res = {}
         for nom, fn in (("volume", self.volume), ("luminosite", self.luminosite)):
@@ -922,27 +939,58 @@ try {
         return res
 
 
-def _powercfg_windows(valeur=None, economie=None):
+def _lire_guid_schema(sortie):
+    m = _GUID_RE.search(str(sortie or ""))
+    return m.group(0).lower() if m else None
+
+
+def _powercfg_windows(valeur=None, economie=None, etat=None, run=None):
     creation = 0x08000000
-    def run(args):
-        p = subprocess.run(["powercfg.exe"] + args, capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=creation)
+
+    def executer(args):
+        if run is not None:
+            return run(list(args))
+        p = subprocess.run(["powercfg.exe"] + args, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", creationflags=creation)
         if p.returncode != 0:
             raise ErreurPC("Windows a refusé le changement d'alimentation")
         return p.stdout
-    def lire_active():
-        out = run(["/getactivescheme"])
-        m = re.search(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})", out)
-        return m.group(1) if m else None
+
     if economie is not None:
         if economie:
-            run(["/setactive", "SCHEME_MIN"])
-        return {"actif": economie}
-    # Lecture du secteur/batterie par alias non localisé.
+            actif = _lire_guid_schema(executer(["/getactivescheme"]))
+            if not actif:
+                raise ErreurPC("schéma d'alimentation illisible")
+            if etat is not None:
+                etat.avant("economie_precedent", actif)
+            try:
+                executer(["/setactive", SCHEME_MAX])
+            except ErreurPC:
+                raise ErreurPC("mode économie absent")
+            apres = _lire_guid_schema(executer(["/getactivescheme"]))
+            ok = apres == SCHEME_MAX
+            res = {"actif": apres or "inconnu", "precedent": actif, "verifie": ok}
+            if not ok:
+                res["message"] = f"Windows a gardé {apres}"
+            return res
+        precedent = etat.ancienne("economie_precedent") if etat is not None else None
+        if not precedent or not _GUID_RE.fullmatch(str(precedent)):
+            raise ErreurPC("mode économie non activé par MarexGen, rien à remettre")
+        precedent = str(precedent).lower()
+        executer(["/setactive", precedent])
+        apres = _lire_guid_schema(executer(["/getactivescheme"]))
+        ok = apres == precedent
+        res = {"actif": apres or "inconnu", "verifie": ok}
+        if not ok:
+            res["message"] = f"Windows a gardé {apres}"
+        return res
+
+    # Lecture / écriture de la limite processeur par alias non localisé.
     if valeur is None:
         vals = {}
         for suffixe, nom in (("", "secteur"), ("-DC", "batterie")):
             try:
-                out = run(["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX" + suffixe])
+                out = executer(["/q", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX" + suffixe])
                 m = re.search(r"0x([0-9a-fA-F]+)", out)
                 vals[nom] = int(m.group(1), 16) if m else None
             except Exception:
@@ -950,11 +998,10 @@ def _powercfg_windows(valeur=None, economie=None):
         return {"processeur": vals}
     if valeur < 50 or valeur > 100:
         raise ErreurPC("limite processeur entre 50 et 100 %")
-    run(["/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
-    run(["/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
-    run(["/setactive", "SCHEME_CURRENT"])
+    executer(["/setacvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
+    executer(["/setdcvalueindex", "SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX", str(valeur)])
+    executer(["/setactive", "SCHEME_CURRENT"])
     return {"processeur": valeur}
-
 
 def backend_par_defaut():
     return BackendWindows() if os.name == "nt" else Backend()
@@ -1152,14 +1199,11 @@ def executer(argv, backend=None, maintenant=None):
             if len(args) != 1 or args[0].lower() not in ("on", "off"):
                 raise ErreurPC("economie on ou off attendu")
             v = args[0].lower() == "on"
-            avant = etat.ancienne("economie")
-            if avant is None:
-                try:
-                    avant = backend.processeur().get("actif")
-                except Exception:
-                    avant = "inconnu"
-                etat.avant("economie", avant)
-            return _resultat(avant=avant, apres=backend.processeur(economie=v))
+            avant = etat.ancienne("economie_precedent")
+            res = backend.economie_mode(v, etat)
+            message = res.get("message", "") if isinstance(res, dict) else ""
+            verifie = res.get("verifie") if isinstance(res, dict) else None
+            return _resultat(avant=avant, apres=res, verifie=verifie, message=message)
         if cmd == "lire-presse-papiers":
             if args:
                 raise ErreurPC("arguments invalides")
@@ -1216,6 +1260,9 @@ def _remettre(backend, etat):
                 v = valeur.get("theme") if isinstance(valeur, dict) else valeur
                 backend.theme(v)
                 res.append({"reglage": "theme", "avant": avant, "apres": backend.theme()})
+            elif cle == "economie_precedent":
+                r = backend.economie_mode(False, etat)
+                res.append({"reglage": "economie", **r})
             elif cle == "processeur":
                 avant = backend.processeur()
                 try:

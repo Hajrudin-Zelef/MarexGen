@@ -323,3 +323,75 @@ def test_point1_audio_com_release_chaque_objet_et_uninit():
         assert v.value == vol.value
     assert liberes == ["vol", "device", "enum"]
     assert uninit == [1]
+
+
+# ── Lot 16d-fix, point 5 : économie d'énergie ────────────────────────────────
+
+def test_point5_constantes_et_lecture_schema_francais(tmp_path):
+    assert pc.SCHEME_MAX == "a1841308-3541-4fab-bc81-f71556f20b4a"
+    assert pc.SCHEME_MIN == "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c"
+    assert pc.SCHEME_BALANCED == "381b4222-f694-41f0-9685-ff5bb260df2e"
+    sortie = ("GUID du mode de gestion de l'alimentation : "
+              "381b4222-f694-41f0-9685-ff5bb260df2e  (Utilisation normale)\n")
+    assert pc._lire_guid_schema(sortie) == pc.SCHEME_BALANCED
+
+
+def test_point5_economie_on_off_revient_au_mode_precedent(tmp_path):
+    courant = {"guid": pc.SCHEME_BALANCED}
+    appels = []
+    sortie_fr = ("GUID du mode de gestion de l'alimentation : "
+                 "381b4222-f694-41f0-9685-ff5bb260df2e  (Utilisation normale)\n")
+
+    def run(args):
+        appels.append(list(args))
+        if args[0] == "/getactivescheme":
+            return sortie_fr.replace(pc.SCHEME_BALANCED, courant["guid"])
+        if args[0] == "/setactive":
+            courant["guid"] = args[1].lower()
+            return ""
+        return ""
+
+    etat = pc.EtatJour(dossier=tmp_path)
+    r = pc._powercfg_windows(economie=True, etat=etat, run=run)
+    assert ["/setactive", pc.SCHEME_MAX] in appels
+    assert etat.ancienne("economie_precedent") == pc.SCHEME_BALANCED
+    assert r.get("actif") == pc.SCHEME_MAX
+    assert pc._powercfg_windows(economie=False, etat=etat, run=run).get("actif") == pc.SCHEME_BALANCED
+    assert ["/setactive", pc.SCHEME_BALANCED] in appels
+
+
+def test_point5_economie_off_sans_precedent_est_une_erreur(tmp_path):
+    etat = pc.EtatJour(dossier=tmp_path)
+    def run(args):
+        return ""
+    with pytest.raises(pc.ErreurPC, match="non activé par MarexGen"):
+        pc._powercfg_windows(economie=False, etat=etat, run=run)
+
+
+def test_point5_mode_economie_absent_ouvre_powersleep(monkeypatch):
+    page = []
+    b = object.__new__(pc.BackendWindows)
+    b.ouvrir_settings = lambda uri: page.append(uri)
+    def absent(**kwargs):
+        raise pc.ErreurPC("mode économie absent")
+    monkeypatch.setattr(pc, "_powercfg_windows", absent)
+    with pytest.raises(pc.ErreurPC, match="page ouverte"):
+        b.economie_mode(True)
+    assert page == ["ms-settings:powersleep"]
+
+
+def test_point5_remettre_economie(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    class B(FauxBackend):
+        def __init__(self):
+            super().__init__()
+            self.economie = []
+        def economie_mode(self, actif, etat=None):
+            self.economie.append(actif)
+            return {"actif": pc.SCHEME_BALANCED, "verifie": True}
+    b = B()
+    etat = pc.EtatJour()
+    etat.avant("economie_precedent", pc.SCHEME_BALANCED)
+    res = pc._remettre(b, etat)
+    assert b.economie == [False]
+    assert any(x.get("reglage") == "economie" for x in res["remis"])
