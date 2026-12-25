@@ -128,23 +128,46 @@ func construireBilan(dossier string, etat EtatSante, maintenant time.Time) Bilan
 	for _, a := range etat.Plantages.Applis {
 		b.Plantages += a.Nombre7Jours
 	}
-	limite := maintenant.AddDate(0, 0, -7)
+	// Une seule ligne par section : état au début de la semaine contre état
+	// actuel. Les passages par « Non lu » ne comptent ni comme amélioration
+	// ni comme dégradation (et un aller-retour ne remplit pas la page).
+	debutSemaine := time.Date(maintenant.Year(), maintenant.Month(), maintenant.Day(), 0, 0, 0, 0, maintenant.Location()).AddDate(0, 0, -7)
+	histParSection := map[string][]ChangementEtat{}
 	for _, h := range etat.Historique {
-		if h.Date.Before(limite) || h.Date.After(maintenant) {
+		if h.Date.Before(debutSemaine) || h.Date.After(maintenant) {
 			continue
 		}
-		nom := nomsSectionsGo[h.Section]
-		if nom == "" {
-			nom = h.Section
+		histParSection[h.Section] = append(histParSection[h.Section], h)
+	}
+	for _, s := range sectionsSante {
+		base := etat.baseDe(s.cle)
+		if base == nil || !base.Present || base.Niveau == "absent" {
+			continue
 		}
-		avant, apres := rangGravite(h.De), rangGravite(h.A)
+		actuel := base.Niveau
+		if actuel == "inconnu" || actuel == "" {
+			continue
+		}
+		hist := histParSection[s.cle]
+		sort.SliceStable(hist, func(i, j int) bool { return hist[i].Date.Before(hist[j].Date) })
+		avant := actuel
+		if len(hist) > 0 {
+			avant = hist[0].De
+		}
+		if avant == "inconnu" || avant == "" || avant == actuel {
+			continue
+		}
+		nom := nomsSectionsGo[s.cle]
+		if nom == "" {
+			nom = s.cle
+		}
 		switch {
-		case apres < avant:
+		case rangGravite(actuel) < rangGravite(avant):
 			b.Ameliorations = append(b.Ameliorations, fmt.Sprintf("%s : %s → %s.", nom,
-				libelleNiveauGo(h.De), libelleNiveauGo(h.A)))
-		case apres > avant:
+				libelleNiveauGo(avant), libelleNiveauGo(actuel)))
+		case rangGravite(actuel) > rangGravite(avant):
 			b.Degradations = append(b.Degradations, fmt.Sprintf("%s : %s → %s.", nom,
-				libelleNiveauGo(h.De), libelleNiveauGo(h.A)))
+				libelleNiveauGo(avant), libelleNiveauGo(actuel)))
 		}
 	}
 	if b.JoursDonnees < 3 {

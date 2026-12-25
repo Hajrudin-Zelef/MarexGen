@@ -258,19 +258,21 @@ type CarteReseau struct {
 // moyennes/maximaux sur 4 essais ; DNS et HTTPS sont testés séparément.
 type SectionReseau struct {
 	BaseSection
-	Carte               *CarteReseau `json:"carte,omitempty"`
-	LocalisationRefusee bool         `json:"localisationRefusee,omitempty"`
-	BoxMs               *float64     `json:"boxMs,omitempty"`
-	BoxMaxMs            *float64     `json:"boxMaxMs,omitempty"`
-	InternetMs          *float64     `json:"internetMs,omitempty"`
-	InternetMaxMs       *float64     `json:"internetMaxMs,omitempty"`
-	DnsOk               bool         `json:"dnsOk"`
-	DnsMs               *float64     `json:"dnsMs,omitempty"`
-	HttpsOk             bool         `json:"httpsOk"`
-	MesureBloquee       bool         `json:"mesureBloquee,omitempty"`
-	Deconnexions7Jours  int          `json:"deconnexions7Jours"`
-	Probleme            string       `json:"probleme,omitempty"` // "wifi" | "connexion"
-	AucuneConnexion     bool         `json:"aucuneConnexion,omitempty"`
+	Carte                 *CarteReseau `json:"carte,omitempty"`
+	LocalisationRefusee   bool         `json:"localisationRefusee,omitempty"`
+	BoxMs                 *float64     `json:"boxMs,omitempty"`
+	BoxMaxMs              *float64     `json:"boxMaxMs,omitempty"`
+	InternetMs            *float64     `json:"internetMs,omitempty"`
+	InternetMaxMs         *float64     `json:"internetMaxMs,omitempty"`
+	DnsOk                 bool         `json:"dnsOk"`
+	DnsMs                 *float64     `json:"dnsMs,omitempty"`
+	HttpsOk               bool         `json:"httpsOk"`
+	MesureBloquee         bool         `json:"mesureBloquee,omitempty"`
+	Deconnexions7Jours    int          `json:"deconnexions7Jours"`
+	DeconnexionsIllisible bool         `json:"deconnexionsIllisible,omitempty"`
+	Probleme              string       `json:"probleme,omitempty"` // "wifi"|"cable"|"connexion"|"dns"|"internet"
+	SansInternet          bool         `json:"sansInternet,omitempty"`
+	AucuneConnexion       bool         `json:"aucuneConnexion,omitempty"`
 }
 
 // TravailImpression : âge d'un travail en attente (jamais son titre).
@@ -295,6 +297,7 @@ type SectionImprimantes struct {
 	Imprimantes             []Imprimante `json:"imprimantes"`
 	Virtuelles              []Imprimante `json:"virtuelles"`
 	TravailBloque           bool         `json:"travailBloque,omitempty"`
+	TravauxIllisible        bool         `json:"travauxIllisible,omitempty"`
 }
 
 // AppareilErreur : appareil dont ConfigManagerErrorCode != 0 (45 ignoré,

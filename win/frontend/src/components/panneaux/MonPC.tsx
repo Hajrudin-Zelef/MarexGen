@@ -376,12 +376,9 @@ function DetailReseau({ etat }: { etat: EtatSante }) {
   const reseau = etat.reseau
   if (!reseau) return null
   const carte = reseau.carte
-  const ms = (v?: number) => (v === undefined || v === null ? '—' : `${String(v).replace('.', ',')} ms`)
+  const ms = (v?: number) => (v === undefined || v === null ? '—' : `${Math.round(v)} ms`)
   return (
     <>
-      {reseau.avertissement && (
-        <p className="monpc-note" role="note">{reseau.avertissement}</p>
-      )}
       <div className="monpc-groupe">
         <h3>Carte utilisée</h3>
         {carte ? (
@@ -399,7 +396,7 @@ function DetailReseau({ etat }: { etat: EtatSante }) {
         ) : (
           <p className="monpc-note">
             {reseau.localisationRefusee
-              ? 'Wi-Fi non lisible : la localisation est désactivée dans Windows.'
+              ? 'Carte non lisible : la localisation est désactivée dans Windows.'
               : 'Aucune carte active détectée.'}
           </p>
         )}
@@ -438,15 +435,32 @@ function DetailReseau({ etat }: { etat: EtatSante }) {
       </div>
       {reseau.deconnexions7Jours > 0 && (
         <p className="monpc-note">
-          {reseau.deconnexions7Jours} déconnexion{reseau.deconnexions7Jours > 1 ? 's' : ''} Wi-Fi en 7 jours
-          (hors veille et arrêt).
+          {reseau.deconnexions7Jours} déconnexion{reseau.deconnexions7Jours > 1 ? 's' : ''}{' '}
+          {reseau.carte?.type === 'cable' ? 'sans fil' : 'Wi-Fi'} en 7 jours (hors veille et arrêt).
         </p>
       )}
       {reseau.probleme === 'connexion' && (
-        <p className="monpc-constat">La box répond vite et le Wi-Fi est bon : la connexion est en cause.</p>
+        <p className="monpc-constat">
+          {reseau.carte?.type === 'cable'
+            ? 'La box répond vite et la connexion par câble est bonne : la connexion est en cause.'
+            : 'La box répond vite et le Wi-Fi est bon : la connexion est en cause.'}
+        </p>
       )}
       {reseau.probleme === 'wifi' && (
         <p className="monpc-constat">Le Wi-Fi est en cause (box lente ou signal faible).</p>
+      )}
+      {reseau.probleme === 'cable' && (
+        <p className="monpc-constat">La connexion par câble est en cause (box lente).</p>
+      )}
+      {reseau.probleme === 'dns' && (
+        <p className="monpc-constat">Les noms de sites ne se résolvent pas (DNS).</p>
+      )}
+      {(reseau.probleme === 'internet' || reseau.sansInternet) && (
+        <p className="monpc-constat">
+          {reseau.carte?.type === 'cable'
+            ? 'Ta connexion par câble marche, mais Internet ne répond pas.'
+            : 'Ton Wi-Fi marche, mais Internet ne répond pas.'}
+        </p>
       )}
     </>
   )
@@ -463,7 +477,7 @@ function LigneImprimante({ imprimante }: { imprimante: Imprimante }) {
       <span className="monpc-detail-meta">
         {' — '}{imprimante.erreur ? `erreur : ${imprimante.erreur}` : 'Windows ne signale pas d\'erreur'}
         {imprimante.travauxEnAttente > 0
-          ? ` · ${imprimante.travauxEnAttente} travail${imprimante.travauxEnAttente > 1 ? 'x' : ''} en attente` +
+          ? ` · ${imprimante.travauxEnAttente} ${imprimante.travauxEnAttente > 1 ? 'travaux' : 'travail'} en attente` +
             (imprimante.travailPlusAncienMinutes ? `, le plus ancien depuis ${imprimante.travailPlusAncienMinutes} min` : '')
           : ''}
         {imprimante.portTeste && imprimante.portRepond === false
@@ -651,7 +665,7 @@ function BilanSemaineBloc({ etat }: { etat: EtatSante }) {
       )}
       <div className="monpc-bilan-colonnes">
         <div className="monpc-groupe">
-          <h3>Temps d'utilisation par jour</h3>
+          <h3>PC allumé par jour</h3>
           <ul className="monpc-liste">
             {(bilan.jours ?? []).map((j) => (
               <li key={j.date}>
@@ -662,7 +676,7 @@ function BilanSemaineBloc({ etat }: { etat: EtatSante }) {
           </ul>
         </div>
         <div className="monpc-groupe">
-          <h3>Applications les plus utilisées (5 max)</h3>
+          <h3>Applications le plus souvent au premier plan</h3>
           {(bilan.applications ?? []).length === 0 ? (
             <p className="monpc-note">Aucune application relevée.</p>
           ) : (

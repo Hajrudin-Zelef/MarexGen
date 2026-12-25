@@ -137,7 +137,7 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     expect(within(detail).getByText('Wi-Fi')).toBeTruthy()
     expect(within(detail).getByText(/143 Mbps/)).toBeTruthy()
     expect(within(detail).getByText(/signal 94 % · 2,4 GHz · canal 6/)).toBeTruthy()
-    expect(within(detail).getByText(/moyenne 411,5 ms · max 679 ms/)).toBeTruthy()
+    expect(within(detail).getByText(/moyenne 412 ms · max 679 ms/)).toBeTruthy()
     expect(within(detail).getByText(/7 déconnexions Wi-Fi en 7 jours/)).toBeTruthy()
     expect(within(detail).getByText(/la connexion est en cause/)).toBeTruthy()
     fireEvent.click(within(detail).getByRole('button', { name: 'Ouvrir Réseau' }))
@@ -163,7 +163,7 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
       ...section('imprimantes', 'Imprimantes', 'vert', "Windows ne signale pas d'erreur sur les imprimantes."),
       serviceEtat: 'en cours', parDefaut: 'Universal Document Converter',
       imprimantes: [
-        { nom: 'MGPRI011', virtuelle: false, parDefaut: false, reseau: true, portTeste: true, portRepond: true, travauxEnAttente: 0 },
+        { nom: 'MGPRI011', virtuelle: false, parDefaut: false, reseau: true, portTeste: true, portRepond: true, travauxEnAttente: 2, travailPlusAncienMinutes: 20 },
         { nom: 'iR-ADV C5535', virtuelle: false, parDefaut: false, reseau: true, portTeste: true, portRepond: false, travauxEnAttente: 0 },
       ],
       virtuelles: [
@@ -179,6 +179,8 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     expect(within(detail).getByText(/MGPRI011/)).toBeTruthy()
     expect(within(detail).getByText(/ne répond pas d'ici : éteinte, ou tu n'es pas sur le même réseau/)).toBeTruthy()
     expect(within(detail).getAllByText(/Windows ne signale pas d'erreur/).length).toBeGreaterThan(0)
+    expect(within(detail).getByText(/2 travaux en attente, le plus ancien depuis 20 min/)).toBeTruthy()
+    expect(within(detail).queryByText(/travailx/)).toBeNull()
     expect(within(detail).queryByText(/elle marche/i)).toBeNull()
     expect(detail.querySelector('details summary')?.textContent).toContain('Imprimantes virtuelles (2)')
     expect(within(detail).getAllByText(/Universal Document Converter/).length).toBeGreaterThan(0)
@@ -227,6 +229,8 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     const bloc = screen.getByRole('region', { name: 'Bilan de la semaine' })
     expect(within(bloc).getByText(/Moins de 3 jours de données/)).toBeTruthy()
     expect(within(bloc).getByText('chrome.exe')).toBeTruthy()
+    expect(within(bloc).getByText('PC allumé par jour')).toBeTruthy()
+    expect(within(bloc).getByText('Applications le plus souvent au premier plan')).toBeTruthy()
     expect(within(bloc).getByText(/2 h 05/)).toBeTruthy()
     expect(within(bloc).getByText(/Arrêts brutaux : 2 · Plantages : 3/)).toBeTruthy()
     expect(within(bloc).getByText(/Disque : À surveiller → OK/)).toBeTruthy()
@@ -258,6 +262,28 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     expect(texte).not.toContain('nettoyable sans risque via Windows · se nettoie')
     expect(within(detail).getByText(/nettoyable sans risque via Windows · par Paramètres/)).toBeTruthy()
     expect(within(detail).getAllByText(/à trier à la main/).length).toBeGreaterThan(0)
+  })
+
+  it('réseau : câble sans « Wi-Fi » dans le détail, avertissement affiché une seule fois, ms entières', async () => {
+    const etat = etatBase()
+    const reseau: SectionReseau = {
+      ...section('reseau', 'Réseau', 'orange', 'Internet est lent, ta connexion par câble est bonne.'),
+      carte: { type: 'cable', debitMbps: 1000 },
+      boxMs: 12.3456, boxMaxMs: 20, internetMs: 411.5, internetMaxMs: 679,
+      dnsOk: true, httpsOk: true, deconnexions7Jours: 0, probleme: 'connexion',
+      avertissement: 'Localisation désactivée : les informations sans fil n\'ont pas pu être lues.',
+    }
+    etat.sections = [section('reseau', 'Réseau', 'orange', reseau.phrase)]
+    etat.sections[0]!.avertissement = reseau.avertissement
+    etat.reseau = reseau
+    render(<MonPC {...props(etat)} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Réseau —/ }))
+    const detail = await screen.findByRole('region', { name: 'Détail : Réseau' })
+    const texte = detail.textContent ?? ''
+    expect(texte).toContain('Câble')
+    expect(texte).toContain('moyenne 12 ms')
+    expect(texte.toLowerCase()).not.toContain('wi-fi')
+    expect(within(detail).getAllByText(/Localisation désactivée/)).toHaveLength(1)
   })
 
   it('Paramètres > Mon PC : nouvelles alertes et bulle du bilan', async () => {

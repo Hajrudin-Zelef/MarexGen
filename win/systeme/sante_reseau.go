@@ -40,6 +40,7 @@ type reseauBrut struct {
 	HttpsOk             bool               `json:"httpsOk"`
 	PingBloque          bool               `json:"pingBloque"`
 	Deconnexions        []string           `json:"deconnexions"`
+	DeconnexionsErreur  bool               `json:"deconnexionsErreur"`
 	Veilles             []string           `json:"veilles"`
 }
 
@@ -110,7 +111,12 @@ func analyserReseau(brut []byte, maintenant time.Time) (SectionReseau, error) {
 		}
 	}
 	if sec.LocalisationRefusee {
-		sec.Avertissement = "Localisation désactivée : le Wi-Fi n'a pas pu être lu."
+		sec.Avertissement = "Localisation désactivée : les informations sans fil n'ont pas pu être lues."
+	}
+	if sortie.DeconnexionsErreur {
+		sec.DeconnexionsIllisible = true
+		sec.Avertissement = fusionAvertissement(sec.Avertissement,
+			"Journal des déconnexions sans fil illisible : leur nombre n'a pas pu être lu.")
 	}
 	// Déconnexions 8003 sur 7 jours, sans celles à moins de 2 min d'une
 	// veille ou d'un arrêt.
@@ -121,67 +127,93 @@ func analyserReseau(brut []byte, maintenant time.Time) (SectionReseau, error) {
 			veilles = append(veilles, t)
 		}
 	}
-	for _, s := range sortie.Deconnexions {
-		t := dateISO(s)
-		if t.IsZero() || t.Before(limite) {
-			continue
-		}
-		proche := false
-		for _, v := range veilles {
-			if math.Abs(t.Sub(v).Minutes()) < 2 {
-				proche = true
-				break
+	if !sortie.DeconnexionsErreur {
+		for _, s := range sortie.Deconnexions {
+			t := dateISO(s)
+			if t.IsZero() || t.Before(limite) {
+				continue
+			}
+			proche := false
+			for _, v := range veilles {
+				if math.Abs(t.Sub(v).Minutes()) < 2 {
+					proche = true
+					break
+				}
+			}
+			if !proche {
+				sec.Deconnexions7Jours++
 			}
 		}
-		if !proche {
-			sec.Deconnexions7Jours++
-		}
 	}
-	sec.BaseSection.Avertissement = fusionAvertissement(sec.BaseSection.Avertissement, "")
 
-	pingBloque := sortie.PingBloque || (sortie.BoxMs == nil && sortie.InternetMs == nil)
-	if pingBloque {
-		if sortie.DnsOk && sortie.HttpsOk {
+	estCable := sec.Carte != nil && sec.Carte.Type == "cable"
+	boxPresent := sec.BoxMs != nil
+	internetKO := sec.InternetMs == nil
+	if sortie.PingBloque || internetKO {
+		if sec.DnsOk && sec.HttpsOk {
 			sec.MesureBloquee = true
-		} else if !sortie.LocalisationRefusee || (sortie.BoxMs == nil && !sortie.DnsOk && !sortie.HttpsOk) {
+		} else if boxPresent {
+			// La box répond, mais Internet ne répond pas.
+			sec.SansInternet = true
+		} else if sec.Carte == nil && !sec.LocalisationRefusee {
 			sec.AucuneConnexion = true
+		} else if sec.Carte != nil && !sec.DnsOk && !sec.HttpsOk {
+			sec.SansInternet = true
 		}
 	}
-	if !sortie.DnsOk && !sortie.HttpsOk && !sortie.PingBloque &&
-		sortie.BoxMs == nil && sortie.InternetMs == nil && sec.Carte == nil {
+	if !sortie.DnsOk && !sortie.HttpsOk && sec.BoxMs == nil && sec.InternetMs == nil &&
+		sec.Carte == nil && !sec.LocalisationRefusee {
 		sec.AucuneConnexion = true
 	}
-	if sec.InternetMs == nil && !sortie.DnsOk && !sortie.HttpsOk {
-		sec.AucuneConnexion = true
-	}
-
 	if sec.AucuneConnexion {
 		sec.Niveau = "rouge"
 		sec.Phrase = "Aucune connexion réseau."
 		return sec, nil
 	}
+	if sec.SansInternet {
+		sec.Niveau = "rouge"
+		sec.Probleme = "internet"
+		if estCable {
+			sec.Phrase = "Ta connexion par câble marche, mais Internet ne répond pas."
+		} else {
+			sec.Phrase = "Ton Wi-Fi marche, mais Internet ne répond pas."
+		}
+		return sec, nil
+	}
 	if sec.MesureBloquee {
 		sec.Niveau = "vert"
 		sec.Phrase = "Mesure bloquée par ce réseau : le ping ne répond pas, mais DNS et HTTPS fonctionnent."
-		if sec.Deconnexions7Jours >= 10 {
+		if !estCable && sec.Deconnexions7Jours >= 10 {
 			sec.Niveau = "orange"
 			sec.Phrase += fmt.Sprintf(" Wi-Fi instable : %d déconnexions en 7 jours.", sec.Deconnexions7Jours)
 		}
 		return sec, nil
 	}
+	if sec.LocalisationRefusee && sec.BoxMs == nil && sec.InternetMs == nil && !sec.DnsOk && !sec.HttpsOk {
+		sec.Niveau = "inconnu"
+		sec.Phrase = "Je n'ai pas pu lire le réseau (localisation désactivée)."
+		return sec, nil
+	}
 
-	lentInternet := sec.InternetMs != nil && *sec.InternetMs > 300
 	boxLente := sec.BoxMs != nil && *sec.BoxMs > 50
-	signalFaible := sec.Carte != nil && sec.Carte.SignalPourcent != nil && *sec.Carte.SignalPourcent < 40
-	instable := sec.Deconnexions7Jours >= 10
+	signalFaible := !estCable && sec.Carte != nil && sec.Carte.SignalPourcent != nil && *sec.Carte.SignalPourcent < 40
+	lentInternet := sec.InternetMs != nil && *sec.InternetMs > 300
+	instable := !estCable && sec.Deconnexions7Jours >= 10
+	dnsKO := !sec.DnsOk
 
 	switch {
 	case boxLente || signalFaible:
-		sec.Probleme = "wifi"
+		if estCable {
+			sec.Probleme = "cable"
+		} else {
+			sec.Probleme = "wifi"
+		}
 	case lentInternet:
 		sec.Probleme = "connexion"
+	case dnsKO:
+		sec.Probleme = "dns"
 	}
-	if boxLente || signalFaible || lentInternet || instable {
+	if boxLente || signalFaible || lentInternet || instable || dnsKO {
 		sec.Niveau = "orange"
 	} else {
 		sec.Niveau = "vert"
@@ -189,8 +221,15 @@ func analyserReseau(brut []byte, maintenant time.Time) (SectionReseau, error) {
 
 	var morceaux []string
 	switch {
+	case dnsKO:
+		morceaux = append(morceaux, "Les noms de sites ne se résolvent pas (DNS)")
 	case sec.Probleme == "connexion":
-		phrase := "Internet est lent, ton Wi-Fi est bon : la connexion est en cause"
+		phrase := "Internet est lent, "
+		if estCable {
+			phrase += "ta connexion par câble est bonne : la connexion est en cause"
+		} else {
+			phrase += "ton Wi-Fi est bon : la connexion est en cause"
+		}
 		if sec.InternetMs != nil {
 			phrase += fmt.Sprintf(" (%s ms de moyenne, max %s ms", nombre(*sec.InternetMs), nombre(valFloat(sec.InternetMaxMs)))
 			if sec.BoxMs != nil {
@@ -208,6 +247,8 @@ func analyserReseau(brut []byte, maintenant time.Time) (SectionReseau, error) {
 			raisons = append(raisons, fmt.Sprintf("la box répond lentement (%s ms)", nombre(*sec.BoxMs)))
 		}
 		morceaux = append(morceaux, "Le Wi-Fi est en cause : "+strings.Join(raisons, " et "))
+	case sec.Probleme == "cable":
+		morceaux = append(morceaux, fmt.Sprintf("La connexion par câble est en cause : la box répond lentement (%s ms)", nombre(*sec.BoxMs)))
 	default:
 		if sec.Carte != nil && sec.Carte.Type == "wifi" {
 			morceaux = append(morceaux, "Wi-Fi connecté, connexion correcte")
@@ -217,7 +258,7 @@ func analyserReseau(brut []byte, maintenant time.Time) (SectionReseau, error) {
 			morceaux = append(morceaux, "Connexion correcte")
 		}
 	}
-	if instable && sec.Niveau == "orange" && sec.Probleme != "connexion" && sec.Probleme != "wifi" {
+	if instable && dnsKO == false && sec.Probleme == "" {
 		morceaux = append(morceaux, fmt.Sprintf("Wi-Fi instable : %d déconnexions en 7 jours", sec.Deconnexions7Jours))
 	}
 	sec.Phrase = majuscule(strings.Join(morceaux, " ; ")) + "."

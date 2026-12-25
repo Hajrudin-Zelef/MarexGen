@@ -144,7 +144,9 @@ export interface SectionReseau extends BaseSection {
   httpsOk: boolean
   mesureBloquee?: boolean
   deconnexions7Jours: number
-  probleme?: 'wifi' | 'connexion' | string
+  deconnexionsIllisible?: boolean
+  probleme?: 'wifi' | 'cable' | 'connexion' | 'dns' | 'internet' | string
+  sansInternet?: boolean
   aucuneConnexion?: boolean
 }
 
@@ -167,6 +169,7 @@ export interface SectionImprimantes extends BaseSection {
   imprimantes: Imprimante[]
   virtuelles: Imprimante[]
   travailBloque?: boolean
+  travauxIllisible?: boolean
 }
 
 export interface AppareilErreur {

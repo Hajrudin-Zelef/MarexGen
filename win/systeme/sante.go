@@ -49,11 +49,12 @@ type interneSante struct {
 	// Lot 16B : essai rapide winget unique après un premier délai de 3 min ;
 	// signatures des appareils en erreur (pour « nouvel appareil ») ;
 	// conseils ignorés 30 jours ; bulle du bilan déjà montrée (date du lundi).
-	ApplisReessaiRapide bool                     `json:"applisReessaiRapide,omitempty"`
-	AppareilsInitialise bool                     `json:"appareilsInitialise,omitempty"`
-	AppareilsAlerte     map[string]string        `json:"appareilsAlerte,omitempty"`
-	ConseilsIgnores     map[string]conseilIgnore `json:"conseilsIgnores,omitempty"`
-	DerniereBulleBilan  string                   `json:"derniereBulleBilan,omitempty"`
+	ApplisReessaiRapide     bool                     `json:"applisReessaiRapide,omitempty"`
+	AppareilsInitialise     bool                     `json:"appareilsInitialise,omitempty"`
+	AppareilsAlerte         map[string]string        `json:"appareilsAlerte,omitempty"`
+	ConseilsIgnores         map[string]conseilIgnore `json:"conseilsIgnores,omitempty"`
+	DerniereBulleBilan      string                   `json:"derniereBulleBilan,omitempty"`
+	ImprimantesInitialiseLe time.Time                `json:"imprimantesInitialiseLe,omitempty"`
 }
 
 // racinePlace : un poste de place à mesurer (chemin réel, jamais
@@ -74,6 +75,12 @@ type champsSante struct {
 	Emettre func(nom string, donnees ...any)
 	// NotifierCible : bulle avec cible de clic (ex. « monpc ») ; nil = notifier.
 	NotifierCible func(titre, corps, cible string)
+
+	// Cache du bilan de la semaine (5 min), calculé hors du verrou santeMu.
+	bilanMu      sync.Mutex
+	bilanCache   BilanSemaine
+	bilanCacheLe time.Time
+	bilanCacheOK bool
 
 	delaiPremierSante time.Duration
 	intervalleSante   time.Duration
@@ -542,6 +549,13 @@ func (c *Collecteur) lireSection(ctx context.Context, cle string, maintenant tim
 		if err != nil {
 			return err
 		}
+		c.santeMu.Lock()
+		c.chargerInterneVerrouille()
+		if c.interne.ImprimantesInitialiseLe.IsZero() {
+			c.interne.ImprimantesInitialiseLe = maintenant
+			c.sauverInterne()
+		}
+		c.santeMu.Unlock()
 		c.rangerSection(cle, maintenant, func(e *EtatSante) {
 			base := e.Imprimantes.BaseSection
 			e.Imprimantes = sec
@@ -745,7 +759,6 @@ func (c *Collecteur) cheminSante() string {
 // disque au premier appel : la page s'affiche sans attendre).
 func (c *Collecteur) EtatSante() EtatSante {
 	c.santeMu.Lock()
-	defer c.santeMu.Unlock()
 	c.chargerEtat()
 	// Copie profonde (JSON) : l'appelant sérialise hors verrou
 	// pendant qu'un relevé range ses résultats.
@@ -759,11 +772,30 @@ func (c *Collecteur) EtatSante() EtatSante {
 	reglages := c.chargerReglages()
 	etat.Reglages = &reglages
 	etat.calculerGeneral()
+	maintenant := c.maintenant()
 	c.chargerInterneVerrouille()
-	etat.Conseils = calculerConseils(etat, c.interne.ConseilsIgnores, c.maintenant())
-	bilan := construireBilan(c.dossier, etat, c.maintenant())
-	etat.Bilan = &bilan
+	etat.Conseils = calculerConseils(etat, c.interne.ConseilsIgnores, maintenant)
+	c.santeMu.Unlock()
+	// Le bilan (lecture des 7 fichiers d'activité) est calculé hors verrou
+	// et gardé 5 min.
+	etat.Bilan = c.bilanSemaineCache(etat, maintenant)
 	return etat
+}
+
+func (c *Collecteur) bilanSemaineCache(etat EtatSante, maintenant time.Time) *BilanSemaine {
+	c.bilanMu.Lock()
+	defer c.bilanMu.Unlock()
+	if c.bilanCacheOK && !maintenant.Before(c.bilanCacheLe) &&
+		maintenant.Sub(c.bilanCacheLe) < 5*time.Minute {
+		copie := c.bilanCache
+		return &copie
+	}
+	b := construireBilan(c.dossier, etat, maintenant)
+	c.bilanCache = b
+	c.bilanCacheLe = maintenant
+	c.bilanCacheOK = true
+	copie := b
+	return &copie
 }
 
 // chargerEtat : une fois, sous santeMu. Fichier absent/illisible =
@@ -935,12 +967,17 @@ func (c *Collecteur) verifierBilanSemaine() {
 		return
 	}
 	reglages := c.ReglagesAlertes()
-	if !reglages.BilanSemaineBulle {
+	if reglages.ToutCouper || !reglages.BilanSemaineBulle {
 		return
 	}
 	maintenant := c.maintenant()
-	if maintenant.Weekday() != time.Monday {
+	if maintenant.Weekday() != time.Monday || maintenant.Hour() < 8 {
 		return
+	}
+	if src := c.sourceSante(); src != nil {
+		if plein, err := src.PleinEcran(); err == nil && plein {
+			return
+		}
 	}
 	cle := maintenant.Format("2006-01-02")
 	c.santeMu.Lock()
@@ -1066,13 +1103,15 @@ func (c *Collecteur) evaluerAlertesSante() {
 	}
 	// Lot 16B : alertes imprimantes et appareils (mêmes règles : une par
 	// cause et par jour ; rien sur les faits du premier relevé global).
+	imprimantesReleveApresInit := !interne.ImprimantesInitialiseLe.IsZero() &&
+		etat.Imprimantes.ReleveLe.After(interne.ImprimantesInitialiseLe)
 	if reglages.ImprimanteService && etat.Imprimantes.ServiceImprimerieArrete &&
-		etat.Imprimantes.Erreur == "" && !etat.Imprimantes.ReleveLe.IsZero() {
+		etat.Imprimantes.Erreur == "" && imprimantesReleveApresInit {
 		c.alerter("sante-imprimante-service", "Mon PC : service d'impression arrêté",
 			"Le service d'impression est arrêté : Windows ne peut pas imprimer.")
 	}
 	if reglages.TravailImpressionBloque && etat.Imprimantes.TravailBloque &&
-		etat.Imprimantes.Erreur == "" && !etat.Imprimantes.ReleveLe.IsZero() {
+		etat.Imprimantes.Erreur == "" && imprimantesReleveApresInit {
 		c.alerter("sante-impression-bloquee", "Mon PC : travail d'impression bloqué",
 			"Un travail d'impression est bloqué depuis plus de 15 min.")
 	}

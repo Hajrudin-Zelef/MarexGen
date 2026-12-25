@@ -155,6 +155,94 @@ func TestLot16bReseauPingBloqueSansCarteLocalisationSeuils(t *testing.T) {
 	}
 }
 
+func TestLot16bReseauDiagnosticsFins(t *testing.T) {
+	maintenant := date16b("2026-12-25T12:00:00+01:00")
+	// DNS seul en panne alors que le ping répond : orange, phrase DNS.
+	sec, err := analyserReseau([]byte(`{
+		"cartes":[{"type":"wifi","connecte":true,"signalPourcent":90,"debitMbps":300,"bande":"5 GHz","canal":36}],
+		"boxMs":3,"internetMs":12,"dnsOk":false,"httpsOk":true
+	}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec.Niveau != "orange" || sec.Probleme != "dns" ||
+		!strings.Contains(sec.Phrase, "Les noms de sites ne se résolvent pas (DNS)") {
+		t.Fatalf("DNS en panne : %+v", sec.BaseSection)
+	}
+	// Box OK, Internet ne répond pas : rouge, phrase dédiée (pas « Aucune connexion »).
+	sec, err = analyserReseau([]byte(`{
+		"cartes":[{"type":"wifi","connecte":true,"signalPourcent":90}],
+		"boxMs":3,"dnsOk":false,"httpsOk":false
+	}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec.Niveau != "rouge" || !sec.SansInternet || sec.AucuneConnexion ||
+		!strings.Contains(sec.Phrase, "Ton Wi-Fi marche, mais Internet ne répond pas") {
+		t.Fatalf("box OK sans Internet : %+v", sec.BaseSection)
+	}
+	// Internet sans réponse au ping mais DNS et HTTPS OK : mesure bloquée,
+	// même si la box répond.
+	sec, err = analyserReseau([]byte(`{
+		"cartes":[{"type":"wifi","connecte":true,"signalPourcent":90}],
+		"boxMs":3,"dnsOk":true,"httpsOk":true
+	}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sec.MesureBloquee || sec.Niveau == "rouge" ||
+		!strings.Contains(strings.ToLower(sec.Phrase), "mesure bloquée") {
+		t.Fatalf("ping Internet bloqué avec box OK : %+v", sec.BaseSection)
+	}
+	// Câble lent : jamais « Wi-Fi » dans la phrase, et le conseil non plus.
+	cable := etatBase16b()
+	ms, box, debit := 411.5, 3.0, 1000
+	cable.Reseau.Carte = &CarteReseau{Type: "cable", DebitMbps: &debit}
+	cable.Reseau.BoxMs = &box
+	cable.Reseau.InternetMs = &ms
+	cable.Reseau.DnsOk = true
+	cable.Reseau.HttpsOk = true
+	cable.Reseau.ReleveLe = maintenant
+	sec, err = analyserReseau([]byte(`{
+		"cartes":[{"type":"cable","connecte":true,"debitMbps":1000}],
+		"boxMs":3,"internetMs":411.5,"dnsOk":true,"httpsOk":true
+	}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec.Niveau != "orange" || strings.Contains(strings.ToLower(sec.Phrase), "wi-fi") {
+		t.Fatalf("câble lent : %+v", sec.BaseSection)
+	}
+	cable.Reseau.Carte = &CarteReseau{Type: "cable", DebitMbps: &debit}
+	cable.Reseau.Probleme = "connexion"
+	conseils := calculerConseils(cable, nil, maintenant)
+	if len(conseils) != 1 || strings.Contains(strings.ToLower(conseils[0].Phrase+" "+conseils[0].Raison), "wi-fi") {
+		t.Fatalf("conseil câble ne doit pas parler de Wi-Fi : %+v", conseils)
+	}
+	// Refus 5 sans aucune mesure : le dire (localisation), pas « Aucune connexion ».
+	sec, err = analyserReseau([]byte(`{"cartes":[],"localisationRefusee":true,"dnsOk":false,"httpsOk":false}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sec.LocalisationRefusee || sec.AucuneConnexion || sec.Niveau != "inconnu" ||
+		!strings.Contains(strings.ToLower(sec.Avertissement), "localisation") ||
+		strings.Contains(sec.Phrase, "Aucune connexion") {
+		t.Fatalf("refus localisation sans mesure : %+v", sec.BaseSection)
+	}
+	// Journal des déconnexions illisible : avertissement, pas un 0 silencieux.
+	sec, err = analyserReseau([]byte(`{
+		"cartes":[{"type":"wifi","connecte":true,"signalPourcent":90}],
+		"boxMs":3,"internetMs":12,"dnsOk":true,"httpsOk":true,"deconnexionsErreur":true
+	}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sec.DeconnexionsIllisible || sec.Deconnexions7Jours != 0 ||
+		!strings.Contains(sec.Avertissement, "déconnexions") {
+		t.Fatalf("journal déconnexions illisible : %+v", sec.BaseSection)
+	}
+}
+
 func TestLot16bImprimantesDonneesReellesEtErreurs(t *testing.T) {
 	maintenant := date16b("2026-12-25T12:00:00+01:00")
 	raw := `{
@@ -241,6 +329,47 @@ func TestLot16bImprimantesDonneesReellesEtErreurs(t *testing.T) {
 	}
 	if sec.Niveau != "orange" || len(sec.Imprimantes) != 1 || sec.Imprimantes[0].Erreur == "" {
 		t.Fatalf("erreur imprimante : %+v / %+v", sec.BaseSection, sec.Imprimantes)
+	}
+}
+
+func TestLot16bImprimantesCorrections(t *testing.T) {
+	maintenant := date16b("2026-12-25T12:00:00+01:00")
+	// Nom de travail « iR-ADV C5535, 12 » vieux de 20 min = bloqué.
+	sec, err := analyserImprimantes([]byte(`{
+		"service":{"etat":"Running"},
+		"imprimantes":[{"nom":"iR-ADV C5535","port":"USB001","pilote":"Pilote","parDefaut":true,"printerStatus":3,"detectedErrorState":0,"workOffline":false,"jobs":[]}],
+		"travaux":[{"nom":"iR-ADV C5535, 12","soumis":"2026-12-25T11:40:00+01:00"}]
+	}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec.Niveau != "orange" || !sec.TravailBloque || len(sec.Imprimantes) != 1 ||
+		sec.Imprimantes[0].TravauxEnAttente != 1 || sec.Imprimantes[0].TravailPlusAncienMinutes != 20 {
+		t.Fatalf("travail « iR-ADV C5535, 12 » : %+v / %+v", sec.BaseSection, sec.Imprimantes)
+	}
+	// Service illisible : « inconnu », pas rouge ni alerte.
+	sec, err = analyserImprimantes([]byte(`{"service":{"etat":"Inconnu"},"imprimantes":[]}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec.ServiceImprimerieEtat != "inconnu" || sec.ServiceImprimerieArrete || sec.Niveau == "rouge" {
+		t.Fatalf("service illisible : %+v", sec.BaseSection)
+	}
+	// Service arrêté + liste en échec : rouge, pas « non lue ».
+	sec, err = analyserImprimantes([]byte(`{"service":{"etat":"Stopped"},"imprimantes":[],"erreur":true}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sec.Niveau != "rouge" || !sec.ServiceImprimerieArrete || sec.Avertissement == "" {
+		t.Fatalf("service arrêté + liste en échec : %+v", sec.BaseSection)
+	}
+	// Travaux illisibles : drapeau + avertissement.
+	sec, err = analyserImprimantes([]byte(`{"service":{"etat":"Running"},"imprimantes":[],"travauxErreur":true}`), maintenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sec.TravauxIllisible || sec.Avertissement == "" || sec.TravailBloque {
+		t.Fatalf("travaux illisibles : %+v", sec.BaseSection)
 	}
 }
 
@@ -420,6 +549,8 @@ func TestLot16bBilanSemaineTrousJoursTitres(t *testing.T) {
 	})
 	now := date16b("2026-12-25T12:00:00+01:00")
 	e := etatBase16b()
+	e.Securite.Niveau = "rouge"
+	e.Disque.Niveau = "vert"
 	e.Plantages.Arrets7Jours = 2
 	e.Plantages.Applis = []AppliPlantee{{Nom: "chrome.exe", Nombre7Jours: 3}}
 	e.Historique = []ChangementEtat{
@@ -459,5 +590,39 @@ func TestLot16bBilanSemaineTrousJoursTitres(t *testing.T) {
 	b = construireBilan(dossier, e, now)
 	if b.JoursDonnees != 3 || b.Avertissement != "" {
 		t.Fatalf("3 jours : %+v", b)
+	}
+}
+
+func TestLot16bBilanNonLuEtAllersRetours(t *testing.T) {
+	now := date16b("2026-12-25T12:00:00+01:00")
+	dossier := t.TempDir()
+	e := etatBase16b()
+	// Une section avec 10 allers-retours : une seule ligne max, pas 10.
+	e.Disque.Niveau = "vert"
+	var hist []ChangementEtat
+	for i := 0; i < 10; i++ {
+		de, a := "vert", "orange"
+		if i%2 == 1 {
+			de, a = "orange", "vert"
+		}
+		hist = append(hist, ChangementEtat{Date: now.Add(-time.Duration(10-i) * time.Hour), Section: CleDisque, De: de, A: a, Phrase: "x"})
+	}
+	// « Non lu » ne compte ni comme amélioration ni comme dégradation.
+	hist = append(hist,
+		ChangementEtat{Date: now.Add(-2 * time.Hour), Section: CleApplis, De: "inconnu", A: "orange", Phrase: "x"},
+		ChangementEtat{Date: now.Add(-time.Hour), Section: CleSecurite, De: "vert", A: "inconnu", Phrase: "x"},
+	)
+	e.Applis.Niveau = "orange"
+	e.Securite.Niveau = "inconnu"
+	e.Historique = hist
+	b := construireBilan(dossier, e, now)
+	if len(b.Ameliorations)+len(b.Degradations) != 0 {
+		t.Fatalf("non lu et allers-retours revenus au même état : %+v / %+v", b.Ameliorations, b.Degradations)
+	}
+	// État actuel différent du début de semaine malgré 10 changements : 1 seule ligne.
+	e.Disque.Niveau = "orange"
+	b = construireBilan(dossier, e, now)
+	if len(b.Degradations) != 1 || len(b.Ameliorations) != 0 || !strings.Contains(b.Degradations[0], "Disque") {
+		t.Fatalf("une seule ligne par section attendue : %+v / %+v", b.Ameliorations, b.Degradations)
 	}
 }

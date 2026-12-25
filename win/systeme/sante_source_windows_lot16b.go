@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 	"unsafe"
@@ -97,8 +98,10 @@ func (sourceWindows) Imprimantes(ctx context.Context) ([]byte, error) {
 			Nom  string `json:"nom"`
 			Etat string `json:"etat"`
 		} `json:"service"`
-		Imprimantes []imprimanteBrute `json:"imprimantes"`
-		Erreur      bool              `json:"erreur"`
+		Imprimantes   []imprimanteBrute `json:"imprimantes"`
+		Travaux       []travailBrut     `json:"travaux"`
+		Erreur        bool              `json:"erreur"`
+		TravauxErreur bool              `json:"travauxErreur"`
 	}
 	if err := json.Unmarshal(brut, &sortie); err != nil {
 		return nil, errors.New("réponse imprimantes illisible")
@@ -106,34 +109,47 @@ func (sourceWindows) Imprimantes(ctx context.Context) ([]byte, error) {
 	for i := range sortie.Imprimantes {
 		p := &sortie.Imprimantes[i]
 		port := strings.TrimSpace(p.Port)
-		if port == "" || estImprimanteVirtuelle(*p) {
+		hote := strings.TrimSpace(p.Hote)
+		portNum := p.PortNum
+		if estImprimanteVirtuelle(*p) {
 			p.Reseau = false
-			p.Port = ""
-			continue
+			p.PortTeste = false
+			p.PortRepond = nil
+		} else if hote != "" {
+			// Adresse et port viennent de Win32_TCPIPPrinterPort
+			// (PortName n'est pas toujours « IP_... »).
+			p.Reseau = true
+			p.PortTeste = true
+			repond := testPortImprimante(hote, portNum)
+			p.PortRepond = &repond
+		} else {
+			p.Reseau = false
+			p.PortTeste = false
+			p.PortRepond = nil
 		}
-		hote := ""
-		if strings.HasPrefix(strings.ToLower(port), "ip_") {
-			hote = port[3:]
-		} else if strings.HasPrefix(strings.ToLower(port), "wsd-") {
-			// WSD : pas de port 9100 direct fiable ; pas de test.
-			p.Port = ""
-			continue
-		}
-		if hote == "" {
-			p.Port = ""
-			continue
-		}
-		p.Reseau = true
-		p.PortTeste = true
-		repond := testPort9100(hote)
-		p.PortRepond = &repond
-		p.Port = "" // jamais stocké ni journalisé
+		// Ni le port, ni l'adresse, ni le numéro ne sortent vers le parseur.
+		p.Port = ""
+		p.Hote = ""
+		p.PortNum = 0
+		_ = port
+	}
+	// Les travaux sont transmis au parseur par leur nom brut (pour retirer
+	// le « , 12 » final) ; aucun titre de document n'est lu ni transmis.
+	for i := range sortie.Travaux {
+		sortie.Travaux[i].Nom = propre(sortie.Travaux[i].Nom)
+		sortie.Travaux[i].Soumis = propre(sortie.Travaux[i].Soumis)
 	}
 	return json.Marshal(sortie)
 }
 
-func testPort9100(hote string) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(hote, "9100"), 2*time.Second)
+func testPortImprimante(hote string, port int) bool {
+	if port <= 0 {
+		port = 9100
+	}
+	if strings.TrimSpace(hote) == "" {
+		return false
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(hote, strconv.Itoa(port)), 2*time.Second)
 	if err != nil {
 		return false
 	}
@@ -202,7 +218,8 @@ type wlanConnectionAttributes struct {
 // ne sont jamais recopiés dans la structure rendue. Accès refusé
 // (localisation coupée) = deuxième valeur vraie.
 func lireWlanWindows() ([]carteReseauBrute, bool) {
-	var versionNego, handle uint32
+	var versionNego uint32
+	var handle windows.Handle
 	r, _, _ := procWlanOpenHandle.Call(2, 0, uintptr(unsafe.Pointer(&versionNego)), uintptr(unsafe.Pointer(&handle)))
 	if r != 0 {
 		return nil, r == 5 // ERROR_ACCESS_DENIED = localisation refusée
@@ -234,6 +251,10 @@ func lireWlanWindows() ([]carteReseauBrute, bool) {
 		const opcodeCurrentConnection = 7
 		r, _, _ = procWlanQueryInterface.Call(uintptr(handle), uintptr(unsafe.Pointer(&info.InterfaceGUID)),
 			opcodeCurrentConnection, 0, uintptr(unsafe.Pointer(&dataPtr)), uintptr(unsafe.Pointer(&taille)))
+		if r == 5 {
+			// ERROR_ACCESS_DENIED : localisation refusée, à remonter.
+			return nil, true
+		}
 		if r != 0 || dataPtr == 0 {
 			continue
 		}
@@ -261,6 +282,9 @@ func lireWlanWindows() ([]carteReseauBrute, bool) {
 		const opcodeChannel = 8
 		r, _, _ = procWlanQueryInterface.Call(uintptr(handle), uintptr(unsafe.Pointer(&info.InterfaceGUID)),
 			opcodeChannel, 0, uintptr(unsafe.Pointer(&canalPtr)), uintptr(unsafe.Pointer(&canalTaille)))
+		if r == 5 {
+			return nil, true
+		}
 		if r == 0 && canalPtr != 0 {
 			canal = *(*uint32)(ptrDepuisUintptr(canalPtr))
 			procWlanFreeMemory.Call(canalPtr)

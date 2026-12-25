@@ -206,30 +206,47 @@ func contientConseil(liste []Conseil, id string) bool {
 func TestLot16bBulleBilanLundiReglableEtCoffre(t *testing.T) {
 	src := nouvelleFausseSante()
 	c, _, horloge, _ := nouveauSante(t, src)
-	*horloge = time.Date(2026, 12, 21, 9, 0, 0, 0, time.Local) // lundi
-	if horloge.Weekday() != time.Monday {
-		t.Fatalf("date de test pas un lundi : %s", horloge.Weekday())
-	}
 	var recues []string
 	c.NotifierCible = func(titre, corps, cible string) {
 		recues = append(recues, cible+"|"+titre+"|"+corps)
 	}
+	// Lundi à 0 h : pas de bulle avant 8 h.
+	*horloge = time.Date(2026, 12, 21, 0, 0, 0, 0, time.Local)
+	if horloge.Weekday() != time.Monday {
+		t.Fatalf("date de test pas un lundi : %s", horloge.Weekday())
+	}
+	c.verifierBilanSemaine()
+	if len(recues) != 0 {
+		t.Fatalf("pas de bulle avant 8 h : %v", recues)
+	}
+	// 8 h : la bulle part.
+	*horloge = time.Date(2026, 12, 21, 8, 0, 0, 0, time.Local)
 	c.verifierBilanSemaine()
 	if len(recues) != 1 || !strings.HasPrefix(recues[0], "monpc|") {
-		t.Fatalf("bulle du lundi attendue : %v", recues)
+		t.Fatalf("bulle du lundi à 8 h attendue : %v", recues)
 	}
 	c.verifierBilanSemaine()
 	if len(recues) != 1 {
 		t.Fatalf("une seule bulle par semaine : %v", recues)
 	}
-	// Mardi : rien.
-	*horloge = horloge.AddDate(0, 0, 1)
+	// Plein écran : rien ; mardi : rien.
+	src.mu.Lock()
+	src.pleinEcran = true
+	src.mu.Unlock()
+	*horloge = time.Date(2026, 12, 28, 9, 0, 0, 0, time.Local)
+	c.verifierBilanSemaine()
+	if len(recues) != 1 {
+		t.Fatalf("plein écran : pas de bulle : %v", recues)
+	}
+	src.mu.Lock()
+	src.pleinEcran = false
+	src.mu.Unlock()
+	*horloge = time.Date(2026, 12, 29, 9, 0, 0, 0, time.Local)
 	c.verifierBilanSemaine()
 	if len(recues) != 1 {
 		t.Fatalf("pas de bulle hors lundi : %v", recues)
 	}
-	// Lundi suivant : nouvelle bulle.
-	*horloge = horloge.AddDate(0, 0, 6)
+	*horloge = time.Date(2027, 1, 4, 8, 0, 0, 0, time.Local) // lundi suivant
 	c.verifierBilanSemaine()
 	if len(recues) != 2 {
 		t.Fatalf("bulle du lundi suivant attendue : %v", recues)
@@ -238,16 +255,25 @@ func TestLot16bBulleBilanLundiReglableEtCoffre(t *testing.T) {
 	reglages := c.ReglagesAlertes()
 	reglages.BilanSemaineBulle = false
 	c.DefinirReglagesAlertes(reglages)
-	*horloge = horloge.AddDate(0, 0, 7)
+	*horloge = time.Date(2027, 1, 11, 8, 0, 0, 0, time.Local)
 	c.verifierBilanSemaine()
 	if len(recues) != 2 {
 		t.Fatalf("bulle coupée doit se taire : %v", recues)
 	}
-	// Coffre verrouillé : rien.
+	// « Tout couper » coupe aussi la bulle.
 	reglages.BilanSemaineBulle = true
+	reglages.ToutCouper = true
+	c.DefinirReglagesAlertes(reglages)
+	*horloge = time.Date(2027, 1, 18, 8, 0, 0, 0, time.Local)
+	c.verifierBilanSemaine()
+	if len(recues) != 2 {
+		t.Fatalf("Tout couper doit couper la bulle : %v", recues)
+	}
+	// Coffre verrouillé : rien.
+	reglages.ToutCouper = false
 	c.DefinirReglagesAlertes(reglages)
 	c.Deverrouille = func() bool { return false }
-	*horloge = horloge.AddDate(0, 0, 7)
+	*horloge = time.Date(2027, 1, 25, 8, 0, 0, 0, time.Local)
 	c.verifierBilanSemaine()
 	if len(recues) != 2 {
 		t.Fatalf("coffre verrouillé : rien : %v", recues)
@@ -272,5 +298,66 @@ func TestLot16bSanteJSONSansTitreNiAdresse(t *testing.T) {
 		if strings.Contains(string(brut), interdit) {
 			t.Fatalf("sante.json contient %q", interdit)
 		}
+	}
+}
+
+func TestLot16bImprimantesPremierReleveSurPCDejaEn16a(t *testing.T) {
+	src := nouvelleFausseSante()
+	c, b, horloge, _ := nouveauSante(t, src)
+	// Simule un PC déjà équipé du 16a : le premier relevé global est déjà fait.
+	c.interne = interneSante{PremierReleveFait: true}
+	c.interneCharge = true
+	src.regler(CleImprimantes, []byte(`{
+		"service":{"etat":"Stopped"},
+		"imprimantes":[{"nom":"Vraie","port":"USB001","pilote":"Pilote","parDefaut":true,"printerStatus":3,"detectedErrorState":0,"workOffline":false,
+			"jobs":[{"soumis":"2026-12-25T11:00:00+01:00"}]}]
+	}`), nil)
+	c.releverSections([]string{CleImprimantes})
+	if len(b.liste()) != 0 {
+		t.Fatalf("premier relevé imprimantes sur PC déjà 16a : aucune alerte attendue, eu %v", b.liste())
+	}
+	*horloge = horloge.Add(time.Hour)
+	c.releverSections([]string{CleImprimantes})
+	if len(b.liste()) != 2 {
+		t.Fatalf("relevé suivant : 2 alertes attendues, eu %v", b.liste())
+	}
+}
+
+func TestLot16bBilanCache5MinHorsVerrou(t *testing.T) {
+	dossier := t.TempDir()
+	ecrire := func(heure, proc string) {
+		chemin := filepath.Join(dossier, "activite", "2026-12-25.jsonl")
+		if err := os.MkdirAll(filepath.Dir(chemin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f, err := os.OpenFile(chemin, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString(`{"t":"` + heure + `","processus":"` + proc + `","titre":"secret"}` + "\n")
+		f.Close()
+	}
+	ecrire("2026-12-25T09:00:00+01:00", "a.exe")
+	ecrire("2026-12-25T09:01:00+01:00", "a.exe")
+	src := nouvelleFausseSante()
+	c, _, horloge, _ := nouveauSante(t, src)
+	c.dossier = dossier
+	*horloge = date16b("2026-12-25T09:05:00+01:00")
+	premier := c.EtatSante().Bilan
+	if premier == nil || premier.Applications[0].Nom != "a.exe" {
+		t.Fatalf("bilan initial : %+v", premier)
+	}
+	for i := 2; i <= 5; i++ {
+		ecrire("2026-12-25T09:0"+string(rune('0'+i))+":00+01:00", "b.exe")
+	}
+	*horloge = horloge.Add(4 * time.Minute)
+	cache := c.EtatSante().Bilan
+	if cache == nil || len(cache.Applications) == 0 || cache.Applications[0].Nom != "a.exe" {
+		t.Fatalf("bilan doit être gardé 5 min : %+v", cache)
+	}
+	*horloge = horloge.Add(2 * time.Minute)
+	frais := c.EtatSante().Bilan
+	if frais == nil || len(frais.Applications) == 0 || frais.Applications[0].Nom != "b.exe" || len(frais.Jours) != 7 {
+		t.Fatalf("bilan après 5 min doit être recalculé : %+v", frais)
 	}
 }

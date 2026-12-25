@@ -12,6 +12,7 @@ import (
 )
 
 type travailBrut struct {
+	Nom    string `json:"nom,omitempty"`
 	Soumis string `json:"soumis"`
 }
 
@@ -27,6 +28,8 @@ type imprimanteBrute struct {
 	Reseau             bool          `json:"reseau"`
 	PortTeste          bool          `json:"portTeste"`
 	PortRepond         *bool         `json:"portRepond"`
+	Hote               string        `json:"hote,omitempty"`
+	PortNum            int           `json:"portNum,omitempty"`
 }
 
 type imprimantesBrut struct {
@@ -34,8 +37,20 @@ type imprimantesBrut struct {
 		Nom  string `json:"nom"`
 		Etat string `json:"etat"`
 	} `json:"service"`
-	Imprimantes []imprimanteBrute `json:"imprimantes"`
-	Erreur      bool              `json:"erreur"`
+	Imprimantes   []imprimanteBrute `json:"imprimantes"`
+	Travaux       []travailBrut     `json:"travaux"`
+	Erreur        bool              `json:"erreur"`
+	TravauxErreur bool              `json:"travauxErreur"`
+}
+
+// normaliserNomTravail : Win32_PrintJob.Name vaut « Nom imprimante, 12 » ;
+// retirer le numéro après la DERNIÈRE virgule.
+func normaliserNomTravail(nom string) string {
+	nom = strings.TrimSpace(nom)
+	if i := strings.LastIndex(nom, ","); i >= 0 {
+		nom = strings.TrimSpace(nom[:i])
+	}
+	return nom
 }
 
 func estImprimanteVirtuelle(p imprimanteBrute) bool {
@@ -77,9 +92,6 @@ func analyserImprimantes(brut []byte, maintenant time.Time) (SectionImprimantes,
 	if err := json.Unmarshal(brut, &sortie); err != nil {
 		return SectionImprimantes{}, fmt.Errorf("réponse imprimantes illisible")
 	}
-	if sortie.Erreur {
-		return SectionImprimantes{}, fmt.Errorf("lecture des imprimantes en échec")
-	}
 	sec := SectionImprimantes{Imprimantes: []Imprimante{}, Virtuelles: []Imprimante{}}
 	etatService := strings.ToLower(strings.TrimSpace(sortie.Service.Etat))
 	switch etatService {
@@ -90,6 +102,17 @@ func analyserImprimantes(brut []byte, maintenant time.Time) (SectionImprimantes,
 		sec.ServiceImprimerieArrete = true
 	default:
 		sec.ServiceImprimerieEtat = "inconnu"
+	}
+	if sortie.Erreur {
+		if !sec.ServiceImprimerieArrete {
+			return SectionImprimantes{}, fmt.Errorf("lecture des imprimantes en échec")
+		}
+		sec.Avertissement = "Liste des imprimantes illisible : le service d'impression est arrêté."
+	}
+	if sortie.TravauxErreur {
+		sec.TravauxIllisible = true
+		sec.Avertissement = fusionAvertissement(sec.Avertissement,
+			"Lecture des travaux d'impression impossible : leur âge n'est pas vérifié.")
 	}
 	for _, p := range sortie.Imprimantes {
 		nom := propre(p.Nom)
@@ -116,9 +139,21 @@ func analyserImprimantes(brut []byte, maintenant time.Time) (SectionImprimantes,
 			erreurs = append(erreurs, msg)
 		}
 		im.Erreur = strings.Join(erreurs, ", ")
-		im.TravauxEnAttente = len(p.Jobs)
+		// Travaux : bloc par imprimante (compatibilité) + bloc global
+		// Win32_PrintJob (nom brut « Imprimante, 12 »).
+		dateTravaux := make([]time.Time, 0, len(p.Jobs))
 		for _, j := range p.Jobs {
-			t := dateISO(j.Soumis)
+			if j.Nom == "" || strings.EqualFold(normaliserNomTravail(j.Nom), nom) {
+				dateTravaux = append(dateTravaux, dateISO(j.Soumis))
+			}
+		}
+		for _, j := range sortie.Travaux {
+			if strings.EqualFold(normaliserNomTravail(j.Nom), nom) {
+				dateTravaux = append(dateTravaux, dateISO(j.Soumis))
+			}
+		}
+		im.TravauxEnAttente = len(dateTravaux)
+		for _, t := range dateTravaux {
 			if t.IsZero() {
 				continue
 			}

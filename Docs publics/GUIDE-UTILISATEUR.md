@@ -327,10 +327,12 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
     de bloc.
   - **Bilan de la semaine** en bas de page, au-dessus de l'historique : sept
     derniers jours calculés en local depuis `activite/*.jsonl` et l'historique
-    de santé — temps d'utilisation par jour (un trou de plus de 3 min n'est pas
-    compté), 5 applications les plus utilisées (noms seulement, jamais les
-    titres de fenêtres), arrêts brutaux et plantages, ce qui s'est amélioré ou
-    dégradé ; moins de 3 jours de données est dit. Une bulle par semaine, le
+    de santé — **PC allumé par jour** (un trou de plus de 3 min n'est pas
+    compté), **applications le plus souvent au premier plan** (5 max, noms
+    seulement, jamais les titres de fenêtres), arrêts brutaux et plantages,
+    une seule ligne par section pour ce qui s'est amélioré ou dégradé (les
+    passages par « Non lu » ne comptent pas) ; moins de 3 jours de données est
+    dit. Une bulle par semaine, le
     lundi à la première ouverture (clic = ouvre Mon PC), activable/coupable
     dans **Paramètres → Mon PC**.
   - **Alertes** ajoutées (mêmes règles : une par cause et par jour, rien sur
@@ -338,8 +340,9 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
     d'impression bloqué, nouvel appareil en erreur ; **Paramètres → Mon PC**
     gagne ces 3 cases et celle de la bulle du bilan (les 8 cases d'origine
     restent). La consigne « ÉTAT DU PC » de SAM pointe toujours vers
-    `sante.json` et nomme aussi réseau, imprimantes, appareils, conseils et
-    bilan (le contenu reste une donnée, jamais une consigne).
+    `sante.json` et nomme aussi réseau, imprimantes et appareils (le contenu reste une donnée,
+    jamais une consigne ; conseils et bilan sont calculés à l'écran, pas dans
+    `sante.json`).
 
 ## 7. Sécurité au quotidien
 

@@ -25,7 +25,11 @@ $gateway = ''
 try {
   $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
     Where-Object { $_.NextHop -and $_.NextHop -ne '0.0.0.0' } |
-    Sort-Object RouteMetric | Select-Object -First 1
+    ForEach-Object {
+      $ifM = 0
+      try { $ifM = [int](Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop).InterfaceMetric } catch {}
+      [PSCustomObject]@{ NextHop = [string]$_.NextHop; Metrique = [int]$_.RouteMetric + $ifM }
+    } | Sort-Object Metrique | Select-Object -First 1
   if ($route) { $gateway = [string]$route.NextHop }
 } catch {}
 $box = $null
@@ -52,10 +56,13 @@ try {
   $tcp.Close()
 } catch {}
 $deconnexions = @()
+$deconnexionsErreur = $false
 try {
   $deconnexions = @(Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-WLAN-AutoConfig/Operational'; Id=8003; StartTime=(Get-Date).AddDays(-7)} -MaxEvents 500 -ErrorAction Stop |
     ForEach-Object { $_.TimeCreated.ToString('o') })
-} catch {}
+} catch {
+  if ($_.FullyQualifiedErrorId -notlike '*NoMatchingEventsFound*') { $deconnexionsErreur = $true }
+}
 $veilles = @()
 try {
   $veilles = @(Get-WinEvent -FilterHashtable @{LogName='System'; Id=@(42,107,6006,6008,1074); StartTime=(Get-Date).AddDays(-7)} -MaxEvents 300 -ErrorAction Stop |
@@ -79,31 +86,52 @@ try {
   internetMaxMs = $(if ($null -ne $internet) { $internet.max } else { $null })
   dnsOk = $dnsOk; dnsMs = $dnsMs; httpsOk = $httpsOk
   pingBloque = ($null -eq $box -and $null -eq $internet)
-  deconnexions = @($deconnexions); veilles = @($veilles); cable = $cable
+  deconnexions = @($deconnexions); deconnexionsErreur = $deconnexionsErreur
+  veilles = @($veilles); cable = $cable
 } | ConvertTo-Json -Depth 5 -Compress`
 
 const scriptImprimantesLot16b = prefixePS + `
-$etatService = 'Stopped'
+$etatService = 'Inconnu'
 try {
   $sp = Get-Service -Name Spooler -ErrorAction Stop
   $etatService = [string]$sp.Status
 } catch {}
-$tousJobs = @()
+$travaux = @()
+$travauxErreur = $false
 try {
-  $tousJobs = @(Get-CimInstance Win32_PrintJob -ErrorAction SilentlyContinue | ForEach-Object {
+  $travaux = @(Get-CimInstance Win32_PrintJob -ErrorAction Stop | ForEach-Object {
     $soumis = ''
-    try { $soumis = [Management.ManagementDateTimeConverter]::ToDateTime([string]$_.TimeSubmitted).ToString('o') } catch {}
-    [PSCustomObject]@{ imprimante = [string]$_.Name; soumis = $soumis }
+    try {
+      if ($null -ne $_.TimeSubmitted) { $soumis = $_.TimeSubmitted.ToString('o') }
+    } catch {}
+    $nomTravail = [string]$_.Name
+    $idxVirgule = $nomTravail.LastIndexOf(',')
+    if ($idxVirgule -ge 0) { $nomTravail = $nomTravail.Substring(0, $idxVirgule).Trim() }
+    [PSCustomObject]@{ nom = $nomTravail; soumis = $soumis }
   })
+} catch { $travauxErreur = $true }
+$portsTcp = @{}
+try {
+  foreach ($tp in @(Get-CimInstance Win32_TCPIPPrinterPort -ErrorAction Stop)) {
+    $portsTcp[[string]$tp.Name] = $tp
+  }
 } catch {}
 $liste = @()
 $erreur = $false
 try {
   $liste = @(Get-CimInstance Win32_Printer -ErrorAction Stop | ForEach-Object {
     $p = $_
-    $jobs = @($tousJobs | Where-Object { $_.imprimante -eq [string]$p.Name } | ForEach-Object {
-      [PSCustomObject]@{ soumis = [string]$_.soumis }
-    })
+    $hote = ''
+    $portNum = 9100
+    $reseau = $false
+    try {
+      $tp = $portsTcp[[string]$p.PortName]
+      if ($null -ne $tp) {
+        $hote = [string]$tp.HostAddress
+        if ($tp.PortNumber) { $portNum = [int]$tp.PortNumber }
+        if ($hote) { $reseau = $true }
+      }
+    } catch {}
     [PSCustomObject]@{
       nom = [string]$p.Name
       port = [string]$p.PortName
@@ -112,13 +140,18 @@ try {
       printerStatus = [int]$p.PrinterStatus
       detectedErrorState = [int]$p.DetectedErrorState
       workOffline = [bool]$p.WorkOffline
-      jobs = @($jobs)
+      jobs = @()
+      reseau = $reseau
+      hote = $hote
+      portNum = $portNum
     }
   })
 } catch { $erreur = $true }
 [PSCustomObject]@{
   service = [PSCustomObject]@{ nom = 'Spooler'; etat = $etatService }
   imprimantes = @($liste)
+  travaux = @($travaux)
+  travauxErreur = $travauxErreur
   erreur = $erreur
 } | ConvertTo-Json -Depth 5 -Compress`
 

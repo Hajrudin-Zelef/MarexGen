@@ -75,16 +75,23 @@ func calculerConseils(etat EtatSante, ignores map[string]conseilIgnore, maintena
 		}
 	}
 
-	// Internet lent alors que le Wi-Fi est bon.
+	// Internet lent alors que le Wi-Fi (ou le câble) est bon.
 	if sectionLue(etat.Reseau.BaseSection) && etat.Reseau.InternetMs != nil {
+		estCable := etat.Reseau.Carte != nil && normaliserTypeCarte(etat.Reseau.Carte.Type) == "cable"
 		boxOk := etat.Reseau.BoxMs != nil && *etat.Reseau.BoxMs <= 50
-		signalOk := etat.Reseau.Carte == nil || etat.Reseau.Carte.SignalPourcent == nil ||
+		signalOk := estCable || etat.Reseau.Carte == nil || etat.Reseau.Carte.SignalPourcent == nil ||
 			*etat.Reseau.Carte.SignalPourcent >= 40
 		if *etat.Reseau.InternetMs > 300 && boxOk && signalOk {
+			phrase := "Internet lent alors que ton Wi-Fi est bon."
+			raison := "La box répond vite et le signal est bon : la connexion est en cause."
+			if estCable {
+				phrase = "Internet lent alors que ta connexion par câble est bonne."
+				raison = "La box répond vite : la connexion est en cause."
+			}
 			ajouter(Conseil{
 				ID:      "internet-lent",
-				Phrase:  "Internet lent alors que ton Wi-Fi est bon.",
-				Raison:  "La box répond vite et le signal est bon : la connexion est en cause.",
+				Phrase:  phrase,
+				Raison:  raison,
 				Action:  "page",
 				ClePage: "reseau",
 				Gravite: 2,
