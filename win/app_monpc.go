@@ -30,6 +30,8 @@ var pagesWindowsMonPC = map[string]string{
 	"stockage":       "ms-settings:storagesense",
 	"batterie":       "ms-settings:batterysaver",
 	"applications":   "ms-settings:appsfeatures",
+	"reseau":         "ms-settings:network-status",
+	"imprimantes":    "ms-settings:printers",
 }
 
 // monPC : le collecteur système. Sous Windows, main pose celui du
@@ -52,6 +54,16 @@ func (a *App) monPC() *systeme.Collecteur {
 		a.collecteurSysteme.Emettre = func(nom string, donnees ...any) {
 			if a.emetteur != nil {
 				a.emetteur.Emit(nom, donnees...)
+			}
+		}
+		a.collecteurSysteme.NotifierCible = func(titre, corps, cible string) {
+			if a.notifieur == nil {
+				return
+			}
+			if n, ok := a.notifieur.(interface{ NotifierCible(string, string, string) }); ok {
+				n.NotifierCible(titre, corps, cible)
+			} else {
+				a.notifieur.Notifier(titre, corps)
 			}
 		}
 	}
@@ -118,4 +130,14 @@ func (a *App) MonPCDefinirReglagesAlertes(r systeme.ReglagesAlertesSante) system
 		return systeme.ReglagesAlertesSante{}
 	}
 	return a.monPC().DefinirReglagesAlertes(r)
+}
+
+// MonPCIgnorerConseil : masque un conseil 30 jours (sauf gravité en hausse)
+// et rend l'état à jour. Coffre verrouillé : rien n'est écrit.
+func (a *App) MonPCIgnorerConseil(id string) systeme.EtatSante {
+	if a.coffreVerrouille() {
+		return a.MonPCEtat()
+	}
+	a.monPC().IgnorerConseil(id)
+	return a.MonPCEtat()
 }

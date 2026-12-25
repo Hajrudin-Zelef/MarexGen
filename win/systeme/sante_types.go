@@ -18,19 +18,23 @@ package systeme
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 )
 
 // Clés des sections, dans l'ordre d'affichage par défaut. L'écran trie
 // rouges d'abord, puis orange, à partir du niveau de chaque section.
 const (
-	CleMaj       = "maj"
-	CleApplis    = "applis"
-	CleSecurite  = "securite"
-	CleDisque    = "disque"
-	CleBatterie  = "batterie"
-	ClePlantages = "plantages"
-	ClePlace     = "place"
+	CleMaj         = "maj"
+	CleApplis      = "applis"
+	CleSecurite    = "securite"
+	CleDisque      = "disque"
+	CleBatterie    = "batterie"
+	ClePlantages   = "plantages"
+	CleReseau      = "reseau"
+	CleImprimantes = "imprimantes"
+	CleAppareils   = "appareils"
+	ClePlace       = "place"
 )
 
 var sectionsSante = []struct {
@@ -39,11 +43,14 @@ var sectionsSante = []struct {
 	delaiMax time.Duration
 }{
 	{CleMaj, "Mises à jour Windows", 12 * time.Hour, 120 * time.Second},
-	{CleApplis, "Applications", 12 * time.Hour, 60 * time.Second},
+	{CleApplis, "Applications", 12 * time.Hour, 3 * time.Minute},
 	{CleSecurite, "Sécurité", time.Hour, 60 * time.Second},
 	{CleDisque, "Disque", 6 * time.Hour, 60 * time.Second},
 	{CleBatterie, "Batterie", 6 * time.Hour, 90 * time.Second},
 	{ClePlantages, "Plantages", time.Hour, 120 * time.Second},
+	{CleReseau, "Réseau", time.Hour, 45 * time.Second},
+	{CleImprimantes, "Imprimantes", time.Hour, 45 * time.Second},
+	{CleAppareils, "Appareils", 12 * time.Hour, 60 * time.Second},
 	{ClePlace, "Place occupée", 7 * 24 * time.Hour, 10 * time.Minute},
 }
 
@@ -69,6 +76,9 @@ type SourceSante interface {
 	DisquesPhysiques(ctx context.Context) ([]byte, error)
 	Batterie(ctx context.Context) ([]byte, error)
 	Plantages(ctx context.Context) ([]byte, error)
+	Reseau(ctx context.Context) ([]byte, error)
+	Imprimantes(ctx context.Context) ([]byte, error)
+	Appareils(ctx context.Context) ([]byte, error)
 	// PleinEcran : vrai si une appli plein écran / présentation est au
 	// premier plan (relevé automatique reporté). Erreur = inconnu, on
 	// relève quand même.
@@ -234,6 +244,116 @@ type SectionPlantages struct {
 	CausesPossibles  []string `json:"causesPossibles,omitempty"`
 }
 
+// CarteReseau : carte active seulement (type, débit, signal, bande, canal).
+// Jamais de nom de Wi-Fi, d'adresse IP ni de MAC.
+type CarteReseau struct {
+	Type           string `json:"type"` // "wifi" | "cable"
+	DebitMbps      *int   `json:"debitMbps,omitempty"`
+	SignalPourcent *int   `json:"signalPourcent,omitempty"`
+	Bande          string `json:"bande,omitempty"`
+	Canal          *int   `json:"canal,omitempty"`
+}
+
+// SectionReseau : réseau (toutes les heures). Les mesures de ping sont des
+// moyennes/maximaux sur 4 essais ; DNS et HTTPS sont testés séparément.
+type SectionReseau struct {
+	BaseSection
+	Carte               *CarteReseau `json:"carte,omitempty"`
+	LocalisationRefusee bool         `json:"localisationRefusee,omitempty"`
+	BoxMs               *float64     `json:"boxMs,omitempty"`
+	BoxMaxMs            *float64     `json:"boxMaxMs,omitempty"`
+	InternetMs          *float64     `json:"internetMs,omitempty"`
+	InternetMaxMs       *float64     `json:"internetMaxMs,omitempty"`
+	DnsOk               bool         `json:"dnsOk"`
+	DnsMs               *float64     `json:"dnsMs,omitempty"`
+	HttpsOk             bool         `json:"httpsOk"`
+	MesureBloquee       bool         `json:"mesureBloquee,omitempty"`
+	Deconnexions7Jours  int          `json:"deconnexions7Jours"`
+	Probleme            string       `json:"probleme,omitempty"` // "wifi" | "connexion"
+	AucuneConnexion     bool         `json:"aucuneConnexion,omitempty"`
+}
+
+// TravailImpression : âge d'un travail en attente (jamais son titre).
+type Imprimante struct {
+	Nom                      string `json:"nom"`
+	Virtuelle                bool   `json:"virtuelle"`
+	ParDefaut                bool   `json:"parDefaut"`
+	Reseau                   bool   `json:"reseau,omitempty"`
+	PortTeste                bool   `json:"portTeste,omitempty"`
+	PortRepond               *bool  `json:"portRepond,omitempty"`
+	Erreur                   string `json:"erreur,omitempty"`
+	TravauxEnAttente         int    `json:"travauxEnAttente"`
+	TravailPlusAncienMinutes int    `json:"travailPlusAncienMinutes,omitempty"`
+}
+
+// SectionImprimantes : service d'impression, imprimantes réelles et virtuelles.
+type SectionImprimantes struct {
+	BaseSection
+	ServiceImprimerieEtat   string       `json:"serviceEtat"` // "en cours" | "arrêté" | "inconnu"
+	ServiceImprimerieArrete bool         `json:"serviceArrete,omitempty"`
+	ParDefaut               string       `json:"parDefaut,omitempty"`
+	Imprimantes             []Imprimante `json:"imprimantes"`
+	Virtuelles              []Imprimante `json:"virtuelles"`
+	TravailBloque           bool         `json:"travailBloque,omitempty"`
+}
+
+// AppareilErreur : appareil dont ConfigManagerErrorCode != 0 (45 ignoré,
+// 22 en simple information).
+type AppareilErreur struct {
+	Nom         string `json:"nom"`
+	Code        int    `json:"code"`
+	Phrase      string `json:"phrase"`
+	Information bool   `json:"information,omitempty"`
+}
+
+// SectionAppareils : appareils en erreur (toutes les 12 h, orange au plus).
+type SectionAppareils struct {
+	BaseSection
+	Appareils []AppareilErreur `json:"appareils"`
+}
+
+// Conseil : conseil écrit dans le code (jamais par le modèle), tiré d'une
+// section lue. Action = "page" (ClePage) ou "sam" (Question).
+type Conseil struct {
+	ID       string `json:"id"`
+	Phrase   string `json:"phrase"`
+	Raison   string `json:"raison"`
+	Action   string `json:"action"`
+	ClePage  string `json:"clePage,omitempty"`
+	Question string `json:"question,omitempty"`
+	Gravite  int    `json:"gravite"`
+}
+
+type conseilIgnore struct {
+	Date    time.Time `json:"date"`
+	Gravite int       `json:"gravite"`
+}
+
+// BilanSemaine : bilan local des 7 derniers jours (noms d'applications
+// seulement, jamais les titres de fenêtres).
+type JourUsage struct {
+	Date    string `json:"date"`
+	Minutes int    `json:"minutes"`
+}
+
+type AppliUsage struct {
+	Nom     string `json:"nom"`
+	Minutes int    `json:"minutes"`
+}
+
+type BilanSemaine struct {
+	Debut         string       `json:"debut"`
+	Fin           string       `json:"fin"`
+	Jours         []JourUsage  `json:"jours"`
+	Applications  []AppliUsage `json:"applications"`
+	ArretsBrutaux int          `json:"arretsBrutaux"`
+	Plantages     int          `json:"plantages"`
+	Ameliorations []string     `json:"ameliorations"`
+	Degradations  []string     `json:"degradations"`
+	JoursDonnees  int          `json:"joursDonnees"`
+	Avertissement string       `json:"avertissement,omitempty"`
+}
+
 // ElementPlace : un poste de place occupée. Nom relatif seulement,
 // jamais de chemin personnel complet.
 type ElementPlace struct {
@@ -280,22 +400,27 @@ type ChangementEtat struct {
 // <données>/systeme/reglages-alertes-sante.json (le moteur doit les
 // lire pont arrêté). Défaut : toutes les alertes actives.
 type ReglagesAlertesSante struct {
-	ToutCouper           bool `json:"toutCouper"`
-	AucunAntivirus       bool `json:"aucunAntivirus"`
-	PareFeuCoupe         bool `json:"pareFeuCoupe"`
-	DisqueNonSain        bool `json:"disqueNonSain"`
-	EcranBleu            bool `json:"ecranBleu"`
-	ArretsBrutaux        bool `json:"arretsBrutaux"`        // 3 en 7 jours
-	RedemarrageEnAttente bool `json:"redemarrageEnAttente"` // depuis 3 jours
-	MajSecurite          bool `json:"majSecurite"`          // depuis 7 jours
-	AppliPlantee         bool `json:"appliPlantee"`         // 5 fois en 7 jours
+	ToutCouper              bool `json:"toutCouper"`
+	AucunAntivirus          bool `json:"aucunAntivirus"`
+	PareFeuCoupe            bool `json:"pareFeuCoupe"`
+	DisqueNonSain           bool `json:"disqueNonSain"`
+	EcranBleu               bool `json:"ecranBleu"`
+	ArretsBrutaux           bool `json:"arretsBrutaux"`           // 3 en 7 jours
+	RedemarrageEnAttente    bool `json:"redemarrageEnAttente"`    // depuis 3 jours
+	MajSecurite             bool `json:"majSecurite"`             // depuis 7 jours
+	AppliPlantee            bool `json:"appliPlantee"`            // 5 fois en 7 jours
+	ImprimanteService       bool `json:"imprimanteService"`       // service d'impression arrêté
+	TravailImpressionBloque bool `json:"travailImpressionBloque"` // travail bloqué > 15 min
+	AppareilEnErreur        bool `json:"appareilEnErreur"`        // nouvel appareil en erreur
+	BilanSemaineBulle       bool `json:"bilanSemaineBulle"`       // bulle du lundi
 }
 
 func reglagesAlertesDefaut() ReglagesAlertesSante {
 	return ReglagesAlertesSante{
 		AucunAntivirus: true, PareFeuCoupe: true, DisqueNonSain: true,
 		EcranBleu: true, ArretsBrutaux: true, RedemarrageEnAttente: true,
-		MajSecurite: true, AppliPlantee: true,
+		MajSecurite: true, AppliPlantee: true, ImprimanteService: true,
+		TravailImpressionBloque: true, AppareilEnErreur: true, BilanSemaineBulle: true,
 	}
 }
 
@@ -311,16 +436,21 @@ type EtatSante struct {
 	Verrouille bool          `json:"verrouille,omitempty"` // DTO seulement, jamais persisté vrai
 	Sections   []BaseSection `json:"sections"`
 
-	Maj       SectionMaj       `json:"maj"`
-	Applis    SectionApplis    `json:"applis"`
-	Securite  SectionSecurite  `json:"securite"`
-	Disque    SectionDisque    `json:"disque"`
-	Batterie  SectionBatterie  `json:"batterie"`
-	Plantages SectionPlantages `json:"plantages"`
-	Place     SectionPlace     `json:"place"`
+	Maj         SectionMaj         `json:"maj"`
+	Applis      SectionApplis      `json:"applis"`
+	Securite    SectionSecurite    `json:"securite"`
+	Disque      SectionDisque      `json:"disque"`
+	Batterie    SectionBatterie    `json:"batterie"`
+	Plantages   SectionPlantages   `json:"plantages"`
+	Reseau      SectionReseau      `json:"reseau"`
+	Imprimantes SectionImprimantes `json:"imprimantes"`
+	Appareils   SectionAppareils   `json:"appareils"`
+	Place       SectionPlace       `json:"place"`
 
 	Historique []ChangementEtat      `json:"historique"`
 	Reglages   *ReglagesAlertesSante `json:"reglages,omitempty"` // DTO seulement
+	Conseils   []Conseil             `json:"conseils,omitempty"` // DTO seulement
+	Bilan      *BilanSemaine         `json:"bilan,omitempty"`    // DTO seulement
 }
 
 // etatSanteInitial : avant tout relevé, tout est inconnu (jamais vert).
@@ -343,6 +473,12 @@ func etatSanteInitial() EtatSante {
 			e.Batterie = SectionBatterie{BaseSection: base}
 		case ClePlantages:
 			e.Plantages = SectionPlantages{BaseSection: base, Applis: []AppliPlantee{}, Arrets: []ArretBrutal{}}
+		case CleReseau:
+			e.Reseau = SectionReseau{BaseSection: base}
+		case CleImprimantes:
+			e.Imprimantes = SectionImprimantes{BaseSection: base, Imprimantes: []Imprimante{}, Virtuelles: []Imprimante{}}
+		case CleAppareils:
+			e.Appareils = SectionAppareils{BaseSection: base, Appareils: []AppareilErreur{}}
 		case ClePlace:
 			e.Place = SectionPlace{BaseSection: base, Elements: []ElementPlace{}, AppDataTop: []DossierPlace{}}
 		}
@@ -366,6 +502,12 @@ func (e *EtatSante) baseDe(cle string) *BaseSection {
 		return &e.Batterie.BaseSection
 	case ClePlantages:
 		return &e.Plantages.BaseSection
+	case CleReseau:
+		return &e.Reseau.BaseSection
+	case CleImprimantes:
+		return &e.Imprimantes.BaseSection
+	case CleAppareils:
+		return &e.Appareils.BaseSection
 	case ClePlace:
 		return &e.Place.BaseSection
 	}
@@ -409,10 +551,19 @@ func (e *EtatSante) calculerGeneral() {
 	switch {
 	case len(rouges) > 0:
 		e.Niveau = "rouge"
-		e.Phrase = "Un point demande ton attention tout de suite : " + joindreFr(rouges) + "."
+		if len(rouges) == 1 {
+			e.Phrase = "Un point demande ton attention tout de suite : " + joindreFr(rouges) + "."
+		} else {
+			e.Phrase = fmt.Sprintf("%d points demandent ton attention tout de suite : %s.",
+				len(rouges), joindreFr(rouges))
+		}
 	case len(oranges) > 0:
 		e.Niveau = "orange"
-		e.Phrase = "Quelques points à regarder : " + joindreFr(oranges) + "."
+		if len(oranges) == 1 {
+			e.Phrase = "Un point à regarder : " + joindreFr(oranges) + "."
+		} else {
+			e.Phrase = fmt.Sprintf("%d points à regarder : %s.", len(oranges), joindreFr(oranges))
+		}
 		if len(inconnues) > 0 {
 			e.Phrase += " Et je n'ai pas pu tout vérifier (" + joindreFr(inconnues) + ")."
 		}

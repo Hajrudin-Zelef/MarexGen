@@ -46,6 +46,14 @@ type interneSante struct {
 	EcranBleuAlerte     string            `json:"ecranBleuAlerte,omitempty"`
 	ArretsAlerte        string            `json:"arretsAlerte,omitempty"`
 	ApplisAlerte        map[string]string `json:"applisAlerte,omitempty"`
+	// Lot 16B : essai rapide winget unique après un premier délai de 3 min ;
+	// signatures des appareils en erreur (pour « nouvel appareil ») ;
+	// conseils ignorés 30 jours ; bulle du bilan déjà montrée (date du lundi).
+	ApplisReessaiRapide bool                     `json:"applisReessaiRapide,omitempty"`
+	AppareilsInitialise bool                     `json:"appareilsInitialise,omitempty"`
+	AppareilsAlerte     map[string]string        `json:"appareilsAlerte,omitempty"`
+	ConseilsIgnores     map[string]conseilIgnore `json:"conseilsIgnores,omitempty"`
+	DerniereBulleBilan  string                   `json:"derniereBulleBilan,omitempty"`
 }
 
 // racinePlace : un poste de place à mesurer (chemin réel, jamais
@@ -64,6 +72,8 @@ type champsSante struct {
 	// Emettre : événement vers l'écran (« monpc:maj », niveau seul ;
 	// l'écran relit l'état par le binding, gardé par le coffre).
 	Emettre func(nom string, donnees ...any)
+	// NotifierCible : bulle avec cible de clic (ex. « monpc ») ; nil = notifier.
+	NotifierCible func(titre, corps, cible string)
 
 	delaiPremierSante time.Duration
 	intervalleSante   time.Duration
@@ -128,6 +138,7 @@ func (c *Collecteur) boucleSante(stop <-chan struct{}) {
 	}
 	for {
 		c.sansPanique("santé", func() {
+			c.verifierBilanSemaine()
 			if dues := c.sectionsDues(); len(dues) > 0 && c.peutReleverAuto() {
 				c.lancerReleve(dues, false)
 			}
@@ -199,6 +210,18 @@ func (c *Collecteur) sectionsDues() []string {
 			dernierEssai := b.EssaiLe
 			if dernierEssai.IsZero() {
 				dernierEssai = b.ReleveLe
+			}
+			if s.cle == CleApplis {
+				c.santeMu.Lock()
+				c.chargerInterneVerrouille()
+				rapide := c.interne.ApplisReessaiRapide
+				c.santeMu.Unlock()
+				if rapide {
+					if maintenant.Sub(dernierEssai) >= 5*time.Minute {
+						dues = append(dues, s.cle)
+					}
+					continue
+				}
 			}
 			if maintenant.Sub(dernierEssai) >= time.Hour {
 				dues = append(dues, s.cle)
@@ -292,6 +315,17 @@ func (c *Collecteur) releverSection(cle string) {
 	ctx, annuler := context.WithTimeout(c.ctxSante, delai)
 	defer annuler()
 	maintenant := c.maintenant()
+	essaiRapideWinget := false
+	if cle == CleApplis {
+		c.santeMu.Lock()
+		c.chargerInterneVerrouille()
+		if c.interne.ApplisReessaiRapide {
+			essaiRapideWinget = true
+			c.interne.ApplisReessaiRapide = false
+			c.sauverInterne()
+		}
+		c.santeMu.Unlock()
+	}
 	err := c.lireSection(ctx, cle, maintenant)
 	if c.ctxSante.Err() != nil {
 		return // fermeture : pas une erreur de section
@@ -299,6 +333,13 @@ func (c *Collecteur) releverSection(cle string) {
 	if err != nil {
 		raison := raisonSection(err, delai)
 		log.Printf("santé du PC : section %s : %v", cle, err)
+		if cle == CleApplis && errors.Is(err, context.DeadlineExceeded) && !essaiRapideWinget {
+			c.santeMu.Lock()
+			c.chargerInterneVerrouille()
+			c.interne.ApplisReessaiRapide = true
+			c.sauverInterne()
+			c.santeMu.Unlock()
+		}
 		c.santeMu.Lock()
 		c.chargerEtat()
 		if b := c.etatSante.baseDe(cle); b != nil {
@@ -478,6 +519,49 @@ func (c *Collecteur) lireSection(ctx context.Context, cle string, maintenant tim
 			e.Plantages = sec
 			e.Plantages.BaseSection = fusionBase(base, sec.BaseSection, maintenant)
 		})
+	case CleReseau:
+		brut, err := src.Reseau(ctx)
+		if err != nil {
+			return err
+		}
+		sec, err := analyserReseau(brut, maintenant)
+		if err != nil {
+			return err
+		}
+		c.rangerSection(cle, maintenant, func(e *EtatSante) {
+			base := e.Reseau.BaseSection
+			e.Reseau = sec
+			e.Reseau.BaseSection = fusionBase(base, sec.BaseSection, maintenant)
+		})
+	case CleImprimantes:
+		brut, err := src.Imprimantes(ctx)
+		if err != nil {
+			return err
+		}
+		sec, err := analyserImprimantes(brut, maintenant)
+		if err != nil {
+			return err
+		}
+		c.rangerSection(cle, maintenant, func(e *EtatSante) {
+			base := e.Imprimantes.BaseSection
+			e.Imprimantes = sec
+			e.Imprimantes.BaseSection = fusionBase(base, sec.BaseSection, maintenant)
+		})
+	case CleAppareils:
+		brut, err := src.Appareils(ctx)
+		if err != nil {
+			return err
+		}
+		sec, err := analyserAppareils(brut)
+		if err != nil {
+			return err
+		}
+		c.initialiserSignaturesAppareils(sec)
+		c.rangerSection(cle, maintenant, func(e *EtatSante) {
+			base := e.Appareils.BaseSection
+			e.Appareils = sec
+			e.Appareils.BaseSection = fusionBase(base, sec.BaseSection, maintenant)
+		})
 	default:
 		return fmt.Errorf("section inconnue %q", cle)
 	}
@@ -518,6 +602,46 @@ func (c *Collecteur) initialiserSignaturesPlantages(sec SectionPlantages) {
 		c.interne.ApplisAlerte[a.Nom] = a.DerniereDate.Format(time.RFC3339)
 	}
 	c.sauverInterne()
+}
+
+// initialiserSignaturesAppareils : au premier relevé complet des appareils,
+// enregistrer les erreurs présentes sans alerter ; ensuite seules les
+// nouvelles erreurs ou un code changé alertent. Un appareil revenu à la
+// normale sort de la mémoire (une nouvelle panne alertera).
+func (c *Collecteur) initialiserSignaturesAppareils(sec SectionAppareils) {
+	c.santeMu.Lock()
+	defer c.santeMu.Unlock()
+	c.chargerInterneVerrouille()
+	if !c.interne.AppareilsInitialise {
+		c.interne.AppareilsInitialise = true
+		c.interne.AppareilsAlerte = map[string]string{}
+		for _, a := range sec.Appareils {
+			if !a.Information {
+				c.interne.AppareilsAlerte[a.Nom] = fmt.Sprintf("%d:%s", a.Code, a.Nom)
+			}
+		}
+		c.sauverInterne()
+		return
+	}
+	if c.interne.AppareilsAlerte == nil {
+		c.interne.AppareilsAlerte = map[string]string{}
+	}
+	presents := map[string]bool{}
+	for _, a := range sec.Appareils {
+		if !a.Information {
+			presents[a.Nom] = true
+		}
+	}
+	change := false
+	for nom := range c.interne.AppareilsAlerte {
+		if !presents[nom] {
+			delete(c.interne.AppareilsAlerte, nom)
+			change = true
+		}
+	}
+	if change {
+		c.sauverInterne()
+	}
 }
 
 // fusionBase : garde cle/nom, prend niveau/phrase/erreur/present du
@@ -583,11 +707,27 @@ func (c *Collecteur) purgerHistorique(maintenant time.Time) {
 
 // raisonSection : raison d'échec en français, sans chemin ni nom
 // d'utilisateur (le détail technique reste dans le journal local).
+func dureeDelaiLisible(d time.Duration) string {
+	if d >= time.Minute {
+		total := int((d + 30*time.Second) / time.Minute)
+		return pluriel(total, "minute", "minutes")
+	}
+	if d >= time.Second {
+		total := int((d + 500*time.Millisecond) / time.Second)
+		return pluriel(total, "seconde", "secondes")
+	}
+	if d >= time.Millisecond {
+		total := int((d + 500*time.Microsecond) / time.Millisecond)
+		return pluriel(total, "milliseconde", "millisecondes")
+	}
+	return "un instant"
+}
+
 func raisonSection(err error, delai time.Duration) string {
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return fmt.Sprintf("Délai dépassé (%s) : Windows n'a pas répondu à temps pour cette partie.",
-			delai.Round(time.Second))
+			dureeDelaiLisible(delai))
 	case errors.Is(err, context.Canceled):
 		return "Relevé interrompu."
 	default:
@@ -619,6 +759,10 @@ func (c *Collecteur) EtatSante() EtatSante {
 	reglages := c.chargerReglages()
 	etat.Reglages = &reglages
 	etat.calculerGeneral()
+	c.chargerInterneVerrouille()
+	etat.Conseils = calculerConseils(etat, c.interne.ConseilsIgnores, c.maintenant())
+	bilan := construireBilan(c.dossier, etat, c.maintenant())
+	etat.Bilan = &bilan
 	return etat
 }
 
@@ -651,6 +795,17 @@ func (c *Collecteur) chargerEtat() {
 		etat.Historique = []ChangementEtat{}
 	}
 	etat.Reglages = nil
+	etat.Conseils = nil
+	etat.Bilan = nil
+	if etat.Imprimantes.Imprimantes == nil {
+		etat.Imprimantes.Imprimantes = []Imprimante{}
+	}
+	if etat.Imprimantes.Virtuelles == nil {
+		etat.Imprimantes.Virtuelles = []Imprimante{}
+	}
+	if etat.Appareils.Appareils == nil {
+		etat.Appareils.Appareils = []AppareilErreur{}
+	}
 	etat.EnCours = false
 	etat.Verrouille = false
 	c.etatSante = etat
@@ -662,6 +817,8 @@ func (c *Collecteur) chargerEtat() {
 func (c *Collecteur) sauverEtat() {
 	etat := c.etatSante
 	etat.Reglages = nil
+	etat.Conseils = nil
+	etat.Bilan = nil
 	etat.EnCours = false
 	etat.Verrouille = false
 	etat.calculerGeneral()
@@ -745,6 +902,65 @@ func (c *Collecteur) DefinirReglagesAlertes(r ReglagesAlertesSante) ReglagesAler
 	return c.reglages
 }
 
+// IgnorerConseil : masque un conseil 30 jours (sauf gravité en hausse) et
+// rend l'état à jour. Le moteur persiste la décision dans sante-interne.json.
+func (c *Collecteur) IgnorerConseil(id string) EtatSante {
+	etat := c.EtatSante()
+	grav := 0
+	trouve := false
+	for _, co := range etat.Conseils {
+		if co.ID == id {
+			grav = co.Gravite
+			trouve = true
+			break
+		}
+	}
+	if trouve {
+		c.santeMu.Lock()
+		c.chargerInterneVerrouille()
+		if c.interne.ConseilsIgnores == nil {
+			c.interne.ConseilsIgnores = map[string]conseilIgnore{}
+		}
+		c.interne.ConseilsIgnores[id] = conseilIgnore{Date: c.maintenant(), Gravite: grav}
+		c.sauverInterne()
+		c.santeMu.Unlock()
+	}
+	return c.EtatSante()
+}
+
+// verifierBilanSemaine : une bulle par semaine, le lundi, à la première
+// ouverture (coffre déverrouillé, réglage actif). Cible de clic « monpc ».
+func (c *Collecteur) verifierBilanSemaine() {
+	if !c.deverrouilleSante() || c.fermeSante.Load() {
+		return
+	}
+	reglages := c.ReglagesAlertes()
+	if !reglages.BilanSemaineBulle {
+		return
+	}
+	maintenant := c.maintenant()
+	if maintenant.Weekday() != time.Monday {
+		return
+	}
+	cle := maintenant.Format("2006-01-02")
+	c.santeMu.Lock()
+	c.chargerInterneVerrouille()
+	if c.interne.DerniereBulleBilan == cle {
+		c.santeMu.Unlock()
+		return
+	}
+	c.interne.DerniereBulleBilan = cle
+	c.sauverInterne()
+	c.santeMu.Unlock()
+	titre := "Mon PC — bilan de la semaine"
+	corps := "Ton bilan de la semaine est prêt dans Mon PC."
+	if c.NotifierCible != nil {
+		c.NotifierCible(titre, corps, "monpc")
+	} else if c.notifier != nil {
+		c.notifier(titre, corps)
+	}
+}
+
 // ── alertes « Mon PC » (lot 8 : une par cause et par jour) ───────────────────
 
 func (c *Collecteur) evaluerAlertesSante() {
@@ -798,53 +1014,83 @@ func (c *Collecteur) evaluerAlertesSante() {
 	// affichés n'ont pas de signatures de référence, rien n'alerte.
 	// Relevé partiel (une partie du journal illisible) : les
 	// alertes de plantage ne s'évaluent que sur un relevé complet.
-	if !interne.PlantagesInitialise ||
-		etat.Plantages.ApplisIllisible || etat.Plantages.SystemeIllisible {
-		return
-	}
-	if reglages.EcranBleu {
-		for _, a := range etat.Plantages.Arrets {
-			if a.EcranBleu {
-				signature := a.Date.Format(time.RFC3339)
-				if interne.EcranBleuAlerte != signature {
-					// Signature enregistrée seulement si l'alerte
-					// est vraiment partie (pas bloquée par la
-					// limite d'une par jour).
-					if c.alerter("sante-ecran-bleu", "Mon PC : écran bleu",
-						"Windows a planté avec un écran bleu le "+
-							a.Date.Format("02/01 à 15:04")+".") {
-						interne.EcranBleuAlerte = signature
-						sauver = true
+	if interne.PlantagesInitialise &&
+		!etat.Plantages.ApplisIllisible && !etat.Plantages.SystemeIllisible {
+		if reglages.EcranBleu {
+			for _, a := range etat.Plantages.Arrets {
+				if a.EcranBleu {
+					signature := a.Date.Format(time.RFC3339)
+					if interne.EcranBleuAlerte != signature {
+						// Signature enregistrée seulement si l'alerte
+						// est vraiment partie (pas bloquée par la
+						// limite d'une par jour).
+						if c.alerter("sante-ecran-bleu", "Mon PC : écran bleu",
+							"Windows a planté avec un écran bleu le "+
+								a.Date.Format("02/01 à 15:04")+".") {
+							interne.EcranBleuAlerte = signature
+							sauver = true
+						}
+					}
+					break // arrets triés du plus récent au plus ancien
+				}
+			}
+		}
+		if reglages.ArretsBrutaux && etat.Plantages.Arrets7Jours >= 3 && len(etat.Plantages.Arrets) > 0 {
+			signature := etat.Plantages.Arrets[0].Date.Format(time.RFC3339)
+			if interne.ArretsAlerte != signature {
+				if c.alerter("sante-arrets-brutaux", "Mon PC : arrêts brutaux répétés",
+					fmt.Sprintf("%d arrêts brutaux en 7 jours.", etat.Plantages.Arrets7Jours)) {
+					interne.ArretsAlerte = signature
+					sauver = true
+				}
+			}
+		}
+		if reglages.AppliPlantee {
+			if interne.ApplisAlerte == nil {
+				interne.ApplisAlerte = map[string]string{}
+			}
+			for _, a := range etat.Plantages.Applis {
+				if a.Nombre7Jours >= 5 {
+					signature := a.DerniereDate.Format(time.RFC3339)
+					if interne.ApplisAlerte[a.Nom] != signature {
+						if c.alerter("sante-appli-plantee:"+strings.ToLower(a.Nom),
+							"Mon PC : application qui plante souvent",
+							fmt.Sprintf("%s a planté %d fois en 7 jours.", a.Nom, a.Nombre7Jours)) {
+							interne.ApplisAlerte[a.Nom] = signature
+							sauver = true
+						}
 					}
 				}
-				break // arrets triés du plus récent au plus ancien
 			}
 		}
 	}
-	if reglages.ArretsBrutaux && etat.Plantages.Arrets7Jours >= 3 && len(etat.Plantages.Arrets) > 0 {
-		signature := etat.Plantages.Arrets[0].Date.Format(time.RFC3339)
-		if interne.ArretsAlerte != signature {
-			if c.alerter("sante-arrets-brutaux", "Mon PC : arrêts brutaux répétés",
-				fmt.Sprintf("%d arrêts brutaux en 7 jours.", etat.Plantages.Arrets7Jours)) {
-				interne.ArretsAlerte = signature
-				sauver = true
-			}
-		}
+	// Lot 16B : alertes imprimantes et appareils (mêmes règles : une par
+	// cause et par jour ; rien sur les faits du premier relevé global).
+	if reglages.ImprimanteService && etat.Imprimantes.ServiceImprimerieArrete &&
+		etat.Imprimantes.Erreur == "" && !etat.Imprimantes.ReleveLe.IsZero() {
+		c.alerter("sante-imprimante-service", "Mon PC : service d'impression arrêté",
+			"Le service d'impression est arrêté : Windows ne peut pas imprimer.")
 	}
-	if reglages.AppliPlantee {
-		if interne.ApplisAlerte == nil {
-			interne.ApplisAlerte = map[string]string{}
+	if reglages.TravailImpressionBloque && etat.Imprimantes.TravailBloque &&
+		etat.Imprimantes.Erreur == "" && !etat.Imprimantes.ReleveLe.IsZero() {
+		c.alerter("sante-impression-bloquee", "Mon PC : travail d'impression bloqué",
+			"Un travail d'impression est bloqué depuis plus de 15 min.")
+	}
+	if reglages.AppareilEnErreur && interne.AppareilsInitialise && etat.Appareils.Erreur == "" {
+		if interne.AppareilsAlerte == nil {
+			interne.AppareilsAlerte = map[string]string{}
 		}
-		for _, a := range etat.Plantages.Applis {
-			if a.Nombre7Jours >= 5 {
-				signature := a.DerniereDate.Format(time.RFC3339)
-				if interne.ApplisAlerte[a.Nom] != signature {
-					if c.alerter("sante-appli-plantee:"+strings.ToLower(a.Nom),
-						"Mon PC : application qui plante souvent",
-						fmt.Sprintf("%s a planté %d fois en 7 jours.", a.Nom, a.Nombre7Jours)) {
-						interne.ApplisAlerte[a.Nom] = signature
-						sauver = true
-					}
+		for _, a := range etat.Appareils.Appareils {
+			if a.Information {
+				continue
+			}
+			signature := fmt.Sprintf("%d:%s", a.Code, a.Nom)
+			if interne.AppareilsAlerte[a.Nom] != signature {
+				if c.alerter("sante-appareil:"+strings.ToLower(a.Nom),
+					"Mon PC : appareil en erreur",
+					fmt.Sprintf("%s est en erreur (code %d).", a.Nom, a.Code)) {
+					interne.AppareilsAlerte[a.Nom] = signature
+					sauver = true
 				}
 			}
 		}
@@ -855,6 +1101,7 @@ func (c *Collecteur) evaluerAlertesSante() {
 		c.interne.EcranBleuAlerte = interne.EcranBleuAlerte
 		c.interne.ArretsAlerte = interne.ArretsAlerte
 		c.interne.ApplisAlerte = interne.ApplisAlerte
+		c.interne.AppareilsAlerte = interne.AppareilsAlerte
 		c.sauverInterne()
 		c.santeMu.Unlock()
 	}
@@ -889,11 +1136,11 @@ func racinesPlaceWindows() []racinePlace {
 	var liste []racinePlace
 	if temp := os.TempDir(); temp != "" {
 		liste = append(liste, racinePlace{cle: "temp", nom: "Fichiers temporaires", chemin: temp,
-			nettoyable: true, note: "se nettoie sans risque par Paramètres > Stockage"})
+			nettoyable: true, note: "par Paramètres > Stockage"})
 	}
 	liste = append(liste, racinePlace{cle: "corbeille", nom: "Corbeille",
 		chemin: filepath.Join(racine, "$Recycle.Bin"), nettoyable: true,
-		note: "se vide sans risque par Paramètres > Stockage"})
+		note: "par Paramètres > Stockage"})
 	if profil := os.Getenv("USERPROFILE"); profil != "" {
 		liste = append(liste, racinePlace{cle: "telechargements", nom: "Téléchargements",
 			chemin: filepath.Join(profil, "Downloads"),
@@ -907,10 +1154,10 @@ func racinesPlaceWindows() []racinePlace {
 	liste = append(liste,
 		racinePlace{cle: "windows-old", nom: "Windows.old",
 			chemin: filepath.Join(racine, "Windows.old"), nettoyable: true,
-			note: "ancienne version de Windows, se retire par Paramètres > Stockage"},
+			note: "ancienne version de Windows, par Paramètres > Stockage"},
 		racinePlace{cle: "cache-maj", nom: "Cache des mises à jour",
 			chemin:     filepath.Join(os.Getenv("SystemRoot"), "SoftwareDistribution", "Download"),
-			nettoyable: true, note: "se nettoie sans risque par Paramètres > Stockage"},
+			nettoyable: true, note: "par Paramètres > Stockage"},
 	)
 	return liste
 }

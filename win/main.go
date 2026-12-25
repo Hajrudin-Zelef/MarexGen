@@ -167,7 +167,12 @@ func main() {
 			runtime.Quit(ctx) // → OnShutdown actuel, inchangé
 		}
 	}
-	poserClicBulle(afficher)
+	poserClicBulle(func(args string) {
+		afficher()
+		if args == "monpc" {
+			relais.Emit("monpc:ouvrir")
+		}
+	})
 	// Mode compact : runtime fenêtre, dossier de fenetre.json (même dossier
 	// que pont.log), Réduire = même cacher() que l'icône, bascule auto.
 	app.fenetreRuntime = &fenetreWails{relais: relais}
@@ -234,6 +239,16 @@ func main() {
 		// l'écran (« monpc:maj », niveau seul).
 		collecteur.Deverrouille = func() bool { return !app.coffreVerrouille() }
 		collecteur.Emettre = relais.Emit
+		collecteur.NotifierCible = func(titre, corps, cible string) {
+			if app.notifieur == nil {
+				return
+			}
+			if n, ok := app.notifieur.(interface{ NotifierCible(string, string, string) }); ok {
+				n.NotifierCible(titre, corps, cible)
+			} else {
+				app.notifieur.Notifier(titre, corps)
+			}
+		}
 		app.monPCMu.Lock()
 		app.collecteurSysteme = collecteur
 		app.monPCMu.Unlock()

@@ -8,8 +8,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import {
+  LIBELLES_PAGES,
   NOMS_SECTIONS,
   PAGE_WINDOWS_SECTION,
+  dureeUsageLisible,
   heureReleve,
   jourHeureLisible,
   jourLisible,
@@ -19,7 +21,7 @@ import {
   tailleLisible,
   trierSections,
 } from '../../monpc'
-import type { BaseSection, EtatSante, MajItem } from '../../monpc'
+import type { BaseSection, Conseil, EtatSante, Imprimante, MajItem } from '../../monpc'
 import './monpc.css'
 
 function Pastille({ niveau }: { niveau: string }) {
@@ -340,9 +342,13 @@ function DetailPlace({ etat }: { etat: EtatSante }) {
             <span className="monpc-detail-meta">
               {' — '}{element.absent ? 'absent' : tailleLisible(element.tailleOctets)}
               {element.partiel ? ' (mesure partielle)' : ''}
-              {' · '}{element.nettoyableSansRisque ? 'nettoyable sans risque via Windows' : 'à trier'}
+              {' · '}{(() => {
+                const base = element.nettoyableSansRisque ? 'nettoyable sans risque via Windows' : 'à trier'
+                const note = (element.note ?? '').trim()
+                const deja = note !== '' && (element.nettoyableSansRisque ? /nettoy/i.test(note) : /à trier/i.test(note))
+                return deja ? note : note ? `${base} · ${note}` : base
+              })()}
             </span>
-            {element.note && <span className="monpc-note"> {element.note}</span>}
           </li>
         ))}
       </ul>
@@ -363,6 +369,172 @@ function DetailPlace({ etat }: { etat: EtatSante }) {
         MarexGen ne supprime rien : le nettoyage se fait dans Paramètres &gt; Stockage.
       </p>
     </>
+  )
+}
+
+function DetailReseau({ etat }: { etat: EtatSante }) {
+  const reseau = etat.reseau
+  if (!reseau) return null
+  const carte = reseau.carte
+  const ms = (v?: number) => (v === undefined || v === null ? '—' : `${String(v).replace('.', ',')} ms`)
+  return (
+    <>
+      {reseau.avertissement && (
+        <p className="monpc-note" role="note">{reseau.avertissement}</p>
+      )}
+      <div className="monpc-groupe">
+        <h3>Carte utilisée</h3>
+        {carte ? (
+          <ul className="monpc-liste">
+            <li>
+              <span>{carte.type === 'wifi' ? 'Wi-Fi' : 'Câble'}</span>
+              <span className="monpc-detail-meta">
+                {carte.debitMbps !== undefined ? ` — ${carte.debitMbps} Mbps` : ''}
+                {carte.signalPourcent !== undefined ? ` · signal ${carte.signalPourcent} %` : ''}
+                {carte.bande ? ` · ${carte.bande}` : ''}
+                {carte.canal !== undefined ? ` · canal ${carte.canal}` : ''}
+              </span>
+            </li>
+          </ul>
+        ) : (
+          <p className="monpc-note">
+            {reseau.localisationRefusee
+              ? 'Wi-Fi non lisible : la localisation est désactivée dans Windows.'
+              : 'Aucune carte active détectée.'}
+          </p>
+        )}
+      </div>
+      <div className="monpc-groupe">
+        <h3>Temps de réponse</h3>
+        <ul className="monpc-liste">
+          {reseau.boxMs !== undefined && reseau.boxMs !== null && (
+            <li>
+              <span>Box (passerelle)</span>
+              <span className="monpc-detail-meta"> — moyenne {ms(reseau.boxMs)} · max {ms(reseau.boxMaxMs)}</span>
+            </li>
+          )}
+          {reseau.internetMs !== undefined && reseau.internetMs !== null && (
+            <li>
+              <span>Internet (1.1.1.1)</span>
+              <span className="monpc-detail-meta"> — moyenne {ms(reseau.internetMs)} · max {ms(reseau.internetMaxMs)}</span>
+            </li>
+          )}
+          <li>
+            <span>DNS</span>
+            <span className="monpc-detail-meta">
+              {' — '}{reseau.dnsOk ? `OK${reseau.dnsMs !== undefined && reseau.dnsMs !== null ? ` (${ms(reseau.dnsMs)})` : ''}` : 'ne répond pas'}
+            </span>
+          </li>
+          <li>
+            <span>HTTPS</span>
+            <span className="monpc-detail-meta"> — {reseau.httpsOk ? 'OK' : 'ne répond pas'}</span>
+          </li>
+        </ul>
+        {reseau.mesureBloquee && (
+          <p className="monpc-note">
+            Mesure bloquée par ce réseau : le ping ne répond pas, mais DNS et HTTPS fonctionnent.
+          </p>
+        )}
+      </div>
+      {reseau.deconnexions7Jours > 0 && (
+        <p className="monpc-note">
+          {reseau.deconnexions7Jours} déconnexion{reseau.deconnexions7Jours > 1 ? 's' : ''} Wi-Fi en 7 jours
+          (hors veille et arrêt).
+        </p>
+      )}
+      {reseau.probleme === 'connexion' && (
+        <p className="monpc-constat">La box répond vite et le Wi-Fi est bon : la connexion est en cause.</p>
+      )}
+      {reseau.probleme === 'wifi' && (
+        <p className="monpc-constat">Le Wi-Fi est en cause (box lente ou signal faible).</p>
+      )}
+    </>
+  )
+}
+
+function LigneImprimante({ imprimante }: { imprimante: Imprimante }) {
+  return (
+    <li>
+      <span>
+        {imprimante.nom}
+        {imprimante.parDefaut ? ' (par défaut)' : ''}
+        {imprimante.virtuelle ? ' (virtuelle)' : ''}
+      </span>
+      <span className="monpc-detail-meta">
+        {' — '}{imprimante.erreur ? `erreur : ${imprimante.erreur}` : 'Windows ne signale pas d\'erreur'}
+        {imprimante.travauxEnAttente > 0
+          ? ` · ${imprimante.travauxEnAttente} travail${imprimante.travauxEnAttente > 1 ? 'x' : ''} en attente` +
+            (imprimante.travailPlusAncienMinutes ? `, le plus ancien depuis ${imprimante.travailPlusAncienMinutes} min` : '')
+          : ''}
+        {imprimante.portTeste && imprimante.portRepond === false
+          ? ' · ne répond pas d\'ici : éteinte, ou tu n\'es pas sur le même réseau'
+          : ''}
+        {imprimante.portTeste && imprimante.portRepond === true
+          ? ' · le port 9100 répond'
+          : ''}
+      </span>
+    </li>
+  )
+}
+
+function DetailImprimantes({ etat }: { etat: EtatSante }) {
+  const section = etat.imprimantes
+  if (!section) return null
+  const reelles = section.imprimantes ?? []
+  const virtuelles = section.virtuelles ?? []
+  return (
+    <>
+      <p className="monpc-constat">
+        Service d'impression : {section.serviceEtat}
+        {section.parDefaut ? ` · Imprimante par défaut : ${section.parDefaut}` : ''}.
+      </p>
+      {section.travailBloque && (
+        <p className="monpc-note">Un travail d'impression est bloqué depuis plus de 15 min.</p>
+      )}
+      {reelles.length > 0 && (
+        <div className="monpc-groupe">
+          <h3>Imprimantes ({reelles.length})</h3>
+          <ul className="monpc-liste">
+            {reelles.map((im) => <LigneImprimante key={im.nom} imprimante={im} />)}
+          </ul>
+        </div>
+      )}
+      {reelles.length === 0 && (
+        <p className="monpc-note">Aucune imprimante réelle détectée.</p>
+      )}
+      {virtuelles.length > 0 && (
+        <details className="monpc-replie">
+          <summary>Imprimantes virtuelles ({virtuelles.length})</summary>
+          <ul className="monpc-liste">
+            {virtuelles.map((im) => <LigneImprimante key={im.nom} imprimante={im} />)}
+          </ul>
+        </details>
+      )}
+      <p className="monpc-note">
+        Windows peut dire « prête » pour une imprimante éteinte : ici on dit seulement
+        ce que Windows signale.
+      </p>
+    </>
+  )
+}
+
+function DetailAppareils({ etat }: { etat: EtatSante }) {
+  const section = etat.appareils
+  if (!section) return null
+  const appareils = section.appareils ?? []
+  if (appareils.length === 0) {
+    return <p className="monpc-note">Aucun appareil en erreur signalé par Windows.</p>
+  }
+  return (
+    <ul className="monpc-liste">
+      {appareils.map((a) => (
+        <li key={`${a.nom}-${a.code}`}>
+          <span>{a.nom}</span>
+          <span className="monpc-detail-meta"> — code {a.code} · {a.phrase}</span>
+          {a.information && <span className="monpc-detail-meta"> (information)</span>}
+        </li>
+      ))}
+    </ul>
   )
 }
 
@@ -392,6 +564,9 @@ function DetailSection({ section, etat }: { section: BaseSection; etat: EtatSant
     case 'disque': return <DetailDisque etat={etat} />
     case 'batterie': return <DetailBatterie etat={etat} />
     case 'plantages': return <DetailPlantages etat={etat} />
+    case 'reseau': return <DetailReseau etat={etat} />
+    case 'imprimantes': return <DetailImprimantes etat={etat} />
+    case 'appareils': return <DetailAppareils etat={etat} />
     case 'place': return <DetailPlace etat={etat} />
     default: return null
   }
@@ -406,6 +581,125 @@ function DetailSection({ section, etat }: { section: BaseSection; etat: EtatSant
   )
 }
 
+function Conseils({
+  conseils,
+  demandeBloquee,
+  surPage,
+  surDemander,
+  surIgnorer,
+  enCours,
+}: {
+  conseils: Conseil[]
+  demandeBloquee: boolean
+  surPage: (cle: string) => void
+  surDemander: (question: string) => void
+  surIgnorer: (id: string) => void
+  enCours: string | null
+}) {
+  if (conseils.length === 0) return null
+  return (
+    <section className="monpc-conseils" aria-label="Conseils">
+      <h2>Conseils</h2>
+      <ul className="monpc-conseils-liste">
+        {conseils.map((c) => (
+          <li key={c.id} className="monpc-conseil">
+            <div className="monpc-conseil-texte">
+              <strong>{c.phrase}</strong>
+              <span className="monpc-conseil-raison">{c.raison}</span>
+            </div>
+            <div className="monpc-conseil-actions">
+              {c.action === 'page' && c.clePage && (
+                <button type="button" className="monpc-bouton" onClick={() => surPage(c.clePage as string)}>
+                  {LIBELLES_PAGES[c.clePage] ?? 'Ouvrir'}
+                </button>
+              )}
+              {c.action === 'sam' && c.question && (
+                <button
+                  type="button"
+                  className="monpc-bouton"
+                  disabled={demandeBloquee}
+                  onClick={() => surDemander(c.question as string)}
+                >
+                  Demander à SAM
+                </button>
+              )}
+              <button
+                type="button"
+                className="monpc-bouton monpc-conseil-ignorer"
+                disabled={enCours === c.id}
+                title="Masquer ce conseil pendant 30 jours"
+                onClick={() => surIgnorer(c.id)}
+              >
+                Ignorer
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function BilanSemaineBloc({ etat }: { etat: EtatSante }) {
+  const bilan = etat.bilan
+  if (!bilan) return null
+  return (
+    <section className="monpc-bilan" aria-label="Bilan de la semaine">
+      <h2>Bilan de la semaine</h2>
+      {bilan.avertissement && (
+        <p className="monpc-note" role="note">{bilan.avertissement}</p>
+      )}
+      <div className="monpc-bilan-colonnes">
+        <div className="monpc-groupe">
+          <h3>Temps d'utilisation par jour</h3>
+          <ul className="monpc-liste">
+            {(bilan.jours ?? []).map((j) => (
+              <li key={j.date}>
+                <span>{jourLisible(`${j.date}T12:00:00`) ?? j.date}</span>
+                <span className="monpc-detail-meta"> — {dureeUsageLisible(j.minutes)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="monpc-groupe">
+          <h3>Applications les plus utilisées (5 max)</h3>
+          {(bilan.applications ?? []).length === 0 ? (
+            <p className="monpc-note">Aucune application relevée.</p>
+          ) : (
+            <ul className="monpc-liste">
+              {bilan.applications.map((a) => (
+                <li key={a.nom}>
+                  <span>{a.nom}</span>
+                  <span className="monpc-detail-meta"> — {dureeUsageLisible(a.minutes)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      <p className="monpc-note">
+        Arrêts brutaux : {bilan.arretsBrutaux} · Plantages : {bilan.plantages}.
+      </p>
+      {(bilan.ameliorations ?? []).length > 0 && (
+        <div className="monpc-groupe">
+          <h3>Ce qui s'est amélioré</h3>
+          <ul className="monpc-liste">
+            {bilan.ameliorations.map((p, i) => <li key={i}>{p}</li>)}
+          </ul>
+        </div>
+      )}
+      {(bilan.degradations ?? []).length > 0 && (
+        <div className="monpc-groupe">
+          <h3>Ce qui s'est dégradé</h3>
+          <ul className="monpc-liste">
+            {bilan.degradations.map((p, i) => <li key={i}>{p}</li>)}
+          </ul>
+        </div>
+      )}
+    </section>
+  )
+}
+
 interface MonPCProps {
   etat: EtatSante
   // Même garde que Résumer (lot 17) : tour en cours, autorisation,
@@ -417,6 +711,7 @@ interface MonPCProps {
   surVerifier: () => Promise<EtatSante | null>
   surDemander: (question: string) => void
   surOuvrirParametres: () => void
+  surIgnorerConseil: (id: string) => Promise<EtatSante | null>
 }
 
 export default function MonPC({
@@ -426,10 +721,12 @@ export default function MonPC({
   surVerifier,
   surDemander,
   surOuvrirParametres,
+  surIgnorerConseil,
 }: MonPCProps) {
   const [ouvertes, setOuvertes] = useState<Set<string>>(new Set())
   const [verificationDemandee, setVerificationDemandee] = useState(false)
   const [avis, setAvis] = useState<string | null>(null)
+  const [conseilEnCours, setConseilEnCours] = useState<string | null>(null)
   const titrePage = useRef<HTMLHeadingElement | null>(null)
 
   // Arrivée sur la page : focus au titre, sans faire défiler (comme
@@ -477,6 +774,14 @@ export default function MonPC({
         if (r?.erreur) setAvis(`Page Windows indisponible : ${r.erreur}`)
       })
       .catch(() => setAvis('Page Windows indisponible.'))
+  }
+
+  function ignorerConseil(id: string) {
+    setAvis(null)
+    setConseilEnCours(id)
+    surIgnorerConseil(id)
+      .catch(() => setAvis('Conseil non ignoré : l’application ne répond pas.'))
+      .finally(() => setConseilEnCours(null))
   }
 
   const boutonDemander = (question: string, libelle = 'Demander à SAM') => (
@@ -551,6 +856,17 @@ export default function MonPC({
             </span>
           </header>
 
+          {!etat.verrouille && (
+            <Conseils
+              conseils={etat.conseils ?? []}
+              demandeBloquee={demandeBloquee}
+              surPage={ouvrirPageWindows}
+              surDemander={surDemander}
+              surIgnorer={ignorerConseil}
+              enCours={conseilEnCours}
+            />
+          )}
+
           <p className="monpc-note">
             Lecture seule : MarexGen regarde et explique, il ne modifie rien sur
             ton PC. Les boutons ouvrent les pages de Windows.
@@ -620,6 +936,8 @@ export default function MonPC({
                   )
                 })}
               </ul>
+
+              <BilanSemaineBloc etat={etat} />
 
               <section className="monpc-historique" aria-label="Historique des changements d'état">
                 <h2>Historique (30 jours)</h2>

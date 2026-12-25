@@ -22,10 +22,19 @@ type notifieurToast struct{}
 func nouveauNotifieur() Notifieur { return notifieurToast{} }
 
 func (notifieurToast) Notifier(titre, corps string) {
+	notifierToast(titre, corps, "")
+}
+
+func (notifieurToast) NotifierCible(titre, corps, cible string) {
+	notifierToast(titre, corps, cible)
+}
+
+func notifierToast(titre, corps, cible string) {
 	n := toast.Notification{
-		AppID: "MarexGen",
-		Title: titre,
-		Body:  corps,
+		AppID:               "MarexGen",
+		Title:               titre,
+		Body:                corps,
+		ActivationArguments: cible,
 	}
 	if err := n.Push(); err != nil {
 		log.Printf("bulle de notification : %v", err)
@@ -36,7 +45,7 @@ func (notifieurToast) Notifier(titre, corps string) {
 // d'activation, sous HKCU) puis le callback de clic. Sans SetAppData,
 // Windows ne sait pas rappeler l'app : le clic sur la bulle ne fait rien et
 // le nom affiché peut être celui de PowerShell (repli de go-toast).
-func poserClicBulle(afficher func()) {
+func poserClicBulle(afficher func(args string)) {
 	donnees := toast.AppData{AppID: "MarexGen", GUID: guidActivation}
 	if exe, err := os.Executable(); err == nil {
 		donnees.ActivationExe = exe
@@ -49,6 +58,6 @@ func poserClicBulle(afficher func()) {
 		log.Printf("bulles : enregistrement de l'app : %v", err)
 	}
 	toast.SetActivationCallback(func(args string, data []toast.UserData) {
-		afficher()
+		afficher(args)
 	})
 }

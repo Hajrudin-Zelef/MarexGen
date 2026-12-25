@@ -1173,6 +1173,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           })
           .catch(() => undefined)
       }),
+      // Lot 16B : clic sur la bulle du bilan de la semaine → ouvre Mon PC.
+      souscrire('monpc:ouvrir', () => {
+        setPanneau('monpc')
+      }),
       souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),
       souscrire('pont:ok', surOK),
     ]
@@ -1545,6 +1549,16 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const verifierMonPC = useCallback(async (): Promise<EtatSante | null> => {
     try {
       const etat = await app.MonPCVerifierMaintenant()
+      if (etat) setMonpcEtat(etat)
+      return etat ?? null
+    } catch {
+      return null
+    }
+  }, [])
+
+  const ignorerConseilMonPC = useCallback(async (id: string): Promise<EtatSante | null> => {
+    try {
+      const etat = await app.MonPCIgnorerConseil(id)
       if (etat) setMonpcEtat(etat)
       return etat ?? null
     } catch {
@@ -2922,6 +2936,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surVerifier={verifierMonPC}
               surDemander={demanderMonPC}
               surOuvrirParametres={() => ouvrirSectionParametres('monpc')}
+              surIgnorerConseil={ignorerConseilMonPC}
             />
           </div>
         )}

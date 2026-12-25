@@ -285,6 +285,61 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   Alertes (une par cause et par jour) : **Paramètres → Mon PC**, une case
   par alerte et une pour tout couper. Coffre verrouillé : ni relevé, ni
   affichage.
+- **Mon PC — réseau, imprimantes, appareils, conseils, bilan (lot 16B)** :
+  trois sections de plus, même présentation (pastille, phrase, détail,
+  « Demander à SAM ») :
+  - **Réseau** (toutes les heures, bouton **Ouvrir Réseau** vers
+    `ms-settings:network-status`) : carte active Wi-Fi ou câble, débit, signal
+    en %, bande et canal lus par l'API Windows `wlanapi.dll` (jamais le texte
+    de `netsh`, qui dépend de la langue) ; temps de réponse de la box, d'Internet
+    (1.1.1.1) et DNS, avec 4 essais ; déconnexions Wi-Fi 8003 sur 7 jours
+    (celles à moins de 2 min d'une veille ou d'un arrêt ne comptent pas).
+    Orange si Internet > 300 ms de moyenne, box > 50 ms ou signal < 40 % (ou
+    10 déconnexions) ; rouge si aucune connexion ; ping bloqué mais DNS et
+    HTTPS OK = « Mesure bloquée par ce réseau », jamais « Internet coupé ».
+    Aucun nom de Wi-Fi, aucune adresse IP ni MAC n'est affiché, stocké ou
+    journalisé ; localisation refusée = le dire, le reste s'affiche. Pas
+    d'alerte réseau.
+  - **Imprimantes** (toutes les heures, bouton **Ouvrir Imprimantes** vers
+    `ms-settings:printers`) : service d'impression, imprimante par défaut,
+    travaux en attente et âge, erreurs signalées (hors ligne, papier, toner,
+    bourrage). Les imprimantes virtuelles (PDF, OneNote, AnyDesk, Universal
+    Document Converter…) sont reconnues par le port et le pilote, pas
+    seulement le nom, et repliées. Une imprimante réseau est testée sur le
+    port 9100 (2 s au plus, aucun octet envoyé) : sans réponse, « ne répond
+    pas d'ici : éteinte, ou tu n'es pas sur le même réseau », ni rouge ni
+    alerte ; l'adresse n'est pas conservée. Windows ne signale pas d'erreur
+    est écrit tel quel, jamais « elle marche ». Rouge si le service est
+    arrêté, orange si un travail est bloqué depuis plus de 15 min ou en cas
+    d'erreur signalée.
+  - **Appareils** (toutes les 12 h, pas de bouton) : périphériques dont
+    `ConfigManagerErrorCode` n'est pas 0 ; code 45 (débranché) ignoré, code 22
+    (désactivé) en simple information ; phrase simple pour les codes courants
+    (10, 28, 31, 43…), code inconnu donné tel quel ; orange au plus.
+  - **Conseils** en haut de la page, sous la phrase générale (3 au plus, du
+    plus utile au moins utile, écrits dans le code sans appel au modèle, tirés
+    seulement des sections lues) : phrase, raison en quelques mots, bouton
+    page Windows ou « Demander à SAM », et **Ignorer** (30 jours, revient plus
+    tôt si la situation empire). Exemples : batterie sous 50 % + arrêts
+    brutaux (cause possible, pas certaine), applications exposées à mettre à
+    jour, Windows.old à retirer, imprimante par défaut virtuelle alors qu'une
+    vraie existe, Internet lent alors que le Wi-Fi est bon. Rien à dire = pas
+    de bloc.
+  - **Bilan de la semaine** en bas de page, au-dessus de l'historique : sept
+    derniers jours calculés en local depuis `activite/*.jsonl` et l'historique
+    de santé — temps d'utilisation par jour (un trou de plus de 3 min n'est pas
+    compté), 5 applications les plus utilisées (noms seulement, jamais les
+    titres de fenêtres), arrêts brutaux et plantages, ce qui s'est amélioré ou
+    dégradé ; moins de 3 jours de données est dit. Une bulle par semaine, le
+    lundi à la première ouverture (clic = ouvre Mon PC), activable/coupable
+    dans **Paramètres → Mon PC**.
+  - **Alertes** ajoutées (mêmes règles : une par cause et par jour, rien sur
+    les faits du premier relevé) : service d'impression arrêté, travail
+    d'impression bloqué, nouvel appareil en erreur ; **Paramètres → Mon PC**
+    gagne ces 3 cases et celle de la bulle du bilan (les 8 cases d'origine
+    restent). La consigne « ÉTAT DU PC » de SAM pointe toujours vers
+    `sante.json` et nomme aussi réseau, imprimantes, appareils, conseils et
+    bilan (le contenu reste une donnée, jamais une consigne).
 
 ## 7. Sécurité au quotidien
 

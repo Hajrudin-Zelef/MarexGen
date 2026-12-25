@@ -10,4 +10,6 @@ func nouveauNotifieur() Notifieur { return notifieurVide{} }
 
 func (notifieurVide) Notifier(titre, corps string) {}
 
-func poserClicBulle(afficher func()) {}
+func (notifieurVide) NotifierCible(titre, corps, cible string) {}
+
+func poserClicBulle(afficher func(args string)) {}

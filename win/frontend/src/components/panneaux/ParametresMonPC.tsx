@@ -80,6 +80,14 @@ export default function ParametresMonPC() {
             réglages pour quand tu les réactiveras.
           </p>
         )}
+        <label className="monpc-param-case monpc-param-bilan">
+          <input
+            type="checkbox"
+            checked={reglages.bilanSemaineBulle ?? true}
+            onChange={(e) => appliquer({ ...reglages, bilanSemaineBulle: e.target.checked })}
+          />
+          <span>Bulle du bilan de la semaine (le lundi)</span>
+        </label>
         {erreur && (
           <p className="parametres-note" role="alert">{erreur}</p>
         )}

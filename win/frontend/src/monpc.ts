@@ -124,6 +124,95 @@ export interface SectionPlace extends BaseSection {
   totalATrierOctets: number
 }
 
+export interface CarteReseau {
+  type: 'wifi' | 'cable' | string
+  debitMbps?: number
+  signalPourcent?: number
+  bande?: string
+  canal?: number
+}
+
+export interface SectionReseau extends BaseSection {
+  carte?: CarteReseau
+  localisationRefusee?: boolean
+  boxMs?: number
+  boxMaxMs?: number
+  internetMs?: number
+  internetMaxMs?: number
+  dnsOk: boolean
+  dnsMs?: number
+  httpsOk: boolean
+  mesureBloquee?: boolean
+  deconnexions7Jours: number
+  probleme?: 'wifi' | 'connexion' | string
+  aucuneConnexion?: boolean
+}
+
+export interface Imprimante {
+  nom: string
+  virtuelle: boolean
+  parDefaut: boolean
+  reseau?: boolean
+  portTeste?: boolean
+  portRepond?: boolean
+  erreur?: string
+  travauxEnAttente: number
+  travailPlusAncienMinutes?: number
+}
+
+export interface SectionImprimantes extends BaseSection {
+  serviceEtat: string
+  serviceArrete?: boolean
+  parDefaut?: string
+  imprimantes: Imprimante[]
+  virtuelles: Imprimante[]
+  travailBloque?: boolean
+}
+
+export interface AppareilErreur {
+  nom: string
+  code: number
+  phrase: string
+  information?: boolean
+}
+
+export interface SectionAppareils extends BaseSection {
+  appareils: AppareilErreur[]
+}
+
+export interface Conseil {
+  id: string
+  phrase: string
+  raison: string
+  action: 'page' | 'sam' | string
+  clePage?: string
+  question?: string
+  gravite: number
+}
+
+export interface JourUsage {
+  date: string
+  minutes: number
+}
+
+export interface AppliUsage {
+  nom: string
+  minutes: number
+}
+
+export interface BilanSemaine {
+  debut: string
+  fin: string
+  jours: JourUsage[]
+  applications: AppliUsage[]
+  arretsBrutaux: number
+  plantages: number
+  ameliorations: string[]
+  degradations: string[]
+  joursDonnees: number
+  avertissement?: string
+}
+
 export interface ChangementEtat {
   date: string
   section: string // clé de section
@@ -142,6 +231,10 @@ export interface ReglagesAlertesSante {
   redemarrageEnAttente: boolean
   majSecurite: boolean
   appliPlantee: boolean
+  imprimanteService: boolean
+  travailImpressionBloque: boolean
+  appareilEnErreur: boolean
+  bilanSemaineBulle: boolean
 }
 
 export interface EtatSante {
@@ -159,8 +252,13 @@ export interface EtatSante {
   batterie: SectionBatterie
   plantages: SectionPlantages
   place: SectionPlace
+  reseau?: SectionReseau
+  imprimantes?: SectionImprimantes
+  appareils?: SectionAppareils
   historique: ChangementEtat[]
   reglages?: ReglagesAlertesSante
+  conseils?: Conseil[]
+  bilan?: BilanSemaine
 }
 
 function sectionVide(cle: string, nom: string): BaseSection {
@@ -193,6 +291,17 @@ export const ETAT_MONPC_VIDE: EtatSante = {
     ...sectionVide('place', 'Place occupée'),
     elements: [], appDataTop: [], totalNettoyableOctets: 0, totalATrierOctets: 0,
   },
+  reseau: {
+    ...sectionVide('reseau', 'Réseau'),
+    dnsOk: false, httpsOk: false, deconnexions7Jours: 0,
+  },
+  imprimantes: {
+    ...sectionVide('imprimantes', 'Imprimantes'),
+    serviceEtat: 'inconnu', imprimantes: [], virtuelles: [],
+  },
+  appareils: {
+    ...sectionVide('appareils', 'Appareils'), appareils: [],
+  },
   historique: [],
 }
 
@@ -206,6 +315,10 @@ export const REGLAGES_ALERTES_DEFAUT: ReglagesAlertesSante = {
   redemarrageEnAttente: true,
   majSecurite: true,
   appliPlantee: true,
+  imprimanteService: true,
+  travailImpressionBloque: true,
+  appareilEnErreur: true,
+  bilanSemaineBulle: true,
 }
 
 // Cases de Paramètres > Mon PC, dans l'ordre d'affichage.
@@ -221,6 +334,9 @@ export const ALERTES_MONPC: Array<{
   { cle: 'redemarrageEnAttente', libelle: 'Redémarrage en attente depuis 3 jours' },
   { cle: 'majSecurite', libelle: 'Mise à jour de sécurité en attente depuis 7 jours' },
   { cle: 'appliPlantee', libelle: 'Même application plantée 5 fois en 7 jours' },
+  { cle: 'imprimanteService', libelle: "Service d'impression arrêté" },
+  { cle: 'travailImpressionBloque', libelle: "Travail d'impression bloqué depuis plus de 15 min" },
+  { cle: 'appareilEnErreur', libelle: 'Nouvel appareil en erreur' },
 ]
 
 // L'état est écrit, pas seulement coloré.
@@ -252,6 +368,9 @@ export const NOMS_SECTIONS: Record<string, string> = {
   disque: 'Disque',
   batterie: 'Batterie',
   plantages: 'Plantages',
+  reseau: 'Réseau',
+  imprimantes: 'Imprimantes',
+  appareils: 'Appareils',
   place: 'Place occupée',
 }
 
@@ -264,6 +383,18 @@ export const PAGE_WINDOWS_SECTION: Record<string, { cle: string; libelle: string
   securite: { cle: 'securite', libelle: 'Ouvrir Sécurité Windows' },
   batterie: { cle: 'batterie', libelle: 'Ouvrir Batterie' },
   place: { cle: 'stockage', libelle: 'Ouvrir Stockage' },
+  reseau: { cle: 'reseau', libelle: 'Ouvrir Réseau' },
+  imprimantes: { cle: 'imprimantes', libelle: 'Ouvrir Imprimantes' },
+}
+
+export const LIBELLES_PAGES: Record<string, string> = {
+  'windows-update': 'Ouvrir Windows Update',
+  applications: 'Ouvrir Applications installées',
+  securite: 'Ouvrir Sécurité Windows',
+  stockage: 'Ouvrir Stockage',
+  batterie: 'Ouvrir Batterie',
+  reseau: 'Ouvrir Réseau',
+  imprimantes: 'Ouvrir Imprimantes',
 }
 
 // dateLisible : Go sérialise un time.Time zéro en année 1 (omitempty
@@ -312,10 +443,18 @@ export function tailleLisible(octets: number): string {
     valeur /= 1024
     i++
   }
-  const texte = valeur >= 100 || i === 0
-    ? String(Math.round(valeur))
-    : valeur.toFixed(1).replace('.', ',').replace(/,0$/, '')
+  // Même arrondi que le moteur Go (tailleLisible/nombre) : une décimale
+  // pour les unités, octets entiers.
+  const texte = i === 0 ? String(Math.round(valeur)) : valeur.toFixed(1).replace('.', ',')
   return `${texte} ${unites[i]}`
+}
+
+export function dureeUsageLisible(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '0 min'
+  const h = Math.floor(minutes / 60)
+  const m = Math.round(minutes % 60)
+  if (h <= 0) return `${m} min`
+  return `${h} h ${String(m).padStart(2, '0')}`
 }
 
 // Questions posées à SAM (dans la saisie, sans envoyer) : la phrase de

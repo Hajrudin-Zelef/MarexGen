@@ -1,0 +1,274 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+vi.mock('./wails', () => {
+  const cache = new Map<string, ReturnType<typeof vi.fn>>()
+  const app = new Proxy(
+    {},
+    {
+      get: (_cible, prop) => {
+        if (typeof prop !== 'string') return undefined
+        if (!cache.has(prop)) cache.set(prop, vi.fn(async () => undefined))
+        return cache.get(prop)
+      },
+    },
+  )
+  return { app, souscrire: vi.fn(), surDepotFichiers: vi.fn() }
+})
+
+import MonPC from './components/panneaux/MonPC'
+import ParametresMonPC from './components/panneaux/ParametresMonPC'
+import { app } from './wails'
+import {
+  ALERTES_MONPC,
+  ETAT_MONPC_VIDE,
+  NOMS_SECTIONS,
+  PAGE_WINDOWS_SECTION,
+  REGLAGES_ALERTES_DEFAUT,
+  dureeUsageLisible,
+  tailleLisible,
+} from './monpc'
+import type { BaseSection, BilanSemaine, EtatSante, NiveauSante, SectionImprimantes, SectionReseau } from './monpc'
+
+const MAINTENANT = '2026-12-25T12:00:00+01:00'
+
+function etatBase(): EtatSante {
+  return {
+    ...ETAT_MONPC_VIDE,
+    niveau: 'orange',
+    phrase: 'Un point à regarder : Réseau.',
+    releveLe: MAINTENANT,
+    sections: [],
+    historique: [],
+  }
+}
+
+function props(etat: EtatSante, surcharge: Partial<Parameters<typeof MonPC>[0]> = {}) {
+  return {
+    etat,
+    demandeBloquee: false,
+    visible: true,
+    surVerifier: vi.fn(async () => etat),
+    surDemander: vi.fn(),
+    surOuvrirParametres: vi.fn(),
+    surIgnorerConseil: vi.fn(async () => etat),
+    ...surcharge,
+  }
+}
+
+function section(cle: string, nom: string, niveau: NiveauSante = 'orange', phrase = ''): BaseSection {
+  return { cle, nom, niveau, phrase, present: true, releveLe: MAINTENANT }
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(app.MonPCReglagesAlertes).mockResolvedValue({ ...REGLAGES_ALERTES_DEFAUT })
+  vi.mocked(app.MonPCDefinirReglagesAlertes).mockImplementation(async (r) => r)
+  vi.mocked(app.MonPCOuvrirPageWindows).mockImplementation(async (cle: string) => ({ valeur: cle }))
+})
+afterEach(() => cleanup())
+
+describe('lot 16b : retouches 16a et miroirs', () => {
+  it('arrondi identique partout (une décimale) et durées lisibles', () => {
+    expect(tailleLisible(142.4 * 1024 ** 2)).toBe('142,4 Mo')
+    expect(tailleLisible(2 * 1024 ** 3)).toBe('2,0 Go')
+    expect(tailleLisible(512)).toBe('512 o')
+    expect(dureeUsageLisible(0)).toBe('0 min')
+    expect(dureeUsageLisible(45)).toBe('45 min')
+    expect(dureeUsageLisible(125)).toBe('2 h 05')
+  })
+
+  it('nouvelles sections : noms, pages Windows et cases d’alerte', () => {
+    expect(NOMS_SECTIONS.reseau).toBe('Réseau')
+    expect(NOMS_SECTIONS.imprimantes).toBe('Imprimantes')
+    expect(NOMS_SECTIONS.appareils).toBe('Appareils')
+    expect(PAGE_WINDOWS_SECTION.reseau?.cle).toBe('reseau')
+    expect(PAGE_WINDOWS_SECTION.imprimantes?.cle).toBe('imprimantes')
+    expect(PAGE_WINDOWS_SECTION.appareils).toBeUndefined()
+    expect(ALERTES_MONPC.some((a) => a.cle === 'imprimanteService')).toBe(true)
+    expect(ALERTES_MONPC.some((a) => a.cle === 'travailImpressionBloque')).toBe(true)
+    expect(ALERTES_MONPC.some((a) => a.cle === 'appareilEnErreur')).toBe(true)
+    expect(REGLAGES_ALERTES_DEFAUT.bilanSemaineBulle).toBe(true)
+  })
+})
+
+describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, bilan', () => {
+  it('conseils en haut : page Windows, Demander à SAM, Ignorer ; rien si vide', async () => {
+    const etat = etatBase()
+    etat.conseils = [
+      { id: 'applis-exposees', phrase: 'Mets à jour tes applications exposées.', raison: '2 applications exposées.',
+        action: 'page', clePage: 'applications', gravite: 2 },
+      { id: 'batterie-arrets', phrase: 'Fais contrôler la batterie et son connecteur.',
+        raison: 'Cause possible, pas certaine : batterie sous 50 % et arrêts brutaux.', action: 'sam',
+        question: 'Que vérifier pour la batterie ?', gravite: 3 },
+    ]
+    const surIgnorerConseil = vi.fn(async () => etat)
+    const surDemander = vi.fn()
+    const { rerender } = render(<MonPC {...props(etat, { surIgnorerConseil, surDemander })} />)
+    const conseils = screen.getByRole('region', { name: 'Conseils' })
+    expect(within(conseils).getByText(/Mets à jour tes applications exposées/)).toBeTruthy()
+    expect(within(conseils).getByText(/Cause possible, pas certaine/)).toBeTruthy()
+    fireEvent.click(within(conseils).getByRole('button', { name: 'Ouvrir Applications installées' }))
+    await waitFor(() => expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('applications'))
+    fireEvent.click(within(conseils).getByRole('button', { name: 'Demander à SAM' }))
+    expect(surDemander).toHaveBeenCalledWith('Que vérifier pour la batterie ?')
+    fireEvent.click(within(conseils).getAllByRole('button', { name: 'Ignorer' })[0]!)
+    await waitFor(() => expect(surIgnorerConseil).toHaveBeenCalledWith('applis-exposees'))
+
+    const vide = etatBase()
+    vide.conseils = []
+    rerender(<MonPC {...props(vide)} />)
+    expect(screen.queryByRole('region', { name: 'Conseils' })).toBeNull()
+  })
+
+  it('réseau : carte lisible, mesures, déconnexions, aucune adresse ; ping bloqué', async () => {
+    const etat = etatBase()
+    const reseau: SectionReseau = {
+      ...section('reseau', 'Réseau', 'orange', 'Internet est lent, ton Wi-Fi est bon.'),
+      carte: { type: 'wifi', debitMbps: 143, signalPourcent: 94, bande: '2,4 GHz', canal: 6 },
+      boxMs: 3, boxMaxMs: 4, internetMs: 411.5, internetMaxMs: 679,
+      dnsOk: true, dnsMs: 18, httpsOk: true, deconnexions7Jours: 7, probleme: 'connexion',
+    }
+    etat.sections = [section('reseau', 'Réseau', 'orange', reseau.phrase)]
+    etat.reseau = reseau
+    render(<MonPC {...props(etat)} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Réseau —/ }))
+    const detail = await screen.findByRole('region', { name: 'Détail : Réseau' })
+    expect(within(detail).getByText('Wi-Fi')).toBeTruthy()
+    expect(within(detail).getByText(/143 Mbps/)).toBeTruthy()
+    expect(within(detail).getByText(/signal 94 % · 2,4 GHz · canal 6/)).toBeTruthy()
+    expect(within(detail).getByText(/moyenne 411,5 ms · max 679 ms/)).toBeTruthy()
+    expect(within(detail).getByText(/7 déconnexions Wi-Fi en 7 jours/)).toBeTruthy()
+    expect(within(detail).getByText(/la connexion est en cause/)).toBeTruthy()
+    fireEvent.click(within(detail).getByRole('button', { name: 'Ouvrir Réseau' }))
+    await waitFor(() => expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('reseau'))
+    cleanup()
+
+    const bloque = structuredClone(etat)
+    bloque.reseau = {
+      ...reseau, mesureBloquee: true, internetMs: undefined, internetMaxMs: undefined,
+      boxMs: undefined, boxMaxMs: undefined, probleme: undefined, niveau: 'vert',
+      phrase: 'Mesure bloquée par ce réseau.',
+    }
+    bloque.sections = [section('reseau', 'Réseau', 'vert', bloque.reseau.phrase)]
+    render(<MonPC {...props(bloque)} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Réseau —/ }))
+    const detail2 = await screen.findByRole('region', { name: 'Détail : Réseau' })
+    expect(within(detail2).getByText(/Mesure bloquée par ce réseau/)).toBeTruthy()
+  })
+
+  it('imprimantes : réelles visibles, virtuelles repliées, port muet, jamais « elle marche »', async () => {
+    const etat = etatBase()
+    const imprimantes: SectionImprimantes = {
+      ...section('imprimantes', 'Imprimantes', 'vert', "Windows ne signale pas d'erreur sur les imprimantes."),
+      serviceEtat: 'en cours', parDefaut: 'Universal Document Converter',
+      imprimantes: [
+        { nom: 'MGPRI011', virtuelle: false, parDefaut: false, reseau: true, portTeste: true, portRepond: true, travauxEnAttente: 0 },
+        { nom: 'iR-ADV C5535', virtuelle: false, parDefaut: false, reseau: true, portTeste: true, portRepond: false, travauxEnAttente: 0 },
+      ],
+      virtuelles: [
+        { nom: 'Universal Document Converter', virtuelle: true, parDefaut: true, travauxEnAttente: 0 },
+        { nom: 'OneNote (Desktop)', virtuelle: true, parDefaut: false, travauxEnAttente: 0 },
+      ],
+    }
+    etat.sections = [section('imprimantes', 'Imprimantes', 'vert', imprimantes.phrase)]
+    etat.imprimantes = imprimantes
+    render(<MonPC {...props(etat)} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Imprimantes —/ }))
+    const detail = await screen.findByRole('region', { name: 'Détail : Imprimantes' })
+    expect(within(detail).getByText(/MGPRI011/)).toBeTruthy()
+    expect(within(detail).getByText(/ne répond pas d'ici : éteinte, ou tu n'es pas sur le même réseau/)).toBeTruthy()
+    expect(within(detail).getAllByText(/Windows ne signale pas d'erreur/).length).toBeGreaterThan(0)
+    expect(within(detail).queryByText(/elle marche/i)).toBeNull()
+    expect(detail.querySelector('details summary')?.textContent).toContain('Imprimantes virtuelles (2)')
+    expect(within(detail).getAllByText(/Universal Document Converter/).length).toBeGreaterThan(0)
+    fireEvent.click(within(detail).getByRole('button', { name: 'Ouvrir Imprimantes' }))
+    await waitFor(() => expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('imprimantes'))
+  })
+
+  it('appareils : phrases et codes, pas de bouton de page', async () => {
+    const etat = etatBase()
+    etat.sections = [section('appareils', 'Appareils', 'orange', '1 appareil en erreur : HP T87 System Firmware.')]
+    etat.appareils = {
+      ...section('appareils', 'Appareils', 'orange', '1 appareil en erreur : HP T87 System Firmware.'),
+      appareils: [
+        { nom: 'HP T87 System Firmware', code: 10, phrase: 'Cet appareil ne peut pas démarrer.' },
+        { nom: 'Desactive', code: 22, phrase: 'Cet appareil est désactivé.', information: true },
+      ],
+    }
+    render(<MonPC {...props(etat)} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Appareils —/ }))
+    const detail = await screen.findByRole('region', { name: 'Détail : Appareils' })
+    expect(within(detail).getByText(/HP T87 System Firmware/)).toBeTruthy()
+    expect(within(detail).getByText(/code 10 · Cet appareil ne peut pas démarrer/)).toBeTruthy()
+    expect(within(detail).getByText(/code 22 · Cet appareil est désactivé/)).toBeTruthy()
+    expect(within(detail).getByText(/\(information\)/)).toBeTruthy()
+    expect(within(detail).queryByRole('button', { name: /^Ouvrir / })).toBeNull()
+  })
+
+  it('bilan de la semaine au-dessus de l’historique, trous et moins de 3 jours', async () => {
+    const bilan: BilanSemaine = {
+      debut: '2026-12-19', fin: '2026-12-25',
+      jours: [
+        { date: '2026-12-24', minutes: 0 },
+        { date: '2026-12-25', minutes: 125 },
+      ],
+      applications: [{ nom: 'chrome.exe', minutes: 45 }, { nom: 'word.exe', minutes: 20 }],
+      arretsBrutaux: 2, plantages: 3,
+      ameliorations: ['Disque : À surveiller → OK.'],
+      degradations: ['Sécurité : OK → À corriger.'],
+      joursDonnees: 2,
+      avertissement: 'Moins de 3 jours de données (2) : le bilan est incomplet.',
+    }
+    const etat = etatBase()
+    etat.bilan = bilan
+    etat.historique = [{ date: MAINTENANT, section: 'securite', de: 'vert', a: 'rouge', phrase: 'x' }]
+    render(<MonPC {...props(etat)} />)
+    const bloc = screen.getByRole('region', { name: 'Bilan de la semaine' })
+    expect(within(bloc).getByText(/Moins de 3 jours de données/)).toBeTruthy()
+    expect(within(bloc).getByText('chrome.exe')).toBeTruthy()
+    expect(within(bloc).getByText(/2 h 05/)).toBeTruthy()
+    expect(within(bloc).getByText(/Arrêts brutaux : 2 · Plantages : 3/)).toBeTruthy()
+    expect(within(bloc).getByText(/Disque : À surveiller → OK/)).toBeTruthy()
+    expect(within(bloc).getByText(/Sécurité : OK → À corriger/)).toBeTruthy()
+    const texte = document.body.textContent ?? ''
+    expect(texte.indexOf('Bilan de la semaine')).toBeLessThan(texte.indexOf('Historique (30 jours)'))
+  })
+
+  it('place : une seule mention par ligne (pas de doublon note/libellé)', async () => {
+    const etat = etatBase()
+    const place = {
+      ...section('place', 'Place occupée', 'vert', '2,0 Go nettoyables, 3,0 Go à trier.'),
+      elements: [
+        { cle: 'temp', nom: 'Fichiers temporaires', tailleOctets: 2 * 1024 ** 3,
+          nettoyableSansRisque: true, note: 'par Paramètres > Stockage' },
+        { cle: 'telechargements', nom: 'Téléchargements', tailleOctets: 3 * 1024 ** 3,
+          nettoyableSansRisque: false, note: 'à trier à la main' },
+      ],
+      appDataTop: [], totalNettoyableOctets: 2 * 1024 ** 3, totalATrierOctets: 3 * 1024 ** 3,
+    }
+    etat.sections = [place]
+    etat.place = place
+    render(<MonPC {...props(etat)} />)
+    fireEvent.click(screen.getByRole('button', { name: /^Place occupée —/ }))
+    const detail = await screen.findByRole('region', { name: 'Détail : Place occupée' })
+    const texte = detail.textContent ?? ''
+    expect(texte).toContain('2,0 Go')
+    expect(texte).not.toContain('à trier à trier')
+    expect(texte).not.toContain('nettoyable sans risque via Windows · se nettoie')
+    expect(within(detail).getByText(/nettoyable sans risque via Windows · par Paramètres/)).toBeTruthy()
+    expect(within(detail).getAllByText(/à trier à la main/).length).toBeGreaterThan(0)
+  })
+
+  it('Paramètres > Mon PC : nouvelles alertes et bulle du bilan', async () => {
+    render(<ParametresMonPC />)
+    const appareil = await screen.findByRole('checkbox', { name: 'Nouvel appareil en erreur' })
+    fireEvent.click(appareil)
+    await waitFor(() => expect(app.MonPCDefinirReglagesAlertes).toHaveBeenCalledWith(
+      expect.objectContaining({ appareilEnErreur: false })))
+    const bulle = screen.getByRole('checkbox', { name: 'Bulle du bilan de la semaine (le lundi)' })
+    fireEvent.click(bulle)
+    await waitFor(() => expect(app.MonPCDefinirReglagesAlertes).toHaveBeenCalledWith(
+      expect.objectContaining({ bilanSemaineBulle: false })))
+  })
+})

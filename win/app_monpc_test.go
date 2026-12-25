@@ -31,6 +31,8 @@ func TestMonPCOuvrirPageWindowsListeFixe(t *testing.T) {
 		"stockage":       "ms-settings:storagesense",
 		"batterie":       "ms-settings:batterysaver",
 		"applications":   "ms-settings:appsfeatures",
+		"reseau":         "ms-settings:network-status",
+		"imprimantes":    "ms-settings:printers",
 	}
 	for cle, adresse := range attendues {
 		r := app.MonPCOuvrirPageWindows(cle)
@@ -95,4 +97,18 @@ func TestMonPCReglagesAlertesAllerRetour(t *testing.T) {
 		t.Fatalf("réglages dans l'état : %+v", etat.Reglages)
 	}
 	var _ systeme.ReglagesAlertesSante = reglages
+}
+
+func TestMonPCIgnorerConseilCoffreVerrouille(t *testing.T) {
+	app := appMonPCTest(t)
+	// Aucun conseil dans cet état vide : l'appel ne panique pas.
+	etat := app.MonPCIgnorerConseil("inconnu")
+	if etat.Verrouille {
+		t.Fatal("coffre déverrouillé attendu")
+	}
+	app.motDePasse = ""
+	etat = app.MonPCIgnorerConseil("batterie-arrets")
+	if !etat.Verrouille {
+		t.Fatal("coffre verrouillé doit refuser sans écrire")
+	}
 }

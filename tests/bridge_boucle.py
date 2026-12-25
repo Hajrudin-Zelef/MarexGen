@@ -2785,6 +2785,8 @@ def test_l8_consigne_systeme_seulement_si_le_releve_existe(pont, tmp_path):
     assert "ÉTAT DU PC" in systeme
     assert str(dossier / "instantane.json") in systeme
     assert "alertes.jsonl" in systeme
+    for mot in ("réseau", "imprimantes", "appareils", "conseils", "bilan de la semaine"):
+        assert mot in systeme
 
 
 def test_l8_dossier_app_env_puis_repli(monkeypatch, tmp_path):

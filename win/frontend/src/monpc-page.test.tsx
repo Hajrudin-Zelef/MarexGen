@@ -496,6 +496,17 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
   })
 })
 
+describe('lot 16B : clic sur la bulle du bilan', () => {
+  it('monpc:ouvrir ouvre la page Mon PC', async () => {
+    await ouvrirChat()
+    const cb = ecouteurs.get('monpc:ouvrir')
+    if (!cb) throw new Error('aucun abonné à monpc:ouvrir')
+    act(() => cb(undefined))
+    await screen.findByRole('heading', { level: 1, name: 'Mon PC' })
+    expect(screen.getByRole('button', { name: /^Mon PC$/ }).className).toContain('actif')
+  })
+})
+
 describe('lot 16A : Paramètres > Mon PC', () => {
   it('8 cases + tout couper, branchées sur les bindings', async () => {
     await ouvrirChat()

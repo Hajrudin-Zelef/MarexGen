@@ -198,6 +198,7 @@ interface AppWails {
   MonPCOuvrirPageWindows(cle: string): Promise<ResultatFichier>
   MonPCReglagesAlertes(): Promise<ReglagesAlertesSante>
   MonPCDefinirReglagesAlertes(r: ReglagesAlertesSante): Promise<ReglagesAlertesSante>
+  MonPCIgnorerConseil(id: string): Promise<EtatSante>
   ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
   quitter(): void
   actualiser(): void
@@ -403,6 +404,17 @@ export const app: AppWails = {
       return (await bindings().MonPCDefinirReglagesAlertes(r)) ?? r
     } catch {
       return r // hors Wails : choix de session seulement, rien n'est persisté
+    }
+  },
+  MonPCIgnorerConseil: async (id) => {
+    try {
+      const etat = await bindings().MonPCIgnorerConseil(id)
+      if (!etat) throw new Error('réponse vide')
+      return etat
+    } catch {
+      // hors Wails / erreur : rien n'est changé côté écran
+      const actuel = await app.MonPCEtat()
+      return { ...actuel, conseils: (actuel.conseils ?? []).filter((c) => c.id !== id) }
     }
   },
   ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),
