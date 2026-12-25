@@ -46,7 +46,11 @@ func (a *App) demarrerPlansPC(stop <-chan struct{}) {
 	s := pcplan.Nouveau(filepath.Join(a.dossierApp), notifier, executer)
 	a.actionBulle = func(args string) bool {
 		if strings.HasPrefix(args, "pc-annuler:") {
-			return s.Annuler(strings.TrimPrefix(args, "pc-annuler:"))
+			annule := s.Annuler(strings.TrimPrefix(args, "pc-annuler:"))
+			if annule && a.notifieur != nil {
+				a.notifieur.Notifier("MarexGen", "Arrêt annulé")
+			}
+			return annule
 		}
 		return false
 	}
