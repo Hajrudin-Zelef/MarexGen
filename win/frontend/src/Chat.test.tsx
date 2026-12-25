@@ -40,6 +40,8 @@ vi.mock('./wails', () => ({
     OuvrirSession: vi.fn(),
     RenommerSession: vi.fn(),
     SupprimerSession: vi.fn(),
+    NoterReponse: vi.fn(async () => ({ nom: 'ok' })),
+    EnregistrerPartage: vi.fn(async () => ({ valeur: 'C:/sortie.md' })),
     ListerMemoire: vi.fn(),
     Memoriser: vi.fn(),
     Oublier: vi.fn(),
@@ -433,13 +435,14 @@ describe('menu « + » (retour test Win11 : fichiers/skills/contexte/recherche w
     expect(plus.textContent).toBe('×')
 
     const entrees = Array.from(menu.querySelectorAll('.menu-entree')).map((e) => e.textContent ?? '')
-    expect(entrees).toHaveLength(6)
+    expect(entrees).toHaveLength(7)
     expect(entrees[0]).toContain('Importer des fichiers')
     expect(entrees[1]).toContain('Presse-papiers')
     expect(entrees[2]).toContain('Recherche web')
     expect(entrees[3]).toContain('Permission')
-    expect(entrees[4]).toContain('Compétences')
-    expect(entrees[5]).toContain('Contexte')
+    expect(entrees[4]).toContain('Raisonnement')
+    expect(entrees[5]).toContain('Compétences')
+    expect(entrees[6]).toContain('Contexte')
     expect(entrees[2]).toContain('désactivée')
 
     fireEvent.click(within(menu).getByText('Recherche web'))
@@ -4914,5 +4917,474 @@ describe('lot 14l : autres arrêts (Stop, suppression, déconnexion)', () => {
     fireEvent.click(within(menu).getByText('Déconnexion'))
     await waitFor(() => expect(synth.cancels).toBeGreaterThan(avant))
     await screen.findByLabelText('Mot de passe')
+  })
+})
+
+describe('lot 14m : icônes, méta repliée, pouces, partage', () => {
+  async function envoyerEtRepondre(
+    question: string,
+    reponse: string,
+    meta: Record<string, unknown> = {},
+  ): Promise<void> {
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: question } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await screen.findByText(question)
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: reponse })
+    emettre('tour_fin', {
+      meta: { repondu: true, code_execute: false, temps: 1, ...meta },
+    })
+    await waitFor(() => expect(document.querySelectorAll('.reponse').length).toBeGreaterThan(0))
+  }
+
+  it('ordre et noms des icônes ; Données repliée, infobulle, aria-expanded, réglage retenu', async () => {
+    await connecter()
+    await envoyerEtRepondre('Ma question', 'Ma réponse', { temps: 1.1, modele: 'M1' })
+
+    const rangee = document.querySelector('.actions-reponse') as HTMLElement
+    expect(rangee).not.toBeNull()
+    const boutons = Array.from(rangee.querySelectorAll('button'))
+    expect(boutons.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Copier la réponse', 'Relancer', 'Pouce haut', 'Pouce bas', 'Écouter', 'Partager', 'Données',
+    ])
+    for (const b of boutons) {
+      expect(b.getAttribute('title')).toBeTruthy()
+      expect(b.querySelector('svg')).not.toBeNull()
+      expect(b.textContent).toBe('') // icônes seules
+    }
+    // méta repliée : même texte via formaterMeta, cachée, infobulle complète
+    expect(document.querySelector('.bloc-meta')).toBeNull()
+    const donnees = screen.getByRole('button', { name: 'Données' })
+    expect(donnees.getAttribute('aria-expanded')).toBe('false')
+    expect(donnees.getAttribute('title')).toBe('↳ M1 · 1.1s')
+    fireEvent.click(donnees)
+    await waitFor(() => expect(document.querySelector('.bloc-meta')?.textContent).toBe('↳ M1 · 1.1s'))
+    expect(screen.getByRole('button', { name: 'Données' }).getAttribute('aria-expanded')).toBe('true')
+    expect(app.ParametresEcrire).toHaveBeenCalledWith('meta_ouverte', true)
+  })
+
+  it('meta_ouverte retenue (ParametresLire true) et méta rattachée à SA réponse sur plusieurs tours', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, meta_ouverte: true })
+    await connecter()
+    await envoyerEtRepondre('Q1', 'R1', { temps: 1.1, modele: 'M1' })
+    await envoyerEtRepondre('Q2', 'R2', { temps: 2.2, modele: 'M2' })
+
+    const reponses = Array.from(document.querySelectorAll('.reponse'))
+    expect(reponses).toHaveLength(2)
+    expect(reponses[0]?.querySelector('.bloc-meta')?.textContent).toBe('↳ M1 · 1.1s')
+    expect(reponses[1]?.querySelector('.bloc-meta')?.textContent).toBe('↳ M2 · 2.2s')
+    for (const b of screen.getAllByRole('button', { name: 'Données' })) {
+      expect(b.getAttribute('aria-expanded')).toBe('true')
+    }
+  })
+
+  it('rangée présente (arrêté, carte seule) : méta affichée, « Arrêté » visible, Données seulement hors arrêt', async () => {
+    await connecter()
+    await envoyerEtRepondre('Stop', 'Réponse partielle', { temps: 1, arrete: true })
+    expect(document.querySelector('.actions-reponse')).not.toBeNull()
+    expect(document.querySelector('.bloc-meta')?.textContent).toContain('Arrêté')
+    expect(screen.queryByRole('button', { name: 'Données' })).toBeNull()
+
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Carte' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await screen.findByText('Carte')
+    emettre('tour_debut')
+    emettre('texte_delta', {
+      texte: ':::carte {"type":"encadre","titre":"TitreCarte","elements":[{"titre":"L","valeur":"V"}]} :::',
+    })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 2, modele: 'M2' } })
+    expect(await screen.findByText('TitreCarte')).toBeTruthy()
+    expect(document.querySelectorAll('.actions-reponse')).toHaveLength(2)
+    // Carte seule = fin normale : méta repliée derrière Données.
+    const donnees = screen.getAllByRole('button', { name: 'Données' })
+    expect(donnees[donnees.length - 1]?.getAttribute('title')).toBe('↳ M2 · 2.0s')
+  })
+
+  it('session rouverte sans méta : rangée présente, pas d’icône Données', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Ancienne',
+      messages: [
+        { role: 'user', content: 'question ancienne' },
+        { role: 'assistant', content: 'réponse ancienne' },
+      ],
+    })
+    await screen.findByText('réponse ancienne')
+    expect(document.querySelector('.actions-reponse')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Données' })).toBeNull()
+    expect(document.querySelector('.bloc-meta')).toBeNull()
+  })
+
+  it('pouces : un seul choix, changement, retrait, réouverture avec réactions', async () => {
+    vi.mocked(app.NoterReponse).mockClear().mockResolvedValue({ nom: 'ok' })
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Pouces',
+      messages: [
+        { role: 'user', content: 'Q1' },
+        { role: 'assistant', content: 'R1' },
+        { role: 'user', content: 'Q2' },
+        { role: 'assistant', content: 'R2' },
+      ],
+      reactions: { 'd-7dafa11b0c16ca1a-1': 1 },
+    })
+    await screen.findByText('R2')
+    const reponses = Array.from(document.querySelectorAll('.reponse')) as HTMLElement[]
+    const haut2 = within(reponses[1]!).getByRole('button', { name: 'Pouce haut' })
+    const bas2 = within(reponses[1]!).getByRole('button', { name: 'Pouce bas' })
+    expect(haut2.getAttribute('aria-pressed')).toBe('true')
+    expect(bas2.getAttribute('aria-pressed')).toBe('false')
+
+    fireEvent.click(bas2)
+    await waitFor(() => expect(app.NoterReponse).toHaveBeenLastCalledWith('d-7dafa11b0c16ca1a-1', -1))
+    expect(bas2.getAttribute('aria-pressed')).toBe('true')
+    expect(haut2.getAttribute('aria-pressed')).toBe('false')
+    // remarques seulement sur la dernière réponse
+    expect(within(reponses[0]!).queryByRole('button', { name: 'Trop long' })).toBeNull()
+    expect(within(reponses[1]!).getByRole('button', { name: 'Trop long' })).toBeTruthy()
+    expect(within(reponses[1]!).getByRole('button', { name: "C'est faux" })).toBeTruthy()
+    expect(within(reponses[1]!).getByRole('button', { name: 'Pas ma question' })).toBeTruthy()
+    expect(within(reponses[1]!).getByRole('button', { name: 'Pas assez précis' })).toBeTruthy()
+
+    // deuxième clic enlève le pouce
+    fireEvent.click(bas2)
+    await waitFor(() => expect(app.NoterReponse).toHaveBeenLastCalledWith('d-7dafa11b0c16ca1a-1', 0))
+    expect(bas2.getAttribute('aria-pressed')).toBe('false')
+    expect(within(reponses[1]!).queryByRole('button', { name: 'Trop long' })).toBeNull()
+
+    // réponse plus ancienne : pouce seulement, jamais de remarques
+    const bas1 = within(reponses[0]!).getByRole('button', { name: 'Pouce bas' })
+    fireEvent.click(bas1)
+    await waitFor(() => expect(app.NoterReponse).toHaveBeenLastCalledWith('d-dd282c47d1cb95a1-1', -1))
+    expect(within(reponses[0]!).queryByRole('button', { name: 'Trop long' })).toBeNull()
+
+    // réouverture : l'état revient de la session
+    emettre('session_chargee', {
+      titre: 'Pouces',
+      messages: [
+        { role: 'user', content: 'Q1' },
+        { role: 'assistant', content: 'R1' },
+      ],
+      reactions: { 'd-dd282c47d1cb95a1-1': 1 },
+    })
+    await screen.findByText('R1')
+    expect(screen.getByRole('button', { name: 'Pouce haut' }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('pouce bas dernière réponse : un clic sur une remarque relance la même demande', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Relance',
+      messages: [
+        { role: 'user', content: 'Explique le stock' },
+        { role: 'assistant', content: 'Réponse à améliorer' },
+      ],
+    })
+    await screen.findByText('Réponse à améliorer')
+    fireEvent.click(screen.getByRole('button', { name: 'Pouce bas' }))
+    vi.mocked(app.EnvoyerMessage).mockClear()
+    fireEvent.click(await screen.findByRole('button', { name: 'Pas assez précis' }))
+    expect(app.EnvoyerMessage).toHaveBeenCalledWith('Explique le stock\n\nPas assez précis')
+  })
+
+  it('partage : menu, copie Markdown sans carte/CHOIX/code, sources en liens, enregistrement Go', async () => {
+    const ecrire = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText: ecrire } })
+    vi.mocked(app.EnregistrerPartage).mockClear().mockResolvedValue({ valeur: 'C:/sortie.md' })
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Partage',
+      messages: [
+        { role: 'user', content: 'Résume ce document' },
+        {
+          role: 'assistant',
+          content: [
+            'Texte **affiché** avec secret masqué sk-or-v1-••••abcd.',
+            '',
+            '```python',
+            'print("ne doit pas partir")',
+            '```',
+            '',
+            ':::carte',
+            '{"type":"sources","liens":[{"titre":"Source A","url":"https://exemple.com/a"}]}',
+            ':::',
+            '',
+            'CHOIX : oui | non',
+          ].join('\n'),
+        },
+      ],
+    })
+    await screen.findByText(/Texte/)
+    fireEvent.click(screen.getByRole('button', { name: 'Partager' }))
+    const menu = await screen.findByRole('menu', { name: 'Partager' })
+    expect(within(menu).getByRole('menuitem', { name: 'Copier la demande et la réponse' })).toBeTruthy()
+    expect(within(menu).getByRole('menuitem', { name: 'Enregistrer en fichier' })).toBeTruthy()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copier la demande et la réponse' }))
+    await waitFor(() => expect(ecrire).toHaveBeenCalled())
+    const texte = String(ecrire.mock.calls[0]?.[0] ?? '')
+    expect(texte).toContain('## Demande\n\nRésume ce document')
+    expect(texte).toContain('Texte **affiché** avec secret masqué sk-or-v1-••••abcd.')
+    expect(texte).not.toContain(':::carte')
+    expect(texte).not.toContain('CHOIX')
+    expect(texte).not.toContain('print(')
+    expect(texte).toContain('[Source A](https://exemple.com/a)')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Partager' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Enregistrer en fichier' }))
+    await waitFor(() => expect(app.EnregistrerPartage).toHaveBeenCalledWith(
+      expect.stringContaining('## Réponse'), 'Résume ce document'))
+  })
+})
+
+describe('lot 14m : raisonnement (cerveau) et volet Mes demandes', () => {
+  class FausseUtterance {
+    text: string
+    voice: unknown = null
+    lang = ''
+    rate = 1
+    onend: (() => void) | null = null
+    onerror: ((e: { error?: string }) => void) | null = null
+    constructor(text: string) { this.text = text }
+  }
+  function installerVoix() {
+    const synth = {
+      spoken: [] as FausseUtterance[],
+      getVoices() {
+        return [{ name: 'Hortense', lang: 'fr-FR', localService: true }]
+      },
+      speak(u: FausseUtterance) { this.spoken.push(u) },
+      cancel() { /* ignoré */ },
+      pause() { /* ignoré */ },
+      resume() { /* ignoré */ },
+      addEventListener() { /* ignoré */ },
+    }
+    Object.defineProperty(window, 'speechSynthesis', { value: synth, configurable: true, writable: true })
+    Object.defineProperty(window, 'SpeechSynthesisUtterance', { value: FausseUtterance, configurable: true, writable: true })
+    return synth
+  }
+  afterEach(() => {
+    try { delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis } catch { /* ignoré */ }
+    try { delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance } catch { /* ignoré */ }
+  })
+
+  it('cerveau après le bouclier : quatre états, aria-pressed, bascule et changement de modèle', async () => {
+    await connecter()
+    const modeles = [
+      { label: 'deepseek-flash', fournisseur: 'DeepSeek', prioritaire: true,
+        raisonnement: { etat: 'reglable', defaut: true } },
+      { label: 'hy3', fournisseur: 'OpenCodeGo', prioritaire: false,
+        raisonnement: { etat: 'inconnu', defaut: false } },
+      { label: 'or/tj', fournisseur: 'OpenRouter', prioritaire: false,
+        raisonnement: { etat: 'toujours', defaut: true } },
+      { label: 'or/none', fournisseur: 'OpenRouter', prioritaire: false,
+        raisonnement: { etat: 'aucun', defaut: false } },
+      { label: 'or/ok', fournisseur: 'OpenRouter', prioritaire: false,
+        raisonnement: { etat: 'reglable', defaut: false } },
+      { label: 'or/inconnu', fournisseur: 'OpenRouter', prioritaire: false,
+        raisonnement: { etat: 'inconnu', defaut: false } },
+    ]
+    emettre('ok', { modeles })
+    const cerveau = await screen.findByRole('button', {
+      name: 'Raisonnement activé : plus réfléchi, plus lent',
+    })
+    expect(cerveau.getAttribute('aria-pressed')).toBe('true')
+    expect(cerveau.className).toContain('actif')
+    // juste après le bouclier dans la barre
+    const barre = document.querySelector('.barre-saisie') as HTMLElement
+    const boutons = Array.from(barre.querySelectorAll('button'))
+    const idxBouclier = boutons.findIndex((b) => (b.getAttribute('aria-label') ?? '').startsWith('Permissions'))
+    expect(idxBouclier).toBeGreaterThanOrEqual(0)
+    expect(boutons[idxBouclier + 1]).toBe(cerveau)
+
+    fireEvent.click(cerveau)
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith(
+      'raisonnement', { 'DeepSeek|deepseek-flash': false }))
+    const eteint = screen.getByRole('button', { name: 'Raisonnement désactivé : plus rapide' })
+    expect(eteint.getAttribute('aria-pressed')).toBe('false')
+    expect(eteint.className).not.toContain('actif')
+
+    // dans le menu +
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
+    const entree = await screen.findByRole('menuitem', { name: /Raisonnement/ })
+    expect(entree.textContent).toContain('désactivé')
+    fireEvent.click(entree)
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith(
+      'raisonnement', { 'DeepSeek|deepseek-flash': true }))
+    expect(await screen.findByRole('button', {
+      name: 'Raisonnement activé : plus réfléchi, plus lent',
+    })).toBeTruthy()
+
+    // OpenCode Go grisé
+    emettre('ok', { modele: 'hy3' })
+    const ogg = await screen.findByRole('button', { name: 'Réglage non disponible chez ce fournisseur' })
+    expect((ogg as HTMLButtonElement).disabled).toBe(true)
+    expect(ogg.getAttribute('aria-pressed')).toBe('false')
+    // OpenRouter toujours
+    emettre('ok', { modele: 'or/tj' })
+    const toujours = await screen.findByRole('button', { name: 'Ce modèle raisonne toujours' })
+    expect((toujours as HTMLButtonElement).disabled).toBe(true)
+    // OpenRouter aucun
+    emettre('ok', { modele: 'or/none' })
+    const aucun = await screen.findByRole('button', { name: 'Ce modèle ne raisonne pas' })
+    expect((aucun as HTMLButtonElement).disabled).toBe(true)
+    // OpenRouter information pas encore disponible
+    emettre('ok', { modele: 'or/inconnu' })
+    const inconnu = await screen.findByRole('button', { name: 'Information pas encore disponible' })
+    expect((inconnu as HTMLButtonElement).disabled).toBe(true)
+    // OpenRouter réglable, défaut false
+    emettre('ok', { modele: 'or/ok' })
+    const reglable = await screen.findByRole('button', { name: 'Raisonnement désactivé : plus rapide' })
+    expect((reglable as HTMLButtonElement).disabled).toBe(false)
+    fireEvent.click(reglable)
+    await waitFor(() => expect(screen.getByRole('button', {
+      name: 'Raisonnement activé : plus réfléchi, plus lent',
+    }).getAttribute('aria-pressed')).toBe('true'))
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith(
+      'raisonnement', { 'DeepSeek|deepseek-flash': true, 'OpenRouter|or/ok': true }))
+  })
+
+  const messagesTrois = [
+    { role: 'user', content: 'Première demande' },
+    { role: 'assistant', content: 'Réponse un' },
+    { role: 'user', content: 'Deuxième demande' },
+    { role: 'assistant', content: 'Réponse deux' },
+    { role: 'user', content: 'Troisième demande' },
+    { role: 'assistant', content: 'Réponse trois' },
+  ]
+
+  function preparerZone(log: HTMLElement): void {
+    Object.defineProperty(log, 'scrollHeight', { configurable: true, value: 3000 })
+    Object.defineProperty(log, 'clientHeight', { configurable: true, value: 300 })
+    Object.defineProperty(log, 'scrollTop', { configurable: true, writable: true, value: 2700 })
+    Object.defineProperty(log, 'getBoundingClientRect', {
+      configurable: true, value: () => ({ top: 0, bottom: 300, left: 0, right: 800, width: 800, height: 300, x: 0, y: 0, toJSON() {} }),
+    })
+    const users = Array.from(document.querySelectorAll<HTMLElement>('[data-demande-id]'))
+    users.forEach((n, i) => {
+      Object.defineProperty(n, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => {
+          const top = 100 + i * 800 - log.scrollTop
+          return { top, bottom: top + 50, left: 0, right: 800, width: 800, height: 50, x: 0, y: top, toJSON() {} }
+        },
+      })
+    })
+  }
+
+  it('volet : présence, liste flottante, clic (saut, suivi coupé, surbrillance), dernière en bas', async () => {
+    await connecter()
+    emettre('session_chargee', { titre: 'Volet', messages: messagesTrois })
+    await screen.findByText('Réponse trois')
+    const log = screen.getByRole('log', { name: 'Déroulé de la conversation' })
+    preparerZone(log)
+    fireEvent.scroll(log)
+
+    const declencheur = await screen.findByRole('button', { name: 'Mes demandes' })
+    expect(document.querySelectorAll('.mes-demande-tiret')).toHaveLength(3)
+    fireEvent.mouseEnter(declencheur.parentElement as HTMLElement)
+    const options = Array.from(
+      document.querySelectorAll<HTMLElement>('.mes-demandes-liste [role="option"]'),
+    )
+    expect(options.map((o) => o.textContent)).toEqual([
+      'Première demande', 'Deuxième demande', 'Troisième demande',
+    ])
+    // la demande visible à l'écran (bas) est bleue avec son tiret
+    await waitFor(() => expect(options[2]?.className).toContain('visible'))
+    expect(document.querySelectorAll('.mes-demande-tiret.visible')).toHaveLength(1)
+
+    // clic sur une demande antérieure : saut immédiat en haut + surbrillance + suivi coupé
+    fireEvent.click(options[1]!)
+    expect(log.scrollTop).toBe(892) // 2e demande (top contenu 900) - 8
+    const cible = document.querySelectorAll<HTMLElement>('[data-demande-id]')[1]!
+    expect(cible.className).toContain('demande-surlignee')
+    expect(screen.queryByRole('listbox', { name: 'Mes demandes' })).toBeNull()
+
+    // pendant qu'une réponse s'écrit, la vue ne redescend pas toute seule
+    const yApresClic = log.scrollTop
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Nouvelle réponse en cours' })
+    await waitFor(() => expect(screen.getByText(/Nouvelle réponse/)).toBeTruthy())
+    expect(log.scrollTop).toBe(yApresClic)
+    expect(screen.getByRole('button', { name: /Nouveau contenu/ })).toBeTruthy()
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+  })
+
+  it('volet : dernière demande quand on est en bas ne coupe pas le suivi', async () => {
+    await connecter()
+    emettre('session_chargee', { titre: 'Volet', messages: messagesTrois })
+    await screen.findByText('Réponse trois')
+    const log = screen.getByRole('log', { name: 'Déroulé de la conversation' })
+    preparerZone(log)
+    log.scrollTop = 2700
+    fireEvent.scroll(log)
+    const declencheur = screen.getByRole('button', { name: 'Mes demandes' })
+    fireEvent.mouseEnter(declencheur.parentElement as HTMLElement)
+    fireEvent.click(await screen.findByRole('option', { name: 'Troisième demande' }))
+    // suivi conservé : le nouveau contenu recolle en bas (aucun bouton « Nouveau contenu »)
+    emettre('texte_delta', { texte: 'Suite' })
+    await waitFor(() => expect(screen.getByText(/Suite/)).toBeTruthy())
+    expect(log.scrollTop).toBe(3000)
+    expect(screen.queryByRole('button', { name: /Nouveau contenu/ })).toBeNull()
+  })
+
+  it('volet : clavier (flèches, Entrée), Échap ferme et rend le focus, prioritaire sur la voix', async () => {
+    installerVoix()
+    await connecter()
+    emettre('session_chargee', { titre: 'Volet', messages: messagesTrois })
+    await screen.findByText('Réponse trois')
+    const log = screen.getByRole('log', { name: 'Déroulé de la conversation' })
+    preparerZone(log)
+    // lecture en cours pour vérifier la priorité d'Échap
+    const ecouter = screen.getAllByRole('button', { name: 'Écouter' }).at(-1)!
+    fireEvent.click(ecouter)
+    await screen.findByRole('button', { name: 'Pause' })
+
+    const declencheur = screen.getByRole('button', { name: 'Mes demandes' })
+    declencheur.focus()
+    fireEvent.focus(declencheur)
+    expect(await screen.findByRole('listbox', { name: 'Mes demandes' })).toBeTruthy()
+    fireEvent.keyDown(declencheur, { key: 'ArrowDown' })
+    fireEvent.keyDown(declencheur, { key: 'ArrowDown' })
+    fireEvent.keyDown(declencheur, { key: 'Enter' })
+    expect(screen.queryByRole('listbox', { name: 'Mes demandes' })).toBeNull()
+    expect(document.activeElement).toBe(declencheur)
+    // Échap sur le volet ouvert ne coupe pas la voix
+    fireEvent.mouseEnter(declencheur.parentElement as HTMLElement)
+    await screen.findByRole('listbox', { name: 'Mes demandes' })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('listbox', { name: 'Mes demandes' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
+    // un second Échap (volet fermé) arrête bien la voix
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull())
+    expect(screen.getAllByRole('button', { name: 'Écouter' }).length).toBe(3)
+  })
+
+  it('volet absent avec moins de 2 demandes, en compact et fenêtre trop étroite', async () => {
+    await connecter()
+    emettre('session_chargee', {
+      titre: 'Une seule', messages: [{ role: 'user', content: 'Seule' }, { role: 'assistant', content: 'R' }],
+    })
+    await screen.findByText('R')
+    expect(screen.queryByRole('button', { name: 'Mes demandes' })).toBeNull()
+
+    emettre('session_chargee', { titre: 'Volet', messages: messagesTrois })
+    await screen.findByText('Réponse trois')
+    expect(screen.getByRole('button', { name: 'Mes demandes' })).toBeTruthy()
+
+    // fenêtre trop étroite
+    const largeurAvant = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 500 })
+    fireEvent(window, new Event('resize'))
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Mes demandes' })).toBeNull())
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: largeurAvant })
+    fireEvent(window, new Event('resize'))
+    expect(await screen.findByRole('button', { name: 'Mes demandes' })).toBeTruthy()
+
+    // compact
+    const cb = ecouteurs.get('fenetre:mode')
+    cb?.({ mode: 'compact', opacite: 100 })
+    await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Mes demandes' })).toBeNull()
   })
 })

@@ -35,7 +35,10 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
   du bas, gel de la vue si tu remontes (indicateur « nouveau contenu ↓ »).
 - Messages figés rendus en markdown rich ; blocs de code **longs repliés** au
  -delà de 12 lignes (bouton « tout afficher / réduire »).
-- Sous chaque réponse : ligne méta (modèle · temps · tokens · cache · coût).
+- Sous chaque réponse figée : rangée d'icônes (Copier, Relancer, Pouce haut, Pouce bas, Écouter, Partager, Données), icônes seules avec infobulle et libellé accessible. La ligne méta (modèle · temps · tokens · cache · coût) reste identique mais est repliée derrière l'icône **Données** (cylindre) ; son survol montre la ligne complète, le clic l'affiche sous la rangée (choix retenu dans les réglages, `meta_ouverte`). Sans rangée (tour arrêté, erreur, refus, carte seule), la ligne reste affichée comme avant ; « Arrêté » reste toujours visible.
+- **Pouces** : un seul choix par réponse (pouce haut ou bas), un second clic l'enlève. L'état est enregistré dans la session et revient à la réouverture, sans quitter le PC ni être envoyé au modèle. Pouce bas sur la **dernière** réponse : quatre boutons (**Trop long**, **C'est faux**, **Pas ma question**, **Pas assez précis**) relancent la même demande avec la remarque ajoutée, comme Relancer (mêmes permissions, même file). Une réponse plus ancienne n'a que le pouce.
+- **Partager** : menu **Copier la demande et la réponse** (Markdown) ou **Enregistrer en fichier** (`.md` via la fenêtre Windows « Enregistrer sous », nom proposé tiré de la demande et nettoyé pour Windows). Seul le texte affiché part : pas d'étapes, pas de code exécuté, pas de carte `:::carte` ni de ligne CHOIX ; les sources deviennent des liens Markdown ; les secrets déjà masqués restent masqués. Rien n'est envoyé sur Internet ; le contenu est limité à 5 Mo et Go n'écrit qu'au chemin choisi dans la fenêtre d'enregistrement.
+- **Mes demandes** : à droite de la conversation, une colonne discrète de tirets (un par demande). Survol, clic ou focus ouvre une liste flottante (environ 300 px, 60 % de haut puis défilement) ; la demande visible est en bleu avec son tiret. Un clic place la demande en haut (déplacement immédiat, surbrillance 1 s) et coupe le suivi automatique ; cliquer la dernière demande quand on est déjà en bas ne le coupe pas. Clavier : flèches haut/bas, Entrée, Échap ferme et rend le focus (Échap ferme d'abord ce volet, avant d'arrêter la voix ou le tour). Absent avec moins de 2 demandes, sur l'accueil, en compact et quand la fenêtre est trop étroite. Au-delà de 40 demandes les tirets se resserrent ; 500 demandes restent fluides (un seul calcul de la demande visible par image, aucun nouveau rendu des réponses au défilement).
 - **Bandeau de crash** : si le pont est relancé, la session est rechargée et
   le bandeau propose de le fermer ; après 5 échecs rapprochés, un bouton
   **Relancer l'agent** relance la supervision manuellement. Un pont **gelé**
@@ -49,9 +52,10 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
 
 - **＋ (menu)** : Importer des fichiers, Presse-papiers, séparateur,
   Recherche web (activée / désactivée), Permission (valeur actuelle),
-  Compétences, Contexte — et, en conversation, **Chat | Agent** (en plus des
-  boutons toujours visibles sur la ligne de mode). Le + devient × quand le
-  menu est ouvert ; Échap ou un clic dehors le referme.
+  Raisonnement (activé / désactivé ou raison du grisage), Compétences, Contexte
+  — et, en conversation, **Chat | Agent** (en plus des boutons toujours visibles
+  sur la ligne de mode). Le + devient × quand le menu est ouvert ; Échap ou un
+  clic dehors le referme.
 - **Ligne au-dessus de la barre** : à gauche l'indicateur de mode (point coloré
   + « Mode Plan / Build / Auto », + « · Godmode » en Godmode), à droite
   **Chat | Agent** toujours visible (accueil, conversation, compact) ; le mode
@@ -61,7 +65,9 @@ dépannage : voir `INSTALLATION.md` et `DEPANNAGE-FAQ.md`.
   mode de permission — **Plan** (jaune), **Build** (bleu), **Auto** (vert) — un
   clic ou **Maj+Tab** fait tourner Plan → Build → Auto, son infobulle explique
   le mode et rappelle Maj+Tab ; un bouton globe toujours visible (barré si la
-  recherche web est désactivée) la bascule.
+  recherche web est désactivée) la bascule ; juste après le bouclier, l'icône
+  **cerveau** allume ou éteint le raisonnement du modèle actif (même style que
+  le globe, `aria-pressed`).
 - **Texte** : « Demander à SAM » grandit jusqu'à 8 lignes (puis défile) ;
   Entrée envoie (même pendant un tour : le message part en file d'attente),
   Maj+Entrée fait une nouvelle ligne. En attente du mot de passe Godmode, un
@@ -402,3 +408,15 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - **Volet « Voix »** (Paramètres) : l'ancienne section « Dictée vocale » devient **Voix** (même identifiant interne). Partie **SAM parle** : liste des voix françaises locales, puis **Autres langues**, groupe **En ligne** séparé avec l'avertissement « Le texte lu est envoyé à Microsoft » ; vitesse de 0,7 à 1,5 par pas de 0,1 (défaut 1) ; interrupteur de lecture automatique ; bouton **Essayer** (« Bonjour, je suis SAM. » avec les réglages du moment). Sans voix française : « Aucune voix française sur ce PC » et bouton **Ajouter une voix** (ouvre les réglages vocaux de Windows, `ms-settings:speech`). Partie **Tu parles à SAM** : dictée Hex et mode Dicter/Vocal inchangés.
 - **Consigne `VOIX :`** : une seule ligne fixe (≤ 300 caractères), absente en mode Chat : quand mettre la carte voix, et l'interdiction d'écrire du code pour parler (ni pyttsx3, ni SAPI, ni PowerShell).
 
+
+
+## Actions sous les réponses, raisonnement et « Mes demandes » (lot 14m)
+
+- **Rangée d'icônes** : Copier, Relancer, Pouce haut, Pouce bas, Écouter (avec Pause / Reprendre / Arrêter), Partager, Données — dans cet ordre, icônes seules de même taille et même couleur que Copier, chacune avec `title` et `aria-label`, utilisables au clavier (Tab, Entrée). Même rangée en compact, sans débordement à 320 px. Absente pendant que la réponse s'écrit et pour un tour arrêté, une erreur, un refus ou une carte seule.
+- **Ligne Données** : reprend exactement la ligne méta historique (`formaterMeta`, même texte, même ordre). Repliée par défaut derrière l'icône Données (`aria-expanded`), survol = ligne complète en infobulle ; le choix ouvert/fermé vaut pour toutes les réponses et est retenu dans les réglages (`meta_ouverte`, booléen, défaut non). Une ligne par tour, rattachée à sa réponse ; une session rouverte sans méta n'affiche pas d'icône Données. « Arrêté » reste toujours visible, même replié.
+- **Raisonnement on/off** : icône cerveau juste après le bouclier et entrée dans le menu +. Infobulles : « Raisonnement activé : plus réfléchi, plus lent », « Raisonnement désactivé : plus rapide », ou la raison du grisage. Réglage retenu **par modèle** (`raisonnement = {"Fournisseur|label": bool}`, 100 entrées au plus, clés texte et valeurs booléennes seulement). Tant que rien n'est touché pour un modèle, rien de nouveau n'est envoyé. Envoi par le pont (sans modifier `agent_chat.py`) via `extra_body` :
+  - **DeepSeek direct** : `{"thinking":{"type":"enabled"|"disabled"}}` (allumé par défaut) ;
+  - **OpenRouter** : `{"reasoning":{"enabled":true}}` ou `{"reasoning":{"effort":"none"}}` (jamais `none` sur un modèle `mandatory`, qui reste grisé « Ce modèle raisonne toujours ») ;
+  - **OpenCode Go** : rien envoyé, icône grisée « Réglage non disponible chez ce fournisseur » ;
+  - **OpenRouter** (capacités lues en arrière-plan depuis `GET https://openrouter.ai/api/v1/models`, sans clé ni donnée utilisateur, délai 10 s, 20 Mo au plus, cache 24 h atomique, jamais bloquant) : réglable selon `default_enabled`, absent = ne raisonne pas, `mandatory` = toujours allumé ; hors ligne sans copie = grisé « Information pas encore disponible ». `list_models` ajoute `raisonnement: {"etat": "reglable"|"toujours"|"aucun"|"inconnu", "defaut": bool}`. Changer de modèle met l'icône à jour ; le réglage vaut pour la demande suivante, pas la réponse en cours.
+- **Pouces et partage** : voir §2 (zone de chat). L'enregistrement des pouces passe par le pont (`reaction` : identifiant de réponse et valeur 1 / -1 / 0 validés, session active seulement, refus propre si le coffre est verrouillé) ; les anciennes sessions s'ouvrent sans changement. Le partage ne passe jamais par le partage téléphone.

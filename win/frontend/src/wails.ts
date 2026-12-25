@@ -116,6 +116,7 @@ interface AppWails {
   OuvrirSession(id: string): Promise<void>
   RenommerSession(id: string, titre: string): Promise<void>
   SupprimerSession(id: string): Promise<void>
+  NoterReponse(id: string, valeur: number): Promise<Reponse>
   ListerMemoire(): Promise<void>
   Memoriser(texte: string): Promise<void>
   Oublier(n: string): Promise<void>
@@ -160,6 +161,7 @@ interface AppWails {
   LireDansVlc(id: string): Promise<ResultatFichier>
   VlcDisponible(): Promise<boolean>
   OuvrirReglagesVocaux(): Promise<ResultatFichier>
+  EnregistrerPartage(contenu: string, demande: string): Promise<ResultatFichier>
   CorpusStatut(): Promise<void>
   CorpusReindexer(): Promise<void>
   CorpusChercher(question: string, dossier: string): Promise<void>
@@ -238,6 +240,7 @@ export const app: AppWails = {
   OuvrirSession: (id) => bindings().OuvrirSession(id),
   RenommerSession: (id, titre) => bindings().RenommerSession(id, titre),
   SupprimerSession: (id) => bindings().SupprimerSession(id),
+  NoterReponse: (id, valeur) => bindings().NoterReponse(id, valeur),
   ListerMemoire: () => bindings().ListerMemoire(),
   Memoriser: (texte) => bindings().Memoriser(texte),
   Oublier: (n) => bindings().Oublier(n),
@@ -305,6 +308,7 @@ export const app: AppWails = {
       return false
     }
   },
+  EnregistrerPartage: (contenu, demande) => bindings().EnregistrerPartage(contenu, demande),
   OuvrirReglagesVocaux: async () => {
     try {
       return (await bindings().OuvrirReglagesVocaux()) ?? {}

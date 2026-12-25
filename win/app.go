@@ -217,22 +217,24 @@ type SessionInfo struct {
 // Champs à clés plates (accent inclus) ; SkillsActifs jamais nil (Wails
 // sérialiserait null côté JS).
 type Parametres struct {
-	Theme             string   `json:"theme"`
-	Palette           string   `json:"palette"`
-	ModelePrioritaire string   `json:"modele_prioritaire"`
-	WebDefaut         bool     `json:"web_defaut"`
-	ModeAgent         string   `json:"mode_agent"`
-	Permission        string   `json:"permission"`
-	SkillsActifs      []string `json:"skills_actifs"`
-	ResumeMatin       bool     `json:"resume_matin"`
-	CorpusDossier     string   `json:"corpus_dossier"`
-	ExecutionsMax     int      `json:"executions_max"`
-	DureeMaxTour      int      `json:"duree_max_tour"`
-	LignesApercu      int      `json:"lignes_apercu"`
-	NavigateurDirect  bool     `json:"navigateur_direct"`
-	VoixNom           string   `json:"voix_nom"`
-	VoixVitesse       float64  `json:"voix_vitesse"`
-	VoixAuto          bool     `json:"voix_auto"`
+	Theme             string          `json:"theme"`
+	Palette           string          `json:"palette"`
+	ModelePrioritaire string          `json:"modele_prioritaire"`
+	WebDefaut         bool            `json:"web_defaut"`
+	ModeAgent         string          `json:"mode_agent"`
+	Permission        string          `json:"permission"`
+	SkillsActifs      []string        `json:"skills_actifs"`
+	ResumeMatin       bool            `json:"resume_matin"`
+	CorpusDossier     string          `json:"corpus_dossier"`
+	ExecutionsMax     int             `json:"executions_max"`
+	DureeMaxTour      int             `json:"duree_max_tour"`
+	LignesApercu      int             `json:"lignes_apercu"`
+	NavigateurDirect  bool            `json:"navigateur_direct"`
+	VoixNom           string          `json:"voix_nom"`
+	VoixVitesse       float64         `json:"voix_vitesse"`
+	VoixAuto          bool            `json:"voix_auto"`
+	MetaOuverte       bool            `json:"meta_ouverte"`
+	Raisonnement      map[string]bool `json:"raisonnement"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -242,7 +244,7 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
-		NavigateurDirect: true, VoixVitesse: 1.0,
+		NavigateurDirect: true, VoixVitesse: 1.0, Raisonnement: map[string]bool{},
 	}
 }
 
@@ -731,6 +733,17 @@ func (a *App) OuvrirSession(id string) {
 	a.envoyer(map[string]any{"name": "open_session", "session": id})
 }
 
+// NoterReponse (lot 14m) : pouce haut/bas sur une réponse (1, -1 ou 0).
+func (a *App) NoterReponse(reponse string, valeur int) Reponse {
+	rep := a.appeler(map[string]any{"name": "reaction", "reponse": reponse, "valeur": valeur})
+	if rep == nil {
+		return Reponse{Nom: "erreur", Message: "le pont ne répond pas"}
+	}
+	nom, _ := rep["name"].(string)
+	message, _ := rep["message"].(string)
+	return Reponse{Nom: nom, Message: message}
+}
+
 // RenommerSession change le titre d'une session.
 func (a *App) RenommerSession(id, titre string) {
 	a.envoyer(map[string]any{"name": "rename_session", "session": id, "titre": titre})
@@ -1049,6 +1062,18 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["voix_auto"].(bool); ok {
 		p.VoixAuto = v
+	}
+	if v, ok := d["meta_ouverte"].(bool); ok {
+		p.MetaOuverte = v
+	}
+	if brut, ok := d["raisonnement"].(map[string]any); ok {
+		m := map[string]bool{}
+		for k, v := range brut {
+			if b, ok := v.(bool); ok {
+				m[k] = b
+			}
+		}
+		p.Raisonnement = m
 	}
 	if brut, ok := d["skills_actifs"].([]any); ok {
 		skills := make([]string, 0, len(brut))

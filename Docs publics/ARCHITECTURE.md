@@ -42,12 +42,13 @@ directement : tout passe par un pont Python supervisé.
 - Une ligne = `{"name": str, **args}` UTF-8, `\n` final. Version de protocole : 1.
 - Commandes Go → pont : `authenticate`, `send`, `set_model`, `list_models`,
   `open_session`, `new_session`, `delete_session`, `stop`, `continue`,
-  `compact`, `memory_*`, `contexte_info`, `settings_get/set`, `browse_statut`,
-  `coffre_statut`, `coffre_creer`… — chacune avec un `id` posé par l'app Go
-  (corrélation ; le pont ne crée jamais d'id).
+  `compact`, `memory_*`, `contexte_info`, `settings_get/set`, `reaction`
+  (pouce sur une réponse : `reponse` + `valeur` 1 / -1 / 0),
+  `browse_statut`, `coffre_statut`, `coffre_creer`… — chacune avec un `id` posé
+  par l'app Go (corrélation ; le pont ne crée jamais d'id).
 - Réponses : `{"name": "ok"/"erreur", "id": …, …}`. Événements purs (sans id) :
   `tour_debut`, `texte_delta`, `exec_output`, `statut`, `tour_fin {meta}`,
-  `session_chargee {titre, messages}`, `suite_proposee`, `erreur`,
+  `session_chargee {titre, messages, reactions}`, `suite_proposee`, `erreur`,
   `autorisation_demandee`, `attente_expiree {genre}` (volet ou suite sans
   réponse en 10 min → refus explicite), `pont:crash {tentative, etat}`…
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
@@ -65,7 +66,7 @@ directement : tout passe par un pont Python supervisé.
 | `win/partage/` | serveur loopback + jeton Bearer + détection binaire OpenTunnel (Unix-only → repli) |
 | `win/dictee/` | détection binaire `hex`, dictée `start/stop --print`, code 4 = silence |
 | `win/navigateur/` | **navigateur de SAM en direct** (lot 14c) : commandes `browse` sans console (`CREATE_NO_WINDOW`) avec délais max, `browse tabs` (sans `--json`, format browse 0.5.2 : `tab`, `lent`, `lastUsed` UTC, `busy`), choix d'onglet (lent=false et lastUsed après le début du tour, sinon id cité par le code/sortie browse de SAM ; le plus récent gagne), enregistrement vidéo 10 im/s qualité 50 dans `%TEMP%/mxlive-<uuid>.mkv` lu en partage (`.partial`, JPEG `FF D8…FF D9`, 5 im/s max, une seule image en attente), rotation 60 s, repli `browse screenshot`, priorité à `browse recording` de SAM, pause `browse handoff`, `cancel` garanti, nettoyage `mxlive-*` au démarrage (cancel préalable, fichier verrouillé ignoré) |
-| `win/fichiers/` | **accès fichiers par identifiant** (lot 14j-1) : registre aléatoire id → chemin (jamais de chemin libre du front), chemins de confiance Go seulement (sélecteur Windows, dépôt `runtime.OnFileDrop`, captures, session rouverte lue du pont), refus sans accès disque des chemins réseau `\\`/`//`, `\\?\`/`\\.\`, flux `fichier:flux`, périphériques, dossiers et protégés (`.env`/`.env.*` par nom, `.key`/`.pem`, liste `FICHIERS_PROTEGES` de `bridge_securite.py` sans les commandes ; cette liste, faite pour le CODE de SAM, ne change pas), résolution des liens puis nouveaux contrôles, revalidation taille/droits à chaque ouverture, limite 6 Mio incluse, encodages UTF-8/UTF-16/Windows-1252, HTTP `/fichier/<id>` (Content-Type liste fixe, `nosniff`, HTML/SVG `text/plain`, Range via ServeContent), copie via temporaire + renommage, `SHOpenWithDialog` et `explorer /select` sans console |
+| `win/fichiers/` | **accès fichiers par identifiant** (lot 14j-1) : registre aléatoire id → chemin (jamais de chemin libre du front), chemins de confiance Go seulement (sélecteur Windows, dépôt `runtime.OnFileDrop`, captures, session rouverte lue du pont), refus sans accès disque des chemins réseau `\\`/`//`, `\\?\`/`\\.\`, flux `fichier:flux`, périphériques, dossiers et protégés (`.env`/`.env.*` par nom, `.key`/`.pem`, liste `FICHIERS_PROTEGES` de `bridge_securite.py` sans les commandes ; cette liste, faite pour le CODE de SAM, ne change pas), résolution des liens puis nouveaux contrôles, revalidation taille/droits à chaque ouverture, limite 6 Mio incluse, encodages UTF-8/UTF-16/Windows-1252, HTTP `/fichier/<id>` (Content-Type liste fixe, `nosniff`, HTML/SVG `text/plain`, Range via ServeContent), copie via temporaire + renommage, `SHOpenWithDialog` et `explorer /select` sans console ; **partage 14m** : `partage.go` (`NomFichierPartage` nettoyé Windows — caractères interdits, CON/NUL/PRN/AUX/COM/LPT, longueur — et `EcrirePartage` limité à 5 Mo, temporaire du même dossier + renommage), `app_share.go` (`EnregistrerPartage(contenu, demande)` : chemin rendu uniquement par le dialogue Windows d'enregistrement, jamais par le front) |
 | `win/frontend/` | React/TS strict, Vite, Vitest ; `wails.ts` = seam typé des bindings |
 | `win/` (compact.go, zonetravail_*, opacite_*) | **modes de fenêtre** complet / compact / mini sur la même fenêtre Wails (`changerMode`, verrou `basculeMu`) : compact = panneau latéral 420 × hauteur utile (zone `SPI_GETWORKAREA`, échelle DPI), géométrie + opacité dans `fenetre.json` (atomique) ; mini = barre 300×56 au-dessus de la barre des tâches ; opacité `WS_EX_LAYERED` sur notre HWND (classe `MarexGenFenetre` + PID) ; événement `fenetre:mode` ; frontend : un seul abonnement (App.tsx), zoom `--zoom-compact`, passage en mini après 20 s d'inactivité ; `FenetreRuntime` injectable |
 | `win/` (fenetre.go, tray_*, autostart_*, notifieur_*) | **zone de notification** : instance unique (`SingleInstanceLock`), fermer = cacher (`HideWindowOnClose`), `--cache` = démarrage caché, icône `energye/systray` (menu Ouvrir / démarrage auto / Quitter, infobulle « en train d'écrire… »), démarrage Windows HKCU `Run` (`"<exe>" --cache`, sans admin), bulles toast (`tour_fin`, `autorisation_demandee`) seulement fenêtre cachée ou sans focus — état tenu côté Go + focus/visibilité signalés par le frontend (`DefinirFocus`/`DefinirCache`) ; versions vides hors Windows, `Notifieur` injectable pour les tests |
@@ -82,12 +83,20 @@ directement : tout passe par un pont Python supervisé.
   `NavigateurDirect` sous les étapes/au-dessus de la réponse : bloc En direct,
   compact en ligne, plein panneau ; ligne « Sources : » masquée à l'affichage
   quand des pastilles sont affichées ; sortie après refus rattachée au groupe
-  d'avant),
+  d'avant ; lot 14m : rangée d'icônes seule `ActionsReponse` Copier / Relancer
+  / Pouce haut / Pouce bas / Écouter / Partager / Données, méta repliée
+  rattachée à sa réponse (`meta_ouverte`, `aria-expanded`), menu Partager,
+  remarques pouce bas), `MesDemandes.tsx` (volet à droite : tirets, liste
+  flottante, surbrillance 1 s, clavier, Échap prioritaire, 500 demandes avec
+  un seul calcul par image), `AutoFollow` expose `ApiDefilement` (`zoneRef` /
+  `apiRef`, saut immédiat sans animation), `raisonnement.ts` (état du bouton
+  cerveau par modèle), `partage.ts` (Markdown du texte affiché : sans étapes,
+  code exécuté, carte ni CHOIX, sources en liens, secrets masqués conservés),
   BarreSaisie (ligne `.ligne-mode` : indicateur Plan/Build/Auto + Chat | Agent
-  toujours visible, bouclier/globe, sélecteur `field-sizing`), VoletAutorisation
-  (action sensible : raison + extrait, sans session ni élévation), Accueil
-  (4 cartes `.grille-cartes`), Etapes, panneaux (Mémoire, Contexte, Paramètres…),
-  PoigneeRedim.
+  toujours visible, bouclier puis cerveau/globe, sélecteur `field-sizing` ;
+  menu + : Raisonnement), VoletAutorisation (action sensible : raison +
+  extrait, sans session ni élévation), Accueil (4 cartes `.grille-cartes`),
+  Etapes, panneaux (Mémoire, Contexte, Paramètres…), PoigneeRedim.
 - **`slash.ts`** : registre des 17 commandes slash (autocomplétion + Aide).
 - **`parametres.ts`** : types/défauts/palettes/permissions, noms affichés Plan/
   Build/Auto, descriptions (Auto : « … sauf action sensible »), modes audio.
@@ -101,9 +110,10 @@ directement : tout passe par un pont Python supervisé.
 
 | Donnée | Emplacement | Propriétaire |
 |---|---|---|
-| Sessions | `data/sessions/*.json` (mode dev) / `%APPDATA%\MarexGen\sessions` (portable) | pont (`bridge_sessions.py`) |
+| Sessions | `data/sessions/*.json` (mode dev) / `%APPDATA%\MarexGen\sessions` (portable) ; champ `reactions` `{id_reponse: 1\|-1}` (lot 14m) | pont (`bridge_sessions.py`) |
 | Mémoire par session | `data/memoires/*.txt` | pont (`bridge_memoires.py`) |
-| Réglages | `data/parametres.json` | pont (`bridge_settings.py`, listes blanches) |
+| Réglages | `data/parametres.json` (dont `meta_ouverte`, `raisonnement` par modèle au lot 14m) | pont (`bridge_settings.py`, listes blanches) |
+| Catalogue raisonnement OpenRouter (lot 14m) | `<données>/raisonnement-openrouter.json` (atomique, 20 Mo max, fraîcheur 24 h, sans clé ni donnée utilisateur) | pont (`bridge_raisonnement.py`, thread de fond) |
 | Coffre chiffré | `coffre.enc` (dev) / `coffre.enc` dans le dossier data (portable) | pont (`bridge_coffre.py`) |
 | Relevé du PC (lot 8) | `<données>/systeme/` : `instantane.json`, `activite/*.jsonl`, `alertes.jsonl`, `demarrage-connu.json` | app Go (`win/systeme`), lu par l'agent |
 | Tâches (lot 9) | `<données>/taches.json` (atomique, fichier abîmé mis de côté) ; `resume-matin.json` (jour du dernier résumé) | pont (`bridge_taches.py`, `bridge_resume.py`) |
@@ -280,3 +290,6 @@ Lot 14k : serveur média local dans `win/fichiers/media.go` (`ServeurMedia` : é
 
 Lot 14l : moteur vocal front `src/voix.ts` (aucun composant) : `window.speechSynthesis` WebView2, voix locales `localService === true` uniquement en choix automatique (`fr-FR` puis `fr-*`, voix choisie si encore présente ; voix en ligne seulement si nommées explicitement), écoute `voiceschanged` et liste relue à l'ouverture du volet, découpage en morceaux ≤ 180 caractères (ponctuation puis virgule puis espace, nombres intacts), un morceau à la fois sur `onend`, référence à l'utterance gardée, numéro de génération contre les `onend` tardifs, `canceled`/`interrupted` = arrêt normal, autre erreur = arrêt avec message, API absente sans exception ; `texteALire(markdown)` pur (réutilise `decouperCartes`/`carteValide`/`masquerLigneSources` dans `src/reponse.ts` et `masquerChoix` ; blocs de code → « bloc de code », tableaux → « tableau », titres de cartes, liens sans adresse, pas de balises/CHOIX/sources/méta/étapes/émojis/marques ; plafond 12 000 caractères + « La suite est à l'écran ») ; `src/media.ts` complété (`enregistrerArretVoix`, `preparerVoix`) pour une seule source de son ; `ActionsReponse` dans `Conversation.tsx` (Écouter / Pause+Arrêter / Reprendre+Arrêter, absent pendant le flux et si texte vide) ; `Chat.tsx` (abonnement `EtatVoix`, lecture auto après `tour_fin` en direct sauf erreur/refus/arrêt/média auto, carte `voix` invisible via `estCarteVoix`, arrêts micro/envoi/Stop/session/suppression/déconnexion/démontage/`beforeunload`, Échap prioritaire) ; `pieces.ts` (`estCarteVoix`) ; `Parametres.tsx` section `Voix` (id `dictee`) + `SamParle` (voix françaises locales, autres langues, en ligne avec avertissement, vitesse 0,7–1.5, `voix_auto`, Essayer, aucune voix → Ajouter une voix) ; `bridge_settings.py` clés `voix_nom` (≤ 200, `""` auto), `voix_vitesse` (finie 0.7–1.5), `voix_auto` (faux) ; Go `Parametres` + binding sans argument `OuvrirReglagesVocaux()` (`ms-settings:speech`, constante fixe, appel plateforme sans console) ; Python `fichiers.contient_carte_voix` + `tour_fin.voix` ; Go `fichiers.ContientCarteVoix` ; consigne fixe `VOIX :` ≤ 300 car. absente en mode Chat.
 
+
+
+Lot 14m : `src/bridge_raisonnement.py` (règles par fournisseur, `extra_body` fusionné et jamais écrasé, cache/catalogue OpenRouter analysé avec tolérance, cache atomique 24 h/20 Mo, téléchargement en fond 10 s sans en-tête d'auth), wrapper `parametres_slot` dans `bridge_patches.py` (appelle l'original puis complète — `_flux_modele` et `demander_resume` en profitent, modèle de repli compris), `bridge_settings.py` (`meta_ouverte`, `raisonnement` max 100 clés texte/valeurs booléennes), `bridge.py` (catalogue chargé au démarrage depuis le cache et rafraîchi en fond ; `etat_pont["raisonnement"]` resynchronisé par `settings_set` ; `list_models` ajoute `raisonnement: {etat, defaut}` ; `reaction` valide id/valeur/session active/coffre, sauvegarde et expose `session_chargee.reactions`), Go `Parametres` (`MetaOuverte`, `Raisonnement`), binding `NoterReponse`, `EnregistrerPartage` (nom nettoyé, 5 Mo, dialogue seul) et frontend `ActionsReponse`/`MesDemandes`/`raisonnement.ts`/`partage.ts` ; tests `tests/test_raisonnement.py` (dont contrôle litellm 1.83.0 conditionnel, sauté si absent), Go `partage_test.go`/`app_share_test.go`, Vitest `lot14m.test.tsx` et `Chat.test.tsx`.

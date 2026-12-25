@@ -5,13 +5,14 @@
 // l'utilisateur, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
-import { memo, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
-import AutoFollow from '../scrollback/AutoFollow'
+import AutoFollow, { type ApiDefilement } from '../scrollback/AutoFollow'
+import MesDemandes, { libellesDemandes } from './MesDemandes'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
-import { masquerPropositions } from '../taches'
+import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
 import { carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
 import { estMedia } from '../media'
@@ -24,7 +25,8 @@ import { Carte } from './Cartes'
 import { carteValide, decouperCartes, masquerLigneSources } from '../reponse'
 import { LECTURE_DIRECTE, texteALire, type EtatVoix } from '../voix'
 export { masquerLigneSources } from '../reponse'
-import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape } from './Etapes'
+import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
+import { markdownPartage } from '../partage'
 import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 
 interface ConversationProps {
@@ -53,6 +55,10 @@ interface ConversationProps {
   surPauseVoix?: () => void
   surReprendreVoix?: () => void
   surArreterVoix?: () => void
+  metaOuverte?: boolean
+  surBasculerMeta?: () => void
+  reactions?: Record<string, 1 | -1>
+  surNoterReponse?: (id: string, valeur: number) => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -338,8 +344,132 @@ function RangeeChoix({ choix, surChoix }: { choix: string[]; surChoix?: (texte: 
   )
 }
 
+function IconeCopie() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+    </svg>
+  )
+}
+function IconeRelance() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+      <path d="M21 3v6h-6" />
+    </svg>
+  )
+}
+function IconePouce(haut: boolean) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" transform={haut ? undefined : 'rotate(180 12 12)'}>
+      <path d="M7 10v11H4V10h3Z" />
+      <path d="M7 11l4-7a2 2 0 0 1 3 1.7V9h4.2a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17 20H7" />
+    </svg>
+  )
+}
+function IconeHautParleur() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M18.5 5.5a9 9 0 0 1 0 13" />
+    </svg>
+  )
+}
+function IconePause() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M8 5v14M16 5v14" />
+    </svg>
+  )
+}
+function IconeLecture() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+      <path d="M8 5l11 7-11 7V5Z" />
+    </svg>
+  )
+}
+function IconeStop() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="6" y="6" width="12" height="12" rx="2" />
+    </svg>
+  )
+}
+function IconePartage() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="18" cy="5" r="2.5" />
+      <circle cx="6" cy="12" r="2.5" />
+      <circle cx="18" cy="19" r="2.5" />
+      <path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" />
+    </svg>
+  )
+}
+function IconeDonnees() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+      <ellipse cx="12" cy="6" rx="7" ry="3" />
+      <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
+      <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
+    </svg>
+  )
+}
+
+const REMARQUES_POUCE_BAS = ['Trop long', "C'est faux", 'Pas ma question', 'Pas assez précis']
+
+// Lot 14m (correction) : clé de réaction tirée de la demande, pas du numéro
+// de bloc — en direct un tour avec code fait un bloc, à la réouverture
+// plusieurs ; la demande, elle, est la même des deux côtés.
+function normaliserDemande(texte: string): string {
+  return libelleMessageUtilisateur(texte).replace(/\s+/g, ' ').trim()
+}
+
+function empreinteDemande(cible: string): string {
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c6ce57
+  for (let i = 0; i < cible.length; i++) {
+    const c = cible.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 2654435761)
+    h2 = Math.imul(h2 ^ c, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0')
+}
+
+export function cleReactionDemande(demandes: string[], rang: number): string {
+  const cible = normaliserDemande(demandes[rang] ?? '')
+  const occurrence = demandes.slice(0, rang + 1)
+    .filter((d) => normaliserDemande(d) === cible).length
+  return `d-${empreinteDemande(cible)}-${occurrence}`
+}
+
+// Toutes les clés en UN passage : index de bloc -> clé de la dernière
+// demande avant lui (mêmes clés que cleReactionDemande, comptage par Map).
+export function clesReaction(blocs: Bloc[]): Map<number, string> {
+  const cles = new Map<number, string>()
+  const occurrences = new Map<string, number>()
+  let courante: string | null = null
+  for (let i = 0; i < blocs.length; i++) {
+    const bloc = blocs[i] as Bloc
+    if (bloc.genre === 'message' && bloc.role === 'user') {
+      const cible = normaliserDemande(bloc.contenu)
+      const occurrence = (occurrences.get(cible) ?? 0) + 1
+      occurrences.set(cible, occurrence)
+      courante = `d-${empreinteDemande(cible)}-${occurrence}`
+    } else if (courante !== null) {
+      cles.set(i, courante)
+    }
+  }
+  return cles
+}
+
 function ActionsReponse({
   idVoix,
+  idReaction,
   texteAffiche,
   contenu,
   question,
@@ -351,8 +481,15 @@ function ActionsReponse({
   surPauseVoix,
   surReprendreVoix,
   surArreterVoix,
+  metaTexte,
+  metaOuverte = false,
+  surBasculerMeta,
+  reaction = 0,
+  surNoterReponse,
+  sources,
 }: {
   idVoix: string
+  idReaction: string
   texteAffiche: string
   contenu: string
   question: string
@@ -364,76 +501,178 @@ function ActionsReponse({
   surPauseVoix?: () => void
   surReprendreVoix?: () => void
   surArreterVoix?: () => void
+  metaTexte?: string | null
+  metaOuverte?: boolean
+  surBasculerMeta?: () => void
+  reaction?: 1 | -1 | 0
+  surNoterReponse?: (id: string, valeur: number) => void
+  sources?: SourceConsultee[]
 }) {
-  const [copie, setCopie] = useState(false)
   const texteLu = useMemo(() => texteALire(texteAffiche), [texteAffiche])
   const enLecture = !!voixEtat && voixEtat.etat !== 'arret' &&
     (voixEtat.id === idVoix || (derniere && voixEtat.id === LECTURE_DIRECTE))
   const enPause = enLecture && voixEtat?.etat === 'pause'
+  const [menuPartage, setMenuPartage] = useState(false)
+  const [avisPartage, setAvisPartage] = useState<string | null>(null)
+  const zonePartage = useRef<HTMLDivElement>(null)
+  const markdown = useMemo(
+    () => (menuPartage ? markdownPartage(question, texteAffiche, sources ?? []) : ''),
+    [menuPartage, question, texteAffiche, sources],
+  )
+  useEffect(() => {
+    if (!menuPartage) return
+    const dehors = (e: MouseEvent) => {
+      if (!zonePartage.current?.contains(e.target as Node)) setMenuPartage(false)
+    }
+    const clavier = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      setMenuPartage(false)
+    }
+    document.addEventListener('mousedown', dehors)
+    document.addEventListener('keydown', clavier, true)
+    return () => {
+      document.removeEventListener('mousedown', dehors)
+      document.removeEventListener('keydown', clavier, true)
+    }
+  }, [menuPartage])
+  const copierReponse = () => {
+    void navigator.clipboard?.writeText(masquerChoix(contenu)).then(() => {
+      setAvisPartage('Copié')
+      setTimeout(() => setAvisPartage(null), 1500)
+    })
+  }
+  const copierPartage = () => {
+    void navigator.clipboard?.writeText(markdown).then(() => {
+      setMenuPartage(false)
+      setAvisPartage('Copié')
+      setTimeout(() => setAvisPartage(null), 1500)
+    })
+  }
+  const enregistrerPartage = () => {
+    setMenuPartage(false)
+    void Promise.resolve().then(() => app.EnregistrerPartage(markdown, question)).then((r) => {
+      if (r?.erreur) setAvisPartage(r.erreur)
+      else if (r?.valeur) setAvisPartage('Enregistré')
+    }).catch(() => setAvisPartage('Enregistrement impossible'))
+  }
+  const noter = (valeur: 1 | -1) => {
+    const nouvelle = reaction === valeur ? 0 : valeur
+    surNoterReponse?.(idReaction, nouvelle)
+  }
   return (
-    <div className={`actions-reponse${derniere ? ' toujours' : ''}`}>
-      <button
-        type="button"
-        aria-label="Copier la réponse"
-        title="Copier la réponse"
-        onClick={() => {
-          void navigator.clipboard?.writeText(masquerChoix(contenu)).then(() => {
-            setCopie(true)
-            setTimeout(() => setCopie(false), 1500)
-          })
-        }}
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-          <rect x="9" y="9" width="12" height="12" rx="2" />
-          <path d="M5 15V5a2 2 0 0 1 2-2h10" />
-        </svg>
-        {copie ? 'Copié' : ''}
-      </button>
-      {texteLu && !enLecture && (
+    <>
+      <div className={`actions-reponse${derniere ? ' toujours' : ''}`}>
+        <button type="button" aria-label="Copier la réponse" title="Copier la réponse" onClick={copierReponse}>
+          <IconeCopie />
+        </button>
+        {question && surRelancer && (
+          <button
+            type="button"
+            aria-label="Relancer"
+            title="Relancer (nouveau tour, même question)"
+            disabled={enTour}
+            onClick={() => surRelancer(question)}
+          >
+            <IconeRelance />
+          </button>
+        )}
         <button
           type="button"
-          aria-label="Écouter"
-          title="Écouter la réponse"
-          onClick={() => surLireVoix?.(idVoix, texteLu)}
+          className={reaction === 1 ? 'actif' : undefined}
+          aria-label="Pouce haut"
+          title="Bonne réponse"
+          aria-pressed={reaction === 1}
+          onClick={() => noter(1)}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-            <path d="M18.5 5.5a9 9 0 0 1 0 13" />
-          </svg>
-          Écouter
+          {IconePouce(true)}
         </button>
-      )}
-      {enLecture && !enPause && (
-        <button type="button" aria-label="Pause" title="Mettre la lecture en pause" onClick={() => surPauseVoix?.()}>
-          Pause
-        </button>
-      )}
-      {enPause && (
-        <button type="button" aria-label="Reprendre" title="Reprendre la lecture" onClick={() => surReprendreVoix?.()}>
-          Reprendre
-        </button>
-      )}
-      {enLecture && (
-        <button type="button" aria-label="Arrêter" title="Arrêter la lecture" onClick={() => surArreterVoix?.()}>
-          Arrêter
-        </button>
-      )}
-      {question && surRelancer && (
         <button
           type="button"
-          aria-label="Relancer"
-          title="Relancer (nouveau tour, même question)"
-          disabled={enTour}
-          onClick={() => surRelancer(question)}
+          className={reaction === -1 ? 'actif' : undefined}
+          aria-label="Pouce bas"
+          title="Réponse à améliorer"
+          aria-pressed={reaction === -1}
+          onClick={() => noter(-1)}
         >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-            <path d="M21 3v6h-6" />
-          </svg>
+          {IconePouce(false)}
         </button>
+        {texteLu && !enLecture && (
+          <button
+            type="button"
+            aria-label="Écouter"
+            title="Écouter la réponse"
+            onClick={() => surLireVoix?.(idVoix, texteLu)}
+          >
+            <IconeHautParleur />
+          </button>
+        )}
+        {enLecture && !enPause && (
+          <button type="button" aria-label="Pause" title="Mettre la lecture en pause" onClick={() => surPauseVoix?.()}>
+            <IconePause />
+          </button>
+        )}
+        {enPause && (
+          <button type="button" aria-label="Reprendre" title="Reprendre la lecture" onClick={() => surReprendreVoix?.()}>
+            <IconeLecture />
+          </button>
+        )}
+        {enLecture && (
+          <button type="button" aria-label="Arrêter" title="Arrêter la lecture" onClick={() => surArreterVoix?.()}>
+            <IconeStop />
+          </button>
+        )}
+        <div className="zone-partage" ref={zonePartage}>
+          <button
+            type="button"
+            aria-label="Partager"
+            title="Partager"
+            aria-haspopup="menu"
+            aria-expanded={menuPartage}
+            onClick={() => setMenuPartage((o) => !o)}
+          >
+            <IconePartage />
+          </button>
+          {menuPartage && (
+            <div className="menu-partage" role="menu" aria-label="Partager">
+              <button type="button" role="menuitem" onClick={copierPartage}>
+                Copier la demande et la réponse
+              </button>
+              <button type="button" role="menuitem" onClick={enregistrerPartage}>
+                Enregistrer en fichier
+              </button>
+            </div>
+          )}
+        </div>
+        {metaTexte && (
+          <button
+            type="button"
+            aria-label="Données"
+            title={metaTexte}
+            aria-expanded={metaOuverte}
+            onClick={() => surBasculerMeta?.()}
+          >
+            <IconeDonnees />
+          </button>
+        )}
+        {avisPartage && <span className="avis-partage" role="status">{avisPartage}</span>}
+      </div>
+      {derniere && reaction === -1 && question && surRelancer && (
+        <div className="raisons-pouce-bas" role="group" aria-label="Pourquoi cette réponse ne convient pas">
+          {REMARQUES_POUCE_BAS.map((raison) => (
+            <button
+              key={raison}
+              type="button"
+              disabled={enTour}
+              onClick={() => surRelancer(`${question}\n\n${raison}`)}
+            >
+              {raison}
+            </button>
+          ))}
+        </div>
       )}
-    </div>
+    </>
   )
 }
 
@@ -543,13 +782,43 @@ export default function Conversation({
   surPauseVoix,
   surReprendreVoix,
   surArreterVoix,
+  metaOuverte = false,
+  surBasculerMeta,
+  reactions,
+  surNoterReponse,
 }: ConversationProps) {
   const blocs = etat.blocs
+  const clesReactions = useMemo(() => clesReaction(blocs), [blocs])
+  const zoneDefilement = useRef<HTMLDivElement>(null)
+  const apiDefilement = useRef<ApiDefilement | null>(null)
+  const [demandeSurlignee, setDemandeSurlignee] = useState<string | null>(null)
+  const minuteurSurlignage = useRef<number | null>(null)
+  useEffect(() => () => {
+    if (minuteurSurlignage.current !== null) window.clearTimeout(minuteurSurlignage.current)
+  }, [])
+  const demandes = useMemo(() => libellesDemandes(blocs), [blocs])
+  const surAllerDemande = useCallback((id: string, _index: number, dernier: boolean) => {
+    const zone = zoneDefilement.current
+    if (!zone) return
+    const cible = Array.from(zone.querySelectorAll<HTMLElement>('[data-demande-id]'))
+      .find((n) => n.dataset.demandeId === id)
+    if (!cible) return
+    const dejaEnBas = apiDefilement.current?.estAuBas() ?? true
+    if (!(dernier && dejaEnBas)) envoyer({ type: 'utilisateurRemonte' })
+    const y = cible.getBoundingClientRect().top - zone.getBoundingClientRect().top + zone.scrollTop - 8
+    apiDefilement.current?.defilerVers(y)
+    setDemandeSurlignee(id)
+    if (minuteurSurlignage.current !== null) window.clearTimeout(minuteurSurlignage.current)
+    minuteurSurlignage.current = window.setTimeout(() => {
+      setDemandeSurlignee(null)
+      minuteurSurlignage.current = null
+    }, 1000)
+  }, [envoyer])
   const dernierAssistant = blocs.map((b) => b.genre === 'message' && b.role !== 'user').lastIndexOf(true)
 
   // Groupes assistant + sorties (lot 11d) : étapes reconstruites, sorties
   // rattachées à la dernière étape ouverte.
-  type Groupe = { cle: string; messages: Bloc[]; sorties: Bloc[]; debut: number; fin: number }
+  type Groupe = { cle: string; messages: Bloc[]; sorties: Bloc[]; debut: number; fin: number; meta?: Bloc }
   const items: Array<{ genre: 'bloc'; bloc: Bloc; index: number } | { genre: 'groupe'; groupe: Groupe }> = []
   for (let i = 0; i < blocs.length; i++) {
     const bloc = blocs[i] as Bloc
@@ -592,6 +861,14 @@ export default function Conversation({
           },
         })
       }
+    } else if (bloc.genre === 'meta' && items.length > 0 &&
+               items[items.length - 1]?.genre === 'groupe') {
+      const dernierGroupe = items[items.length - 1] as { genre: 'groupe'; groupe: Groupe }
+      if (!dernierGroupe.groupe.meta) {
+        dernierGroupe.groupe.meta = bloc
+        continue
+      }
+      items.push({ genre: 'bloc', bloc, index: i })
     } else {
       items.push({ genre: 'bloc', bloc, index: i })
     }
@@ -651,10 +928,13 @@ export default function Conversation({
     // figée ET non arrêtée, et seulement s'il reste du texte après la dernière
     // étape (la vraie réponse). Affichage seulement : contenu/session intacts.
     // Pied de page de CE tour seulement (absent d'une session rouverte).
+    const metaBloc = groupe.meta
     const suite = blocs.slice(groupe.fin + 1)
     const tourSuivant = suite.findIndex((b) => b.genre === 'message' && b.role === 'user')
-    const metaApres = (tourSuivant < 0 ? suite : suite.slice(0, tourSuivant)).find((b) => b.genre === 'meta')
-    const groupeArrete = metaApres?.arrete === true
+    const blocsApres = tourSuivant < 0 ? suite : suite.slice(0, tourSuivant)
+    const erreurTour = blocsApres.some((b) =>
+      b.id.startsWith('erreur-') || b.id.startsWith('crash-'))
+    const groupeArrete = metaBloc?.arrete === true
     let textesFiges = textes
     if (!vivant && !groupeArrete) {
       const dernierEtape = segments.map((s) => s.genre).lastIndexOf('etape')
@@ -681,7 +961,16 @@ export default function Conversation({
     }
     const estDerniere = groupe.messages.some((m) => blocs.indexOf(m) === dernierAssistant)
     const choix = extraireChoix(contenuComplet).choix
-    const sourcesAffichees = sourcesDesEtapes(etapes).length > 0
+    const sourcesListe = sourcesDesEtapes(etapes)
+    const sourcesAffichees = sourcesListe.length > 0
+    const rangeePresente = groupe.messages.length > 0
+    // Arrêté ou en erreur : ligne ↳ en entier sous la rangée, sans icône
+    // Données. Refus = fin normale : repliée derrière Données.
+    const metaEnEntier = groupeArrete || erreurTour
+    const metaTexte = metaEnEntier ? null : (metaBloc?.contenu ?? null)
+    const cleReaction = clesReactions.get(groupe.debut) ?? groupe.cle
+    const questionDemande = question
+    const sourcesConversation = sourcesListe
     const directIci = estDernierGroupe && direct
       ? <NavigateurDirect direct={direct} compact={compact} questionEnAttente={choixBloques} surMasquer={surMasquerDirect} />
       : null
@@ -760,13 +1049,14 @@ export default function Conversation({
           !dernierArrete && choix.length > 0 && (
           <RangeeChoix choix={choix} surChoix={surChoix} />
         )}
-        {groupe.messages.length > 0 && (
+        {rangeePresente && (
           <ActionsReponse
             idVoix={groupe.cle}
+            idReaction={cleReaction}
             texteAffiche={texteSansEtapes(groupe.messages.map((m) => m.contenu))}
             contenu={contenuComplet}
-            question={question}
-            derniere={estDerniere}
+            question={questionDemande}
+            derniere={estDerniere && estDernierGroupe}
             enTour={enTour}
             surRelancer={surRelancer}
             voixEtat={voixEtat}
@@ -774,7 +1064,16 @@ export default function Conversation({
             surPauseVoix={surPauseVoix}
             surReprendreVoix={surReprendreVoix}
             surArreterVoix={surArreterVoix}
+            metaTexte={metaTexte}
+            metaOuverte={metaOuverte}
+            surBasculerMeta={surBasculerMeta}
+            reaction={reactions?.[cleReaction] ?? 0}
+            surNoterReponse={surNoterReponse}
+            sources={sourcesConversation}
           />
+        )}
+        {metaBloc && (metaEnEntier || !rangeePresente || metaOuverte) && (
+          <div className={`bloc-meta${rangeePresente ? ' meta-ouverte' : ''}`}>{metaBloc.contenu}</div>
         )}
       </div>
     )
@@ -782,7 +1081,7 @@ export default function Conversation({
 
   return (
     <div className="conversation">
-      <AutoFollow etat={etat} envoyer={envoyer}>
+      <AutoFollow etat={etat} envoyer={envoyer} zoneRef={zoneDefilement} apiRef={apiDefilement}>
         <div className={`flux${enTour ? ' en-generation' : ''}`}>
           {items.map((item, rang) => {
               if (item.genre === 'groupe') {
@@ -794,7 +1093,11 @@ export default function Conversation({
               const bloc = item.bloc
               if (bloc.genre === 'message' && bloc.role === 'user') {
                 return (
-                  <div key={bloc.id} className="bloc-utilisateur">
+                  <div
+                    key={bloc.id}
+                    data-demande-id={bloc.id}
+                    className={`bloc-utilisateur${demandeSurlignee === bloc.id ? ' demande-surlignee' : ''}`}
+                  >
                     <BulleUtilisateur
                       contenu={bloc.contenu}
                       fichiersConnus={fichiersConnus}
@@ -822,6 +1125,12 @@ export default function Conversation({
             })}
         </div>
       </AutoFollow>
+      <MesDemandes
+        demandes={demandes}
+        compact={compact}
+        zoneRef={zoneDefilement}
+        surAller={surAllerDemande}
+      />
     </div>
   )
 }

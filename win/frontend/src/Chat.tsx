@@ -24,6 +24,7 @@ import {
 import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import { arreterTousMedias } from './media'
+import { basculerRaisonnement, etatRaisonnement as etatRaisonnementBouton } from './raisonnement'
 import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pauseVoix, reprendre as reprendreVoix, texteALire, aUnMediaAutomatique, LECTURE_DIRECTE, type EtatVoix } from './voix'
 import { texteSansEtapes } from './components/Etapes'
 import type { MetaTour } from './scrollback/reducteur'
@@ -243,6 +244,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // Lot 14l : état du moteur vocal, erreur affichée, et repères du tour.
   const [voixEtat, setVoixEtat] = useState<EtatVoix>({ id: null, etat: 'arret', erreur: null })
   const [erreurVoix, setErreurVoix] = useState<string | null>(null)
+  const [reactions, setReactions] = useState<Record<string, 1 | -1>>({})
+  const reactionsRef = useRef<Record<string, 1 | -1>>({})
   const parametresRef = useRef(parametres)
   const erreurTourRef = useRef(false)
   useEffect(() => {
@@ -557,6 +560,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         arreterTousMedias()
         arreterVoix()
         setLectureAuto(false)
+        setReactions({})
+        reactionsRef.current = {}
         setRelance(null)
         setPontEpuise(false)
         setSessionActive(d.session || null)
@@ -878,6 +883,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         arreterVoix()
         setLectureAuto(false)
         envoyer({ type: 'sessionChargee' })
+        const brutReactions = d.reactions && typeof d.reactions === 'object'
+          ? d.reactions as Record<string, unknown> : {}
+        const propresReactions: Record<string, 1 | -1> = {}
+        for (const [cle, valeur] of Object.entries(brutReactions)) {
+          if (valeur === 1 || valeur === -1) propresReactions[cle] = valeur
+        }
+        setReactions(propresReactions)
+        reactionsRef.current = propresReactions
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
         setPontEpuise(false)
@@ -1315,6 +1328,44 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setApercu({ fichier: f, images })
   }, [])
   // Lot 14l : lecture d'une réponse (bouton Écouter), réglages du moment.
+  const modeleActifObjet = modeleActif
+    ? (modeles?.find((m) => m.label === modeleActif && m.prioritaire) ??
+      modeles?.find((m) => m.label === modeleActif) ??
+      modeles?.find((m) => m.prioritaire) ?? null)
+    : (modeles?.find((m) => m.prioritaire) ?? null)
+  const etatRaisonnement = etatRaisonnementBouton(modeleActifObjet, parametres.raisonnement)
+  const basculerRaisonnementModele = useCallback(() => {
+    const suivant = basculerRaisonnement(modeleActifObjet, parametres.raisonnement)
+    if (suivant) changerParametre('raisonnement', suivant)
+  }, [modeleActifObjet, parametres.raisonnement, changerParametre])
+  const noterReponse = useCallback((id: string, valeur: number) => {
+    if (!id || ![1, -1, 0].includes(valeur)) return
+    const avant = reactionsRef.current[id] ?? 0
+    const suite = { ...reactionsRef.current }
+    if (valeur === 0) delete suite[id]
+    else suite[id] = valeur as 1 | -1
+    reactionsRef.current = suite
+    setReactions(suite)
+    const revenir = () => {
+      const retour = { ...reactionsRef.current }
+      if (avant === 0) delete retour[id]
+      else retour[id] = avant
+      reactionsRef.current = retour
+      setReactions(retour)
+    }
+    void Promise.resolve()
+      .then(() => app.NoterReponse(id, valeur))
+      .then((r) => {
+        if (r?.nom === 'erreur') {
+          revenir()
+          setBulleSysteme(r.message || 'Réaction non enregistrée')
+        }
+      })
+      .catch(() => {
+        revenir()
+        setBulleSysteme('Réaction non enregistrée (pont injoignable)')
+      })
+  }, [])
   const lireReponse = useCallback((id: string, texte: string) => {
     setErreurVoix(null)
     lireVoix(id, texte, {
@@ -1338,6 +1389,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     arreterTousMedias()
     arreterVoix()
     setLectureAuto(false)
+    setReactions({})
+    reactionsRef.current = {}
     app.NouvelleSession()
   }, [])
 
@@ -1800,6 +1853,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surPauseVoix={pauseVoix}
             surReprendreVoix={reprendreVoix}
             surArreterVoix={arreterVoix}
+            metaOuverte={parametres.meta_ouverte === true}
+            surBasculerMeta={() => changerParametre('meta_ouverte', !(parametres.meta_ouverte === true))}
+            reactions={reactions}
+            surNoterReponse={noterReponse}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && (
@@ -2063,6 +2120,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surModeAgent={(mode) => changerParametre('mode_agent', mode)}
           godmodeAttente={godmodeAttente}
           godmodeActif={godmodeActif}
+          raisonnement={etatRaisonnement}
+          surRaisonnement={basculerRaisonnementModele}
           surEchap={() => {
             setGodmodeAttente(false)
             arreterVoix()

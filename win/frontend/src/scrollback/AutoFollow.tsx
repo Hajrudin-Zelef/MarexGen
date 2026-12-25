@@ -3,20 +3,28 @@
 // molette. Toute la logique vit dans `reducteur.ts` (réducteur pur) ; ce
 // composant ne fait que traduire les gestes DOM en événements et coller la vue
 // au bas tant que `suiviAuto` est vrai.
-import { useEffect, useRef, type KeyboardEvent, type ReactNode, type WheelEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type MutableRefObject, type ReactNode, type RefObject, type WheelEvent } from 'react'
 import type { EtatScrollback, EvenementScrollback } from './reducteur'
 
 // marge sous le bas au-delà de laquelle l'utilisateur est considéré « remonté »
 const TOLERANCE_PX = 4
 
+export interface ApiDefilement {
+  defilerVers: (y: number) => void
+  estAuBas: () => boolean
+}
+
 interface AutoFollowProps {
   etat: EtatScrollback
   envoyer: (evenement: EvenementScrollback) => void
   children?: ReactNode
+  zoneRef?: RefObject<HTMLDivElement | null>
+  apiRef?: MutableRefObject<ApiDefilement | null>
 }
 
-export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps) {
-  const ref = useRef<HTMLDivElement>(null)
+export default function AutoFollow({ etat, envoyer, children, zoneRef, apiRef }: AutoFollowProps) {
+  const interne = useRef<HTMLDivElement>(null)
+  const ref = zoneRef ?? interne
   // Garde anti scroll-anchoring (§5.2) : un événement `scroll` qui suit
   // immédiatement un scroll programmatique (effet de suivi, bouton, touche Fin)
   // n'est pas un geste utilisateur — il est ignoré UNE fois au lieu d'émettre
@@ -37,6 +45,29 @@ export default function AutoFollow({ etat, envoyer, children }: AutoFollowProps)
     }
     el.scrollTop = el.scrollHeight
   }
+
+  // Lot 14m : accès impératif pour « Mes demandes » (déplacement immédiat,
+  // sans animation : un seul événement scroll consommé par la garde).
+  useEffect(() => {
+    if (!apiRef) return
+    apiRef.current = {
+      defilerVers: (y: number) => {
+        const el = ref.current
+        if (!el) return
+        const cible = Math.max(0, Math.min(y, el.scrollHeight - el.clientHeight))
+        if (Math.abs(el.scrollTop - cible) < 0.5) return
+        scrollProgramme.current = true
+        el.scrollTop = cible
+      },
+      estAuBas: () => {
+        const el = ref.current
+        return el ? auBas(el) : true
+      },
+    }
+    return () => {
+      apiRef.current = null
+    }
+  }, [apiRef])
 
   // Suivi auto (§5.2) : à chaque arrivée de contenu, tant que l'utilisateur
   // n'a pas remonté, la vue reste collée au bas.

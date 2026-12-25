@@ -29,6 +29,8 @@ export interface Parametres {
   voix_nom?: string // lot 14l : voix choisie ('' = automatique)
   voix_vitesse?: number // lot 14l : 0.7 à 1.5 (défaut 1)
   voix_auto?: boolean // lot 14l : lire les réponses (défaut non)
+  meta_ouverte?: boolean // lot 14m : ligne de méta dépliée (défaut non)
+  raisonnement?: Record<string, boolean> // lot 14m : réglage par « Fournisseur|label »
 }
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
@@ -80,6 +82,8 @@ export const PARAMETRES_DEFAUT: Parametres = {
   voix_nom: '',
   voix_vitesse: 1,
   voix_auto: false,
+  meta_ouverte: false,
+  raisonnement: {},
 }
 
 export interface PaletteInfo {

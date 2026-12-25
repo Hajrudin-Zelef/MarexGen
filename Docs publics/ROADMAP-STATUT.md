@@ -4,7 +4,8 @@ Dernière mise à jour : **2026-12-25** (lots **14g à 14i**, **14c** navigateur
 de SAM en direct, **14c-bis/ter/vitesse**, **lots 14j-1** et **14j-2**, puis
 **lot 14k** : serveur média local, lecteurs vidéo/audio, VLC/MPC et YouTube
 dans le chat, puis **lot 14l** : voix de SAM (voix locales Windows) et volet
-Voix).
+Voix, puis **lot 14m** : rangée d'icônes sous les réponses, pouces, partage,
+raisonnement on/off par modèle et volet « Mes demandes »).
 Ce document reflète l'état livré et les limites connues ; l'architecture est
 dans `ARCHITECTURE.md`.
 
@@ -45,6 +46,7 @@ dans `ARCHITECTURE.md`.
 | **Lot 14j-2 — SAM lit/crée, PDF, carte fichier** | ✅ codé (à tester sur Windows) | `src/fichiers.py` : `lire` par morceaux 5 500 car. sans trou/doublon (UTF-8, UTF-16 BOM, Windows-1252, PDF pages numérotées/scannées/protégé via `corpus.lire_pdf`, DOCX via `corpus.lire_docx`, refus réseau avant accès disque, protégés identiques à `win/fichiers`, binaire refusé), `creer` sans écrasement (`nom (2)`, lien atomique + repli exclusif, création simultanée, noms interdits/nettoyés, CSV UTF-8 BOM + `;`, `.js/.ps1` permis, échec sans reste) ; `src/pdf.py` processus séparé (markdown-it-py `html=False` + tableaux, images en texte alternatif, Chromium Playwright headless, JS off, hors ligne, requêtes bloquées, 30 s, fermeture garantie, repli `.md` + note) ; permissions : `semble_ecriture` = écriture pour `fichiers.py creer`, non pour `lire`, écriture si variable (Plan/Build/Auto + volet inchangés) ; consigne unique `FICHIERS :` ≤ 900 car. hors chemins, stable, absente en mode Chat (blocs Markdown en `~~~`) ; `tour_fin.fichiers` (cartes de la réponse finale, 10 max, réparation du seul champ `chemin`), Go enregistre `tour_fin.fichiers` avant relais et les cartes assistant de `session_chargee` (cartes utilisateur ignorées) ; frontend nom en attente pendant le flux puis composant 14j-1 / carte grise « Fichier introuvable » |
 | **Lot 14k — médias, VLC/MPC, YouTube** | ✅ codé (à tester sur Windows) | serveur HTTP `win/fichiers/media.go` sur 127.0.0.1 seulement (port libre, jeton 16 octets par fichier, `/media/<jeton>` par `http.ServeContent` Range sans limite ni mémoire, Host exact, GET/HEAD, nosniff/no-store, arrêt avec l'app) + `/youtube/<id>` (iframe youtube-nocookie, CSP limitée) ; listes de lecture refusées partout (`m3u, m3u8, pls, xspf, asx, wpl, cue`) ; formats vidéo/audio, avi/wmv/wma → carte VLC direct, mkv/mov tentés dans le chat puis repli « Ce format ne se lit pas ici » ; lecteur vidéo 640×360 proportions gardées, musique carte basse, un seul média à la fois, arrêt au changement de session/fermeture aperçu, boutons VLC/Ouvrir avec/Télécharger, `lire:true` seulement après un tour en direct (jamais session rouverte), même lecteur dans l'aperçu ; carte `youtube` id strict 11 car., gris + Lire en session rouverte, iframe au clic/écran, bouton Ouvrir sur YouTube ; `src/media.py` (`chercher` Vidéos/Musique/Téléchargements/Bureau Windows/OneDrive, accents/casse/ordre ignorés, 6 niveaux, 10 s, 20 résultats, liens/protégés non suivis ; `vlc` registre puis Program Files, file:///, interface HTTP 127.0.0.1, pause/lecture distinctes, volume/avance/état, mot de passe jamais affiché ; `mpc` ; `disponible`) ; `semble_ecriture` : media.py non-écriture ; consigne fixe `MÉDIAS :` ≤ 900 car. hors chemins absente en mode Chat ; aperçu PDF sans « Lecteur PDF indisponible ? » ; docs GUIDE/ARCHITECTURE/ROADMAP |
 | **Lot 14l — voix de SAM et volet Voix** | ✅ codé (à tester sur Windows) | `src/voix.ts` (WebView2 `speechSynthesis`, voix locales françaises fr-FR puis fr-*, jamais en ligne seules, `voiceschanged`, découpage ≤ 180 car. nombres intacts, un morceau à la fois, génération anti-onend tardif, pause/reprise/arrêt, erreurs) + `texteALire(markdown)` pur (code → « bloc de code », tableaux → « tableau », titres de cartes, liens sans adresse, sans balises/CHOIX/sources/méta/étapes/émojis/marques, plafond 12 000 + « La suite est à l'écran ») ; bouton Écouter/Pause/Arrêter/Reprendre sous chaque réponse (absent en flux/texte vide, compact compris) ; source sonore unique avec `media.ts` ; lecture auto désactivée par défaut, seulement tour en direct réussi sans média auto ; carte invisible `{"type":"voix"}` (Python/Go/front) lue même si réglage éteint, rien en session rouverte ; arrêts micro/envoi/Stop/session/suppression/déconnexion/fermeture/Échap (prioritaire) ; volet Paramètres **Voix** (id `dictee`) : voix françaises locales, autres langues, en ligne avec « Le texte lu est envoyé à Microsoft », vitesse 0,7–1,5, interrupteur auto, Essayer, « Aucune voix française sur ce PC » + « Ajouter une voix » (`OuvrirReglagesVocaux` sans argument → `ms-settings:speech`), dictée Hex inchangée ; réglages `voix_nom`/`voix_vitesse`/`voix_auto` validés (ancien fichier valable) ; consigne fixe `VOIX :` ≤ 300 car. absente en Chat ; docs GUIDE/ARCHITECTURE/ROADMAP |
+| **Lot 14m — icônes, raisonnement, « Mes demandes »** | ✅ codé (à tester sur Windows) | `ActionsReponse` : ordre Copier, Relancer, Pouce haut, Pouce bas, Écouter, Partager, Données (icônes seules, `title`/`aria-label`, compact 320 px) ; méta historique identique repliée derrière Données (`title` complet, `aria-expanded`, `meta_ouverte` retenu, une par tour rattachée à sa réponse, « Arrêté » toujours visible, rangée absente → ligne comme avant, session rouverte sans méta → pas d'icône) ; pouces un choix/réponse, 2e clic enlève, session `reactions` persistée/rechargée via pont (`reaction` validé, session active, coffre verrouillé refusé, anciennes sessions compatibles), 4 remarques sur la dernière réponse relancent la même demande ; partage Markdown du texte affiché seulement (sans étapes/code/carte/CHOIX, sources en liens, secrets masqués conservés), copie ou fichier `.md` via dialogue Windows (nom nettoyé, 5 Mo, chemin dialogue seul) ; cerveau après le bouclier + menu + (4 états, `aria-pressed`, `raisonnement` par modèle max 100, `extra_body` DeepSeek/OpenRouter sans toucher `agent_chat.py`, OpenCode Go intact, jamais `none` si `mandatory`, catalogue OpenRouter 24 h/10 s/20 Mo en fond, `list_models.raisonnement`, changement de modèle) ; volet `MesDemandes` à droite (tirets, liste flottante 300 px/60 %, visible bleu, saut immédiat + surbrillance 1 s, suivi coupé sauf dernière en bas, clavier/Échap prioritaire, absent < 2/accueil/compact/étroit, 500 demandes fluides, > 40 tirets resserrés) ; docs GUIDE/ARCHITECTURE/ROADMAP |
 | **Lot 14e — réponses en un clic** | ✅ codé (à tester sur Windows) | question finale + ligne CHOIX lue/masquée (jamais affichée ni copiée), boutons sous la dernière réponse, interrupteur Agent |
 | **Lot 14b — moteurs de recherche** | ✅ codé (à tester sur Windows) | 9 moteurs ordonnés, chaîne web.py (40 s, mise de côté), clés DPAPI par moteur, Tester, volet 9 cartes |
 | **Lot 14 — SAM à jour + cache** | ✅ codé (à tester sur Windows) | date/fraîcheur, cache recherches, sources consultées, images.py |
@@ -63,18 +65,18 @@ dans `ARCHITECTURE.md`.
 | **Lot 12 — raccourci global + rappels** | ✅ codé (à tester sur Windows) | Ctrl+Espace (réglable, désactivable) affiche/cache le panneau compact partout ; « rappelle-moi … à 15 h » → `rappels.json`, bulle à l'heure même fenêtre cachée, bandeau dans la conversation, rappels manqués signalés au démarrage, panneau Rappels (liste, ajout, suppression, raccourci) |
 | **Contrôle automatique** | ✅ livré | `.github/workflows/ci.yml` : pytest + Go (vet/test/race/intégration) + Vitest/lint/build à chaque push sur `main` |
 
-## 2. Santé (vérifications automatisées, dernier passage : 2026-12-24)
+## 2. Santé (vérifications automatisées, dernier passage : 2026-12-25)
 
 | Suite | Résultat |
 |---|---|
-| `venv/bin/pytest -q` | **475 passed, 3 skipped** (tests PDF réels ignorés : `markdown-it-py`/`playwright` absents du venv ici ; `test_m5` conditionnel chmod quand non-root) |
-| `go test ./...` / `-race` | **ok** (8 packages ; `-race` vert au lot 14l, intégration au lot 14g) |
+| `venv/bin/pytest -q` | **486 passed, 4 skipped** (tests PDF réels ignorés : `markdown-it-py`/`playwright` absents du venv ici ; contrôle litellm 1.83.0 sauté : litellm absent du venv ; `test_m5` conditionnel chmod quand non-root) |
+| `go test ./...` / `-race` | **ok** (8 packages ; `-race` vert au lot 14m) |
 | `go test -tags integration ./...` | **ok** |
 | `go vet ./...` + `GOOS=windows go vet/build` | **clean** |
-| `npm test -- run` | **453 passed** (20 fichiers), exit 0 |
+| `npm test -- run` | **475 passed** (21 fichiers), exit 0 |
 | `npm run build` | **exit 0** |
 | `npm run lint` (oxlint) | **exit 0** (warnings fast-refresh connus) |
-| CI GitHub Actions (push `main`) | **success** — run `51778173114` (53 s) pour le lot 14k-quater ; lot 14l non poussé (patch seul). `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |
+| CI GitHub Actions (push `main`) | **success** — run `51778173114` (53 s) pour le lot 14k-quater ; lots 14l et 14m non poussés (patch seul). `.github/workflows/ci.yml` (3 jobs : pytest / Go+race+intégration / Vitest+lint+build, checkout manuel SHA-256) |
 
 ## 3. Limites connues (assumées)
 
@@ -99,6 +101,13 @@ dans `ARCHITECTURE.md`.
   (`speechSynthesis`, `voiceschanged`, voix fr-FR/fr-CA installées), rendu sonore
   et ouverture de `ms-settings:speech` ; moteur et volet testés avec faux
   `speechSynthesis` (patch seul, non poussé).
+- **Lot 14m non testable sur Linux** : dialogue Windows « Enregistrer sous »,
+  presse-papiers WebView2 réel, rendu et débordement réel à 320 px, fluidité
+  visuelle de 500 demandes et défilement réel ; contrôle litellm 1.83.0 sauté
+  faute de litellm dans le venv (faux serveur local fourni dans
+  `tests/test_raisonnement.py`) ; accès réseau réel à OpenRouter non essayé
+  (catalogue testé avec réponses/faux ouvreurs) ; Go et Vitest/pytest couvrent
+  les contrats (patch seul, non poussé).
 - **Lots 8 à 12 non testables sur Linux** : appels Win32 (relevé du PC,
   presse-papiers, raccourci, glisser-déposer natif, bulles) compilés et
   vérifiés (`GOOS=windows go vet/build`) mais à essayer sur Windows 11.

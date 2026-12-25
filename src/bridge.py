@@ -123,6 +123,7 @@ from cryptography.fernet import InvalidToken
 import agent_chat
 from bridge_autorisations import analyser_action_sensible, semble_ecriture
 from bridge_browse import consignes_browse as consignes_browse_navigateur
+import bridge_raisonnement
 from bridge_browse import statut_browse
 from contenu_interdit import code_vers_contenu_interdit
 from bridge_coffre import chiffrer_coffre
@@ -370,6 +371,17 @@ class Pont:
         # Lot 12 : rappels (les bulles sont affichées par l'app Go).
         self.rappels = Rappels(self.dossier_app)
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
+        # Lot 14m : raisonnement par modèle + catalogue OpenRouter en cache/fond.
+        self.etat_pont["raisonnement"] = dict(self.parametres.get("raisonnement") or {})
+        if "catalogue_openrouter" in self.injection:
+            self.catalogue_openrouter = self.injection.get("catalogue_openrouter")
+        else:
+            self.catalogue_openrouter = bridge_raisonnement.lire_cache(self.dossier_app)
+            if (not bridge_raisonnement.cache_frais(self.dossier_app)
+                    and self.injection.get("configurer", True)):
+                bridge_raisonnement.lancer_rafraichissement(
+                    self.dossier_app, self._recevoir_catalogue)
+        self.etat_pont["catalogue_openrouter"] = self.catalogue_openrouter
         self.autorisation_session = False   # volet (lot 2) : écritures autorisées
                                             # pour la session en cours (RAM, reset
                                             # nouvelle/ouverture de session)
@@ -394,6 +406,23 @@ class Pont:
         self.godmode_actif = False          # lot 11h, conversation en cours seulement
         self.attente_mot_de_passe = False
         self.reserves_flux = {}             # nom de flux → fin non émise (masquage flux)
+
+    def _recevoir_catalogue(self, catalogue, notifier=True):
+        if isinstance(catalogue, dict):
+            self.catalogue_openrouter = catalogue
+            self.etat_pont["catalogue_openrouter"] = catalogue
+            # Correction 14m : le front ne demande la liste qu'une fois ; si
+            # le catalogue arrive après, on renvoie la liste par le même
+            # événement que list_models. Rien si le coffre est verrouillé.
+            if notifier and getattr(self, "authentifie", False) and self.etat is not None:
+                self.emettre({"name": "ok", "modeles": self._modeles_payload()})
+
+    def _modeles_payload(self):
+        return [
+            {"label": s.label, "fournisseur": s.fournisseur, "prioritaire": i == 0,
+             "raisonnement": bridge_raisonnement.raisonnement_modele(
+                 s, self.catalogue_openrouter)}
+            for i, s in enumerate(self.etat.slots)]
 
     # ── émission (sérialisée : lecteur et tours écrivent tous les deux) ──
     def emettre(self, objet):
@@ -467,6 +496,19 @@ class Pont:
             patches["desappliquer"]()
 
     @staticmethod
+    def _reactions_valides(brut):
+        if not isinstance(brut, dict):
+            return {}
+        valides = {}
+        for cle, valeur in list(brut.items())[:500]:
+            if (isinstance(cle, str) and 1 <= len(cle) <= 64
+                    and all(c.isalnum() or c in "_-" for c in cle)
+                    and isinstance(valeur, int) and not isinstance(valeur, bool)
+                    and valeur in (1, -1)):
+                valides[cle] = valeur
+        return valides
+
+    @staticmethod
     def _session_est_resume(session):
         """Lot 14h : session du résumé du matin (champ resume_matin, ou ancien
         résumé reconnu par son titre)."""
@@ -506,7 +548,8 @@ class Pont:
         # session_chargee — rouvrir une session n'est plus un déroulé vide.
         self.emettre({"name": "session_chargee", "titre": session.get("titre", ""),
                       "session": session.get("id", ""),
-                      "messages": self.transcript_de(session)})
+                      "messages": self.transcript_de(session),
+                      "reactions": self._reactions_valides(session.get("reactions"))})
 
     @staticmethod
     def transcript_de(session):
@@ -601,6 +644,8 @@ class Pont:
             self.repondre(commande, sessions=self.sessions.lister())
         elif nom == "open_session":
             self.commande_open_session(commande)
+        elif nom == "reaction":
+            self.commande_reaction(commande)
         elif nom == "rename_session":
             self.commande_rename_session(commande)
         elif nom == "delete_session":
@@ -1261,6 +1306,39 @@ class Pont:
         # à la réception, pas à la résolution (sèche) du binding.
         self.repondre(commande, renomme=sid)
 
+    def commande_reaction(self, commande):
+        """Lot 14m : pouce sur une réponse (1, -1 ou 0), session active seulement."""
+        if not self.authentifie:
+            self.repondre(commande, "erreur", message="coffre verrouillé")
+            return
+        session = self.session_active
+        if session is None:
+            self.repondre(commande, "erreur", message="aucune session active")
+            return
+        reponse = commande.get("reponse")
+        valeur = commande.get("valeur")
+        if (not isinstance(reponse, str) or not 1 <= len(reponse) <= 64
+                or not all(c.isalnum() or c in "_-" for c in reponse)):
+            self.repondre(commande, "erreur", message="identifiant de réponse invalide")
+            return
+        if isinstance(valeur, bool) or not isinstance(valeur, int) or valeur not in (-1, 0, 1):
+            self.repondre(commande, "erreur", message="valeur de réaction invalide")
+            return
+        avant = self._reactions_valides(session.get("reactions"))
+        reactions = dict(avant)
+        if valeur == 0:
+            reactions.pop(reponse, None)
+        else:
+            reactions[reponse] = valeur
+        session["reactions"] = reactions
+        try:
+            self.sessions.sauver(session)
+        except Exception as e:      # noqa
+            session["reactions"] = avant
+            self.repondre(commande, "erreur", message=f"enregistrement impossible : {e}")
+            return
+        self.repondre(commande, reponse=reponse, valeur=valeur, reactions=dict(reactions))
+
     def commande_delete_session(self, commande):
         sid = commande.get("session")
         if not identifiant_valide(sid):
@@ -1621,6 +1699,8 @@ class Pont:
                 except OSError as e:
                     self.corpus_erreur = f"dossier par défaut inaccessible : {e}"
             self.lancer_indexation()            # nouveau dossier : index refait
+        if cle == "raisonnement":
+            self.etat_pont["raisonnement"] = dict(self.parametres.get("raisonnement") or {})
         self.repondre(commande, parametres=self.parametres, source="ecriture")
 
     # ── tâches (lot 9) : simples lectures/écritures de fichier, immédiates ──
@@ -1887,10 +1967,11 @@ class Pont:
         if not self.authentifie or self.etat is None:
             self.repondre(commande, "erreur", message="non authentifié")
             return
-        slots = self.etat.slots
-        self.repondre(commande, modeles=[
-            {"label": s.label, "fournisseur": s.fournisseur, "prioritaire": i == 0}
-            for i, s in enumerate(slots)])
+        if self.catalogue_openrouter is None:
+            from_cache = bridge_raisonnement.lire_cache(self.dossier_app)
+            if from_cache is not None:
+                self._recevoir_catalogue(from_cache, notifier=False)
+        self.repondre(commande, modeles=self._modeles_payload())
 
     # ── thread principal : tours, compacts et sessions, strictement séquentiels ──
     def boucle_tours(self):

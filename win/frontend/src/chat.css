@@ -904,6 +904,7 @@
 /* ── panneau latéral ── */
 .panneau {
   position: absolute;
+  z-index: 10;
   top: 12px;
   right: 20px;
   bottom: 110px;
@@ -1248,6 +1249,7 @@
   }
 
   .barre-saisie .bouton-globe,
+  .barre-saisie .bouton-raisonnement,
   .barre-saisie .bouton-permission,
   .barre-saisie .bouton-micro {
     width: 28px;
@@ -2718,4 +2720,84 @@
 .ecran-chat.compact .youtube-cadre,
 .ecran-chat.compact .youtube-gris {
   max-height: 240px;
+}
+
+/* ── lot 14m : actions sous réponses, partage, pouces, méta repliée ── */
+.actions-reponse { position: relative; align-items: center; flex-wrap: nowrap; max-width: 100%; }
+.actions-reponse button.actif { color: var(--accent); }
+.actions-reponse button svg { display: block; flex: none; }
+.zone-partage { position: static; display: inline-flex; }
+.menu-partage {
+  position: absolute; top: 100%; left: 0; z-index: 30; margin-top: 4px;
+  min-width: 230px; max-width: calc(100vw - 24px); padding: 5px;
+  display: flex; flex-direction: column; gap: 2px;
+  background: var(--surface-elevee); color: var(--texte);
+  border: 1px solid var(--bordure); border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+  font-family: var(--police-mono); font-size: 12px;
+}
+.menu-partage button {
+  display: block; width: 100%; text-align: left; white-space: nowrap;
+  padding: 7px 9px; border-radius: 7px; color: inherit; background: transparent;
+  border: 0; cursor: pointer; font: inherit;
+}
+.menu-partage button:hover, .menu-partage button:focus-visible { background: var(--surface); outline: none; }
+.avis-partage { color: var(--texte-secondaire); font-size: 11px; margin-left: 6px; }
+.raisons-pouce-bas { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 14px; }
+.raisons-pouce-bas button {
+  font: inherit; font-size: 11px; color: var(--texte); cursor: pointer;
+  padding: 4px 9px; border-radius: 999px;
+  border: 1px solid var(--bordure); background: var(--surface-elevee);
+}
+.raisons-pouce-bas button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.raisons-pouce-bas button:disabled { opacity: 0.45; cursor: default; }
+.bloc-meta.meta-ouverte { padding: 0 0 14px; }
+.ecran-chat.compact .actions-reponse { gap: 0; }
+.ecran-chat.compact .actions-reponse button { padding: 4px; }
+.ecran-chat.compact .actions-reponse { flex-wrap: nowrap; }
+
+/* « Mes demandes » : colonne discrète à droite de la conversation. */
+.conversation { position: relative; }
+.conversation:has(.mes-demandes) .flux { padding-right: 52px; }
+.mes-demandes {
+  position: absolute; top: 18px; bottom: 18px; right: 18px;
+  width: 16px; z-index: 2; display: flex; justify-content: center;
+}
+.mes-demandes-tirets {
+  position: relative; width: 100%; height: 100%; padding: 0 5px;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  border: 0; background: transparent; cursor: pointer; overflow: hidden;
+}
+.mes-demandes-tirets:focus-visible { outline: 1px solid var(--accent); border-radius: 6px; }
+.mes-demande-tiret {
+  display: block; width: 4px; height: 6px; border-radius: 2px; flex: none;
+  background: var(--bordure); opacity: 0.9;
+}
+.mes-demande-tiret.visible { background: #3b82f6; opacity: 1; }
+.mes-demandes.dense .mes-demandes-tirets { gap: 0; }
+.mes-demandes.dense .mes-demande-tiret { flex: 1 1 0; min-height: 0; max-height: 2px; width: 3px; }
+.mes-demandes.dense .mes-demande-tiret.visible { background: #3b82f6; }
+.mes-demandes-liste {
+  position: absolute; top: 0; right: 24px; width: 300px;
+  max-width: calc(100vw - 64px); max-height: 60%;
+  overflow-y: auto; padding: 6px; z-index: 35;
+  display: flex; flex-direction: column; gap: 2px;
+  background: #1d1e24; color: #e9e9ee;
+  border: 1px solid #33343d; border-radius: 12px;
+  box-shadow: 0 12px 34px rgb(0 0 0 / 35%);
+  font-family: var(--police-mono); font-size: 12px;
+}
+.mes-demande-ligne {
+  display: block; width: 100%; text-align: left;
+  padding: 7px 9px; border: 0; border-radius: 7px; cursor: pointer;
+  background: transparent; color: inherit; font: inherit;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mes-demande-ligne:hover, .mes-demande-ligne.actif { background: #2b2d36; }
+.mes-demande-ligne.visible { color: #60a5fa; font-weight: 700; }
+.mes-demande-ligne:focus-visible { outline: 1px solid #60a5fa; outline-offset: -1px; }
+
+/* Surbrillance d'une demande atteinte depuis le volet : 1 s, sans animation. */
+.bloc-utilisateur.demande-surlignee .bulle-utilisateur {
+  box-shadow: 0 0 0 2px #3b82f6;
 }

@@ -32,6 +32,7 @@ import weakref
 
 import agent_chat
 from agent_chat import Rendu
+import bridge_raisonnement
 from bridge_appels import avec_reprise
 from bridge_modeles import appliquer as appliquer_modeles
 from bridge_protocol import tronquer_texte_evenement
@@ -271,6 +272,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         "Surveillant": agent_chat.Surveillant,
         "load_coffre": agent_chat.load_coffre,
         "run_text_llm_corrige": agent_chat.run_text_llm_corrige,
+        "parametres_slot": agent_chat.parametres_slot,
     }
 
     def proposer_suite_pont():
@@ -304,6 +306,17 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     agent_chat.run_text_llm_corrige = avec_reprise(
         agent_chat.run_text_llm_corrige, lambda: bool(etat_pont.get("arret_demande")))
     agent_chat.load_coffre = load_coffre_pont
+
+    def parametres_slot_pont(slot):
+        p = originaux["parametres_slot"](slot)
+        try:
+            return bridge_raisonnement.appliquer_extra_body(
+                p, slot, etat_pont.get("raisonnement"),
+                etat_pont.get("catalogue_openrouter"))
+        except Exception:
+            return dict(p)
+
+    agent_chat.parametres_slot = parametres_slot_pont
     restaurer_modeles = appliquer_modeles(agent_chat)   # slug OpenRouter 1214 + tarif
 
     def desappliquer():

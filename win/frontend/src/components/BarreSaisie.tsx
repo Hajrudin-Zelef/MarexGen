@@ -15,6 +15,7 @@ import { suggestionsSlash } from '../slash'
 import { CONSIGNES_PRESSE_PAPIERS } from '../pieces'
 import type { Collage, Fichier } from '../pieces'
 import { PieceFichier } from './FichierCarte'
+import type { EtatRaisonnement } from '../raisonnement'
 
 export type { Fichier }
 
@@ -66,6 +67,9 @@ interface BarreSaisieProps {
   godmodeAttente?: boolean
   godmodeActif?: boolean
   surEchap?: () => void
+  // Lot 14m : bouton cerveau (raisonnement par modèle).
+  raisonnement?: EtatRaisonnement | null
+  surRaisonnement?: () => void
   // Lot 14f : accueil (chat | agent sous la barre) et conversation (menu +).
   enAccueil?: boolean
   modeAgent?: string
@@ -90,6 +94,16 @@ function IconeGlobeBarre() {
       <path d="M3 12h18" />
       <path d="M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z" />
       <path d="M4 4l16 16" />
+    </svg>
+  )
+}
+
+function IconeCerveau() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9.5 4a3 3 0 0 0-3 3 3 3 0 0 0-1.5 5.4A3 3 0 0 0 6.5 18a3 3 0 0 0 3 2 2.5 2.5 0 0 0 2.5-2.5V6.5A2.5 2.5 0 0 0 9.5 4Z" />
+      <path d="M14.5 4a3 3 0 0 1 3 3 3 3 0 0 1 1.5 5.4A3 3 0 0 1 17.5 18a3 3 0 0 1-3 2 2.5 2.5 0 0 1-2.5-2.5" />
+      <path d="M8 9h2M14 9h2M8 14h2M14 14h2" />
     </svg>
   )
 }
@@ -245,14 +259,15 @@ type PlusMenuProps = Pick<
   | 'webSearch' | 'surWebSearch' | 'contexteTaille' | 'surContexteTaille'
   | 'surChoisirFichiers' | 'surPressePapiers' | 'skillsDispo' | 'skillsActifs'
   | 'surSkills' | 'permission' | 'surPermission' | 'modeAgent' | 'surModeAgent'
-  | 'enAccueil'
+  | 'raisonnement' | 'surRaisonnement' | 'enAccueil'
 >
 
 function PlusMenu(props: PlusMenuProps) {
   const {
     webSearch, surWebSearch, contexteTaille, surContexteTaille, surChoisirFichiers,
     surPressePapiers, skillsDispo, skillsActifs, surSkills, permission,
-    surPermission, modeAgent = 'agent', surModeAgent, enAccueil = false,
+    surPermission, modeAgent = 'agent', surModeAgent, raisonnement, surRaisonnement,
+    enAccueil = false,
   } = props
   const [ouvert, setOuvert] = useState(false)
   const [vue, setVue] = useState<Vue>('racine')
@@ -335,6 +350,26 @@ function PlusMenu(props: PlusMenuProps) {
               <button type="button" role="menuitem" className="menu-entree" onClick={surPermission}>
                 <span className="menu-libelle"><IconeBouclier /> Permission</span>
                 <span className="valeur">{libellePermission(permission)}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-entree"
+                disabled={!raisonnement?.disponible}
+                title={raisonnement?.titre}
+                onClick={() => {
+                  if (!raisonnement?.disponible) return
+                  surRaisonnement?.()
+                  setOuvert(false)
+                  setVue('racine')
+                }}
+              >
+                <span className="menu-libelle"><IconeCerveau /> Raisonnement</span>
+                <span className="valeur">
+                  {raisonnement?.disponible
+                    ? (raisonnement.actif ? 'activé' : 'désactivé')
+                    : (raisonnement?.titre ?? 'indisponible')}
+                </span>
               </button>
               {!enAccueil && (
                 <button
@@ -453,6 +488,8 @@ export default function BarreSaisie({
   godmodeAttente = false,
   godmodeActif = false,
   surEchap,
+  raisonnement = null,
+  surRaisonnement,
   enAccueil = false,
   modeAgent = 'agent',
   surModeAgent,
@@ -774,6 +811,8 @@ export default function BarreSaisie({
           surPermission={surPermission}
           modeAgent={modeAgent}
           surModeAgent={surModeAgent}
+          raisonnement={raisonnement}
+          surRaisonnement={surRaisonnement}
           enAccueil={enAccueil}
         />
         <button
@@ -794,6 +833,17 @@ export default function BarreSaisie({
           title={`${PERMISSIONS.find((p) => p.id === permission)?.description ?? libellePermission(permission)}${godmodeActif ? ' · Godmode actif' : ''} (Shift+Tab)`}
         >
           <IconeBouclier />
+        </button>
+        <button
+          type="button"
+          className={`bouton-raisonnement${raisonnement?.actif ? ' actif' : ''}`}
+          aria-label={raisonnement?.titre ?? 'Raisonnement'}
+          aria-pressed={Boolean(raisonnement?.actif)}
+          title={raisonnement?.titre ?? 'Raisonnement'}
+          disabled={!raisonnement?.disponible}
+          onClick={() => surRaisonnement?.()}
+        >
+          <IconeCerveau />
         </button>
         {godmodeAttente ? (
           <input

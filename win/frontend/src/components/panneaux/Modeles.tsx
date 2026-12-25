@@ -9,10 +9,16 @@
 
 // Modele : miroir exact de la réponse list_models de src/bridge.py
 // ({label, fournisseur, prioritaire}), consommé aussi par la barre de saisie.
+export interface RaisonnementModele {
+  etat: 'reglable' | 'toujours' | 'aucun' | 'inconnu'
+  defaut: boolean
+}
+
 export interface Modele {
   label: string
   fournisseur: string
   prioritaire: boolean
+  raisonnement?: RaisonnementModele
 }
 
 // PALETTE_PROVIDEURS : couleurs de distinction, fixes pour les fournisseurs

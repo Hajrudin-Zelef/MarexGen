@@ -832,9 +832,12 @@ def test_g5_list_models_lecture_pure_sans_mutation(pont):
     rep = p.reponse(3)
     assert rep["name"] == "ok"
     assert rep["modeles"] == [
-        {"label": "a-mini", "fournisseur": "Faux", "prioritaire": True},
-        {"label": "b-midi", "fournisseur": "Faux", "prioritaire": False},
-        {"label": "c-maxi", "fournisseur": "Faux", "prioritaire": False},
+        {"label": "a-mini", "fournisseur": "Faux", "prioritaire": True,
+         "raisonnement": {"etat": "inconnu", "defaut": False}},
+        {"label": "b-midi", "fournisseur": "Faux", "prioritaire": False,
+         "raisonnement": {"etat": "inconnu", "defaut": False}},
+        {"label": "c-maxi", "fournisseur": "Faux", "prioritaire": False,
+         "raisonnement": {"etat": "inconnu", "defaut": False}},
     ]
     # lecture pure : aucun réordonnancement (contrairement à set_model)
     assert [(s.label, s.fournisseur) for s in p.injection["slots"]] == avant
@@ -1220,6 +1223,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "voix_nom": "",
         "voix_vitesse": 1.0,
         "voix_auto": False,
+        "meta_ouverte": False,
+        "raisonnement": {},
     }
 
 
@@ -4601,3 +4606,166 @@ def test_l14l_tour_fin_voix_depuis_carte(pont):
     p2.reponse(2)
     assert "voix" not in p2.nom("tour_fin")
     p2.fermer()
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14m : pouces (réactions), raisonnement, partage
+# ═════════════════════════════════════════════════════════════════
+def _pont_direct(tmp_path, **injection):
+    """Pont réel sans thread : commandes appelées directement, événements listés."""
+    emis = []
+    params = {
+        "interpreter": FauxInterpreter(),
+        "configurer": False,
+        "dossier_app": str(tmp_path / "app"),
+        "sessions": Sessions(str(tmp_path / "sessions")),
+        "parametres": Parametres(str(tmp_path / "app" / "parametres.json")),
+    }
+    params.update(injection)
+    p = PontReel(lambda: None, emis.append, params)
+    return p, emis
+
+
+def test_l14m_reactions_pouces_enregistres_et_valides(tmp_path):
+    p, emis = _pont_direct(tmp_path)
+    session = p.sessions.creer()
+    session["id"] = "sess_r"
+    p.sessions.sauver(session)
+    p.session_active = session
+
+    # Coffre verrouillé : refus propre, rien d'écrit.
+    p.traiter_commande({"name": "reaction", "id": 1, "reponse": "message-1", "valeur": 1})
+    refus = next(e for e in emis if e.get("id") == 1)
+    assert refus["name"] == "erreur" and "verrouill" in refus["message"]
+    assert "reactions" not in p.sessions.lire("sess_r")
+
+    p.authentifie = True
+    p.traiter_commande({"name": "reaction", "id": 2, "reponse": "message-1", "valeur": 1})
+    ok = next(e for e in emis if e.get("id") == 2)
+    assert ok["name"] == "ok" and ok["reactions"] == {"message-1": 1}
+    assert p.sessions.lire("sess_r")["reactions"] == {"message-1": 1}
+
+    # Changement de pouce puis retrait (valeur 0), session disque à jour.
+    p.traiter_commande({"name": "reaction", "id": 3, "reponse": "message-1", "valeur": -1})
+    assert next(e for e in emis if e.get("id") == 3)["reactions"] == {"message-1": -1}
+    p.traiter_commande({"name": "reaction", "id": 4, "reponse": "message-1", "valeur": 0})
+    assert next(e for e in emis if e.get("id") == 4)["reactions"] == {}
+    assert p.sessions.lire("sess_r")["reactions"] == {}
+
+    # Identifiant / valeur hostiles refusés.
+    for cid, reponse, valeur in (
+        (5, "../x", 1), (6, "", 1), (7, "message-1", 2),
+        (8, "message-1", True), (9, "message-1", "1"),
+    ):
+        p.traiter_commande({"name": "reaction", "id": cid,
+                            "reponse": reponse, "valeur": valeur})
+        assert next(e for e in emis if e.get("id") == cid)["name"] == "erreur"
+    assert p.sessions.lire("sess_r")["reactions"] == {}
+
+
+def test_l14m_reactions_ancienne_session_et_reouverture(tmp_path):
+    p, emis = _pont_direct(tmp_path)
+    session = p.sessions.creer()
+    session["id"] = "sess_old"
+    session["titre"] = "Ancienne"
+    p.sessions.sauver(session)
+    p.activer_session(p.sessions.lire("sess_old"))
+    assert emis[-1]["name"] == "session_chargee" and emis[-1]["reactions"] == {}
+
+    p.authentifie = True
+    p.traiter_commande({"name": "reaction", "id": 2, "reponse": "message-7", "valeur": 1})
+    assert next(e for e in emis if e.get("id") == 2)["name"] == "ok"
+
+    # Réouverture du même fichier : les pouces reviennent avec la session.
+    relue = p.sessions.lire("sess_old")
+    assert relue["reactions"] == {"message-7": 1}
+    p.activer_session(relue)
+    assert emis[-1]["name"] == "session_chargee"
+    assert emis[-1]["reactions"] == {"message-7": 1}
+
+    # Champs hostiles dans une ancienne session : filtrés, jamais d'erreur.
+    relue["reactions"] = {"ok-1": 1, "mauvais id": 1, "x": 7, "y": True}
+    p.activer_session(relue)
+    assert emis[-1]["reactions"] == {"ok-1": 1}
+
+
+def test_l14m_reaction_sauvegarde_en_echec_est_annulee(tmp_path):
+    class StoreEnPanne(Sessions):
+        def sauver(self, session):
+            raise OSError("disque verrouillé")
+
+    p, emis = _pont_direct(tmp_path, sessions=StoreEnPanne(str(tmp_path / "sessions")))
+    session = p.sessions.creer()
+    p.session_active = session
+    p.authentifie = True
+    p.traiter_commande({"name": "reaction", "id": 2, "reponse": "message-1", "valeur": 1})
+    rep = next(e for e in emis if e.get("id") == 2)
+    assert rep["name"] == "erreur" and "enregistrement impossible" in rep["message"]
+    assert session.get("reactions") == {}
+
+
+def test_l14m_settings_set_raisonnement_synchronise_le_pont(tmp_path):
+    from bridge_raisonnement import appliquer_extra_body
+    p, emis = _pont_direct(tmp_path)
+
+    class Slot:
+        fournisseur = "DeepSeek"
+        label = "deepseek-flash"
+
+    p.traiter_commande({"name": "settings_set", "id": 1, "cle": "raisonnement",
+                        "valeur": {"DeepSeek|deepseek-flash": False, "invalide": "oui"}})
+    rep = next(e for e in emis if e.get("id") == 1)
+    assert rep["name"] == "ok"
+    assert rep["parametres"]["raisonnement"] == {"DeepSeek|deepseek-flash": False}
+    assert p.etat_pont["raisonnement"] == {"DeepSeek|deepseek-flash": False}
+    out = appliquer_extra_body({"model": "m"}, Slot(), p.etat_pont["raisonnement"])
+    assert out["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
+def test_l14m_list_models_raisonnement_par_fournisseur(tmp_path):
+    catalogue = {
+        "mandatory/model": {"mandatory": True, "default_enabled": True},
+        "opt/model": {"mandatory": False, "default_enabled": False},
+        "none/model": None,
+    }
+    p, emis = _pont_direct(tmp_path, catalogue_openrouter=catalogue)
+    p.authentifie = True
+    p.etat = SimpleNamespace(slots=[
+        agent_chat.Slot("deepseek-flash", "x/ds", "DeepSeek", "sk"),
+        agent_chat.Slot("mandatory/model", "x/m", "OpenRouter", "sk"),
+        agent_chat.Slot("opt/model", "x/o", "OpenRouter", "sk"),
+        agent_chat.Slot("none/model", "x/n", "OpenRouter", "sk"),
+        agent_chat.Slot("hy3", "x/h", "OpenCodeGo", "sk"),
+    ])
+    p.traiter_commande({"name": "list_models", "id": 1})
+    modeles = next(e for e in emis if e.get("id") == 1)["modeles"]
+    assert modeles[0]["raisonnement"] == {"etat": "reglable", "defaut": True}
+    assert modeles[1]["raisonnement"] == {"etat": "toujours", "defaut": True}
+    assert modeles[2]["raisonnement"] == {"etat": "reglable", "defaut": False}
+    assert modeles[3]["raisonnement"] == {"etat": "aucun", "defaut": False}
+    assert modeles[4]["raisonnement"] == {"etat": "inconnu", "defaut": False}
+    assert all(set(m) == {"label", "fournisseur", "prioritaire", "raisonnement"}
+               for m in modeles)
+    # Catalogue absent et sans cache → inconnu, sans lever.
+    p2, emis2 = _pont_direct(tmp_path / "autre", catalogue_openrouter=None)
+    p2.authentifie = True
+    p2.etat = SimpleNamespace(slots=[agent_chat.Slot("opt/model", "x/o", "OpenRouter", "sk")])
+    p2.traiter_commande({"name": "list_models", "id": 2})
+    assert next(e for e in emis2 if e.get("id") == 2)["modeles"][0]["raisonnement"] == {
+        "etat": "inconnu", "defaut": False}
+
+
+def test_l14m_catalogue_arrive_renvoie_liste_modeles(tmp_path):
+    catalogue = {"opt/model": {"mandatory": False, "default_enabled": False}}
+    p, emis = _pont_direct(tmp_path, catalogue_openrouter=None)
+    p.etat = SimpleNamespace(slots=[agent_chat.Slot("opt/model", "x/o", "OpenRouter", "sk")])
+    # Coffre verrouillé : rien n'est émis.
+    p._recevoir_catalogue(catalogue)
+    assert not any(e.get("modeles") for e in emis)
+    # Coffre ouvert : même événement que list_models, cerveau dégrisé.
+    p.authentifie = True
+    emis.clear()
+    p._recevoir_catalogue(catalogue)
+    listes = [e for e in emis if e.get("name") == "ok" and e.get("modeles")]
+    assert len(listes) == 1
+    assert listes[0]["modeles"][0]["raisonnement"] == {"etat": "reglable", "defaut": False}

@@ -127,6 +127,8 @@ def test_valeurs_valides_conservees():
         "voix_nom": "",
         "voix_vitesse": 1.0,
         "voix_auto": False,
+        "meta_ouverte": False,
+        "raisonnement": {},
     }
 
 
@@ -338,3 +340,27 @@ def test_l14l_voix_reglages_defaut_validation_et_ancien_fichier(tmp_path):
     charge = store(tmp_path).charger()
     assert charge["theme"] == "sombre" and charge["voix_nom"] == ""
     assert charge["voix_vitesse"] == 1.0 and charge["voix_auto"] is False
+
+def test_l14m_meta_ouverte_et_raisonnement_valides(tmp_path):
+    d = valider_parametres({})
+    assert d["meta_ouverte"] is False and d["raisonnement"] == {}
+    assert valider_parametres({"meta_ouverte": True})["meta_ouverte"] is True
+    assert valider_parametres({"meta_ouverte": "oui"})["meta_ouverte"] is False
+    r = valider_parametres({"raisonnement": {
+        "DeepSeek|deepseek-flash": False,
+        "OpenRouter|deepseek/deepseek-v4.1-flash-1214": True,
+        "mauvais": "non",
+        "  ": True,
+        3: True,
+    }})
+    assert r["raisonnement"] == {
+        "DeepSeek|deepseek-flash": False,
+        "OpenRouter|deepseek/deepseek-v4.1-flash-1214": True,
+    }
+    assert valider_parametres({"raisonnement": "oui"})["raisonnement"] == {}
+    trop = {f"F|m{i}": bool(i % 2) for i in range(130)}
+    assert len(valider_parametres({"raisonnement": trop})["raisonnement"]) == 100
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"theme": "sombre"}), encoding="utf-8")
+    charge = store(tmp_path).charger()
+    assert charge["meta_ouverte"] is False and charge["raisonnement"] == {}

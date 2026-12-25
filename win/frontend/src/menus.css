@@ -60,6 +60,20 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
 }
 
+.bouton-raisonnement {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; flex: none; cursor: pointer;
+  color: var(--texte-secondaire); background: var(--surface-elevee);
+  border: 1px solid var(--bordure); border-radius: 8px;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.bouton-raisonnement:hover:not(:disabled) { background: var(--surface); }
+.bouton-raisonnement.actif {
+  color: var(--accent); border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.bouton-raisonnement:disabled { opacity: 0.55; cursor: default; filter: grayscale(1); }
+
 .bouton-permission {
   display: inline-flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; flex: none; cursor: pointer;
