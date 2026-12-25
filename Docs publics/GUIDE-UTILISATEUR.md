@@ -540,3 +540,6 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - **Plans tenus par MarexGen** (`<données>/pc/plans.json`, écriture atomique, liste fermée arrêt/redémarrage/retour Wi-Fi/retour Bluetooth, champs inconnus refusés, accusé de réception en 3 s, bulle dès acceptation et 1 min avant avec Annuler, arrêt/redémarrage non rejoués au démarrage, retours radio en retard rattrapés). Sans accusé ou sans bulle, rien n'est programmé.
 - **Retouches 16b** : jour sans relevé du bilan = « pas de relevé », boutons de conseils toujours au même endroit, chaque section Mon PC s'affiche dès qu'elle est lue.
 - `pc.py diagnostic` essaie chaque lecture sans rien changer.
+
+
+> **État du lot 16d (branche `lot-16d`, non fusionnée)** : la base `6adc278` est codée et testée ; les corrections de la relecture (`lot16d-fix`, commit partiel `6e46e6a`) ne sont pas terminées. Déjà corrigés : verrou fichier partagé `rappels.verrou_fichier`, préfixe UTF-8 PowerShell, résultat `verifie` explicite, inversion `avion on/off`, minuteur dans `<données>/rappels.json`, verrou Python de `plans.json`. Restent notamment à finir : indices COM audio/volume application/sortie audio, capture PrintWindow, verdict strict `pc.py`, consigne exacte, luminosité WMI, fenêtres/choix, OCR lecture de fenêtre, fenêtres interdites, diagnostic étendu.

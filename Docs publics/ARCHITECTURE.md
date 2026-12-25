@@ -308,3 +308,6 @@ Lot 16B : `win/systeme/sante_reseau.go`, `sante_imprimantes.go`, `sante_appareil
 
 
 Lot 16d : `src/pc.py` (ctypes déclarés — user32, COM audio, dxva2/DDC ; radios via script PowerShell 5.1 WinRT fixe `Windows.Devices.Radios` ; powercfg via arguments fixes), verdict `bridge_autorisations` (`pc.py` B = pas de question, C/forme inconnue/mélange = volet, même Godmode ; écriture dans `<données>/pc/` hors pc.py = volet), consigne `PC :` courte (hors Chat et coffre verrouillé), plans PC dans `win/pcplan` + `win/app_pc_plan.go` (fichier atomique, validation fermée, accusé 3 s, bulles/Annuler, démarrage : arrêts annulés, retours radio rattrapés), retouches Bilan/Conseils/Mon PC (lot 16b).
+
+
+Lot 16d-fix (branche `lot-16d`, partiel au commit `6e46e6a`) : `rappels.verrou_fichier(chemin)` partagé (O_EXCL + péremption, même protocole côté Go), `pc.py` préfixe UTF-8 PowerShell et sortie vide = `None`, `_resultat`/`_regler` avec `verifie` explicite, verrou de `plans.json` côté Python (ajout/annulation/retrait après timeout), `avion on` = Wi-Fi + Bluetooth coupés avec deux plans `*_on`, minuteur dans `rappels.json`. Points 1-22 de `lot16d-fix.txt` restant à terminer (voir STATUT privé).
