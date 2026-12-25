@@ -439,16 +439,19 @@ class Pont:
             if objet is not None:
                 self.ecrivain(objet)
 
-    FLUX_MASQUES = ("texte_delta", "exec_output")
+    FLUX_MASQUES = ("texte_delta", "exec_output", "raisonnement_delta")
 
     def _vider_reserves(self, sauf=None):
         """Émet (masquée) la fin retenue de chaque flux, sauf ``sauf``.
         Appelé avant tout autre événement : l'ordre d'affichage est gardé
         et un flux ne déborde jamais dans l'autre."""
         for nom in self.FLUX_MASQUES:
-            if nom != sauf and self.reserves_flux.get(nom):
+            entree = self.reserves_flux.get(nom)
+            if nom != sauf and entree:
                 # appelé sous verrou_ecriture (emettre)
-                self.ecrivain({"name": nom, "texte": masquer(self.reserves_flux.pop(nom))})
+                texte, extra = entree if isinstance(entree, tuple) else (entree, {})
+                self.reserves_flux.pop(nom)
+                self.ecrivain({"name": nom, **extra, "texte": masquer(texte)})
 
     def _masquer_evenement(self, objet):
         """Lot 11h : masque les secrets émis vers l'UI. En flux (texte_delta /
@@ -461,12 +464,16 @@ class Pont:
         nom = objet.get("name")
         if nom in self.FLUX_MASQUES and isinstance(objet.get("texte"), str):
             self._vider_reserves(sauf=nom)
-            accumule = self.reserves_flux.get(nom, "") + objet["texte"]
+            avant = self.reserves_flux.get(nom, "")
+            avant = avant[0] if isinstance(avant, tuple) else avant
+            accumule = avant + objet["texte"]
             coupe = max(accumule.rfind(" "), accumule.rfind("\n"))
+            extra = {k: v for k, v in objet.items() if k not in ("name", "texte")}
             if len(accumule) - coupe <= 80:
-                self.reserves_flux[nom] = accumule
+                self.reserves_flux[nom] = (accumule, extra)
                 return None
-            sure, self.reserves_flux[nom] = accumule[:coupe + 1], accumule[coupe + 1:]
+            sure = accumule[:coupe + 1]
+            self.reserves_flux[nom] = (accumule[coupe + 1:], extra)
             return {**objet, "texte": masquer(sure)}
         # statut/statut_efface (voyant, très fréquents) n'entrent pas dans le
         # fil du texte : ils ne vident pas les réserves.
@@ -509,6 +516,93 @@ class Pont:
         return valides
 
     @staticmethod
+    def _raisonnements_valides(brut):
+        """Raisonnements enregistrés {clé: {texte, duree}} : 50 réponses au
+        plus (les plus récentes), 20 000 caractères chacune. Ancienne
+        session sans le champ : {}."""
+        if not isinstance(brut, dict):
+            return {}
+        valides = {}
+        for cle, valeur in list(brut.items())[-50:]:
+            if not (isinstance(cle, str) and 1 <= len(cle) <= 64
+                    and all(c.isalnum() or c in "_-" for c in cle)):
+                continue
+            if isinstance(valeur, dict):
+                texte = valeur.get("texte")
+                duree = valeur.get("duree")
+            else:
+                texte, duree = valeur, None
+            if not isinstance(texte, str) or not texte:
+                continue
+            entree = {"texte": texte[:20_000]}
+            if isinstance(duree, (int, float)) and not isinstance(duree, bool):
+                entree["duree"] = round(float(duree), 1)
+            valides[cle] = entree
+        return valides
+
+    @staticmethod
+    def _cle_demande(texte, precedentes):
+        """Même clé que les pouces côté app (cleReactionDemande) : empreinte
+        de la demande normalisée + numéro d'occurrence."""
+        def normaliser(t):
+            t = str(t or "")
+            if re.match(r"RÉSUMÉ DU MATIN — \d{2}/\d{2}/\d{4}", t):
+                t = "Résumé du matin"
+            return re.sub(r"\s+", " ", t).strip()
+        cible = normaliser(texte)
+        occurrence = 1 + sum(1 for d in precedentes if normaliser(d) == cible)
+        def imul(a, b):
+            return ((a & 0xFFFFFFFF) * (b & 0xFFFFFFFF)) & 0xFFFFFFFF
+        h1, h2 = 0xDEADBEEF, 0x41C6CE57
+        octets = cible.encode("utf-16-be", "surrogatepass")
+        for i in range(0, len(octets), 2):
+            c = (octets[i] << 8) | octets[i + 1]
+            h1 = imul(h1 ^ c, 2654435761)
+            h2 = imul(h2 ^ c, 1597334677)
+        h1 = imul(h1 ^ (h1 >> 16), 2246822507) ^ imul(h2 ^ (h2 >> 13), 3266489909)
+        h2 = imul(h2 ^ (h2 >> 16), 2246822507) ^ imul(h1 ^ (h1 >> 13), 3266489909)
+        return f"d-{h2:08x}{h1:08x}-{occurrence}"
+
+    def _preparer_raisonnement_tour(self, texte):
+        precedentes = []
+        session = self.session_active or {}
+        for m in session.get("messages") or []:
+            if isinstance(m, dict) and m.get("role") == "user":
+                precedentes.append(agent_chat.contenu_texte(m))
+        self.etat_pont["raisonnement_cle"] = self._cle_demande(texte, precedentes)
+        self.etat_pont["raisonnement_tour"] = {
+            "texte": "", "modele": None, "debut": None, "fin": None, "tronque": False}
+
+    def _enregistrer_raisonnement(self):
+        """Range le raisonnement du tour dans la session (à part des
+        messages, masqué, borné) ; renvoie {cle, duree} ou None."""
+        try:
+            flush = self.etat_pont.get("raisonnement_flush")
+            if callable(flush):
+                flush()
+            tour = self.etat_pont.get("raisonnement_tour") or {}
+            texte = tour.get("texte") or ""
+            cle = self.etat_pont.get("raisonnement_cle")
+            session = self.session_active
+            if not texte or not cle or session is None:
+                return None
+            duree = None
+            if tour.get("debut") is not None and tour.get("fin") is not None:
+                duree = round(max(0.0, tour["fin"] - tour["debut"]), 1)
+            raisonnements = self._raisonnements_valides(session.get("raisonnements"))
+            raisonnements.pop(cle, None)
+            entree = {"texte": masquer(texte)[:20_000]}
+            if duree is not None:
+                entree["duree"] = duree
+            raisonnements[cle] = entree
+            while len(raisonnements) > 50:
+                raisonnements.pop(next(iter(raisonnements)))
+            session["raisonnements"] = raisonnements
+            return {"cle": cle, "duree": duree}
+        except Exception:
+            return None
+
+    @staticmethod
     def _session_est_resume(session):
         """Lot 14h : session du résumé du matin (champ resume_matin, ou ancien
         résumé reconnu par son titre)."""
@@ -549,7 +643,8 @@ class Pont:
         self.emettre({"name": "session_chargee", "titre": session.get("titre", ""),
                       "session": session.get("id", ""),
                       "messages": self.transcript_de(session),
-                      "reactions": self._reactions_valides(session.get("reactions"))})
+                      "reactions": self._reactions_valides(session.get("reactions")),
+                      "raisonnements": self._raisonnements_valides(session.get("raisonnements"))})
 
     @staticmethod
     def transcript_de(session):
@@ -2783,6 +2878,7 @@ class Pont:
             self.etat_pont.pop("autorisation_valeur", None)
             self.etat_pont.pop("autorisation_sensible", None)
             self.basculer_memoire(self.session_active)
+            self._preparer_raisonnement_tour(texte)
             agent_chat.appliquer_prompt(self.interpreter)
             self.plafonner_souvenirs()
             self.appliquer_consignes_app()
@@ -2806,6 +2902,7 @@ class Pont:
             if getattr(self.etat, "appels", None):
                 print(self.bilan_temps(meta), file=sys.stderr, flush=True)
             self.cumuler_depense(meta)
+            raisonnement = self._enregistrer_raisonnement()
             self.checkpointer(texte)
             fichiers_tour = []
             voix_tour = False
@@ -2823,14 +2920,20 @@ class Pont:
                 fin["fichiers"] = fichiers_tour
             if voix_tour:
                 fin["voix"] = True
+            if raisonnement:
+                fin["raisonnement"] = raisonnement
             self.emettre(fin)
         except KeyboardInterrupt:
             if self.epoque_tour == epoque:
+                if self._enregistrer_raisonnement():
+                    self.checkpointer(texte)
                 self.emettre({"name": "erreur",
                               "message": "Traitement interrompu (arrêt demandé).",
                               "tour": cid})
         except Exception as e:  # noqa : jamais de propagation (crash-reprise)
             if self.epoque_tour == epoque:
+                if self._enregistrer_raisonnement():
+                    self.checkpointer(texte)
                 self.emettre({"name": "erreur",
                               "message": f"Erreur pendant le traitement : {e}",
                               "tour": cid})

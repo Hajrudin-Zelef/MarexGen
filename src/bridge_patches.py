@@ -124,6 +124,13 @@ class ThrottleTexte:
                 self._noter_emission()
                 self._emettre_texte(pret)
 
+    def jeter(self):
+        """Jette le tampon sans fermer (changement de modèle, lot 14m-bis)."""
+        with self._verrou:
+            if self._minuteur is not None:
+                self._minuteur.cancel()
+            self._tampon, self._minuteur = "", None
+
     def annuler(self):
         """Fermeture sans flush (tour avorté, desappliquer) : annule le minuteur en
         cours et jette le tampon — aucun événement émis après coup."""
@@ -273,6 +280,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         "load_coffre": agent_chat.load_coffre,
         "run_text_llm_corrige": agent_chat.run_text_llm_corrige,
         "parametres_slot": agent_chat.parametres_slot,
+        "_flux_modele": agent_chat._flux_modele,
     }
 
     def proposer_suite_pont():
@@ -317,6 +325,75 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
             return dict(p)
 
     agent_chat.parametres_slot = parametres_slot_pont
+
+    # Lot 14m-bis : colonne Raisonnement. Enveloppe _flux_modele : chaque
+    # morceau passe sans changement ; le texte de raisonnement part aussi en
+    # raisonnement_delta (regroupé 50 ms, masqué côté pont comme les
+    # réponses). Une erreur ici ne casse jamais la réponse.
+    throttle_raisonnement = ThrottleTexte(
+        lambda texte: emettre({"name": "raisonnement_delta", "texte": texte,
+                               "cle": etat_pont.get("raisonnement_cle")}))
+    etat_pont["raisonnement_flush"] = throttle_raisonnement.vider
+
+    def _texte_raisonnement(chunk):
+        try:
+            delta = chunk["choices"][0]["delta"]
+        except Exception:
+            try:
+                delta = chunk.choices[0].delta
+            except Exception:
+                return ""
+        for nom in ("reasoning_content", "reasoning"):
+            try:
+                valeur = delta.get(nom) if hasattr(delta, "get") else getattr(delta, nom, None)
+            except Exception:
+                valeur = None
+            if isinstance(valeur, str) and valeur:
+                return valeur
+        return ""
+
+    def flux_modele_pont(litellm, params, slot, etat, **kwargs):
+        tour = etat_pont.get("raisonnement_tour")
+        modele = f"{getattr(slot, 'fournisseur', '')}|{getattr(slot, 'label', '')}"
+        separateur = ""
+        try:
+            if isinstance(tour, dict):
+                if tour.get("modele") and tour["modele"] != modele and tour.get("texte"):
+                    # Échec puis autre modèle : on repart de zéro.
+                    throttle_raisonnement.jeter()
+                    tour.update(texte="", modele=modele, debut=None, tronque=False)
+                    emettre({"name": "raisonnement_reset",
+                             "cle": etat_pont.get("raisonnement_cle")})
+                elif tour.get("texte"):
+                    separateur = "\n" if tour["texte"].endswith("\n") else "\n\n"
+                tour["modele"] = modele
+        except Exception:
+            pass
+        for chunk in originaux["_flux_modele"](litellm, params, slot, etat, **kwargs):
+            try:
+                texte = _texte_raisonnement(chunk)
+                if texte and isinstance(tour, dict) and not tour.get("tronque"):
+                    if separateur:
+                        texte = separateur + texte
+                        separateur = ""
+                    if tour.get("debut") is None:
+                        tour["debut"] = time.monotonic()
+                    tour["fin"] = time.monotonic()
+                    place = 200_000 - len(tour.get("texte", ""))
+                    if len(texte) > place:
+                        texte = texte[:max(place, 0)] + "\n… suite non affichée"
+                        tour["tronque"] = True
+                    tour["texte"] = tour.get("texte", "") + texte
+                    throttle_raisonnement.ajouter(texte)
+            except Exception:
+                pass
+            yield chunk
+        try:
+            throttle_raisonnement.vider()
+        except Exception:
+            pass
+
+    agent_chat._flux_modele = flux_modele_pont
     restaurer_modeles = appliquer_modeles(agent_chat)   # slug OpenRouter 1214 + tarif
 
     def desappliquer():

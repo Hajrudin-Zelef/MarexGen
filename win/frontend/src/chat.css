@@ -2758,32 +2758,32 @@
 
 /* « Mes demandes » : colonne discrète à droite de la conversation. */
 .conversation { position: relative; }
-.conversation:has(.mes-demandes) .flux { padding-right: 52px; }
+.conversation:has(.mes-demandes) .flux { padding-right: 60px; }
 .mes-demandes {
-  position: absolute; top: 18px; bottom: 18px; right: 18px;
-  width: 16px; z-index: 2; display: flex; justify-content: center;
+  position: absolute; top: 18px; bottom: 18px; right: 10px;
+  width: 24px; z-index: 2; display: flex; justify-content: center;
 }
 .mes-demandes-tirets {
-  position: relative; width: 100%; height: 100%; padding: 0 5px;
+  position: relative; width: 24px; height: 100%; padding: 0 2px;
   display: flex; flex-direction: column; align-items: center; gap: 3px;
   border: 0; background: transparent; cursor: pointer; overflow: hidden;
 }
 .mes-demandes-tirets:focus-visible { outline: 1px solid var(--accent); border-radius: 6px; }
 .mes-demande-tiret {
-  display: block; width: 4px; height: 6px; border-radius: 2px; flex: none;
-  background: var(--bordure); opacity: 0.9;
+  display: block; width: 14px; height: 3px; border-radius: 2px; flex: none;
+  background: var(--accent); opacity: 0.45;
 }
-.mes-demande-tiret.visible { background: #3b82f6; opacity: 1; }
+.mes-demande-tiret.visible { background: var(--accent); opacity: 1; width: 20px; }
 .mes-demandes.dense .mes-demandes-tirets { gap: 0; }
-.mes-demandes.dense .mes-demande-tiret { flex: 1 1 0; min-height: 0; max-height: 2px; width: 3px; }
-.mes-demandes.dense .mes-demande-tiret.visible { background: #3b82f6; }
+.mes-demandes.dense .mes-demande-tiret { flex: 1 1 0; min-height: 1px; max-height: 3px; width: 14px; }
+.mes-demandes.dense .mes-demande-tiret.visible { background: var(--accent); opacity: 1; width: 20px; }
 .mes-demandes-liste {
-  position: absolute; top: 0; right: 24px; width: 300px;
+  position: absolute; top: 0; right: 30px; width: 300px;
   max-width: calc(100vw - 64px); max-height: 60%;
   overflow-y: auto; padding: 6px; z-index: 35;
   display: flex; flex-direction: column; gap: 2px;
-  background: #1d1e24; color: #e9e9ee;
-  border: 1px solid #33343d; border-radius: 12px;
+  background: var(--surface-elevee, var(--surface)); color: var(--texte);
+  border: 1px solid var(--bordure); border-radius: 12px;
   box-shadow: 0 12px 34px rgb(0 0 0 / 35%);
   font-family: var(--police-mono); font-size: 12px;
 }
@@ -2793,11 +2793,45 @@
   background: transparent; color: inherit; font: inherit;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.mes-demande-ligne:hover, .mes-demande-ligne.actif { background: #2b2d36; }
-.mes-demande-ligne.visible { color: #60a5fa; font-weight: 700; }
-.mes-demande-ligne:focus-visible { outline: 1px solid #60a5fa; outline-offset: -1px; }
+.mes-demande-ligne:hover, .mes-demande-ligne.actif { background: var(--surface); }
+.mes-demande-ligne.visible { color: var(--accent); font-weight: 700; }
+.mes-demande-ligne:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 
 /* Surbrillance d'une demande atteinte depuis le volet : 1 s, sans animation. */
 .bloc-utilisateur.demande-surlignee .bulle-utilisateur {
-  box-shadow: 0 0 0 2px #3b82f6;
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Lot 14m-bis : colonne Raisonnement + bouton discret au-dessus de la réponse. */
+.bouton-raisonnement-reponse {
+  font: inherit; font-size: 11px; color: var(--texte-secondaire);
+  background: transparent; border: 0; cursor: pointer; padding: 2px 0; margin: 2px 0 6px;
+}
+.bouton-raisonnement-reponse:hover { color: var(--accent); }
+.colonne-raisonnement {
+  position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 92vw);
+  z-index: 45; display: flex; flex-direction: column;
+  background: var(--surface); color: var(--texte);
+  border-left: 1px solid var(--bordure);
+  box-shadow: -12px 0 34px rgb(0 0 0 / 25%);
+}
+/* Fenêtre large : la colonne prend sa place, la conversation se resserre.
+   En dessous de 1000 px, elle reste par-dessus. */
+@media (min-width: 1000px) {
+  .ecran-chat.avec-raisonnement .zone-chat { padding-right: 360px; }
+  .ecran-chat.avec-raisonnement .colonne-raisonnement { box-shadow: none; }
+}
+.colonne-raisonnement-entete {
+  display: flex; align-items: center; gap: 10px; padding: 14px 16px;
+  border-bottom: 1px solid var(--bordure);
+}
+.colonne-raisonnement-entete h2 { font-size: 14px; margin: 0; flex: 1; }
+.colonne-raisonnement-entete span { color: var(--texte-secondaire); font-size: 12px; }
+.colonne-raisonnement-entete button {
+  font: inherit; background: transparent; border: 0; color: inherit; cursor: pointer;
+}
+.colonne-raisonnement-texte {
+  flex: 1; overflow-y: auto; padding: 14px 16px; white-space: pre-wrap;
+  word-break: break-word; font-size: 13px; line-height: 1.55;
+  color: var(--texte-secondaire);
 }

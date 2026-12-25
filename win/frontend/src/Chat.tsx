@@ -245,6 +245,20 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [voixEtat, setVoixEtat] = useState<EtatVoix>({ id: null, etat: 'arret', erreur: null })
   const [erreurVoix, setErreurVoix] = useState<string | null>(null)
   const [reactions, setReactions] = useState<Record<string, 1 | -1>>({})
+  // Lot 14m-bis : colonne Raisonnement (texte à part, jamais dans la réponse).
+  const [raisonnements, setRaisonnements] = useState<Record<string, { texte: string; duree?: number }>>({})
+  const [colonneRaisonnement, setColonneRaisonnement] = useState<string | null>(null)
+  const colonneAuto = useRef(false)
+  const colonneFermeeTour = useRef(false)
+  const debutRaisonnement = useRef<number | null>(null)
+  const [dureeRaisonnement, setDureeRaisonnement] = useState(0)
+  const zoneRaisonnementRef = useRef<HTMLDivElement | null>(null)
+  const suiviRaisonnement = useRef(true)
+  const fermerColonneRaisonnement = useCallback((manuelle: boolean) => {
+    if (manuelle) colonneFermeeTour.current = true
+    colonneAuto.current = false
+    setColonneRaisonnement(null)
+  }, [])
   const reactionsRef = useRef<Record<string, 1 | -1>>({})
   const parametresRef = useRef(parametres)
   const erreurTourRef = useRef(false)
@@ -562,6 +576,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setLectureAuto(false)
         setReactions({})
         reactionsRef.current = {}
+        setRaisonnements({})
+        setColonneRaisonnement(null)
         setRelance(null)
         setPontEpuise(false)
         setSessionActive(d.session || null)
@@ -662,12 +678,42 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   useEffect(() => {
     const auClavier = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (colonneRaisonnement !== null) {
+        e.preventDefault()
+        e.stopPropagation()
+        fermerColonneRaisonnement(true)
+        return
+      }
       if (apercu || panneau !== null || autorisation || suppression || godmodeAttente || enTour) return
       arreterVoix()
     }
     window.addEventListener('keydown', auClavier)
     return () => window.removeEventListener('keydown', auClavier)
-  }, [apercu, panneau, autorisation, suppression, godmodeAttente, enTour])
+  }, [apercu, panneau, autorisation, suppression, godmodeAttente, enTour, colonneRaisonnement, fermerColonneRaisonnement])
+
+  useEffect(() => {
+    if (colonneRaisonnement === null) return
+    const dehors = (e: MouseEvent) => {
+      const cible = e.target as HTMLElement
+      if (cible.closest('.colonne-raisonnement') || cible.closest('[data-raisonnement]')) return
+      fermerColonneRaisonnement(true)
+    }
+    document.addEventListener('mousedown', dehors)
+    return () => document.removeEventListener('mousedown', dehors)
+  }, [colonneRaisonnement, fermerColonneRaisonnement])
+  useEffect(() => {
+    const zone = zoneRaisonnementRef.current
+    if (zone && suiviRaisonnement.current) zone.scrollTop = zone.scrollHeight
+  }, [raisonnements, colonneRaisonnement])
+  useEffect(() => {
+    if (!enTour || colonneRaisonnement === null) return
+    const minuteur = window.setInterval(() => {
+      if (debutRaisonnement.current !== null) {
+        setDureeRaisonnement(Math.round((Date.now() - debutRaisonnement.current) / 1000))
+      }
+    }, 500)
+    return () => window.clearInterval(minuteur)
+  }, [enTour, colonneRaisonnement])
 
   // ── souscriptions (une fois pour la vie de l'écran) ──
   useEffect(() => {
@@ -688,6 +734,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         arreterVoix()
         setErreurVoix(null)
         erreurTourRef.current = false
+        colonneFermeeTour.current = false
+        debutRaisonnement.current = null
+        setDureeRaisonnement(0)
         // Lot 9 : le résumé du matin part du pont, pas de la saisie — une
         // ligne utilisateur l'annonce dans la conversation.
         if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
@@ -700,6 +749,34 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         const texte = String(d.texte ?? '')
         if (texteTour.current.length < 200_000) texteTour.current += texte
         envoyer({ type: 'texteDelta', texte })
+      }),
+      souscrire('pont:raisonnement_delta', (d: Record<string, unknown>) => {
+        const cle = typeof d.cle === 'string' ? d.cle : ''
+        const texte = String(d.texte ?? '')
+        if (!cle || !texte) return
+        const premier = debutRaisonnement.current === null
+        if (premier) debutRaisonnement.current = Date.now()
+        setRaisonnements((avant) => ({
+          ...avant,
+          [cle]: { texte: (premier ? '' : (avant[cle]?.texte ?? '')) + texte,
+                   duree: premier ? undefined : avant[cle]?.duree },
+        }))
+        if (premier && !colonneFermeeTour.current && panneauRef.current === null &&
+            modeRef.current === 'complet' && window.innerWidth >= 1000) {
+          colonneAuto.current = true
+          suiviRaisonnement.current = true
+          setColonneRaisonnement(cle)
+        }
+      }),
+      souscrire('pont:raisonnement_reset', (d: Record<string, unknown>) => {
+        const cle = typeof d.cle === 'string' ? d.cle : ''
+        if (!cle) return
+        debutRaisonnement.current = null
+        setRaisonnements((avant) => {
+          const suite = { ...avant }
+          delete suite[cle]
+          return suite
+        })
       }),
       souscrire('pont:exec_output', (d: Record<string, unknown>) =>
         envoyer({ type: 'execOutput', texte: String(d.texte ?? '') }),
@@ -719,6 +796,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setEnTour(false)
         setSuiteProposee(false)
         setLectureAuto(true)
+        const rais = d.raisonnement as { cle?: unknown; duree?: unknown } | undefined
+        if (rais && typeof rais.cle === 'string') {
+          const cleRais = rais.cle
+          setRaisonnements((avant) => avant[cleRais]
+            ? { ...avant, [cleRais]: { ...avant[cleRais],
+                duree: typeof rais.duree === 'number' ? rais.duree : avant[cleRais].duree } }
+            : avant)
+        }
+        if (colonneAuto.current) fermerColonneRaisonnement(false)
         setAutorisation(null) // filet : le volet ne survit jamais à la fin du tour
         if (modeRef.current === 'mini') {
           setNotifsMini((n) => n + 1)
@@ -846,6 +932,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (d.id === undefined) {
           erreurTourRef.current = true
           setEnTour(false)
+          if (colonneAuto.current) fermerColonneRaisonnement(false)
         }
       }),
       // §7.6 : l'App Go ré-authentifie automatiquement le pont relancé après
@@ -891,6 +978,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         }
         setReactions(propresReactions)
         reactionsRef.current = propresReactions
+        const brutRais = d.raisonnements && typeof d.raisonnements === 'object'
+          ? d.raisonnements as Record<string, unknown> : {}
+        const propresRais: Record<string, { texte: string; duree?: number }> = {}
+        for (const [cle, valeur] of Object.entries(brutRais)) {
+          const v = valeur as { texte?: unknown; duree?: unknown }
+          if (v && typeof v.texte === 'string' && v.texte) {
+            propresRais[cle] = { texte: v.texte,
+              duree: typeof v.duree === 'number' ? v.duree : undefined }
+          }
+        }
+        setRaisonnements(propresRais)
+        setColonneRaisonnement(null)
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
         setPontEpuise(false)
@@ -1391,6 +1490,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setLectureAuto(false)
     setReactions({})
     reactionsRef.current = {}
+    setRaisonnements({})
+    setColonneRaisonnement(null)
     app.NouvelleSession()
   }, [])
 
@@ -1691,7 +1792,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   return (
     <div
-      className={`ecran-chat${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
+      className={`ecran-chat${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
@@ -1857,6 +1958,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surBasculerMeta={() => changerParametre('meta_ouverte', !(parametres.meta_ouverte === true))}
             reactions={reactions}
             surNoterReponse={noterReponse}
+            raisonnements={raisonnements}
+            surOuvrirRaisonnement={(cle) => {
+              colonneAuto.current = false
+              suiviRaisonnement.current = true
+              setColonneRaisonnement(cle)
+            }}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && (
@@ -1966,6 +2073,25 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             {(panneau === 'profil' || panneau === 'preferences') && (
               <p className="panneau-texte">Bientôt disponible.</p>
             )}
+          </aside>
+        )}
+        {colonneRaisonnement !== null && raisonnements[colonneRaisonnement] && (
+          <aside className="colonne-raisonnement" role="dialog" aria-label="Raisonnement">
+            <div className="colonne-raisonnement-entete">
+              <h2>Raisonnement</h2>
+              <span>{enTour ? dureeRaisonnement
+                : Math.round(raisonnements[colonneRaisonnement].duree ?? dureeRaisonnement)} s</span>
+              <button type="button" aria-label="Fermer le raisonnement"
+                onClick={() => fermerColonneRaisonnement(true)}>✕</button>
+            </div>
+            <div className="colonne-raisonnement-texte" ref={zoneRaisonnementRef}
+              onScroll={(e) => {
+                const zone = e.currentTarget
+                suiviRaisonnement.current =
+                  zone.scrollHeight - zone.scrollTop - zone.clientHeight < 40
+              }}>
+              {raisonnements[colonneRaisonnement].texte}
+            </div>
           </aside>
         )}
         {panneau === 'parametres' && (

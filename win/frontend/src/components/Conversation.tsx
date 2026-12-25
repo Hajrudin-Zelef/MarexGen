@@ -59,6 +59,8 @@ interface ConversationProps {
   surBasculerMeta?: () => void
   reactions?: Record<string, 1 | -1>
   surNoterReponse?: (id: string, valeur: number) => void
+  raisonnements?: Record<string, { texte: string; duree?: number }>
+  surOuvrirRaisonnement?: (cle: string) => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -362,9 +364,11 @@ function IconeRelance() {
 }
 function IconePouce(haut: boolean) {
   return (
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" transform={haut ? undefined : 'rotate(180 12 12)'}>
-      <path d="M7 10v11H4V10h3Z" />
-      <path d="M7 11l4-7a2 2 0 0 1 3 1.7V9h4.2a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17 20H7" />
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <g transform={haut ? undefined : 'rotate(180 12 12)'}>
+        <path d="M7 10v11H4V10h3Z" />
+        <path d="M7 11l4-7a2 2 0 0 1 3 1.7V9h4.2a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17 20H7" />
+      </g>
     </svg>
   )
 }
@@ -786,6 +790,8 @@ export default function Conversation({
   surBasculerMeta,
   reactions,
   surNoterReponse,
+  raisonnements,
+  surOuvrirRaisonnement,
 }: ConversationProps) {
   const blocs = etat.blocs
   const clesReactions = useMemo(() => clesReaction(blocs), [blocs])
@@ -1031,6 +1037,13 @@ export default function Conversation({
         <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={true} />
         <RangeeSources etapes={etapes} />
         {directIci}
+        {raisonnements?.[cleReaction]?.texte && (
+          <button type="button" className="bouton-raisonnement-reponse" data-raisonnement={cleReaction}
+            onClick={() => surOuvrirRaisonnement?.(cleReaction)}>
+            Raisonnement{raisonnements[cleReaction]?.duree !== undefined
+              ? ` · ${Math.round(raisonnements[cleReaction].duree)} s` : ''}
+          </button>
+        )}
         {textesFiges.map((texte, i) => (
           <BlocAssistantFige
             key={i}

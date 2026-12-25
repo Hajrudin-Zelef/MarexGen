@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import App from './App'
+import Chat from './Chat'
 import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
 import { RangeeSources, sourcesDesEtapes } from './components/Etapes'
@@ -5386,5 +5387,181 @@ describe('lot 14m : raisonnement (cerveau) et volet Mes demandes', () => {
     cb?.({ mode: 'compact', opacite: 100 })
     await waitFor(() => expect(document.querySelector('.ecran-chat.compact')).toBeTruthy())
     expect(screen.queryByRole('button', { name: 'Mes demandes' })).toBeNull()
+  })
+})
+
+describe('lot 14m-bis : colonne Raisonnement', () => {
+  const CLE_Q1 = 'd-dd282c47d1cb95a1-1'
+  async function tourAvecRaisonnement(largeur = 1400) {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: largeur })
+    await connecter()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Q1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    await screen.findByText('Q1')
+    emettre('tour_debut')
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: 'je réfléchis en secret' })
+  }
+
+  it('pouce bas : rotation dans le <g>, pas sur le svg', async () => {
+    await connecter()
+    emettre('session_chargee', { titre: 'T', messages: [
+      { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'R1' }] })
+    await screen.findByText('R1')
+    const bas = screen.getByRole('button', { name: 'Pouce bas' })
+    expect(bas.querySelector('svg')?.getAttribute('transform')).toBeNull()
+    expect(bas.querySelector('g')?.getAttribute('transform')).toBe('rotate(180 12 12)')
+  })
+
+  it('ouverture auto, défilement, fermeture en fin de tour, bouton ensuite', async () => {
+    await tourAvecRaisonnement()
+    const colonne = await screen.findByRole('dialog', { name: 'Raisonnement' })
+    expect(colonne.textContent).toContain('je réfléchis en secret')
+    emettre('texte_delta', { texte: 'Réponse finale' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 3 },
+      raisonnement: { cle: CLE_Q1, duree: 3 } })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull())
+    const bouton = await screen.findByRole('button', { name: 'Raisonnement · 3 s' })
+    fireEvent.click(bouton)
+    expect(await screen.findByRole('dialog', { name: 'Raisonnement' })).toBeTruthy()
+    // Clic dans le vide ferme.
+    fireEvent.mouseDown(document.body)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull())
+    // Réouverture puis Échap ferme.
+    fireEvent.click(screen.getByRole('button', { name: 'Raisonnement · 3 s' }))
+    await screen.findByRole('dialog', { name: 'Raisonnement' })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull())
+  })
+
+  it('fermée à la main pendant un tour : ne se rouvre pas ce tour', async () => {
+    await tourAvecRaisonnement()
+    await screen.findByRole('dialog', { name: 'Raisonnement' })
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le raisonnement' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull())
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: ' suite' })
+    expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull()
+  })
+
+  it('fenêtre étroite : pas d’ouverture auto, bouton après le tour', async () => {
+    await tourAvecRaisonnement(800)
+    expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull()
+    emettre('texte_delta', { texte: 'Réponse' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 2 },
+      raisonnement: { cle: CLE_Q1, duree: 2 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Raisonnement · 2 s' }))
+    expect(await screen.findByRole('dialog', { name: 'Raisonnement' })).toBeTruthy()
+  })
+
+  it('sans raisonnement : pas de bouton ; réouverture : bon texte sous la bonne réponse, absent copie/partage', async () => {
+    const ecrire = vi.fn().mockResolvedValue(undefined)
+    Object.assign(navigator, { clipboard: { writeText: ecrire } })
+    await connecter()
+    emettre('session_chargee', { titre: 'T', messages: [
+      { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'R1' },
+      { role: 'user', content: 'Q2' }, { role: 'assistant', content: 'R2' }],
+      raisonnements: { [CLE_Q1]: { texte: 'raisonnement de Q1', duree: 4 } } })
+    await screen.findByText('R2')
+    const boutons = screen.getAllByRole('button', { name: /Raisonnement/ })
+    expect(boutons).toHaveLength(1)
+    expect(boutons[0]?.textContent).toContain('4 s')
+    fireEvent.click(boutons[0]!)
+    const colonne = await screen.findByRole('dialog', { name: 'Raisonnement' })
+    expect(colonne.textContent).toContain('raisonnement de Q1')
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le raisonnement' }))
+    const reponses = document.querySelectorAll('.reponse')
+    fireEvent.click(within(reponses[0] as HTMLElement).getByRole('button', { name: 'Copier la réponse' }))
+    expect(String(ecrire.mock.calls.at(-1)?.[0] ?? '')).not.toContain('raisonnement de Q1')
+    fireEvent.click(within(reponses[0] as HTMLElement).getByRole('button', { name: 'Partager' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Copier la demande et la réponse' }))
+    expect(String(ecrire.mock.calls.at(-1)?.[0] ?? '')).not.toContain('raisonnement de Q1')
+  })
+})
+
+describe('lot 14m-bis compact', () => {
+  it('compact : pas d’ouverture automatique de la colonne', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 })
+    render(<Chat surDeconnexion={vi.fn()} modeFenetre="compact" />)
+    await waitFor(() => expect(ecouteurs.has('pont:raisonnement_delta')).toBe(true))
+    emettre('tour_debut')
+    emettre('raisonnement_delta', { cle: 'd-dd282c47d1cb95a1-1', texte: 'secret compact' })
+    expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull()
+  })
+})
+
+describe('lot 14m-bis corrections v2', () => {
+  const CLE_Q1 = 'd-dd282c47d1cb95a1-1'
+  it('1. nouvelle conversation : raisonnements vidés, même question repart de vide', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 })
+    await connecter()
+    emettre('session_chargee', { titre: 'T', messages: [
+      { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'R1' }],
+      raisonnements: { [CLE_Q1]: { texte: 'ancien raisonnement', duree: 2 } } })
+    await screen.findByText('R1')
+    expect(screen.getByRole('button', { name: /Raisonnement/ })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: /Raisonnement/ })).toBeNull())
+    // Même première question dans la nouvelle conversation : pas d'ancien texte.
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Q1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    emettre('tour_debut')
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: 'nouveau raisonnement' })
+    const colonne = await screen.findByRole('dialog', { name: 'Raisonnement' })
+    expect(colonne.textContent).toContain('nouveau raisonnement')
+    expect(colonne.textContent).not.toContain('ancien raisonnement')
+  })
+
+  it('2. remontée dans la colonne : les deltas suivants ne redescendent pas de force', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 })
+    await connecter()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Q1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    emettre('tour_debut')
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: 'début' })
+    const colonne = await screen.findByRole('dialog', { name: 'Raisonnement' })
+    const zone = colonne.querySelector('.colonne-raisonnement-texte') as HTMLElement
+    Object.defineProperty(zone, 'scrollHeight', { configurable: true, value: 1000 })
+    Object.defineProperty(zone, 'clientHeight', { configurable: true, value: 200 })
+    zone.scrollTop = 0
+    fireEvent.scroll(zone)
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: ' suite' })
+    await waitFor(() => expect(zone.textContent).toContain('suite'))
+    expect(zone.scrollTop).toBe(0)
+  })
+
+  it('3. bouton au-dessus de la réponse : classe distincte du cerveau', async () => {
+    await connecter()
+    emettre('session_chargee', { titre: 'T', messages: [
+      { role: 'user', content: 'Q1' }, { role: 'assistant', content: 'R1' }],
+      raisonnements: { [CLE_Q1]: { texte: 'texte', duree: 2 } } })
+    await screen.findByText('R1')
+    const bouton = screen.getByRole('button', { name: /Raisonnement ·/ })
+    expect(bouton.className).toBe('bouton-raisonnement-reponse')
+  })
+
+  it('4. colonne ouverte : la conversation se resserre (classe avec-raisonnement)', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 })
+    await connecter()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Q1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    emettre('tour_debut')
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: 'texte' })
+    await screen.findByRole('dialog', { name: 'Raisonnement' })
+    expect(document.querySelector('.ecran-chat')?.className).toContain('avec-raisonnement')
+  })
+
+  it('5. après reset sans nouveau texte : pas de bouton', async () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1400 })
+    await connecter()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Q1' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    emettre('tour_debut')
+    emettre('raisonnement_delta', { cle: CLE_Q1, texte: 'premier modèle' })
+    await screen.findByRole('dialog', { name: 'Raisonnement' })
+    emettre('raisonnement_reset', { cle: CLE_Q1 })
+    emettre('texte_delta', { texte: 'Réponse sans raisonnement' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    await screen.findByText('Réponse sans raisonnement')
+    expect(screen.queryByRole('button', { name: /Raisonnement/ })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull()
   })
 })

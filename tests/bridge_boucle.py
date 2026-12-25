@@ -4769,3 +4769,28 @@ def test_l14m_catalogue_arrive_renvoie_liste_modeles(tmp_path):
     listes = [e for e in emis if e.get("name") == "ok" and e.get("modeles")]
     assert len(listes) == 1
     assert listes[0]["modeles"][0]["raisonnement"] == {"etat": "reglable", "defaut": False}
+
+
+def test_l14mbis_raisonnement_secret_coupe_masque_et_enregistre(tmp_path):
+    p, emis = _pont_direct(tmp_path)
+    secret = "sk-or-v1-" + "a1B2c3D4" * 6
+    p.emettre({"name": "raisonnement_delta", "cle": "d-x-1",
+               "texte": f"je vois la clé {secret[:20]}"})
+    p.emettre({"name": "raisonnement_delta", "cle": "d-x-1",
+               "texte": secret[20:] + " dans le texte, je continue mon raisonnement " * 3})
+    p.emettre({"name": "tour_fin", "meta": {}})
+    emis_texte = "".join(e.get("texte", "") for e in emis
+                         if e.get("name") == "raisonnement_delta")
+    assert secret not in emis_texte
+    assert "…" in emis_texte
+    # Enregistrement session : masqué, borné, à part des messages.
+    p.session_active = {"id": "s1", "messages": [], "historique": []}
+    p.etat_pont["raisonnement_cle"] = "d-x-1"
+    p.etat_pont["raisonnement_tour"] = {
+        "texte": f"clé {secret} vue", "modele": "m", "debut": 10.0, "fin": 13.2,
+        "tronque": False}
+    info = p._enregistrer_raisonnement()
+    assert info == {"cle": "d-x-1", "duree": 3.2}
+    enregistre = p.session_active["raisonnements"]["d-x-1"]["texte"]
+    assert secret not in enregistre and "…" in enregistre
+    assert p.session_active["messages"] == []

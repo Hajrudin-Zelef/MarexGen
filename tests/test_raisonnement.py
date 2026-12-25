@@ -253,3 +253,90 @@ def test_litellm_183_extra_body_a_la_racine_faux_serveur():
     finally:
         serveur.shutdown()
         serveur.server_close()
+
+
+def _chunk(delta):
+    return {"choices": [{"delta": delta}]}
+
+
+def test_14mbis_flux_raisonnement_morceaux_inchanges_et_restauration():
+    original = agent_chat._flux_modele
+    chunks = [_chunk({"reasoning_content": "je réfléchis "}),
+              _chunk({"reasoning": "encore"}),
+              _chunk({"content": "Réponse"}),
+              _chunk({}),
+              {"pas": "un chunk"}]
+    agent_chat._flux_modele = lambda *a, **k: iter(chunks)
+    evenements = []
+    etat_pont = {"raisonnement_cle": "d-x-1",
+                 "raisonnement_tour": {"texte": "", "modele": None, "debut": None,
+                                       "fin": None, "tronque": False}}
+    patches = appliquer_patches(agent_chat, evenements.append, etat_pont)
+    try:
+        sortie = list(agent_chat._flux_modele(None, {}, slot("m1", "OpenRouter"), None))
+        assert sortie == chunks  # morceaux inchangés, ordre gardé
+        deltas = [e["texte"] for e in evenements if e["name"] == "raisonnement_delta"]
+        assert "".join(deltas) == "je réfléchis encore"
+        assert etat_pont["raisonnement_tour"]["texte"] == "je réfléchis encore"
+        # Deuxième appel même modèle : séparé par une ligne.
+        agent_chat._flux_modele.__wrapped__ if False else None
+        list(agent_chat._flux_modele(None, {}, slot("m1", "OpenRouter"), None))
+        assert "\n\nje réfléchis" in etat_pont["raisonnement_tour"]["texte"]
+        # Changement de modèle : repart de zéro + reset émis.
+        list(agent_chat._flux_modele(None, {}, slot("m2", "DeepSeek"), None))
+        assert etat_pont["raisonnement_tour"]["texte"] == "je réfléchis encore"
+        assert any(e["name"] == "raisonnement_reset" for e in evenements)
+    finally:
+        patches["desappliquer"]()
+        agent_chat._flux_modele = original
+    assert agent_chat._flux_modele is original
+
+
+def test_14mbis_sans_raisonnement_rien_emis():
+    original = agent_chat._flux_modele
+    agent_chat._flux_modele = lambda *a, **k: iter([_chunk({"content": "R"})])
+    evenements = []
+    etat_pont = {"raisonnement_tour": {"texte": "", "modele": None, "debut": None,
+                                       "fin": None, "tronque": False}}
+    patches = appliquer_patches(agent_chat, evenements.append, etat_pont)
+    try:
+        list(agent_chat._flux_modele(None, {}, slot("m1", "OpenRouter"), None))
+        assert evenements == []
+        assert etat_pont["raisonnement_tour"]["texte"] == ""
+    finally:
+        patches["desappliquer"]()
+        agent_chat._flux_modele = original
+
+
+def test_14mbis_limite_200k():
+    original = agent_chat._flux_modele
+    gros = "x" * 150_000
+    agent_chat._flux_modele = lambda *a, **k: iter(
+        [_chunk({"reasoning_content": gros}), _chunk({"reasoning_content": gros})])
+    evenements = []
+    etat_pont = {"raisonnement_tour": {"texte": "", "modele": None, "debut": None,
+                                       "fin": None, "tronque": False}}
+    patches = appliquer_patches(agent_chat, evenements.append, etat_pont)
+    try:
+        list(agent_chat._flux_modele(None, {}, slot("m1", "OpenRouter"), None))
+        texte = etat_pont["raisonnement_tour"]["texte"]
+        assert len(texte) <= 200_000 + len("\n… suite non affichée")
+        assert texte.endswith("suite non affichée")
+    finally:
+        patches["desappliquer"]()
+        agent_chat._flux_modele = original
+
+
+def test_14mbis_enregistrement_session_et_ancienne_session(tmp_path):
+    from bridge import Pont
+    assert Pont._raisonnements_valides(None) == {}
+    assert Pont._raisonnements_valides({"d-a-1": {"texte": "t", "duree": 3}}) == {
+        "d-a-1": {"texte": "t", "duree": 3.0}}
+    beaucoup = {f"d-{i}-1": {"texte": "x" * 30_000} for i in range(60)}
+    valides = Pont._raisonnements_valides(beaucoup)
+    assert len(valides) == 50
+    assert all(len(v["texte"]) == 20_000 for v in valides.values())
+    assert "d-0-1" not in valides and "d-59-1" in valides
+    # Même clé que côté app pour Q1/Q2.
+    assert Pont._cle_demande("Q1", []) == "d-dd282c47d1cb95a1-1"
+    assert Pont._cle_demande("Q1", ["Q1"]) == "d-dd282c47d1cb95a1-2"
