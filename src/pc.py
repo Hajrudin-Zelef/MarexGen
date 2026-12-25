@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -176,6 +177,16 @@ def _lire_plans(dossier):
     return liste if isinstance(liste, list) else []
 
 
+def annuler_plans_pour_type(types, dossier=None):
+    chemin = os.path.join(dossier_pc(dossier), "plans.json")
+    with rappels.verrou_fichier(chemin):
+        plans = _lire_plans(dossier)
+        retires = [p for p in plans if isinstance(p, dict) and p.get("type") in types]
+        gardes = [p for p in plans if not (isinstance(p, dict) and p.get("type") in types)]
+        _ecrire_atomique(chemin, gardes)
+        return retires
+
+
 def _accuses(dossier):
     d = _lire_json(os.path.join(dossier_pc(dossier), "accuses.json"), {})
     return d if isinstance(d, dict) else {}
@@ -211,45 +222,51 @@ def ecrire_plan(type_plan, quand, dossier=None, maintenant=None, attendre=3.0):
         "id": secrets.token_hex(8), "type": type_plan,
         "quand": _iso_futur(dt), "cree": _iso_futur(maintenant),
     }
-    plans = _lire_plans(dossier)
-    plans.append(plan)
     chemin = os.path.join(dossier_pc(dossier), "plans.json")
-    _ecrire_atomique(chemin, plans)
+    with rappels.verrou_fichier(chemin):
+        plans = _lire_plans(dossier)
+        if type_plan in ("arret", "redemarrage") and any(isinstance(p, dict) and p.get("type") in ("arret", "redemarrage") for p in plans):
+            raise ErreurPC("un arrêt ou redémarrage est déjà programmé")
+        plans.append(plan)
+        _ecrire_atomique(chemin, plans)
     fin = time.monotonic() + max(0.0, float(attendre))
     while time.monotonic() < fin:
         if plan["id"] in _accuses(dossier):
             return plan
         time.sleep(0.05)
     # Pas d'accusé : on retire notre plan, rien n'est programmé.
-    restants = [p for p in _lire_plans(dossier) if not (isinstance(p, dict) and p.get("id") == plan["id"])]
-    _ecrire_atomique(chemin, restants)
+    with rappels.verrou_fichier(chemin):
+        restants = [p for p in _lire_plans(dossier) if not (isinstance(p, dict) and p.get("id") == plan["id"])]
+        _ecrire_atomique(chemin, restants)
     raise ErreurPC("MarexGen n'a pas accusé réception : rien n'est programmé")
 
 
 def annuler_plans(dossier=None, identifiant=None):
     chemin = os.path.join(dossier_pc(dossier), "plans.json")
-    plans = _lire_plans(dossier)
-    gardes, retires = [], []
-    for p in plans:
-        if not isinstance(p, dict):
-            continue
-        if identifiant is None or p.get("id") == identifiant:
-            retires.append(p)
-        else:
-            gardes.append(p)
-    if identifiant is not None and not retires:
-        raise ErreurPC("plan introuvable")
-    _ecrire_atomique(chemin, gardes)
+    with rappels.verrou_fichier(chemin):
+        plans = _lire_plans(dossier)
+        gardes, retires = [], []
+        for p in plans:
+            if not isinstance(p, dict):
+                continue
+            if identifiant is None or p.get("id") == identifiant:
+                retires.append(p)
+            else:
+                gardes.append(p)
+        if identifiant is not None and not retires:
+            raise ErreurPC("plan introuvable")
+        _ecrire_atomique(chemin, gardes)
     return retires
 
 
-def _resultat(avant=None, apres=None, message="", **extra):
+def _resultat(avant=None, apres=None, verifie=None, message="", **extra):
     obj = {}
     if avant is not None:
         obj["avant"] = avant
     if apres is not None:
         obj["apres"] = apres
-        obj["verifie"] = True
+    if verifie is not None:
+        obj["verifie"] = bool(verifie)
     if message:
         obj["message"] = message
     obj.update(extra)
@@ -263,7 +280,7 @@ def _relire(lecteur, cle):
         return None
 
 
-def _regler(etat, cle, setter, lecteur, valeur, apres_attendu=None):
+def _regler(etat, cle, setter, lecteur, valeur, conforme=None):
     avant = _relire(lecteur, cle)
     if avant is not None:
         etat.avant(cle, avant)
@@ -274,7 +291,10 @@ def _regler(etat, cle, setter, lecteur, valeur, apres_attendu=None):
     apres = _relire(lecteur, cle)
     if apres is None:
         return _resultat(avant=avant if avant is not None else "inconnu", message="demandé, mais je n'ai pas pu vérifier")
-    return _resultat(avant=avant if avant is not None else "inconnu", apres=apres)
+    ok = conforme(apres, valeur) if conforme else (apres == valeur)
+    if not ok:
+        return _resultat(avant=avant if avant is not None else "inconnu", apres=apres, verifie=False, message=f"Windows a gardé {apres}")
+    return _resultat(avant=avant if avant is not None else "inconnu", apres=apres, verifie=True)
 
 
 def fenetre_interdite(titre, processus=""):
@@ -328,6 +348,10 @@ class Backend:
     def radio(self, genre, etat=None): self._non("radio")
     def processeur(self, valeur=None, economie=None): self._non("processeur")
     def diagnostic(self): self._non("diagnostic")
+
+
+PREFIXE_PS = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+              "$OutputEncoding = [Console]::OutputEncoding; $ErrorActionPreference = 'Stop'; ")
 
 
 class BackendWindows(Backend):
@@ -400,6 +424,7 @@ class BackendWindows(Backend):
         o.CoTaskMemFree.restype = None
 
     def _powershell(self, script, variables=None, timeout=20):
+        script = PREFIXE_PS + script
         env = os.environ.copy()
         for k, v in (variables or {}).items():
             env[k] = str(v)
@@ -411,14 +436,17 @@ class BackendWindows(Backend):
         )
         if p.returncode != 0:
             raise ErreurPC((p.stderr or p.stdout or "Windows a refusé l'action").strip()[:200])
+        sortie = (p.stdout or "").strip()
+        if not sortie:
+            return None
         try:
-            return json.loads((p.stdout or "").strip() or "{}")
+            return json.loads(sortie)
         except ValueError:
-            return p.stdout.strip()
+            return sortie
 
     def ouvrir_settings(self, uri):
         if uri not in ("ms-settings:sound", "ms-settings:nightlight", "ms-settings:network-wifi",
-                       "ms-settings:bluetooth", "ms-settings:network-airplanemode"):
+                       "ms-settings:bluetooth", "ms-settings:network-airplanemode", "ms-settings:powersleep"):
             raise ErreurPC("page Windows refusée")
         subprocess.Popen(["cmd.exe", "/c", "start", "", uri], creationflags=0x08000000)
 
@@ -1000,7 +1028,7 @@ def executer(argv, backend=None, maintenant=None):
         if cmd == "minuteur":
             if len(args) != 2:
                 raise ErreurPC("minuteur <quand> <texte>")
-            r = rappels.Rappels(dossier_pc()).ajouter(args[0], args[1], maintenant=maintenant)
+            r = rappels.Rappels(rappels.dossier_par_defaut()).ajouter(args[0], args[1], maintenant=maintenant)
             return {"rappel": r}
         if cmd == "verrouiller":
             if args:
@@ -1045,14 +1073,15 @@ def executer(argv, backend=None, maintenant=None):
             cible = args[0].lower()
             if cmd == "avion":
                 # Mode avion = Wi-Fi et Bluetooth coupés (pas le mode avion Windows).
-                if cible == "off":
+                if cible == "on":
                     plan_w = ecrire_plan("wifi_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
                     plan_b = ecrire_plan("bluetooth_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
                     backend.radio("wifi", "off")
                     backend.radio("bluetooth", "off")
-                    return {"wifi": "off", "bluetooth": "off", "messages": ["Wi-Fi et Bluetooth coupés.", "Retour automatique dans 5 min."], "plans": [plan_w, plan_b]}
+                    return {"wifi": "off", "bluetooth": "off", "message": "Mode avion : Wi-Fi et Bluetooth coupés, retour dans 5 min", "plans": [plan_w, plan_b]}
                 backend.radio("wifi", "on")
                 backend.radio("bluetooth", "on")
+                annuler_plans_pour_type(("wifi_on", "bluetooth_on"))
                 return {"wifi": "on", "bluetooth": "on"}
             if cible == "off" and cmd in ("wifi", "bluetooth"):
                 plan = ecrire_plan(cmd + "_on", maintenant + timedelta(minutes=5), maintenant=maintenant)

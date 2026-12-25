@@ -23,6 +23,7 @@ import re
 import secrets
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 TEXTE_MAX = 300
@@ -81,6 +82,35 @@ def nettoyer_texte(texte):
     return texte
 
 
+@contextmanager
+def verrou_fichier(chemin):
+    """Verrou inter-processus <chemin>.lock (O_EXCL), même protocole côté Go."""
+    os.makedirs(os.path.dirname(chemin) or ".", exist_ok=True)
+    verrou = chemin + ".lock"
+    for _ in range(VERROU_ESSAIS):
+        try:
+            fd = os.open(verrou, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(verrou) > VERROU_PERIME:
+                    os.remove(verrou); continue
+            except OSError:
+                pass
+            time.sleep(VERROU_PAUSE)
+    else:
+        raise ErreurRappel("fichier occupé par une autre écriture, réessaie")
+    try:
+        yield
+    finally:
+        try:
+            os.remove(verrou)
+        except OSError:
+            pass
+
+
 class Rappels:
     def __init__(self, dossier):
         self.dossier = dossier
@@ -89,23 +119,7 @@ class Rappels:
 
     # ── verrou inter-processus ──
     def _verrouiller(self):
-        os.makedirs(self.dossier, exist_ok=True)
-        verrou = self.chemin + ".lock"
-        for _ in range(VERROU_ESSAIS):
-            try:
-                fd = os.open(verrou, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(os.getpid()).encode())
-                os.close(fd)
-                return verrou
-            except FileExistsError:
-                try:
-                    if time.time() - os.path.getmtime(verrou) > VERROU_PERIME:
-                        os.remove(verrou)
-                        continue
-                except OSError:
-                    pass
-                time.sleep(VERROU_PAUSE)
-        raise ErreurRappel("rappels occupés par une autre écriture, réessaie")
+        return verrou_fichier(self.chemin)
 
     # ── lecture ──
     def _lire(self):
@@ -161,8 +175,7 @@ class Rappels:
 
     def _modifier(self, changement, maintenant=None):
         maintenant = maintenant or maintenant_local()
-        verrou = self._verrouiller()
-        try:
+        with verrou_fichier(self.chemin):
             rappels = self._lire()
             resultat = changement(rappels)
             limite = maintenant - timedelta(days=GARDE_JOURS)
@@ -170,11 +183,6 @@ class Rappels:
             rappels.sort(key=lambda r: r["quand"])
             self._ecrire(rappels)
             return resultat
-        finally:
-            try:
-                os.remove(verrou)
-            except OSError:
-                pass
 
     # ── API ──
     def lister(self):
