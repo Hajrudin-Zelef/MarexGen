@@ -2553,12 +2553,24 @@
 .lecteur-vlc-direct,
 .lecteur-format-refuse,
 .youtube-carte {
-  width: min(100%, 640px);
+  width: min(100%, 760px);
+}
+/* Sans largeur fixe, la carte se réduit à la taille du lecteur vide (300 px). */
+.carte-fichier-message:has(> .lecteur-media) { display: flex; width: 100%; }
+.lecteur-ferme {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  font-size: 12px;
 }
 .lecteur-video-cadre {
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 360px;
+  max-height: min(428px, 60vh);
   background: #000;
   border-radius: 8px;
   overflow: hidden;
@@ -2569,8 +2581,6 @@
 .lecteur-video-element {
   width: 100%;
   height: 100%;
-  max-width: 640px;
-  max-height: 360px;
   object-fit: contain;
   display: block;
   background: #000;
@@ -2658,7 +2668,7 @@
 .youtube-cadre {
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 360px;
+  max-height: min(428px, 60vh);
   background: #000;
   border-radius: 10px;
   overflow: hidden;
@@ -2672,7 +2682,7 @@
 .youtube-gris {
   width: 100%;
   aspect-ratio: 16 / 9;
-  max-height: 360px;
+  max-height: min(428px, 60vh);
   border-radius: 10px;
   background: var(--surface-elevee);
   border: 1px solid var(--bordure-fine);

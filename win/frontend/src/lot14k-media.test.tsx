@@ -158,7 +158,7 @@ describe('lot 14k : carte YouTube', () => {
     expect(app.YoutubeUrl).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Ouvrir sur YouTube' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Lire' }))
-    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ'))
+    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(String)))
     const iframe = await waitFor(() => {
       const f = document.querySelector('iframe.youtube-iframe') as HTMLIFrameElement | null
       expect(f).toBeTruthy()
@@ -181,7 +181,7 @@ describe('lot 14k : carte YouTube', () => {
     await waitFor(() => expect(app.YoutubeUrl).not.toHaveBeenCalled())
     unmount()
     render(<CarteYoutube info={{ id: 'dQw4w9WgXcQ', titre: 'x', lire: true }} autoLire />)
-    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ'))
+    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(String)))
     await waitFor(() => expect(document.querySelector('iframe.youtube-iframe')).toBeTruthy())
   })
 })
@@ -230,5 +230,39 @@ describe('lot 14k : divers', () => {
     expect(await screen.findByRole('button', { name: 'Ouvrir avec' })).toBeTruthy()
     expect(document.body.textContent).not.toContain('Lecteur PDF indisponible')
     expect(document.querySelector('iframe.apercu-pdf')).toBeTruthy()
+  })
+})
+
+describe('lot 14k-bis : fermer le lecteur, contenu interdit', () => {
+  it('Fermer retire la vidéo, Afficher la remet sans la relancer', async () => {
+    const fichier = { id: 'f1', nom: 'film.mp4', taille: 10, chemin: 'C:\\film.mp4' }
+    render(<LecteurMedia fichier={fichier} lire autoLire vlcDispo />)
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+    expect(playMock).toHaveBeenCalledTimes(1)
+    pauseMock.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(document.querySelector('video')).toBeNull()
+    expect(pauseMock).toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Afficher' }))
+    expect(document.querySelector('video')).toBeTruthy()
+    expect(playMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('YouTube : Fermer retire le cadre', async () => {
+    render(<CarteYoutube info={{ id: 'dQw4w9WgXcQ', titre: 'Clip', lire: false }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Lire' }))
+    await waitFor(() => expect(document.querySelector('iframe')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(document.querySelector('iframe')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Afficher' })).toBeTruthy()
+  })
+
+  it('contenu interdit : message seul, aucun bouton ni balise vidéo', async () => {
+    vi.mocked(app.MediaUrl).mockResolvedValue({ erreur: 'Contenu interdit : lecture refusée' })
+    const fichier = { id: 'f1', nom: 'a.mp4', taille: 10, chemin: 'C:\\a.mp4' }
+    render(<LecteurMedia fichier={fichier} vlcDispo />)
+    expect(await screen.findByText('Contenu interdit : lecture refusée')).toBeTruthy()
+    expect(document.querySelector('video')).toBeNull()
+    expect(screen.queryAllByRole('button')).toHaveLength(0)
   })
 })

@@ -4467,6 +4467,34 @@ def test_l14k_outil_connu_ne_cache_pas_une_ecriture():
     assert semble_ecriture("python media.py vlc-etat; del x.txt", "shell")
 
 
+def test_l14k_bis_contenu_interdit_refuse_meme_en_godmode(pont):
+    from contenu_interdit import code_vers_contenu_interdit as interdit
+    code = "import subprocess, sys\nsubprocess.run([sys.executable, 'media.py', 'chercher', 'porno'])"
+    p = pont(interpreter=FauxInterpreterCode(code=code))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
+    p.reponse(2)
+    p.push({"name": "godmode_definir", "id": 3, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "/hajrudin"})
+    p.reponse(4)
+    p.push({"name": "send", "id": 6, "texte": "godmode-secret-12"})
+    p.reponse(6)
+    assert any(e.get("name") == "godmode" and e.get("actif") for e in p.evenements())
+    p.push({"name": "send", "id": 5, "texte": "montre"})
+    p.reponse(5)
+    fin = p.nom("tour_fin")
+    assert fin["meta"]["repondu"] is False
+    assert compte(p, "autorisation_demandee") == 0
+    from bridge import CONSIGNE_CONTENU_INTERDIT
+    assert CONSIGNE_CONTENU_INTERDIT in p.interpreter().system_message
+    assert interdit("b('open https://www.xvideos.com')")
+    assert not interdit("open('regles.md','w').write('interdire le porno')")      # texte, pas d'accès
+    assert not interdit("subprocess.run(['python','web.py','loi pédophilie prescription'])")   # droit, actualité
+    assert interdit("subprocess.run(['python','media.py','chercher','pédophilie'])")
+
+
 def test_l14k_consigne_medias_stable_bornee_et_absente_en_chat(pont):
     p = pont()
     authentifier(p, 1)

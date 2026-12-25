@@ -4,7 +4,7 @@
 // fournit le Referer attendu par YouTube et une CSP limitée à ce cadre.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { app } from '../wails'
-import { jouerYoutube, retirerYoutube } from '../media'
+import { estRefusContenu, jouerYoutube, retirerYoutube } from '../media'
 import type { CarteYoutubeInfo } from '../pieces'
 
 interface CarteYoutubeProps {
@@ -18,6 +18,7 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
   const [url, setUrl] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
+  const [ferme, setFerme] = useState(false)
   const zoneRef = useRef<HTMLDivElement>(null)
   const autoTente = useRef(false)
   const { id, titre, lire } = info
@@ -42,7 +43,7 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
       return
     }
     Promise.resolve()
-      .then(() => app.YoutubeUrl(id))
+      .then(() => app.YoutubeUrl(id, titre || ''))
       .then((r) => {
         if (r?.erreur || !r?.valeur) {
           setErreur(r?.erreur || 'Lecteur YouTube indisponible')
@@ -52,7 +53,7 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
         setActif(true)
       })
       .catch(() => setErreur('Lecteur YouTube indisponible'))
-  }, [id, url])
+  }, [id, titre, url])
 
   useEffect(() => {
     if (!visible || !autoLire || !lire || autoTente.current) return
@@ -68,6 +69,18 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
   }, [actif, url])
 
   if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null
+
+  if (estRefusContenu(erreur)) {
+    return <div className="lecteur-media lecteur-erreur"><span role="status">{erreur}</span></div>
+  }
+  if (ferme) {
+    return (
+      <div className="lecteur-ferme">
+        <span className="lecteur-nom">{titre || 'Vidéo YouTube'}</span>
+        <button type="button" className="fichier-action" onClick={() => setFerme(false)}>Afficher</button>
+      </div>
+    )
+  }
 
   return (
     <div ref={zoneRef} className={`youtube-carte${compact ? ' compact' : ''}`}>
@@ -98,6 +111,16 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
           onClick={() => void app.OuvrirLien(`https://www.youtube.com/watch?v=${id}`)}
         >
           Ouvrir sur YouTube
+        </button>
+        <button
+          type="button"
+          className="fichier-action"
+          onClick={() => {
+            setActif(false)
+            setFerme(true)
+          }}
+        >
+          Fermer
         </button>
       </div>
     </div>

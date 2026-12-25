@@ -39,7 +39,10 @@ func (a *App) MediaUrl(id string) Resultat {
 }
 
 // YoutubeUrl : page locale minimale portant l'iframe youtube-nocookie.
-func (a *App) YoutubeUrl(id string) Resultat {
+func (a *App) YoutubeUrl(id, titre string) Resultat {
+	if fichiers.EstContenuInterdit(titre) {
+		return Resultat{Erreur: fichiers.ErrContenuInterdit.Error()}
+	}
 	url, err := a.serveurMedia().URLYoutube(id)
 	if err != nil {
 		return Resultat{Erreur: "identifiant YouTube invalide"}
@@ -57,6 +60,9 @@ func (a *App) LireDansVlc(id string) Resultat {
 	base := filepath.Base(chemin)
 	if fichiers.EstListeLecture(base) || fichiers.GenreMedia(base) == "" {
 		return Resultat{Erreur: "format média non pris en charge"}
+	}
+	if fichiers.EstContenuInterdit(chemin) {
+		return Resultat{Erreur: fichiers.ErrContenuInterdit.Error()}
 	}
 	if a.lancerVlcMedia != nil {
 		return a.lancerVlcMedia(chemin)
@@ -113,6 +119,9 @@ func (a *App) executerMedia(args ...string) (map[string]any, error) {
 	defer annuler()
 	cmd := exec.CommandContext(ctx, python, append([]string{script}, args...)...)
 	cmd.Env = append(append(os.Environ(), "PYTHONIOENCODING=utf-8"), a.envMedia...)
+	// Comme le pont : « src/bridge.py » est relatif à la racine du projet, pas à
+	// win/build/bin d'où l'icône lance l'app.
+	cmd.Dir = a.dirMedia
 	sansConsole(cmd)
 	var sortie, errSortie bytes.Buffer
 	cmd.Stdout = &sortie
@@ -150,7 +159,7 @@ func erreurMedia(rep map[string]any, err error) string {
 
 // commandeMedia : extrait l'interpréteur Python et le script media.py de la
 // commande du pont (ex. `"C:\...\python.exe" "C:\...\src\bridge.py"`).
-func commandeMedia(cmdPython, travailDir string) (string, string) {
+func commandeMedia(cmdPython string) (string, string) {
 	mots := decouperCommandeSimple(cmdPython)
 	python := "python"
 	if len(mots) > 0 && strings.TrimSpace(mots[0]) != "" {
@@ -164,7 +173,7 @@ func commandeMedia(cmdPython, travailDir string) (string, string) {
 		}
 	}
 	if script == "" {
-		script = filepath.Join(travailDir, "src", "media.py")
+		script = filepath.Join("src", "media.py") // relatif à dirMedia
 	}
 	return python, script
 }

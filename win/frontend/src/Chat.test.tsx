@@ -4569,7 +4569,7 @@ describe('lot 14k : médias, YouTube et lecture automatique', () => {
       texte: ':::carte {"type":"youtube","id":"dQw4w9WgXcQ","titre":"Clip","lire":true} :::',
     })
     emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
-    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ'))
+    await waitFor(() => expect(app.YoutubeUrl).toHaveBeenCalledWith('dQw4w9WgXcQ', expect.any(String)))
     const iframe = await waitFor(() => {
       const f = document.querySelector('iframe.youtube-iframe') as HTMLIFrameElement | null
       expect(f).toBeTruthy()

@@ -5,7 +5,7 @@
 // fenêtre (autoLire calculé par Chat/Conversation).
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { app } from '../wails'
-import { estVlcDirect, genreMedia, enregistrerMedia, jouerMedia, oublierMedia } from '../media'
+import { estRefusContenu, estVlcDirect, genreMedia, enregistrerMedia, jouerMedia, oublierMedia } from '../media'
 import { formaterTaille } from './FichierCarte'
 import type { Fichier } from '../pieces'
 
@@ -45,6 +45,7 @@ export default function LecteurMedia({
   const [position, setPosition] = useState(0)
   const [duree, setDuree] = useState(0)
   const [volume, setVolume] = useState(1)
+  const [ferme, setFerme] = useState(false)
   const [avis, setAvis] = useState<string | null>(null)
   const mediaRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null)
   const demarreAuto = useRef(false)
@@ -77,7 +78,7 @@ export default function LecteurMedia({
     if (!cible) return
     enregistrerMedia(cible)
     return () => oublierMedia(cible)
-  }, [url, echec, vlcDirect, genre])
+  }, [url, echec, vlcDirect, genre, ferme])
 
   // Lecture automatique : une seule tentative, seulement après un tour fini.
   useEffect(() => {
@@ -118,7 +119,8 @@ export default function LecteurMedia({
     Promise.resolve()
       .then(() => app.LireDansVlc(fichier.id as string))
       .then((r) => {
-        if (r?.erreur) setAvis(r.erreur)
+        if (estRefusContenu(r?.erreur)) setErreurUrl(r.erreur as string)
+        else if (r?.erreur) setAvis(r.erreur)
       })
       .catch(() => setAvis('VLC indisponible'))
   }
@@ -139,6 +141,25 @@ export default function LecteurMedia({
       <div className="lecteur-media lecteur-erreur">
         <span className="lecteur-nom">{fichier.nom}</span>
         <span>{fichier.erreur || 'Fichier introuvable'}</span>
+      </div>
+    )
+  }
+
+  if (estRefusContenu(erreurUrl)) {
+    return (
+      <div className="lecteur-media lecteur-erreur">
+        <span role="status">{erreurUrl}</span>
+      </div>
+    )
+  }
+
+  if (ferme) {
+    return (
+      <div className="lecteur-ferme">
+        <span className="lecteur-nom">{fichier.nom}</span>
+        <button type="button" className="fichier-action" onClick={() => setFerme(false)}>
+          Afficher
+        </button>
       </div>
     )
   }
@@ -172,6 +193,19 @@ export default function LecteurMedia({
       >
         Télécharger
       </button>
+      {!dansApercu && (
+        <button
+          type="button"
+          className="fichier-action"
+          onClick={() => {
+            setJoue(false)
+            setPosition(0)
+            setFerme(true)
+          }}
+        >
+          Fermer
+        </button>
+      )}
       {avis && <span className="lecteur-avis" role="status">{avis}</span>}
     </div>
   )

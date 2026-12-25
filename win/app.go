@@ -152,6 +152,7 @@ type App struct {
 	srvMedia          *fichiers.ServeurMedia
 	pythonMedia       string
 	scriptMedia       string
+	dirMedia          string   // répertoire de travail du pont (chemins relatifs)
 	envMedia          []string // même dossier de données que le pont (vlc.json partagé)
 	lancerVlcMedia    func(chemin string) Resultat
 	vlcDisponibleFn   func() bool

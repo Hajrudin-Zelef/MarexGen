@@ -130,7 +130,8 @@ func main() {
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
-	app.pythonMedia, app.scriptMedia = commandeMedia(cmdPython, travailDir)
+	app.pythonMedia, app.scriptMedia = commandeMedia(cmdPython)
+	app.dirMedia = travailDir
 	app.envMedia = []string{"MAREXGEN_APP=" + dossierApp}
 	if logPont != nil {
 		app.direct.DefinirJournal(func(ligne string) { _, _ = fmt.Fprintln(logPont, ligne) })

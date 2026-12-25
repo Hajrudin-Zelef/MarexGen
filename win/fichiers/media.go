@@ -193,6 +193,9 @@ func (s *ServeurMedia) jetonPour(id string) (string, error) {
 	if EstListeLecture(base) || GenreMedia(base) == "" {
 		return "", errors.New("format média non pris en charge")
 	}
+	if EstContenuInterdit(chemin) {
+		return "", ErrContenuInterdit
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if j, ok := s.jetonsParID[id]; ok {

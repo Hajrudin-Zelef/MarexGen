@@ -48,11 +48,11 @@ func TestMediaUrlsEtVlcParId(t *testing.T) {
 		t.Fatalf("playlist enregistrée : %+v", infos)
 	}
 	// YouTube : id valide seulement.
-	if r := app.YoutubeUrl("dQw4w9WgXcQ"); r.Erreur != "" || !strings.HasSuffix(r.Valeur, "/youtube/dQw4w9WgXcQ") {
+	if r := app.YoutubeUrl("dQw4w9WgXcQ", "Clip"); r.Erreur != "" || !strings.HasSuffix(r.Valeur, "/youtube/dQw4w9WgXcQ") {
 		t.Fatalf("YoutubeUrl = %+v", r)
 	}
 	for _, mauvais := range []string{"", "court", "dQw4w9WgXcQ!", "https://youtu.be/dQw4w9WgXcQ"} {
-		if r := app.YoutubeUrl(mauvais); r.Erreur == "" {
+		if r := app.YoutubeUrl(mauvais, ""); r.Erreur == "" {
 			t.Fatalf("YoutubeUrl(%q) accepté : %+v", mauvais, r)
 		}
 	}
@@ -71,6 +71,9 @@ func TestMediaUrlsEtVlcParId(t *testing.T) {
 	}
 	if r := app.LireDansVlc(idTxt); r.Erreur == "" || appele != "" {
 		t.Fatalf("texte lancé dans VLC : %+v %q", r, appele)
+	}
+	if r := app.YoutubeUrl("dQw4w9WgXcQ", "Porno gratuit"); !strings.HasPrefix(r.Erreur, "Contenu interdit") {
+		t.Fatalf("titre interdit accepté : %+v", r)
 	}
 	// VlcDisponible : injectable, cache la réponse.
 	appels := 0
@@ -107,5 +110,27 @@ func TestMediaEnvPartageAvecLePont(t *testing.T) {
 	rep, err := app.executerMedia("vlc-etat")
 	if err != nil || rep["env"] != "/donnees" {
 		t.Fatalf("env non transmis : %v %v", rep, err)
+	}
+}
+
+// L'icône lance l'app depuis win/build/bin : avec « python src/bridge.py »,
+// media.py doit être trouvé depuis la racine du projet.
+func TestMediaTrouveDepuisUnAutreDossier(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 absent")
+	}
+	racine := t.TempDir()
+	if err := os.Mkdir(filepath.Join(racine, "src"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(racine, "src", "media.py"), []byte("print('{\"vlc\": true}')\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, commande := range []string{"python3 src/bridge.py", "python3"} {
+		app := &App{dirMedia: racine}
+		app.pythonMedia, app.scriptMedia = commandeMedia(commande)
+		if !app.VlcDisponible() {
+			t.Fatalf("VLC non détecté avec %q", commande)
+		}
 	}
 }

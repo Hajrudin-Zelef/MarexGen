@@ -31,6 +31,7 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import contenu_interdit
 import fichiers
 from fichiers import Erreur
 
@@ -75,6 +76,8 @@ def valider_media(chemin):
         raise Erreur("liste de lecture refusée")
     if _extension(reel) not in EXT_MEDIA:
         raise Erreur("format média non pris en charge")
+    if contenu_interdit.media_interdit(reel):
+        raise Erreur("contenu interdit : lecture refusée")
     try:
         st = os.stat(reel)
     except FileNotFoundError:
@@ -203,6 +206,8 @@ def chercher(requete, genre=None, dossiers=None):
     mots = [m for m in _normaliser(requete).split() if m]
     if not mots:
         raise Erreur("recherche vide")
+    if contenu_interdit.media_interdit(requete):
+        raise Erreur("contenu interdit : recherche refusée")
     racines = dossiers_recherche() if dossiers is None else list(dossiers)
     fin = time.monotonic() + float(DUREE_MAX_RECHERCHE)
     tronque = False
@@ -243,6 +248,8 @@ def chercher(requete, genre=None, dossiers=None):
                     continue
                 nom_norm = _normaliser(nom)
                 if not all(m in nom_norm for m in mots):
+                    continue
+                if contenu_interdit.media_interdit(entry.path):
                     continue
                 try:
                     st = entry.stat(follow_symlinks=False)

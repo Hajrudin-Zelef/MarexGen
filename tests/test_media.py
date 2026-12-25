@@ -410,3 +410,25 @@ def test_fichier_onedrive_n_est_pas_un_lien(monkeypatch):
     monkeypatch.setattr(media, "os", type("os", (), {"name": "nt"}))
     assert media._est_lien(Entree(0x9000601A)) is False      # OneDrive
     assert media._est_lien(Entree(0xA0000003)) is True       # jonction
+
+
+def test_contenu_interdit_memes_cas_que_go():
+    from contenu_interdit import media_interdit
+    cas = json.loads((RACINE / "tests" / "contenu_interdit.json").read_text(encoding="utf-8"))
+    for nom in cas["refuses"]:
+        assert media_interdit(nom), nom
+    for nom in cas["acceptes"]:
+        assert not media_interdit(nom), nom
+
+
+def test_contenu_interdit_ni_cherche_ni_ouvert(tmp_path):
+    dossier = tmp_path / "Videos"
+    dossier.mkdir()
+    (dossier / "clip porno.mp4").write_bytes(b"x")
+    (dossier / "clip mariage.mp4").write_bytes(b"x")
+    env = {"HOME": str(tmp_path), "MAREXGEN_APP": str(tmp_path / "app")}
+    assert "interdit" in json_sortie(executer(["chercher", "porno"], env=env))["erreur"]
+    noms = [r["nom"] for r in json_sortie(executer(["chercher", "clip"], env=env))["resultats"]]
+    assert noms == ["clip mariage.mp4"]
+    for outil in ("vlc", "mpc"):
+        assert "interdit" in json_sortie(executer([outil, str(dossier / "clip porno.mp4")], env=env))["erreur"]

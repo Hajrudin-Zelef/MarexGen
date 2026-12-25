@@ -156,7 +156,7 @@ interface AppWails {
   OuvrirAvec(id: string): Promise<ResultatFichier>
   AfficherDansDossier(id: string): Promise<ResultatFichier>
   MediaUrl(id: string): Promise<ResultatFichier>
-  YoutubeUrl(id: string): Promise<ResultatFichier>
+  YoutubeUrl(id: string, titre: string): Promise<ResultatFichier>
   LireDansVlc(id: string): Promise<ResultatFichier>
   VlcDisponible(): Promise<boolean>
   CorpusStatut(): Promise<void>
@@ -295,7 +295,7 @@ export const app: AppWails = {
   OuvrirAvec: (id) => bindings().OuvrirAvec(id),
   AfficherDansDossier: (id) => bindings().AfficherDansDossier(id),
   MediaUrl: (id) => bindings().MediaUrl(id),
-  YoutubeUrl: (id) => bindings().YoutubeUrl(id),
+  YoutubeUrl: (id, titre) => bindings().YoutubeUrl(id, titre),
   LireDansVlc: (id) => bindings().LireDansVlc(id),
   VlcDisponible: async () => {
     try {

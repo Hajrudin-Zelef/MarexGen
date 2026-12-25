@@ -10,6 +10,11 @@ export const EXT_AUDIO = new Set([
 export const EXT_VLC_DIRECT = new Set(['avi', 'wmv', 'wma'])
 export const EXT_PLAYLIST = new Set(['m3u', 'm3u8', 'pls', 'xspf', 'asx', 'wpl', 'cue'])
 
+// Refus définitif rendu par Go (ErrContenuInterdit) : aucun bouton de lecture.
+export function estRefusContenu(erreur: string | null | undefined): boolean {
+  return !!erreur && erreur.startsWith('Contenu interdit')
+}
+
 export function estListeLecture(nom: string): boolean {
   return EXT_PLAYLIST.has(extensionDe(nom))
 }
