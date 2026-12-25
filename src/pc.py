@@ -934,23 +934,36 @@ try {
 
     def lancer(self, nom):
         res = self._powershell(
-            "$a = @(Get-StartApps -ErrorAction Stop | Where-Object { $_.Name -like ('*' + $env:PC_NOM + '*') } | Select-Object -First 4); "
-            "$a | ForEach-Object { [PSCustomObject]@{ nom=$_.Name; id=$_.AppID } } | ConvertTo-Json -Compress",
+            "$a = @(Get-StartApps | Where-Object { $_.Name -like ('*' + $env:PC_NOM + '*') } | "
+            "Select-Object -First 4 | ForEach-Object { [PSCustomObject]@{ nom=$_.Name; id=$_.AppID } }); "
+            "ConvertTo-Json -InputObject $a -Compress",
             {"PC_NOM": nom}, timeout=15)
         if isinstance(res, dict):
             res = [res]
-        if not res:
+        if not isinstance(res, list):
+            res = []
+        apps = []
+        for x in res:
+            if not isinstance(x, dict):
+                continue
+            nom_app, id_app = x.get("nom"), x.get("id")
+            if not isinstance(nom_app, str) or not nom_app.strip():
+                continue
+            if not isinstance(id_app, str) or not id_app.strip():
+                continue
+            apps.append({"nom": nom_app, "id": id_app})
+        if not apps:
             raise ErreurPC("aucune application du menu Démarrer ne correspond")
-        exact = [x for x in res if str(x.get("nom", "")).casefold() == nom.casefold()]
+        exact = [x for x in apps if x["nom"].casefold() == nom.casefold()]
         if len(exact) == 1:
-            res = exact
-        if len(res) > 1:
-            return {"choix": [str(x.get("nom")) for x in res[:3]]}
-        appid = str(res[0].get("id"))
-        if not re.fullmatch(r"[\w.!{}~\\-]+", appid):
+            apps = exact
+        if len(apps) > 1:
+            return {"choix": [x["nom"] for x in apps[:3]]}
+        appid = apps[0]["id"]
+        if any(ord(c) < 32 for c in appid) or '"' in appid:
             raise ErreurPC("application du menu Démarrer invalide")
         subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{appid}"], creationflags=0x08000000)
-        return {"lance": str(res[0].get("nom")), "verifie": False}
+        return {"lance": apps[0]["nom"], "verifie": False}
 
     def capture(self, cible=None):
         if cible is None:

@@ -818,3 +818,36 @@ def test_point11_wmi_absent_puis_ddc_50_et_destroy_chaque_handle():
     appels.clear()
     assert b.luminosite() == {"luminosite": 50}
     assert ("destroy", 111) in appels and ("destroy", 222) in appels
+
+
+# ── Lot 16d-fix paquet 2, point 13 : lancer une application ─────────────────
+
+def test_point13_lancer_resultats_vides_et_dict(monkeypatch):
+    b = object.__new__(pc.BackendWindows)
+    scripts = []
+    reponse = {"v": None}
+    def ps(script, variables=None, timeout=20):
+        scripts.append(script)
+        return reponse["v"]
+    b._powershell = ps
+    lances = []
+    class P:
+        def __init__(self, args, creationflags=0, **kw):
+            lances.append((args, creationflags))
+    monkeypatch.setattr(pc.subprocess, "Popen", P)
+    for vide in (None, "", "[]", {}, [], [{"nom": "", "id": "x"}], [{"nom": "X", "id": ""}]):
+        reponse["v"] = vide
+        with pytest.raises(pc.ErreurPC, match="aucune application du menu Démarrer ne correspond"):
+            b.lancer("X")
+    assert scripts and "ConvertTo-Json -InputObject $a -Compress" in scripts[0]
+    assert "Get-StartApps" in scripts[0] and "Select-Object -First 4" in scripts[0]
+    # Résultat unique rendu en objet (pas liste) : accepté.
+    reponse["v"] = {"nom": "Mon Appli (x64)", "id": r"{6D809377-6AF0-444B-8957-A3773F02200E}\Mon Appli (x64)\é.exe"}
+    r = b.lancer("Mon Appli")
+    assert r == {"lance": "Mon Appli (x64)", "verifie": False}
+    assert lances[-1][0] == ["explorer.exe", r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\Mon Appli (x64)\é.exe"]
+    # AppID avec espaces, parenthèses, accents accepté ; guillemet ou contrôle refusé.
+    for mauvais in ('a"b', "a\nb", "a\x00b"):
+        reponse["v"] = [{"nom": "Mon Appli", "id": mauvais}]
+        with pytest.raises(pc.ErreurPC, match="invalide"):
+            b.lancer("Mon")
