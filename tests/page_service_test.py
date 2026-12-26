@@ -206,7 +206,7 @@ def test_lire_coupe_6000_elements_preserves(tmp_path):
         s.action({"action": "ouvrir", "url": "https://exemple.com/"})
         _c, corps = s.action({"action": "lire"})
         assert len(corps["texte"]) <= 6000
-        assert "texte coupé" in corps["texte"]
+        assert "Texte, partie 1 sur 5" in corps["texte"]
         assert "[5] bouton : Envoyer" in corps["texte"]
 
 
@@ -646,3 +646,17 @@ def test_ecran_protocole_front_controle_et_stats(tmp_path):
         time.sleep(0.15)
         assert s.service.regulateur.livrees == avant
         client.fermer()
+
+
+def test_texte_d_abord_puis_suite_par_defiler():
+    elements = [{"n": i, "genre": "lien", "libelle": f"Menu {i}", "href": "https://a.test/" + "x" * 90}
+                for i in range(1, 100)] + [{"n": 100, "genre": "champ", "libelle": "Rechercher"}]
+    page = {"titre": "Long", "url": "https://a.test/", "texte": "mot " * 3000, "elements": elements}
+    parties = svc.decouper_texte(page["texte"])
+    assert len(parties) == 3 and sum(p.count("mot") for p in parties) == 3000
+    for i in range(3):
+        rendu = svc.formater_page(page, partie=i)
+        assert f"partie {i + 1} sur 3" in rendu and parties[i] in rendu and len(rendu) <= 5500
+        assert "[100] champ : Rechercher" in rendu      # le champ avant les menus
+        assert ("page.py defiler" in rendu) == (i < 2)
+    assert "partie" not in svc.formater_page({"titre": "Vide", "elements": []})

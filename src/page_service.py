@@ -86,6 +86,8 @@ from page_securite import ErreurPage
 DELAI_ACTION = 20.0
 DELAI_INACTIVITE = 600.0
 MAX_TEXTE = 6000
+MAX_SORTIE = 5300                 # SAM n'affiche souvent que 5 500 caractères
+TAILLE_PARTIE = 4000
 MAX_ELEMENTS = 120
 PALIERS = ((640, 360, 35), (854, 480, 40), (960, 540, 55), (1280, 720, 70))
 PALIER_DEPART = 1
@@ -299,28 +301,46 @@ def _ligne_element(el):
     return ligne
 
 
-def formater_page(page, prefixe=""):
-    """page : {titre, url, texte, elements}. Total <= 6000 caractères,
-    éléments numérotés préservés en priorité sur le corps du texte."""
-    entete = ""
-    if prefixe:
-        entete += prefixe.rstrip() + "\n"
-    entete += f"Titre : {page.get('titre') or '(sans titre)'}\n"
-    entete += f"Adresse : {page.get('url') or ''}\n"
-    elements = page.get("elements") or []
-    bloc_elements = ""
-    if elements:
-        bloc_elements = "\nÉléments cliquables ou à remplir :\n" + "\n".join(
-            _ligne_element(e) for e in elements)
-    corps = " ".join(str(page.get("texte") or "").split())
-    place = MAX_TEXTE - len(entete) - len(bloc_elements) - 20
-    if place < 0:
-        # Trop d'éléments : on coupe la liste, jamais au-delà de 6000.
-        bloc_elements = bloc_elements[:MAX_TEXTE - len(entete) - 20]
-        corps = ""
-    elif len(corps) > place:
-        corps = corps[:place].rstrip() + " … (texte coupé)"
-    texte = entete + ("\n" + corps if corps else "") + bloc_elements
+def decouper_texte(texte):
+    """Parties de TAILLE_PARTIE caractères au plus, coupées entre deux mots."""
+    texte = " ".join(str(texte or "").split())
+    parties = []
+    while len(texte) > TAILLE_PARTIE:
+        coupe = texte.rfind(" ", TAILLE_PARTIE // 2, TAILLE_PARTIE)
+        coupe = coupe if coupe > 0 else TAILLE_PARTIE
+        parties.append(texte[:coupe])
+        texte = texte[coupe:].lstrip()
+    return parties + [texte] if texte or not parties else parties
+
+
+def formater_page(page, prefixe="", partie=0):
+    """page : {titre, url, texte, elements}. Le TEXTE passe d'abord ; les
+    éléments (champs, puis boutons, puis liens) prennent la place qui reste :
+    le menu d'un site ne doit jamais cacher son contenu."""
+    entete = prefixe.rstrip() + "\n" if prefixe else ""
+    entete += f"Titre : {str(page.get('titre') or '(sans titre)')[:200]}\n"
+    entete += f"Adresse : {str(page.get('url') or '')[:300]}\n"
+    parties = decouper_texte(page.get("texte"))
+    partie = max(0, min(partie, len(parties) - 1))
+    texte = entete
+    if parties[partie]:
+        texte += f"Texte, partie {partie + 1} sur {len(parties)} :\n{parties[partie]}\n"
+        if partie + 1 < len(parties):
+            texte += "(suite du texte : page.py defiler)\n"
+    rang = {"champ": 0, "liste": 0, "bouton": 1}
+    elements = sorted((e for e in page.get("elements") or [] if e.get("libelle") or e.get("genre") == "champ"),
+                      key=lambda e: rang.get(e.get("genre"), 2))
+    lignes, reste = [], MAX_SORTIE - len(texte) - 130
+    for e in elements:
+        ligne = _ligne_element(e)
+        if len(lignes) >= 25 or reste < len(ligne) + 1:
+            break
+        lignes.append(ligne)
+        reste -= len(ligne) + 1
+    if lignes:
+        texte += "\nÉléments cliquables ou à remplir :\n" + "\n".join(lignes)
+        if len(lignes) < len(elements):
+            texte += f"\n(+ {len(elements) - len(lignes)} autres : page.py liens, ou cliquer \"<texte>\")"
     return texte[:MAX_TEXTE]
 
 
@@ -368,8 +388,13 @@ _JS_EXTRACTION = r"""
       autocomplete: el.getAttribute('autocomplete') || null,
       nom: el.getAttribute('name') || null});
   }
+  // Contenu principal seulement, s'il est assez long : pas les menus.
+  const articles = document.querySelectorAll('article');
+  const zone = [document.querySelector('main, [role="main"]'),
+                articles.length === 1 ? articles[0] : null]
+    .find(z => z && (z.innerText || '').trim().length > 600) || document.body;
   return {titre: document.title || '', url: location.href,
-          texte: (document.body ? document.body.innerText : '') || '',
+          texte: ((zone ? zone.innerText : '') || '').slice(0, 300000),
           elements};
 }
 """
@@ -823,6 +848,7 @@ class ServicePage:
         self.port = None
         self.client_ecran = None
         self.tache_action = None
+        self.partie_lue = 0
         self.derniere_activite = time.monotonic()
         self.en_arret = asyncio.Event()
         self._boucle = None
@@ -1092,10 +1118,17 @@ class ServicePage:
                 secu.PREFIXE_REFUS_SITE + cause
                 + ". Un seul essai fait ; utilise browse pour cette page.")
 
-    async def _lire_page(self, prefixe=""):
+    async def _lire_page(self, prefixe="", suite=False):
         page = await self.navigateur.instantane()
         await self._verifier_refus(page)
-        return formater_page(page, prefixe), page
+        # « defiler » donne la partie suivante ; toute autre lecture repart
+        # du début.
+        derniere = len(decouper_texte(page.get("texte"))) - 1
+        fini = suite and self.partie_lue >= derniere
+        self.partie_lue = min(self.partie_lue + 1, derniere) if suite else 0
+        if fini:
+            prefixe = "Fin de la page : dernière partie du texte."
+        return formater_page(page, prefixe, self.partie_lue), page
 
     async def _faire(self, action, demande):
         nav = self.navigateur
@@ -1158,7 +1191,7 @@ class ServicePage:
                     "rempli.", page)
         if action == "defiler":
             await nav.defiler()
-            return await self._lire_page("Page défilée.")
+            return await self._lire_page("Page défilée.", suite=True)
         if action == "retour":
             await self._signaler_chargement(True)
             try:
