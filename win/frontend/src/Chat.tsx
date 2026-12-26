@@ -62,6 +62,8 @@ import type { Tache } from './taches'
 import Rappels from './components/panneaux/Rappels'
 import Actualites from './components/panneaux/Actualites'
 import MonPC from './components/panneaux/MonPC'
+import Documents from './components/panneaux/Documents'
+import { extrairePropositionDocument } from './documents'
 import { ETAT_MONPC_VIDE } from './monpc'
 import type { EtatSante } from './monpc'
 import { ETAT_ACTU_VIDE, compterNouvelles, fusionnerEtatActu, texteResume } from './actualites'
@@ -72,7 +74,7 @@ import type { InfoContexte } from './components/panneaux/Contexte'
 import './chat.css'
 import './menus.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'actualites' | 'monpc' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'actualites' | 'monpc' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
@@ -82,6 +84,7 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
   rappels: 'Rappels',
   actualites: 'Actualités',
   monpc: 'Mon PC',
+  documents: 'Documents',
   parametres: 'Paramètres',
   profil: 'Profil',
   preferences: 'Préférences',
@@ -250,9 +253,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [monpcEtat, setMonpcEtat] = useState<EtatSante>(ETAT_MONPC_VIDE)
   const [monpcMontee, setMonpcMontee] = useState(false)
   if (panneau === 'monpc' && !monpcMontee) setMonpcMontee(true)
+  // Lot 18-2 : volet Documents (formulaire, suivi), même mécanique
+  // page pleine montée une fois. Proposition de texte de SAM pour un
+  // champ du document, montrée dans le volet avant acceptation.
+  const [documentsMontee, setDocumentsMontee] = useState(false)
+  if (panneau === 'documents' && !documentsMontee) setDocumentsMontee(true)
+  const [propositionDocument, setPropositionDocument] = useState<string | null>(null)
   // Pages pleines (Actualités, Mon PC) : le chat est caché et inerte
   // derrière, l'entrée de la page est active à la place d'« Accueil ».
-  const pagePleine = panneau === 'actualites' || panneau === 'monpc'
+  const pagePleine = panneau === 'actualites' || panneau === 'monpc' || panneau === 'documents'
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
   // une page pleine — on la quitte (le chat compact reprend).
   if (compact && pagePleine) setPanneau(null)
@@ -883,6 +892,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           setNotifsMini((n) => n + 1)
           setDerniereNotif(d.resume_matin === true ? 'Résumé du matin prêt' : 'Réponse terminée')
         }
+        const propositionDoc = extrairePropositionDocument(texteTour.current)
+        if (propositionDoc) setPropositionDocument(propositionDoc)
         const nouvelles = extrairePropositions(texteTour.current, tachesRef.current)
         texteTour.current = ''
         if (nouvelles.length > 0) {
@@ -2860,6 +2871,23 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </div>
           </div>
         )}
+        {propositionDocument && panneau !== 'documents' && (
+          <div className="proposition-tache" role="status">
+            <span>SAM propose un texte pour ton document.</span>
+            <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => setPanneau('documents')}
+              >
+                Voir dans Documents
+              </button>
+              <button type="button" onClick={() => setPropositionDocument(null)}>
+                Ignorer
+              </button>
+            </div>
+          </div>
+        )}
         {propositions.map((proposition) => (
           <div key={proposition} className="proposition-tache" role="status">
             <span>
@@ -3031,6 +3059,27 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             (pleine place, montée une fois puis cachée derrière le
             chat ; retour Accueil / session / « + » / autre panneau /
             Paramètres). */}
+        {documentsMontee && (
+          <div
+            className={`page-documents${panneau === 'documents' ? '' : ' page-masquee'}`}
+            inert={panneau !== 'documents'}
+            aria-hidden={panneau !== 'documents' || undefined}
+          >
+            <Documents
+              visible={panneau === 'documents'}
+              surLireDocument={ouvrirApercu}
+              surOuvrirAvec={ouvrirAvecFichier}
+              surAfficherDossier={afficherFichierDossier}
+              surDemanderSam={(texte) => {
+                if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+                setPanneau(null)
+                envoyerMessage(texte)
+              }}
+              propositionSam={propositionDocument}
+              surPropositionSamTraitee={() => setPropositionDocument(null)}
+            />
+          </div>
+        )}
         {monpcMontee && (
           <div
             className={`page-monpc${panneau === 'monpc' ? '' : ' page-masquee'}`}

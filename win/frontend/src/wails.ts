@@ -313,6 +313,10 @@ interface AppWails {
   DocumentsVierge(typeDoc: string): Promise<ReglagesDocuments>
   DocumentsChoisirLogo(): Promise<ReglagesDocuments>
   DocumentsImporterTheme(): Promise<ReglagesDocuments>
+  // Lot 18-2 : volet Documents, suivi, nos produits (relais allowlisté).
+  DocumentsOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
+  DocumentsImporterSuivi(): Promise<Record<string, any>>
+  IconeFichier(extension: string, taille: number): Promise<string>
   quitter(): void
   actualiser(): void
 }
@@ -764,6 +768,27 @@ export const app: AppWails = {
       return (await bindings().DocumentsImporterTheme()) ?? {}
     } catch {
       return { erreur: "Import impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsOutil: async (commande, donnees) => {
+    try {
+      return (await bindings().DocumentsOutil(commande, donnees)) ?? { erreur: 'Documents indisponibles.' }
+    } catch {
+      return { erreur: "Documents indisponibles hors de l'application de bureau." }
+    }
+  },
+  DocumentsImporterSuivi: async () => {
+    try {
+      return (await bindings().DocumentsImporterSuivi()) ?? {}
+    } catch {
+      return { erreur: "Import impossible hors de l'application de bureau." }
+    }
+  },
+  IconeFichier: async (extension, taille) => {
+    try {
+      return (await bindings().IconeFichier(extension, taille)) ?? ''
+    } catch {
+      return '' // repli : icône simple avec l'extension écrite
     }
   },
   quitter: () => {

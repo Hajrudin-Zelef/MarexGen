@@ -550,7 +550,7 @@ def _chemins_carte_document(source):
     if not re.search(r'"type"\s*:\s*"document"', source):
         return []
     chemins = []
-    for cle in ("pdf", "word"):
+    for cle in ("pdf", "word", "excel"):
         m = re.search(r'"%s"\s*:\s*"([^"]*)"' % cle, source)
         if m and m.group(1):
             chemins.append(m.group(1).replace("\\\\", "\\"))

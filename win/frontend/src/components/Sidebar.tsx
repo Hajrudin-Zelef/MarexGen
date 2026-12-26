@@ -50,6 +50,7 @@ const ICONES: Record<string, string[]> = {
   rappels: ['M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8', 'M10.3 21a2 2 0 0 0 3.4 0'],
   actualites: ['M4 5h13v14H6a2 2 0 0 1-2-2V5Z', 'M17 8h3v9a2 2 0 0 1-2 2', 'M7 9h7M7 13h7M7 17h4'],
   monpc: ['M3 4h18v12H3z', 'M12 16v4', 'M8.5 20h7'],
+  documents: ['M6 2h8l4 4v16H6z', 'M14 2v4h4', 'M9 12h6M9 16h6'],
 }
 
 const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> = [
@@ -60,6 +61,7 @@ const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> 
   { nom: 'Rappels', cible: 'rappels', icone: 'rappels' },
   { nom: 'Actualités', cible: 'actualites', icone: 'actualites' },
   { nom: 'Mon PC', cible: 'monpc', icone: 'monpc' },
+  { nom: 'Documents', cible: 'documents', icone: 'documents' },
 ]
 
 function SessionItem({

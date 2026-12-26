@@ -94,13 +94,21 @@ _PATTERNS_SQL = re.compile(
 # Lot 18-1 : mêmes règles pour src/documents.py — « creer », « vierge »,
 # « exemple », « reglages-ecrire », « logo » et « importer-theme » écrivent
 # (mêmes accords que fichiers.py creer) ; « types », « champs », « apercu »,
-# « reglages-lire » et « exporter-theme » lisent.
+# « reglages-lire » et « exporter-theme » lisent. Lot 18-2 : brouillon,
+# client, site, suivi (écrire/supprimer/exporter/importer) écrivent ;
+# formulaire, liste, produits-chercher, suivi-lire… lisent.
 _RE_FICHIERS_PY = re.compile(r"(?<![\w-])fichiers\.py\b", re.IGNORECASE)
 _RE_FICHIERS_SHELL = re.compile(r"""(?<![\w-])fichiers\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
 _RE_DOCUMENTS_PY = re.compile(r"(?<![\w-])documents\.py\b", re.IGNORECASE)
 _RE_DOCUMENTS_SHELL = re.compile(r"""(?<![\w-])documents\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
 _DOCUMENTS_LECTURE = {"types", "champs", "apercu", "reglages-lire",
-                      "exporter-theme"}
+                      "exporter-theme",
+                      # Lot 18-2 : lectures du volet, du suivi et des
+                      # produits (prix lu par le code, aucun envoi).
+                      "formulaire", "apercu-donnees", "liste",
+                      "document-ouvrir", "brouillons-lister",
+                      "brouillon-lire", "clients-lister", "sites-lire",
+                      "produits-chercher", "produit-ligne", "suivi-lire"}
 
 
 def _shell_outil_lire(texte, re_py, re_shell, lectures):

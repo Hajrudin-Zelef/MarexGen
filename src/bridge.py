@@ -2890,6 +2890,16 @@ class Pont:
                           "message, sans écrire ni exécuter de code.")
         if self.parametres.get("mode_agent") == "chat":
             lignes.append("MODE CHAT : réponds directement, sans écrire ni exécuter de code.")
+            # Lot 18-2 correction : outil Documents indisponible en mode
+            # Chat — une phrase, aucun fichier, aucun faux devis.
+            lignes.append(
+                "DOCUMENTS PRO indisponible en mode Chat : si on te demande "
+                "un devis, une fiche, un rapport ou un document, réponds en "
+                "UNE phrase de passer en mode Agent (bouton Chat/Agent) "
+                "pour que tu puisses le créer ; ne crée aucun fichier et "
+                "ne donne aucun faux devis en JSON ou en texte. Exception : une "
+                "demande qui veut un texte entre :::proposition-document et "
+                "::: ; donne ce texte seul.")
         permission = self.parametres.get("permission") or "lecture"
         if permission == "lecture":
             lignes.append("PERMISSION : PLAN (lecture seule) — tu peux consulter et lire, "
@@ -3098,7 +3108,31 @@ class Pont:
             "recopie telle quelle la ligne \"carte\" rendue en fin de "
             "réponse (boutons Lire, Word, PDF, Ouvrir le dossier) ; aucun "
             "envoi. Erreur, manquants ou avertissements rendus : dis-les, demande ce qui "
-            "manque.")
+            "manque. "
+            "VOLET DOCUMENTS : mêmes données que toi (brouillons, liste) : "
+            "\"liste\" (filtres JSON), \"document-ouvrir\" {chemin_json}, "
+            "\"brouillons-lister\". Formats au choix dans les données : "
+            "{\"_formats\":[\"word\",\"pdf\",\"excel\"]} (excel : devis). "
+            "SUIVI ANNUEL : après un devis ou une fiche, la réponse contient "
+            "\"suivi\" : \"proposee\" = montre la ligne (date, client, "
+            "travail, statut, montant) et demande accepter/corriger/refuser ; "
+            "acceptée ou corrigée : \"suivi-ecrire\" {genre:\"travaux\","
+            "ligne:{...proposee, par_sam:true}} ; \"ajoutee\" = dis-le, "
+            "annulable. Un devis ne compte comme montant généré que travail "
+            "terminé. \"suivi-lire\" {annee} pour le résumé (calculé par "
+            "l'outil). "
+            "NOS PRODUITS : « ajoute N <produit> au devis » : "
+            "\"produits-chercher\" {mots} cherche sur les sites de la "
+            "société réglés par l'utilisateur (lecture sans fenêtre, prix lu "
+            "par le code, jamais deviné) ; montre au plus 5 produits (nom, "
+            "prix, prix barré, site, lien, date de lecture, stock) et laisse "
+            "l'utilisateur choisir ; prix différent selon le site : montre "
+            "les deux. Choisi : \"produit-ligne\" {produit, quantite:N} "
+            "rend la ligne (prix HT, ou TTC ramené en HT par le code) à "
+            "mettre dans les lignes du devis ; prix HT ou TTC inconnu : "
+            "l'outil le dit, demande à l'utilisateur, jamais de TVA en "
+            "double. Produit absent ou sans prix : dis-le, n'invente pas "
+            "de prix. Lecture seule : aucun panier, aucune commande.")
 
     def consigne_medias(self) -> str:
         """Lot 14k : une seule entrée MÉDIAS, fixe (≤ 900 caractères hors

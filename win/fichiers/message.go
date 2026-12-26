@@ -50,6 +50,7 @@ var reTypeVoix = regexp.MustCompile(`"type"\s*:\s*"voix"`)
 var reTypeDocument = regexp.MustCompile(`"type"\s*:\s*"document"`)
 var rePdfCarte = regexp.MustCompile(`"pdf"\s*:\s*"([^"]*)"`)
 var reWordCarte = regexp.MustCompile(`"word"\s*:\s*"([^"]*)"`)
+var reExcelCarte = regexp.MustCompile(`"excel"\s*:\s*"([^"]*)"`)
 
 // cheminsCarteDocument : lot 18-1, carte {"type":"document","pdf":…,
 // "word":…} → [pdf, word] (même réparation des barres inverses).
@@ -58,7 +59,7 @@ func cheminsCarteDocument(source string) []string {
 		return nil
 	}
 	var chemins []string
-	for _, re := range []*regexp.Regexp{rePdfCarte, reWordCarte} {
+	for _, re := range []*regexp.Regexp{rePdfCarte, reWordCarte, reExcelCarte} {
 		if m := re.FindStringSubmatch(source); m != nil && m[1] != "" {
 			chemins = append(chemins, strings.ReplaceAll(m[1], `\\`, `\`))
 		}

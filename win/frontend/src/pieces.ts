@@ -185,6 +185,7 @@ export interface CarteDocumentInfo {
   titre: string
   pdf: string
   word: string
+  excel: string
   dossier: string
 }
 
@@ -199,11 +200,13 @@ export function carteDocumentDe(source: string): CarteDocumentInfo | null {
   if (!/"type"\s*:\s*"document"/.test(source)) return null
   const pdf = champCarte(source, 'pdf')
   const word = champCarte(source, 'word')
-  if (!pdf && !word) return null
+  const excel = champCarte(source, 'excel')
+  if (!pdf && !word && !excel) return null
   return {
     titre: champCarte(source, 'titre') || 'Document',
     pdf,
     word,
+    excel,
     dossier: champCarte(source, 'dossier'),
   }
 }
@@ -217,7 +220,7 @@ export function extraireCartesFichier(contenu: string): string[] {
   while ((m = re.exec(contenu)) !== null) {
     const document = carteDocumentDe(m[1] ?? '')
     const trouves = document
-      ? [document.pdf, document.word].filter(Boolean)
+      ? [document.pdf, document.word, document.excel].filter(Boolean)
       : [carteFichierDe(m[1] ?? '')?.chemin ?? ''].filter(Boolean)
     for (const chemin of trouves) {
       if (chemins.includes(chemin)) continue

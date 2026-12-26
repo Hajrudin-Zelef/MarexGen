@@ -2,6 +2,7 @@
 // d'intervention, rapport, compte rendu, visite). Boutons Lire (vrai PDF
 // dans l'aperçu), Word, PDF et Ouvrir le dossier. Aucun envoi.
 import { carteDocumentDe, type Fichier } from '../pieces'
+import IconeFichier, { IconeOeil } from './IconeFichier'
 
 interface CarteDocumentProps {
   source: string
@@ -24,7 +25,8 @@ export default function CarteDocument({
   if (!carte) return null
   const pdf = carte.pdf ? fichiersConnus?.[carte.pdf] : undefined
   const word = carte.word ? fichiersConnus?.[carte.word] : undefined
-  if (enAttente || (!pdf && !word)) {
+  const excel = carte.excel ? fichiersConnus?.[carte.excel] : undefined
+  if (enAttente || (!pdf && !word && !excel)) {
     return (
       <div className="carte-fichier-en-attente" role="status">
         Document en attente · <span>{carte.titre}</span>
@@ -37,10 +39,18 @@ export default function CarteDocument({
   const fichierWord: Fichier | undefined = word
     ? { ...word, chemin: carte.word }
     : undefined
+  const fichierExcel: Fichier | undefined = excel
+    ? { ...excel, chemin: carte.excel }
+    : undefined
+  const extensionPrincipale = fichierPdf?.id
+    ? '.pdf'
+    : fichierWord?.id
+      ? '.docx'
+      : '.xlsx'
   return (
     <div className="carte-document">
       <div className="carte-document-titre">
-        <span className="piece-icone">DOC</span>
+        <IconeFichier extension={extensionPrincipale} taille={22} />
         <span className="piece-nom">{carte.titre}</span>
       </div>
       <div className="carte-document-actions">
@@ -50,7 +60,7 @@ export default function CarteDocument({
             className="fichier-action"
             onClick={() => surApercuFichier?.(fichierPdf)}
           >
-            Lire
+            <IconeOeil /> Lire
           </button>
         )}
         {fichierWord?.id && (
@@ -59,7 +69,7 @@ export default function CarteDocument({
             className="fichier-action"
             onClick={() => surOuvrirAvec?.(fichierWord)}
           >
-            Word
+            <IconeFichier extension=".docx" taille={14} /> Word
           </button>
         )}
         {fichierPdf?.id && (
@@ -68,18 +78,33 @@ export default function CarteDocument({
             className="fichier-action"
             onClick={() => surOuvrirAvec?.(fichierPdf)}
           >
-            PDF
+            <IconeFichier extension=".pdf" taille={14} /> PDF
           </button>
         )}
-        {(fichierPdf?.id || fichierWord?.id) && (
+        {fichierExcel?.id && (
+          <button
+            type="button"
+            className="fichier-action"
+            onClick={() => surOuvrirAvec?.(fichierExcel)}
+          >
+            <IconeFichier extension=".xlsx" taille={14} /> Excel
+          </button>
+        )}
+        {(fichierPdf?.id || fichierWord?.id || fichierExcel?.id) && (
           <button
             type="button"
             className="fichier-action"
             onClick={() =>
-              surAfficherDossier?.((fichierPdf?.id ? fichierPdf : fichierWord) as Fichier)
+              surAfficherDossier?.(
+                (fichierPdf?.id
+                  ? fichierPdf
+                  : fichierWord?.id
+                    ? fichierWord
+                    : fichierExcel) as Fichier,
+              )
             }
           >
-            Ouvrir le dossier
+            <IconeFichier extension="dossier" taille={14} /> Ouvrir le dossier
           </button>
         )}
       </div>

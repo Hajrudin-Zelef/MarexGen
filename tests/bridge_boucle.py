@@ -1441,6 +1441,36 @@ def test_n14_consignes_chat_lecture_web_coupe_skills(pont, monkeypatch):
     assert "(.agent/skills/inconnu/SKILL.md)" not in systeme  # skill inconnu filtré
 
 
+def test_18_2_documents_indisponible_mode_chat(pont):
+    """Correction 18-2 : en mode Chat, SAM dit en une phrase de passer
+    en mode Agent, sans créer de fichier ni faux devis JSON."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 10, "cle": "mode_agent",
+            "valeur": "chat"})
+    assert p.reponse(10)["name"] == "ok"
+    p.push({"name": "send", "id": 20, "texte": "fais-moi un devis"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "DOCUMENTS PRO indisponible en mode Chat" in systeme
+    assert "mode Agent" in systeme
+    assert "aucun faux devis" in systeme
+    # L'outil complet n'est pas proposé en mode Chat.
+    assert "produits-chercher" not in systeme
+
+
+def test_18_2_consigne_documents_produits_suivi(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 20, "texte": "ajoute 3 imprimantes au devis"})
+    p.nom("tour_fin")
+    systeme = p.interpreter().system_message
+    assert "NOS PRODUITS" in systeme
+    assert "produits-chercher" in systeme
+    assert "SUIVI ANNUEL" in systeme
+    assert "jamais de TVA en" in systeme
+
+
 def test_n15_consignes_ecriture_seule(pont):
     """T8 : permission écriture → consigne du volet, sans ligne lecture."""
     p = pont()

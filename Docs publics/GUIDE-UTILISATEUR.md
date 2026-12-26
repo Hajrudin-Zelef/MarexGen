@@ -637,3 +637,55 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   `visites/`) : un Word, un PDF et les données JSON sous le même nom.
   « Change le prix de la ligne 2 » crée une nouvelle version (même numéro
   de devis, indice `-V2`) sans écraser l'ancienne.
+
+## Volet Documents, suivi annuel et nos produits (lot 18-2, patch A)
+
+- **Volet Documents** (menu de gauche) : **Nouveau** choisit un des 5
+  types ; le **formulaire à gauche** et l'**aperçu A4 à droite** se
+  mettent à jour à la saisie. Le formulaire est construit depuis le
+  modèle : un champ ajouté au modèle apparaît tout seul. Les tableaux
+  (lignes du devis, appareils…) s'ajoutent, se retirent, se déplacent et
+  se copient ligne par ligne, totaux en direct. Le **brouillon est
+  enregistré automatiquement** ; les champs obligatoires vides sont
+  signalés, un clic y amène. **Générer** produit Word, PDF, les deux,
+  et l'**Excel du devis** (formules vivantes) si on le coche.
+- **Demander à SAM** sur un champ : il complète ou reformule, le texte
+  proposé est montré avant acceptation — la saisie n'est jamais
+  remplacée sans accord. Un document fait par SAM et un document fait
+  dans le volet sont les mêmes données : on peut commencer d'un côté,
+  finir de l'autre.
+- **Liste des documents** : recherche, filtre par type, client et
+  année ; Lire, Word, PDF, Excel, Ouvrir le dossier, **Modifier**
+  (nouvelle version, l'ancienne reste), **Dupliquer**, **Imprimer
+  vierge**. Les clients (nom, contact, téléphone, adresse) sont
+  mémorisés et proposés à la saisie suivante.
+- **Suivi annuel** (onglet du volet) : Travaux, Formations,
+  Certifications, Résumé, par année. Le résumé est calculé par
+  l'appli : nombre par statut, taux de réussite, **montant généré
+  (travaux terminés seulement)**, à venir, bilan par mois et par
+  client. Après un devis ou une fiche d'intervention, SAM propose la
+  ligne de suivi : accepter, corriger ou refuser (réglage « Ajouter
+  sans demander », éteint par défaut ; ligne ajoutée par SAM marquée,
+  annulable). Un document = une ligne, mise à jour, jamais en double ;
+  un devis ne compte jamais dans le montant généré avant d'être
+  terminé. **Export Excel et PDF** par année, **import Excel** (mêmes
+  colonnes) avec aperçu avant d'accepter. Données dans `data/suivi/`.
+- **Nos produits** : dans **Paramètres > Documents > Nos sites**,
+  déclarez vos sites (adresse, nom, usage vitrine / e-commerce / B2B,
+  prix HT ou TTC). « Ajoute 3 imprimantes au devis » : SAM cherche sur
+  vos sites, montre au plus 5 résultats (nom, prix, prix barré s'il y
+  en a un, site, lien, date de lecture), vous choisissez, la ligne est
+  ajoutée. Le prix est lu par l'appli, jamais inventé par l'IA ; prix
+  HT de vos sites → « Prix unitaire HT », TVA dans les totaux ; si le
+  type de prix est inconnu, SAM demande — jamais de TVA en double.
+  Prix différent sur deux sites : les deux sont montrés. Le stock
+  n'est affiché que s'il est écrit sur la page, sinon « à vérifier ».
+  Le prix gardé dans le devis garde sa date et son lien (dans les
+  données seulement, pas sur le document client) ; un brouillon de
+  plus de 7 jours propose de vérifier les prix. Lecture seule :
+  aucun panier, aucune commande, aucune connexion.
+- En **mode Chat**, les documents sont indisponibles : SAM dit de
+  passer en mode Agent, sans créer de fichier.
+- Les boutons Word / PDF / Excel / dossier portent la **vraie icône
+  Windows** du type de fichier ; si Windows n'en rend pas, l'extension
+  est écrite à la place, jamais un carré vide.

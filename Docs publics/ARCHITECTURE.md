@@ -346,3 +346,41 @@ Lot 15 : `src/bridge_fournisseurs.py` (catalogue fournisseurs en ligne et locaux
   → modèle d'origine + avertissement. Bindings Go `Documents*`
   (`win/app_documents.go`), carte chat Lire/Word/PDF/Ouvrir le dossier,
   lecture du vrai PDF dans l'aperçu existant.
+
+### Volet Documents, suivi annuel, nos produits (lot 18-2, patch A)
+
+- Le volet Documents (page pleine, onglets Documents / Suivi annuel /
+  Tableur réservé au patch B, désactivé) parle au même moteur par le
+  binding Go `DocumentsOutil` (liste blanche de commandes, le frontend
+  ne fournit jamais de chemin ; import suivi par dialogue Windows).
+  Le schéma du formulaire est dérivé des champs du registre et des
+  blocs du modèle effectif : un champ futur de l'éditeur A4 apparaît
+  dans le formulaire sans code. Aperçu tolérant pendant la saisie
+  (totaux blancs si incomplet), génération stricte inchangée.
+- Brouillons (`documents/brouillons/`), clients (`documents/clients.json`)
+  et sites (`documents/sites.json`) : écritures atomiques sous verrou,
+  fichier abîmé mis de côté (`.abime-…`) jamais effacé, conflit deux
+  fenêtres détecté par version. Suppressions et écrasements seulement
+  avec confirmation explicite.
+- `src/tableur_xlsx.py` : écriture/lecture `.xlsx` bibliothèque
+  standard (formules vivantes + valeur calculée, formats, dates),
+  lecture protégée (taille, entrées, XML sans entités). Excel du devis
+  et export du suivi ; import du suivi avec aperçu avant acceptation.
+- Suivi annuel dans `<données>/suivi/` : Travaux, Formations,
+  Certifications ; résumé calculé par le code (montant généré = travaux
+  terminés seulement). Un document = une ligne (identité stable :
+  numéro de base du devis), mise à jour sans écraser les corrections de
+  l'utilisateur ; proposition de SAM après devis/fiche, réglage
+  « Ajouter sans demander » éteint par défaut.
+- Nos produits : recherche en lecture seule sur les sites déclarés par
+  l'utilisateur (aucune adresse dans le code), WooCommerce
+  (`/?s=…&post_type=product`) et boutique statique (`/boutique.html`,
+  `/categories/…`, `/produits/…`), prix lu par le code jamais par
+  l'IA, HT/TTC selon le site (inconnu = question, jamais de TVA en
+  double), stock seulement s'il est écrit. Aucun panier, aucune
+  commande, aucune connexion ; la source du prix (date, lien) vit dans
+  les données du devis, pas sur le document client.
+- Icônes fichier Windows (`win/icones*.go`) : `SHGetFileInfo` par
+  extension (dossier compris), PNG transparent, cache mémoire par
+  extension et palier de taille (net à 100/150/200 %) ; repli
+  extension écrite côté frontend, aucun logo tiers dans le dépôt.

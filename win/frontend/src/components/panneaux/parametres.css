@@ -234,5 +234,34 @@
   .fournisseur-nombres { grid-template-columns: 1fr; }
 }
 
-/* lot 18-1 : section Documents */
+/* lot 18-1/18-2 : section Documents — même style que les autres pages
+   (champs et boutons des cartes fournisseurs), clair et sombre. */
 .documents-vierge { flex-direction: row; align-items: center; }
+.documents-parametres input,
+.documents-parametres select {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.documents-parametres .parametres-champ { margin: 10px 0; }
+.documents-parametres h4 { margin: 18px 0 6px; font-size: 12.5px; }
+.documents-site {
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  padding: 4px 12px 10px;
+  margin: 0 0 10px;
+  background: var(--surface);
+}
+.documents-site-choix {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.documents-site-actions { flex-direction: row; flex-wrap: wrap; }

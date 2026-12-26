@@ -767,3 +767,26 @@ def test_l14d_page_formes_douteuses_accord():
         assert semble_ecriture(code, lang) is True, code
         raison, extrait = analyser_action_sensible(code, lang)
         assert raison == _RAISON_PAGE and extrait, code
+
+
+def test_documents_lectures_et_ecritures_lot18_2():
+    """Lot 18-2 : lectures du volet/suivi/produits sans volet ;
+    écritures (brouillon, suivi, sites) avec accord."""
+    lecture = (
+        "import subprocess, sys\n"
+        "subprocess.run([sys.executable, 'src/documents.py', "
+        "'produits-chercher'], input='{}', text=True)")
+    assert semble_ecriture(lecture) is False
+    for commande in ("liste", "suivi-lire", "formulaire", "sites-lire",
+                     "clients-lister", "brouillons-lister"):
+        code = ("import subprocess, sys\n"
+                "subprocess.run([sys.executable, 'src/documents.py', "
+                f"'{commande}'])")
+        assert semble_ecriture(code) is False, commande
+    for commande in ("creer", "brouillon-ecrire", "suivi-ecrire",
+                     "suivi-supprimer", "suivi-exporter", "sites-ecrire",
+                     "client-supprimer"):
+        code = ("import subprocess, sys\n"
+                "subprocess.run([sys.executable, 'src/documents.py', "
+                f"'{commande}'])")
+        assert semble_ecriture(code) is True, commande

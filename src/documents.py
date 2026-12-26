@@ -11,6 +11,15 @@
     python documents.py logo <chemin>
     python documents.py importer-theme <chemin>
     python documents.py exporter-theme
+    python documents.py formulaire <type>     (champs du volet, depuis le modèle)
+    python documents.py apercu-donnees <type> (HTML, données sur stdin, tolérant)
+    python documents.py liste                 (documents créés, filtres sur stdin)
+    python documents.py brouillon-ecrire|lire|supprimer, brouillons-lister
+    python documents.py clients-lister, client-ecrire|supprimer
+    python documents.py sites-lire, sites-ecrire   (Nos produits)
+    python documents.py produits-chercher, produit-ligne
+    python documents.py suivi-lire|ecrire|supprimer|proposer|accepter
+    python documents.py suivi-exporter, suivi-importer-apercu|accepter
 
 Un modèle est un JSON versionné : thème, société/service/responsable et une
 liste ordonnée de BLOCS génériques (en-tête, titre, informations, encadré,
@@ -43,10 +52,16 @@ import sys
 import tempfile
 import time
 import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
 import uuid
 import zipfile
 
 RACINE = os.path.dirname(os.path.abspath(__file__))
+if RACINE not in sys.path:
+    sys.path.insert(0, RACINE)
+import tableur_xlsx  # noqa: E402  (lot 18-2 : Excel devis et suivi)
 VERSION_MODELE = 1
 CREATE_NO_WINDOW = 0x08000000
 
@@ -124,6 +139,19 @@ def assurer_dossiers(annee=None):
     return base
 
 
+def _remplacer(source, cible):
+    """os.replace, avec reprise : Windows refuse tant qu'un autre processus
+    lit la cible (aperçu, liste, antivirus)."""
+    for essai in range(20):
+        try:
+            os.replace(source, cible)
+            return
+        except PermissionError:
+            if essai == 19:
+                raise
+            time.sleep(0.05)
+
+
 def _ecrire_atomique(chemin, donnees):
     """Écriture atomique : temporaire du même dossier, fsync, remplacement."""
     dossier = os.path.dirname(chemin) or "."
@@ -137,7 +165,7 @@ def _ecrire_atomique(chemin, donnees):
                 os.fsync(f.fileno())
             except OSError:
                 pass
-        os.replace(tmp, chemin)
+        _remplacer(tmp, chemin)
     except Exception:
         try:
             os.unlink(tmp)
@@ -990,6 +1018,64 @@ def _client_nom(d):
     return _texte(client)
 
 
+def normaliser_donnees(donnees):
+    """« client »: "Nom" vaut {"client": {"nom": "Nom"}} (correction
+    18-2, tous les types) : SAM et le formulaire donnent le même document.
+    Modifie et rend le dict."""
+    if isinstance(donnees, dict) and isinstance(donnees.get("client"), str):
+        donnees["client"] = {"nom": donnees["client"].strip()}
+    return donnees
+
+
+def retirer_vides(donnees):
+    """Lignes laissées vides dans le formulaire : elles ne sont jamais
+    imprimées. Modifie et rend le dict."""
+    if not isinstance(donnees, dict):
+        return donnees
+
+    def vide(cle, ligne):
+        if isinstance(ligne, dict):
+            return not any(
+                _texte(v) for k, v in ligne.items()
+                if not isinstance(v, bool)
+                and not (cle == "lignes" and k == "quantite"))
+        return ligne is None or (isinstance(ligne, str) and not ligne.strip())
+
+    for cle, valeur in donnees.items():
+        if isinstance(valeur, list) and not cle.startswith("_"):
+            donnees[cle] = [x for x in valeur if not vide(cle, x)]
+    return donnees
+
+
+def _date_ou_none(valeur, libelle, ctx):
+    """En aperçu (saisie en cours), une date vide ou illisible donne un
+    blanc au lieu d'une erreur ; en génération, l'erreur reste."""
+    try:
+        return analyser_date(valeur, libelle)
+    except Erreur:
+        if ctx.get("apercu"):
+            return None
+        raise
+
+
+def _heure_ou_none(valeur, libelle, ctx):
+    try:
+        return analyser_heure(valeur, libelle)
+    except Erreur:
+        if ctx.get("apercu"):
+            return None
+        raise
+
+
+def _contact_client(client, d):
+    contact = _texte(client.get("contact") or d.get("contact"))
+    telephone = _texte(client.get("telephone"))
+    if telephone and re.sub(r"\D", "", telephone) not in \
+            re.sub(r"\D", "", contact):
+        return ", ".join(x for x in (contact, telephone) if x)
+    return contact
+
+
 def _appareil_nom(a):
     if _texte(a.get("nom")):
         return _texte(a["nom"])
@@ -999,11 +1085,13 @@ def _appareil_nom(a):
 
 def _preparer_devis(d, ctx):
     vierge = ctx["vierge"]
-    date_doc = None if vierge else analyser_date(d.get("date"), "date du devis")
+    date_doc = None if vierge else _date_ou_none(d.get("date"), "date du devis", ctx)
     validite = d.get("validite_jours", 15)
     if isinstance(validite, bool) or not isinstance(validite, (int, float)) \
             or not 0 <= validite <= 3650:
-        raise Erreur("validite_jours : entre 0 et 3650")
+        if not ctx.get("apercu"):
+            raise Erreur("validite_jours : entre 0 et 3650")
+        validite = 15
     calcule = None
     lignes = []
     if vierge:
@@ -1012,8 +1100,17 @@ def _preparer_devis(d, ctx):
         conditions = [{"libelle": lib, "detail": ""} for lib in
                       ("Livraison", "Paiement", "Garantie")]
     else:
-        calcule = calculer_devis(d["lignes"], d.get("tva_pct", 18))
-        for ligne in calcule["lignes"]:
+        try:
+            calcule = calculer_devis(d.get("lignes") or [],
+                                     d.get("tva_pct", 18))
+        except Erreur:
+            if not ctx.get("apercu"):
+                raise
+            calcule = None
+        lignes_brutes = calcule["lignes"] if calcule else [
+            {**l, "total_ht": ""} for l in d.get("lignes") or []
+            if isinstance(l, dict)]
+        for ligne in lignes_brutes:
             designation = [( _texte(ligne.get("designation")), "gras")]
             if _texte(ligne.get("detail")):
                 designation.append((_texte(ligne["detail"]), "gris"))
@@ -1025,9 +1122,9 @@ def _preparer_devis(d, ctx):
                     "Remise " + formater_nombre(ligne["remise"]) + " F CFA",
                     "gris"))
             lignes.append({"designation": designation,
-                           "quantite": ligne["quantite"],
-                           "prix_unitaire": ligne["prix_unitaire"],
-                           "total_ht": ligne["total_ht"]})
+                           "quantite": ligne.get("quantite", ""),
+                           "prix_unitaire": ligne.get("prix_unitaire", ""),
+                           "total_ht": ligne.get("total_ht", "")})
         conditions = [{"libelle": _texte(c.get("libelle")),
                        "detail": _texte(c.get("detail"))}
                       for c in d.get("conditions") or [] if isinstance(c, dict)]
@@ -1035,7 +1132,7 @@ def _preparer_devis(d, ctx):
     valeurs = {
         "sous_titre": _texte(d.get("objet")),
         "client": _client_nom(d),
-        "contact": _texte(client.get("contact") or d.get("contact")),
+        "contact": _contact_client(client, d),
         "adresse": _texte(client.get("adresse") or d.get("adresse")),
         "numero": ctx.get("numero") or "",
         "date": date_fr(date_doc),
@@ -1051,15 +1148,17 @@ def _preparer_devis(d, ctx):
 
 def _preparer_intervention(d, ctx):
     vierge = ctx["vierge"]
-    date_doc = None if vierge else analyser_date(d.get("date"), "date")
+    date_doc = None if vierge else _date_ou_none(d.get("date"), "date", ctx)
     horaires = ""
     if not vierge and d.get("heure_debut") and d.get("heure_fin"):
-        debut = analyser_heure(d["heure_debut"], "heure de début")
-        fin = analyser_heure(d["heure_fin"], "heure de fin")
-        horaires = (f"{heure_fr(debut)} à {heure_fr(fin)} "
-                    f"({duree_fr(duree_minutes(debut, fin))})")
+        debut = _heure_ou_none(d["heure_debut"], "heure de début", ctx)
+        fin = _heure_ou_none(d["heure_fin"], "heure de fin", ctx)
+        if debut is not None and fin is not None:
+            horaires = (f"{heure_fr(debut)} à {heure_fr(fin)} "
+                        f"({duree_fr(duree_minutes(debut, fin))})")
     elif not vierge and d.get("heure_debut"):
-        horaires = heure_fr(analyser_heure(d["heure_debut"], "heure de début"))
+        debut = _heure_ou_none(d["heure_debut"], "heure de début", ctx)
+        horaires = heure_fr(debut) if debut is not None else ""
     if vierge:
         appareils = [{"appareil": "", "serie": "", "etat": ""}
                      for _ in range(2)]
@@ -1107,10 +1206,11 @@ def _preparer_rapport(d, ctx):
     reglages = ctx["reglages"]
     debut = fin = None
     if not vierge:
-        debut = analyser_date(d.get("semaine_debut") or d.get("date_debut"),
-                              "début de semaine")
-        fin = analyser_date(d["semaine_fin"], "fin de semaine") \
-            if d.get("semaine_fin") else debut + datetime.timedelta(days=5)
+        debut = _date_ou_none(d.get("semaine_debut") or d.get("date_debut"),
+                              "début de semaine", ctx)
+        fin = _date_ou_none(d["semaine_fin"], "fin de semaine", ctx) \
+            if d.get("semaine_fin") else \
+            (debut + datetime.timedelta(days=5) if debut else None)
     lignes = [] if vierge else [
         {"jour": _texte(l.get("jour")), "client": _texte(l.get("client")),
          "travail": _texte(l.get("travail")), "statut": _texte(l.get("statut"))}
@@ -1162,22 +1262,26 @@ def _preparer_rapport(d, ctx):
 
 def _preparer_reunion(d, ctx):
     vierge = ctx["vierge"]
-    date_doc = None if vierge else analyser_date(d.get("date"), "date")
+    date_doc = None if vierge else _date_ou_none(d.get("date"), "date", ctx)
     date_valeur = date_fr(date_doc, jour_semaine=True)
     if not vierge and d.get("heure_debut"):
-        debut = analyser_heure(d["heure_debut"], "heure de début")
-        date_valeur += f", {heure_fr(debut)}"
-        if d.get("heure_fin"):
-            date_valeur += f" à {heure_fr(analyser_heure(d['heure_fin'], 'heure de fin'))}"
+        debut = _heure_ou_none(d["heure_debut"], "heure de début", ctx)
+        if debut is not None:
+            date_valeur += f", {heure_fr(debut)}"
+            fin = _heure_ou_none(d["heure_fin"], "heure de fin", ctx) \
+                if d.get("heure_fin") else None
+            if fin is not None:
+                date_valeur += f" à {heure_fr(fin)}"
     prochaine = []
     if vierge:
         prochaine = [{"date": "", "heure": "", "lieu": ""}]
     elif isinstance(d.get("prochaine"), dict) and d["prochaine"]:
         p = d["prochaine"]
         prochaine = [{
-            "date": date_fr(analyser_date(p["date"], "prochaine réunion"),
+            "date": date_fr(_date_ou_none(p["date"], "prochaine réunion", ctx),
                             jour_semaine=True) if p.get("date") else "",
-            "heure": heure_fr(analyser_heure(p["heure"], "heure"))
+            "heure": (heure_fr(h) if (h := _heure_ou_none(
+                p["heure"], "heure", ctx)) is not None else "")
             if p.get("heure") else "",
             "lieu": _texte(p.get("lieu"))}]
     valeurs = {
@@ -1210,7 +1314,7 @@ def _preparer_reunion(d, ctx):
 
 def _preparer_visite(d, ctx):
     vierge = ctx["vierge"]
-    date_doc = None if vierge else analyser_date(d.get("date"), "date")
+    date_doc = None if vierge else _date_ou_none(d.get("date"), "date", ctx)
     personne = _texte(d.get("personne"))
     if personne and _texte(d.get("personne_fonction")):
         personne += ", " + _texte(d["personne_fonction"])
@@ -1303,6 +1407,7 @@ TYPES = {
         "champs": [
             {"cle": "client.nom", "libelle": "Nom du client", "obligatoire": True},
             {"cle": "client.contact", "libelle": "Contact du client"},
+            {"cle": "client.telephone", "libelle": "Téléphone du client"},
             {"cle": "client.adresse", "libelle": "Adresse du client"},
             {"cle": "objet", "libelle": "Objet (sous-titre)"},
             {"cle": "date", "libelle": "Date du devis (AAAA-MM-JJ)",
@@ -2144,12 +2249,12 @@ class _Docx:
         props = []
         if style:
             props.append(f'<w:pStyle w:val="{style}"/>')
+        if garder_suivant:
+            props.append("<w:keepNext/>")
         if numerotation:
             props.append(
                 f"<w:numPr><w:ilvl w:val=\"0\"/>"
                 f'<w:numId w:val="{numerotation}"/></w:numPr>')
-        if garder_suivant:
-            props.append("<w:keepNext/>")
         props.append(f'<w:spacing w:before="{avant}" w:after="{apres}" '
                      f'w:line="276" w:lineRule="auto"/>')
         if align:
@@ -2194,6 +2299,9 @@ class _Docx:
         total = sum(table["colonnes"]) or 100
         largeurs = [max(200, int(largeur_dxa * c / total))
                     for c in table["colonnes"]]
+        # Somme exacte : ni dépassement ni retrait caché.
+        largeurs[-1] = max(200, largeurs[-1]
+                           + largeur_dxa - sum(largeurs))
         bordure = (f'<w:tblBorders>'
                    + "".join(
                        f'<w:{cote} w:val="single" w:sz="4" w:space="0" '
@@ -2205,6 +2313,7 @@ class _Docx:
             bloc["alignement"], "left")
         props = (f'<w:tblPr><w:tblW w:w="{largeur_dxa}" w:type="dxa"/>'
                  f'<w:jc w:val="{align_table}"/>'
+                 f'<w:tblInd w:w="0" w:type="dxa"/>'
                  f'{bordure}<w:tblLayout w:type="fixed"/>'
                  f'<w:tblCellMar><w:top w:w="60" w:type="dxa"/>'
                  f'<w:left w:w="110" w:type="dxa"/>'
@@ -2219,12 +2328,12 @@ class _Docx:
         lignes = []
         for ligne in table["lignes"]:
             row_props = ["<w:cantSplit/>"]
-            if ligne.get("entete"):
-                row_props.append("<w:tblHeader/>")
             if ligne.get("hauteur_mm"):
                 row_props.append(
                     f'<w:trHeight w:val="{int(ligne["hauteur_mm"] * 56.7)}" '
                     f'w:hRule="atLeast"/>')
+            if ligne.get("entete"):
+                row_props.append("<w:tblHeader/>")
             cellules = []
             for j, cellule in enumerate(ligne["cellules"]):
                 span = cellule["span"]
@@ -2315,7 +2424,8 @@ class _Docx:
                 f'w:fill="{_hex(self.theme["fond_encadre"])}"/>'
                 if not self.logo_octets else "")
         return (
-            '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/>'
+            f'<w:tbl><w:tblPr><w:tblW w:w="{self.largeur_contenu}" '
+            'w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>'
             '<w:tblBorders>'
             + "".join(f'<w:{c} w:val="nil" w:sz="0" w:space="0" '
                       f'w:color="auto"/>' for c in
@@ -2367,7 +2477,8 @@ class _Docx:
                         'w:line="20" w:lineRule="exact"/></w:pPr></w:p>'
                         '</w:tc>')
                 self.corps.append(
-                    '<w:tbl><w:tblPr>'
+                    f'<w:tbl><w:tblPr><w:tblW w:w="{self.largeur_contenu}" '
+                    'w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>'
                     '<w:tblBorders>'
                     + "".join(f'<w:{c} w:val="nil" w:sz="0" w:space="0" '
                               f'w:color="auto"/>' for c in
@@ -2446,7 +2557,15 @@ class _Docx:
 <w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
 <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1"/><w:lvlJc w:val="center"/><w:pPr><w:ind w:left="0" w:hanging="0"/></w:pPr></w:lvl></w:abstractNum>
 {nums}</w:numbering>"""
+        parametres_doc = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:defaultTabStop w:val="720"/>
+<w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>
+</w:settings>"""
         rels_doc = [
+            ('rIdSettings', 'settings.xml',
+             'http://schemas.openxmlformats.org/officeDocument/2006/'
+             'relationships/settings'),
             ('rIdStyles', 'styles.xml',
              'http://schemas.openxmlformats.org/officeDocument/2006/'
              'relationships/styles'),
@@ -2486,6 +2605,9 @@ class _Docx:
             + '<Override PartName="/word/document.xml" ContentType="'
               'application/vnd.openxmlformats-officedocument.'
               'wordprocessingml.document.main+xml"/>'
+              '<Override PartName="/word/settings.xml" ContentType="'
+              'application/vnd.openxmlformats-officedocument.'
+              'wordprocessingml.settings+xml"/>'
               '<Override PartName="/word/styles.xml" ContentType="'
               'application/vnd.openxmlformats-officedocument.'
               'wordprocessingml.styles+xml"/>'
@@ -2517,6 +2639,7 @@ class _Docx:
             z.writestr("[Content_Types].xml", content_types)
             z.writestr("_rels/.rels", racine_rels)
             z.writestr("word/document.xml", document)
+            z.writestr("word/settings.xml", parametres_doc)
             z.writestr("word/styles.xml", styles)
             z.writestr("word/numbering.xml", numbering)
             z.writestr("word/footer1.xml", self._pied_xml())
@@ -2584,6 +2707,7 @@ def valider_donnees(type_doc, donnees):
     (prix, n° de série, nom, date)."""
     if not isinstance(donnees, dict):
         raise Erreur("données : objet JSON attendu")
+    retirer_vides(normaliser_donnees(donnees))
     manquants = []
     for champ in TYPES[type_doc]["champs"]:
         if not champ.get("obligatoire"):
@@ -2643,7 +2767,9 @@ def _nom_libre(dossier, base, extensions):
 
 
 def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
-                   dossier_sortie=None, avec_json=True):
+                   dossier_sortie=None, avec_json=True, formats=None):
+    """formats : sous-ensemble de {"word", "pdf", "excel"} (excel : devis
+    seulement). Défaut : Word + PDF, comme au lot 18-1."""
     if type_doc not in TYPES:
         raise Erreur(f"type inconnu : {type_doc} "
                      f"({', '.join(TYPES)})")
@@ -2659,7 +2785,11 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
     elif exemple:
         donnees = copy.deepcopy(info["exemple"])
     else:
-        donnees = copy.deepcopy(donnees or {})
+        donnees = normaliser_donnees(copy.deepcopy(donnees or {}))
+        if formats is None and donnees.get("_formats"):
+            formats = donnees.pop("_formats")
+        else:
+            donnees.pop("_formats", None)
         base_ref = donnees.pop("_base", None) or donnees.pop("base", None)
         if base_ref:
             stocke = _charger_base(base_ref, type_doc)
@@ -2670,7 +2800,8 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                 # adresse) ne doit rester sur le document.
                 ancien = {k: v for k, v in ancien.items()
                           if k not in ("client", "contact", "adresse")}
-            donnees = _fusionner(ancien, nouveau)
+            donnees = normaliser_donnees(_fusionner(
+                normaliser_donnees(copy.deepcopy(ancien)), nouveau))
             version_doc = int(stocke.get("version_doc") or 1) + 1
             numero_base = stocke.get("numero_base") or stocke.get("numero")
             if numero_base:
@@ -2722,13 +2853,30 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
             type_doc, prepare, numero, version_doc)
     else:
         base_nom = nom_base_document(type_doc, prepare, numero, version_doc)
-    extensions = [".docx", ".pdf"] + ([".json"] if avec_json else [])
+    formats = set(formats or ("word", "pdf"))
+    inconnus = formats - {"word", "pdf", "excel"}
+    if inconnus or not formats:
+        raise Erreur("formats : word, pdf et/ou excel attendus")
+    if "excel" in formats and type_doc != "devis":
+        raise Erreur("Excel : seulement pour le devis (suivi : export à part)")
+    extensions = ([".docx"] if "word" in formats else []) \
+        + ([".pdf"] if "pdf" in formats else []) \
+        + ([".xlsx"] if "excel" in formats else []) \
+        + ([".json"] if avec_json else [])
     base_nom = _nom_libre(dossier, base_nom, extensions)
-    chemin_word = os.path.join(dossier, base_nom + ".docx")
-    chemin_pdf = os.path.join(dossier, base_nom + ".pdf")
+    chemin_word = os.path.join(dossier, base_nom + ".docx") \
+        if "word" in formats else None
+    chemin_pdf = os.path.join(dossier, base_nom + ".pdf") \
+        if "pdf" in formats else None
+    chemin_excel = os.path.join(dossier, base_nom + ".xlsx") \
+        if "excel" in formats else None
     chemin_json = os.path.join(dossier, base_nom + ".json") if avec_json \
         else None
-    _ecrire_atomique(chemin_word, generer_docx(modele, prepare, ctx))
+    if chemin_word:
+        _ecrire_atomique(chemin_word, generer_docx(modele, prepare, ctx))
+    if chemin_excel:
+        _ecrire_atomique(chemin_excel,
+                         generer_excel_devis(donnees, prepare, numero))
     if chemin_json:
         _ecrire_json_atomique(chemin_json, {
             "version": VERSION_MODELE, "type": type_doc,
@@ -2742,32 +2890,34 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
             "avertissements": avertissements,
         })
     pdf_erreur = None
-    try:
-        page_html = generer_html(modele, prepare, ctx, inclure_pied=False)
-        fd, tmp_pdf = tempfile.mkstemp(prefix=".marexgen-doc-",
-                                       suffix=".pdf", dir=dossier)
-        os.close(fd)
+    if chemin_pdf:
         try:
-            generer_pdf_document(page_html, tmp_pdf,
-                                 modele["theme"]["marges"],
-                                 ligne_pied(reglages))
-            os.replace(tmp_pdf, chemin_pdf)
-        finally:
-            if os.path.exists(tmp_pdf):
-                os.unlink(tmp_pdf)
-    except Erreur as e:
-        pdf_erreur = str(e)
-        chemin_pdf = None
+            page_html = generer_html(modele, prepare, ctx, inclure_pied=False)
+            fd, tmp_pdf = tempfile.mkstemp(prefix=".marexgen-doc-",
+                                           suffix=".pdf", dir=dossier)
+            os.close(fd)
+            try:
+                generer_pdf_document(page_html, tmp_pdf,
+                                     modele["theme"]["marges"],
+                                     ligne_pied(reglages))
+                os.replace(tmp_pdf, chemin_pdf)
+            finally:
+                if os.path.exists(tmp_pdf):
+                    os.unlink(tmp_pdf)
+        except Erreur as e:
+            pdf_erreur = str(e)
+            chemin_pdf = None
     titre = info["nom"] + (f" {numero}" if numero else "")
     if prepare.get("client_nom"):
         titre += f" — {prepare['client_nom']}"
     carte = {"type": "document", "titre": titre,
-             "pdf": chemin_pdf or "", "word": chemin_word,
-             "dossier": dossier}
+             "pdf": chemin_pdf or "", "word": chemin_word or "",
+             "excel": chemin_excel or "", "dossier": dossier}
     resultat = {
         "type": type_doc, "titre": titre, "numero": numero,
         "version_doc": version_doc,
         "chemin_word": chemin_word, "chemin_pdf": chemin_pdf,
+        "chemin_excel": chemin_excel,
         "chemin_json": chemin_json, "dossier": dossier,
         "carte": ":::carte " + json.dumps(carte, ensure_ascii=False) + " :::",
         "avertissements": avertissements, "notes": notes,
@@ -2776,7 +2926,24 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         resultat["calcule"] = {k: v for k, v in prepare["calcule"].items()
                                if k != "lignes"}
     if pdf_erreur:
-        resultat["note"] = pdf_erreur + " Le Word est créé."
+        resultat["note"] = pdf_erreur + (
+            " Le Word est créé." if chemin_word else "")
+    if not vierge and not exemple:
+        # Clients proposés à la saisie suivante ; suivi annuel proposé
+        # (ou ajouté si le réglage « sans me demander » est actif).
+        try:
+            memoriser_client(donnees)
+        except Erreur as e:
+            avertissements.append(str(e))
+        if type_doc in ("devis", "intervention") and chemin_json:
+            try:
+                resultat["suivi"] = suivi_apres_document(
+                    type_doc, donnees, prepare, numero, chemin_json,
+                    source_id=numero_base or (
+                        re.sub(r"-V\d+$", "", numero) if numero else None)
+                    or base_ref or chemin_json)
+            except Erreur as e:
+                avertissements.append(str(e))
     return resultat
 
 
@@ -2794,6 +2961,1620 @@ def apercu_html(type_doc):
     prepare = TYPES[type_doc]["preparer"](
         copy.deepcopy(TYPES[type_doc]["exemple"]), ctx)
     return generer_html(modele, prepare, ctx, inclure_pied=True)
+
+
+
+# ── lot 18-2 patch A : volet Documents, suivi annuel, nos produits ──────────
+# Le volet (frontend) et SAM passent par les mêmes fonctions et les mêmes
+# données : un document commencé avec SAM s'ouvre dans le volet, et inverse.
+
+def _lire_json_magasin(chemin, defaut, libelle):
+    """Magasin JSON géré par l'appli. Abîmé : mis de côté (jamais effacé),
+    valeurs d'origine, et l'appli le dit (avertissement rendu)."""
+    if not os.path.exists(chemin):
+        return copy.deepcopy(defaut), []
+    try:
+        for essai in range(20):
+            try:
+                with open(chemin, encoding="utf-8") as f:
+                    texte = f.read()
+                break
+            except FileNotFoundError:
+                return copy.deepcopy(defaut), []
+            except UnicodeDecodeError:
+                raise
+            except OSError:
+                # Fichier seulement occupé : jamais pris pour un fichier
+                # abîmé, sinon des données saines partiraient de côté.
+                if essai == 19:
+                    raise Erreur(f"le fichier {libelle} est occupé, "
+                                 "réessaie dans un instant")
+                time.sleep(0.05)
+        brut = json.loads(texte)
+        if not isinstance(brut, type(defaut)):
+            raise ValueError("structure")
+        return brut, []
+    except (ValueError, RecursionError):
+        _mettre_de_cote(chemin)
+        return copy.deepcopy(defaut), [
+            f"Le fichier {libelle} était abîmé : il a été mis de côté "
+            "(pas effacé) et repart à vide."]
+
+
+def _maintenant():
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+# ── formulaire construit depuis le modèle ───────────────────────────────────
+# Le formulaire du volet est dérivé des champs du registre ET des blocs du
+# modèle effectif : un champ ajouté dans l'éditeur A4 (bloc texte, liste,
+# tableau ou information avec une nouvelle clé) y apparaît sans code en plus.
+_GENRES_CHAMP = {
+    "date": "date", "semaine_debut": "date", "semaine_fin": "date",
+    "heure_debut": "heure", "heure_fin": "heure",
+    "validite_jours": "nombre", "tva_pct": "nombre",
+    "probleme": "texte_long", "suggestions": "texte_long",
+    "besoin": "texte_long", "conclusion": "texte_long",
+    "objet": "texte_long", "decision_attendue": "texte_long",
+}
+_LISTES_TEXTE = {"decisions", "constats", "a_faire"}
+# Colonnes du formulaire par tableau connu (le bloc donne libellés et
+# formats ; on ajoute les colonnes de saisie absentes du document imprimé,
+# ex. détail et remise du devis). Les clés inconnues d'une ligne (marque,
+# modèle, source du prix…) sont gardées telles quelles par le volet.
+_COLONNES_SUPPLEMENTAIRES = {
+    "lignes": [
+        {"cle": "detail", "libelle": "Détail", "genre": "texte"},
+        {"cle": "remise_pct", "libelle": "Remise %", "genre": "nombre"},
+    ],
+    "appareils": [
+        {"cle": "marque", "libelle": "Marque", "genre": "texte"},
+        {"cle": "modele", "libelle": "Modèle", "genre": "texte"},
+    ],
+}
+_CLES_TABLEAU_RENOMMEES = {"appareil": "nom"}
+_SOURCES_NON_SAISIES = {"resume", "resultat"}  # calculées ou champs simples
+
+
+def formulaire_document(type_doc):
+    """Schéma du formulaire du volet pour un type, depuis le modèle."""
+    if type_doc not in TYPES:
+        raise Erreur(f"type inconnu : {type_doc}")
+    assurer_dossiers()
+    reglages, avertissements = lire_reglages()
+    modele, avert_modele = lire_modele(type_doc, reglages)
+    avertissements += avert_modele
+    info = TYPES[type_doc]
+    champs, vus = [], set()
+    for champ in info["champs"]:
+        cle = champ["cle"]
+        libelle = re.sub(r"\s*\((?:AAAA|HH|défaut)[^)]*\)\s*$", "",
+                         champ["libelle"]).strip()
+        if cle in _LISTES_TEXTE:
+            champs.append({"cle": cle, "libelle": libelle, "genre": "liste",
+                           "obligatoire": bool(champ.get("obligatoire"))})
+            vus.add(cle)
+        elif cle == "resultat":
+            champs.append({"cle": "resultat.etat", "libelle": "Résultat",
+                           "genre": "texte", "obligatoire": False})
+            champs.append({"cle": "resultat.detail",
+                           "libelle": "Détail du résultat",
+                           "genre": "texte_long", "obligatoire": False})
+            vus.add(cle)
+        elif cle == "prochaine":
+            for sous, lib, genre in (("date", "Prochaine réunion (date)",
+                                      "date"),
+                                     ("heure", "Heure", "heure"),
+                                     ("lieu", "Lieu", "texte")):
+                champs.append({"cle": f"prochaine.{sous}", "libelle": lib,
+                               "genre": genre, "obligatoire": False})
+            vus.add(cle)
+        elif cle in ("lignes", "conditions", "appareils", "travaux",
+                     "pieces", "actions", "dossiers", "blocages"):
+            continue                    # tableaux : depuis les blocs
+        else:
+            genre = _GENRES_CHAMP.get(cle.rsplit(".", 1)[-1], "texte")
+            champs.append({"cle": cle, "libelle": libelle, "genre": genre,
+                           "obligatoire": bool(champ.get("obligatoire"))})
+            vus.add(cle)
+    tableaux = []
+    for bloc in modele["blocs"]:
+        if not bloc.get("visible", True):
+            continue
+        genre, source = bloc["genre"], bloc.get("source")
+        if genre == "tableau" and source and source not in _SOURCES_NON_SAISIES:
+            colonnes = []
+            for c in bloc.get("champs") or []:
+                cle = _CLES_TABLEAU_RENOMMEES.get(c.get("cle"), c.get("cle"))
+                if not cle:
+                    continue
+                fmt = c.get("format", "texte")
+                colonnes.append({
+                    "cle": cle, "libelle": c["libelle"],
+                    "genre": "calcule" if cle == "total_ht"
+                    else "nombre" if fmt in ("nombre", "montant")
+                    else "texte"})
+            for extra in _COLONNES_SUPPLEMENTAIRES.get(source, []):
+                if extra["cle"] not in {c["cle"] for c in colonnes}:
+                    colonnes.append(dict(extra))
+            obligatoire = any(
+                ch["cle"] == source and ch.get("obligatoire")
+                for ch in info["champs"])
+            tableaux.append({"cle": source,
+                             "libelle": bloc.get("titre") or {
+                                 "lignes": "Lignes du devis",
+                                 "conditions": "Conditions",
+                                 "appareils": "Appareils",
+                                 "pieces": "Pièces utilisées",
+                                 "actions": "Actions à faire",
+                                 "dossiers": "Dossiers",
+                                 "blocages": "Points bloqués",
+                             }.get(source, source),
+                             "colonnes": colonnes,
+                             "obligatoire": obligatoire})
+            vus.add(source)
+        elif genre in ("liste", "cases") and source and source not in vus:
+            if genre == "cases":
+                tableaux.append({
+                    "cle": source, "libelle": bloc.get("titre") or source,
+                    "colonnes": [{"cle": "texte", "libelle": "Travail",
+                                  "genre": "texte"},
+                                 {"cle": "fait", "libelle": "Fait",
+                                  "genre": "case"}],
+                    "obligatoire": any(
+                        ch["cle"] == source and ch.get("obligatoire")
+                        for ch in info["champs"])})
+            else:
+                champs.append({"cle": source,
+                               "libelle": bloc.get("titre") or source,
+                               "genre": "liste", "obligatoire": False})
+            vus.add(source)
+        elif genre in ("texte", "encadre") and source and source not in vus:
+            champs.append({"cle": source,
+                           "libelle": bloc.get("titre") or source,
+                           "genre": "texte_long", "obligatoire": False})
+            vus.add(source)
+        elif genre == "informations":
+            # Champ d'information ajouté dans l'éditeur : saisie texte,
+            # valeur reprise dans l'aperçu et le document (voir
+            # apercu_donnees : les clés scalaires inconnues passent).
+            for c in bloc.get("champs") or []:
+                cle = c.get("cle")
+                if cle and cle not in vus and cle not in (
+                        "client", "numero", "date", "valable_jusquau",
+                        "contact", "adresse", "horaires", "redige_par",
+                        "email_responsable", "service", "semaine", "site",
+                        "demande_par", "technicien", "lieu", "presents",
+                        "absents", "personne", "equipe", "objet"):
+                    champs.append({"cle": cle, "libelle": c["libelle"],
+                                   "genre": "texte", "obligatoire": False})
+                    vus.add(cle)
+    return {"type": type_doc, "nom": info["nom"], "champs": champs,
+            "tableaux": tableaux, "avertissements": avertissements}
+
+
+def apercu_donnees(type_doc, donnees):
+    """Aperçu A4 pendant la saisie : tolérant (champs vides ou illisibles
+    = blancs), mêmes blocs que le PDF. Rend aussi les obligatoires vides
+    et les totaux calculés par le code (devis)."""
+    if type_doc not in TYPES:
+        raise Erreur(f"type inconnu : {type_doc}")
+    assurer_dossiers()
+    reglages, avertissements = lire_reglages()
+    modele, avert_modele = lire_modele(type_doc, reglages)
+    avertissements += avert_modele
+    donnees = donnees or {}
+    saisies = bool(donnees.get("lignes"))
+    donnees = retirer_vides(normaliser_donnees(copy.deepcopy(donnees)))
+    donnees.pop("_formats", None)
+    base_ref = donnees.pop("_base", None) or donnees.pop("base", None)
+    numero = None
+    if base_ref:
+        try:
+            stocke = _charger_base(base_ref, type_doc)
+            numero = stocke.get("numero")
+        except Erreur:
+            numero = None
+    ctx = {"reglages": reglages, "vierge": False, "exemple": False,
+           "apercu": True, "numero": numero,
+           "titre_doc": TYPES[type_doc]["nom"]}
+    prepare = TYPES[type_doc]["preparer"](donnees, ctx)
+    # Champs ajoutés dans l'éditeur : valeur scalaire reprise telle quelle.
+    for cle, valeur in donnees.items():
+        if cle not in prepare["valeurs"] and isinstance(
+                valeur, (str, int, float)):
+            prepare["valeurs"][cle] = _texte(valeur)
+    manquants = []
+    for champ in TYPES[type_doc]["champs"]:
+        if not champ.get("obligatoire"):
+            continue
+        valeur = _valeur_chemin(donnees, champ["cle"])
+        if valeur is None or (isinstance(valeur, str) and not valeur.strip()) \
+                or (isinstance(valeur, list) and not valeur):
+            manquants.append(champ["cle"])
+    if type_doc == "devis":
+        # Toutes les lignes vides : montrer la première à remplir.
+        lignes = donnees.get("lignes") or []
+        if not lignes and saisies:
+            manquants = [m for m in manquants if m != "lignes"]
+            lignes = [{}]
+        for i, ligne in enumerate(lignes):
+            if not isinstance(ligne, dict) \
+                    or not _texte(ligne.get("designation")):
+                manquants.append(f"lignes.{i}.designation")
+            elif ligne.get("prix_unitaire") in (None, ""):
+                manquants.append(f"lignes.{i}.prix_unitaire")
+    calcule = prepare.get("calcule")
+    return {"html": generer_html(modele, prepare, ctx, inclure_pied=True),
+            "manquants": manquants,
+            "calcule": {k: v for k, v in calcule.items() if k != "lignes"}
+            if calcule and (type_doc != "devis" or donnees.get("lignes"))
+            else None,
+            "avertissements": avertissements}
+
+
+# ── brouillons (sauvegarde automatique, reprise après fermeture brutale) ────
+def _dossier_brouillons():
+    return os.path.join(dossier_documents(), "brouillons")
+
+
+def _chemin_brouillon(brouillon_id):
+    if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", str(brouillon_id or "")):
+        raise Erreur("brouillon introuvable")
+    return os.path.join(_dossier_brouillons(), brouillon_id + ".json")
+
+
+def brouillon_ecrire(brut):
+    """Écrit le brouillon (atomique, sous verrou). Deux fenêtres sur le
+    même brouillon : la version connue doit correspondre, sinon conflit
+    rendu au volet (recharger ou écraser en connaissance de cause)."""
+    if not isinstance(brut, dict) or brut.get("type") not in TYPES:
+        raise Erreur("brouillon : type inconnu")
+    assurer_dossiers()
+    brouillon_id = brut.get("id") or uuid.uuid4().hex
+    chemin = _chemin_brouillon(brouillon_id)
+    with _VerrouFichier(chemin):
+        actuel, avertissements = _lire_json_magasin(
+            chemin, {}, "du brouillon")
+        version_connue = brut.get("version_connue")
+        if actuel and version_connue is not None \
+                and int(actuel.get("version") or 0) != int(version_connue) \
+                and not brut.get("ecraser"):
+            return {"conflit": True, "brouillon": actuel,
+                    "avertissements": avertissements}
+        brouillon = {
+            "id": brouillon_id, "type": brut["type"],
+            "donnees": normaliser_donnees(
+                copy.deepcopy(brut.get("donnees") or {})),
+            "base": brut.get("base") or "",
+            "version": int(actuel.get("version") or 0) + 1,
+            "cree_le": actuel.get("cree_le") or _maintenant(),
+            "modifie_le": _maintenant(),
+        }
+        _ecrire_json_atomique(chemin, brouillon)
+    return {"brouillon": brouillon, "avertissements": avertissements}
+
+
+def brouillon_lire(brouillon_id):
+    chemin = _chemin_brouillon(brouillon_id)
+    brouillon, avertissements = _lire_json_magasin(chemin, {}, "du brouillon")
+    if not brouillon:
+        raise Erreur("brouillon introuvable")
+    return {"brouillon": brouillon, "avertissements": avertissements,
+            "prix_a_verifier": prix_a_verifier(brouillon.get("donnees") or {})}
+
+
+def brouillons_lister():
+    assurer_dossiers()
+    brouillons, avertissements = [], []
+    dossier = _dossier_brouillons()
+    for nom in sorted(os.listdir(dossier)) if os.path.isdir(dossier) else []:
+        if not nom.endswith(".json") or nom.startswith("Exemple_"):
+            continue
+        brouillon, avert = _lire_json_magasin(
+            os.path.join(dossier, nom), {}, "du brouillon")
+        avertissements += avert
+        if brouillon.get("type") in TYPES:
+            donnees = brouillon.get("donnees") or {}
+            brouillons.append({
+                "id": brouillon["id"], "type": brouillon["type"],
+                "nom_type": TYPES[brouillon["type"]]["nom"],
+                "client": _client_nom(donnees),
+                "objet": _texte(donnees.get("objet")),
+                "modifie_le": brouillon.get("modifie_le") or "",
+                "base": brouillon.get("base") or "",
+            })
+    brouillons.sort(key=lambda b: b["modifie_le"], reverse=True)
+    return {"brouillons": brouillons, "avertissements": avertissements}
+
+
+def brouillon_supprimer(brut):
+    if not isinstance(brut, dict) or not brut.get("confirme"):
+        raise Erreur("suppression du brouillon : accord demandé")
+    chemin = _chemin_brouillon(brut.get("id"))
+    try:
+        os.unlink(chemin)
+    except OSError:
+        raise Erreur("brouillon introuvable")
+    return {"supprime": True}
+
+
+def prix_a_verifier(donnees):
+    """Lignes de devis dont le prix lu sur un site date de plus de 7 jours
+    (proposer de vérifier à la réouverture du brouillon)."""
+    a_verifier = []
+    limite = datetime.date.today() - datetime.timedelta(days=7)
+    for i, ligne in enumerate(donnees.get("lignes") or []):
+        if not isinstance(ligne, dict):
+            continue
+        source = ligne.get("source_prix")
+        if not isinstance(source, dict) or not source.get("date"):
+            continue
+        try:
+            jour = analyser_date(str(source["date"])[:10], "date du prix")
+        except Erreur:
+            continue
+        if jour < limite:
+            a_verifier.append({"ligne": i,
+                               "designation": _texte(ligne.get("designation")),
+                               "date": jour.isoformat(),
+                               "lien": _texte(source.get("lien")),
+                               "site": _texte(source.get("site"))})
+    return a_verifier
+
+
+# ── liste des documents créés ───────────────────────────────────────────────
+def liste_documents(filtres=None):
+    """Documents créés (Word/PDF/Excel + JSON de données), plus récents
+    d'abord. Filtres : recherche, type, client, année."""
+    assurer_dossiers()
+    filtres = filtres or {}
+    documents, avertissements = [], []
+    base = dossier_documents()
+    for type_doc, info in TYPES.items():
+        dossier_type = os.path.join(base, info["dossier"])
+        if not os.path.isdir(dossier_type):
+            continue
+        for annee in sorted(os.listdir(dossier_type), reverse=True):
+            dossier = os.path.join(dossier_type, annee)
+            if not os.path.isdir(dossier):
+                continue
+            for nom in sorted(os.listdir(dossier)):
+                if not nom.endswith(".json"):
+                    continue
+                chemin_json = os.path.join(dossier, nom)
+                try:
+                    with open(chemin_json, encoding="utf-8") as f:
+                        stocke = json.load(f)
+                except Exception:
+                    avertissements.append(
+                        f"Document illisible (données abîmées) : {nom}")
+                    continue
+                if stocke.get("exemple") or stocke.get("type") != type_doc:
+                    continue
+                donnees = normaliser_donnees(
+                    copy.deepcopy(stocke.get("donnees") or {}))
+                racine = chemin_json[:-5]
+                chemins = {ext: racine + ext for ext in
+                           (".docx", ".pdf", ".xlsx")
+                           if os.path.exists(racine + ext)}
+                date_doc = _texte(donnees.get("date")
+                                  or donnees.get("semaine_debut"))
+                titre = info["nom"]
+                if stocke.get("numero"):
+                    titre += f" {stocke['numero']}"
+                if _client_nom(donnees):
+                    titre += f" — {_client_nom(donnees)}"
+                documents.append({
+                    "type": type_doc, "nom_type": info["nom"],
+                    "titre": titre, "client": _client_nom(donnees),
+                    "objet": _texte(donnees.get("objet")),
+                    "date": date_doc,
+                    "annee": int(annee) if annee.isdigit() else None,
+                    "numero": stocke.get("numero") or "",
+                    "version_doc": stocke.get("version_doc") or 1,
+                    "cree_le": stocke.get("cree_le") or "",
+                    "chemin_json": chemin_json,
+                    "chemin_word": chemins.get(".docx", ""),
+                    "chemin_pdf": chemins.get(".pdf", ""),
+                    "chemin_excel": chemins.get(".xlsx", ""),
+                    "dossier": dossier,
+                })
+    documents.sort(key=lambda d: (d["date"], d["cree_le"]), reverse=True)
+    recherche = _cle_registre(filtres.get("recherche") or "")
+    if recherche:
+        documents = [d for d in documents if recherche in _cle_registre(
+            f"{d['titre']} {d['objet']} {d['numero']}")]
+    if filtres.get("type"):
+        documents = [d for d in documents if d["type"] == filtres["type"]]
+    if filtres.get("client"):
+        documents = [d for d in documents
+                     if _cle_registre(d["client"])
+                     == _cle_registre(filtres["client"])]
+    if filtres.get("annee"):
+        documents = [d for d in documents
+                     if d["annee"] == int(filtres["annee"])]
+    clients = sorted({d["client"] for d in documents if d["client"]})
+    annees = sorted({d["annee"] for d in documents if d["annee"]},
+                    reverse=True)
+    return {"documents": documents, "clients": clients, "annees": annees,
+            "types": [{"type": t, "nom": i["nom"]} for t, i in TYPES.items()],
+            "avertissements": avertissements}
+
+
+def document_ouvrir(chemin_json):
+    """Données d'un document créé, pour Modifier (nouvelle version) ou
+    Dupliquer (copie sans numéro) dans le volet."""
+    reel = os.path.realpath(str(chemin_json or ""))
+    base_docs = os.path.realpath(dossier_documents())
+    if not reel.startswith(base_docs + os.sep) or not reel.endswith(".json"):
+        raise Erreur("document introuvable dans les documents")
+    try:
+        with open(reel, encoding="utf-8") as f:
+            stocke = json.load(f)
+    except Exception:
+        raise Erreur("document illisible")
+    if stocke.get("type") not in TYPES or stocke.get("exemple"):
+        raise Erreur("document introuvable dans les documents")
+    donnees = normaliser_donnees(copy.deepcopy(stocke.get("donnees") or {}))
+    return {"type": stocke["type"], "donnees": donnees, "base": reel,
+            "numero": stocke.get("numero") or "",
+            "prix_a_verifier": prix_a_verifier(donnees)}
+
+
+# ── clients (proposés à la saisie suivante) ─────────────────────────────────
+def _chemin_clients():
+    return os.path.join(dossier_documents(), "clients.json")
+
+
+def clients_lister():
+    assurer_dossiers()
+    magasin, avertissements = _lire_json_magasin(
+        _chemin_clients(), {"clients": []}, "des clients")
+    clients = [c for c in magasin.get("clients") or []
+               if isinstance(c, dict) and c.get("nom")]
+    clients.sort(key=lambda c: _cle_registre(c["nom"]))
+    return {"clients": clients, "avertissements": avertissements}
+
+
+def _valider_client(brut):
+    if not isinstance(brut, dict):
+        raise Erreur("client : objet attendu")
+    client = {}
+    for cle, maxi in (("nom", 200), ("contact", 200), ("telephone", 60),
+                      ("adresse", 300)):
+        valeur = brut.get(cle) or ""
+        if not isinstance(valeur, str) or len(valeur) > maxi:
+            raise Erreur(f"client.{cle} : texte trop long")
+        client[cle] = valeur.strip()
+    if not client["nom"]:
+        raise Erreur("client : nom manquant")
+    if brut.get("id"):
+        client["id"] = str(brut["id"])[:64]
+    return client
+
+
+def client_ecrire(brut):
+    assurer_dossiers()
+    client = _valider_client(brut)
+    chemin = _chemin_clients()
+    with _VerrouFichier(chemin):
+        magasin, avertissements = _lire_json_magasin(
+            chemin, {"clients": []}, "des clients")
+        clients = magasin.get("clients") or []
+        cle = _cle_registre(client["nom"])
+        for i, existant in enumerate(clients):
+            if (client.get("id") and existant.get("id") == client["id"]) \
+                    or _cle_registre(existant.get("nom")) == cle:
+                client["id"] = existant.get("id") or uuid.uuid4().hex
+                # Ne pas effacer un champ connu avec un champ vide.
+                for champ in ("contact", "telephone", "adresse"):
+                    if not client[champ]:
+                        client[champ] = existant.get(champ) or ""
+                client["modifie_le"] = _maintenant()
+                clients[i] = client
+                break
+        else:
+            client["id"] = client.get("id") or uuid.uuid4().hex
+            client["modifie_le"] = _maintenant()
+            clients.append(client)
+        _ecrire_json_atomique(chemin, {"version": 1, "clients": clients})
+    return {"client": client, "avertissements": avertissements}
+
+
+def client_supprimer(brut):
+    if not isinstance(brut, dict) or not brut.get("confirme"):
+        raise Erreur("suppression du client : accord demandé")
+    chemin = _chemin_clients()
+    with _VerrouFichier(chemin):
+        magasin, _ = _lire_json_magasin(chemin, {"clients": []}, "des clients")
+        avant = magasin.get("clients") or []
+        clients = [c for c in avant if c.get("id") != brut.get("id")]
+        if len(clients) == len(avant):
+            raise Erreur("client introuvable")
+        _ecrire_json_atomique(chemin, {"version": 1, "clients": clients})
+    return {"supprime": True}
+
+
+def memoriser_client(donnees):
+    """Après génération : le client est proposé à la saisie suivante."""
+    client = donnees.get("client")
+    if isinstance(client, dict) and _texte(client.get("nom")):
+        client_ecrire({k: _texte(client.get(k)) for k in
+                       ("nom", "contact", "telephone", "adresse")})
+
+
+# ── Excel du devis (formules vivantes) ──────────────────────────────────────
+def generer_excel_devis(donnees, prepare, numero):
+    calcule = prepare.get("calcule") or {"lignes": [], "total_ht": 0,
+                                         "tva_pct": 18, "montant_tva": 0,
+                                         "total_ttc": 0}
+    lignes = [
+        [{"v": "Devis " + (numero or ""), "gras": True}],
+        ["Client", _client_nom(donnees)],
+        ["Date", _texte(donnees.get("date"))],
+        ["Objet", _texte(donnees.get("objet"))],
+        [],
+        [{"v": "Désignation", "gras": True},
+         {"v": "Détail", "gras": True},
+         {"v": "Quantité", "gras": True},
+         {"v": "Prix unitaire HT", "gras": True},
+         {"v": "Remise %", "gras": True},
+         {"v": "Total HT", "gras": True}],
+    ]
+    premiere = len(lignes) + 1
+    for i, ligne in enumerate(calcule["lignes"]):
+        r = premiere + i
+        remise_pct, remise = 0, 0
+        if ligne.get("remise_pct") not in (None, ""):
+            remise_pct = float(_decimal(ligne["remise_pct"], "remise"))
+        elif ligne.get("remise") not in (None, ""):
+            remise = _decimal(ligne["remise"], "remise")
+        lignes.append([
+            _texte(ligne.get("designation")),
+            _texte(ligne.get("detail")),
+            {"v": ligne["quantite"], "fmt": "nombre"},
+            {"v": ligne["prix_unitaire"], "fmt": "montant"},
+            {"v": remise_pct, "fmt": "nombre"},
+            {"v": ligne["total_ht"], "fmt": "montant",
+             "f": f"ROUND(C{r}*D{r}-{remise},0)" if remise else
+                  f"ROUND(C{r}*D{r}*(1-E{r}/100),0)"},
+        ])
+    derniere = premiere + len(calcule["lignes"]) - 1
+    r_ht = derniere + 2
+    lignes += [
+        [],
+        ["", "", "", "", {"v": "Total HT", "gras": True},
+         {"v": calcule["total_ht"], "fmt": "montant", "gras": True,
+          "f": f"SUM(F{premiere}:F{derniere})"}],
+        ["", "", "", "",
+         {"v": f"TVA {formater_nombre(calcule['tva_pct'])} %", "gras": True},
+         {"v": calcule["montant_tva"], "fmt": "montant", "gras": True,
+          "f": f"ROUND(F{r_ht}*{calcule['tva_pct']}/100,0)"}],
+        ["", "", "", "", {"v": "Total TTC", "gras": True},
+         {"v": calcule["total_ttc"], "fmt": "montant", "gras": True,
+          "f": f"F{r_ht}+F{r_ht + 1}"}],
+    ]
+    return tableur_xlsx.ecrire_classeur([{
+        "nom": "Devis", "lignes": lignes,
+        "largeurs": [44, 34, 12, 18, 12, 18], "figer": 6}])
+
+
+# ── suivi annuel (data/suivi/) ──────────────────────────────────────────────
+STATUTS_TRAVAIL = ("À faire", "En cours", "Terminé", "Bloqué")
+REUSSITES = ("Réussi", "Partiel", "Échec")
+STATUTS_FORMATION = ("À faire", "En cours", "Terminé", "Bloqué")
+STATUTS_CERTIFICATION = ("À faire", "En cours", "Obtenue", "Expirée")
+
+SUIVI_CHAMPS = {
+    "travaux": ("date", "client", "travail", "statut", "montant",
+                "reussite", "probleme", "solution", "type", "numero_devis",
+                "document"),
+    "formations": ("date", "formation", "organisme", "statut", "heures",
+                   "appris"),
+    "certifications": ("nom", "organisme", "statut", "date_obtenue",
+                       "date_expiration", "score"),
+}
+SUIVI_LIBELLES = {
+    "travaux": ("Date", "Client", "Travail", "Statut", "Montant",
+                "Réussite", "Problème rencontré", "Solution", "Type",
+                "N° de devis", "Document lié"),
+    "formations": ("Date", "Formation", "Organisme", "Statut", "Heures",
+                   "Ce qui a été appris"),
+    "certifications": ("Nom", "Organisme", "Statut", "Date obtenue",
+                       "Date d'expiration", "Score"),
+}
+SUIVI_DEFAUT = {"version": 1, "reglages": {"ajouter_sans_demander": False},
+                "travaux": [], "formations": [], "certifications": []}
+
+
+def dossier_suivi():
+    return os.path.join(dossier_donnees(), "suivi")
+
+
+def _chemin_suivi():
+    return os.path.join(dossier_suivi(), "suivi.json")
+
+
+def _lire_suivi():
+    os.makedirs(dossier_suivi(), exist_ok=True)
+    magasin, avertissements = _lire_json_magasin(
+        _chemin_suivi(), SUIVI_DEFAUT, "du suivi")
+    for genre in SUIVI_CHAMPS:
+        if not isinstance(magasin.get(genre), list):
+            magasin[genre] = []
+    if not isinstance(magasin.get("reglages"), dict):
+        magasin["reglages"] = {"ajouter_sans_demander": False}
+    return magasin, avertissements
+
+
+def _ecrire_suivi(magasin):
+    os.makedirs(dossier_suivi(), exist_ok=True)
+    _ecrire_json_atomique(_chemin_suivi(), magasin)
+
+
+def _annee_ligne(genre, ligne):
+    for cle in ("date", "date_obtenue", "date_expiration"):
+        valeur = _texte(ligne.get(cle))
+        if len(valeur) >= 4 and valeur[:4].isdigit():
+            return int(valeur[:4])
+    # Sans date (certification à passer, travail à planifier) : année en
+    # cours, sinon la ligne n'apparaîtrait nulle part.
+    return datetime.date.today().year
+
+
+def _valider_ligne_suivi(genre, brut):
+    if genre not in SUIVI_CHAMPS or not isinstance(brut, dict):
+        raise Erreur("suivi : genre inconnu")
+    ligne = {}
+    for cle in SUIVI_CHAMPS[genre]:
+        valeur = brut.get(cle)
+        if cle in ("montant", "heures", "score"):
+            if valeur in (None, ""):
+                ligne[cle] = ""
+            else:
+                nombre = _decimal(valeur, cle)
+                ligne[cle] = int(nombre) if nombre == nombre.to_integral_value() \
+                    else float(nombre)
+        elif cle.startswith("date"):
+            texte = _texte(valeur)
+            if texte:
+                texte = analyser_date(texte, cle).isoformat()
+            ligne[cle] = texte
+        else:
+            if valeur is not None and not isinstance(valeur, str):
+                valeur = str(valeur)
+            ligne[cle] = (valeur or "").strip()[:1000]
+    statuts = {"travaux": STATUTS_TRAVAIL, "formations": STATUTS_FORMATION,
+               "certifications": STATUTS_CERTIFICATION}[genre]
+    if ligne.get("statut") and ligne["statut"] not in statuts:
+        raise Erreur(f"statut inconnu : « {ligne['statut']} » "
+                     f"({', '.join(statuts)})")
+    if genre == "travaux" and ligne.get("reussite") \
+            and ligne["reussite"] not in REUSSITES:
+        raise Erreur(f"réussite inconnue : « {ligne['reussite']} »")
+    ligne["id"] = str(brut.get("id") or uuid.uuid4().hex)[:64]
+    ligne["par_sam"] = bool(brut.get("par_sam"))
+    ligne["source_document"] = _texte(brut.get("source_document"))[:500]
+    return ligne
+
+
+def resume_suivi(magasin, annee):
+    """Résumé calculé par le code, jamais par l'IA."""
+    travaux = [l for l in magasin["travaux"]
+               if _annee_ligne("travaux", l) == annee]
+    formations = [l for l in magasin["formations"]
+                  if _annee_ligne("formations", l) == annee]
+    certifications = [l for l in magasin["certifications"]
+                      if _annee_ligne("certifications", l) == annee]
+    par_statut = {s: 0 for s in STATUTS_TRAVAIL}
+    for ligne in travaux:
+        if ligne.get("statut") in par_statut:
+            par_statut[ligne["statut"]] += 1
+    termines = [l for l in travaux if l.get("statut") == "Terminé"]
+    juges = [l for l in termines if l.get("reussite") in REUSSITES]
+    reussis = [l for l in juges if l["reussite"] == "Réussi"]
+    # Un devis ne compte comme montant généré que travail terminé.
+    genere = sum(int(l["montant"]) for l in termines
+                 if isinstance(l.get("montant"), (int, float)))
+    a_venir = sum(int(l["montant"]) for l in travaux
+                  if l.get("statut") in ("À faire", "En cours")
+                  and isinstance(l.get("montant"), (int, float)))
+    par_mois = []
+    for mois in range(1, 13):
+        du_mois = [l for l in travaux
+                   if _texte(l.get("date"))[5:7] == f"{mois:02d}"]
+        par_mois.append({
+            "mois": MOIS_FR[mois - 1], "nombre": len(du_mois),
+            "genere": sum(int(l["montant"]) for l in du_mois
+                          if l.get("statut") == "Terminé"
+                          and isinstance(l.get("montant"), (int, float)))})
+    par_client = {}
+    for ligne in travaux:
+        client = _texte(ligne.get("client")) or "Sans client"
+        bilan = par_client.setdefault(
+            client, {"client": client, "nombre": 0, "genere": 0,
+                     "a_venir": 0})
+        bilan["nombre"] += 1
+        if isinstance(ligne.get("montant"), (int, float)):
+            if ligne.get("statut") == "Terminé":
+                bilan["genere"] += int(ligne["montant"])
+            elif ligne.get("statut") in ("À faire", "En cours"):
+                bilan["a_venir"] += int(ligne["montant"])
+    aujourdhui = datetime.date.today()
+    expirees = bientot = 0
+    for ligne in magasin["certifications"]:
+        if not ligne.get("date_expiration"):
+            continue
+        try:
+            expiration = analyser_date(ligne["date_expiration"],
+                                       "expiration")
+        except Erreur:
+            continue
+        if expiration < aujourdhui:
+            expirees += 1
+        elif expiration <= aujourdhui + datetime.timedelta(days=60):
+            bientot += 1
+    return {
+        "annee": annee, "par_statut": par_statut,
+        "nombre_travaux": len(travaux),
+        "taux_reussite": round(100 * len(reussis) / len(juges))
+        if juges else None,
+        "montant_genere": genere, "montant_a_venir": a_venir,
+        "par_mois": par_mois,
+        "par_client": sorted(par_client.values(),
+                             key=lambda b: -b["genere"]),
+        "formations": len(formations),
+        "heures_formation": sum(l["heures"] for l in formations
+                                if isinstance(l.get("heures"), (int, float))),
+        "certifications": len(certifications),
+        "certifications_expirees": expirees,
+        "certifications_bientot": bientot,
+    }
+
+
+def suivi_lire(annee=None):
+    magasin, avertissements = _lire_suivi()
+    annee = int(annee or datetime.date.today().year)
+    annees = sorted({a for genre in SUIVI_CHAMPS
+                     for l in magasin[genre]
+                     if (a := _annee_ligne(genre, l))} | {annee},
+                    reverse=True)
+    return {
+        "annee": annee, "annees": annees,
+        "reglages": magasin["reglages"],
+        "travaux": [l for l in magasin["travaux"]
+                    if _annee_ligne("travaux", l) == annee],
+        "formations": [l for l in magasin["formations"]
+                       if _annee_ligne("formations", l) == annee],
+        "certifications": [l for l in magasin["certifications"]
+                           if _annee_ligne("certifications", l) == annee],
+        "resume": resume_suivi(magasin, annee),
+        "avertissements": avertissements,
+    }
+
+
+def suivi_ecrire(brut):
+    """Ajoute ou met à jour une ligne. Pas de doublon : même id, ou même
+    document source, = même ligne mise à jour."""
+    if not isinstance(brut, dict):
+        raise Erreur("suivi : objet attendu")
+    genre = brut.get("genre")
+    ligne = _valider_ligne_suivi(genre, brut.get("ligne") or {})
+    with _VerrouFichier(_chemin_suivi()):
+        magasin, avertissements = _lire_suivi()
+        lignes = magasin[genre]
+        for i, existante in enumerate(lignes):
+            if existante.get("id") == ligne["id"] or (
+                    ligne["source_document"]
+                    and existante.get("source_document")
+                    == ligne["source_document"]):
+                ligne["id"] = existante.get("id") or ligne["id"]
+                ligne["par_sam"] = ligne["par_sam"] or \
+                    bool(existante.get("par_sam"))
+                lignes[i] = ligne
+                break
+        else:
+            lignes.append(ligne)
+        _ecrire_suivi(magasin)
+    return {"ligne": ligne, "avertissements": avertissements}
+
+
+def suivi_supprimer(brut):
+    """Suppression avec accord ; la ligne est rendue pour pouvoir annuler
+    (ligne ajoutée par SAM annulable d'un clic)."""
+    if not isinstance(brut, dict) or not brut.get("confirme"):
+        raise Erreur("suppression dans le suivi : accord demandé")
+    genre = brut.get("genre")
+    if genre not in SUIVI_CHAMPS:
+        raise Erreur("suivi : genre inconnu")
+    with _VerrouFichier(_chemin_suivi()):
+        magasin, _ = _lire_suivi()
+        lignes = magasin[genre]
+        for i, ligne in enumerate(lignes):
+            if ligne.get("id") == brut.get("id"):
+                retiree = lignes.pop(i)
+                _ecrire_suivi(magasin)
+                return {"supprimee": retiree}
+    raise Erreur("ligne de suivi introuvable")
+
+
+def suivi_reglage(brut):
+    if not isinstance(brut, dict) \
+            or not isinstance(brut.get("ajouter_sans_demander"), bool):
+        raise Erreur("réglage du suivi : vrai ou faux attendu")
+    with _VerrouFichier(_chemin_suivi()):
+        magasin, _ = _lire_suivi()
+        magasin["reglages"]["ajouter_sans_demander"] = \
+            brut["ajouter_sans_demander"]
+        _ecrire_suivi(magasin)
+    return {"reglages": magasin["reglages"]}
+
+
+def proposition_suivi(type_doc, donnees, prepare, numero, chemin_json,
+                      source_id=None):
+    """Ligne de suivi proposée après une fiche ou un devis. Rien n'est
+    inventé : montant du devis = TTC calculé, fiche sans montant."""
+    if type_doc == "devis":
+        calcule = prepare.get("calcule") or {}
+        travail = _texte(donnees.get("objet")) or ", ".join(
+            _texte(l.get("designation"))
+            for l in donnees.get("lignes") or [] if isinstance(l, dict))
+        ligne = {"date": _texte(donnees.get("date")),
+                 "client": _client_nom(donnees), "travail": travail,
+                 "statut": "À faire",
+                 "montant": calcule.get("total_ttc", ""),
+                 "reussite": "", "probleme": "", "solution": "",
+                 "type": "Devis", "numero_devis": numero or "",
+                 "document": os.path.basename(chemin_json or "")}
+    else:
+        resultat = donnees.get("resultat") \
+            if isinstance(donnees.get("resultat"), dict) else {}
+        etat = _texte(resultat.get("etat") or donnees.get("resultat_etat"))
+        # Même lecture que la couleur du document : « Non résolu » n'est
+        # jamais un travail réussi, un résultat absent n'est pas inventé.
+        couleur = couleur_etat(etat)
+        if couleur == "#1e7a34":
+            statut, reussite = "Terminé", "Réussi"
+        elif couleur == "#b3261e":
+            statut, reussite = "Bloqué", "Échec"
+        elif _cle_registre(etat).startswith("partiel"):
+            statut, reussite = "En cours", "Partiel"
+        else:
+            statut, reussite = "En cours", ""
+        travaux = ", ".join(
+            _texte(t.get("texte") if isinstance(t, dict) else t)
+            for t in donnees.get("travaux") or [])
+        ligne = {"date": _texte(donnees.get("date")),
+                 "client": _client_nom(donnees),
+                 "travail": _texte(donnees.get("objet")) or travaux,
+                 "statut": statut, "montant": "", "reussite": reussite,
+                 "probleme": _texte(donnees.get("probleme")),
+                 "solution": _texte(resultat.get("detail")) or travaux,
+                 "type": "Intervention", "numero_devis": "",
+                 "document": os.path.basename(chemin_json or "")}
+    ligne["par_sam"] = True
+    # Identité stable du document (numéro de base du devis, document
+    # d'origine pour une fiche) : une nouvelle version met à jour la
+    # même ligne de suivi, jamais un doublon.
+    ligne["source_document"] = source_id or chemin_json or ""
+    return ligne
+
+
+def suivi_apres_document(type_doc, donnees, prepare, numero, chemin_json,
+                         source_id=None):
+    """Après génération : ligne proposée à accepter/corriger/refuser, ou
+    ajoutée tout de suite si le réglage « Ajouter sans me demander » est
+    actif (éteint par défaut). Marquée SAM, annulable."""
+    proposition = proposition_suivi(type_doc, donnees, prepare, numero,
+                                    chemin_json, source_id)
+    magasin, _ = _lire_suivi()
+    existante = next((l for l in magasin["travaux"]
+                      if l.get("source_document")
+                      == proposition["source_document"]), None)
+    if existante:
+        # Mise à jour de la même ligne, jamais un doublon : les champs
+        # corrigés par l'utilisateur (problème, solution, réussite) ne
+        # sont pas écrasés par une proposition vide.
+        fusion = dict(existante)
+        if type_doc == "devis":
+            # Un devis modifié ne remet pas le travail « À faire ».
+            for cle in ("client", "montant", "numero_devis", "document"):
+                fusion[cle] = proposition[cle]
+        else:
+            for cle, valeur in proposition.items():
+                if valeur not in (None, "") and not (
+                        cle == "statut" and not proposition["reussite"]):
+                    fusion[cle] = valeur
+        fusion["id"] = existante["id"]
+        resultat = suivi_ecrire({"genre": "travaux", "ligne": fusion})
+        return {"ajoutee": resultat["ligne"], "mise_a_jour": True}
+    if magasin["reglages"].get("ajouter_sans_demander"):
+        resultat = suivi_ecrire({"genre": "travaux", "ligne": proposition})
+        return {"ajoutee": resultat["ligne"]}
+    return {"proposee": proposition}
+
+
+def _lignes_export_suivi(magasin, annee):
+    feuilles = []
+    for genre, nom in (("travaux", "Travaux"), ("formations", "Formations"),
+                       ("certifications", "Certifications")):
+        lignes = [[{"v": lib, "gras": True}
+                   for lib in SUIVI_LIBELLES[genre]]]
+        for ligne in magasin[genre]:
+            if _annee_ligne(genre, ligne) != annee:
+                continue
+            rangee = []
+            for cle in SUIVI_CHAMPS[genre]:
+                valeur = ligne.get(cle, "")
+                if cle == "montant" and isinstance(valeur, (int, float)):
+                    rangee.append({"v": valeur, "fmt": "montant"})
+                elif cle in ("heures", "score") \
+                        and isinstance(valeur, (int, float)):
+                    rangee.append({"v": valeur, "fmt": "nombre"})
+                else:
+                    rangee.append(_texte(valeur))
+            lignes.append(rangee)
+        feuilles.append({"nom": nom, "lignes": lignes,
+                         "largeurs": [16] * len(SUIVI_CHAMPS[genre]),
+                         "figer": 1})
+    resume = resume_suivi(magasin, annee)
+    lignes_resume = [[{"v": f"Suivi {annee} — résumé", "gras": True}], []]
+    for statut, nombre in resume["par_statut"].items():
+        lignes_resume.append([f"Travaux — {statut}", nombre])
+    lignes_resume += [
+        ["Taux de réussite %", resume["taux_reussite"] or ""],
+        ["Montant généré (terminés)",
+         {"v": resume["montant_genere"], "fmt": "montant"}],
+        ["Montant à venir", {"v": resume["montant_a_venir"],
+                             "fmt": "montant"}],
+        [], [{"v": "Par mois", "gras": True},
+             {"v": "Travaux", "gras": True}, {"v": "Généré", "gras": True}],
+    ]
+    for mois in resume["par_mois"]:
+        lignes_resume.append([mois["mois"].capitalize(), mois["nombre"],
+                              {"v": mois["genere"], "fmt": "montant"}])
+    lignes_resume += [[], [{"v": "Par client", "gras": True},
+                           {"v": "Travaux", "gras": True},
+                           {"v": "Généré", "gras": True},
+                           {"v": "À venir", "gras": True}]]
+    for bilan in resume["par_client"]:
+        lignes_resume.append([bilan["client"], bilan["nombre"],
+                              {"v": bilan["genere"], "fmt": "montant"},
+                              {"v": bilan["a_venir"], "fmt": "montant"}])
+    feuilles.append({"nom": "Résumé", "lignes": lignes_resume,
+                     "largeurs": [34, 14, 18, 18], "figer": 1})
+    return feuilles
+
+
+def _html_suivi(magasin, annee):
+    resume = resume_suivi(magasin, annee)
+    morceaux = [f"<h1>Suivi {annee}</h1>"]
+    morceaux.append(
+        "<table><tr><th>Statut</th><th>Travaux</th></tr>"
+        + "".join(f"<tr><td>{html.escape(s)}</td><td>{n}</td></tr>"
+                  for s, n in resume["par_statut"].items())
+        + f"<tr><td>Taux de réussite</td><td>"
+          f"{resume['taux_reussite'] if resume['taux_reussite'] is not None else '—'}"
+          f"{' %' if resume['taux_reussite'] is not None else ''}</td></tr>"
+        + f"<tr><td>Montant généré (terminés)</td><td>"
+          f"{formater_montant(resume['montant_genere'])} F CFA</td></tr>"
+        + f"<tr><td>Montant à venir</td><td>"
+          f"{formater_montant(resume['montant_a_venir'])} F CFA</td></tr>"
+        + "</table>")
+    for genre, nom in (("travaux", "Travaux"), ("formations", "Formations"),
+                       ("certifications", "Certifications")):
+        morceaux.append(f"<h2>{nom}</h2><table><tr>"
+                        + "".join(f"<th>{html.escape(lib)}</th>"
+                                  for lib in SUIVI_LIBELLES[genre])
+                        + "</tr>")
+        for ligne in magasin[genre]:
+            if _annee_ligne(genre, ligne) != annee:
+                continue
+            cellules = []
+            for cle in SUIVI_CHAMPS[genre]:
+                valeur = ligne.get(cle, "")
+                texte = formater_montant(valeur) + " F CFA" \
+                    if cle == "montant" and isinstance(valeur, (int, float)) \
+                    else _texte(valeur)
+                cellules.append(f"<td>{html.escape(texte)}</td>")
+            morceaux.append("<tr>" + "".join(cellules) + "</tr>")
+        morceaux.append("</table>")
+    morceaux.append("<h2>Par mois</h2><table><tr><th>Mois</th>"
+                    "<th>Travaux</th><th>Généré</th></tr>"
+                    + "".join(
+                        f"<tr><td>{html.escape(m['mois'].capitalize())}</td>"
+                        f"<td>{m['nombre']}</td>"
+                        f"<td>{formater_montant(m['genere'])} F CFA</td></tr>"
+                        for m in resume["par_mois"]) + "</table>")
+    morceaux.append("<h2>Par client</h2><table><tr><th>Client</th>"
+                    "<th>Travaux</th><th>Généré</th><th>À venir</th></tr>"
+                    + "".join(
+                        f"<tr><td>{html.escape(b['client'])}</td>"
+                        f"<td>{b['nombre']}</td>"
+                        f"<td>{formater_montant(b['genere'])} F CFA</td>"
+                        f"<td>{formater_montant(b['a_venir'])} F CFA</td></tr>"
+                        for b in resume["par_client"]) + "</table>")
+    css = ("body{font-family:Arial,sans-serif;font-size:10.5pt;color:#1f2a30}"
+           "h1{font-size:20pt}h2{font-size:13pt;margin-top:6mm}"
+           "table{width:100%;border-collapse:collapse;margin-bottom:4mm}"
+           "th,td{border:0.6pt solid #8aa5ae;padding:1.2mm 1.6mm;"
+           "text-align:left;vertical-align:top}th{background:#0e5a78;"
+           "color:#fff}")
+    return ("<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\">"
+            "<meta http-equiv=\"Content-Security-Policy\" "
+            "content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+            f"<title>Suivi {annee}</title><style>{css}</style></head>"
+            f"<body>{''.join(morceaux)}</body></html>")
+
+
+def suivi_exporter(brut):
+    """Export Excel et/ou PDF par année, dans data/suivi/exports/.
+    Écraser un export existant demande l'accord (confirme)."""
+    brut = brut or {}
+    annee = int(brut.get("annee") or datetime.date.today().year)
+    formats = set(brut.get("formats") or ("excel", "pdf"))
+    if not formats or formats - {"excel", "pdf"}:
+        raise Erreur("export du suivi : excel et/ou pdf attendus")
+    magasin, avertissements = _lire_suivi()
+    dossier = os.path.join(dossier_suivi(), "exports")
+    os.makedirs(dossier, exist_ok=True)
+    chemins = {}
+    if "excel" in formats:
+        chemins["excel"] = os.path.join(dossier, f"Suivi-{annee}.xlsx")
+    if "pdf" in formats:
+        chemins["pdf"] = os.path.join(dossier, f"Suivi-{annee}.pdf")
+    existants = [c for c in chemins.values() if os.path.exists(c)]
+    if existants and not brut.get("confirme"):
+        return {"existe": True,
+                "fichiers": [os.path.basename(c) for c in existants],
+                "avertissements": avertissements}
+    resultat = {"annee": annee, "avertissements": avertissements}
+    if "excel" in chemins:
+        _ecrire_atomique(chemins["excel"], tableur_xlsx.ecrire_classeur(
+            _lignes_export_suivi(magasin, annee)))
+        resultat["chemin_excel"] = chemins["excel"]
+    if "pdf" in chemins:
+        fd, tmp = tempfile.mkstemp(prefix=".marexgen-suivi-", suffix=".pdf",
+                                   dir=dossier)
+        os.close(fd)
+        try:
+            generer_pdf_document(_html_suivi(magasin, annee), tmp, 15,
+                                 f"Suivi {annee}")
+            os.replace(tmp, chemins["pdf"])
+        finally:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        resultat["chemin_pdf"] = chemins["pdf"]
+    resultat["dossier"] = dossier
+    return resultat
+
+
+def _lignes_depuis_classeur(feuilles):
+    """Import : mêmes colonnes que l'export (en-têtes reconnus sans
+    accents ni casse). Rend {genre: [lignes]}, erreurs par ligne."""
+    resultat = {genre: [] for genre in SUIVI_CHAMPS}
+    erreurs = []
+    noms_feuilles = {"travaux": "travaux", "formations": "formations",
+                     "certifications": "certifications"}
+    for feuille in feuilles:
+        genre = noms_feuilles.get(_cle_registre(feuille["nom"]))
+        if not genre or not feuille["lignes"]:
+            continue
+        entetes = [_cle_registre(c) for c in feuille["lignes"][0]]
+        attendues = [_cle_registre(lib) for lib in SUIVI_LIBELLES[genre]]
+        positions = []
+        for attendue in attendues:
+            positions.append(entetes.index(attendue)
+                             if attendue in entetes else None)
+        if positions[0] is None and all(p is None for p in positions):
+            erreurs.append(f"Feuille {feuille['nom']} : colonnes inconnues")
+            continue
+        for numero, rangee in enumerate(feuille["lignes"][1:], 2):
+            if all(v in (None, "") for v in rangee):
+                continue
+            brut = {}
+            for cle, position in zip(SUIVI_CHAMPS[genre], positions):
+                valeur = rangee[position] if position is not None \
+                    and position < len(rangee) else ""
+                if isinstance(valeur, datetime.date):
+                    valeur = valeur.isoformat()
+                brut[cle] = valeur
+            try:
+                resultat[genre].append(_valider_ligne_suivi(genre, brut))
+            except Erreur as e:
+                erreurs.append(f"{feuille['nom']} ligne {numero} : {e}")
+    return resultat, erreurs
+
+
+def suivi_importer_apercu(chemin):
+    """Aperçu avant d'accepter : rien n'est écrit."""
+    if ".." in re.split(r"[\\/]", str(chemin or "")):
+        raise Erreur("chemin refusé (..)")
+    try:
+        with open(chemin, "rb") as f:
+            octets = f.read(tableur_xlsx.TAILLE_MAX + 1)
+    except OSError:
+        raise Erreur("fichier Excel introuvable")
+    try:
+        feuilles = tableur_xlsx.lire_classeur(octets)
+    except tableur_xlsx.ErreurXlsx as e:
+        raise Erreur(str(e))
+    lignes, erreurs = _lignes_depuis_classeur(feuilles)
+    return {"lignes": lignes, "erreurs": erreurs,
+            "comptes": {g: len(l) for g, l in lignes.items()}}
+
+
+def suivi_importer_accepter(brut):
+    """Fusionne les lignes importées (pas de doublon : même date, client
+    et travail / même formation / même certification = mise à jour)."""
+    if not isinstance(brut, dict) or not isinstance(brut.get("lignes"), dict):
+        raise Erreur("import du suivi : lignes attendues")
+    ajoutees = mises_a_jour = 0
+    with _VerrouFichier(_chemin_suivi()):
+        magasin, _ = _lire_suivi()
+        cles_doublon = {
+            "travaux": lambda l: (_texte(l.get("date")),
+                                  _cle_registre(l.get("client")),
+                                  _cle_registre(l.get("travail"))),
+            "formations": lambda l: (_texte(l.get("date")),
+                                     _cle_registre(l.get("formation"))),
+            "certifications": lambda l: (_cle_registre(l.get("nom")),
+                                         _texte(l.get("date_obtenue"))),
+        }
+        for genre in SUIVI_CHAMPS:
+            index = {cles_doublon[genre](l): i
+                     for i, l in enumerate(magasin[genre])}
+            for brut_ligne in brut["lignes"].get(genre) or []:
+                ligne = _valider_ligne_suivi(genre, brut_ligne)
+                cle = cles_doublon[genre](ligne)
+                if cle in index:
+                    ancienne = magasin[genre][index[cle]]
+                    ligne["id"] = ancienne.get("id") or ligne["id"]
+                    # Colonne absente ou vide : l'ancienne valeur reste.
+                    for champ in SUIVI_CHAMPS[genre]:
+                        if ligne[champ] == "":
+                            ligne[champ] = ancienne.get(champ, "")
+                    ligne["par_sam"] = bool(ancienne.get("par_sam"))
+                    ligne["source_document"] = \
+                        ancienne.get("source_document") or ""
+                    magasin[genre][index[cle]] = ligne
+                    mises_a_jour += 1
+                else:
+                    index[cle] = len(magasin[genre])
+                    magasin[genre].append(ligne)
+                    ajoutees += 1
+        _ecrire_suivi(magasin)
+    return {"ajoutees": ajoutees, "mises_a_jour": mises_a_jour}
+
+
+# ── nos produits : sites de la société, prix lu par le code ─────────────────
+# Aucune adresse dans le code ni les tests : l'utilisateur saisit ses sites
+# (Paramètres > Documents > Nos sites). Lecture seule, sans fenêtre, aucun
+# panier, aucune commande, aucune connexion. Le prix est lu par le code sur
+# la page, jamais deviné par l'IA.
+USAGES_SITE = ("vitrine", "e-commerce", "B2B")
+PRIX_SITE = ("ht", "ttc", "inconnu")
+
+
+def _chemin_sites():
+    return os.path.join(dossier_documents(), "sites.json")
+
+
+def _valider_site(brut):
+    if not isinstance(brut, dict):
+        raise Erreur("site : objet attendu")
+    adresse = _texte(brut.get("adresse"))
+    if adresse and "://" not in adresse:
+        adresse = "https://" + adresse
+    parties = urllib.parse.urlsplit(adresse)
+    if parties.scheme not in ("http", "https") or not parties.hostname \
+            or parties.username or parties.password \
+            or any(c.isspace() for c in adresse) \
+            or ("." not in parties.hostname
+                and parties.hostname != "localhost"):
+        raise Erreur(f"adresse de site illisible : « {adresse} »")
+    usage = _texte(brut.get("usage")) or "e-commerce"
+    if usage not in USAGES_SITE:
+        raise Erreur(f"usage inconnu : « {usage} »")
+    prix = _texte(brut.get("prix")).lower() or "inconnu"
+    if prix not in PRIX_SITE:
+        raise Erreur("prix du site : ht, ttc ou inconnu")
+    return {"id": str(brut.get("id") or uuid.uuid4().hex)[:64],
+            "adresse": adresse.rstrip("/"),
+            "nom": _texte(brut.get("nom"))[:120] or parties.hostname,
+            "usage": usage, "prix": prix}
+
+
+def sites_lire():
+    assurer_dossiers()
+    magasin, avertissements = _lire_json_magasin(
+        _chemin_sites(), {"sites": []}, "des sites")
+    return {"sites": magasin.get("sites") or [],
+            "avertissements": avertissements}
+
+
+def sites_ecrire(brut):
+    if not isinstance(brut, dict) or not isinstance(brut.get("sites"), list):
+        raise Erreur("sites : liste attendue")
+    if len(brut["sites"]) > 20:
+        raise Erreur("20 sites au plus")
+    sites = [_valider_site(s) for s in brut["sites"]]
+    assurer_dossiers()
+    with _VerrouFichier(_chemin_sites()):
+        _ecrire_json_atomique(_chemin_sites(),
+                              {"version": 1, "sites": sites})
+    return {"sites": sites}
+
+
+def _hote(url):
+    try:
+        hote = (urllib.parse.urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+    return hote[4:] if hote.startswith("www.") else hote
+
+
+class _MemeSite(urllib.request.HTTPRedirectHandler):
+    """Une redirection ne sort jamais du site réglé (ni vers le réseau
+    local, ni vers un autre site)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if _hote(newurl) != _hote(req.full_url) \
+                or not newurl.lower().startswith(("http://", "https://")):
+            raise Erreur("le site renvoie vers une autre adresse")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _lire_page(url, delai=10):
+    """Lecture seule sans fenêtre. Rend le HTML (2 Mo au plus) ou lève
+    Erreur avec un message clair (site en panne…)."""
+    requete = urllib.request.Request(url, headers={
+        "User-Agent": "MarexGen/1.0 (lecture catalogue)",
+        "Accept": "text/html"})
+    try:
+        ouvreur = urllib.request.build_opener(_MemeSite)
+        with ouvreur.open(requete, timeout=delai) as reponse:
+            type_contenu = reponse.headers.get_content_type()
+            if type_contenu not in ("text/html", "application/xhtml+xml"):
+                raise Erreur("page illisible (pas du HTML)")
+            octets = reponse.read(2 * 1024 * 1024 + 1)
+    except Erreur:
+        raise
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 429):
+            raise Erreur(f"le site refuse la lecture (réponse {e.code})")
+        if e.code == 404:
+            raise Erreur("page absente sur ce site")
+        raise Erreur(f"site en panne (réponse {e.code})")
+    except Exception:
+        raise Erreur("site injoignable")
+    return octets[:2 * 1024 * 1024].decode("utf-8", errors="replace")
+
+
+def _analyser_prix(texte):
+    """« 385 000 F CFA », « 385.000 », « 385,000 », « 1 250,50 € »,
+    « 385,000.00 » → nombre. Le code lit, il ne devine pas : texte sans
+    nombre clair = None. Trois chiffres après le dernier point ou la
+    dernière virgule : des milliers ; un ou deux : des décimales."""
+    if texte is None:
+        return None
+    propre = re.sub(r"\s", " ", str(texte))
+    m = re.search(r"\d(?:[\d .,]*\d)?", propre)
+    if not m:
+        return None
+    brut = m.group(0).replace(" ", "")
+    decimales = re.search(r"[.,](\d{1,2})$", brut)
+    entier = brut[:decimales.start()] if decimales else brut
+    if re.search(r"[.,]", entier) and not re.fullmatch(
+            r"\d{1,3}(?:[.,]\d{3})+", entier):
+        return None                     # écriture incohérente
+    entier = re.sub(r"[.,]", "", entier)
+    if decimales and int(decimales.group(1)):
+        return float(f"{entier}.{decimales.group(1)}")
+    return int(entier)
+
+
+class _AnalyseurProduits:
+    """Extraction tolérante des cartes produit (WooCommerce et boutique
+    statique /produits/<nom>.html) avec html.parser de la bibliothèque
+    standard. On garde nom, lien, prix, prix barré et stock écrit."""
+
+    def __init__(self, base):
+        from html.parser import HTMLParser
+
+        analyseur = self
+        self.base = base
+        self.produits = []
+        self.liens_categories = []
+        self.canonique = ""
+
+        class Parseur(HTMLParser):
+            def __init__(self):
+                super().__init__(convert_charrefs=True)
+                self.carte = None
+                self.pile = []
+                self.texte_courant = None
+
+            def handle_starttag(self, balise, attrs):
+                attrs = dict(attrs)
+                classes = (attrs.get("class") or "").split()
+                if balise == "link" and attrs.get("rel") == "canonical":
+                    analyseur.canonique = urllib.parse.urljoin(
+                        analyseur.base, attrs.get("href") or "")
+                if balise in ("img", "br", "input", "hr", "link", "meta",
+                              "source", "wbr", "area", "col", "embed"):
+                    return              # sans fermeture : jamais empilée
+                self.pile.append((balise, classes, attrs))
+                if balise == "a" and attrs.get("href"):
+                    lien = urllib.parse.urljoin(analyseur.base,
+                                                attrs["href"])
+                    if "/categories/" in lien and lien.endswith(".html") \
+                            and _hote(lien) == _hote(analyseur.base):
+                        analyseur.liens_categories.append(lien)
+                est_carte = balise in ("li", "div", "article") and any(
+                    c in classes for c in
+                    ("product", "produit", "product-card", "carte-produit",
+                     "woocommerce-loop-product"))
+                if est_carte and self.carte is None:
+                    self.carte = {"profondeur": len(self.pile), "nom": "",
+                                  "lien": "", "prix": None,
+                                  "prix_barre": None, "stock": "",
+                                  "textes": [], "bloc_prix": None,
+                                  "plusieurs": False, "page": False}
+                if self.carte is not None:
+                    if balise == "a" and attrs.get("href"):
+                        lien = urllib.parse.urljoin(analyseur.base,
+                                                    attrs["href"])
+                        if ("/product/" in lien or "/produits/" in lien
+                                or "/produit/" in lien) \
+                                and _hote(lien) == _hote(analyseur.base) \
+                                and not self.carte["lien"]:
+                            self.carte["lien"] = lien.split("?")[0]
+                    self.texte_courant = (balise, classes)
+
+            def handle_data(self, texte):
+                texte = texte.strip()
+                if not texte or self.carte is None:
+                    return
+                self.carte["textes"].append(texte)
+                balises = [b for b, _, _ in self.pile]
+                classes_toutes = [c for _, cs, _ in self.pile for c in cs]
+                if any(c in ("screen-reader-text", "sr-only",
+                             "visually-hidden") for c in classes_toutes):
+                    return      # « Le prix initial était : … » : pas le prix
+                if any(b in ("h1", "h2", "h3", "h4") for b in balises) \
+                        and not self.carte["nom"]:
+                    self.carte["nom"] = texte
+                    self.carte["page"] = "h1" in balises
+                prix = _analyser_prix(texte)
+                if prix is not None and any(
+                        c in classes_toutes for c in
+                        ("price", "prix", "amount", "woocommerce-Price-amount")):
+                    # Un seul bloc prix compte : celui du produit, pas
+                    # ceux des « produits similaires » de la même page.
+                    bloc = next((id(a) for _, cs, a in self.pile
+                                 if "price" in cs or "prix" in cs), 0)
+                    if self.carte["bloc_prix"] in (None, bloc):
+                        self.carte["bloc_prix"] = bloc
+                        if "del" in balises or "s" in balises:
+                            if self.carte["prix_barre"] is None:
+                                self.carte["prix_barre"] = prix
+                        elif self.carte["prix"] is None:
+                            self.carte["prix"] = prix
+                        elif self.carte["prix"] != prix:
+                            self.carte["plusieurs"] = True
+                cle = _cle_registre(texte)
+                if any(mot in cle for mot in
+                       ("en stock", "rupture", "disponible",
+                        "indisponible", "epuise")):
+                    if not self.carte["stock"]:
+                        self.carte["stock"] = texte[:80]
+
+            def handle_endtag(self, balise):
+                if balise not in [b for b, _, _ in self.pile]:
+                    return              # fermeture orpheline : ignorée
+                while self.pile:
+                    sommet, _, _ = self.pile.pop()
+                    if sommet == balise:
+                        break
+                if self.carte is not None \
+                        and len(self.pile) < self.carte["profondeur"]:
+                    carte, self.carte = self.carte, None
+                    if carte["page"] and analyseur.canonique \
+                            and _hote(analyseur.canonique) \
+                            == _hote(analyseur.base):
+                        carte["lien"] = analyseur.canonique
+                    if carte["plusieurs"]:
+                        # « 10 000 – 20 000 » : à choisir sur le site.
+                        carte["prix"] = carte["prix_barre"] = None
+                        carte["stock"] = "prix selon le modèle choisi"
+                    if carte["lien"] or carte["nom"]:
+                        if not carte["nom"]:
+                            carte["nom"] = carte["textes"][0] \
+                                if carte["textes"] else ""
+                        analyseur.produits.append(carte)
+
+        self.parseur = Parseur()
+
+    def analyser(self, page_html):
+        try:
+            self.parseur.feed(page_html)
+            self.parseur.close()
+        except Exception:
+            pass
+        # Repli boutique statique : liens /produits/*.html hors cartes,
+        # prix cherché dans le texte qui suit le lien.
+        if not self.produits:
+            for m in re.finditer(
+                    r'href="([^"]*/produits/[^"]+\.html)"[^>]*>(.*?)</a>'
+                    r"(.{0,600}?)(?=<a\s|</li>|</div>\s*</div>|$)",
+                    page_html, re.IGNORECASE | re.DOTALL):
+                lien = urllib.parse.urljoin(self.base, m.group(1))
+                nom = re.sub(r"<[^>]+>", " ", m.group(2)).strip()
+                suite = re.sub(r"<[^>]+>", " ", m.group(3))
+                prix = None
+                pm = re.search(
+                    r"(\d[\d\s.]{2,}(?:,\d{1,2})?)\s*(?:F\s*CFA|FCFA|XOF|€)",
+                    suite)
+                if pm:
+                    prix = _analyser_prix(pm.group(1))
+                barre = None
+                bm = re.search(r"<(?:del|s)[^>]*>(.*?)</(?:del|s)>",
+                               m.group(3), re.IGNORECASE | re.DOTALL)
+                if bm:
+                    barre = _analyser_prix(re.sub(r"<[^>]+>", " ",
+                                                  bm.group(1)))
+                stock = ""
+                sm = re.search(r"(en stock|rupture[^<]{0,30}|disponible|"
+                               r"indisponible)", suite, re.IGNORECASE)
+                if sm:
+                    stock = sm.group(1)
+                if nom:
+                    self.produits.append({
+                        "nom": nom, "lien": lien.split("?")[0],
+                        "prix": prix, "prix_barre": barre, "stock": stock,
+                        "textes": []})
+        return self.produits
+
+
+def _correspond(nom, mots):
+    cle_nom = _cle_registre(nom)
+    return all(_cle_registre(mot) in cle_nom for mot in mots.split()
+               if mot.strip())
+
+
+def _chercher_sur_site(site, mots, lire_page):
+    """WooCommerce (/?s=&post_type=product) puis boutique statique
+    (/boutique.html, /categories/<nom>.html, /produits/<nom>.html)."""
+    base = site["adresse"]
+    erreurs = []
+    trouves = []
+    url_woo = base + "/?s=" + urllib.parse.quote(mots) + "&post_type=product"
+    try:
+        page = lire_page(url_woo)
+        analyseur = _AnalyseurProduits(base + "/")
+        trouves = [p for p in analyseur.analyser(page)
+                   if _correspond(p["nom"], mots) or "/product/" in p["lien"]]
+        trouves = [p for p in trouves if _correspond(p["nom"], mots)]
+    except Erreur as e:
+        erreurs.append(str(e))
+    if not trouves:
+        try:
+            page = lire_page(base + "/boutique.html")
+            analyseur = _AnalyseurProduits(base + "/")
+            produits = analyseur.analyser(page)
+            trouves = [p for p in produits if _correspond(p["nom"], mots)]
+            if not trouves:
+                for lien_categorie in analyseur.liens_categories[:8]:
+                    try:
+                        page_cat = lire_page(lien_categorie)
+                    except Erreur:
+                        continue
+                    analyseur_cat = _AnalyseurProduits(base + "/")
+                    trouves += [p for p in analyseur_cat.analyser(page_cat)
+                                if _correspond(p["nom"], mots)]
+                    if trouves:
+                        break
+            if not produits and not analyseur.liens_categories:
+                erreurs.append("page changée : aucun produit lu sur ce site")
+        except Erreur as e:
+            erreurs.append(str(e))
+    # Dédoublonner par lien, garder l'ordre de la page.
+    uniques, vus = [], set()
+    for produit in trouves:
+        cle = produit["lien"] or produit["nom"]
+        if cle not in vus:
+            vus.add(cle)
+            uniques.append(produit)
+    return uniques, erreurs
+
+
+def produits_chercher(brut, lire_page=None):
+    """« Ajoute 3 imprimantes au devis » : cherche sur les sites réglés, rend
+    au plus 5 produits (nom, prix, prix barré, site, lien, date de
+    lecture, stock écrit ou « à vérifier »). L'utilisateur choisit."""
+    mots = _texte((brut or {}).get("mots"))
+    if not mots:
+        raise Erreur("produits : mots de recherche manquants")
+    sites = sites_lire()["sites"]
+    if not sites:
+        raise Erreur("aucun site réglé (Paramètres > Documents > Nos sites)")
+    lire_page = lire_page or _lire_page
+    date_lecture = _maintenant()
+    par_site, erreurs = [], []
+    fin = time.monotonic() + 30         # l'appli attend 45 s au plus
+
+    def lire_borne(url):
+        if time.monotonic() > fin:
+            raise Erreur("recherche trop longue, réessaie avec un nom précis")
+        return lire_page(url)
+
+    for site in sites:
+        trouves, erreurs_site = _chercher_sur_site(site, mots, lire_borne)
+        for produit in trouves:
+            par_site.append({
+                "nom": produit["nom"], "prix": produit["prix"],
+                "prix_barre": produit["prix_barre"],
+                "site": site["nom"], "site_id": site["id"],
+                "lien": produit["lien"], "date_lecture": date_lecture,
+                "prix_type": site["prix"],
+                "stock": produit["stock"] or "à vérifier",
+            })
+        if not trouves and erreurs_site:
+            erreurs.append({"site": site["nom"],
+                            "erreur": erreurs_site[-1]})
+    # Au plus 5, en gardant les deux sites si le prix diffère : on
+    # entrelace par site plutôt que de remplir avec le premier.
+    produits = []
+    files = {}
+    for produit in par_site:
+        files.setdefault(produit["site_id"], []).append(produit)
+    while len(produits) < 5 and any(files.values()):
+        for file in files.values():
+            if file and len(produits) < 5:
+                produits.append(file.pop(0))
+    return {"produits": produits, "erreurs": erreurs,
+            "date_lecture": date_lecture}
+
+
+def produit_ligne(brut):
+    """Produit choisi → ligne de devis. Prix HT du site : dans « Prix
+    unitaire HT », TVA ajoutée aux totaux. TTC : ramené en HT par le
+    code. HT ou TTC inconnu : demander, jamais de TVA en double."""
+    brut = brut or {}
+    produit = brut.get("produit") or {}
+    prix = produit.get("prix")
+    if prix in (None, ""):
+        raise Erreur("produit sans prix sur le site : prix à saisir "
+                     "à la main, jamais deviné")
+    prix = _decimal(prix, "prix du produit")
+    type_prix = _texte(brut.get("prix_type") or produit.get("prix_type")) \
+        .lower()
+    tva = _decimal(brut.get("tva_pct", 18), "taux de TVA")
+    if type_prix == "inconnu" or type_prix not in ("ht", "ttc"):
+        raise Erreur("prix HT ou TTC ? Demande à l'utilisateur avant "
+                     "d'ajouter la ligne (jamais de TVA en double)")
+    if type_prix == "ttc":
+        prix_ht = arrondir_franc(prix * 100 / (100 + tva))
+    else:
+        prix_ht = arrondir_franc(prix)
+    quantite = brut.get("quantite") or 1
+    return {"ligne": {
+        "designation": _texte(produit.get("nom")),
+        "detail": "",
+        "quantite": quantite,
+        "prix_unitaire": prix_ht,
+        # Date et lien gardés dans les données seulement, jamais sur le
+        # document du client.
+        "source_prix": {
+            "site": _texte(produit.get("site")),
+            "lien": _texte(produit.get("lien")),
+            "date": _texte(produit.get("date_lecture"))[:10],
+            "prix_affiche": float(prix) if prix != prix.to_integral_value()
+            else int(prix),
+            "prix_type": type_prix,
+        }}}
 
 
 # ── export / import de thème (validation complète avant toute écriture) ─────
@@ -2902,6 +4683,16 @@ def reglages_ecrire(brut):
 
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
+def _lire_stdin_json_optionnel():
+    brut = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
+    if not brut.strip():
+        return {}
+    try:
+        return json.loads(brut.decode("utf-8"))
+    except Exception:
+        raise Erreur("données JSON illisibles sur l'entrée standard")
+
+
 def _lire_stdin_json():
     brut = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
     if len(brut) > 2 * 1024 * 1024:
@@ -2916,15 +4707,25 @@ def main(argv=None):
     parseur = argparse.ArgumentParser(prog="documents.py")
     sous = parseur.add_subparsers(dest="commande", required=True)
     sous.add_parser("types")
-    for nom in ("champs", "creer", "vierge", "exemple", "apercu"):
+    for nom in ("champs", "creer", "vierge", "exemple", "apercu",
+                "formulaire", "apercu-donnees"):
         p = sous.add_parser(nom)
         p.add_argument("type")
         if nom == "exemple":
             p.add_argument("--dossier", default=None)
-    sous.add_parser("reglages-lire")
-    sous.add_parser("reglages-ecrire")
-    sous.add_parser("exporter-theme")
-    for nom in ("logo", "importer-theme"):
+    # Lot 18-2 : volet Documents, suivi, nos produits (JSON sur stdin
+    # quand la commande prend des données).
+    for nom in ("reglages-lire", "reglages-ecrire", "exporter-theme",
+                "liste", "brouillon-ecrire", "brouillons-lister",
+                "brouillon-supprimer", "clients-lister", "client-ecrire",
+                "client-supprimer", "sites-lire", "sites-ecrire",
+                "produits-chercher", "produit-ligne", "suivi-lire",
+                "suivi-ecrire", "suivi-supprimer", "suivi-reglage",
+                "suivi-exporter", "suivi-importer-accepter",
+                "document-ouvrir"):
+        sous.add_parser(nom)
+    for nom in ("logo", "importer-theme", "brouillon-lire",
+                "suivi-importer-apercu"):
         p = sous.add_parser(nom)
         p.add_argument("chemin")
     try:
@@ -2962,6 +4763,51 @@ def main(argv=None):
             sortie = {**importer_theme(args.chemin), **reglages_lire()}
         elif args.commande == "exporter-theme":
             sortie = exporter_theme()
+        elif args.commande == "formulaire":
+            sortie = formulaire_document(args.type)
+        elif args.commande == "apercu-donnees":
+            sortie = apercu_donnees(args.type, _lire_stdin_json())
+        elif args.commande == "liste":
+            sortie = liste_documents(_lire_stdin_json_optionnel())
+        elif args.commande == "document-ouvrir":
+            sortie = document_ouvrir(
+                (_lire_stdin_json_optionnel() or {}).get("chemin_json"))
+        elif args.commande == "brouillon-ecrire":
+            sortie = brouillon_ecrire(_lire_stdin_json())
+        elif args.commande == "brouillon-lire":
+            sortie = brouillon_lire(args.chemin)
+        elif args.commande == "brouillons-lister":
+            sortie = brouillons_lister()
+        elif args.commande == "brouillon-supprimer":
+            sortie = brouillon_supprimer(_lire_stdin_json())
+        elif args.commande == "clients-lister":
+            sortie = clients_lister()
+        elif args.commande == "client-ecrire":
+            sortie = client_ecrire(_lire_stdin_json())
+        elif args.commande == "client-supprimer":
+            sortie = client_supprimer(_lire_stdin_json())
+        elif args.commande == "sites-lire":
+            sortie = sites_lire()
+        elif args.commande == "sites-ecrire":
+            sortie = sites_ecrire(_lire_stdin_json())
+        elif args.commande == "produits-chercher":
+            sortie = produits_chercher(_lire_stdin_json())
+        elif args.commande == "produit-ligne":
+            sortie = produit_ligne(_lire_stdin_json())
+        elif args.commande == "suivi-lire":
+            sortie = suivi_lire((_lire_stdin_json_optionnel() or {}).get("annee"))
+        elif args.commande == "suivi-ecrire":
+            sortie = suivi_ecrire(_lire_stdin_json())
+        elif args.commande == "suivi-supprimer":
+            sortie = suivi_supprimer(_lire_stdin_json())
+        elif args.commande == "suivi-reglage":
+            sortie = suivi_reglage(_lire_stdin_json())
+        elif args.commande == "suivi-exporter":
+            sortie = suivi_exporter(_lire_stdin_json())
+        elif args.commande == "suivi-importer-apercu":
+            sortie = suivi_importer_apercu(args.chemin)
+        elif args.commande == "suivi-importer-accepter":
+            sortie = suivi_importer_accepter(_lire_stdin_json())
         print(json.dumps(sortie, ensure_ascii=False))
         return 0
     except Erreur as e:

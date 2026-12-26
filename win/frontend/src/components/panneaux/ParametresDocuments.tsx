@@ -1,7 +1,7 @@
-// Lot 18-1 (patch A) : Paramètres > Documents, saisie minimale commune
-// aux 5 modèles : société, service, responsable, logo, préfixe et prochain
-// numéro de devis, bouton « Imprimer vierge ». L'éditeur de modèles A4
-// (blocs, couleurs, glisser-déposer) arrive au patch B.
+// Paramètres > Documents : société, service, responsable, logo, préfixe
+// et prochain numéro de devis, « Imprimer vierge » (lot 18-1) et
+// « Nos sites » pour les produits du devis (lot 18-2). Même style que
+// les autres pages de Paramètres. L'éditeur de modèles A4 arrive ensuite.
 import { useEffect, useState } from 'react'
 import { app, type ReglagesDocuments } from '../../wails'
 import type { Fichier } from '../../pieces'
@@ -31,6 +31,8 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [typeVierge, setTypeVierge] = useState('devis')
   const [message, setMessage] = useState('')
   const [occupe, setOccupe] = useState(false)
+  const [sites, setSites] = useState<Array<Record<string, string>>>([])
+  const [messageSites, setMessageSites] = useState('')
 
   const appliquer = (r: ReglagesDocuments) => {
     setEtat(r)
@@ -51,6 +53,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     let vivant = true
     void app.DocumentsLire().then((r) => {
       if (vivant) appliquer(r)
+    })
+    void app.DocumentsOutil('sites-lire', {}).then((r) => {
+      if (vivant && Array.isArray(r.sites)) setSites(r.sites)
     })
     return () => {
       vivant = false
@@ -115,6 +120,17 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     }
   }
 
+  const enregistrerSites = async (nouveaux: Array<Record<string, string>>) => {
+    setOccupe(true)
+    const r = await app.DocumentsOutil('sites-ecrire', { sites: nouveaux })
+    setOccupe(false)
+    if (r.erreur) setMessageSites(r.erreur)
+    else {
+      setSites(r.sites ?? nouveaux)
+      setMessageSites('Sites enregistrés. SAM cherchera les produits dessus, en lecture seule.')
+    }
+  }
+
   const champ = (
     libelle: string,
     valeur: string,
@@ -140,7 +156,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   }
 
   return (
-    <section>
+    <section className="documents-parametres">
       <h3>Documents</h3>
       <p className="parametres-note">
         Devis, fiche d'intervention, rapport hebdomadaire, compte rendu de
@@ -165,11 +181,11 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         <span className="parametres-label">Logo</span>
         <p className="parametres-note">
           {societe.logo
-            ? `Logo actuel : ${societe.logo}`
+            ? 'Un logo est enregistré et paraît sur les documents.'
             : 'Aucun logo : « VOTRE LOGO » est affiché à la place.'}{' '}
           PNG ou JPEG, 2 Mo et 4000 px au plus.
         </p>
-        <button type="button" disabled={occupe} onClick={() => void choisirLogo()}>
+        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void choisirLogo()}>
           Choisir le logo…
         </button>
       </div>
@@ -213,13 +229,124 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       </div>
 
       <div className="parametres-champ">
-        <button type="button" disabled={occupe} onClick={() => void enregistrer()}>
+        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void enregistrer()}>
           Enregistrer
         </button>
-        <button type="button" disabled={occupe} onClick={() => void importerTheme()}>
+        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void importerTheme()}>
           Importer un thème…
         </button>
       </div>
+
+      <h4>Nos sites</h4>
+      <p className="parametres-note">
+        Les sites de la société où SAM cherche les produits du devis
+        (« ajoute 3 … au devis »), en lecture seule : aucun panier, aucune
+        commande, aucune connexion. Indique si les prix affichés sont HT
+        ou TTC ; en cas de doute, laisse « Je ne sais pas » et SAM te le
+        demandera avant d'ajouter la ligne.
+      </p>
+      {sites.map((site, i) => (
+        <div className="documents-site" key={site.id ?? i}>
+          <div className="parametres-champ">
+            <label className="parametres-label">Adresse du site</label>
+            <input
+              type="text"
+              placeholder="https://…"
+              value={site.adresse ?? ''}
+              onChange={(e) =>
+                setSites((liste) =>
+                  liste.map((s, j) => (j === i ? { ...s, adresse: e.target.value } : s)),
+                )
+              }
+            />
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label">Nom du site</label>
+            <input
+              type="text"
+              value={site.nom ?? ''}
+              onChange={(e) =>
+                setSites((liste) =>
+                  liste.map((s, j) => (j === i ? { ...s, nom: e.target.value } : s)),
+                )
+              }
+            />
+          </div>
+          <div className="documents-site-choix">
+            <label className="parametres-label">
+              Usage{' '}
+              <select
+                aria-label="Usage du site"
+                value={site.usage ?? 'e-commerce'}
+                onChange={(e) =>
+                  setSites((liste) =>
+                    liste.map((s, j) => (j === i ? { ...s, usage: e.target.value } : s)),
+                  )
+                }
+              >
+                <option value="vitrine">Vitrine</option>
+                <option value="e-commerce">E-commerce</option>
+                <option value="B2B">B2B</option>
+              </select>
+            </label>
+            <label className="parametres-label">
+              Prix affichés{' '}
+              <select
+                aria-label="Prix HT ou TTC"
+                value={site.prix ?? 'inconnu'}
+                onChange={(e) =>
+                  setSites((liste) =>
+                    liste.map((s, j) => (j === i ? { ...s, prix: e.target.value } : s)),
+                  )
+                }
+              >
+                <option value="ht">HT</option>
+                <option value="ttc">TTC</option>
+                <option value="inconnu">Je ne sais pas</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="parametres-bascule"
+              disabled={occupe}
+              onClick={() => {
+                if (!window.confirm('Retirer ce site ?')) return
+                void enregistrerSites(sites.filter((_, j) => j !== i))
+              }}
+            >
+              Retirer
+            </button>
+          </div>
+        </div>
+      ))}
+      <div className="parametres-champ documents-site-actions">
+        <button
+          type="button"
+          className="parametres-bascule"
+          disabled={occupe}
+          onClick={() =>
+            setSites((liste) => [
+              ...liste,
+              { adresse: '', nom: '', usage: 'e-commerce', prix: 'inconnu' },
+            ])
+          }
+        >
+          Ajouter un site
+        </button>
+        <button
+          type="button"
+          className="parametres-bascule"
+          disabled={occupe}
+          onClick={() => void enregistrerSites(sites)}
+        >
+          Enregistrer les sites
+        </button>
+      </div>
+      {messageSites && (
+        <p className="parametres-note" role="status">
+          {messageSites}
+        </p>
+      )}
 
       <h4>Modèle vierge</h4>
       <p className="parametres-note">
@@ -238,7 +365,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
             </option>
           ))}
         </select>
-        <button type="button" disabled={occupe} onClick={() => void imprimerVierge()}>
+        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void imprimerVierge()}>
           Imprimer vierge
         </button>
       </div>

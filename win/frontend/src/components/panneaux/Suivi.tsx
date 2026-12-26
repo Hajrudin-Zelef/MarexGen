@@ -1,0 +1,548 @@
+// Lot 18-2 (patch A) : Suivi annuel — Travaux, Formations,
+// Certifications, Résumé (calculé par le code, documents.py). Lignes
+// ajoutées par SAM marquées et annulables ; export Excel/PDF par année,
+// import Excel avec aperçu avant d'accepter. Données : data/suivi/.
+import { useCallback, useEffect, useState } from 'react'
+import { app } from '../../wails'
+import { formaterMontant } from '../../documents'
+import type { Fichier } from '../../pieces'
+import IconeFichier from '../IconeFichier'
+
+type Genre = 'travaux' | 'formations' | 'certifications'
+type Vue = Genre | 'resume'
+type Ligne = Record<string, any>
+
+const COLONNES: Record<Genre, Array<{ cle: string; libelle: string; genre?: string }>> = {
+  travaux: [
+    { cle: 'date', libelle: 'Date', genre: 'date' },
+    { cle: 'client', libelle: 'Client' },
+    { cle: 'travail', libelle: 'Travail' },
+    { cle: 'statut', libelle: 'Statut', genre: 'statut' },
+    { cle: 'montant', libelle: 'Montant', genre: 'nombre' },
+    { cle: 'reussite', libelle: 'Réussite', genre: 'reussite' },
+    { cle: 'probleme', libelle: 'Problème rencontré' },
+    { cle: 'solution', libelle: 'Solution' },
+    { cle: 'type', libelle: 'Type' },
+    { cle: 'numero_devis', libelle: 'N° de devis' },
+    { cle: 'document', libelle: 'Document lié' },
+  ],
+  formations: [
+    { cle: 'date', libelle: 'Date', genre: 'date' },
+    { cle: 'formation', libelle: 'Formation' },
+    { cle: 'organisme', libelle: 'Organisme' },
+    { cle: 'statut', libelle: 'Statut', genre: 'statut' },
+    { cle: 'heures', libelle: 'Heures', genre: 'nombre' },
+    { cle: 'appris', libelle: 'Ce qui a été appris' },
+  ],
+  certifications: [
+    { cle: 'nom', libelle: 'Nom' },
+    { cle: 'organisme', libelle: 'Organisme' },
+    { cle: 'statut', libelle: 'Statut', genre: 'statut' },
+    { cle: 'date_obtenue', libelle: 'Date obtenue', genre: 'date' },
+    { cle: 'date_expiration', libelle: "Date d'expiration", genre: 'date' },
+    { cle: 'score', libelle: 'Score', genre: 'nombre' },
+  ],
+}
+
+const STATUTS: Record<Genre, string[]> = {
+  travaux: ['À faire', 'En cours', 'Terminé', 'Bloqué'],
+  formations: ['À faire', 'En cours', 'Terminé', 'Bloqué'],
+  certifications: ['À faire', 'En cours', 'Obtenue', 'Expirée'],
+}
+const REUSSITES = ['Réussi', 'Partiel', 'Échec']
+
+interface Props {
+  surLireDocument?: (f: Fichier) => void
+  surOuvrirAvec?: (f: Fichier) => void
+  surAfficherDossier?: (f: Fichier) => void
+  proposition?: Ligne | null
+  surPropositionTraitee?: () => void
+  recharger?: number
+}
+
+export default function Suivi({
+  surLireDocument,
+  surOuvrirAvec,
+  surAfficherDossier,
+  proposition,
+  surPropositionTraitee,
+  recharger = 0,
+}: Props) {
+  const [vue, setVue] = useState<Vue>('travaux')
+  const [annee, setAnnee] = useState(() => new Date().getFullYear())
+  const [etat, setEtat] = useState<any>(null)
+  const [message, setMessage] = useState('')
+  const [edition, setEdition] = useState<{ genre: Genre; ligne: Ligne } | null>(null)
+  const [annulation, setAnnulation] = useState<{ genre: Genre; ligne: Ligne } | null>(null)
+  const [apercuImport, setApercuImport] = useState<any>(null)
+  const [exportExiste, setExportExiste] = useState<string[] | null>(null)
+  const [occupe, setOccupe] = useState(false)
+
+  const charger = useCallback(async (a: number) => {
+    const r = await app.DocumentsOutil('suivi-lire', { annee: a })
+    if (r.erreur) setMessage(r.erreur)
+    else setEtat(r)
+  }, [])
+
+  useEffect(() => {
+    void charger(annee) // oxlint-disable-line react/set-state-in-effect
+  }, [annee, charger, recharger])
+
+  const enregistrerLigne = async (genre: Genre, ligne: Ligne) => {
+    setOccupe(true)
+    const r = await app.DocumentsOutil('suivi-ecrire', { genre, ligne })
+    setOccupe(false)
+    if (r.erreur) {
+      setMessage(r.erreur)
+      return false
+    }
+    setEdition(null)
+    await charger(annee)
+    return true
+  }
+
+  const supprimerLigne = async (genre: Genre, ligne: Ligne) => {
+    if (!window.confirm('Supprimer cette ligne du suivi ?')) return
+    const r = await app.DocumentsOutil('suivi-supprimer', {
+      genre,
+      id: ligne.id,
+      confirme: true,
+    })
+    if (r.erreur) setMessage(r.erreur)
+    else {
+      setAnnulation({ genre, ligne: r.supprimee })
+      await charger(annee)
+    }
+  }
+
+  const exporter = async (confirme: boolean) => {
+    setOccupe(true)
+    const r = await app.DocumentsOutil('suivi-exporter', {
+      annee,
+      formats: ['excel', 'pdf'],
+      confirme,
+    })
+    setOccupe(false)
+    if (r.existe) {
+      setExportExiste(r.fichiers ?? [])
+      return
+    }
+    setExportExiste(null)
+    if (r.erreur) {
+      setMessage(r.erreur)
+      return
+    }
+    setMessage(`Suivi ${annee} exporté (Excel et PDF).`)
+    const pdf = r.fichiers?.pdf
+    if (pdf?.id && surLireDocument) {
+      surLireDocument({ id: pdf.id, nom: pdf.nom, taille: pdf.taille, chemin: pdf.chemin })
+    }
+    void surOuvrirAvec
+    void surAfficherDossier
+  }
+
+  const importer = async () => {
+    setOccupe(true)
+    const r = await app.DocumentsImporterSuivi()
+    setOccupe(false)
+    if (r.erreur) setMessage(r.erreur)
+    else if (r.lignes) setApercuImport(r)
+  }
+
+  const accepterImport = async () => {
+    setOccupe(true)
+    const r = await app.DocumentsOutil('suivi-importer-accepter', {
+      lignes: apercuImport.lignes,
+    })
+    setOccupe(false)
+    setApercuImport(null)
+    if (r.erreur) setMessage(r.erreur)
+    else {
+      setMessage(
+        `Import terminé : ${r.ajoutees} ligne(s) ajoutée(s), ${r.mises_a_jour} mise(s) à jour.`,
+      )
+      await charger(annee)
+    }
+  }
+
+  const basculerReglage = async (actif: boolean) => {
+    const r = await app.DocumentsOutil('suivi-reglage', {
+      ajouter_sans_demander: actif,
+    })
+    if (r.erreur) setMessage(r.erreur)
+    else await charger(annee)
+  }
+
+  if (!etat) {
+    return <p className="documents-note">Chargement du suivi…</p>
+  }
+  const resume = etat.resume ?? {}
+
+  const champEdition = (genre: Genre, colonne: { cle: string; libelle: string; genre?: string }) => {
+    const valeur = edition?.ligne[colonne.cle] ?? ''
+    const changer = (v: string) =>
+      setEdition((e) => (e ? { ...e, ligne: { ...e.ligne, [colonne.cle]: v } } : e))
+    if (colonne.genre === 'statut' || colonne.genre === 'reussite') {
+      const options = colonne.genre === 'statut' ? STATUTS[genre] : REUSSITES
+      return (
+        <select
+          aria-label={colonne.libelle}
+          value={String(valeur)}
+          onChange={(e) => changer(e.target.value)}
+        >
+          <option value="">—</option>
+          {options.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </select>
+      )
+    }
+    return (
+      <input
+        aria-label={colonne.libelle}
+        type={colonne.genre === 'date' ? 'date' : colonne.genre === 'nombre' ? 'number' : 'text'}
+        value={String(valeur)}
+        onChange={(e) => changer(e.target.value)}
+      />
+    )
+  }
+
+  const tableau = (genre: Genre) => {
+    const lignes: Ligne[] = etat[genre] ?? []
+    return (
+      <div className="suivi-tableau-zone">
+        <table className="suivi-tableau">
+          <thead>
+            <tr>
+              {COLONNES[genre].map((c) => (
+                <th key={c.cle}>{c.libelle}</th>
+              ))}
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lignes.map((ligne) => (
+              <tr key={ligne.id}>
+                {COLONNES[genre].map((c) => (
+                  <td key={c.cle}>
+                    {c.cle === 'montant' && typeof ligne[c.cle] === 'number'
+                      ? `${formaterMontant(ligne[c.cle])} F CFA`
+                      : String(ligne[c.cle] ?? '')}
+                    {c.cle === COLONNES[genre][1]?.cle && ligne.par_sam ? (
+                      <span className="suivi-sam" title="Ligne ajoutée par SAM">
+                        {' '}
+                        SAM
+                      </span>
+                    ) : null}
+                  </td>
+                ))}
+                <td className="suivi-actions">
+                  <button
+                    type="button"
+                    onClick={() => setEdition({ genre, ligne: { ...ligne } })}
+                  >
+                    Modifier
+                  </button>
+                  <button type="button" onClick={() => void supprimerLigne(genre, ligne)}>
+                    Supprimer
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {lignes.length === 0 && (
+              <tr>
+                <td colSpan={COLONNES[genre].length + 1}>
+                  Aucune ligne pour {annee}.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        <button
+          type="button"
+          className="documents-bouton"
+          onClick={() =>
+            setEdition({
+              genre,
+              ligne: { date: `${annee}-01-01`, statut: STATUTS[genre][0] },
+            })
+          }
+        >
+          Ajouter une ligne
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="suivi">
+      <div className="documents-barre">
+        <div className="documents-onglets" role="tablist" aria-label="Vues du suivi">
+          {(
+            [
+              ['travaux', 'Travaux'],
+              ['formations', 'Formations'],
+              ['certifications', 'Certifications'],
+              ['resume', 'Résumé'],
+            ] as Array<[Vue, string]>
+          ).map(([cle, libelle]) => (
+            <button
+              key={cle}
+              type="button"
+              role="tab"
+              aria-selected={vue === cle}
+              className={vue === cle ? 'actif' : ''}
+              onClick={() => setVue(cle)}
+            >
+              {libelle}
+            </button>
+          ))}
+        </div>
+        <label className="documents-annee">
+          Année{' '}
+          <select
+            aria-label="Année du suivi"
+            value={annee}
+            onChange={(e) => setAnnee(Number(e.target.value))}
+          >
+            {(etat.annees ?? [annee]).map((a: number) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="documents-bouton" disabled={occupe} onClick={() => void exporter(false)}>
+          <IconeFichier extension=".xlsx" taille={14} /> Exporter Excel et PDF
+        </button>
+        <button type="button" className="documents-bouton" disabled={occupe} onClick={() => void importer()}>
+          Importer Excel…
+        </button>
+        <label className="documents-reglage">
+          <input
+            type="checkbox"
+            checked={Boolean(etat.reglages?.ajouter_sans_demander)}
+            onChange={(e) => void basculerReglage(e.target.checked)}
+          />{' '}
+          Ajouter sans me demander
+        </label>
+      </div>
+
+      {(etat.avertissements ?? []).map((a: string) => (
+        <p key={a} className="documents-alerte" role="alert">
+          {a}
+        </p>
+      ))}
+      {message && (
+        <p className="documents-note" role="status">
+          {message}
+        </p>
+      )}
+      {annulation && (
+        <p className="documents-note" role="status">
+          Ligne supprimée.{' '}
+          <button
+            type="button"
+            onClick={() => {
+              void enregistrerLigne(annulation.genre, annulation.ligne)
+              setAnnulation(null)
+            }}
+          >
+            Annuler la suppression
+          </button>
+        </p>
+      )}
+      {exportExiste && (
+        <div className="documents-proposition" role="alertdialog" aria-label="Export existant">
+          <p>
+            L'export {annee} existe déjà ({exportExiste.join(', ')}). Le remplacer ?
+          </p>
+          <button type="button" className="documents-bouton" onClick={() => void exporter(true)}>
+            Remplacer
+          </button>
+          <button type="button" className="documents-bouton" onClick={() => setExportExiste(null)}>
+            Garder l'ancien
+          </button>
+        </div>
+      )}
+      {proposition && (
+        <div className="documents-proposition" role="alertdialog" aria-label="Ligne de suivi proposée par SAM">
+          <p>
+            <strong>SAM propose d'ajouter au suivi :</strong>{' '}
+            {proposition.date} — {proposition.client} — {proposition.travail} —{' '}
+            {proposition.statut}
+            {typeof proposition.montant === 'number'
+              ? ` — ${formaterMontant(proposition.montant)} F CFA`
+              : ''}
+          </p>
+          <div className="documents-actions">
+          <button
+            type="button"
+            className="documents-bouton"
+            onClick={async () => {
+              if (await enregistrerLigne('travaux', proposition)) {
+                surPropositionTraitee?.()
+              }
+            }}
+          >
+            Accepter
+          </button>
+          <button
+            type="button"
+            className="documents-bouton"
+            onClick={() => {
+              setEdition({ genre: 'travaux', ligne: { ...proposition } })
+              setVue('travaux')
+              surPropositionTraitee?.()
+            }}
+          >
+            Corriger
+          </button>
+          <button
+            type="button"
+            className="documents-bouton"
+            onClick={() => surPropositionTraitee?.()}
+          >
+            Refuser
+          </button>
+          </div>
+        </div>
+      )}
+      {apercuImport && (
+        <div className="documents-proposition" role="alertdialog" aria-label="Aperçu de l'import">
+          <p>
+            <strong>Aperçu de l'import :</strong>{' '}
+            {apercuImport.comptes?.travaux ?? 0} travaux,{' '}
+            {apercuImport.comptes?.formations ?? 0} formations,{' '}
+            {apercuImport.comptes?.certifications ?? 0} certifications.
+            Les doublons seront mis à jour, pas répétés.
+          </p>
+          {(apercuImport.erreurs ?? []).map((e: string) => (
+            <p key={e} className="documents-alerte">
+              {e}
+            </p>
+          ))}
+          <button type="button" className="documents-bouton" disabled={occupe} onClick={() => void accepterImport()}>
+            Accepter l'import
+          </button>
+          <button type="button" className="documents-bouton" onClick={() => setApercuImport(null)}>
+            Refuser
+          </button>
+        </div>
+      )}
+
+      {edition && (
+        <form
+          className="suivi-edition"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void enregistrerLigne(edition.genre, edition.ligne)
+          }}
+        >
+          {COLONNES[edition.genre].map((c) => (
+            <label key={c.cle} className="documents-champ">
+              <span>{c.libelle}</span>
+              {champEdition(edition.genre, c)}
+            </label>
+          ))}
+          <div className="documents-actions">
+            <button type="submit" className="documents-bouton principal" disabled={occupe}>
+              Enregistrer
+            </button>
+            <button type="button" className="documents-bouton" onClick={() => setEdition(null)}>
+              Annuler
+            </button>
+          </div>
+        </form>
+      )}
+
+      {vue !== 'resume' && tableau(vue)}
+      {vue === 'resume' && (
+        <div className="suivi-resume">
+          <div className="suivi-cartes">
+            {Object.entries(resume.par_statut ?? {}).map(([statut, nombre]) => (
+              <div key={statut} className="suivi-carte">
+                <strong>{String(nombre)}</strong>
+                <span>Travaux — {statut}</span>
+              </div>
+            ))}
+            <div className="suivi-carte">
+              <strong>
+                {resume.taux_reussite === null || resume.taux_reussite === undefined
+                  ? '—'
+                  : `${resume.taux_reussite} %`}
+              </strong>
+              <span>Taux de réussite</span>
+            </div>
+            <div className="suivi-carte">
+              <strong>{formaterMontant(resume.montant_genere ?? 0)} F CFA</strong>
+              <span>Montant généré (terminés)</span>
+            </div>
+            <div className="suivi-carte">
+              <strong>{formaterMontant(resume.montant_a_venir ?? 0)} F CFA</strong>
+              <span>Montant à venir</span>
+            </div>
+            <div className="suivi-carte">
+              <strong>{resume.formations ?? 0}</strong>
+              <span>Formations ({resume.heures_formation ?? 0} h)</span>
+            </div>
+            <div className="suivi-carte">
+              <strong>{resume.certifications ?? 0}</strong>
+              <span>
+                Certifications
+                {resume.certifications_expirees
+                  ? ` — ${resume.certifications_expirees} expirée(s)`
+                  : ''}
+                {resume.certifications_bientot
+                  ? ` — ${resume.certifications_bientot} expire(nt) bientôt`
+                  : ''}
+              </span>
+            </div>
+          </div>
+          <h4>Bilan par mois</h4>
+          <table className="suivi-tableau">
+            <thead>
+              <tr>
+                <th>Mois</th>
+                <th>Travaux</th>
+                <th>Généré</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(resume.par_mois ?? []).map((m: any) => (
+                <tr key={m.mois}>
+                  <td>{m.mois}</td>
+                  <td>{m.nombre}</td>
+                  <td>{formaterMontant(m.genere)} F CFA</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <h4>Bilan par client</h4>
+          <table className="suivi-tableau">
+            <thead>
+              <tr>
+                <th>Client</th>
+                <th>Travaux</th>
+                <th>Généré</th>
+                <th>À venir</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(resume.par_client ?? []).map((b: any) => (
+                <tr key={b.client}>
+                  <td>{b.client}</td>
+                  <td>{b.nombre}</td>
+                  <td>{formaterMontant(b.genere)} F CFA</td>
+                  <td>{formaterMontant(b.a_venir)} F CFA</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}

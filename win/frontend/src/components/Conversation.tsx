@@ -14,6 +14,7 @@ import AutoFollow, { type ApiDefilement } from '../scrollback/AutoFollow'
 import MesDemandes, { libellesDemandes } from './MesDemandes'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
+import { masquerPropositionDocument } from '../documents'
 import { extraireChoix, masquerChoix } from '../choix'
 import { carteDocumentDe, carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
 import { estMedia } from '../media'
@@ -350,7 +351,7 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
   return (
     <div className="bloc-message bloc-assistant">
       <SegmentsAssistant
-        contenu={masquerPropositions(affiche)}
+        contenu={masquerPropositionDocument(masquerPropositions(affiche))}
         masquerSources={masquerSources}
         {...reste}
       />

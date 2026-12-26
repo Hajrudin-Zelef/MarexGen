@@ -38,6 +38,8 @@ func (a *App) assurerDossiersDocuments() {
 	for _, sous := range []string{"devis", "interventions", "rapports", "reunions", "visites"} {
 		_ = os.MkdirAll(filepath.Join(base, sous, annee), 0o755)
 	}
+	// Lot 18-2 : suivi annuel dans data/suivi/ (à côté de documents/).
+	_ = os.MkdirAll(filepath.Join(a.dossierApp, "suivi", "exports"), 0o755)
 }
 
 // executerDocuments lance src/documents.py (UTF-8, une ligne JSON sur
@@ -175,5 +177,139 @@ func (a *App) DocumentsImporterTheme() map[string]any {
 		return map[string]any{}
 	}
 	rep, _ := a.executerDocuments(nil, "importer-theme", chemin)
+	return rep
+}
+
+// ── Lot 18-2 (patch A) : volet Documents, suivi annuel, nos produits ───────
+// Un seul binding relais, liste blanche de sous-commandes documents.py :
+// le frontend ne fournit jamais de chemin (sauf l'import du suivi, qui
+// passe par le sélecteur Windows) et ne peut pas lancer autre chose.
+
+var commandesDocuments = map[string]bool{
+	"types": true, "champs": true, "formulaire": true,
+	"apercu-donnees": true, "creer": true, "vierge": true,
+	"liste": true, "document-ouvrir": true,
+	"brouillon-ecrire": true, "brouillon-lire": true,
+	"brouillons-lister": true, "brouillon-supprimer": true,
+	"clients-lister": true, "client-ecrire": true,
+	"client-supprimer": true,
+	"sites-lire":       true, "sites-ecrire": true,
+	"produits-chercher": true, "produit-ligne": true,
+	"suivi-lire": true, "suivi-ecrire": true,
+	"suivi-supprimer": true, "suivi-reglage": true,
+	"suivi-exporter": true, "suivi-importer-accepter": true,
+}
+
+// DocumentsOutil relaie une sous-commande documents.py (données JSON sur
+// stdin). Les fichiers produits (Word, PDF, Excel) sont enregistrés pour
+// l'aperçu et les boutons Ouvrir avec / Afficher dans le dossier ; leurs
+// identifiants reviennent dans « fichiers » (jamais de chemin libre).
+func (a *App) DocumentsOutil(commande string, donnees map[string]any) map[string]any {
+	if !commandesDocuments[commande] {
+		return map[string]any{"erreur": "commande documents inconnue"}
+	}
+	a.assurerDossiersDocuments()
+	args := []string{commande}
+	// Commandes à type en argument (formulaire, apercu-donnees, creer,
+	// vierge) : le type vient des données, validé par documents.py.
+	if typeDoc, ok := donnees["type"].(string); ok &&
+		(commande == "formulaire" || commande == "apercu-donnees" ||
+			commande == "creer" || commande == "vierge") {
+		args = append(args, typeDoc)
+	}
+	if commande == "brouillon-lire" {
+		if id, ok := donnees["id"].(string); ok {
+			args = append(args, id)
+		}
+	}
+	var stdin []byte
+	if donnees != nil {
+		stdin, _ = json.Marshal(donnees)
+	}
+	rep, _ := a.executerDocuments(stdin, args...)
+	a.enregistrerFichiersDocuments(rep)
+	return rep
+}
+
+// enregistrerFichiersDocuments marque Word/PDF/Excel comme vus et joint
+// leurs identifiants (fichiers.word/pdf/excel) + le fichier PDF principal
+// pour l'aperçu (même forme qu'au lot 18-1).
+func (a *App) enregistrerFichiersDocuments(rep map[string]any) {
+	if rep == nil {
+		return
+	}
+	reg := a.registreFichiers()
+	fichiers := map[string]any{}
+	for cle, champ := range map[string]string{
+		"word": "chemin_word", "pdf": "chemin_pdf", "excel": "chemin_excel",
+	} {
+		chemin, ok := rep[champ].(string)
+		if !ok || chemin == "" {
+			continue
+		}
+		if id, err := reg.MarquerVu(chemin); err == nil {
+			var taille int64
+			if st, err := os.Stat(chemin); err == nil {
+				taille = st.Size()
+			}
+			fichiers[cle] = map[string]any{
+				"id": id, "nom": filepath.Base(chemin),
+				"chemin": chemin, "taille": taille,
+			}
+		}
+	}
+	if len(fichiers) > 0 {
+		rep["fichiers"] = fichiers
+	}
+	a.enregistrerDocument(rep)
+	// Liste du volet : enregistrer aussi les fichiers de chaque document
+	// pour Lire / Word / PDF / Excel / Ouvrir le dossier.
+	if documents, ok := rep["documents"].([]any); ok {
+		for _, brut := range documents {
+			doc, ok := brut.(map[string]any)
+			if !ok {
+				continue
+			}
+			ids := map[string]any{}
+			for cle, champ := range map[string]string{
+				"word": "chemin_word", "pdf": "chemin_pdf",
+				"excel": "chemin_excel",
+			} {
+				chemin, ok := doc[champ].(string)
+				if !ok || chemin == "" {
+					continue
+				}
+				if id, err := reg.MarquerVu(chemin); err == nil {
+					var taille int64
+					if st, err := os.Stat(chemin); err == nil {
+						taille = st.Size()
+					}
+					ids[cle] = map[string]any{
+						"id": id, "nom": filepath.Base(chemin),
+						"chemin": chemin, "taille": taille,
+					}
+				}
+			}
+			if len(ids) > 0 {
+				doc["fichiers"] = ids
+			}
+		}
+	}
+}
+
+// DocumentsImporterSuivi : sélecteur Windows puis aperçu d'import Excel
+// du suivi (rien n'est écrit avant l'acceptation dans le volet).
+func (a *App) DocumentsImporterSuivi() map[string]any {
+	if a.dialogueDocument == nil {
+		return map[string]any{"erreur": "sélecteur de fichier indisponible"}
+	}
+	chemin, err := a.dialogueDocument("Importer le suivi (Excel)")
+	if err != nil {
+		return map[string]any{"erreur": "sélection impossible : " + err.Error()}
+	}
+	if strings.TrimSpace(chemin) == "" {
+		return map[string]any{}
+	}
+	rep, _ := a.executerDocuments(nil, "suivi-importer-apercu", chemin)
 	return rep
 }
