@@ -193,13 +193,21 @@
   display: flex;
 }
 
-.documents-apercu iframe {
+.documents-apercu-zone {
   flex: 1;
-  width: 100%;
+  min-width: 0;
+  overflow: auto;
+}
+.documents-apercu-page {
+  margin: 0 auto;
+}
+.documents-apercu iframe {
   border: 1px solid var(--bordure);
   border-radius: 4px;
   background: #ffffff;
   box-shadow: 0 2px 14px rgba(0, 0, 0, 0.12);
+  transform-origin: top left;
+  display: block;
 }
 
 @media (max-width: 900px) {
@@ -462,8 +470,17 @@
 .suivi-actions {
   white-space: nowrap;
 }
+.suivi-tableau {
+  min-width: 100%;
+  width: max-content;
+}
+.suivi-actions button {
+  white-space: nowrap;
+}
 
 .suivi-sam {
+  display: inline-block;
+  white-space: nowrap;
   font-size: 10px;
   font-weight: 700;
   color: var(--accent);

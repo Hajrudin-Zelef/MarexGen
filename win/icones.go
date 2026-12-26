@@ -8,12 +8,17 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Lot 18-2 (correction 7) : vraies icônes Windows des fichiers (Word,
 // PDF, Excel, dossier) via SHGetFileInfo, rendues en PNG transparent.
 // Cache mémoire par extension et taille demandée : net à 100, 150 et
-// 200 % (le frontend demande la taille en pixels réels). Aucun logo
+// 200 % (le frontend demande la taille en pixels réels). Lot 18-2 B :
+// extraction sérialisée (un seul SHGetFileInfo à la fois), 3 tentatives
+// par demande, échec jamais mis en cache (ni ici ni côté React) — sur
+// le vrai Windows, .docx/.pdf restaient en repli quand les icônes
+// étaient demandées en parallèle. Aucun logo
 // Microsoft ou Adobe dans le dépôt : l'icône vient du PC de
 // l'utilisateur, comme dans l'Explorateur. Sans icône (hors Windows,
 // échec), chaîne vide : le frontend affiche son icône simple avec
@@ -26,7 +31,20 @@ var fournisseurIcone = iconeSysteme
 var (
 	cacheIconesMu sync.Mutex
 	cacheIcones   = map[string]string{}
+	// extractionIconeMu sérialise TOUTE extraction système : un seul
+	// SHGetFileInfo à la fois. Sur le vrai Windows, des extractions
+	// concurrentes (dossier, .xlsx, .docx, .pdf demandés ensemble)
+	// faisaient échouer certaines extensions, restées en repli.
+	extractionIconeMu sync.Mutex
 )
+
+// essaisIcone : tentatives par demande avant de rendre le repli.
+// delaiNouvelEssaiIcone : pause entre tentatives (les tests la mettent
+// à zéro). Un échec n'est JAMAIS mis en cache : la demande suivante
+// (remontage du composant, autre taille) retente pour de vrai.
+const essaisIcone = 3
+
+var delaiNouvelEssaiIcone = 60 * time.Millisecond
 
 var reExtensionIcone = regexp.MustCompile(`^\.?[a-z0-9]{1,10}$`)
 
@@ -66,14 +84,35 @@ func iconeFichier(extension string, taille int) string {
 		return url
 	}
 	cacheIconesMu.Unlock()
-	img, err := fournisseurIcone(ext, palier)
+	// Extraction complète sous le mutex global : fournisseur (donc
+	// SHGetFileInfo, COM, liste d'images, conversion) jamais en
+	// parallèle. Re-vérification du cache après l'attente : une autre
+	// goroutine a pu réussir pendant ce temps.
+	extractionIconeMu.Lock()
+	defer extractionIconeMu.Unlock()
+	cacheIconesMu.Lock()
+	if url, ok := cacheIcones[cle]; ok {
+		cacheIconesMu.Unlock()
+		return url
+	}
+	cacheIconesMu.Unlock()
 	url := ""
-	if err == nil && img != nil {
-		var tampon bytes.Buffer
-		if png.Encode(&tampon, img) == nil {
-			url = "data:image/png;base64," +
-				base64.StdEncoding.EncodeToString(tampon.Bytes())
+	for essai := 0; essai < essaisIcone && url == ""; essai++ {
+		if essai > 0 && delaiNouvelEssaiIcone > 0 {
+			time.Sleep(delaiNouvelEssaiIcone)
 		}
+		img, err := fournisseurIcone(ext, palier)
+		if err == nil && img != nil {
+			var tampon bytes.Buffer
+			if png.Encode(&tampon, img) == nil {
+				url = "data:image/png;base64," +
+					base64.StdEncoding.EncodeToString(tampon.Bytes())
+			}
+		}
+	}
+	if url == "" {
+		// Échec : rien en cache, la prochaine demande retentera.
+		return ""
 	}
 	cacheIconesMu.Lock()
 	cacheIcones[cle] = url

@@ -24,6 +24,7 @@ import {
 } from '../../documents'
 import IconeFichier, { IconeOeil } from '../IconeFichier'
 import Suivi from './Suivi'
+import Tableur from './Tableur'
 import './documents.css'
 
 interface Props {
@@ -53,7 +54,46 @@ function fichierDe(brut: any): Fichier | undefined {
 const montrer = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: 'nearest' })
 
 // Les marges du document (@page) n'existent qu'à l'impression : même blanc à l'écran.
-const MARGES_APERCU = '<style>@media screen{body{zoom:.82;padding:10mm!important;box-sizing:border-box}}</style>'
+// La page est rendue à sa vraie largeur A4 (210 mm) puis réduite à la
+// taille du panneau par transform : aucun mot coupé (« Qté », « jusqu'au »).
+const MARGES_APERCU = '<style>@media screen{body{padding:10mm!important;box-sizing:border-box}}</style>'
+export const LARGEUR_A4_PX = 794 // 210 mm à 96 dpi
+export const HAUTEUR_A4_PX = 1123 // 297 mm
+
+function ApercuA4({ html }: { html: string }) {
+  const zoneRef = useRef<HTMLDivElement>(null)
+  const [largeur, setLargeur] = useState(LARGEUR_A4_PX)
+  useEffect(() => {
+    const zone = zoneRef.current
+    if (!zone) return
+    const mesurer = () => setLargeur(zone.clientWidth || LARGEUR_A4_PX)
+    mesurer()
+    if (typeof ResizeObserver === 'undefined') return
+    const observateur = new ResizeObserver(mesurer)
+    observateur.observe(zone)
+    return () => observateur.disconnect()
+  }, [])
+  const echelle = Math.min(1, largeur / LARGEUR_A4_PX)
+  return (
+    <div className="documents-apercu-zone" ref={zoneRef}>
+      <div
+        className="documents-apercu-page"
+        style={{ width: LARGEUR_A4_PX * echelle, height: HAUTEUR_A4_PX * echelle }}
+      >
+        <iframe
+          title="Aperçu A4 du document"
+          sandbox=""
+          srcDoc={html && html + MARGES_APERCU}
+          style={{
+            width: LARGEUR_A4_PX,
+            height: HAUTEUR_A4_PX,
+            transform: `scale(${echelle})`,
+          }}
+        />
+      </div>
+    </div>
+  )
+}
 
 export default function Documents({
   visible,
@@ -64,7 +104,8 @@ export default function Documents({
   propositionSam,
   surPropositionSamTraitee,
 }: Props) {
-  const [onglet, setOnglet] = useState<'documents' | 'suivi'>('documents')
+  const [onglet, setOnglet] = useState<'documents' | 'suivi' | 'tableur'>('documents')
+  const [demandeTableur, setDemandeTableur] = useState(false)
   const [vue, setVue] = useState<'liste' | 'edition'>('liste')
   const [message, setMessage] = useState('')
   const [occupe, setOccupe] = useState(false)
@@ -97,6 +138,8 @@ export default function Documents({
   const [produits, setProduits] = useState<any>(null)
   const [cibleLigneProduit, setCibleLigneProduit] = useState<number | null>(null)
   const [demandeHtTtc, setDemandeHtTtc] = useState<any>(null)
+  const [messageProduits, setMessageProduits] = useState('')
+  const [rechercheProduits, setRechercheProduits] = useState(false)
   const minuteurApercu = useRef<number | undefined>(undefined)
   const minuteurBrouillon = useRef<number | undefined>(undefined)
   const donneesRef = useRef(donnees)
@@ -354,10 +397,23 @@ export default function Documents({
   const chercherProduits = async (mots: string, cible: number | null) => {
     setCibleLigneProduit(cible)
     setOccupe(true)
-    const r = await app.DocumentsOutil('produits-chercher', { mots })
-    setOccupe(false)
-    if (r.erreur) setMessage(r.erreur)
-    else setProduits(r)
+    setRechercheProduits(true)
+    setMessageProduits('')
+    try {
+      const r = await app.DocumentsOutil('produits-chercher', { mots })
+      if (r.erreur) {
+        // Juste sous le bouton Chercher, pas en haut du formulaire.
+        setProduits(null)
+        setMessageProduits(
+          /aucun site/i.test(String(r.erreur))
+            ? 'Aucun site configuré : ajoutez vos sites dans Paramètres > Documents > Nos sites.'
+            : String(r.erreur),
+        )
+      } else setProduits(r)
+    } finally {
+      setOccupe(false)
+      setRechercheProduits(false)
+    }
   }
 
   const ajouterProduit = async (produit: any, prixType?: string) => {
@@ -370,7 +426,7 @@ export default function Documents({
     if (r.erreur) {
       if (String(r.erreur).includes('HT ou TTC')) {
         setDemandeHtTtc(produit)
-      } else setMessage(r.erreur)
+      } else setMessageProduits(r.erreur)
       return
     }
     setDemandeHtTtc(null)
@@ -718,9 +774,14 @@ export default function Documents({
           >
             Suivi annuel
           </button>
-          {/* Tableur : patch B du lot 18-2, sa place est réservée. */}
-          <button type="button" role="tab" aria-selected={false} disabled title="Tableur : arrive au patch B">
-            Tableur (bientôt)
+          <button
+            type="button"
+            role="tab"
+            aria-selected={onglet === 'tableur'}
+            className={onglet === 'tableur' ? 'actif' : ''}
+            onClick={() => setOnglet('tableur')}
+          >
+            Tableur
           </button>
         </div>
       </div>
@@ -733,6 +794,37 @@ export default function Documents({
           proposition={propositionSuivi}
           surPropositionTraitee={() => setPropositionSuivi(null)}
           recharger={rechargerSuivi}
+        />
+      )}
+
+      {onglet === 'tableur' && (
+        <Tableur
+          visible={visible}
+          surDemanderSam={(texte) => {
+            setDemandeTableur(true)
+            surDemanderSam(texte)
+          }}
+          propositionSam={demandeTableur ? propositionSam : null}
+          surPropositionSamTraitee={() => {
+            setDemandeTableur(false)
+            surPropositionSamTraitee()
+          }}
+          surLireDocument={surLireDocument}
+          surCreerDevis={async (lignes) => {
+            setOnglet('documents')
+            setOccupe(true)
+            const r = await app.DocumentsOutil('formulaire', { type: 'devis' })
+            setOccupe(false)
+            if (r.erreur) {
+              setMessage(r.erreur)
+              return
+            }
+            const aujourdhui = new Date().toISOString().slice(0, 10)
+            const d = donneesNouvelles('devis', r as SchemaFormulaire, aujourdhui)
+            d.lignes = lignes
+            await ouvrirEdition('devis', d, '', '', null)
+            setMessage('Devis créé depuis le tableur : vérifiez le client et les prix.')
+          }}
         />
       )}
 
@@ -934,7 +1026,7 @@ export default function Documents({
                 </button>
               </div>
             )}
-            {propositionSam && cibleSam && (
+            {propositionSam && cibleSam && !demandeTableur && (
               <div className="documents-proposition" role="alertdialog" aria-label="Texte proposé par SAM">
                 <p>
                   <strong>SAM propose pour « {cibleSam.libelle} » :</strong>
@@ -1017,6 +1109,16 @@ export default function Documents({
                     Chercher
                   </button>
                 </div>
+                {rechercheProduits && (
+                  <p className="documents-note" role="status">
+                    Recherche en cours sur nos sites…
+                  </p>
+                )}
+                {messageProduits && (
+                  <p className="documents-alerte" role="alert">
+                    {messageProduits}
+                  </p>
+                )}
                 {produits && (
                   <ul className="documents-produits">
                     {(produits.produits ?? []).map((p: any, i: number) => (
@@ -1147,11 +1249,7 @@ export default function Documents({
             )}
           </div>
           <div className="documents-apercu">
-            <iframe
-              title="Aperçu A4 du document"
-              sandbox=""
-              srcDoc={apercu && apercu + MARGES_APERCU}
-            />
+            <ApercuA4 html={apercu} />
           </div>
         </div>
       )}

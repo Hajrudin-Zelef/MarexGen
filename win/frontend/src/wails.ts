@@ -316,6 +316,9 @@ interface AppWails {
   // Lot 18-2 : volet Documents, suivi, nos produits (relais allowlisté).
   DocumentsOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
   DocumentsImporterSuivi(): Promise<Record<string, any>>
+  // Lot 18-2 B : volet Tableur (relais allowlisté + sélecteur Windows).
+  TableurOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
+  TableurOuvrirPC(): Promise<Record<string, any>>
   IconeFichier(extension: string, taille: number): Promise<string>
   quitter(): void
   actualiser(): void
@@ -782,6 +785,20 @@ export const app: AppWails = {
       return (await bindings().DocumentsImporterSuivi()) ?? {}
     } catch {
       return { erreur: "Import impossible hors de l'application de bureau." }
+    }
+  },
+  TableurOutil: async (commande, donnees) => {
+    try {
+      return (await bindings().TableurOutil(commande, donnees)) ?? { erreur: 'Tableur indisponible.' }
+    } catch {
+      return { erreur: "Tableur indisponible hors de l'application de bureau." }
+    }
+  },
+  TableurOuvrirPC: async () => {
+    try {
+      return (await bindings().TableurOuvrirPC()) ?? {}
+    } catch {
+      return { erreur: "Ouverture impossible hors de l'application de bureau." }
     }
   },
   IconeFichier: async (extension, taille) => {

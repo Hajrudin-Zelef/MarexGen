@@ -166,9 +166,10 @@ type App struct {
 	// Lot 18-1 : documents professionnels (app_documents.go).
 	dialogueDocument       func(titre string) (string, error)
 	executerDocumentsFn    func(stdin []byte, args ...string) (map[string]any, error)
-	ouvrirExplorateur      func(string) error // lot 11b : injectable (tests)
-	ouvrirLien             func(string)       // lot 11c : navigateur par défaut (injectable)
-	ouvrirParametresVocaux func(string) error // lot 14l : ms-settings:speech (injectable)
+	executerTableurFn      func(stdin []byte, args ...string) (map[string]any, error) // lot 18-2 B
+	ouvrirExplorateur      func(string) error                                         // lot 11b : injectable (tests)
+	ouvrirLien             func(string)                                               // lot 11c : navigateur par défaut (injectable)
+	ouvrirParametresVocaux func(string) error                                         // lot 14l : ms-settings:speech (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci             RaccourciGlobal

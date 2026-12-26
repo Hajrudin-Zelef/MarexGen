@@ -4,7 +4,9 @@ import (
 	"image"
 	"image/color"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // Lot 18-2 (correction 7) : icônes Windows — testées avec un faux
@@ -58,6 +60,108 @@ func TestIconeFichierSansIconeRepli(t *testing.T) {
 	}
 	if url := iconeFichier(".pdf", 18); url != "" {
 		t.Fatalf("sans icône, chaîne vide attendue (repli frontend) : %q", url)
+	}
+}
+
+// Lot 18-2 B : extraction sérialisée, nouvel essai, échec jamais caché.
+func TestIconeFichierConcurrenceSerialisee(t *testing.T) {
+	ancien := fournisseurIcone
+	defer func() { fournisseurIcone = ancien }()
+	cacheIcones = map[string]string{}
+	var mu sync.Mutex
+	enCours, maxEnCours := 0, 0
+	fournisseurIcone = func(extension string, taille int) (image.Image, error) {
+		mu.Lock()
+		enCours++
+		if enCours > maxEnCours {
+			maxEnCours = enCours
+		}
+		mu.Unlock()
+		time.Sleep(5 * time.Millisecond)
+		mu.Lock()
+		enCours--
+		mu.Unlock()
+		return image.NewRGBA(image.Rect(0, 0, taille, taille)), nil
+	}
+	extensions := []string{"dossier", ".xlsx", ".docx", ".pdf", ".txt"}
+	var groupe sync.WaitGroup
+	urls := make([]string, len(extensions))
+	for i, ext := range extensions {
+		groupe.Add(1)
+		go func() {
+			defer groupe.Done()
+			urls[i] = iconeFichier(ext, 18)
+		}()
+	}
+	groupe.Wait()
+	if maxEnCours != 1 {
+		t.Fatalf("extractions en parallèle : %d à la fois, 1 attendu", maxEnCours)
+	}
+	for i, url := range urls {
+		if url == "" {
+			t.Fatalf("icône %s manquante", extensions[i])
+		}
+	}
+}
+
+func TestIconeFichierNouvelEssaiPuisSucces(t *testing.T) {
+	ancien := fournisseurIcone
+	ancienDelai := delaiNouvelEssaiIcone
+	defer func() {
+		fournisseurIcone = ancien
+		delaiNouvelEssaiIcone = ancienDelai
+	}()
+	delaiNouvelEssaiIcone = 0
+	cacheIcones = map[string]string{}
+	appels := 0
+	fournisseurIcone = func(extension string, taille int) (image.Image, error) {
+		appels++
+		if appels < 3 {
+			return nil, errIconeAbsente
+		}
+		return image.NewRGBA(image.Rect(0, 0, taille, taille)), nil
+	}
+	if url := iconeFichier(".docx", 18); url == "" {
+		t.Fatal("le 3e essai devait réussir dans la même demande")
+	}
+	if appels != 3 {
+		t.Fatalf("%d appels, 3 attendus", appels)
+	}
+}
+
+func TestIconeFichierEchecNonCachePuisSucces(t *testing.T) {
+	ancien := fournisseurIcone
+	ancienDelai := delaiNouvelEssaiIcone
+	defer func() {
+		fournisseurIcone = ancien
+		delaiNouvelEssaiIcone = ancienDelai
+	}()
+	delaiNouvelEssaiIcone = 0
+	cacheIcones = map[string]string{}
+	appels := 0
+	enPanne := true
+	fournisseurIcone = func(extension string, taille int) (image.Image, error) {
+		appels++
+		if enPanne {
+			return nil, errIconeAbsente
+		}
+		return image.NewRGBA(image.Rect(0, 0, taille, taille)), nil
+	}
+	if url := iconeFichier(".pdf", 18); url != "" {
+		t.Fatalf("échec : chaîne vide attendue, %q", url[:min(40, len(url))])
+	}
+	if len(cacheIcones) != 0 {
+		t.Fatalf("échec mis en cache : %v", cacheIcones)
+	}
+	enPanne = false
+	url := iconeFichier(".pdf", 18)
+	if url == "" {
+		t.Fatal("demande suivante : l'icône devait être retentée et réussie")
+	}
+	// Succès caché : plus aucun appel fournisseur.
+	avant := appels
+	if iconeFichier(".pdf", 18) != url || appels != avant {
+		t.Fatal("succès non servi depuis le cache")
 	}
 }
 

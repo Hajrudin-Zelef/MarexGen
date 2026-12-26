@@ -111,6 +111,13 @@ _DOCUMENTS_LECTURE = {"types", "champs", "apercu", "reglages-lire",
                       "produits-chercher", "produit-ligne", "suivi-lire"}
 
 
+# Lot 18-2 B : src/tableur_service.py — ouvrir et lister lisent, le reste
+# (enregistrer, csv-ecrire, exporter-pdf, brouillon…) écrit.
+_RE_TABLEUR_PY = re.compile(r"(?<![\w-])tableur_service\.py\b", re.IGNORECASE)
+_RE_TABLEUR_SHELL = re.compile(r"""(?<![\w-])tableur_service\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_TABLEUR_LECTURE = {"liste", "ouvrir", "csv-lire"}
+
+
 def _shell_outil_lire(texte, re_py, re_shell, lectures):
     appels = re_shell.findall(texte)
     return len(appels) == len(re_py.findall(texte)) and all(
@@ -125,6 +132,11 @@ def _verdict_fichiers(texte):
 def _verdict_documents(texte):
     return _verdict_outil(texte, _RE_DOCUMENTS_PY, _RE_DOCUMENTS_SHELL,
                           _DOCUMENTS_LECTURE)
+
+
+def _verdict_tableur(texte):
+    return _verdict_outil(texte, _RE_TABLEUR_PY, _RE_TABLEUR_SHELL,
+                          _TABLEUR_LECTURE)
 
 
 def _verdict_outil(texte, re_py, re_shell, lectures):
@@ -782,7 +794,7 @@ def _sans_arguments_outils(texte):
     debuts = [0]
     for ligne in lignes:
         debuts.append(debuts[-1] + len(ligne))
-    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE
+    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE | _TABLEUR_LECTURE
     zones = set()
     for n in ast.walk(arbre):
         if not isinstance(n, (ast.List, ast.Tuple)):
@@ -810,7 +822,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

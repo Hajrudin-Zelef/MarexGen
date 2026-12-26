@@ -3041,6 +3041,7 @@ class Pont:
         if self.parametres.get("mode_agent") != "chat":
             lignes.append(self.consigne_fichiers())
             lignes.append(self.consigne_documents())
+            lignes.append(self.consigne_tableur())
             lignes.append(self.consigne_medias())
             lignes.append(self.consigne_sites())
             lignes.append(self.consigne_voix())
@@ -3133,6 +3134,26 @@ class Pont:
             "l'outil le dit, demande à l'utilisateur, jamais de TVA en "
             "double. Produit absent ou sans prix : dis-le, n'invente pas "
             "de prix. Lecture seule : aucun panier, aucune commande.")
+
+    def consigne_tableur(self) -> str:
+        """Lot 18-2 B : volet Tableur (Excel). Absente en mode Chat."""
+        python = sys.executable or "python"
+        script = os.path.join(RACINE, "src", "tableur_service.py")
+        return (
+            "TABLEUR : classeurs Excel/CSV du volet Tableur, outil dédié "
+            "jamais un .xlsx fabriqué à la main. En Python, subprocess "
+            f"comme FICHIERS : [{python!r}, {script!r}, \"liste\"] ; "
+            "\"ouvrir\" {chemin} rend le classeur JSON ; "
+            "\"enregistrer\" {nom, classeur} écrit dans "
+            "data/documents/tableurs/<année>/ (jamais écraser sans "
+            "ecraser:true confirmé). Cellules {v, f} : f = formule "
+            "française sans = (séparateur ;, ex. SOMME(A1:A9)). "
+            "Tu écris des FORMULES, jamais des résultats calculés de "
+            "tête : le calcul est fait par le code. Fichier du PC : "
+            "copie de travail, original intact, avertissements "
+            "(graphiques, macros, images non gardés) à dire. Aucune "
+            "macro, aucun lien externe suivi. Dans le volet, tes "
+            "propositions de cellules sont montrées avant acceptation.")
 
     def consigne_medias(self) -> str:
         """Lot 14k : une seule entrée MÉDIAS, fixe (≤ 900 caractères hors

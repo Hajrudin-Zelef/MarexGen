@@ -10,6 +10,9 @@ package main
 // l'icône nette ; repli sur l'icône large de SHGetFileInfo (32 px).
 // Conversion HICON → PNG transparent via GetIconInfo + GetDIBits.
 // À vérifier sur le vrai PC (aucun Windows sur la machine de dev).
+// Lot 18-2 B : iconeSysteme n'est appelée que sous extractionIconeMu
+// (icones.go) — jamais deux SHGetFileInfo en parallèle — et un échec
+// est retenté par l'appelant sans être mis en cache.
 
 import (
 	"errors"
@@ -163,7 +166,7 @@ func iconeGrande(nomUTF16 *uint16, attributs uintptr, taille int) (image.Image, 
 		uintptr(unsafe.Pointer(nomUTF16)), attributs,
 		uintptr(unsafe.Pointer(&info)), unsafe.Sizeof(info),
 		shgfiSysIconIndex|shgfiUseFileAttrs)
-	if ret == 0 {
+	if ret == 0 || info.iIcon < 0 {
 		return nil, errors.New("index d'icône introuvable")
 	}
 	genre := uintptr(shilExtraLarge)

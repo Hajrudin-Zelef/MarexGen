@@ -347,10 +347,10 @@ Lot 15 : `src/bridge_fournisseurs.py` (catalogue fournisseurs en ligne et locaux
   (`win/app_documents.go`), carte chat Lire/Word/PDF/Ouvrir le dossier,
   lecture du vrai PDF dans l'aperçu existant.
 
-### Volet Documents, suivi annuel, nos produits (lot 18-2, patch A)
+### Volet Documents, suivi annuel, nos produits, tableur (lot 18-2)
 
 - Le volet Documents (page pleine, onglets Documents / Suivi annuel /
-  Tableur réservé au patch B, désactivé) parle au même moteur par le
+  Tableur) parle au même moteur par le
   binding Go `DocumentsOutil` (liste blanche de commandes, le frontend
   ne fournit jamais de chemin ; import suivi par dialogue Windows).
   Le schéma du formulaire est dérivé des champs du registre et des
@@ -380,7 +380,45 @@ Lot 15 : `src/bridge_fournisseurs.py` (catalogue fournisseurs en ligne et locaux
   double), stock seulement s'il est écrit. Aucun panier, aucune
   commande, aucune connexion ; la source du prix (date, lien) vit dans
   les données du devis, pas sur le document client.
+- Documents sobres et une page par défaut (points 6-7) : bandeau =
+  `fond_encadre`/`couleur_texte` gras, libellé = fond éclairci de
+  moitié/`couleur_principale` gras, traits `couleur_vive` fins, dans
+  l'aperçu HTML, le PDF, le Word et le suivi PDF (aucun nouveau champ
+  de thème). `_pdf_une_page` génère le PDF, compte ses pages
+  (`compter_pages_pdf`, objets `/Type /Page`) et réduit dans l'ordre
+  espaces entre blocs → marges intérieures des tableaux → texte à
+  10 pt minimum ; repli mise en page normale si ça ne tient pas. Le
+  Word reçoit le même niveau de compactage (réglages calibrés).
 - Icônes fichier Windows (`win/icones*.go`) : `SHGetFileInfo` par
   extension (dossier compris), PNG transparent, cache mémoire par
   extension et palier de taille (net à 100/150/200 %) ; repli
   extension écrite côté frontend, aucun logo tiers dans le dépôt.
+
+### Tableur (lot 18-2, patch B)
+
+- Moteur de formules TypeScript pur (`win/frontend/src/tableur.ts`) :
+  vrai analyseur (aucun `eval`), fonctions françaises et anglaises,
+  références relatives/absolues, plages et autres feuilles, erreurs
+  Excel expliquées en français, référence circulaire signalée,
+  recalcul des seules cellules touchées. Le calcul est fait par le
+  code, jamais par l'IA ; SAM écrit des formules, montrées avant
+  acceptation.
+- Grille virtualisée (seules les cellules visibles sont dessinées),
+  zoom 50–200 %, pleine fenêtre, outils repliés en petite fenêtre,
+  barre de formule toujours visible, clavier complet.
+- Tri sûr (point 8) : `trierLignes` calcule avec tout le classeur,
+  réécrit les références relatives de la propre ligne (absolues
+  inchangées), exclut la ligne de total `SOMME` du bas, refuse avec
+  explication (référence vers une autre ligne triée ou hors zone en
+  relatif, fusions, A:A) et revérifie par recalcul complet que
+  chaque ligne garde ses valeurs avant de rendre la feuille.
+  Références A:A/1:1 : formule d'origine (`f_excel`) et dernière
+  valeur conservées, avertissement à l'ouverture et à l'écran,
+  jamais recalculées ni mises à 0.
+- `src/tableur_service.py` (relais Go `TableurOutil`, liste blanche) :
+  `.xlsx`/`.csv`/PDF dans `data/documents/tableurs/<année>/`, brouillon
+  atomique repris après fermeture brutale, fichier du PC travaillé sur
+  une copie avec avertissements (graphiques, macros, tableaux croisés,
+  images non gardés), écrasement seulement avec accord, archives
+  piégées refusées (taille décompressée limitée, XML sans entité
+  externe), aucune macro ni lien externe suivi.

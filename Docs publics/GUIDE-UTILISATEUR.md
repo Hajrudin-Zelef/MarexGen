@@ -638,7 +638,7 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   « Change le prix de la ligne 2 » crée une nouvelle version (même numéro
   de devis, indice `-V2`) sans écraser l'ancienne.
 
-## Volet Documents, suivi annuel et nos produits (lot 18-2, patch A)
+## Volet Documents, suivi annuel, nos produits et tableur (lot 18-2)
 
 - **Volet Documents** (menu de gauche) : **Nouveau** choisit un des 5
   types ; le **formulaire à gauche** et l'**aperçu A4 à droite** se
@@ -654,6 +654,16 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   remplacée sans accord. Un document fait par SAM et un document fait
   dans le volet sont les mêmes données : on peut commencer d'un côté,
   finir de l'autre.
+- **Style sobre, une page par défaut** : en-têtes de tableaux, titres
+  de blocs et Total TTC en fond clair du thème (jamais de fond foncé ni
+  de texte blanc), même style en aperçu, PDF, Word et suivi PDF. Le
+  document tient sur **une page A4** dans les cas normaux : si besoin,
+  l'appli réduit d'abord les espaces entre blocs, puis les marges
+  intérieures des tableaux, puis le texte jusqu'à 10 pt au minimum —
+  sans jamais couper ni raccourcir un texte. Si ça ne tient toujours
+  pas, mise en page normale sur plusieurs pages (en-tête de tableau
+  répété, totaux et signatures jamais coupés). Le Word utilise les
+  mêmes réglages que le PDF.
 - **Liste des documents** : recherche, filtre par type, client et
   année ; Lire, Word, PDF, Excel, Ouvrir le dossier, **Modifier**
   (nouvelle version, l'ancienne reste), **Dupliquer**, **Imprimer
@@ -689,3 +699,29 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - Les boutons Word / PDF / Excel / dossier portent la **vraie icône
   Windows** du type de fichier ; si Windows n'en rend pas, l'extension
   est écrite à la place, jamais un carré vide.
+- **Tableur** (onglet du volet) : un vrai tableur sans Microsoft Excel.
+  Nouveau classeur vide ou depuis un modèle (devis, budget, suivi de
+  stock, liste de prix), plusieurs feuilles, saisie directe (Entrée,
+  Tab, flèches, F2, Échap, Suppr), copier-coller depuis et vers Excel,
+  poignée de recopie, annuler/refaire, lignes et colonnes
+  ajoutées/retirées/déplacées, largeur réglable, première ligne ou
+  colonne figée, tri, filtre, recherche et remplacement, mise en forme
+  (gras, italique, couleurs, bordures, alignement, retour à la ligne,
+  fusion, formats nombre / F CFA / pourcentage / date). Les formules
+  françaises (=SOMME(A1:A9), TVA, SI, RECHERCHEV…) sont calculées par
+  l'appli dès qu'une cellule change — jamais par l'IA. Fichiers
+  `.xlsx` et `.csv`, export PDF, dans `data/documents/tableurs/<année>/` ;
+  brouillon automatique repris après une fermeture brutale. Un fichier
+  ouvert depuis le PC est travaillé sur une copie : l'appli dit avant
+  ce qu'elle ne sait pas garder (graphiques, macros, tableaux croisés,
+  images), l'original reste intact. « Créer un devis depuis ces
+  lignes » ouvre le volet Documents rempli. SAM peut proposer des
+  cellules : elles sont surlignées, à accepter, refuser ou annuler.
+  **Tri sans faux montants** : les formules suivent leur ligne comme
+  dans Excel (les références absolues $B$1 ne bougent pas), la ligne
+  de total en bas n'est pas triée, et si le tri risquait de changer
+  un résultat (référence vers une autre ligne triée, cellules
+  fusionnées), il est refusé avec l'explication — rien n'est trié.
+  Une formule avec référence de colonne entière (A:A) ouverte depuis
+  un .xlsx est conservée telle quelle avec sa dernière valeur et un
+  avertissement, jamais perdue ni mise à 0.

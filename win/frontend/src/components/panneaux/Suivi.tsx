@@ -51,6 +51,18 @@ const STATUTS: Record<Genre, string[]> = {
 }
 const REUSSITES = ['Réussi', 'Partiel', 'Échec']
 
+// Affichage : dates 26/12/2026, document lié sans « .json ».
+export function afficherCelluleSuivi(cle: string, genre: string | undefined, valeur: any): string {
+  if (valeur === null || valeur === undefined) return ''
+  const texte = String(valeur)
+  if (genre === 'date') {
+    const m = texte.match(/^(\d{4})-(\d{2})-(\d{2})/)
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`
+  }
+  if (cle === 'document') return texte.replace(/\.json$/i, '')
+  return texte
+}
+
 interface Props {
   surLireDocument?: (f: Fichier) => void
   surOuvrirAvec?: (f: Fichier) => void
@@ -229,7 +241,7 @@ export default function Suivi({
                   <td key={c.cle}>
                     {c.cle === 'montant' && typeof ligne[c.cle] === 'number'
                       ? `${formaterMontant(ligne[c.cle])} F CFA`
-                      : String(ligne[c.cle] ?? '')}
+                      : afficherCelluleSuivi(c.cle, c.genre, ligne[c.cle])}
                     {c.cle === COLONNES[genre][1]?.cle && ligne.par_sam ? (
                       <span className="suivi-sam" title="Ligne ajoutée par SAM">
                         {' '}

@@ -579,3 +579,159 @@ def test_word_conforme(docs):
     for props in arbre.getElementsByTagName("w:tblPr"):
         noms = [n.tagName for n in props.childNodes]
         assert noms.index("w:tblBorders") < noms.index("w:tblLayout")
+
+
+# ── lot 18-2B point 6 : style sobre (HTML/PDF, Word, suivi PDF) ─────────────
+def test_style_sobre_html():
+    theme = documents.THEME_DEFAUT
+    for type_doc in documents.TYPES:
+        page = documents.apercu_html(type_doc)
+        assert f".fond-bandeau {{ background: {theme['fond_encadre']};" in page
+        assert f"color: {theme['couleur_texte']}; font-weight: 700" in page
+        assert ".fond-libelle { background: #f7fafb;" in page
+        assert f"color: {theme['couleur_principale']}; font-weight: 700" in page
+        assert f".fond-encadre {{ background: {theme['fond_encadre']}; }}" in page
+        assert f"border: 0.6pt solid {theme['couleur_vive']}" in page
+        # Plus jamais de fond foncé ni de texte blanc.
+        assert "#ffffff" not in page and "#fff" not in page
+        assert f"background: {theme['couleur_principale']}" not in page
+
+
+def test_style_sobre_word(docs):
+    res = docs.creer_document("devis", _devis())
+    with zipfile.ZipFile(res["chemin_word"]) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    fonds = set(re.findall(r'<w:shd w:val="clear" w:fill="([0-9A-F]+)"/>', xml))
+    assert fonds == {"EEF4F7", "F7FAFB"}     # bandeau/encadré, libellé éclairci
+    assert 'w:fill="0E5A78"' not in xml      # fond foncé disparu
+    assert 'w:val="FFFFFF"' not in xml       # texte blanc disparu
+    assert 'w:val="1F2A30"' in xml           # bandeau : couleur_texte, gras
+    assert 'w:val="0E5A78"' in xml           # libellé : couleur_principale
+
+
+def test_style_sobre_suivi_pdf():
+    magasin = {"travaux": [], "formations": [], "certifications": []}
+    page = documents._html_suivi(magasin, 2027)
+    theme = documents.THEME_DEFAUT
+    assert f"th{{background:{theme['fond_encadre']};" in page
+    assert f"color:{theme['couleur_texte']};font-weight:700" in page
+    assert f"border:0.6pt solid {theme['couleur_vive']}" in page
+    assert "#fff" not in page
+    assert "background:#0e5a78" not in page  # aucun fond foncé
+    assert "<thead>" in page and "table-header-group" in page
+
+
+# ── lot 18-2B point 7 : une page par défaut ─────────────────────────────────
+def _pdf_factice(pages):
+    corps = b"".join(b"<< /Type /Page >>" for _ in range(pages))
+    return b"%PDF-1.4\n<< /Type /Pages /Count " + str(pages).encode() \
+        + b" >>" + corps
+
+
+def test_compter_pages_pdf():
+    assert documents.compter_pages_pdf(_pdf_factice(1)) == 1
+    assert documents.compter_pages_pdf(_pdf_factice(3)) == 3
+    assert documents.compter_pages_pdf(b"%PDF-1.4") == 0
+    assert documents.compter_pages_pdf(b"pas un pdf") == 0
+
+
+def _niveau_html(page):
+    if "font-size: 10pt; line-height" in page:
+        return 3
+    if "padding: 0.6mm 1.2mm" in page:
+        return 2
+    if "margin-bottom: 1.5mm" in page:
+        return 1
+    return 0
+
+
+def test_une_page_reductions_dans_l_ordre(docs, monkeypatch):
+    niveaux = []
+
+    def faux_pdf(page, sortie, *a):
+        niveau = _niveau_html(page)
+        niveaux.append(niveau)
+        with open(sortie, "wb") as f:
+            f.write(_pdf_factice(1 if niveau >= 2 else 2))
+
+    monkeypatch.setattr(documents, "generer_pdf_document", faux_pdf)
+    res = documents.creer_document("devis", _devis())
+    # Espaces d'abord, marges intérieures ensuite : retenu au niveau 2.
+    assert niveaux == [0, 1, 2]
+    assert documents.compter_pages_pdf(
+        open(res["chemin_pdf"], "rb").read()) == 1
+    # Le Word utilise les mêmes réglages (marges intérieures réduites).
+    with zipfile.ZipFile(res["chemin_word"]) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    assert '<w:top w:w="20" w:type="dxa"/>' in xml
+    assert '<w:sz w:val="21"/>' in xml        # texte encore à 10,5 pt
+
+
+def test_une_page_texte_10pt_minimum_puis_repli_normal(docs, monkeypatch):
+    niveaux = []
+
+    def faux_pdf(page, sortie, *a):
+        niveaux.append(_niveau_html(page))
+        assert "font-size: 9pt; line-height" not in page  # texte >= 10 pt
+        with open(sortie, "wb") as f:
+            f.write(_pdf_factice(2))
+
+    monkeypatch.setattr(documents, "generer_pdf_document", faux_pdf)
+    res = documents.creer_document("devis", _devis())
+    assert niveaux == [0, 1, 2, 3]
+    # Ça ne tient toujours pas : mise en page normale, 2 pages assumées.
+    assert documents.compter_pages_pdf(
+        open(res["chemin_pdf"], "rb").read()) == 2
+    with zipfile.ZipFile(res["chemin_word"]) as z:
+        xml = z.read("word/document.xml").decode("utf-8")
+    assert '<w:top w:w="60" w:type="dxa"/>' in xml
+    assert '<w:sz w:val="21"/>' in xml
+
+
+@pytest.mark.parametrize("nb_lignes", [1, 8, 15, 40])
+def test_devis_lignes_texte_jamais_coupe(docs, nb_lignes):
+    donnees = _devis(lignes=[
+        {"designation": f"Article exemple {i + 1}", "quantite": 2,
+         "prix_unitaire": 15000} for i in range(nb_lignes)])
+    res = docs.creer_document("devis", donnees, formats=("word",))
+    texte, xml = texte_docx(res["chemin_word"])
+    for i in range(nb_lignes):
+        assert f"Article exemple {i + 1}" in texte
+    assert "Total TTC" in texte
+    # En-tête répété, lignes jamais coupées, totaux ensemble.
+    assert "<w:tblHeader/>" in xml and "<w:cantSplit/>" in xml
+    assert "<w:keepNext/>" in xml
+
+
+def test_textes_tres_longs_et_mot_sans_espace(docs):
+    mot = "X" * 180
+    donnees = _devis(lignes=[
+        {"designation": mot, "quantite": 1, "prix_unitaire": 1000},
+        {"designation": "Article exemple", "detail": "mot " * 400,
+         "quantite": 1, "prix_unitaire": 2000}])
+    res = docs.creer_document("devis", donnees, formats=("word",))
+    texte, xml = texte_docx(res["chemin_word"])
+    assert mot in texte                      # rien de coupé ni raccourci
+    assert texte.count("mot") >= 400
+    assert "<w:wordWrap/>" in xml            # mot long coupé dans sa case
+    # Ordre des balises pPr et cellule finissant par un paragraphe.
+    arbre = ET.fromstring(xml.encode("utf-8"))
+    ns = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    for cellule in arbre.iter(ns + "tc"):
+        assert cellule[-1].tag == ns + "p"
+    for props in arbre.iter(ns + "pPr"):
+        noms = [n.tag.replace(ns, "") for n in props]
+        if "wordWrap" in noms and "spacing" in noms:
+            assert noms.index("wordWrap") < noms.index("spacing")
+    # HTML : retour à la ligne forcé dans la case, en-tête répété,
+    # totaux et signatures gardés ensemble.
+    reglages, _ = documents.lire_reglages()
+    modele, _ = documents.lire_modele("devis", reglages)
+    ctx = {"reglages": reglages, "vierge": False, "exemple": False,
+           "numero": "DEV2027-001", "titre_doc": "Devis"}
+    prepare = documents.TYPES["devis"]["preparer"](
+        copy.deepcopy(donnees), ctx)
+    page = documents.generer_html(modele, prepare, ctx)
+    assert mot in page and "overflow-wrap: anywhere" in page
+    assert "table-header-group" in page and "garder-ensemble" in page
+    assert "break-inside: avoid" in page

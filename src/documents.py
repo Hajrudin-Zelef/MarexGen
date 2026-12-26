@@ -104,6 +104,15 @@ RESPONSABLE_DEFAUT = {
 DEVIS_DEFAUT = {"prefixe": "DEV"}
 
 
+def _eclaircir(couleur):
+    """Couleur éclaircie de moitié vers le blanc (fond « libelle »,
+    lot 18-2B point 6) : aucun nouveau champ de thème."""
+    brut = str(couleur).lstrip("#")
+    canaux = [int(brut[i:i + 2], 16) for i in (0, 2, 4)]
+    return "#" + "".join(
+        f"{int((c + 255) / 2 + 0.5):02x}" for c in canaux)
+
+
 class Erreur(Exception):
     """Erreur courte en français (jamais de traceback vers SAM)."""
 
@@ -401,7 +410,9 @@ def montant_en_lettres(n):
     texte = nombre_en_lettres(n)
     # « un million de francs », mais « un million deux cent mille francs ».
     de = " de" if n and int(n) % 10 ** 6 == 0 else ""
-    return texte[0].upper() + texte[1:] + de + " francs CFA TTC"
+    # Singulier pour 0 et 1 : « Zéro franc », « Un franc ».
+    unite = " franc CFA TTC" if abs(int(n)) <= 1 else " francs CFA TTC"
+    return texte[0].upper() + texte[1:] + de + unite
 
 
 def calculer_devis(lignes, tva_pct):
@@ -2096,9 +2107,12 @@ def _table_html(bloc):
             f"<tbody>{''.join(corps)}</tbody></table>")
 
 
-def generer_html(modele, prepare, ctx, inclure_pied=True):
+def generer_html(modele, prepare, ctx, inclure_pied=True, compactage=0):
     """HTML A4 complet, sans script ni réseau (CSP fermée, logo en data:).
-    Sert à l'aperçu (cadre isolé) et au PDF."""
+    Sert à l'aperçu (cadre isolé) et au PDF. compactage (lot 18-2B
+    point 7, une page par défaut) : 1 = espaces entre blocs réduits,
+    2 = + marges intérieures des tableaux réduites, 3 = + texte à
+    10 pt au minimum. Jamais de texte coupé ni raccourci."""
     theme = modele["theme"]
     reglages = ctx["reglages"]
     societe, service = reglages["societe"], reglages["service"]
@@ -2110,7 +2124,9 @@ def generer_html(modele, prepare, ctx, inclure_pied=True):
     else:
         logo_html = '<div class="logo-vide">VOTRE LOGO</div>'
     marges = theme["marges"]
-    taille = theme["taille"]
+    taille = min(theme["taille"], 10) if compactage >= 3 else theme["taille"]
+    espace_bloc = 1.5 if compactage >= 1 else 4
+    padding_cellule = "0.6mm 1.2mm" if compactage >= 2 else "1.5mm 2mm"
     css = f"""
 @page {{ size: A4; margin: {marges}mm; }}
 * {{ box-sizing: border-box; }}
@@ -2118,7 +2134,7 @@ body {{ font-family: "{theme['police']}", Arial, sans-serif;
   font-size: {taille}pt; line-height: 1.35; color: {theme['couleur_texte']};
   margin: 0; }}
 .rangee {{ display: flex; gap: 4mm; align-items: flex-start; }}
-.bloc {{ margin-bottom: 4mm; }}
+.bloc {{ margin-bottom: {espace_bloc}mm; }}
 .bloc.demi {{ width: calc(50% - 2mm); flex: none; }}
 .bloc.demi.droite-seul {{ margin-left: auto; }}
 .entete {{ display: flex; justify-content: space-between; align-items: flex-start; }}
@@ -2131,20 +2147,21 @@ body {{ font-family: "{theme['police']}", Arial, sans-serif;
 .entete-service {{ font-weight: 700; font-size: 12pt;
   color: {theme['couleur_principale']}; }}
 .entete-ligne {{ color: #66757d; font-size: 9.5pt; }}
-h1.titre-doc {{ font-size: 26pt; line-height: 1.1; margin: 2mm 0 0;
+h1.titre-doc {{ font-size: 26pt; line-height: 1.1; margin: {1 if compactage >= 1 else 2}mm 0 0;
   color: {theme['couleur_principale']}; font-weight: 700; }}
 .sous-titre {{ color: #66757d; font-size: 12pt; margin-top: 0.5mm; }}
 table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
   table-layout: fixed; }}
 .bloc-table th, .bloc-table td {{ border: 0.6pt solid {theme['couleur_vive']};
-  padding: 1.5mm 2mm; text-align: left; vertical-align: top;
+  padding: {padding_cellule}; text-align: left; vertical-align: top;
   overflow-wrap: anywhere; }}
 .bloc-table thead {{ display: table-header-group; }}
 .bloc-table tr {{ break-inside: avoid; }}
 .bloc-table tr.sans-coupure {{ break-inside: avoid; page-break-inside: avoid; }}
-.fond-bandeau {{ background: {theme['couleur_principale']}; color: #ffffff;
-  font-weight: 700; }}
-.fond-libelle {{ background: {theme['fond_encadre']};
+.bloc.garder-ensemble {{ break-inside: avoid; page-break-inside: avoid; }}
+.fond-bandeau {{ background: {theme['fond_encadre']};
+  color: {theme['couleur_texte']}; font-weight: 700; }}
+.fond-libelle {{ background: {_eclaircir(theme['fond_encadre'])};
   color: {theme['couleur_principale']}; font-weight: 700; }}
 .fond-encadre {{ background: {theme['fond_encadre']}; }}
 .bloc-table td.sans-bordure {{ border: none; padding: 0; }}
@@ -2163,6 +2180,8 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
         rendus = []
         for bloc in rangee:
             classes = "bloc" + (" demi" if bloc["largeur"] == "demi" else "")
+            if bloc["genre"] in ("totaux", "signatures", "montant_lettres"):
+                classes += " garder-ensemble"
             if bloc["largeur"] == "demi" and len(rangee) == 1 \
                     and bloc["alignement"] == "droite":
                 classes += " droite-seul"
@@ -2218,8 +2237,13 @@ def _hex(couleur):
 
 
 class _Docx:
-    def __init__(self, modele, reglages):
+    def __init__(self, modele, reglages, compactage=0):
+        # Mêmes réglages que le PDF retenu (point 7) : 1 espaces,
+        # 2 marges intérieures des tableaux, 3 texte à 10 pt minimum.
+        self.compactage = compactage
         self.theme = modele["theme"]
+        self.taille_texte = min(self.theme["taille"], 10) \
+            if compactage >= 3 else self.theme["taille"]
         self.reglages = reglages
         self.marges_twips = int(self.theme["marges"] * 56.7)
         self.largeur_contenu = 11906 - 2 * self.marges_twips
@@ -2229,7 +2253,7 @@ class _Docx:
 
     def _run(self, texte, gras=False, couleur=None, taille=None, italique=False):
         police = _x(self.theme["police"])
-        sz = int((taille or self.theme["taille"]) * 2)
+        sz = int((taille or self.taille_texte) * 2)
         props = [f'<w:rFonts w:ascii="{police}" w:hAnsi="{police}" '
                  f'w:cs="{police}"/>']      # ordre imposé par le format
         if gras:
@@ -2245,7 +2269,7 @@ class _Docx:
         return f"<w:r><w:rPr>{''.join(props)}</w:rPr>{lignes}</w:r>"
 
     def _paragraphe(self, runs, align=None, style=None, avant=0, apres=0,
-                    numerotation=None, garder_suivant=False):
+                    numerotation=None, garder_suivant=False, exact=False):
         props = []
         if style:
             props.append(f'<w:pStyle w:val="{style}"/>')
@@ -2255,8 +2279,11 @@ class _Docx:
             props.append(
                 f"<w:numPr><w:ilvl w:val=\"0\"/>"
                 f'<w:numId w:val="{numerotation}"/></w:numPr>')
+        props.append("<w:wordWrap/>")
+        ligne = 'w:line="20" w:lineRule="exact"' if exact \
+            else 'w:line="276" w:lineRule="auto"'
         props.append(f'<w:spacing w:before="{avant}" w:after="{apres}" '
-                     f'w:line="276" w:lineRule="auto"/>')
+                     f'{ligne}/>')
         if align:
             props.append(f'<w:jc w:val="{align}"/>')
         return f"<w:p><w:pPr>{''.join(props)}</w:pPr>{''.join(runs)}</w:p>"
@@ -2269,7 +2296,10 @@ class _Docx:
             if runs:
                 runs.append("<w:r><w:br/></w:r>")
             if style == "gras":
-                runs.append(self._run(texte, gras=True))
+                couleur_gras = self.theme["couleur_texte"] \
+                    if cellule["fond"] == "bandeau" else None
+                runs.append(self._run(texte, gras=True,
+                                      couleur=couleur_gras))
             elif style == "gris":
                 runs.append(self._run(texte, couleur="#66757d"))
             elif style == "libelle-signature":
@@ -2288,7 +2318,7 @@ class _Docx:
                 gras = cellule["fond"] in ("bandeau", "libelle")
                 couleur = None
                 if cellule["fond"] == "bandeau":
-                    couleur = "#ffffff"
+                    couleur = self.theme["couleur_texte"]
                 elif cellule["fond"] == "libelle":
                     couleur = self.theme["couleur_principale"]
                 runs.append(self._run(texte, gras=gras, couleur=couleur))
@@ -2311,14 +2341,16 @@ class _Docx:
                    + "</w:tblBorders>")
         align_table = {"droite": "right", "centre": "center"}.get(
             bloc["alignement"], "left")
+        marge_v, marge_h = (20, 60) if self.compactage >= 2 else (60, 110)
         props = (f'<w:tblPr><w:tblW w:w="{largeur_dxa}" w:type="dxa"/>'
                  f'<w:jc w:val="{align_table}"/>'
                  f'<w:tblInd w:w="0" w:type="dxa"/>'
                  f'{bordure}<w:tblLayout w:type="fixed"/>'
-                 f'<w:tblCellMar><w:top w:w="60" w:type="dxa"/>'
-                 f'<w:left w:w="110" w:type="dxa"/>'
-                 f'<w:bottom w:w="60" w:type="dxa"/>'
-                 f'<w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr>')
+                 f'<w:tblCellMar><w:top w:w="{marge_v}" w:type="dxa"/>'
+                 f'<w:left w:w="{marge_h}" w:type="dxa"/>'
+                 f'<w:bottom w:w="{marge_v}" w:type="dxa"/>'
+                 f'<w:right w:w="{marge_h}" w:type="dxa"/>'
+                 f'</w:tblCellMar></w:tblPr>')
         grille = ("<w:tblGrid>" + "".join(
             f'<w:gridCol w:w="{w}"/>' for w in largeurs) + "</w:tblGrid>")
         numerotation = None
@@ -2326,7 +2358,7 @@ class _Docx:
             self.numerotations += 1
             numerotation = self.numerotations
         lignes = []
-        for ligne in table["lignes"]:
+        for rang, ligne in enumerate(table["lignes"]):
             row_props = ["<w:cantSplit/>"]
             if ligne.get("hauteur_mm"):
                 row_props.append(
@@ -2341,14 +2373,14 @@ class _Docx:
                 cell_props = [f'<w:tcW w:w="{largeur_cellule}" w:type="dxa"/>']
                 if span > 1:
                     cell_props.append(f'<w:gridSpan w:val="{span}"/>')
-                if cellule["fond"] == "bandeau":
-                    cell_props.append(
-                        f'<w:shd w:val="clear" w:fill="'
-                        f'{_hex(self.theme["couleur_principale"])}"/>')
-                elif cellule["fond"] in ("libelle", "encadre"):
+                if cellule["fond"] in ("bandeau", "encadre"):
                     cell_props.append(
                         f'<w:shd w:val="clear" w:fill="'
                         f'{_hex(self.theme["fond_encadre"])}"/>')
+                elif cellule["fond"] == "libelle":
+                    cell_props.append(
+                        f'<w:shd w:val="clear" w:fill="'
+                        f'{_hex(_eclaircir(self.theme["fond_encadre"]))}"/>')
                 if cellule["fond"] == "aucun":
                     cell_props.append(
                         '<w:tcBorders>' + "".join(
@@ -2367,7 +2399,10 @@ class _Docx:
                         [self._run(str(cellule["numero"]))], align="center")
                 else:
                     paragraphe = self._paragraphe(
-                        self._runs_cellule(cellule), align=align)
+                        self._runs_cellule(cellule), align=align,
+                        garder_suivant=bloc["genre"] in (
+                            "totaux", "montant_lettres")
+                        and rang < len(table["lignes"]) - 1)
                 cellules.append(
                     f"<w:tc><w:tcPr>{''.join(cell_props)}</w:tcPr>"
                     f"{paragraphe}</w:tc>")
@@ -2449,11 +2484,15 @@ class _Docx:
             morceaux = [self._paragraphe(
                 [self._run(bloc["titre"], gras=True, taille=26,
                            couleur=self.theme["couleur_principale"])],
-                style="Heading1", avant=140, garder_suivant=True)]
+                style="Heading1",
+                avant=60 if self.compactage >= 1 else 140,
+                garder_suivant=True)]
             if bloc.get("sous_titre"):
                 morceaux.append(self._paragraphe(
                     [self._run(bloc["sous_titre"], couleur="#66757d",
-                               taille=12)], apres=160, garder_suivant=True))
+                               taille=12)],
+                    apres=40 if self.compactage >= 1 else 160,
+                    garder_suivant=True))
             return "".join(morceaux)
         if bloc["genre"] == "pied":
             return ""           # pied de page Word (footer), avec numéros
@@ -2503,7 +2542,9 @@ class _Docx:
                     self.corps.append(rendu)
             if i < len(rangees) - 1:
                 self.corps.append(self._paragraphe(
-                    [self._run("", taille=4)], apres=60))
+                    [self._run("", taille=4)],
+                    apres=60,
+                    exact=self.compactage >= 1))
         return self._paquet(titre_doc)
 
     def _pied_xml(self):
@@ -2532,7 +2573,7 @@ class _Docx:
 
     def _paquet(self, titre_doc):
         police = _x(self.theme["police"])
-        sz = int(self.theme["taille"] * 2)
+        sz = int(self.taille_texte * 2)
         section = (
             f'<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>'
             f'<w:pgSz w:w="11906" w:h="16838"/>'
@@ -2651,9 +2692,9 @@ class _Docx:
         return tampon.getvalue()
 
 
-def generer_docx(modele, prepare, ctx):
+def generer_docx(modele, prepare, ctx, compactage=0):
     resolus = resoudre_blocs(modele, prepare, ctx)
-    return _Docx(modele, ctx["reglages"]).construire(
+    return _Docx(modele, ctx["reglages"], compactage).construire(
         resolus, ctx.get("titre_doc") or "Document")
 
 
@@ -2684,6 +2725,56 @@ def generer_pdf_document(page_html, sortie, marges_mm, pied):
                 raison = ligne.split(":", 1)[-1].strip() or raison
                 break
         raise Erreur(f"PDF impossible : {raison}")
+
+
+def compter_pages_pdf(octets):
+    """Nombre de pages d'un PDF (Chromium/Skia : objets /Type /Page en
+    clair, /Count de l'arbre des pages en secours). 0 = illisible."""
+    if not octets or not octets.startswith(b"%PDF"):
+        return 0
+    pages = len(re.findall(rb"/Type\s*/Page(?![\w])", octets))
+    if pages:
+        return pages
+    comptes = [int(n) for n in re.findall(rb"/Count\s+(\d+)", octets)]
+    return max(comptes) if comptes else 0
+
+
+def _pdf_une_page(modele, prepare, ctx, reglages, dossier):
+    """Une page par défaut (point 7) : génère le PDF, compte ses pages,
+    et si besoin réduit dans cet ordre — espaces entre blocs, marges
+    intérieures des tableaux, texte à 10 pt au minimum. Si ça ne tient
+    toujours pas, mise en page normale (2 pages ou plus). Aucun texte
+    coupé ni raccourci. Rend (compactage retenu, octets du PDF) ; le
+    Word utilise le même compactage."""
+    niveaux = [0, 1, 2]
+    if modele["theme"]["taille"] > 10:
+        niveaux.append(3)
+    normal = None
+    for niveau in niveaux:
+        page_html = generer_html(modele, prepare, ctx, inclure_pied=False,
+                                 compactage=niveau)
+        fd, tmp_pdf = tempfile.mkstemp(prefix=".marexgen-doc-",
+                                       suffix=".pdf", dir=dossier)
+        os.close(fd)
+        try:
+            generer_pdf_document(page_html, tmp_pdf,
+                                 modele["theme"]["marges"],
+                                 ligne_pied(reglages))
+            with open(tmp_pdf, "rb") as f:
+                octets = f.read()
+        finally:
+            if os.path.exists(tmp_pdf):
+                os.unlink(tmp_pdf)
+        if niveau == 0:
+            normal = octets
+        pages = compter_pages_pdf(octets)
+        if pages == 1 or pages == 0:
+            # 0 = comptage impossible : on garde ce PDF tel quel,
+            # sans empiler des réductions à l'aveugle.
+            return niveau, octets
+        if niveau == 0 and pages > 2:
+            break               # jamais sur une page : pas de PDF inutile
+    return 0, normal
 
 
 # ── création d'un document (Word + PDF + JSON, même nom) ────────────────────
@@ -2872,8 +2963,24 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         if "excel" in formats else None
     chemin_json = os.path.join(dossier, base_nom + ".json") if avec_json \
         else None
+    # Une page par défaut (point 7) : le PDF est généré d'abord pour
+    # compter ses pages et choisir les réductions éventuelles ; le
+    # Word utilise exactement les mêmes réglages. Word seul : le PDF
+    # de contrôle est généré quand même, puis jeté.
+    compactage, pdf_octets, pdf_erreur = 0, None, None
+    if chemin_word or chemin_pdf:
+        try:
+            compactage, pdf_octets = _pdf_une_page(
+                modele, prepare, ctx, reglages, dossier)
+        except Erreur as e:
+            pdf_erreur = str(e)
+            if not chemin_pdf:
+                avertissements.append(
+                    "Mise en page « une page » non vérifiée : " + pdf_erreur)
+                pdf_erreur = None
     if chemin_word:
-        _ecrire_atomique(chemin_word, generer_docx(modele, prepare, ctx))
+        _ecrire_atomique(chemin_word,
+                         generer_docx(modele, prepare, ctx, compactage))
     if chemin_excel:
         _ecrire_atomique(chemin_excel,
                          generer_excel_devis(donnees, prepare, numero))
@@ -2889,23 +2996,10 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                          ("theme", "societe", "service", "responsable")},
             "avertissements": avertissements,
         })
-    pdf_erreur = None
     if chemin_pdf:
-        try:
-            page_html = generer_html(modele, prepare, ctx, inclure_pied=False)
-            fd, tmp_pdf = tempfile.mkstemp(prefix=".marexgen-doc-",
-                                           suffix=".pdf", dir=dossier)
-            os.close(fd)
-            try:
-                generer_pdf_document(page_html, tmp_pdf,
-                                     modele["theme"]["marges"],
-                                     ligne_pied(reglages))
-                os.replace(tmp_pdf, chemin_pdf)
-            finally:
-                if os.path.exists(tmp_pdf):
-                    os.unlink(tmp_pdf)
-        except Erreur as e:
-            pdf_erreur = str(e)
+        if pdf_octets:
+            _ecrire_atomique(chemin_pdf, pdf_octets)
+        else:
             chemin_pdf = None
     titre = info["nom"] + (f" {numero}" if numero else "")
     if prepare.get("client_nom"):
@@ -3947,11 +4041,14 @@ def _lignes_export_suivi(magasin, annee):
     return feuilles
 
 
-def _html_suivi(magasin, annee):
+def _html_suivi(magasin, annee, theme=None):
+    # Même style sobre que les documents (point 6) : bandeau
+    # fond_encadre / couleur_texte gras, traits couleur_vive fins.
+    theme = theme or THEME_DEFAUT
     resume = resume_suivi(magasin, annee)
     morceaux = [f"<h1>Suivi {annee}</h1>"]
     morceaux.append(
-        "<table><tr><th>Statut</th><th>Travaux</th></tr>"
+        "<table><thead><tr><th>Statut</th><th>Travaux</th></tr></thead><tbody>"
         + "".join(f"<tr><td>{html.escape(s)}</td><td>{n}</td></tr>"
                   for s, n in resume["par_statut"].items())
         + f"<tr><td>Taux de réussite</td><td>"
@@ -3961,13 +4058,13 @@ def _html_suivi(magasin, annee):
           f"{formater_montant(resume['montant_genere'])} F CFA</td></tr>"
         + f"<tr><td>Montant à venir</td><td>"
           f"{formater_montant(resume['montant_a_venir'])} F CFA</td></tr>"
-        + "</table>")
+        + "</tbody></table>")
     for genre, nom in (("travaux", "Travaux"), ("formations", "Formations"),
                        ("certifications", "Certifications")):
-        morceaux.append(f"<h2>{nom}</h2><table><tr>"
+        morceaux.append(f"<h2>{nom}</h2><table><thead><tr>"
                         + "".join(f"<th>{html.escape(lib)}</th>"
                                   for lib in SUIVI_LIBELLES[genre])
-                        + "</tr>")
+                        + "</tr></thead><tbody>")
         for ligne in magasin[genre]:
             if _annee_ligne(genre, ligne) != annee:
                 continue
@@ -3979,28 +4076,38 @@ def _html_suivi(magasin, annee):
                     else _texte(valeur)
                 cellules.append(f"<td>{html.escape(texte)}</td>")
             morceaux.append("<tr>" + "".join(cellules) + "</tr>")
-        morceaux.append("</table>")
-    morceaux.append("<h2>Par mois</h2><table><tr><th>Mois</th>"
-                    "<th>Travaux</th><th>Généré</th></tr>"
+        morceaux.append("</tbody></table>")
+    morceaux.append("<h2>Par mois</h2><table><thead><tr><th>Mois</th>"
+                    "<th>Travaux</th><th>Généré</th></tr></thead><tbody>"
                     + "".join(
                         f"<tr><td>{html.escape(m['mois'].capitalize())}</td>"
                         f"<td>{m['nombre']}</td>"
                         f"<td>{formater_montant(m['genere'])} F CFA</td></tr>"
-                        for m in resume["par_mois"]) + "</table>")
-    morceaux.append("<h2>Par client</h2><table><tr><th>Client</th>"
+                        for m in resume["par_mois"]) + "</tbody></table>")
+    morceaux.append("<h2>Par client</h2><table><thead><tr><th>Client</th>"
                     "<th>Travaux</th><th>Généré</th><th>À venir</th></tr>"
+                    "</thead><tbody>"
                     + "".join(
                         f"<tr><td>{html.escape(b['client'])}</td>"
                         f"<td>{b['nombre']}</td>"
                         f"<td>{formater_montant(b['genere'])} F CFA</td>"
                         f"<td>{formater_montant(b['a_venir'])} F CFA</td></tr>"
-                        for b in resume["par_client"]) + "</table>")
-    css = ("body{font-family:Arial,sans-serif;font-size:10.5pt;color:#1f2a30}"
-           "h1{font-size:20pt}h2{font-size:13pt;margin-top:6mm}"
+                        for b in resume["par_client"]) + "</tbody></table>")
+    css = (f"body{{font-family:{theme['police']},Arial,sans-serif;"
+           f"font-size:{theme['taille']}pt;color:{theme['couleur_texte']}}}"
+           f"h1{{font-size:20pt;color:{theme['couleur_principale']}}}"
+           f"h2{{font-size:13pt;margin-top:6mm;padding:1.2mm 1.6mm;"
+           f"background:{theme['fond_encadre']};"
+           f"color:{theme['couleur_texte']};font-weight:700;"
+           f"border:0.6pt solid {theme['couleur_vive']};"
+           "break-after:avoid}"
            "table{width:100%;border-collapse:collapse;margin-bottom:4mm}"
-           "th,td{border:0.6pt solid #8aa5ae;padding:1.2mm 1.6mm;"
-           "text-align:left;vertical-align:top}th{background:#0e5a78;"
-           "color:#fff}")
+           f"th,td{{border:0.6pt solid {theme['couleur_vive']};"
+           "padding:1.2mm 1.6mm;text-align:left;vertical-align:top;"
+           "overflow-wrap:anywhere}"
+           "thead{display:table-header-group}tr{break-inside:avoid}"
+           f"th{{background:{theme['fond_encadre']};"
+           f"color:{theme['couleur_texte']};font-weight:700}}")
     return ("<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\">"
             "<meta http-equiv=\"Content-Security-Policy\" "
             "content=\"default-src 'none'; style-src 'unsafe-inline'\">"
@@ -4039,8 +4146,10 @@ def suivi_exporter(brut):
                                    dir=dossier)
         os.close(fd)
         try:
-            generer_pdf_document(_html_suivi(magasin, annee), tmp, 15,
-                                 f"Suivi {annee}")
+            reglages, _ = lire_reglages()
+            generer_pdf_document(
+                _html_suivi(magasin, annee, reglages["theme"]), tmp,
+                reglages["theme"]["marges"], f"Suivi {annee}")
             os.replace(tmp, chemins["pdf"])
         finally:
             if os.path.exists(tmp):
