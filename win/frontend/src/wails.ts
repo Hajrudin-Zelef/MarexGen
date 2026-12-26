@@ -26,6 +26,8 @@ import type {
   ReponsePanneGardien,
   ResultatGardien,
 } from './monpc'
+import { REGLAGES_PRESENCE_DEFAUT, normaliserReglagesPresence } from './presence'
+import type { ReglagesPresence } from './presence'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
@@ -217,6 +219,16 @@ interface AppWails {
   GardienAppliquer(panneId: string, reparationId: string): Promise<ResultatGardien>
   GardienAnnuler(panneId: string): Promise<ResultatGardien>
   GardienPanne(id: string): Promise<ReponsePanneGardien>
+  // Lot 16C « Présence de SAM » : réglages et gestes de la bulle.
+  // L'événement « presence:message » arrive par souscrire, comme
+  // « gardien:maj ». PresenceEtatSam dit à Go que SAM répond, écoute
+  // ou parle : aucun message ne part pendant ce temps.
+  PresenceReglages(): Promise<ReglagesPresence>
+  PresenceDefinirReglages(r: ReglagesPresence): Promise<ReglagesPresence>
+  PresencePause(mode: '1h' | 'demain' | 'reprendre'): Promise<ReglagesPresence>
+  PresenceFermer(id: string): Promise<void>
+  PresencePasInteresse(id: string): Promise<void>
+  PresenceEtatSam(actif: boolean): Promise<void>
   ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
   quitter(): void
   actualiser(): void
@@ -510,6 +522,62 @@ export const app: AppWails = {
       }
     } catch {
       return { trouvee: false, etat: ETAT_GARDIEN_VIDE }
+    }
+  },
+  // Lot 16C « Présence de SAM » : hors Wails (navigateur de dev),
+  // repli propre — réglages par défaut, gestes sans effet, jamais
+  // d'exception dans la bulle ni dans Paramètres.
+  PresenceReglages: async () => {
+    try {
+      return normaliserReglagesPresence(await bindings().PresenceReglages())
+    } catch {
+      return REGLAGES_PRESENCE_DEFAUT
+    }
+  },
+  PresenceDefinirReglages: async (r) => {
+    try {
+      return normaliserReglagesPresence(await bindings().PresenceDefinirReglages(r))
+    } catch {
+      return r // hors Wails : choix de session seulement, rien n'est persisté
+    }
+  },
+  PresencePause: async (mode) => {
+    try {
+      return normaliserReglagesPresence(await bindings().PresencePause(mode))
+    } catch {
+      // Repli dev seulement : l'état de pause reste lisible à
+      // l'écran, Go fait foi dès que le binding répond.
+      const fin = new Date()
+      if (mode === '1h') fin.setHours(fin.getHours() + 1)
+      if (mode === 'demain') {
+        fin.setDate(fin.getDate() + 1)
+        fin.setHours(7, 0, 0, 0)
+      }
+      return {
+        ...REGLAGES_PRESENCE_DEFAUT,
+        pauseJusqua: mode === 'reprendre' ? '' : fin.toISOString(),
+      }
+    }
+  },
+  PresenceFermer: async (id) => {
+    try {
+      await bindings().PresenceFermer(id)
+    } catch {
+      // hors Wails : la bulle se ferme quand même à l'écran
+    }
+  },
+  PresencePasInteresse: async (id) => {
+    try {
+      await bindings().PresencePasInteresse(id)
+    } catch {
+      // hors Wails : rien à retenir
+    }
+  },
+  PresenceEtatSam: async (actif) => {
+    try {
+      await bindings().PresenceEtatSam(actif)
+    } catch {
+      // hors Wails : pas de moteur à prévenir
     }
   },
   ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),

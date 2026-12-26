@@ -173,6 +173,10 @@ func main() {
 		afficher()
 		if args == "monpc" {
 			relais.Emit("monpc:ouvrir")
+		} else if strings.HasPrefix(args, "presence:") {
+			// Lot 16C : clic sur une bulle de présence → fenêtre
+			// réaffichée (ci-dessus) et message signalé à l'écran.
+			relais.Emit("presence:ouvrir", strings.TrimPrefix(args, "presence:"))
 		} else if strings.HasPrefix(args, "gardien:") {
 			// Lot 16E : clic sur une bulle Gardien → Mon PC sur la
 			// panne (jamais de bouton Appliquer dans la bulle).
@@ -344,8 +348,9 @@ func main() {
 			surveillant.Demarrer()              // lance le pont, le relance en cas de crash
 			app.Demarrer()                      // relais des événements pont → frontend
 			app.demarrerRaccourci()
-			app.demarrerActualites()         // lot 17 : relevé au déverrouillage puis 10/30 min
-			app.demarrerPlansPC(stopSysteme) // lot 16d : plans PC tenus par l'app
+			app.demarrerActualites()          // lot 17 : relevé au déverrouillage puis 10/30 min
+			app.demarrerPlansPC(stopSysteme)  // lot 16d : plans PC tenus par l'app
+			app.demarrerPresence(stopSysteme) // lot 16C : présence de SAM
 			app.rappels.demarrer(stopSysteme)
 			go app.surveillerInactivite(stopSysteme)
 			demarrerTray(actionsTray{

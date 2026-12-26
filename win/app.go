@@ -16,6 +16,7 @@ import (
 	"marexgen/win/fichiers"
 	"marexgen/win/navigateur"
 	"marexgen/win/partage"
+	"marexgen/win/presence"
 	"marexgen/win/systeme"
 )
 
@@ -197,6 +198,11 @@ type App struct {
 	monPCMu           sync.Mutex
 	collecteurSysteme *systeme.Collecteur
 	ouvrirPageWindows func(string) error
+
+	// Lot 16C : « Présence de SAM » (moteur créé à la demande,
+	// app_presence.go).
+	presenceMu     sync.Mutex
+	moteurPresence *presence.Moteur
 
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once

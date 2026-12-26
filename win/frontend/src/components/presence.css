@@ -1,0 +1,277 @@
+/* Lot 16C « Présence de SAM » : bulle discrète + section Paramètres.
+   Couleurs par variables du thème (clair/sombre et palettes suivent
+   sans règle dédiée). */
+
+/* Zone toujours montée (aria-live) ; vide = invisible et sans prise
+   sur les clics. Bas droite, AU-DESSUS de la barre de saisie
+   (ligne de mode + barre + marge ≈ 140 px) : elle ne recouvre
+   jamais la saisie. z-index 35 : sous la modale Paramètres (40),
+   le voile de dépôt (60), le navigateur direct (80) et l'aperçu
+   (120) — un volet d'autorisation passe toujours devant. */
+.presence-zone {
+  position: fixed;
+  right: 16px;
+  bottom: 144px;
+  z-index: 35;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.presence-bulle {
+  pointer-events: auto;
+  position: relative;
+  display: flex;
+  gap: 10px;
+  width: min(340px, calc(100vw - 32px));
+  max-height: min(46vh, 340px);
+  overflow-y: auto;
+  padding: 12px 30px 10px 12px;
+  background: var(--surface-elevee);
+  color: var(--texte);
+  border: 1px solid var(--bordure);
+  border-radius: 14px;
+  box-shadow: 0 12px 36px rgb(23 24 28 / 22%);
+  font-size: 13px;
+  line-height: 1.45;
+  animation: presence-arrivee 0.25s ease-out;
+}
+
+@keyframes presence-arrivee {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .presence-bulle {
+    animation: none;
+  }
+}
+
+.presence-image {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--bordure-fine);
+}
+
+.presence-pastille {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  font-size: 17px;
+}
+
+.presence-corps {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.presence-surtitre {
+  margin: 0;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--texte-secondaire);
+  overflow-wrap: anywhere;
+}
+
+.presence-titre {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+button.presence-titre-lien {
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  color: var(--texte);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button.presence-titre-lien:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.presence-texte {
+  margin: 0;
+  color: var(--texte);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.presence-bulle.sorte-proverbe .presence-texte {
+  font-style: italic;
+}
+
+.presence-origine {
+  margin: 0;
+  color: var(--texte-secondaire);
+  font-size: 12px;
+}
+
+.presence-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.presence-action {
+  font: inherit;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.presence-action:hover {
+  color: var(--texte);
+  border-color: var(--accent);
+}
+
+.presence-fermer {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.presence-fermer:hover {
+  color: var(--texte);
+  background: var(--surface);
+}
+
+.presence-bulle button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Menu Pause : au-dessus de la bulle (la bulle est déjà bas dans la
+   fenêtre, le menu ne doit pas passer sous la barre de saisie). */
+.presence-menu-pause {
+  position: relative;
+}
+
+.presence-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: 5px;
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(23 24 28 / 22%);
+}
+
+.presence-menu-item {
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--texte);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 9px;
+  cursor: pointer;
+}
+
+.presence-menu-item:hover,
+.presence-menu-item:focus-visible {
+  background: var(--surface);
+}
+
+/* ── Paramètres > Présence ─────────────────────────────────────── */
+
+.presence-param-case {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.presence-param-case input {
+  flex: none;
+}
+
+.presence-param-case.desactivee {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.presence-param-heures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.presence-param-heure {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.presence-param-heure input[type='time'] {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+
+.presence-param-heure input[type='time']:disabled {
+  opacity: 0.55;
+}
+
+.presence-param-pause {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.presence-param-etat-pause {
+  font-weight: 700;
+  color: var(--alerte);
+}

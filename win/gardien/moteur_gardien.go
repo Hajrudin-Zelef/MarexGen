@@ -740,6 +740,15 @@ func (m *Moteur) mettreAlertesEnAttente(pannes []Panne) {
 	}
 }
 
+// AlerteEnCours (lot 16C) : une alerte du Gardien attend son envoi
+// (plein écran, silence démarrage/veille…) — la présence de SAM se
+// tait alors, priorité à l'alerte.
+func (m *Moteur) AlerteEnCours() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.alertesEnAttente) > 0
+}
+
 // essayerAlertes : envoie ce qui peut partir. Silence
 // démarrage/veille, plein écran ou coffre verrouillé = ça attend ;
 // case du domaine décochée ou tout couper = on jette (pas de bulle

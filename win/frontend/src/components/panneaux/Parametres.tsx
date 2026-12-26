@@ -10,6 +10,7 @@ import { app } from '../../wails'
 import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
 import ParametresActualites from './ParametresActualites'
 import ParametresMonPC from './ParametresMonPC'
+import ParametresPresence from './ParametresPresence'
 import './parametres.css'
 
 interface ParametresProps {
@@ -39,6 +40,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'recherche', nom: 'Recherche web' },
   { id: 'actualites', nom: 'Actualités' },
   { id: 'monpc', nom: 'Mon PC' },
+  { id: 'presence', nom: 'Présence' },
   { id: 'dictee', nom: 'Voix' },
   { id: 'api', nom: 'API et Modèles' },
   { id: 'competences', nom: 'Compétences' },
@@ -844,6 +846,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'actualites' && <ParametresActualites />}
 
         {section === 'monpc' && <ParametresMonPC />}
+
+        {section === 'presence' && <ParametresPresence />}
 
         {section === 'connecteurs' && (
           <section>

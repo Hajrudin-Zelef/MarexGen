@@ -57,6 +57,7 @@ type Collecteur struct {
 	servicesEnCours map[string]bool
 	alertes         map[string]bool // "jour|cause"
 	alertesChargees bool
+	derniereAlerte  time.Time       // dernière bulle d'alerte partie (lot 16C)
 	faitsGardien    map[string]bool // faits « Mon PC » déjà dits par le Gardien
 	dernierePurge   string          // jour de la dernière purge de l'activité
 
@@ -476,6 +477,9 @@ func (c *Collecteur) alerterCible(cause, fait, titre, corps, cible string) bool 
 	cle := jour + "|" + cause
 	deja := c.alertes[cle]
 	c.alertes[cle] = true
+	if !deja {
+		c.derniereAlerte = maintenant
+	}
 	c.mu.Unlock()
 	if deja {
 		return false
@@ -490,6 +494,16 @@ func (c *Collecteur) alerterCible(cause, fait, titre, corps, cible string) bool 
 		c.notifier(titre, corps)
 	}
 	return true
+}
+
+// DerniereAlerte (lot 16C) : date de la dernière bulle d'alerte
+// partie (zéro si aucune, alertes.jsonl relu au besoin). Sert à la
+// priorité Gardien/rappel de la présence de SAM.
+func (c *Collecteur) DerniereAlerte() time.Time {
+	c.chargerAlertes(c.maintenant())
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.derniereAlerte
 }
 
 // dejaAlerteAujourdhui : cette cause a-t-elle déjà alerté aujourd'hui
@@ -602,6 +616,9 @@ func (c *Collecteur) chargerAlertes(maintenant time.Time) {
 			continue
 		}
 		c.alertes[a.Jour+"|"+a.Cause] = true
+		if a.Date.After(c.derniereAlerte) {
+			c.derniereAlerte = a.Date
+		}
 		if a.Fait != "" {
 			c.alertes[a.Jour+"|"+a.Fait] = true
 			c.faitsGardien[a.Fait] = true

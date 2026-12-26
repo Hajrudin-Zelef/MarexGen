@@ -51,6 +51,9 @@ type surveillantRappels struct {
 	faits   map[string]bool
 	charge  bool
 	manques []RappelDu // en attente de l'écran (RappelsManques)
+	// dernierAfficheLe : dernier rappel montré (lot 16C, priorité
+	// rappel sur la présence de SAM).
+	dernierAfficheLe time.Time
 }
 
 func nouveauSurveillantRappels(dossier string, notifier func(titre, corps string), emettre func(string, ...any)) *surveillantRappels {
@@ -126,6 +129,9 @@ func (s *surveillantRappels) verifier() []RappelDu {
 		}
 	}
 	s.manques = append(s.manques, manques...)
+	if len(dus)+len(manques) > 0 {
+		s.dernierAfficheLe = maintenant
+	}
 	faits := make([]string, 0, len(s.faits))
 	for id := range s.faits {
 		faits = append(faits, id)
@@ -224,4 +230,12 @@ func (a *App) AjouterRappel(quand, texte string) {
 
 func (a *App) SupprimerRappel(id string) {
 	a.envoyer(map[string]any{"name": "rappel_supprimer", "rappel": id})
+}
+
+// dernierAffiche (lot 16C) : date du dernier rappel montré, zéro si
+// aucun depuis le démarrage.
+func (s *surveillantRappels) dernierAffiche() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.dernierAfficheLe
 }

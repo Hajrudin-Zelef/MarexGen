@@ -15,3 +15,7 @@ func (notifieurVide) NotifierCible(titre, corps, cible string) {}
 func (notifieurVide) NotifierPlan(titre, corps, actionArgs string) bool { return false }
 
 func poserClicBulle(afficher func(args string)) {}
+
+// NotifierSilencieux (lot 16C) : hors Windows, pas de bulle — faux,
+// le message de présence n'est pas marqué vu.
+func (notifieurVide) NotifierSilencieux(titre, corps, cible string) bool { return false }

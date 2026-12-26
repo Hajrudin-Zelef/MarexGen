@@ -2,7 +2,11 @@
 
 package main
 
-import "unsafe"
+import (
+	"errors"
+	"time"
+	"unsafe"
+)
 
 // Sonde d'usage du panneau compact : curseur dans le rectangle de NOTRE
 // fenêtre (GetCursorPos/GetWindowRect, pixels physiques tous les deux), ou
@@ -56,4 +60,17 @@ func (sondeUsageWindows) Utilise() (bool, bool) {
 	tick, _, _ := procGetTickCount.Call()
 	// Soustraction en uint32 : correcte après le retour à zéro (49,7 jours).
 	return uint32(tick)-info.tick < saisieRecenteMs, true
+}
+
+// dureeInactivite (lot 16C) : durée depuis la dernière saisie
+// clavier/souris, toutes applications confondues (GetLastInputInfo
+// global). Erreur = illisible, l'appelant se tait.
+func dureeInactivite() (time.Duration, error) {
+	info := infoDerniereSaisie{taille: uint32(unsafe.Sizeof(infoDerniereSaisie{}))}
+	if ok, _, _ := procGetLastInputInfo.Call(uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return 0, errors.New("GetLastInputInfo en échec")
+	}
+	tick, _, _ := procGetTickCount.Call()
+	// Soustraction en uint32 : correcte après le retour à zéro (49,7 jours).
+	return time.Duration(uint32(tick)-info.tick) * time.Millisecond, nil
 }

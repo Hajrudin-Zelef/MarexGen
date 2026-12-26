@@ -41,6 +41,26 @@ func (notifieurToast) NotifierPlan(titre, corps, actionArgs string) bool {
 	return true
 }
 
+// NotifierSilencieux (lot 16C) : bulle sans son (Audio: toast.Silent),
+// cible de clic transmise à poserClicBulle. go-toast n'a ni tag ni
+// groupe : impossible de remplacer une bulle déjà affichée — le
+// moteur de présence garantit une seule bulle en attente et un délai
+// minimal entre deux. Vrai si la bulle est partie.
+func (notifieurToast) NotifierSilencieux(titre, corps, cible string) bool {
+	n := toast.Notification{
+		AppID:               "MarexGen",
+		Title:               titre,
+		Body:                corps,
+		Audio:               toast.Silent,
+		ActivationArguments: cible,
+	}
+	if err := n.Push(); err != nil {
+		log.Printf("bulle de présence : %v", err)
+		return false
+	}
+	return true
+}
+
 func notifierToast(titre, corps, cible string) {
 	n := toast.Notification{
 		AppID:               "MarexGen",

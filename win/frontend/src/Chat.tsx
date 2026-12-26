@@ -38,6 +38,7 @@ import Accueil from './components/Accueil'
 import VoletAutorisation from './components/VoletAutorisation'
 import Apercu from './components/Apercu'
 import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect'
+import PresenceBulle from './components/PresenceBulle'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
 import type { TailleContexte } from './components/BarreSaisie'
@@ -1844,6 +1845,22 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   useEffect(() => { dicteeEnCoursRef.current = dicteeEnCours }, [dicteeEnCours])
   useEffect(() => { voixEtatRef.current = voixEtat.etat }, [voixEtat.etat])
 
+  // Lot 16C « Présence de SAM » : prévenir Go quand SAM est occupé
+  // (répond, écoute — dictée ou « Parler à SAM » — ou parle) pour
+  // qu'aucun message de présence ne parte pendant ce temps. Envoi
+  // seulement au changement, premier envoi au montage pour resync
+  // après rechargement ; binding absent (vieux double de test,
+  // hors Wails) = silence, jamais d'exception dans un effet.
+  const samActif = enTour || dicteeEnCours || etatParler !== 'repos' || voixEtat.etat === 'lecture'
+  const samActifEnvoye = useRef<boolean | null>(null)
+  useEffect(() => {
+    if (samActifEnvoye.current === samActif) return
+    samActifEnvoye.current = samActif
+    try {
+      void app.PresenceEtatSam(samActif)?.catch(() => undefined)
+    } catch { /* hors application de bureau */ }
+  }, [samActif])
+
   const direParler = useCallback((texte: string) => {
     const reglages = parametresRef.current
     lireVoix('parler-sam', texte, {
@@ -2947,6 +2964,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           </div>
         )}
       </main>
+      {/* Lot 16C : bulle de présence, montée une fois, hors de la
+          zone inerte des pages pleines (visible aussi sur
+          Actualités / Mon PC), sous les modales et les volets
+          d'autorisation. Pas en mode mini : la barre y est trop
+          petite, Go n'y envoie rien d'utile. */}
+      <PresenceBulle />
     </div>
   )
 }

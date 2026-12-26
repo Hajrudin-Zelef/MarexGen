@@ -573,3 +573,10 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 
 
 > **État du lot 16d (branche `lot-16d`, non fusionnée)** : la base `6adc278` est codée et testée ; les corrections de la relecture (`lot16d-fix`, commit partiel `6e46e6a`) ne sont pas terminées. Déjà corrigés : verrou fichier partagé `rappels.verrou_fichier`, préfixe UTF-8 PowerShell, résultat `verifie` explicite, inversion `avion on/off`, minuteur dans `<données>/rappels.json`, verrou Python de `plans.json`. Restent notamment à finir : indices COM audio/volume application/sortie audio, capture PrintWindow, verdict strict `pc.py`, consigne exacte, luminosité WMI, fenêtres/choix, OCR lecture de fenêtre, fenêtres interdites, diagnostic étendu.
+
+## Présence de SAM (lot 16c)
+
+- De temps en temps (toutes les 10 minutes par défaut), SAM laisse un petit message : astuce, bien-être, proverbe ou info de vos Actualités, en alternance, jamais deux fois le même avant d'avoir fait le tour du catalogue (plus de 1 000 messages écrits d'avance, aucun appel à l'IA, aucune requête web nouvelle).
+- Fenêtre ouverte : bulle discrète qui part seule, avec fermer, « Pas intéressé » et pause ; elle ne prend jamais le focus. Fenêtre cachée : notification Windows sans son, sans empilement. Une alerte du Gardien ou un rappel passe toujours avant.
+- Silence automatique : plein écran ou présentation, micro ou caméra utilisés, aucune activité depuis 5 minutes, 3 minutes après démarrage ou veille, nuit (22 h à 7 h par défaut), coffre verrouillé, SAM en train de répondre, d'écouter ou de parler. Un message sauté n'est jamais rattrapé en rafale.
+- Réglages dans Paramètres > Présence : activé ou non, fréquence 10/30/60 minutes, pause 1 heure ou jusqu'à demain, heures de nuit, une case par sorte de message.
