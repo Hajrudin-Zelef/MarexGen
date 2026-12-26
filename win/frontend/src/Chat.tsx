@@ -23,7 +23,8 @@ import {
 } from './parametres'
 import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
-import { arreterTousMedias } from './media'
+import { commandeMedia } from './commandeMedia'
+import { arreterTousMedias, piloterMedia } from './media'
 import { basculerRaisonnement, etatRaisonnement as etatRaisonnementBouton } from './raisonnement'
 import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pauseVoix, reprendre as reprendreVoix, texteALire, aUnMediaAutomatique, LECTURE_DIRECTE, type EtatVoix } from './voix'
 import { viserPanne } from './gardien-cible'
@@ -1510,7 +1511,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // Rend « slash » (commande exécutée, pièces jointes gardées) ou
   // « message » (envoyé avec les pièces jointes, à vider).
   const envoyerMessage = useCallback(
-    (texte: string, pieces?: { collage: Collage | null; fichiers: Fichier[] }): 'slash' | 'message' => {
+    (texte: string, pieces?: { collage: Collage | null; fichiers: Fichier[] }): 'slash' | 'message' | 'media' => {
       arreterVoix()
       setErreurVoix(null)
       if (godmodeAttente) {
@@ -1520,6 +1521,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       if (texte.trim() === '/hajrudin' || texte.trim() === '/hajrudin off') {
         app.EnvoyerMessage(texte.trim())
         return 'slash'
+      }
+      if (!pieces?.collage && !pieces?.fichiers.length) {
+        const action = commandeMedia(texte)
+        const fait = action && piloterMedia(action)
+        if (fait) {
+          setAvisSaisie(fait)
+          return 'media'
+        }
       }
       dernierEnvoiBrut.current = texte
       const analyse = analyserSlash(texte.trim())
@@ -1988,6 +1997,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       if (godmodeAttenteRef.current || suiteProposeeRef.current) {
         direParler("Réponds à l'écran.")
         terminerParlerAvecMessage("Réponds à l'écran.")
+        return
+      }
+      const action = commandeMedia(texte)
+      const fait = action && piloterMedia(action)
+      if (fait) {
+        terminerParlerAvecMessage(fait)
         return
       }
       parlerTourRef.current = true
@@ -2895,11 +2910,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           texte={texteSaisi}
           surTexte={setTexteSaisi}
           surEnvoyer={() => {
-            if (envoyerMessage(texteSaisi, { collage, fichiers }) === 'message') {
+            const suite = envoyerMessage(texteSaisi, { collage, fichiers })
+            if (suite === 'message') {
               setCollage(null)
               setFichiers([])
             }
-            setAvisSaisie(null)
+            if (suite !== 'media') setAvisSaisie(null)
             setTexteSaisi('')
           }}
           enTour={enTour}

@@ -320,7 +320,7 @@ func TestMediaYoutubePageMinimaleEtCSP(t *testing.T) {
 		t.Fatalf("page YouTube : code %d", w.Code)
 	}
 	corps := w.Body.String()
-	if !strings.Contains(corps, "https://www.youtube-nocookie.com/embed/"+id+"?autoplay=1\"") {
+	if !strings.Contains(corps, "https://www.youtube-nocookie.com/embed/"+id+"?autoplay=1&amp;enablejsapi=1\"") {
 		t.Fatalf("iframe absente : %s", corps)
 	}
 	if !strings.Contains(corps, `allow="autoplay; fullscreen; encrypted-media; picture-in-picture"`) {
@@ -332,6 +332,9 @@ func TestMediaYoutubePageMinimaleEtCSP(t *testing.T) {
 	csp := w.Header().Get("Content-Security-Policy")
 	if csp == "" || !strings.Contains(csp, "frame-src https://www.youtube-nocookie.com") || !strings.Contains(csp, "default-src 'none'") {
 		t.Fatalf("CSP = %q", csp)
+	}
+	if strings.Count(corps, "<script") != 1 || !strings.Contains(csp, "script-src 'sha256-") {
+		t.Fatalf("relais absent ou script libre : %q", csp)
 	}
 	if strings.Contains(csp, "*") {
 		t.Fatalf("CSP trop large : %q", csp)

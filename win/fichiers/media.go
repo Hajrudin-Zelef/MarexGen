@@ -9,6 +9,8 @@ package fichiers
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -413,6 +415,23 @@ func (s *ServeurMedia) servirActualite(w http.ResponseWriter, r *http.Request, j
 	http.ServeContent(w, r, filepath.Base(image.chemin), st.ModTime(), f)
 }
 
+// relaisYoutube : cinq commandes nommées de la fenêtre MarexGen vers le
+// lecteur YouTube, et l'état (un nombre) dans l'autre sens. Rien d'autre.
+const relaisYoutube = `(function(){
+var Y="https://www.youtube-nocookie.com",c=document.querySelector("iframe"),
+F={pause:"pauseVideo",lecture:"playVideo",muet:"mute",son:"unMute"},n=0;
+function dire(o){c.contentWindow.postMessage(JSON.stringify(o),Y)}
+function ecouter(){dire({event:"listening",id:1,channel:"widget"})}
+c.addEventListener("load",ecouter);
+var t=setInterval(function(){ecouter();if(++n>20)clearInterval(t)},500);
+addEventListener("message",function(e){
+if(e.source===parent&&e.data&&Object.prototype.hasOwnProperty.call(F,e.data.marexgenCommande)){
+dire({event:"command",func:F[e.data.marexgenCommande],args:[]});return}
+if(e.source!==c.contentWindow||e.origin!==Y)return;
+try{var d=JSON.parse(e.data),i=d.info,s=d.event==="onStateChange"?i:i&&i.playerState;
+if(typeof s==="number"){clearInterval(t);parent.postMessage({marexgenYoutube:s},"*")}}catch(x){}
+})})()`
+
 func (s *ServeurMedia) servirYoutube(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "méthode non autorisée", http.StatusMethodNotAllowed)
@@ -426,8 +445,10 @@ func (s *ServeurMedia) servirYoutube(w http.ResponseWriter, r *http.Request, id 
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	// Seul script permis : le relais ci-dessous, par son empreinte exacte.
+	empreinte := sha256.Sum256([]byte(relaisYoutube))
 	w.Header().Set("Content-Security-Policy",
-		"default-src 'none'; frame-src https://www.youtube-nocookie.com; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
+		"default-src 'none'; script-src 'sha256-"+base64.StdEncoding.EncodeToString(empreinte[:])+"'; frame-src https://www.youtube-nocookie.com; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'")
 	if r.Method == http.MethodHead {
 		return
 	}
@@ -437,5 +458,5 @@ func (s *ServeurMedia) servirYoutube(w http.ResponseWriter, r *http.Request, id 
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>YouTube</title>
 <style>html,body{margin:0;height:100%;background:#000}iframe{width:100%;height:100%;border:0;display:block}</style>
-</head><body><iframe src="https://www.youtube-nocookie.com/embed/`+echappe+`?autoplay=1" title="Lecteur YouTube" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></body></html>`)
+</head><body><iframe src="https://www.youtube-nocookie.com/embed/`+echappe+`?autoplay=1&amp;enablejsapi=1" title="Lecteur YouTube" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe><script>`+relaisYoutube+`</script></body></html>`)
 }

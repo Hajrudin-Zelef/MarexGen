@@ -1,4 +1,5 @@
 // Lot 14k : médias locaux (formats autorisés, un seul média à la fois).
+import type { ActionMedia } from './commandeMedia'
 import { extensionDe } from './pieces'
 
 export const EXT_VIDEO = new Set([
@@ -88,6 +89,7 @@ export function oublierMedia(el: HTMLMediaElement): void {
 // Appelé au démarrage d'un média local : met les autres en pause et arrête
 // un éventuel lecteur YouTube actif.
 export function jouerMedia(el: HTMLMediaElement): void {
+  dernierLocal = el
   stopperVoix()
   for (const autre of lecteurs) {
     if (autre === el) continue
@@ -131,6 +133,46 @@ export function jouerYoutube(stop: () => void): void {
 
 export function retirerYoutube(stop: () => void): void {
   arretsYoutube.delete(stop)
+}
+
+// ── commandes écrites ou dictées (« pause ») ───────────────────────────────
+// Lecteurs YouTube ouverts, y compris en pause ; le dernier lancé en dernier.
+export interface PiloteMedia {
+  agir: (action: ActionMedia) => void
+}
+const pilotes = new Set<PiloteMedia>()
+let dernierLocal: HTMLMediaElement | null = null
+
+export function enregistrerPilote(p: PiloteMedia): () => void {
+  pilotes.add(p)
+  dernierLocal = null
+  return () => pilotes.delete(p)
+}
+
+const FAIT: Record<ActionMedia, string> = {
+  pause: 'Lecture en pause.',
+  lecture: 'Lecture reprise.',
+  muet: 'Son coupé.',
+  son: 'Son remis.',
+  fermer: 'Lecteur fermé.',
+}
+
+// Rend le message à montrer, ou null s'il n'y a aucun lecteur ouvert dans le
+// chat : la phrase part alors à SAM (VLC, Chrome…).
+export function piloterMedia(action: ActionMedia): string | null {
+  const local =
+    [...lecteurs].find((el) => !el.paused) ??
+    (dernierLocal && lecteurs.has(dernierLocal) ? dernierLocal : null)
+  if (local) {
+    if (action === 'lecture') void Promise.resolve(local.play()).catch(() => undefined)
+    else if (action === 'muet' || action === 'son') local.muted = action === 'muet'
+    else local.pause()
+    return action === 'fermer' ? FAIT.pause : FAIT[action]
+  }
+  const pilote = [...pilotes].pop()
+  if (!pilote) return null
+  pilote.agir(action)
+  return FAIT[action]
 }
 
 export function arreterTousMedias(): void {

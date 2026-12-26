@@ -4,7 +4,7 @@
 // fournit le Referer attendu par YouTube et une CSP limitée à ce cadre.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { app } from '../wails'
-import { estRefusContenu, jouerYoutube, retirerYoutube } from '../media'
+import { enregistrerPilote, estRefusContenu, jouerYoutube, retirerYoutube } from '../media'
 import type { CarteYoutubeInfo } from '../pieces'
 
 interface CarteYoutubeProps {
@@ -21,6 +21,7 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
   const [ferme, setFerme] = useState(false)
   const zoneRef = useRef<HTMLDivElement>(null)
   const autoTente = useRef(false)
+  const cadreRef = useRef<HTMLIFrameElement>(null)
   const { id, titre, lire } = info
 
   useEffect(() => {
@@ -68,6 +69,43 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
     return () => retirerYoutube(stop)
   }, [actif, url])
 
+  // Commandes « pause », « reprends »… : la page locale les relaie au lecteur
+  // YouTube, qui annonce son état. Pause sans réponse : le lecteur est retiré,
+  // pour que la vidéo s'arrête dans tous les cas.
+  useEffect(() => {
+    if (!actif || !url) return
+    const origine = new URL(url).origin
+    let etat = -1
+    let garde: number | undefined
+    const recevoir = (e: MessageEvent) => {
+      if (e.origin !== origine || !cadreRef.current || e.source !== cadreRef.current.contentWindow) return
+      const recu = (e.data as { marexgenYoutube?: unknown } | null)?.marexgenYoutube
+      if (typeof recu !== 'number') return
+      etat = recu
+      if (etat === 2 || etat === 0) window.clearTimeout(garde)
+    }
+    window.addEventListener('message', recevoir)
+    const retirer = enregistrerPilote({
+      agir: (action) => {
+        window.clearTimeout(garde)
+        if (action === 'fermer') {
+          setActif(false)
+          setFerme(true)
+          return
+        }
+        cadreRef.current?.contentWindow?.postMessage({ marexgenCommande: action }, origine)
+        if (action === 'pause' && etat !== 2 && etat !== 0) {
+          garde = window.setTimeout(() => setActif(false), 1200)
+        }
+      },
+    })
+    return () => {
+      window.clearTimeout(garde)
+      window.removeEventListener('message', recevoir)
+      retirer()
+    }
+  }, [actif, url])
+
   if (!id || !/^[A-Za-z0-9_-]{11}$/.test(id)) return null
 
   if (estRefusContenu(erreur)) {
@@ -87,6 +125,7 @@ export default function CarteYoutube({ info, autoLire = false, compact = false }
       {actif && url ? (
         <div className="youtube-cadre">
           <iframe
+            ref={cadreRef}
             className="youtube-iframe"
             src={url}
             title={titre || 'Lecteur YouTube'}

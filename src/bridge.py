@@ -2909,7 +2909,7 @@ class Pont:
             "avec CHOIX (3 au plus) ; aucun : dis-le. « dans VLC » : vlc \"<chemin>\" ; ou mpc "
             "si demandé ou VLC manque. Commandes : vlc-pause, vlc-lecture, vlc-stop, "
             "vlc-plein-ecran, vlc-avance \"<sec>\", vlc-volume \"<0-100>\" ; seulement si "
-            "vlc-etat répond ; lecteur du chat : ses boutons. YouTube : sites.py youtube "
+            "vlc-etat répond ; lecteur du chat : l'utilisateur écrit « pause », pas VLC. YouTube : sites.py youtube "
             "(SITES DIRECTS), 1re vidéo qui correspond et intégrable, id rendu, jamais deviné ; "
             "carte :::carte {\"type\":\"youtube\",\"id\":\"<11>\",\"titre\":\"<titre>\","
             "\"lire\":true} ::: ; si elle joue dans Chrome, mets-la en pause avant la carte ; "
