@@ -873,7 +873,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </Note>
             <h4 className="titre-fournisseur">D’OÙ VIENNENT MES SOUVENIRS ?</h4>
             <Note>
-              Du panneau Mémoire (/memoriser) — relus à chaque tour. Les doublons
+              De Mémoire &gt; Mémoire (/memoriser) — relus à chaque tour. Les doublons
               sont refusés, Oublier supprime par numéro.
             </Note>
             <h4 className="titre-fournisseur">LE PONT EST LENT AU DÉMARRAGE ?</h4>

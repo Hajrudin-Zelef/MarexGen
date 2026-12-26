@@ -87,15 +87,22 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 `/theme`, `/contexte`, `/credit`, `/memoriser`, `/memoire`, `/oublier`,
 `/help`. Écris `//` pour envoyer littéralement un texte commençant par `/`.
 
-## 4. Les panneaux latéraux
+## 4. Le menu de gauche (6 entrées)
 
-| Panneau | Contenu |
+**Accueil**, **Documents**, **Agenda**, **Actualités**, **Mon PC**,
+**Mémoire** — rien n'a disparu : les anciens volets sont des onglets
+en haut de chaque page, et chaque page revient au dernier onglet,
+même après redémarrage. Menu replié : icônes seules, nom au survol,
+même ordre. **Agenda** porte un nombre (tâches à faire + rappels en
+retard, rien si zéro) ; **Actualités** un simple point si nouveau.
+
+| Page | Onglets / contenu |
 |---|---|
-| **Mémoire** | souvenirs de l'agent (ajout, suppression numérotée, mémoire par session) |
-| **Tâches / Corpus / Rappels** | voir §6 (lots 9, 11 et 12) |
-| **Contexte** | usage du contexte, taille du prompt mesuré, bouton **Compacter** (résume l'historique au-delà de 60 % de la fenêtre) |
-| **Paramètres** | 11 sections (voir §5) |
-| **Profil / Préférences / À propos / Aide** | informations et aides |
+| **Documents** | **Documents** / **Suivi annuel** / **Tableur** |
+| **Agenda** | **Tâches** / **Rappels** |
+| **Mémoire** | **Mémoire** (souvenirs de l'agent) / **Contexte** (usage, **Compacter**) / **Corpus** |
+| **Paramètres** | 11 sections (voir §5), par le menu de l'avatar |
+| **Profil / Préférences / À propos / Aide** | informations et aides, par le menu de l'avatar |
 
 ## 5. Paramètres (11 sections)
 
@@ -176,7 +183,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   au démarrage, processeur au-dessus de 80 % pendant 5 min, mémoire libre
   sous 10 %. Fichiers : `systeme/` dans le dossier de données.
 
-- **Tâches** (menu de gauche → **Tâches**) : ta liste de choses à faire —
+- **Tâches** (**Agenda > Tâches**) : ta liste de choses à faire —
   coche quand c'est fait, ajoute, supprime (deux clics pour confirmer).
   Quand l'agent repère une tâche dans sa réponse, il la **propose** : un
   bandeau « SAM propose une tâche » apparaît avec **Ajouter aux tâches** ou
@@ -188,7 +195,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   et état du PC, rappels du jour, priorité conseillée. Une bulle prévient
   quand il est prêt ; la fenêtre ne surgit pas. Pendant ce résumé, l'agent
   **n'exécute aucun code**. Réglage et bouton **Faire le résumé maintenant**
-  dans le panneau Tâches.
+  dans **Agenda > Tâches**.
 
 - **Glisser-déposer** : lâche un ou plusieurs fichiers (ou un dossier) sur
   la fenêtre — complète, panneau compact ou barre mini — ils s'ajoutent aux
@@ -209,7 +216,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   `captures/` (gardées 30 jours) et jointe. Des fichiers copiés dans
   l'Explorateur ne sont pas lus : glisse-les plutôt sur la fenêtre.
 
-- **Corpus de documents** (menu de gauche → **Corpus**) : par défaut,
+- **Corpus de documents** (**Mémoire > Corpus**) : par défaut,
   MarexGen crée un dossier `rag/` dans ses données avec cinq tiroirs —
   range tes fichiers dedans (**Ouvrir le dossier** les montre dans
   l'Explorateur) :
@@ -228,7 +235,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   fichier (et la page)** ; s'il ne trouve rien, il le dit et dit où il a
   cherché. L'index se met à jour tout seul (environ une minute après le
   démarrage, puis toutes les 10 minutes : fichiers nouveaux, modifiés ou
-  supprimés) ; **Réindexer** relit tout. Le panneau montre les documents
+  supprimés) ; **Réindexer** relit tout. L'onglet montre les documents
   et morceaux par tiroir. Limites : les **PDF scannés** (images, sans
   texte) ne sont pas lus — ils sont comptés et listés ; les fichiers de
   plus de 50 Mo, les anciens `.doc` et les PDF protégés par mot de passe
@@ -242,16 +249,17 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
   clavier** (ex. `Ctrl+Alt+M`, `Win+Maj+K`, `Ctrl+F9` ; il faut Ctrl, Alt
   ou Win). Si une autre application utilise déjà la combinaison, un message
   le dit et l'ancien raccourci reste actif. Attention : Ctrl+Espace est
-  aussi la complétion de VS Code — change-le si tu codes.
+  aussi la complétion de VS Code — change-le si tu codes. Réglage dans
+  **Agenda > Rappels**.
 - **Rappels** : dis à SAM « rappelle-moi d'appeler Awa à 15 h » (ou
   « demain à 8 h 30 ») : il enregistre le rappel. À l'heure dite, une
   **bulle Windows** s'affiche même si MarexGen est caché, et un bandeau
   apparaît dans la conversation (vérification toutes les 15 secondes).
   Les rappels passés pendant que l'app était fermée sont signalés au
-  démarrage (« rappel manqué »). Menu de gauche → **Rappels** : la liste,
+  démarrage (« rappel manqué »). **Agenda > Rappels** : la liste,
   l'ajout à la main (date + texte) et la suppression (✕ puis Confirmer).
-- **Actualités** : menu de gauche → **Actualités** (juste sous Rappels,
-  pastille = nombre de nouveautés) : une page pleine place du chat, le
+- **Actualités** : menu de gauche → **Actualités** (juste sous Agenda,
+  simple point si nouveautés) : une page pleine place du chat, le
   chat reste conservé derrière (retour par Accueil, une session ou « + » ;
   petit point sur Accueil si SAM attend ta réponse). Les nouvelles
   arrivent toutes seules
@@ -486,7 +494,7 @@ Quand SAM a une suite utile à proposer (approfondir, choisir, faire l'action su
 
 ## Accueil, fond avec halo (lot 14f)
 
-Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), puis **4 cartes de raccourcis** en grille 2×2 (une colonne sous 520 px ; en compact, titre seul) — **Chercher dans mes documents** (Trouver une réponse dans le corpus), **Comparer des produits** (Prix, caractéristiques, photos), **État de mon PC** (Disque, mémoire, services), **Naviguer vers…** (Ouvrir une page avec le navigateur) — un clic place le texte dans la barre avec le curseur, sans envoyer. **Chat | Agent** est sur la ligne de l'indicateur au-dessus de la barre (voir Barre de saisie). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, panneau **Contexte** (et /compact) ; les commandes / restent partout.
+Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), puis **4 cartes de raccourcis** en grille 2×2 (une colonne sous 520 px ; en compact, titre seul) — **Chercher dans mes documents** (Trouver une réponse dans le corpus), **Comparer des produits** (Prix, caractéristiques, photos), **État de mon PC** (Disque, mémoire, services), **Naviguer vers…** (Ouvrir une page avec le navigateur) — un clic place le texte dans la barre avec le curseur, sans envoyer. **Chat | Agent** est sur la ligne de l'indicateur au-dessus de la barre (voir Barre de saisie). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, **Mémoire > Contexte** (et /compact) ; les commandes / restent partout.
 
 **Fond avec halo** : dégradé radial fixe teinté par la palette choisie (aucune image, aucun flou), discret en conversation. Paramètres › Apparence › « Fond avec halo » (activé par défaut : désactivé = fond uni). Le texte, secondaire compris, garde un contraste d'au moins 4,5:1 sur le halo au point le plus fort, pour les 7 palettes, en clair comme en sombre.
 
@@ -638,9 +646,9 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   « Change le prix de la ligne 2 » crée une nouvelle version (même numéro
   de devis, indice `-V2`) sans écraser l'ancienne.
 
-## Volet Documents, suivi annuel, nos produits et tableur (lot 18-2)
+## Documents, suivi annuel, nos produits et tableur (lot 18-2)
 
-- **Volet Documents** (menu de gauche) : **Nouveau** choisit un des 5
+- **Documents > Documents** (menu de gauche → **Documents**) : **Nouveau** choisit un des 5
   types ; le **formulaire à gauche** et l'**aperçu A4 à droite** se
   mettent à jour à la saisie. Le formulaire est construit depuis le
   modèle : un champ ajouté au modèle apparaît tout seul. Les tableaux
@@ -652,7 +660,7 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - **Demander à SAM** sur un champ : il complète ou reformule, le texte
   proposé est montré avant acceptation — la saisie n'est jamais
   remplacée sans accord. Un document fait par SAM et un document fait
-  dans le volet sont les mêmes données : on peut commencer d'un côté,
+  dans la page sont les mêmes données : on peut commencer d'un côté,
   finir de l'autre.
 - **Style sobre, une page par défaut** : en-têtes de tableaux, titres
   de blocs et Total TTC en fond clair du thème (jamais de fond foncé ni
@@ -664,12 +672,18 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   pas, mise en page normale sur plusieurs pages (en-tête de tableau
   répété, totaux et signatures jamais coupés). Le Word utilise les
   mêmes réglages que le PDF.
-- **Liste des documents** : recherche, filtre par type, client et
-  année ; Lire, Word, PDF, Excel, Ouvrir le dossier, **Modifier**
-  (nouvelle version, l'ancienne reste), **Dupliquer**, **Imprimer
-  vierge**. Les clients (nom, contact, téléphone, adresse) sont
-  mémorisés et proposés à la saisie suivante.
-- **Suivi annuel** (onglet du volet) : Travaux, Formations,
+- **Liste des documents créés** : recherche, filtre par type, client
+  et année, date au format 26/12/2026. Boutons en icônes seules,
+  alignés en colonnes, nom au survol et au clavier : Lire (œil),
+  Word, PDF, Excel, Ouvrir le dossier (vraies icônes Windows), puis,
+  après un trait fin, **Modifier** (crayon, nouvelle version,
+  l'ancienne reste), **Dupliquer** (deux feuilles), **Imprimer
+  vierge** (imprimante). Un format absent laisse sa place vide, rien
+  ne décale. Sur la carte après **Générer** et dans le chat, les
+  mêmes boutons gardent leur texte. Les clients (nom, contact,
+  téléphone, adresse) sont mémorisés et proposés à la saisie
+  suivante.
+- **Suivi annuel** (**Documents > Suivi annuel**) : Travaux, Formations,
   Certifications, Résumé, par année. Le résumé est calculé par
   l'appli : nombre par statut, taux de réussite, **montant généré
   (travaux terminés seulement)**, à venir, bilan par mois et par
@@ -699,7 +713,20 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - Les boutons Word / PDF / Excel / dossier portent la **vraie icône
   Windows** du type de fichier ; si Windows n'en rend pas, l'extension
   est écrite à la place, jamais un carré vide.
-- **Tableur** (onglet du volet) : un vrai tableur sans Microsoft Excel.
+- **Tableur** (**Documents > Tableur**) : un vrai tableur sans Microsoft Excel.
+  En haut, un **ruban** comme dans les logiciels de bureau : onglets
+  Fichier, Accueil, Insertion, Formules, Données, Affichage, boutons
+  avec leur nom en français simple, groupes nommés (Police, Calcul…),
+  aide en passant la souris. Somme automatique, Créer un devis et
+  Demander à SAM restent toujours visibles ; en fenêtre étroite les
+  boutons passent en icônes seules et les autres groupes se rangent
+  dans « Autres boutons » ; « Cacher les boutons » agrandit la grille.
+  Les en-têtes colorés restent lisibles en thème clair comme sombre,
+  les titres des modèles tiennent en entier (double-clic sur le bord
+  d'une colonne pour l'ajuster au contenu), la croix d'une feuille ne
+  se voit qu'au survol ou sur la feuille active, et le message
+  « Brouillon repris » s'efface tout seul. En bas : feuilles, zoom,
+  somme/moyenne/nombre de la sélection.
   Nouveau classeur vide ou depuis un modèle (devis, budget, suivi de
   stock, liste de prix), plusieurs feuilles, saisie directe (Entrée,
   Tab, flèches, F2, Échap, Suppr), copier-coller depuis et vers Excel,
@@ -715,7 +742,7 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   ouvert depuis le PC est travaillé sur une copie : l'appli dit avant
   ce qu'elle ne sait pas garder (graphiques, macros, tableaux croisés,
   images), l'original reste intact. « Créer un devis depuis ces
-  lignes » ouvre le volet Documents rempli. SAM peut proposer des
+  lignes » ouvre **Documents > Documents** rempli. SAM peut proposer des
   cellules : elles sont surlignées, à accepter, refuser ou annuler.
   **Tri sans faux montants** : les formules suivent leur ligne comme
   dans Excel (les références absolues $B$1 ne bougent pas), la ligne

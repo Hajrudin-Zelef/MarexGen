@@ -32,6 +32,15 @@ import { texteSansEtapes } from './components/Etapes'
 import { DetecteurSilence, estCommandeSlash, estStopOuMerci } from './parler'
 import type { MetaTour } from './scrollback/reducteur'
 import Sidebar, { SidebarRail } from './components/Sidebar'
+import PanneauOnglets from './components/PanneauOnglets'
+import {
+  ONGLETS_AGENDA,
+  ONGLETS_MEMOIRE,
+  ecrireOnglet,
+  lireOnglet,
+  nombreRetardAgenda,
+} from './navigation'
+import type { OngletAgenda, OngletMemoire, PageMenu } from './navigation'
 import PoigneeRedim from './components/PoigneeRedim'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
@@ -202,6 +211,56 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [pontEpuise, setPontEpuise] = useState(false) // superviseur épuisé : bouton Relancer
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [panneau, setPanneau] = useState<Panneau>(null)
+  // Point 12 : menu 6 entrées ; Agenda et Mémoire regroupent les
+  // anciens volets en onglets, dernier onglet retrouvé après
+  // redémarrage. ouvrirVolet est le chemin unique : menu, raccourcis,
+  // notifications, résumé du matin, liens du chat, commandes SAM et
+  // aide ouvrent tous le bon onglet par ici.
+  const [pageMenu, setPageMenu] = useState<PageMenu>('accueil')
+  const [ongletAgenda, setOngletAgenda] = useState<OngletAgenda>(() =>
+    lireOnglet('agenda', ONGLETS_AGENDA, 'taches'),
+  )
+  const [ongletMemoire, setOngletMemoire] = useState<OngletMemoire>(() =>
+    lireOnglet('memoire', ONGLETS_MEMOIRE, 'memoire'),
+  )
+  const [agendaMontee, setAgendaMontee] = useState(false)
+  const [memoireMontee, setMemoireMontee] = useState(false)
+  if ((panneau === 'taches' || panneau === 'rappels') && !agendaMontee) {
+    setAgendaMontee(true)
+  }
+  if (
+    (panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus') &&
+    !memoireMontee
+  ) {
+    setMemoireMontee(true)
+  }
+  const ouvrirVolet = useCallback((volet: Panneau) => {
+    if (volet === 'taches' || volet === 'rappels') {
+      setOngletAgenda(volet)
+      ecrireOnglet('agenda', volet)
+      setPageMenu('agenda')
+    } else if (volet === 'memoire' || volet === 'contexte' || volet === 'corpus') {
+      setOngletMemoire(volet)
+      ecrireOnglet('memoire', volet)
+      setPageMenu('memoire')
+    } else if (volet === 'documents' || volet === 'actualites' || volet === 'monpc') {
+      setPageMenu(volet)
+    } else if (volet === null) {
+      setPageMenu('accueil')
+    }
+    // Paramètres/Profil/Préférences/À propos/Aide : la page du menu
+    // derrière ne change pas.
+    setPanneau(volet)
+  }, [])
+  const ouvrirPage = useCallback(
+    (page: PageMenu) => {
+      if (page === 'accueil') ouvrirVolet(null)
+      else if (page === 'agenda') ouvrirVolet(ongletAgenda)
+      else if (page === 'memoire') ouvrirVolet(ongletMemoire)
+      else ouvrirVolet(page)
+    },
+    [ongletAgenda, ongletMemoire, ouvrirVolet],
+  )
   const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
   // Historique des sections visitées (pile bornée) : Retour revient à la
   // précédente sans toucher à la disposition en onglets.
@@ -264,7 +323,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const pagePleine = panneau === 'actualites' || panneau === 'monpc' || panneau === 'documents'
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
   // une page pleine — on la quitte (le chat compact reprend).
-  if (compact && pagePleine) setPanneau(null)
+  if (compact && pagePleine) {
+    setPanneau(null)
+    if (pageMenu !== 'accueil') setPageMenu('accueil')
+  }
   const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
   const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
   const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
@@ -1184,7 +1246,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       // partie) → bandeau dans la conversation, liste du panneau rafraîchie.
       souscrire('rappels:du', (d: Record<string, unknown>) => {
         setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(d.rappels)))
-        if (panneauRef.current === 'rappels') app.ListerRappels()
+        app.ListerRappels() // point 12 : pastille Agenda à jour
       }),
       // Lot 17 : relevé terminé (ou réglage changé) → état relu. Panneau
       // ouvert et nouveaux articles : bouton « N nouvelles », liste
@@ -1218,18 +1280,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       // Lot 16B : clic sur la bulle du bilan de la semaine → ouvre Mon PC.
       souscrire('monpc:ouvrir', () => {
-        setPanneau('monpc')
+        ouvrirVolet('monpc')
       }),
       // Lot 16E : clic sur une bulle du Gardien → Mon PC, sur la panne.
       souscrire('gardien:ouvrir', (id: unknown) => {
         viserPanne(typeof id === 'string' ? id : '')
-        setPanneau('monpc')
+        ouvrirVolet('monpc')
       }),
       souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),
       souscrire('pont:ok', surOK),
     ]
     return () => desabonnements.forEach((desabonnement) => desabonnement())
-  }, [surOK, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers])
+  }, [surOK, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers, ouvrirVolet])
 
   // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur) +
   // compétences (menu « + », M6 : le menu ne dépend plus d'une ouverture du panneau).
@@ -1242,6 +1304,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     app.ListerNavigateurs()
     app.BrowseStatut()
     app.ListerTaches() // lot 9 : évite de reproposer une tâche déjà ouverte
+    app.ListerRappels() // point 12 : pastille Agenda dès l'ouverture
     // Lot 12 : rappels manqués pendant que l'app était fermée (une seule fois).
     lireBinding(() => app.RappelsManques())
       .then((manques) => setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(manques))))
@@ -1371,17 +1434,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // envoie le texte littéral (sans un slash).
   const ouvrirSectionParametres = useCallback((section: SectionParametres) => {
     allerSection(section, true)
-    setPanneau('parametres')
-  }, [allerSection])
+    ouvrirVolet('parametres')
+  }, [allerSection, ouvrirVolet])
 
   // Le menu avatar rouvre toujours sur Apparence (la section est un état de
   // navigation interne, pas une préférence persistée).
   const ouvrirPanneauMenu = useCallback(
     (panneau: Panneau) => {
       if (panneau === 'parametres') allerSection('apparence', true)
-      setPanneau(panneau)
+      ouvrirVolet(panneau)
     },
-    [allerSection],
+    [allerSection, ouvrirVolet],
   )
 
   const executerSlash = useCallback(
@@ -1488,7 +1551,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           return
         }
         case 'contexte':
-          setPanneau('contexte')
+          ouvrirVolet('contexte')
           return
         case 'credit':
           ouvrirSectionParametres('credit')
@@ -1503,7 +1566,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           return
         }
         case 'memoire':
-          setPanneau('memoire')
+          ouvrirVolet('memoire')
           return
         case 'oublier': {
           const numero = analyse.args[0] ?? ''
@@ -1515,14 +1578,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           return
         }
         case 'help':
-          setPanneau('aide')
+          ouvrirVolet('aide')
           return
         default:
           erreur(`Commande inconnue : /${analyse.nom} — essaie /help.`)
           return
       }
     },
-    [changerParametre, ouvrirSectionParametres, parametres.theme, webSearch],
+    [changerParametre, ouvrirSectionParametres, ouvrirVolet, parametres.theme, webSearch],
   )
   // ── actions (bindings ; les réponses arrivent en pont:*) ──
   // Rend « slash » (commande exécutée, pièces jointes gardées) ou
@@ -1585,7 +1648,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const demanderMonPC = useCallback(
     (question: string) => {
       if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
-      setPanneau(null)
+      ouvrirVolet(null)
       setTexteSaisi((avant) =>
         avant.trim() ? `${avant.replace(/\s+$/, '')} ${question}` : question)
       window.requestAnimationFrame(() => {
@@ -1596,7 +1659,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         } catch { /* input */ }
       })
     },
-    [enTour, autorisation, suiteProposee, godmodeAttente],
+    [enTour, autorisation, suiteProposee, godmodeAttente, ouvrirVolet],
   )
 
   // Lot 16A « Vérifier maintenant » : retour immédiat de Go (enCours
@@ -2437,16 +2500,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         <Sidebar
           sessions={sessions}
           sessionActive={sessionActive}
-          panneauActif={panneau}
+          pageActive={pageMenu}
+          surPage={ouvrirPage}
           surPanneau={ouvrirPanneauMenu}
+          retardAgenda={nombreRetardAgenda(rappels)}
           surNouvelleSession={() => {
             // Lot 17-bis : « + » quitte une page pleine (Actualités,
             // Mon PC) ; les autres panneaux, eux, ne changent pas.
-            if (pagePleine) setPanneau(null)
+            if (pagePleine) ouvrirVolet(null)
             nouvelleSession()
           }}
           surOuvrirSession={(id) => {
-            if (pagePleine) setPanneau(null)
+            if (pagePleine) ouvrirVolet(null)
             ouvrirSession(id)
           }}
           surDemanderSuppression={demanderSuppression}
@@ -2470,9 +2535,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         />
       )}
       {sidebarCachee && !compact && (
-        <SidebarRail panneauActif={panneau} surPanneau={ouvrirPanneauMenu} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
+        <SidebarRail pageActive={pageMenu} surPage={ouvrirPage} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
+          retardAgenda={nombreRetardAgenda(rappels)}
           attenteReponse={pagePleine &&
             (autorisation !== null || suiteProposee || godmodeAttente)} />
       )}
@@ -2621,7 +2687,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             }}
           />
         )}
-        {panneau !== null && panneau !== 'parametres' && !pagePleine && (
+        {panneau !== null && panneau !== 'parametres' && !pagePleine &&
+          panneau !== 'memoire' && panneau !== 'contexte' && panneau !== 'corpus' &&
+          panneau !== 'taches' && panneau !== 'rappels' && (
           <aside
             className="panneau"
             role="dialog"
@@ -2639,86 +2707,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             />
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
-              <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
+              <button type="button" onClick={() => ouvrirVolet(null)} aria-label="Fermer le panneau">
                 ✕
               </button>
             </div>
             {panneau === 'aide' && <Aide />}
-            {panneau === 'memoire' && <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />}
-            {panneau === 'contexte' && <Contexte info={contexte} surCompacter={compacter} />}
-            {panneau === 'corpus' && (
-              <Corpus
-                dossier={parametres.corpus_dossier ?? ''}
-                etat={corpus}
-                resultats={resultatsCorpus}
-                surChoisirDossier={() => {
-                  void app
-                    .ChoisirDossierCorpus()
-                    .then((r) => {
-                      if (r.erreur) {
-                        const erreur = r.erreur
-                        setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
-                      } else if (r.valeur) {
-                        setResultatsCorpus(null)
-                        setCorpus((avant) => (avant ? { ...avant, enCours: true, aJour: false, erreur: '' } : avant))
-                        changerParametre('corpus_dossier', r.valeur)
-                      }
-                    })
-                    .catch((e: unknown) => {
-                      const erreur = e instanceof Error ? e.message : 'sélecteur de dossier indisponible'
-                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
-                    })
-                }}
-                surRevenirDefaut={() => {
-                  setResultatsCorpus(null)
-                  setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: true, erreur: '' } : avant))
-                  changerParametre('corpus_dossier', '')
-                }}
-                surOuvrirDossier={() => {
-                  const chemin = corpus?.dossier || parametres.corpus_dossier || ''
-                  if (!chemin) return
-                  void app.OuvrirDossierCorpus(chemin).then((r) => {
-                    if (r.erreur) {
-                      const erreur = r.erreur
-                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
-                    }
-                  })
-                }}
-                surReindexer={() => app.CorpusReindexer()}
-                surChercher={(q, d) => app.CorpusChercher(q, d)}
-                surEffacer={() => setResultatsCorpus(null)}
-              />
-            )}
-            {panneau === 'rappels' && (
-              <Rappels
-                rappels={rappels}
-                raccourci={raccourci.valeur}
-                erreurRaccourci={raccourci.erreur}
-                surAjouter={(quand, texte) => app.AjouterRappel(quand, texte)}
-                surSupprimer={(id) => app.SupprimerRappel(id)}
-                surRaccourci={(texte) => {
-                  lireBinding(() => app.DefinirRaccourci(texte))
-                    .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
-                    .catch((e: unknown) =>
-                      setRaccourci((avant) => ({
-                        ...avant,
-                        erreur: e instanceof Error ? e.message : 'raccourci impossible',
-                      })),
-                    )
-                }}
-              />
-            )}
-            {panneau === 'taches' && (
-              <Taches
-                taches={taches}
-                resumeMatin={parametres.resume_matin !== false}
-                surAjouter={(texte) => app.AjouterTache(texte)}
-                surBasculer={(id) => app.BasculerTache(id)}
-                surSupprimer={(id) => app.SupprimerTache(id)}
-                surResumeMatin={(actif) => changerParametre('resume_matin', actif)}
-                surLancerResume={() => app.LancerResumeMatin()}
-              />
-            )}
             {panneau === 'apropos' && (
               <div className="panneau-texte">
                 <p>MarexGen — Chat · Code · Build · Innovate</p>
@@ -2729,6 +2722,131 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               <p className="panneau-texte">Bientôt disponible.</p>
             )}
           </aside>
+        )}
+        {agendaMontee && (
+          <PanneauOnglets
+            titre="Agenda"
+            visible={panneau === 'taches' || panneau === 'rappels'}
+            actif={ongletAgenda}
+            surOnglet={(cle) => ouvrirVolet(cle as OngletAgenda)}
+            surFermer={() => ouvrirVolet(null)}
+            style={{ width: largeurPanneau }}
+            avantEntete={(
+            <PoigneeRedim
+              label="Redimensionner le panneau"
+              largeur={largeurPanneau}
+              min={260}
+              max={640}
+              sens={-1}
+              cote="gauche"
+              surLargeur={changerLargeurPanneau}
+            />
+            )}
+            onglets={[
+              { cle: 'taches', nom: 'Tâches', contenu: (
+            <Taches
+              taches={taches}
+              resumeMatin={parametres.resume_matin !== false}
+              surAjouter={(texte) => app.AjouterTache(texte)}
+              surBasculer={(id) => app.BasculerTache(id)}
+              surSupprimer={(id) => app.SupprimerTache(id)}
+              surResumeMatin={(actif) => changerParametre('resume_matin', actif)}
+              surLancerResume={() => app.LancerResumeMatin()}
+            />
+              ) },
+              { cle: 'rappels', nom: 'Rappels', contenu: (
+            <Rappels
+              rappels={rappels}
+              raccourci={raccourci.valeur}
+              erreurRaccourci={raccourci.erreur}
+              surAjouter={(quand, texte) => app.AjouterRappel(quand, texte)}
+              surSupprimer={(id) => app.SupprimerRappel(id)}
+              surRaccourci={(texte) => {
+                lireBinding(() => app.DefinirRaccourci(texte))
+                  .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
+                  .catch((e: unknown) =>
+                    setRaccourci((avant) => ({
+                      ...avant,
+                      erreur: e instanceof Error ? e.message : 'raccourci impossible',
+                    })),
+                  )
+              }}
+            />
+              ) },
+            ]}
+          />
+        )}
+        {memoireMontee && (
+          <PanneauOnglets
+            titre="Mémoire"
+            visible={panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus'}
+            actif={ongletMemoire}
+            surOnglet={(cle) => ouvrirVolet(cle as OngletMemoire)}
+            surFermer={() => ouvrirVolet(null)}
+            style={{ width: largeurPanneau }}
+            avantEntete={(
+            <PoigneeRedim
+              label="Redimensionner le panneau"
+              largeur={largeurPanneau}
+              min={260}
+              max={640}
+              sens={-1}
+              cote="gauche"
+              surLargeur={changerLargeurPanneau}
+            />
+            )}
+            onglets={[
+              { cle: 'memoire', nom: 'Mémoire', contenu: (
+                <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />
+              ) },
+              { cle: 'contexte', nom: 'Contexte', contenu: (
+                <Contexte info={contexte} surCompacter={compacter} />
+              ) },
+              { cle: 'corpus', nom: 'Corpus', contenu: (
+            <Corpus
+              dossier={parametres.corpus_dossier ?? ''}
+              etat={corpus}
+              resultats={resultatsCorpus}
+              surChoisirDossier={() => {
+                void app
+                  .ChoisirDossierCorpus()
+                  .then((r) => {
+                    if (r.erreur) {
+                      const erreur = r.erreur
+                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                    } else if (r.valeur) {
+                      setResultatsCorpus(null)
+                      setCorpus((avant) => (avant ? { ...avant, enCours: true, aJour: false, erreur: '' } : avant))
+                      changerParametre('corpus_dossier', r.valeur)
+                    }
+                  })
+                  .catch((e: unknown) => {
+                    const erreur = e instanceof Error ? e.message : 'sélecteur de dossier indisponible'
+                    setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                  })
+              }}
+              surRevenirDefaut={() => {
+                setResultatsCorpus(null)
+                setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: true, erreur: '' } : avant))
+                changerParametre('corpus_dossier', '')
+              }}
+              surOuvrirDossier={() => {
+                const chemin = corpus?.dossier || parametres.corpus_dossier || ''
+                if (!chemin) return
+                void app.OuvrirDossierCorpus(chemin).then((r) => {
+                  if (r.erreur) {
+                    const erreur = r.erreur
+                    setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                  }
+                })
+              }}
+              surReindexer={() => app.CorpusReindexer()}
+              surChercher={(q, d) => app.CorpusChercher(q, d)}
+              surEffacer={() => setResultatsCorpus(null)}
+            />
+              ) },
+            ]}
+          />
         )}
         {(etatParler !== 'repos' || messageParler) && (
           <div className="barre-parler" role="status" aria-label={messageParler}>
@@ -2772,10 +2890,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             className="modale-overlay"
             data-testid="modale-parametres"
             onMouseDown={(e) => {
-              if (e.target === e.currentTarget) setPanneau(null)
+              if (e.target === e.currentTarget) ouvrirVolet(null)
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') setPanneau(null)
+              if (e.key === 'Escape') ouvrirVolet(null)
             }}
           >
             <div
@@ -2798,7 +2916,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                   </button>
                 )}
                 <h2>{TITRES[panneau]}</h2>
-                <button type="button" onClick={() => setPanneau(null)} aria-label="Fermer le panneau">
+                <button type="button" onClick={() => ouvrirVolet(null)} aria-label="Fermer le panneau">
                   ✕
                 </button>
               </div>
@@ -2865,6 +2983,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               ))}
             </span>
             <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => ouvrirVolet('rappels')}
+              >
+                Voir dans Agenda &gt; Rappels
+              </button>
               <button type="button" onClick={() => setRappelsDus([])}>
                 Fermer
               </button>
@@ -2878,7 +3003,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               <button
                 type="button"
                 className="bouton-continuer"
-                onClick={() => setPanneau('documents')}
+                onClick={() => ouvrirVolet('documents')}
               >
                 Voir dans Documents
               </button>
@@ -3040,7 +3165,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 // (tour, autorisation, suite, Godmode) — le texte ne
                 // part jamais comme mot de passe.
                 if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
-                setPanneau(null)
+                ouvrirVolet(null)
                 surChoix(texteResume(article))
               }}
               surActualiser={() => {
@@ -3072,7 +3197,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surAfficherDossier={afficherFichierDossier}
               surDemanderSam={(texte) => {
                 if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
-                setPanneau(null)
+                ouvrirVolet(null)
                 envoyerMessage(texte)
               }}
               propositionSam={propositionDocument}

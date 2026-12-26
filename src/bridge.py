@@ -2187,7 +2187,7 @@ class Pont:
             return []
         script = os.path.join(RACINE, "src", "corpus.py")
         lignes = [
-            f"CORPUS : l'utilisateur a {self.corpus_nb} documents indexés dans \"{dossier}\". "
+            f"CORPUS (Mémoire > Corpus) : l'utilisateur a {self.corpus_nb} documents indexés dans \"{dossier}\". "
             "Cherche-y avant de répondre de mémoire dès que la question touche son "
             f'travail ou ses documents. Commande : "{sys.executable}" "{script}" '
             f'chercher "<mots-clés>" --base "{self.corpus_base}" [--dossier NOM] '
@@ -2238,7 +2238,7 @@ class Pont:
         script = os.path.join(RACINE, "src", "rappels.py")
         maintenant = bridge_resume.maintenant_local()
         return [
-            f"RAPPELS : quand l'utilisateur demande « rappelle-moi … », enregistre le rappel avec "
+            f"RAPPELS (Agenda > Rappels) : quand l'utilisateur demande « rappelle-moi … », enregistre le rappel avec "
             f"cette commande shell : \"{sys.executable}\" \"{script}\" ajouter "
             f"\"AAAA-MM-JJ HH:MM\" \"<texte court>\" --dossier \"{self.dossier_app}\" "
             f"(heure locale du PC ; nous sommes {self.JOURS[maintenant.weekday()]} "
@@ -3110,11 +3110,11 @@ class Pont:
             "réponse (boutons Lire, Word, PDF, Ouvrir le dossier) ; aucun "
             "envoi. Erreur, manquants ou avertissements rendus : dis-les, demande ce qui "
             "manque. "
-            "VOLET DOCUMENTS : mêmes données que toi (brouillons, liste) : "
+            "DOCUMENTS > DOCUMENTS : mêmes données que toi (brouillons, liste) : "
             "\"liste\" (filtres JSON), \"document-ouvrir\" {chemin_json}, "
             "\"brouillons-lister\". Formats au choix dans les données : "
             "{\"_formats\":[\"word\",\"pdf\",\"excel\"]} (excel : devis). "
-            "SUIVI ANNUEL : après un devis ou une fiche, la réponse contient "
+            "SUIVI ANNUEL (Documents > Suivi annuel) : après un devis ou une fiche, la réponse contient "
             "\"suivi\" : \"proposee\" = montre la ligne (date, client, "
             "travail, statut, montant) et demande accepter/corriger/refuser ; "
             "acceptée ou corrigée : \"suivi-ecrire\" {genre:\"travaux\","
@@ -3136,11 +3136,11 @@ class Pont:
             "de prix. Lecture seule : aucun panier, aucune commande.")
 
     def consigne_tableur(self) -> str:
-        """Lot 18-2 B : volet Tableur (Excel). Absente en mode Chat."""
+        """Lot 18-2 B : Documents > Tableur (Excel). Absente en mode Chat."""
         python = sys.executable or "python"
         script = os.path.join(RACINE, "src", "tableur_service.py")
         return (
-            "TABLEUR : classeurs Excel/CSV du volet Tableur, outil dédié "
+            "TABLEUR (Documents > Tableur) : classeurs Excel/CSV, outil dédié "
             "jamais un .xlsx fabriqué à la main. En Python, subprocess "
             f"comme FICHIERS : [{python!r}, {script!r}, \"liste\"] ; "
             "\"ouvrir\" {chemin} rend le classeur JSON ; "
@@ -3152,7 +3152,7 @@ class Pont:
             "tête : le calcul est fait par le code. Fichier du PC : "
             "copie de travail, original intact, avertissements "
             "(graphiques, macros, images non gardés) à dire. Aucune "
-            "macro, aucun lien externe suivi. Dans le volet, tes "
+            "macro, aucun lien externe suivi. Dans Documents > Tableur, tes "
             "propositions de cellules sont montrées avant acceptation.")
 
     def consigne_medias(self) -> str:

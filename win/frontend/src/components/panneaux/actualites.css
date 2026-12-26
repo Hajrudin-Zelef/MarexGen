@@ -532,7 +532,25 @@
   cursor: pointer;
 }
 
-/* Pastille de nouveautés sur « Actualités » (barre latérale + rail). */
+/* Point 12 : simple point de nouveautés sur « Actualités » (plus de
+   nombre ni de 99+) ; la pastille chiffrée sert à Agenda. */
+.nav-point-actu {
+  margin-left: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.rail .nav-point-actu {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  margin-left: 0;
+}
+
+/* Pastille chiffrée Agenda (barre latérale + rail). */
 .nav-pastille {
   margin-left: auto;
   min-width: 18px;

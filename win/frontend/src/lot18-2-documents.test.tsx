@@ -57,6 +57,7 @@ const SCHEMA_DEVIS: SchemaFormulaire = {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear() // point 12 : dernier onglet persisté, repartir propre
   icone.mockResolvedValue('')
 })
 

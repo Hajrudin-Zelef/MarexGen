@@ -22,7 +22,14 @@ import {
   type Donnees,
   type SchemaFormulaire,
 } from '../../documents'
-import IconeFichier, { IconeOeil } from '../IconeFichier'
+import IconeFichier, {
+  IconeCrayon,
+  IconeDupliquer,
+  IconeImprimerVierge,
+  IconeOeil,
+} from '../IconeFichier'
+import { ONGLETS_DOCUMENTS, ecrireOnglet, lireOnglet } from '../../navigation'
+import type { OngletDocuments } from '../../navigation'
 import Suivi from './Suivi'
 import Tableur from './Tableur'
 import './documents.css'
@@ -48,6 +55,66 @@ const TYPES = [
 function fichierDe(brut: any): Fichier | undefined {
   if (!brut?.id) return undefined
   return { id: brut.id, nom: brut.nom, taille: brut.taille, chemin: brut.chemin }
+}
+
+// Point 11 : date affichée 26/12/2026 (JJ/MM/AAAA), quelle que soit
+// la forme reçue (AAAA-MM-JJ, ISO avec heure, déjà JJ/MM/AAAA).
+export function formaterDateDocument(brut: unknown): string {
+  const texte = String(brut ?? '').trim()
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(texte)
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`
+  return texte
+}
+
+// Point 11 : bouton carré icône seule de la liste « Documents créés ».
+// Nom en info-bulle immédiate au survol et au clavier, position fixe
+// bornée à l'écran (jamais coupée par un bord), aria-label complet.
+function BoutonIconeListe({
+  nom,
+  onClick,
+  children,
+}: {
+  nom: string
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  const [bulle, setBulle] = useState<{ x: number; y: number; dessous: boolean } | null>(null)
+  const montrerBulle = (e: React.SyntheticEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = Math.min(
+      Math.max(r.left + r.width / 2, 76),
+      Math.max(76, window.innerWidth - 76),
+    )
+    const dessous = r.top < 56
+    setBulle({ x, y: dessous ? r.bottom + 6 : r.top - 6, dessous })
+  }
+  return (
+    <button
+      type="button"
+      className="documents-bouton documents-bouton-icone"
+      aria-label={nom}
+      onClick={onClick}
+      onMouseEnter={montrerBulle}
+      onMouseLeave={() => setBulle(null)}
+      onFocus={montrerBulle}
+      onBlur={() => setBulle(null)}
+    >
+      {children}
+      {bulle && (
+        <span
+          className="documents-infobulle"
+          role="tooltip"
+          style={{
+            left: bulle.x,
+            top: bulle.y,
+            transform: `translate(-50%, ${bulle.dessous ? '0' : '-100%'})`,
+          }}
+        >
+          {nom}
+        </span>
+      )}
+    </button>
+  )
 }
 
 // Fonction stable : ne défile qu'à l'apparition, pas à chaque frappe.
@@ -104,7 +171,19 @@ export default function Documents({
   propositionSam,
   surPropositionSamTraitee,
 }: Props) {
-  const [onglet, setOnglet] = useState<'documents' | 'suivi' | 'tableur'>('documents')
+  // Point 12 : dernier onglet retrouvé après redémarrage ; Suivi et
+  // Tableur restent montés une fois ouverts (état conservé).
+  const [onglet, setOnglet] = useState<OngletDocuments>(() =>
+    lireOnglet('documents', ONGLETS_DOCUMENTS, 'documents'),
+  )
+  const [suiviMonte, setSuiviMonte] = useState(onglet === 'suivi')
+  const [tableurMonte, setTableurMonte] = useState(onglet === 'tableur')
+  const changerOnglet = (nouveau: OngletDocuments) => {
+    setOnglet(nouveau)
+    ecrireOnglet('documents', nouveau)
+    if (nouveau === 'suivi') setSuiviMonte(true)
+    if (nouveau === 'tableur') setTableurMonte(true)
+  }
   const [demandeTableur, setDemandeTableur] = useState(false)
   const [vue, setVue] = useState<'liste' | 'edition'>('liste')
   const [message, setMessage] = useState('')
@@ -714,43 +793,79 @@ export default function Documents({
     )
   }
 
-  const boutonsFichier = (fichiers: any) => (
-    <>
-      {fichierDe(fichiers?.pdf) && (
-        <button type="button" className="documents-bouton" onClick={() => surLireDocument(fichierDe(fichiers.pdf) as Fichier)}>
-          <IconeOeil /> Lire
-        </button>
-      )}
-      {fichierDe(fichiers?.word) && (
-        <button type="button" className="documents-bouton" onClick={() => surOuvrirAvec(fichierDe(fichiers.word) as Fichier)}>
-          <IconeFichier extension=".docx" taille={14} /> Word
-        </button>
-      )}
-      {fichierDe(fichiers?.pdf) && (
-        <button type="button" className="documents-bouton" onClick={() => surOuvrirAvec(fichierDe(fichiers.pdf) as Fichier)}>
-          <IconeFichier extension=".pdf" taille={14} /> PDF
-        </button>
-      )}
-      {fichierDe(fichiers?.excel) && (
-        <button type="button" className="documents-bouton" onClick={() => surOuvrirAvec(fichierDe(fichiers.excel) as Fichier)}>
-          <IconeFichier extension=".xlsx" taille={14} /> Excel
-        </button>
-      )}
-      {(fichierDe(fichiers?.pdf) || fichierDe(fichiers?.word) || fichierDe(fichiers?.excel)) && (
-        <button
-          type="button"
-          className="documents-bouton"
-          onClick={() =>
-            surAfficherDossier(
-              (fichierDe(fichiers.pdf) ?? fichierDe(fichiers.word) ?? fichierDe(fichiers.excel)) as Fichier,
-            )
-          }
-        >
-          <IconeFichier extension="dossier" taille={14} /> Ouvrir le dossier
-        </button>
-      )}
-    </>
-  )
+  // Point 11 : dans la liste, icônes seules en colonnes alignées
+  // (format absent = place vide, rien ne décale) ; après Générer et
+  // dans le chat, les mêmes boutons gardent leur texte.
+  const boutonsFichier = (fichiers: any, iconesSeules = false) => {
+    const dossier =
+      fichierDe(fichiers?.pdf) ?? fichierDe(fichiers?.word) ?? fichierDe(fichiers?.excel)
+    const entrees: Array<{
+      nom: string
+      present: boolean
+      clic: () => void
+      icone: React.ReactNode
+    }> = [
+      {
+        nom: 'Lire',
+        present: !!fichierDe(fichiers?.pdf),
+        clic: () => surLireDocument(fichierDe(fichiers.pdf) as Fichier),
+        icone: <IconeOeil taille={iconesSeules ? 18 : 14} />,
+      },
+      {
+        nom: 'Word',
+        present: !!fichierDe(fichiers?.word),
+        clic: () => surOuvrirAvec(fichierDe(fichiers.word) as Fichier),
+        icone: <IconeFichier extension=".docx" taille={iconesSeules ? 18 : 14} />,
+      },
+      {
+        nom: 'PDF',
+        present: !!fichierDe(fichiers?.pdf),
+        clic: () => surOuvrirAvec(fichierDe(fichiers.pdf) as Fichier),
+        icone: <IconeFichier extension=".pdf" taille={iconesSeules ? 18 : 14} />,
+      },
+      {
+        nom: 'Excel',
+        present: !!fichierDe(fichiers?.excel),
+        clic: () => surOuvrirAvec(fichierDe(fichiers.excel) as Fichier),
+        icone: <IconeFichier extension=".xlsx" taille={iconesSeules ? 18 : 14} />,
+      },
+      {
+        nom: 'Ouvrir le dossier',
+        present: !!dossier,
+        clic: () => surAfficherDossier(dossier as Fichier),
+        icone: <IconeFichier extension="dossier" taille={iconesSeules ? 18 : 14} />,
+      },
+    ]
+    return (
+      <>
+        {entrees.map((entree) =>
+          !entree.present ? (
+            iconesSeules ? (
+              <span
+                key={entree.nom}
+                className="documents-action-vide"
+                aria-hidden="true"
+                data-place-vide={entree.nom}
+              />
+            ) : null
+          ) : iconesSeules ? (
+            <BoutonIconeListe key={entree.nom} nom={entree.nom} onClick={entree.clic}>
+              {entree.icone}
+            </BoutonIconeListe>
+          ) : (
+            <button
+              key={entree.nom}
+              type="button"
+              className="documents-bouton"
+              onClick={entree.clic}
+            >
+              {entree.icone} {entree.nom}
+            </button>
+          ),
+        )}
+      </>
+    )
+  }
 
   return (
     <div className="documents-volet">
@@ -761,7 +876,7 @@ export default function Documents({
             role="tab"
             aria-selected={onglet === 'documents'}
             className={onglet === 'documents' ? 'actif' : ''}
-            onClick={() => setOnglet('documents')}
+            onClick={() => changerOnglet('documents')}
           >
             Documents
           </button>
@@ -770,7 +885,7 @@ export default function Documents({
             role="tab"
             aria-selected={onglet === 'suivi'}
             className={onglet === 'suivi' ? 'actif' : ''}
-            onClick={() => setOnglet('suivi')}
+            onClick={() => changerOnglet('suivi')}
           >
             Suivi annuel
           </button>
@@ -779,14 +894,15 @@ export default function Documents({
             role="tab"
             aria-selected={onglet === 'tableur'}
             className={onglet === 'tableur' ? 'actif' : ''}
-            onClick={() => setOnglet('tableur')}
+            onClick={() => changerOnglet('tableur')}
           >
             Tableur
           </button>
         </div>
       </div>
 
-      {onglet === 'suivi' && (
+      {suiviMonte && (
+        <div className="documents-onglet-contenu" hidden={onglet !== 'suivi'}>
         <Suivi
           surLireDocument={surLireDocument}
           surOuvrirAvec={surOuvrirAvec}
@@ -795,11 +911,13 @@ export default function Documents({
           surPropositionTraitee={() => setPropositionSuivi(null)}
           recharger={rechargerSuivi}
         />
+        </div>
       )}
 
-      {onglet === 'tableur' && (
+      {tableurMonte && (
+        <div className="documents-onglet-contenu" hidden={onglet !== 'tableur'}>
         <Tableur
-          visible={visible}
+          visible={visible && onglet === 'tableur'}
           surDemanderSam={(texte) => {
             setDemandeTableur(true)
             surDemanderSam(texte)
@@ -811,7 +929,7 @@ export default function Documents({
           }}
           surLireDocument={surLireDocument}
           surCreerDevis={async (lignes) => {
-            setOnglet('documents')
+            changerOnglet('documents')
             setOccupe(true)
             const r = await app.DocumentsOutil('formulaire', { type: 'devis' })
             setOccupe(false)
@@ -826,6 +944,7 @@ export default function Documents({
             setMessage('Devis créé depuis le tableur : vérifiez le client et les prix.')
           }}
         />
+        </div>
       )}
 
       {onglet === 'documents' && vue === 'liste' && (
@@ -892,7 +1011,7 @@ export default function Documents({
                       {b.nom_type}
                       {b.client ? ` — ${b.client}` : ''}
                       {b.objet ? ` · ${b.objet}` : ''}
-                      <small> modifié le {String(b.modifie_le).replace('T', ' à ')}</small>
+                      <small> modifié le {formaterDateDocument(b.modifie_le)}</small>
                     </span>
                     <span className="documents-actions">
                       <button type="button" className="documents-bouton" onClick={() => void ouvrirBrouillon(b.id)}>
@@ -927,21 +1046,22 @@ export default function Documents({
                   {doc.titre}
                   <small>
                     {' '}
-                    {doc.date}
+                    {formaterDateDocument(doc.date)}
                     {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
                   </small>
                 </span>
-                <span className="documents-actions">
-                  {boutonsFichier(doc.fichiers)}
-                  <button type="button" className="documents-bouton" onClick={() => void ouvrirDocument(doc, false)}>
-                    Modifier
-                  </button>
-                  <button type="button" className="documents-bouton" onClick={() => void ouvrirDocument(doc, true)}>
-                    Dupliquer
-                  </button>
-                  <button type="button" className="documents-bouton" onClick={() => void imprimerVierge(doc.type)}>
-                    Imprimer vierge
-                  </button>
+                <span className="documents-actions documents-actions-liste">
+                  {boutonsFichier(doc.fichiers, true)}
+                  <span className="documents-actions-separateur" aria-hidden="true" />
+                  <BoutonIconeListe nom="Modifier" onClick={() => void ouvrirDocument(doc, false)}>
+                    <IconeCrayon />
+                  </BoutonIconeListe>
+                  <BoutonIconeListe nom="Dupliquer" onClick={() => void ouvrirDocument(doc, true)}>
+                    <IconeDupliquer />
+                  </BoutonIconeListe>
+                  <BoutonIconeListe nom="Imprimer vierge" onClick={() => void imprimerVierge(doc.type)}>
+                    <IconeImprimerVierge />
+                  </BoutonIconeListe>
                 </span>
               </li>
             ))}
@@ -1240,7 +1360,7 @@ export default function Documents({
                 {propositionSuivi && (
                   <p>
                     SAM propose une ligne de suivi.{' '}
-                    <button type="button" className="documents-bouton" onClick={() => setOnglet('suivi')}>
+                    <button type="button" className="documents-bouton" onClick={() => changerOnglet('suivi')}>
                       Voir la proposition
                     </button>
                   </p>

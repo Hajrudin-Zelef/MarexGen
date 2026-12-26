@@ -1,19 +1,22 @@
-// Colonne gauche (spec §4.2, référence chat.png) : logo robot, navigation
-// (Accueil, Mémoire, Modèles, Contexte), Sessions récentes (auto-titrées,
-// rouvrables, renommables, supprimables) et statut du pont en bas.
-// Présentationnel : la liste et les actions viennent de Chat.tsx.
+// Colonne gauche : logo robot, navigation en 6 entrées (lot 18-2 C
+// point 12 — Accueil, Documents, Agenda, Actualités, Mon PC, Mémoire ;
+// les anciens volets sont des onglets dans ces pages), Sessions
+// récentes et statut du pont en bas. Présentationnel : la liste et
+// les actions viennent de Chat.tsx.
 import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { SessionInfo } from '../wails'
 import logo from '../assets/logo-marexgen.png'
 import type { Panneau } from '../Chat'
+import type { PageMenu } from '../navigation'
 import AvatarMenu from './AvatarMenu'
 import PoigneeRedim from './PoigneeRedim'
 
 interface SidebarProps {
   sessions: SessionInfo[]
   sessionActive?: string | null
-  panneauActif: Panneau
+  pageActive: PageMenu
+  surPage: (page: PageMenu) => void
   surPanneau: (panneau: Panneau) => void
   surNouvelleSession: () => void
   surOuvrirSession: (id: string) => void
@@ -26,7 +29,8 @@ interface SidebarProps {
   largeur: number
   surLargeur: (largeur: number) => void
   surReplier: () => void
-  nouveautesActu?: number // lot 17 : pastille sur « Actualités »
+  nouveautesActu?: number // point 12 : simple point sur « Actualités » si nouveau
+  retardAgenda?: number // point 12 : nombre de rappels échus
   attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte — Actualités ou Mon PC — SAM attend)
 }
 
@@ -51,17 +55,17 @@ const ICONES: Record<string, string[]> = {
   actualites: ['M4 5h13v14H6a2 2 0 0 1-2-2V5Z', 'M17 8h3v9a2 2 0 0 1-2 2', 'M7 9h7M7 13h7M7 17h4'],
   monpc: ['M3 4h18v12H3z', 'M12 16v4', 'M8.5 20h7'],
   documents: ['M6 2h8l4 4v16H6z', 'M14 2v4h4', 'M9 12h6M9 16h6'],
+  agenda: ['M5 5h14v16H5z', 'M5 10h14', 'M8 3v4M16 3v4', 'M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17.5h.01M12 17.5h.01'],
 }
 
-const NAV: Array<{ nom: string; cible: Exclude<Panneau, null>; icone: string }> = [
-  { nom: 'Mémoire', cible: 'memoire', icone: 'memoire' },
-  { nom: 'Contexte', cible: 'contexte', icone: 'contexte' },
-  { nom: 'Tâches', cible: 'taches', icone: 'taches' },
-  { nom: 'Corpus', cible: 'corpus', icone: 'corpus' },
-  { nom: 'Rappels', cible: 'rappels', icone: 'rappels' },
+// Point 12 : 6 entrées, ordre imposé. Accueil est rendu à part
+// (point « SAM attend »), les 5 autres ici, même ordre au rail replié.
+const NAV: Array<{ nom: string; cible: Exclude<PageMenu, 'accueil'>; icone: string }> = [
+  { nom: 'Documents', cible: 'documents', icone: 'documents' },
+  { nom: 'Agenda', cible: 'agenda', icone: 'agenda' },
   { nom: 'Actualités', cible: 'actualites', icone: 'actualites' },
   { nom: 'Mon PC', cible: 'monpc', icone: 'monpc' },
-  { nom: 'Documents', cible: 'documents', icone: 'documents' },
+  { nom: 'Mémoire', cible: 'memoire', icone: 'memoire' },
 ]
 
 function SessionItem({
@@ -145,11 +149,25 @@ function IconeActualiser() {
   )
 }
 
-function PastilleActu({ nombre }: { nombre: number }) {
+// Point 12 : Actualités = simple point si nouveau (plus de 99+).
+function PointActu({ nombre }: { nombre: number }) {
   if (nombre <= 0) return null
   return (
-    <span className="nav-pastille" aria-label={`${nombre} nouveauté${nombre > 1 ? 's' : ''}`}>
-      {nombre > 99 ? '99+' : nombre}
+    <span
+      className="nav-point-actu"
+      role="img"
+      aria-label={`${nombre} nouveauté${nombre > 1 ? 's' : ''}`}
+    />
+  )
+}
+
+// Point 12 : Agenda = nombre de tâches à faire + rappels échus,
+// rien si zéro.
+function PastilleAgenda({ nombre }: { nombre: number }) {
+  if (nombre <= 0) return null
+  return (
+    <span className="nav-pastille" role="img" aria-label={`${nombre} en retard`}>
+      {nombre}
     </span>
   )
 }
@@ -157,7 +175,8 @@ function PastilleActu({ nombre }: { nombre: number }) {
 export default function Sidebar({
   sessions,
   sessionActive = null,
-  panneauActif,
+  pageActive,
+  surPage,
   surPanneau,
   surNouvelleSession,
   surOuvrirSession,
@@ -171,6 +190,7 @@ export default function Sidebar({
   surLargeur,
   surReplier,
   nouveautesActu = 0,
+  retardAgenda = 0,
   attenteReponse = false,
 }: SidebarProps) {
   return (
@@ -197,9 +217,9 @@ export default function Sidebar({
       <nav>
         <button
           type="button"
-          className={`nav-item${panneauActif === null ? ' actif' : ''}`}
+          className={`nav-item${pageActive === 'accueil' ? ' actif' : ''}`}
           aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : undefined}
-          onClick={() => surPanneau(null)}
+          onClick={() => surPage('accueil')}
         >
           <Icone chemins={ICONES.accueil ?? []} />
           Accueil
@@ -209,12 +229,20 @@ export default function Sidebar({
           <button
             key={entree.cible}
             type="button"
-            className={`nav-item${panneauActif === entree.cible ? ' actif' : ''}`}
-            onClick={() => surPanneau(entree.cible)}
+            className={`nav-item${pageActive === entree.cible ? ' actif' : ''}`}
+            aria-label={
+              entree.cible === 'agenda' && retardAgenda > 0
+                ? `Agenda, ${retardAgenda} en retard`
+                : entree.cible === 'actualites' && nouveautesActu > 0
+                  ? `Actualités, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
+                  : undefined
+            }
+            onClick={() => surPage(entree.cible)}
           >
             <Icone chemins={ICONES[entree.icone] ?? []} />
             {entree.nom}
-            {entree.cible === 'actualites' && <PastilleActu nombre={nouveautesActu} />}
+            {entree.cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
+            {entree.cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
           </button>
         ))}
       </nav>
@@ -267,16 +295,18 @@ export default function Sidebar({
 
 // Sidebar repliée (lot 11c) : rail d'icônes seules, infobulle au survol.
 export function SidebarRail({
-  panneauActif,
-  surPanneau,
+  pageActive,
+  surPage,
   surDeplier,
   nouveautesActu = 0,
+  retardAgenda = 0,
   attenteReponse = false,
 }: {
-  panneauActif: Panneau
-  surPanneau: (panneau: Panneau) => void
+  pageActive: PageMenu
+  surPage: (page: PageMenu) => void
   surDeplier: () => void
   nouveautesActu?: number
+  retardAgenda?: number
   attenteReponse?: boolean
 }) {
   return (
@@ -293,10 +323,10 @@ export function SidebarRail({
       <nav>
         <button
           type="button"
-          className={`nav-item${panneauActif === null ? ' actif' : ''}`}
+          className={`nav-item${pageActive === 'accueil' ? ' actif' : ''}`}
           aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
           title={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
-          onClick={() => surPanneau(null)}
+          onClick={() => surPage('accueil')}
         >
           <Icone chemins={ICONES.accueil ?? []} />
           {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
@@ -305,15 +335,20 @@ export function SidebarRail({
           <button
             key={entree.cible}
             type="button"
-            className={`nav-item${panneauActif === entree.cible ? ' actif' : ''}`}
-            aria-label={entree.cible === 'actualites' && nouveautesActu > 0
-              ? `${entree.nom}, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
-              : entree.nom}
+            className={`nav-item${pageActive === entree.cible ? ' actif' : ''}`}
+            aria-label={
+              entree.cible === 'agenda' && retardAgenda > 0
+                ? `Agenda, ${retardAgenda} en retard`
+                : entree.cible === 'actualites' && nouveautesActu > 0
+                  ? `Actualités, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
+                  : entree.nom
+            }
             title={entree.nom}
-            onClick={() => surPanneau(entree.cible)}
+            onClick={() => surPage(entree.cible)}
           >
             <Icone chemins={ICONES[entree.icone] ?? []} />
-            {entree.cible === 'actualites' && <PastilleActu nombre={nouveautesActu} />}
+            {entree.cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
+            {entree.cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
           </button>
         ))}
       </nav>

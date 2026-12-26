@@ -20,10 +20,10 @@ export const COMMANDES_SLASH: CommandeSlash[] = [
   { nom: 'web', description: 'Recherche web on/off.', usage: '/web [on|off]' },
   { nom: 'skills', description: 'Liste les compétences et leur activation.', usage: '/skills' },
   { nom: 'theme', description: 'Change le thème (clair, sombre).', usage: '/theme [clair|sombre]' },
-  { nom: 'contexte', description: 'Affiche l’usage du contexte.', usage: '/contexte' },
+  { nom: 'contexte', description: 'Ouvre Mémoire > Contexte (usage du contexte).', usage: '/contexte' },
   { nom: 'credit', description: 'Affiche les dépenses cumulées.', usage: '/credit' },
   { nom: 'memoriser', description: 'Ajoute un mémo durable.', usage: '/memoriser <texte>' },
-  { nom: 'memoire', description: 'Ouvre le panneau mémoire.', usage: '/memoire' },
+  { nom: 'memoire', description: 'Ouvre Mémoire > Mémoire.', usage: '/memoire' },
   { nom: 'oublier', description: 'Supprime le mémo numéro n.', usage: '/oublier <n>' },
   { nom: 'help', description: 'Liste toutes les commandes.', usage: '/help' },
 ]

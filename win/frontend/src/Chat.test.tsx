@@ -111,6 +111,26 @@ vi.mock('./wails', () => ({
     SupprimerRappel: vi.fn(),
     Raccourci: vi.fn(),
     DefinirRaccourci: vi.fn(),
+    DocumentsOutil: vi.fn(async () => ({})),
+    DocumentsImporterSuivi: vi.fn(async () => ({})),
+    IconeFichier: vi.fn(async () => ''),
+    DocumentsLire: vi.fn(async () => ({})),
+    DocumentsEnregistrer: vi.fn(async () => ({})),
+    DocumentsVierge: vi.fn(async () => ({})),
+    DocumentsChoisirLogo: vi.fn(async () => ({})),
+    DocumentsImporterTheme: vi.fn(async () => ({})),
+    TableurOutil: vi.fn(async () => ({})),
+    TableurOuvrirPC: vi.fn(async () => ({})),
+    GardienEtat: vi.fn(async () => ({})),
+    GardienAppliquer: vi.fn(async () => ({})),
+    MonPCEtat: vi.fn(async () => null),
+    MonPCReglagesAlertes: vi.fn(async () => ({})),
+    MonPCDefinirReglagesAlertes: vi.fn(async () => ({})),
+    MonPCVerifierMaintenant: vi.fn(async () => null),
+    MonPCOuvrirPageWindows: vi.fn(async () => ({})),
+    ActualitesEtat: vi.fn(async () => null),
+    ActualitesMarquerVues: vi.fn(async () => ({})),
+    ActualitesActualiser: vi.fn(async () => ({})),
   },
   souscrire: vi.fn(),
   surDepotFichiers: vi.fn(),
@@ -538,11 +558,12 @@ describe('panneau Mémoire', () => {
   })
 })
 
-describe('panneau Contexte', () => {
+describe('Mémoire > Contexte', () => {
   it('ContexteInfo au clic, infos rendues, Compacter branché', async () => {
     await connecter()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Contexte' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Contexte' }))
     await waitFor(() => expect(app.ContexteInfo).toHaveBeenCalledOnce())
 
     emettre('ok', {
@@ -582,11 +603,12 @@ describe('accueil (lot 14f) : salutation, raccourcis, modes', () => {
     expect(app.EnvoyerMessage).not.toHaveBeenCalled()
   })
 
-  it('« Nouvelle session » (colonne gauche) et « Compacter » (panneau Contexte) restent accessibles', async () => {
+  it('« Nouvelle session » (colonne gauche) et « Compacter » (Mémoire > Contexte) restent accessibles', async () => {
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
     expect(app.NouvelleSession).toHaveBeenCalledOnce()
-    fireEvent.click(screen.getByRole('button', { name: 'Contexte' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Contexte' }))
     await waitFor(() => expect(app.ContexteInfo).toHaveBeenCalled())
     emettre('ok', {
       name: 'ok', id: 5, utilise: 5000, fenetre: 128000, pourcentage: 3,
@@ -1391,14 +1413,15 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
 
   it('Contexte : tokens système réels affichés à côté de l’estimation', async () => {
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Contexte' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Contexte' }))
 
     emettre('ok', {
       utilise: 5000, fenetre: 128000, pourcentage: 3, modele: 'a-mini',
       plafond: 200000, seuil: 0.6, tokens_systeme: 3000, systeme_reel: 1842,
     })
 
-    const panneauContexte = await screen.findByRole('dialog', { name: 'Contexte' })
+    const panneauContexte = await screen.findByRole('dialog', { name: 'Mémoire' })
     const ligne = within(panneauContexte).getByText(
       (_, element) => element?.tagName === 'P' && (element.textContent?.includes('mesuré') ?? false),
     )
@@ -1580,13 +1603,15 @@ describe('slash (lot 4 : registre + exécution)', () => {
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
   })
 
-  it('/contexte → panneau Contexte ; /memoire → panneau Mémoire', async () => {
+  it('/contexte → Mémoire > Contexte ; /memoire → Mémoire > Mémoire', async () => {
     await connecter()
     await envoyerSlash('/contexte')
-    expect(await screen.findByRole('dialog', { name: 'Contexte' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Contexte' }).getAttribute('aria-selected')).toBe('true')
 
     await envoyerSlash('/memoire')
     expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'Mémoire' }).getAttribute('aria-selected')).toBe('true')
   })
 
   it('/memoriser texte → Memoriser ; sans texte → erreur', async () => {
@@ -2592,10 +2617,11 @@ describe('lot 9 : tâches et résumé du matin', () => {
     expect(screen.queryByText(/SAM propose une tâche/)).toBeNull()
   })
 
-  it('panneau Tâches : liste, cocher, ajouter, supprimer en deux temps, résumé', async () => {
+  it('Agenda > Tâches : liste, cocher, ajouter, supprimer en deux temps, résumé', async () => {
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Tâches' }))
-    const panneau = await screen.findByRole('dialog', { name: 'Tâches' })
+    fireEvent.click(screen.getByRole('button', { name: 'Agenda' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Tâches' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Agenda' })
     await waitFor(() => expect(app.ListerTaches).toHaveBeenCalledTimes(2))
     act(() =>
       emettre('ok', {
@@ -2740,11 +2766,12 @@ describe('lot 10 : glisser-déposer, fichiers joints et presse-papiers', () => {
 })
 
 
-describe('lot 11 : panneau Corpus', () => {
+describe('lot 11 : Mémoire > Corpus', () => {
   async function ouvrirCorpus(): Promise<HTMLElement> {
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Corpus' }))
-    const panneau = await screen.findByRole('dialog', { name: 'Corpus' })
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Corpus' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Mémoire' })
     await waitFor(() => expect(app.CorpusStatut).toHaveBeenCalled())
     return panneau
   }
@@ -2825,8 +2852,9 @@ describe('lot 11 : panneau Corpus', () => {
 describe('lot 12 : rappels et raccourci', () => {
   async function ouvrirRappels(): Promise<HTMLElement> {
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Rappels' }))
-    const panneau = await screen.findByRole('dialog', { name: 'Rappels' })
+    fireEvent.click(screen.getByRole('button', { name: 'Agenda' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Rappels' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Agenda' })
     await waitFor(() => expect(app.ListerRappels).toHaveBeenCalled())
     return panneau
   }
@@ -2986,15 +3014,16 @@ describe('lot 11c : rendu propre', () => {
     expect(screen.getByText(/pas du json/)).toBeTruthy()
   })
 
-  it('sidebar : icônes avec aria-label en rail replié ; volet Corpus : Effacer et cartes', async () => {
+  it('sidebar : icônes avec aria-label en rail replié ; Mémoire > Corpus : Effacer et cartes', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, corpus_dossier: 'D:\\Docs' })
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: 'Replier la barre latérale' }))
-    expect(await screen.findByRole('button', { name: 'Corpus' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Mémoire' })).toBeTruthy()
     expect(document.querySelector('.colonne-gauche.rail .nav-icone')).not.toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Déplier la barre latérale' }))
-    fireEvent.click(await screen.findByRole('button', { name: /Corpus/ }))
-    const panneau = await screen.findByRole('dialog', { name: 'Corpus' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Mémoire' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Corpus' }))
+    const panneau = await screen.findByRole('dialog', { name: 'Mémoire' })
     fireEvent.change(within(panneau).getByLabelText('Tester une recherche'), { target: { value: 'toner' } })
     fireEvent.click(within(panneau).getByRole('button', { name: 'Chercher' }))
     act(() =>
@@ -6014,5 +6043,178 @@ describe('lot 14n-bis', () => {
       try { delete (window as unknown as { speechSynthesis?: unknown }).speechSynthesis } catch { /* ignoré */ }
       try { delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance } catch { /* ignoré */ }
     }
+  })
+})
+
+describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
+  it('menu exact, chaque ancien volet ouvert par menu puis onglet', async () => {
+    await connecter()
+    const nav = document.querySelector('.colonne-gauche nav') as HTMLElement
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((b) => b.textContent?.trim()),
+    ).toEqual(['Accueil', 'Documents', 'Agenda', 'Actualités', 'Mon PC', 'Mémoire'])
+
+    // Documents : Documents / Suivi annuel / Tableur
+    fireEvent.click(within(nav).getByRole('button', { name: 'Documents' }))
+    for (const onglet of ['Documents', 'Suivi annuel', 'Tableur']) {
+      fireEvent.click(screen.getByRole('tab', { name: onglet }))
+      expect(screen.getByRole('tab', { name: onglet }).getAttribute('aria-selected')).toBe('true')
+    }
+    expect(localStorage.getItem('marexgen:onglet-documents')).toBe('tableur')
+
+    // Agenda : Tâches / Rappels (aucun onglet vide)
+    fireEvent.click(within(nav).getByRole('button', { name: 'Agenda' }))
+    const agenda = await screen.findByRole('dialog', { name: 'Agenda' })
+    expect(within(agenda).getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Tâches',
+      'Rappels',
+    ])
+    fireEvent.click(within(agenda).getByRole('tab', { name: 'Rappels' }))
+    expect(within(agenda).getByRole('tab', { name: 'Rappels' }).getAttribute('aria-selected')).toBe('true')
+    expect(localStorage.getItem('marexgen:onglet-agenda')).toBe('rappels')
+
+    // Actualités et Mon PC : pages pleines inchangées
+    fireEvent.click(within(nav).getByRole('button', { name: 'Actualités' }))
+    await waitFor(() =>
+      expect(within(nav).getByRole('button', { name: 'Actualités' }).className).toContain('actif'),
+    )
+    fireEvent.click(within(nav).getByRole('button', { name: 'Mon PC' }))
+    await waitFor(() =>
+      expect(within(nav).getByRole('button', { name: 'Mon PC' }).className).toContain('actif'),
+    )
+
+    // Mémoire : Mémoire / Contexte / Corpus
+    fireEvent.click(within(nav).getByRole('button', { name: 'Mémoire' }))
+    const memoire = await screen.findByRole('dialog', { name: 'Mémoire' })
+    expect(within(memoire).getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Mémoire',
+      'Contexte',
+      'Corpus',
+    ])
+    for (const onglet of ['Contexte', 'Corpus', 'Mémoire']) {
+      fireEvent.click(within(memoire).getByRole('tab', { name: onglet }))
+      expect(within(memoire).getByRole('tab', { name: onglet }).getAttribute('aria-selected')).toBe('true')
+    }
+    expect(localStorage.getItem('marexgen:onglet-memoire')).toBe('memoire')
+
+    // Retour Accueil, puis Agenda rouvre au dernier onglet (Rappels).
+    fireEvent.click(within(nav).getByRole('button', { name: 'Accueil' }))
+    fireEvent.click(within(nav).getByRole('button', { name: 'Agenda' }))
+    const agenda2 = await screen.findByRole('dialog', { name: 'Agenda' })
+    expect(within(agenda2).getByRole('tab', { name: 'Rappels' }).getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('état conservé au changement d’onglet (texte Tâches, Rappels, Mémoire, Corpus)', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Agenda' }))
+    const agenda = await screen.findByRole('dialog', { name: 'Agenda' })
+    fireEvent.change(within(agenda).getByLabelText('Nouvelle tâche'), {
+      target: { value: 'Tâche en cours de saisie' },
+    })
+    fireEvent.click(within(agenda).getByRole('tab', { name: 'Rappels' }))
+    fireEvent.change(within(agenda).getByLabelText('Texte du rappel'), {
+      target: { value: 'Rappel en cours' },
+    })
+    fireEvent.click(within(agenda).getByRole('tab', { name: 'Tâches' }))
+    expect((within(agenda).getByLabelText('Nouvelle tâche') as HTMLInputElement).value).toBe(
+      'Tâche en cours de saisie',
+    )
+    fireEvent.click(within(agenda).getByRole('tab', { name: 'Rappels' }))
+    expect((within(agenda).getByLabelText('Texte du rappel') as HTMLInputElement).value).toBe(
+      'Rappel en cours',
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    const memoire = await screen.findByRole('dialog', { name: 'Mémoire' })
+    fireEvent.change(within(memoire).getByLabelText('Nouveau souvenir'), {
+      target: { value: 'Souvenir en cours' },
+    })
+    fireEvent.click(within(memoire).getByRole('tab', { name: 'Corpus' }))
+    fireEvent.change(within(memoire).getByLabelText('Tester une recherche'), {
+      target: { value: 'toner' },
+    })
+    fireEvent.click(within(memoire).getByRole('tab', { name: 'Mémoire' }))
+    expect((within(memoire).getByLabelText('Nouveau souvenir') as HTMLInputElement).value).toBe(
+      'Souvenir en cours',
+    )
+    fireEvent.click(within(memoire).getByRole('tab', { name: 'Corpus' }))
+    expect((within(memoire).getByLabelText('Tester une recherche') as HTMLInputElement).value).toBe(
+      'toner',
+    )
+  })
+
+  it('pastille Agenda : rappels échus seulement, rien si zéro', async () => {
+    await connecter()
+    const nav = document.querySelector('.colonne-gauche nav') as HTMLElement
+    expect(nav.querySelector('.nav-pastille')).toBeNull()
+    act(() =>
+      emettre('ok', {
+        taches: [
+          { id: 'a', texte: 'Une', fait: false },
+          { id: 'b', texte: 'Deux', fait: false },
+          { id: 'c', texte: 'Faite', fait: true },
+        ],
+      }),
+    )
+    act(() =>
+      emettre('ok', {
+        rappels: [
+          { id: 'r1', quand: '2020-01-01T09:00:00+00:00', texte: 'Échu', fait: false },
+          { id: 'r2', quand: '2999-01-01T09:00:00+00:00', texte: 'Lointain', fait: false },
+        ],
+      }),
+    )
+    expect(await within(nav).findByText('1')).toBeTruthy()
+    expect(within(nav).getByRole('button', { name: 'Agenda, 1 en retard' })).toBeTruthy()
+  })
+
+  it('chemins notifications et chat : rappels dus, proposition document, Mon PC', async () => {
+    await connecter()
+    // Bandeau rappels dus → Agenda > Rappels
+    const du = ecouteurs.get('rappels:du')
+    if (!du) throw new Error('aucun abonné à rappels:du')
+    act(() =>
+      du({
+        rappels: [{ id: 'd1', quand: '2026-12-22T15:00:00+00:00', texte: 'Appeler exemple' }],
+      }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Voir dans Agenda > Rappels' }))
+    const agenda = await screen.findByRole('dialog', { name: 'Agenda' })
+    expect(within(agenda).getByRole('tab', { name: 'Rappels' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(within(agenda).getByRole('button', { name: 'Fermer le panneau' }))
+
+    // Notification Mon PC et Gardien → page Mon PC
+    const ouvrirMonPC = ecouteurs.get('monpc:ouvrir')
+    if (!ouvrirMonPC) throw new Error('aucun abonné à monpc:ouvrir')
+    act(() => ouvrirMonPC(undefined))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Mon PC' }).className).toContain('actif'),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+
+    // Proposition de document SAM dans le chat → Documents
+    emettre('tour_debut')
+    emettre('texte_delta', {
+      texte: 'Voici.\n:::proposition-document\nTexte proposé exemple.\n:::\n',
+    })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Voir dans Documents' }))
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Documents' }).className).toContain('actif'),
+    )
+  })
+
+  it('dernier onglet retrouvé après redémarrage (remontage)', async () => {
+    localStorage.setItem('marexgen:onglet-agenda', 'rappels')
+    localStorage.setItem('marexgen:onglet-memoire', 'corpus')
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Agenda' }))
+    const agenda = await screen.findByRole('dialog', { name: 'Agenda' })
+    expect(within(agenda).getByRole('tab', { name: 'Rappels' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
+    const memoire = await screen.findByRole('dialog', { name: 'Mémoire' })
+    expect(within(memoire).getByRole('tab', { name: 'Corpus' }).getAttribute('aria-selected')).toBe('true')
   })
 })

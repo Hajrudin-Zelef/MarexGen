@@ -802,12 +802,12 @@ def _html_classeur(classeur):
                     css.append("font-weight:bold")
                 if style.get("italique"):
                     css.append("font-style:italic")
-                if re.fullmatch(r"[0-9A-Fa-f]{6}",
-                                str(style.get("couleur") or "")):
-                    css.append(f"color:#{style['couleur']}")
-                if re.fullmatch(r"[0-9A-Fa-f]{6}",
-                                str(style.get("fond") or "")):
-                    css.append(f"background:#{style['fond']}")
+                for cle, propriete in (("couleur", "color"),
+                                       ("fond", "background")):
+                    # Le volet envoie « #C0392B », Excel « C0392B ».
+                    teinte = str(style.get(cle) or "").lstrip("#")
+                    if re.fullmatch(r"[0-9A-Fa-f]{6}", teinte):
+                        css.append(f"{propriete}:#{teinte}")
                 alignement = {"centre": "center", "droite": "right",
                               "gauche": "left"}.get(style.get("alignement"))
                 if alignement:

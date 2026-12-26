@@ -2994,7 +2994,7 @@ def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
     p.push({"name": "send", "id": 6, "texte": "où est le capot ?"})
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "CORPUS : l'utilisateur a 2 documents indexés" in systeme
+    assert "CORPUS (Mémoire > Corpus) : l'utilisateur a 2 documents indexés" in systeme
     assert "[--dossier NOM]" in systeme
     assert f'"{sys.executable}"' in systeme and "corpus.py\" chercher" in systeme
     assert str(tmp_path / "app" / "corpus.db") in systeme
@@ -3011,7 +3011,7 @@ def test_l11_dossier_indexe_en_fond_puis_recherche_et_consigne(pont, tmp_path):
     depuis = len(p.evenements())
     p.push({"name": "send", "id": 9, "texte": "et maintenant ?"})
     p.nom("tour_fin", depuis=depuis)
-    assert "CORPUS :" not in p.interpreter().system_message
+    assert "CORPUS (Mémoire > Corpus) :" not in p.interpreter().system_message
 
 
 def test_l11_dossier_introuvable_erreur_visible(pont, tmp_path):
@@ -3062,7 +3062,7 @@ def test_l12_commandes_rappels_consigne_et_resume(pont, tmp_path):
     p.push({"name": "send", "id": 6, "texte": "rappelle-moi"})
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "RAPPELS :" in systeme and "rappels.py\" ajouter" in systeme
+    assert "RAPPELS (Agenda > Rappels) :" in systeme and "rappels.py\" ajouter" in systeme
     assert f'--dossier "{tmp_path / "app"}"' in systeme
 
     # Le résumé du matin liste les rappels du jour.
@@ -3101,7 +3101,7 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     p.push({"name": "send", "id": 3, "texte": "code E225 ?"})
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "CORPUS : l'utilisateur a 1 documents indexés" in systeme
+    assert "CORPUS (Mémoire > Corpus) : l'utilisateur a 1 documents indexés" in systeme
     assert "[--dossier NOM]" in systeme
     assert "technique = manuels" in systeme
     assert "procedures = " not in systeme        # tiroir vide non listé

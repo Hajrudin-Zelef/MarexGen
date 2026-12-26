@@ -41,9 +41,9 @@ describe('volet Tableur', () => {
     rendre()
     expect(screen.getByRole('grid')).toBeTruthy()
     expect(screen.getByLabelText('Barre de formule')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Somme auto/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Somme automatique/ })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Créer un devis/ })).toBeTruthy()
-    expect(screen.getByText('A')).toBeTruthy()
+    expect(document.querySelector('.tableur-entete-col')?.textContent).toContain('A')
     await waitFor(() => expect(outil).toHaveBeenCalledWith('brouillon-lire', { id: 'volet-tableur' }))
   })
 
@@ -103,6 +103,7 @@ describe('volet Tableur', () => {
 
   it('modèle devis : formules vivantes TVA', async () => {
     rendre()
+    fireEvent.click(screen.getByRole('tab', { name: 'Fichier' }))
     fireEvent.change(screen.getByLabelText('Nouveau classeur'), {
       target: { value: 'devis' },
     })
@@ -140,6 +141,7 @@ describe('tri sûr et A:A à l’écran (points 6-8)', () => {
         : {})
     rendre()
     await waitFor(() => expect(screen.getByText('datte')).toBeTruthy())
+    fireEvent.click(screen.getByRole('tab', { name: 'Données' }))
     fireEvent.click(screen.getByRole('button', { name: /Trier A/ }))
     await waitFor(() =>
       expect(screen.getByText(/Tri refusé.*autre ligne/)).toBeTruthy())

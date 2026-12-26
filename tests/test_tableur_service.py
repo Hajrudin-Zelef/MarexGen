@@ -511,3 +511,10 @@ def test_sam_demande_accord_pour_enregistrer():
     code = "import subprocess\nsubprocess.run(['python','src/tableur_service.py','%s'])"
     assert ba.semble_ecriture(code % "enregistrer", "python") is True
     assert ba.semble_ecriture(code % "ouvrir", "python") is False
+
+
+def test_pdf_garde_les_couleurs_du_volet():
+    import tableur_service as ts
+    page = ts._html_classeur({"feuilles": [{"nom": "F", "cellules": {"A1": {
+        "v": "x", "style": {"couleur": "#C0392B", "fond": "F1C40F"}}}}]})
+    assert "color:#C0392B" in page and "background:#F1C40F" in page

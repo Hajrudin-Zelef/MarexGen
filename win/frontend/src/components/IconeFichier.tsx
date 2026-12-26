@@ -49,6 +49,68 @@ export function IconeOeil({ taille = 14 }: { taille?: number }) {
   )
 }
 
+// Lot 18-2 C point 11 : icônes SVG du projet pour la liste Documents,
+// même taille et même trait (1,8) que l'œil de « Lire ».
+function IconeAction({ taille = 18, chemins }: { taille?: number; chemins: string[] }) {
+  return (
+    <svg
+      width={taille}
+      height={taille}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {chemins.map((d, i) => (
+        <path key={i} d={d} />
+      ))}
+    </svg>
+  )
+}
+
+export function IconeCrayon({ taille = 18 }: { taille?: number }) {
+  return (
+    <IconeAction
+      taille={taille}
+      chemins={[
+        'M16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1 1-4Z',
+        'm14.5 6.5 3 3',
+      ]}
+    />
+  )
+}
+
+export function IconeDupliquer({ taille = 18 }: { taille?: number }) {
+  return (
+    <IconeAction
+      taille={taille}
+      chemins={[
+        'M9 9h11v11H9z',
+        'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1',
+      ]}
+    />
+  )
+}
+
+export function IconeImprimerVierge({ taille = 18 }: { taille?: number }) {
+  // Imprimante avec une feuille blanche qui sort.
+  return (
+    <IconeAction
+      taille={taille}
+      chemins={[
+        'M7 8V3h10v5',
+        'M5 8h14a2 2 0 0 1 2 2v6h-4',
+        'M3 10a2 2 0 0 1 2-2',
+        'M3 10v6h4',
+        'M7 14h10v7H7z',
+      ]}
+    />
+  )
+}
+
 export default function IconeFichier({
   extension,
   taille = 18,

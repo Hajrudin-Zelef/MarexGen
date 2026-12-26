@@ -50,6 +50,15 @@
   opacity: 0.55;
 }
 
+/* Point 12 : onglet monté puis caché, état conservé. */
+.documents-onglet-contenu {
+  display: contents;
+}
+
+.documents-onglet-contenu[hidden] {
+  display: none;
+}
+
 .documents-bouton {
   font: inherit;
   font-size: 12px;
@@ -168,6 +177,53 @@
   gap: 6px;
   flex-wrap: wrap;
   align-items: center;
+}
+
+/* Point 11 : liste « Documents créés » — boutons carrés même taille,
+   alignés en colonnes (Lire, Word, PDF, Excel, dossier | Modifier,
+   Dupliquer, Imprimer vierge), format absent = place vide. */
+.documents-actions-liste {
+  display: grid;
+  grid-template-columns: repeat(5, 34px) 1px repeat(3, 34px);
+  gap: 6px;
+  align-items: center;
+  flex: none;
+}
+.documents-bouton-icone {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  position: relative;
+}
+.documents-bouton-icone:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.documents-action-vide {
+  width: 34px;
+  height: 34px;
+}
+.documents-actions-separateur {
+  width: 1px;
+  height: 26px;
+  background: var(--texte-secondaire);
+  opacity: 0.45;
+  justify-self: center;
+}
+.documents-infobulle {
+  position: fixed;
+  z-index: 90;
+  pointer-events: none;
+  white-space: nowrap;
+  background: var(--surface-elevee);
+  color: var(--texte);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
 }
 
 /* Édition : formulaire à gauche, aperçu A4 à droite */
