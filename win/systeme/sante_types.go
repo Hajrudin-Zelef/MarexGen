@@ -417,6 +417,15 @@ type ReglagesAlertesSante struct {
 	TravailImpressionBloque bool `json:"travailImpressionBloque"` // travail bloqué > 15 min
 	AppareilEnErreur        bool `json:"appareilEnErreur"`        // nouvel appareil en erreur
 	BilanSemaineBulle       bool `json:"bilanSemaineBulle"`       // bulle du lundi
+	// Lot 16E (Gardien) : une case par domaine, activées par défaut.
+	// Un ancien fichier sans ces clés les donne activées (chargement
+	// par-dessus les défauts, chargerReglages). ToutCouper coupe
+	// aussi le Gardien.
+	GardienWifi       bool `json:"gardienWifi"`
+	GardienImprimante bool `json:"gardienImprimante"`
+	GardienPilote     bool `json:"gardienPilote"`
+	GardienSon        bool `json:"gardienSon"`
+	GardienPlantage   bool `json:"gardienPlantage"`
 }
 
 func reglagesAlertesDefaut() ReglagesAlertesSante {
@@ -425,6 +434,8 @@ func reglagesAlertesDefaut() ReglagesAlertesSante {
 		EcranBleu: true, ArretsBrutaux: true, RedemarrageEnAttente: true,
 		MajSecurite: true, AppliPlantee: true, ImprimanteService: true,
 		TravailImpressionBloque: true, AppareilEnErreur: true, BilanSemaineBulle: true,
+		GardienWifi: true, GardienImprimante: true, GardienPilote: true,
+		GardienSon: true, GardienPlantage: true,
 	}
 }
 

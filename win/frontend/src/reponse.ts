@@ -12,6 +12,12 @@ export function carteValide(source: string): boolean {
     if (Array.isArray(d)) return d.length > 0 && d.every((x) => (x as { type?: string })?.type === 'fiche')
     const type = (d as { type?: string } | null)?.type
     if (['encadre', 'fiche', 'sources'].includes(type ?? '')) return true
+    // Lot 16E : carte du Gardien, seulement avec un identifiant de
+    // panne (le reste vient de Go, jamais du texte de SAM).
+    if (type === 'gardien') {
+      const panne = (d as { panne?: unknown }).panne
+      return typeof panne === 'string' && panne.trim() !== ''
+    }
     return ['schema', 'liste', 'statuts', 'chiffres'].includes(type ?? '') &&
       carteNouvelleAContenu(d as Record<string, unknown>)
   } catch {

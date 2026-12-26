@@ -57,7 +57,8 @@ type Collecteur struct {
 	servicesEnCours map[string]bool
 	alertes         map[string]bool // "jour|cause"
 	alertesChargees bool
-	dernierePurge   string // jour de la dernière purge de l'activité
+	faitsGardien    map[string]bool // faits « Mon PC » déjà dits par le Gardien
+	dernierePurge   string          // jour de la dernière purge de l'activité
 
 	// Lot 16A : moteur « Mon PC » (sante.go), même collecteur.
 	champsSante
@@ -76,6 +77,7 @@ func NouveauCollecteur(source Source, dossier string, notifier Notifier) *Collec
 		precTemps:            map[uint32]uint64{},
 		servicesEnCours:      map[string]bool{},
 		alertes:              map[string]bool{},
+		faitsGardien:         map[string]bool{},
 	}
 }
 
@@ -459,6 +461,14 @@ func (c *Collecteur) alertesDemarrage(programmes []ProgrammeDemarrage) {
 // alerter : vrai si l'alerte est vraiment partie, faux si la limite
 // d'une par cause et par jour l'a bloquée.
 func (c *Collecteur) alerter(cause, titre, corps string) bool {
+	return c.alerterCible(cause, "", titre, corps, "")
+}
+
+// alerterCible : comme alerter, avec cible de clic de la bulle
+// (lot 16E : « gardien:<id> » ouvre Mon PC sur la panne ; la bulle
+// n'a jamais de bouton Appliquer). Cible vide ou NotifierCible nil :
+// bulle simple, comme avant.
+func (c *Collecteur) alerterCible(cause, fait, titre, corps, cible string) bool {
 	maintenant := c.maintenant()
 	jour := maintenant.Format("2006-01-02")
 	c.chargerAlertes(maintenant)
@@ -470,14 +480,89 @@ func (c *Collecteur) alerter(cause, titre, corps string) bool {
 	if deja {
 		return false
 	}
-	a := Alerte{Date: maintenant, Jour: jour, Cause: cause, Titre: titre, Corps: corps}
+	a := Alerte{Date: maintenant, Jour: jour, Cause: cause, Titre: titre, Corps: corps, Fait: fait}
 	if err := c.ajouterLigne(filepath.Join(c.dossier, "alertes.jsonl"), a); err != nil {
 		log.Printf("collecte système : alertes.jsonl : %v", err)
 	}
-	if c.notifier != nil {
+	if cible != "" && c.NotifierCible != nil {
+		c.NotifierCible(titre, corps, cible)
+	} else if c.notifier != nil {
 		c.notifier(titre, corps)
 	}
 	return true
+}
+
+// dejaAlerteAujourdhui : cette cause a-t-elle déjà alerté aujourd'hui
+// (mémoire + alertes.jsonl relu une fois) ?
+func (c *Collecteur) dejaAlerteAujourdhui(cause string) bool {
+	maintenant := c.maintenant()
+	c.chargerAlertes(maintenant)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	jour := maintenant.Format("2006-01-02") + "|"
+	if c.alertes[jour+cause] {
+		return true
+	}
+	// Cause terminée par « : » = famille (ex. « sante-appareil: » du
+	// Gardien, qui ne connaît pas le nom utilisé par le 16B) : vraie
+	// si une cause de la famille a déjà alerté aujourd'hui.
+	if strings.HasSuffix(cause, ":") {
+		for cle := range c.alertes {
+			if strings.HasPrefix(cle, jour+cause) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// marquerAlerteAujourdhui : marque une cause comme alertée sans bulle
+// (suppression de doublon 16B/Gardien, lot 16E).
+func (c *Collecteur) marquerAlerteAujourdhui(cause string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.alertes == nil {
+		c.alertes = map[string]bool{}
+	}
+	c.alertes[c.maintenant().Format("2006-01-02")+"|"+cause] = true
+}
+
+// AlerterGardien (lot 16E) : alerte du Gardien par le même canal
+// (une par cause et par jour, alertes.jsonl, cible de clic), sans
+// doublon avec le 16B : fait16B est la cause 16B du même fait
+// (« sante-imprimante-service », « sante-impression-bloquee »,
+// « sante-appareil:<nom> », « sante-ecran-bleu ») ou "" si le 16B ne
+// couvre pas ce fait. Si le 16B a déjà alerté ce fait aujourd'hui,
+// pas de seconde bulle ; si le Gardien alerte le premier, la cause
+// 16B est marquée pour qu'evaluerAlertesSante ne ré-alerte pas le
+// même fait, y compris le lendemain et après un redémarrage (champ
+// « fait » d'alertes.jsonl).
+func (c *Collecteur) AlerterGardien(cause, fait16B, titre, corps, cible string) bool {
+	if fait16B != "" && c.dejaAlerteAujourdhui(fait16B) {
+		c.marquerAlerteAujourdhui(cause)
+		return false
+	}
+	if !c.alerterCible(cause, fait16B, titre, corps, cible) {
+		return false
+	}
+	if fait16B != "" {
+		c.marquerAlerteAujourdhui(fait16B)
+		c.mu.Lock()
+		c.faitsGardien[fait16B] = true
+		c.mu.Unlock()
+	}
+	return true
+}
+
+// dejaDitParGardien : ce fait daté a déjà eu sa bulle du Gardien. Vrai
+// une seule fois : le prochain fait de même cause alertera de nouveau.
+func (c *Collecteur) dejaDitParGardien(cause string) bool {
+	c.chargerAlertes(c.maintenant())
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	deja := c.faitsGardien[cause]
+	delete(c.faitsGardien, cause)
+	return deja
 }
 
 // chargerAlertes : une fois, relit les alertes des 7 derniers jours (pas de
@@ -517,6 +602,10 @@ func (c *Collecteur) chargerAlertes(maintenant time.Time) {
 			continue
 		}
 		c.alertes[a.Jour+"|"+a.Cause] = true
+		if a.Fait != "" {
+			c.alertes[a.Jour+"|"+a.Fait] = true
+			c.faitsGardien[a.Fait] = true
+		}
 		gardees = append(gardees, ligne)
 	}
 	c.mu.Unlock()

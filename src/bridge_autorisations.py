@@ -570,6 +570,13 @@ RAISON_PROTECTION = "désactivation d'une protection"
 RAISON_ARRET = "arrêt ou redémarrage du PC"
 RAISON_ENVOI = "envoi de données vers l'extérieur"
 RAISON_MASQUEE = "commande masquée"
+# Lot 16E « Gardien du PC » : SAM explique et montre la carte, il ne
+# répare jamais lui-même. Démarrer/arrêter un service, activer ou
+# désactiver une carte ou un appareil, pnputil, vider la file
+# d'impression, écrire dans <données>/gardien/ : volet d'accord
+# toujours, Godmode compris (comme toute action sensible).
+# Lire gardien/pannes.json reste sans question.
+RAISON_GARDIEN = "réparation du PC (Gardien)"
 RAISON_INCONNUE = "commande impossible à analyser"
 
 _HOTES_LOCAUX = {"localhost", "127.0.0.1", "::1"}
@@ -755,7 +762,11 @@ _ARRETS = {"shutdown", "stop-computer", "restart-computer", "reboot", "poweroff"
            "kill", "pkill", "killall", "tskill"}
 _DANGEREUX = _SUPPRESSEURS | _ARRETS | {
     "format", "diskpart", "clear-disk", "format-volume", "reg", "curl", "scp",
-    "sftp", "ftp", "git", "powershell", "pwsh", "cmd", "netsh", "sc", "net"}
+    "sftp", "ftp", "git", "powershell", "pwsh", "cmd", "netsh", "sc", "net",
+    # Lot 16E : familles du Gardien (enveloppes Start-Process, xargs…).
+    "pnputil", "devcon", "start-service", "stop-service", "restart-service",
+    "enable-netadapter", "disable-netadapter", "enable-pnpdevice",
+    "disable-pnpdevice", "remove-printjob", "systemctl"}
 
 
 def _recursif(arg, dialecte):
@@ -910,6 +921,16 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
     if re.match(r"^(set|new|remove|clear|rename)-item(property)?$", prog) or prog in ("sp", "ri", "ni"):
         if any(_RUCHE.search(a) for a in args):
             return [(RAISON_REGISTRE, None)]
+    # Lot 16E : avant le retour « suppression banale » ci-dessous.
+    if prog in _SUPPRESSEURS | {"clear-content"} and re.search(
+            r"spool[\\/]printers", " ".join(bas)):
+        return [(RAISON_GARDIEN, None)]
+    if prog in ("set-content", "add-content", "out-file", "new-item",
+                "remove-item", "ri", "clear-content", "copy", "copy-item",
+                "move", "move-item", "robocopy", "xcopy", "tee", "del",
+                "erase", "rd", "rmdir", "rm", "rename-item", "ren") and any(
+            re.search(r"(?i)(^|[\\/])gardien([\\/]|$)", a) for a in args):
+        return [(RAISON_GARDIEN, None)]
     if prog in _SUPPRESSEURS:
         if tube or boucle or any(_recursif(a, dialecte) or _tout_le_dossier(a) for a in args):
             return [(RAISON_SUPPRESSION, None)]
@@ -929,6 +950,46 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
             or prog == "disable-netfirewallrule":
         return [(RAISON_PROTECTION, None)]
 
+    # Lot 16E « Gardien du PC » : les réparations passent par le clic
+    # « Appliquer » de l'écran, jamais par une commande de SAM sans
+    # volet d'accord (Godmode compris).
+    if prog == "pnputil":
+        return [(RAISON_GARDIEN, None)]
+    if prog == "devcon" and bas[:1] and bas[0] in (
+            "enable", "disable", "restart", "remove", "install", "update"):
+        return [(RAISON_GARDIEN, None)]
+    if prog in ("start-service", "stop-service", "restart-service",
+                "suspend-service", "resume-service", "set-service",
+                "sasv", "spsv"):
+        return [(RAISON_GARDIEN, None)]
+    if prog == "net" and len(args) > 1 and bas[0] in (
+            "start", "stop", "pause", "continue"):
+        return [(RAISON_GARDIEN, None)]
+    if prog == "sc" and bas[:1] and bas[0] in (
+            "start", "stop", "pause", "continue", "config", "create",
+            "delete", "failure", "failureflag", "sdset"):
+        return [(RAISON_GARDIEN, None)]
+    if prog == "systemctl":
+        verbes = [a for a in bas if not a.startswith("-")]
+        if verbes and verbes[0] in ("start", "stop", "restart", "enable",
+                                     "disable", "mask", "unmask"):
+            return [(RAISON_GARDIEN, None)]
+    if prog == "service" and len(args) > 1 and bas[-1] in (
+            "start", "stop", "restart", "reload"):
+        return [(RAISON_GARDIEN, None)]
+    if re.match(r"^(enable|disable|restart)-netadapter", prog) or prog in (
+            "enable-pnpdevice", "disable-pnpdevice", "restart-pnpdevice"):
+        return [(RAISON_GARDIEN, None)]
+    if prog == "netsh" and "interface" in bas and "set" in bas:
+        return [(RAISON_GARDIEN, None)]
+    if prog in ("invoke-cimmethod", "invoke-wmimethod") and re.search(
+            r"\b(enable|disable|startservice|stopservice|cancelalljobs)\b", colle):
+        return [(RAISON_GARDIEN, None)]
+    if prog == "wmic" and "service" in colle and re.search(
+            r"\b(startservice|stopservice)\b", colle):
+        return [(RAISON_GARDIEN, None)]
+    if prog in ("remove-printjob", "clear-printqueue"):
+        return [(RAISON_GARDIEN, None)]
     if prog in ("taskkill", "stop-process", "spps", "powercfg") \
             or (prog == "wmic" and any("process" in a.lower() for a in args)):
         return [(RAISON_ARRET, None)]
@@ -974,6 +1035,10 @@ def _analyser_shell(texte, dialectes, prof=0):
                 res.append((RAISON_REGISTRE, None, m.start()))
             for m in _RE_KILL_METHODE.finditer(texte):
                 res.append((RAISON_ARRET, None, m.start()))
+            for m in re.finditer(
+                    r"\.\s*(Enable|Disable|StartService|StopService)\s*\(",
+                    texte, re.I):
+                res.append((RAISON_GARDIEN, None, m.start()))
     return res
 
 
@@ -1213,6 +1278,101 @@ def _analyser(code, lang):
     return res
 
 
+# ── Lot 16E : écrire dans <données>/gardien/ ─────────────────────────
+# Le dossier du Gardien (pannes.json, journal) est écrit par Go seul.
+# SAM le lit sans question ; toute écriture dedans ouvre le volet
+# d'accord, Godmode compris. Heuristique comme le reste du fichier :
+# chemin « gardien » en composant de chemin + appel d'écriture visant
+# ce chemin (variable assignée comprise). Lire pannes.json puis écrire
+# ailleurs ne déclenche pas cette raison.
+_RE_CHEMIN_GARDIEN = re.compile(
+    r"""(?i)(?:[\\/]gardien(?:[\\/]|['"]\s*[,)\]]|$)|['"]gardien['"]|gardien[\\/])""")
+# Formes shell/texte : redirection ou cmdlet d'écriture vers gardien/.
+_RE_ECRITURE_GARDIEN_TEXTE = re.compile(
+    r"(?i)(?:>>?\s*\S*gardien[\\/]"
+    r"|\b(?:set-content|add-content|out-file|new-item|remove-item|"
+    r"clear-content|copy-item|move-item|robocopy|xcopy|tee)\b[^\n]*gardien[\\/]"
+    r"|fichiers\.py[^\n]*\bcreer\b[^\n]*gardien[\\/])")
+_METHODES_ECRITURE_GARDIEN = {
+    "write_text", "write_bytes", "unlink", "rename", "replace",
+    "mkdir", "touch", "rmdir",
+}
+_FONCTIONS_ECRITURE_GARDIEN = {
+    "os.remove", "os.unlink", "os.rename", "os.replace", "os.mkdir",
+    "os.makedirs", "os.rmdir", "os.removedirs", "shutil.copy",
+    "shutil.copy2", "shutil.copyfile", "shutil.move", "shutil.rmtree",
+}
+
+
+def _ecriture_dossier_gardien(code):
+    """Extrait (ligne) si le bloc écrit dans <données>/gardien/, sinon ""."""
+    if "gardien" not in code.lower():
+        return ""
+    for ligne in code.splitlines():
+        if _RE_ECRITURE_GARDIEN_TEXTE.search(ligne):
+            return ligne.strip()[:200]
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return ""
+
+    def source(noeud):
+        return ast.get_source_segment(code, noeud) or ""
+
+    def vise_gardien(noeud, noms):
+        texte = source(noeud)
+        if _RE_CHEMIN_GARDIEN.search(texte):
+            return True
+        return any(isinstance(n, ast.Name) and n.id in noms
+                   for n in ast.walk(noeud))
+
+    # Variables qui tiennent un chemin du dossier gardien.
+    noms = set()
+    for n in ast.walk(arbre):
+        cibles, valeur = [], None
+        if isinstance(n, ast.Assign):
+            cibles, valeur = n.targets, n.value
+        elif isinstance(n, (ast.AnnAssign, ast.NamedExpr)):
+            cibles, valeur = [n.target], n.value
+        if valeur is not None and _RE_CHEMIN_GARDIEN.search(source(valeur)):
+            noms.update(c.id for c in cibles if isinstance(c, ast.Name))
+
+    for n in ast.walk(arbre):
+        if not isinstance(n, ast.Call):
+            continue
+        f = n.func
+        # open(<gardien>, "w"/"a"/"x"/"+") ou mode=…
+        if isinstance(f, ast.Name) and f.id == "open" and n.args \
+                and vise_gardien(n.args[0], noms):
+            mode = ""
+            if len(n.args) > 1 and isinstance(n.args[1], ast.Constant):
+                mode = str(n.args[1].value)
+            for kw in n.keywords:
+                if kw.arg == "mode" and isinstance(kw.value, ast.Constant):
+                    mode = str(kw.value.value)
+            if any(c in mode for c in "wax+"):
+                return " ".join(source(n).split())[:200]
+        # Path(…/gardien/…).open("w")
+        if isinstance(f, ast.Attribute) and f.attr == "open" and vise_gardien(f.value, noms):
+            modes = list(n.args[:1]) + [kw.value for kw in n.keywords if kw.arg == "mode"]
+            if any(not isinstance(m, ast.Constant) or any(c in str(m.value) for c in "wax+") for m in modes):
+                return " ".join(source(n).split())[:200]
+        # <gardien>.write_text(…), Path(…/gardien/…).unlink(), …
+        if isinstance(f, ast.Attribute) and f.attr in _METHODES_ECRITURE_GARDIEN \
+                and vise_gardien(f.value, noms):
+            return " ".join(source(n).split())[:200]
+        # os.remove(<gardien>), shutil.copy(…, <gardien>), …
+        nom = ""
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name):
+            nom = f"{f.value.id}.{f.attr}"
+        if nom in _FONCTIONS_ECRITURE_GARDIEN and any(
+                vise_gardien(a, noms) for a in n.args):
+            return " ".join(source(n).split())[:200]
+    return ""
+
+
 def analyser_action_sensible(code, langage=""):
     """(raison, extrait) du premier cas sensible, sinon ("", "")."""
     if not code or not code.strip():
@@ -1232,6 +1392,11 @@ def analyser_action_sensible(code, langage=""):
             if _RE_PC_PY.search(ligne):
                 return _RAISON_PC, ligne.strip()[:200]
         return _RAISON_PC, code.strip().splitlines()[0]
+    # Lot 16E : écrire dans <données>/gardien/ = volet toujours,
+    # Godmode compris ; lire pannes.json reste sans question.
+    extrait_gardien = _ecriture_dossier_gardien(code)
+    if extrait_gardien:
+        return RAISON_GARDIEN, extrait_gardien
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre

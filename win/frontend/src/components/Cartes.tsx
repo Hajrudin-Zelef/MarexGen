@@ -4,6 +4,7 @@
 // masquées si échec. Sources : clic → navigateur par défaut (OuvrirLien).
 import { useState } from 'react'
 import { app } from '../wails'
+import { CarteGardienSAM } from './Gardien'
 
 type Ton = 'bleu' | 'vert' | 'orange' | 'rouge' | 'neutre'
 const TONS: Ton[] = ['bleu', 'vert', 'orange', 'rouge', 'neutre']
@@ -283,5 +284,13 @@ export function Carte({ source }: { source: string }) {
   if (o.type === 'liste') return <Liste d={o} />
   if (o.type === 'statuts') return <Statuts d={o} />
   if (o.type === 'chiffres') return <Chiffres d={o} />
+  // Lot 16E : carte du Gardien — SAM ne donne que l'identifiant de la
+  // panne, la vraie panne (titre, cause, action) est lue auprès de Go
+  // et « Appliquer » reste un clic humain. Identifiant absent ou vide :
+  // pas de carte (le bloc reste en texte, comme un type inconnu).
+  if (o.type === 'gardien') {
+    const panneId = texteDe(o.panne).trim()
+    return panneId ? <CarteGardienSAM panneId={panneId} /> : null
+  }
   return null
 }

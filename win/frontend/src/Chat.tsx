@@ -26,6 +26,7 @@ import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import { arreterTousMedias } from './media'
 import { basculerRaisonnement, etatRaisonnement as etatRaisonnementBouton } from './raisonnement'
 import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pauseVoix, reprendre as reprendreVoix, texteALire, aUnMediaAutomatique, LECTURE_DIRECTE, type EtatVoix } from './voix'
+import { viserPanne } from './gardien-cible'
 import { texteSansEtapes } from './components/Etapes'
 import { DetecteurSilence, estCommandeSlash, estStopOuMerci } from './parler'
 import type { MetaTour } from './scrollback/reducteur'
@@ -1175,6 +1176,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       // Lot 16B : clic sur la bulle du bilan de la semaine → ouvre Mon PC.
       souscrire('monpc:ouvrir', () => {
+        setPanneau('monpc')
+      }),
+      // Lot 16E : clic sur une bulle du Gardien → Mon PC, sur la panne.
+      souscrire('gardien:ouvrir', (id: unknown) => {
+        viserPanne(typeof id === 'string' ? id : '')
         setPanneau('monpc')
       }),
       souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),

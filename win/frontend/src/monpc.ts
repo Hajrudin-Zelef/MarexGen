@@ -2,10 +2,12 @@
 // sante_types.go) et logique d'écran pure (tri des sections, libellés
 // d'état écrits, formats, questions pour SAM, pages Windows).
 //
-// LECTURE SEULE : rien ici n'installe, ne met à jour, ne supprime ni ne
-// répare. Les seuls boutons ouvrent une page de Windows (clé fixe, la
-// liste des adresses vit côté Go) ou posent une question à SAM dans la
-// saisie, sans l'envoyer.
+// Lecture seule pour les sections santé : rien ici n'installe, ne met
+// à jour ni ne supprime. Les boutons ouvrent une page de Windows (clé
+// fixe, la liste des adresses vit côté Go) ou posent une question à
+// SAM dans la saisie, sans l'envoyer. Seul le bloc « Gardien » (lot
+// 16E, bas de fichier) propose des réparations, et seulement sur un
+// clic de l'utilisateur sur « Appliquer ».
 
 export type NiveauSante = 'vert' | 'orange' | 'rouge' | 'inconnu' | 'absent'
 
@@ -239,6 +241,15 @@ export interface ReglagesAlertesSante {
   travailImpressionBloque: boolean
   appareilEnErreur: boolean
   bilanSemaineBulle: boolean
+  // Lot 16E « Gardien du PC » : une case d'alerte par domaine.
+  // Facultatives côté écran : un ancien fichier de réglages sans ces
+  // champs vaut « activées » (défaut ci-dessous, jamais coupées en
+  // silence).
+  gardienWifi?: boolean
+  gardienImprimante?: boolean
+  gardienPilote?: boolean
+  gardienSon?: boolean
+  gardienPlantage?: boolean
 }
 
 export interface EtatSante {
@@ -323,7 +334,24 @@ export const REGLAGES_ALERTES_DEFAUT: ReglagesAlertesSante = {
   travailImpressionBloque: true,
   appareilEnErreur: true,
   bilanSemaineBulle: true,
+  gardienWifi: true,
+  gardienImprimante: true,
+  gardienPilote: true,
+  gardienSon: true,
+  gardienPlantage: true,
 }
+
+// Cases « Gardien » de Paramètres > Mon PC, une par domaine (lot 16E).
+export const ALERTES_GARDIEN: Array<{
+  cle: 'gardienWifi' | 'gardienImprimante' | 'gardienPilote' | 'gardienSon' | 'gardienPlantage'
+  libelle: string
+}> = [
+  { cle: 'gardienWifi', libelle: 'Gardien : Wi-Fi et réseau' },
+  { cle: 'gardienImprimante', libelle: 'Gardien : imprimante' },
+  { cle: 'gardienPilote', libelle: 'Gardien : pilote en erreur' },
+  { cle: 'gardienSon', libelle: 'Gardien : son' },
+  { cle: 'gardienPlantage', libelle: 'Gardien : écran bleu ou noir' },
+]
 
 // Cases de Paramètres > Mon PC, dans l'ordre d'affichage.
 export const ALERTES_MONPC: Array<{
@@ -470,4 +498,183 @@ export function questionSection(section: BaseSection): string {
 
 export function questionGenerale(etat: EtatSante): string {
   return `Regarde l'état de mon PC (${etat.phrase}) et dis-moi par quoi commencer.`
+}
+
+// ── Lot 16E « Gardien du PC » ─────────────────────────────────────
+// Types miroirs du contrat Go (bindings GardienEtat / GardienChercher /
+// GardienAppliquer / GardienAnnuler / GardienPanne). Règle absolue :
+// rien n'est changé sur le PC sans un clic de l'utilisateur sur
+// « Appliquer » — l'écran n'envoie que l'identifiant de la panne et
+// celui de la réparation, jamais une commande. SAM peut montrer la
+// carte d'une panne, il ne peut pas appliquer.
+
+export type GraviteGardien = 'rouge' | 'orange' | 'info' | string
+
+export interface ReparationGardien {
+  id: string
+  description: string // ce qui va être fait, écrit par Go
+  dureeSecondes: number
+  admin: boolean // Windows demandera les droits administrateur
+  adminSelonWindows?: boolean // selon la configuration de Windows
+  redemarrage: boolean // un redémarrage sera nécessaire ensuite
+  retourArriere: 'oui' | 'non' | 'sans-objet' | 'point-restauration' | string
+  confirmation: boolean // 2e confirmation : action non annulable
+}
+
+export interface PanneGardien {
+  id: string
+  domaine: 'wifi' | 'imprimante' | 'pilote' | 'son' | 'plantage' | string
+  gravite: GraviteGardien
+  titre: string
+  cause: string // cause probable, écrite par Go
+  certitude: 'sûre' | 'probable' | string
+  preuve: string // ce qui a été lu, avec la date
+  solution: string
+  pageWindows?: string // clé fixe, ouverte par MonPCOuvrirPageWindows
+  reparation?: ReparationGardien
+}
+
+export interface ReparationPasseeGardien {
+  date: string
+  panneId: string
+  titre: string
+  reparationId: string
+  resultat: string
+  annulable: boolean
+}
+
+export interface ReparationEnCoursGardien {
+  panneId: string
+  reparationId: string
+  titre: string
+}
+
+export interface PauseMajGardien {
+  connue: boolean // lecture possible ?
+  active: boolean
+  fin?: string // date de fin de la pause (RFC 3339)
+  gereEntreprise?: boolean // PC géré par une entreprise
+  phrase?: string // phrase de Go (sécurité, lecture impossible…)
+}
+
+export interface EtatGardien {
+  verrouille: boolean // coffre verrouillé : rien n'est affiché ni réparé
+  enCours: boolean // diagnostic en cours
+  diagnosticLe?: string
+  pannes: PanneGardien[]
+  inconnus: string[] // « pas pu vérifier », jamais « tout va bien »
+  dernieresReparations: ReparationPasseeGardien[]
+  reparationEnCours?: ReparationEnCoursGardien
+  pauseMaj: PauseMajGardien
+}
+
+export interface ResultatGardien {
+  resultat: string // libellé exact de Go (« Réparé et vérifié »…)
+  message: string
+  etat: EtatGardien
+}
+
+export interface ReponsePanneGardien {
+  trouvee: boolean
+  panne?: PanneGardien
+  etat: EtatGardien
+}
+
+export const ETAT_GARDIEN_VIDE: EtatGardien = {
+  verrouille: false,
+  enCours: false,
+  pannes: [],
+  inconnus: [],
+  dernieresReparations: [],
+  pauseMaj: { connue: false, active: false },
+}
+
+// normaliserEtatGardien : Go peut rendre des listes null (slice nil) et
+// un binding absent rend undefined — l'écran reçoit toujours la forme
+// complète, sans jamais inventer une panne ni un « tout va bien ».
+export function normaliserEtatGardien(brut: unknown): EtatGardien {
+  if (!brut || typeof brut !== 'object') return ETAT_GARDIEN_VIDE
+  const e = brut as Partial<EtatGardien>
+  return {
+    verrouille: Boolean(e.verrouille),
+    enCours: Boolean(e.enCours),
+    diagnosticLe: typeof e.diagnosticLe === 'string' ? e.diagnosticLe : undefined,
+    pannes: Array.isArray(e.pannes) ? e.pannes.filter((p) => p && typeof p.id === 'string') : [],
+    inconnus: Array.isArray(e.inconnus)
+      ? e.inconnus.filter((x): x is string => typeof x === 'string' && x.trim() !== '')
+      : [],
+    dernieresReparations: Array.isArray(e.dernieresReparations)
+      ? e.dernieresReparations.filter((r) => r && typeof r.panneId === 'string')
+      : [],
+    reparationEnCours:
+      e.reparationEnCours && typeof e.reparationEnCours === 'object'
+        ? e.reparationEnCours
+        : undefined,
+    pauseMaj:
+      e.pauseMaj && typeof e.pauseMaj === 'object'
+        ? { connue: Boolean(e.pauseMaj.connue), active: Boolean(e.pauseMaj.active),
+            fin: e.pauseMaj.fin, gereEntreprise: e.pauseMaj.gereEntreprise,
+            phrase: e.pauseMaj.phrase }
+        : { connue: false, active: false },
+  }
+}
+
+const RANG_GRAVITE: Record<string, number> = { rouge: 0, orange: 1, info: 2 }
+
+// trierPannes : les plus graves d'abord (rouge, orange, info), ordre
+// de Go gardé à gravité égale (tri stable).
+export function trierPannes(pannes: PanneGardien[]): PanneGardien[] {
+  return pannes
+    .slice()
+    .sort((a, b) => (RANG_GRAVITE[a.gravite] ?? 3) - (RANG_GRAVITE[b.gravite] ?? 3))
+}
+
+export function libelleGravite(gravite: string): string {
+  switch (gravite) {
+    case 'rouge': return 'Grave'
+    case 'orange': return 'À corriger'
+    case 'info': return 'Information'
+    default: return 'À regarder'
+  }
+}
+
+export const LIBELLES_DOMAINES_GARDIEN: Record<string, string> = {
+  wifi: 'Wi-Fi et réseau',
+  imprimante: 'Imprimante',
+  pilote: 'Pilote',
+  son: 'Son',
+  plantage: 'Écran bleu ou noir',
+}
+
+export function libelleDomaineGardien(domaine: string): string {
+  return LIBELLES_DOMAINES_GARDIEN[domaine] ?? domaine
+}
+
+// Ce que la carte dit AVANT le clic : retour en arrière en français
+// simple, « non » dit clairement (jamais caché).
+export function libelleRetourArriere(valeur: string): string {
+  switch (valeur) {
+    case 'oui': return 'Retour en arrière possible (bouton « Annuler » après)'
+    case 'non': return 'Retour en arrière impossible : ce qui est fait ne pourra pas être annulé'
+    case 'sans-objet': return 'Retour en arrière sans objet (rien à défaire)'
+    case 'point-restauration':
+      return 'Retour en arrière par le point de restauration de Windows (créé avant, MarexGen ne lance jamais la restauration)'
+    default: return 'Retour en arrière : non précisé'
+  }
+}
+
+export function libelleAdminGardien(reparation: ReparationGardien): string {
+  if (reparation.adminSelonWindows) {
+    return 'Windows peut demander les droits administrateur'
+  }
+  return reparation.admin
+    ? 'Windows demandera les droits administrateur'
+    : 'Sans droits administrateur'
+}
+
+export function dureeReparationLisible(secondes: number): string {
+  if (!Number.isFinite(secondes) || secondes <= 0) return 'quelques secondes'
+  if (secondes < 60) return `environ ${Math.round(secondes)} s`
+  const minutes = Math.round(secondes / 60)
+  return `environ ${minutes} min`
 }

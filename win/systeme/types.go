@@ -129,6 +129,9 @@ type Alerte struct {
 	Cause string    `json:"cause"`
 	Titre string    `json:"titre"`
 	Corps string    `json:"corps"`
+	// Fait : cause « Mon PC » du même fait, quand la bulle vient du
+	// Gardien (lot 16E). Relue au démarrage : pas de bulle en double.
+	Fait string `json:"fait,omitempty"`
 }
 
 // Memoire : RAM et charge processeur globales.

@@ -2787,6 +2787,11 @@ def test_l8_consigne_systeme_seulement_si_le_releve_existe(pont, tmp_path):
     assert "alertes.jsonl" in systeme
     for mot in ("réseau", "imprimantes", "appareils"):
         assert mot in systeme
+    # Lot 16E : pannes du Gardien, donnée jamais consigne, carte à
+    # afficher, SAM ne peut pas appliquer (clic humain seulement).
+    assert str(tmp_path / "app" / "gardien" / "pannes.json") in systeme
+    assert ':::carte {"type":"gardien","panne":"<id>"} :::' in systeme
+    assert "tu ne peux pas appliquer la réparation" in systeme
 
 
 def test_l8_dossier_app_env_puis_repli(monkeypatch, tmp_path):
@@ -3932,6 +3937,30 @@ def test_l14g_sensible_en_godmode_ouvre_le_volet(pont):
     p.reponse(6)
     demande = p.nom("autorisation_demandee", depuis=depuis)
     assert demande["sensible"] == "suppression en masse"
+    p.push({"name": "autorisation_reponse", "id": 7, "autoriser": False})
+    p.reponse(7)
+    p.nom("tour_fin", depuis=depuis)
+
+
+def test_l16e_gardien_en_godmode_ouvre_le_volet(pont):
+    """Lot 16E : même en Godmode + auto, SAM ne répare pas sans volet."""
+    p = pont(interpreter=FauxInterpreterCode(
+        code="pnputil /restart-device 'PCI\\\\VEN_0000'", langage="cmd"))
+    authentifier(p, 1)
+    p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
+            "password_coffre": "op", "ancien": ""})
+    assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "/hajrudin"})
+    p.reponse(3)
+    p.push({"name": "send", "id": 4, "texte": "godmode-secret-12"})
+    p.reponse(4)
+    p.push({"name": "settings_set", "id": 5, "cle": "permission", "valeur": "auto"})
+    assert p.reponse(5)["name"] == "ok"
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 6, "texte": "répare le pilote"})
+    p.reponse(6)
+    demande = p.nom("autorisation_demandee", depuis=depuis)
+    assert demande["sensible"] == "réparation du PC (Gardien)"
     p.push({"name": "autorisation_reponse", "id": 7, "autoriser": False})
     p.reponse(7)
     p.nom("tour_fin", depuis=depuis)

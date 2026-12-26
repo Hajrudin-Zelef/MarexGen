@@ -1,0 +1,302 @@
+/* Lot 16E « Gardien du PC » : bloc en haut de Mon PC + carte de SAM
+   dans le chat. Mêmes variables que le reste (theme.css) : clair et
+   sombre sans valeur en dur, état toujours écrit (pas la couleur
+   seule), boutons qui se replient en petite fenêtre. */
+
+.gardien-bloc {
+  margin: 14px 0 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--bordure);
+  border-radius: 12px;
+  background: var(--surface-elevee);
+}
+
+.gardien-bloc-entete {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gardien-bloc-entete h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--texte);
+}
+
+.gardien-note {
+  margin: 6px 0;
+  font-size: 12.5px;
+  color: var(--texte-secondaire);
+}
+
+.gardien-avis {
+  margin: 8px 0;
+  font-size: 12.5px;
+  color: var(--alerte);
+}
+
+.gardien-aucune {
+  margin: 8px 0;
+  font-size: 13.5px;
+  color: var(--texte);
+}
+
+.gardien-resultat {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+  color: var(--texte);
+}
+
+.gardien-en-cours {
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--texte);
+}
+
+.gardien-pannes {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+/* ── carte d'une panne (Mon PC et chat : même rendu) ─────────────── */
+.gardien-panne {
+  border: 1px solid var(--bordure);
+  border-left: 4px solid var(--texte-secondaire);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--texte);
+  min-width: 0;
+}
+
+.gardien-panne.gravite-rouge { border-left-color: var(--erreur); }
+.gardien-panne.gravite-orange { border-left-color: var(--alerte); }
+.gardien-panne.gravite-info { border-left-color: var(--accent); }
+
+.gardien-carte-sam .gardien-panne {
+  border: none;
+  border-left: 4px solid var(--texte-secondaire);
+  border-radius: 0;
+  padding: 0 0 0 12px;
+  background: transparent;
+}
+
+.gardien-carte-sam .gardien-panne.gravite-rouge { border-left-color: var(--erreur); }
+.gardien-carte-sam .gardien-panne.gravite-orange { border-left-color: var(--alerte); }
+.gardien-carte-sam .gardien-panne.gravite-info { border-left-color: var(--accent); }
+
+.gardien-panne-entete {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.gardien-gravite {
+  font-weight: 700;
+  color: var(--texte-secondaire);
+}
+
+.gardien-gravite.gravite-rouge { color: var(--erreur); }
+.gardien-gravite.gravite-orange { color: var(--alerte); }
+.gardien-gravite.gravite-info { color: var(--accent); }
+
+.gardien-domaine {
+  color: var(--texte-secondaire);
+}
+
+.gardien-panne-titre {
+  margin: 2px 0 4px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--texte);
+}
+
+.gardien-cause,
+.gardien-solution {
+  margin: 4px 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.gardien-preuve {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.gardien-preuve summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 2px 0;
+}
+
+.gardien-preuve summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gardien-preuve p {
+  margin: 4px 0;
+  color: var(--texte-secondaire);
+  overflow-wrap: anywhere;
+}
+
+.gardien-reparation {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 8px;
+  background: var(--surface-elevee);
+}
+
+.gardien-reparation-quoi {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.gardien-reparation-meta {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  font-size: 12.5px;
+  color: var(--texte-secondaire);
+}
+
+.gardien-reparation-meta li {
+  padding: 1px 0;
+}
+
+.gardien-sans-retour {
+  color: var(--erreur);
+  font-weight: 600;
+}
+
+.gardien-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gardien-bouton {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.gardien-bouton:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.gardien-bouton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.gardien-bouton:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.gardien-bouton-appliquer {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contraste);
+  font-weight: 600;
+}
+
+.gardien-bouton-appliquer:hover:not(:disabled) {
+  background: var(--accent-fonce);
+  border-color: var(--accent-fonce);
+}
+
+.gardien-confirmation {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--alerte);
+  border-radius: 8px;
+  background: var(--surface-elevee);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.gardien-confirmation p {
+  margin: 0;
+}
+
+/* ── inconnus, pause des mises à jour, dernières réparations ─────── */
+.gardien-inconnus {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  font-size: 13px;
+  color: var(--texte-secondaire);
+}
+
+.gardien-inconnus li {
+  padding: 2px 0;
+}
+
+.gardien-pause,
+.gardien-dernieres {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bordure-fine);
+}
+
+.gardien-pause h3,
+.gardien-dernieres h3 {
+  margin: 0 0 4px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--texte);
+}
+
+.gardien-pause p {
+  margin: 4px 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--texte);
+}
+
+.gardien-dernieres-liste {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.gardien-dernieres-liste li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.gardien-derniere-texte {
+  min-width: 0;
+}
+
+.gardien-derniere-meta {
+  color: var(--texte-secondaire);
+  font-size: 12.5px;
+}

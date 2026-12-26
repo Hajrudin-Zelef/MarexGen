@@ -461,7 +461,9 @@ function titresCarte(source: string): string[] {
       if (!o || typeof o !== 'object') continue
       const carte = o as Record<string, unknown>
       const type = typeof carte.type === 'string' ? carte.type : ''
-      if (type === 'voix' || type === 'sources' || type === 'fichier' || type === 'youtube') {
+      // Lot 16E : la carte du Gardien n'a pas de titre à lire (son
+      // contenu vient de Go à l'écran, pas du texte de SAM).
+      if (type === 'voix' || type === 'sources' || type === 'fichier' || type === 'youtube' || type === 'gardien') {
         if (type === 'youtube' && typeof carte.titre === 'string' && carte.titre.trim()) {
           titres.push(carte.titre.trim())
         }

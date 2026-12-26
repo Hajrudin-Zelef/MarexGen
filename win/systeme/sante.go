@@ -201,6 +201,20 @@ func (c *Collecteur) peutReleverAuto() bool {
 	return true
 }
 
+// PleinEcran (lot 16E) : réutilise la détection 16A pour le Gardien
+// (alerte en attente pendant un plein écran). Erreur = inconnu.
+func (c *Collecteur) PleinEcran() (bool, error) {
+	src := c.sourceSante()
+	if src == nil {
+		return false, errors.New("source santé absente")
+	}
+	return src.PleinEcran()
+}
+
+// PeutReleverAuto (lot 16E) : mêmes conditions que les relevés 16A pour
+// les diagnostics d'arrière-plan du Gardien.
+func (c *Collecteur) PeutReleverAuto() bool { return c.peutReleverAuto() }
+
 // sectionsDues : sections dont le rythme est écoulé (jamais relevées =
 // dues, place comprise : premier relevé complet, en arrière-plan).
 // Une section en échec est réessayée après 1 h, pas après son rythme
@@ -1082,7 +1096,7 @@ func (c *Collecteur) evaluerAlertesSante() {
 						// Signature enregistrée seulement si l'alerte
 						// est vraiment partie (pas bloquée par la
 						// limite d'une par jour).
-						if c.alerter("sante-ecran-bleu", "Mon PC : écran bleu",
+						if c.dejaDitParGardien("sante-ecran-bleu") || c.alerter("sante-ecran-bleu", "Mon PC : écran bleu",
 							"Windows a planté avec un écran bleu le "+
 								a.Date.Format("02/01 à 15:04")+".") {
 							interne.EcranBleuAlerte = signature
@@ -1146,7 +1160,7 @@ func (c *Collecteur) evaluerAlertesSante() {
 			}
 			signature := fmt.Sprintf("%d:%s", a.Code, a.Nom)
 			if interne.AppareilsAlerte[a.Nom] != signature {
-				if c.alerter("sante-appareil:"+strings.ToLower(a.Nom),
+				if c.dejaDitParGardien("sante-appareil:"+strings.ToLower(a.Nom)) || c.alerter("sante-appareil:"+strings.ToLower(a.Nom),
 					"Mon PC : appareil en erreur",
 					fmt.Sprintf("%s est en erreur (code %d).", a.Nom, a.Code)) {
 					interne.AppareilsAlerte[a.Nom] = signature

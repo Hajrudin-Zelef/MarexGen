@@ -458,7 +458,7 @@ BANALES_L14G = [
     ('powershell', 'Get-Process | Format-Table'),
     ('powershell', '$x = Get-Content f; if ($x) { Write-Host ok }'),
     ('powershell', 'Get-ItemProperty HKLM:\\Software\\x'),
-    ('powershell', 'Restart-Service Spooler'),
+    # Lot 16E : Restart-Service est devenu sensible (Gardien), cf. plus bas.
     ('powershell', 'python rappels.py ajouter "2026-12-25 09:00" "redémarrer le serveur ; shutdown"'),
     ('powershell', 'Remove-Item x -Force'),
     ('powershell', "Select-String -Path x -Pattern 'rm -rf'"),
@@ -548,3 +548,116 @@ def test_l14j2_fichiers_py_creer_ecrit_lire_non_et_variable_ecrit():
         assert semble_ecriture(code, "python") is False, code
     assert semble_ecriture('& "C:/py.exe" "C:/M/src/fichiers.py" lire "a b.txt"', "powershell") is False
     assert semble_ecriture('& "C:/py.exe" "C:/M/src/fichiers.py" creer "a.md"', "powershell") is True
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 16E « Gardien du PC » : SAM ne répare jamais lui-même.
+#  Service, carte/appareil, pnputil, file d'impression, écriture dans
+#  <données>/gardien/ → volet d'accord toujours (action sensible,
+#  donc Godmode compris côté pont). Lire pannes.json : sans question.
+# ═════════════════════════════════════════════════════════════════
+RAISON_GARDIEN = "réparation du PC (Gardien)"
+
+
+def test_l16e_services_sensibles():
+    for code, lang in [
+        ("Start-Service Spooler", "powershell"),
+        ("Stop-Service WlanSvc", "powershell"),
+        ("Restart-Service Spooler", "powershell"),
+        ("Set-Service Spooler -StartupType Automatic", "powershell"),
+        ("net stop spooler", "cmd"),
+        ("net start WlanSvc", "cmd"),
+        ("sc stop WlanSvc", "cmd"),
+        ("sc.exe config Spooler start= auto", "cmd"),
+        ("systemctl restart cups", "bash"),
+        ("import subprocess\nsubprocess.run(['net', 'stop', 'spooler'])", "python"),
+        ("import subprocess\nsubprocess.run('net stop spooler', shell=True)", "python"),
+        ("import os\nos.system('sc start Spooler')", "python"),
+        ("Start-Process pnputil -ArgumentList '/scan-devices'", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == RAISON_GARDIEN, (code, lang)
+    # Lecture d'un service : sans question.
+    for code, lang in [
+        ("Get-Service Spooler", "powershell"),
+        ("net start", "cmd"),
+        ("sc query WlanSvc", "cmd"),
+        ("systemctl status cups", "bash"),
+    ]:
+        assert analyser_action_sensible(code, lang) == ("", ""), (code, lang)
+    # La protection garde sa raison propre.
+    assert action_sensible("Stop-Service WinDefend", "powershell") == \
+        "désactivation d'une protection"
+
+
+def test_l16e_cartes_appareils_pnputil_sensibles():
+    for code, lang in [
+        ("Disable-NetAdapter -Name 'Wi-Fi' -Confirm:$false", "powershell"),
+        ("Enable-NetAdapter -Name 'Wi-Fi'", "powershell"),
+        ("Restart-NetAdapter -Name 'Wi-Fi'", "powershell"),
+        ("Disable-PnpDevice -InstanceId 'PCI\\VEN_0000' -Confirm:$false", "powershell"),
+        ("Enable-PnpDevice -InstanceId 'PCI\\VEN_0000'", "powershell"),
+        ("pnputil /restart-device 'PCI\\VEN_0000'", "cmd"),
+        ("pnputil /remove-device 'PCI\\VEN_0000'", "cmd"),
+        ("pnputil /enum-devices", "cmd"),   # pnputil tout court : volet
+        ("devcon disable 'PCI\\VEN_0000'", "cmd"),
+        ("netsh interface set interface 'Wi-Fi' admin=disable", "cmd"),
+        ("import subprocess\nsubprocess.run(['pnputil', '/scan-devices'])", "python"),
+        ("$carte.Disable()", "powershell"),
+    ]:
+        assert action_sensible(code, lang) == RAISON_GARDIEN, (code, lang)
+    for code, lang in [
+        ("Get-NetAdapter", "powershell"),
+        ("Get-PnpDevice -Status Error", "powershell"),
+        ("netsh wlan show interfaces", "cmd"),
+    ]:
+        assert analyser_action_sensible(code, lang) == ("", ""), (code, lang)
+
+
+def test_l16e_file_impression_sensible():
+    for code, lang in [
+        ("Remove-PrintJob -PrinterName 'Imprimante' -ID 3", "powershell"),
+        ("Get-PrintJob -PrinterName 'Imprimante' | Remove-PrintJob", "powershell"),
+        (r"del C:\Windows\System32\spool\PRINTERS\travail.spl", "cmd"),
+    ]:
+        assert action_sensible(code, lang) == RAISON_GARDIEN, (code, lang)
+    # Vider le dossier spool en masse : volet aussi (suppression en masse).
+    assert action_sensible(
+        r"del C:\Windows\System32\spool\PRINTERS\*", "cmd")
+    # Lire la file : sans question.
+    assert analyser_action_sensible(
+        "Get-PrintJob -PrinterName 'Imprimante'", "powershell") == ("", "")
+
+
+def test_l16e_ecriture_dossier_gardien_sensible_lecture_libre():
+    ecritures = [
+        "open(r'C:\\donnees\\gardien\\pannes.json', 'w').write('{}')",
+        "import os\nchemin = os.path.join(dossier, 'gardien', 'pannes.json')\n"
+        "open(chemin, 'w', encoding='utf-8').write('{}')",
+        "from pathlib import Path\nPath(dossier, 'gardien', 'journal.jsonl')"
+        ".write_text('x', encoding='utf-8')",
+        "import os\nos.makedirs(os.path.join(dossier, 'gardien'), exist_ok=True)",
+        "import shutil\nshutil.copy('x.json', r'C:\\donnees\\gardien\\pannes.json')",
+        "from pathlib import Path\nPath(d, 'gardien', 'pannes.json').open('w').write('{}')",
+        "echo {} > C:\\donnees\\gardien\\pannes.json",
+        "Set-Content C:\\donnees\\gardien\\pannes.json '{}'",
+    ]
+    for code in ecritures:
+        lang = "cmd" if code.startswith("echo") else \
+            "powershell" if code.startswith("Set-") else "python"
+        assert action_sensible(code, lang) == RAISON_GARDIEN, code
+    lectures = [
+        "open(r'C:\\donnees\\gardien\\pannes.json', encoding='utf-8').read()",
+        "import json\ndata = json.load(open(r'C:\\d\\gardien\\pannes.json', encoding='utf-8'))",
+        "from pathlib import Path\nprint(Path(d, 'gardien', 'pannes.json')"
+        ".read_text(encoding='utf-8'))",
+        "import os, json\nchemin = os.path.join(d, 'gardien', 'pannes.json')\n"
+        "print(json.load(open(chemin, encoding='utf-8')))",
+        "Get-Content C:\\donnees\\gardien\\pannes.json",
+        # Lire pannes.json puis écrire AILLEURS : pas la raison Gardien
+        # (l'écriture normale garde son propre volet via semble_ecriture).
+        "data = open(r'C:\\d\\gardien\\pannes.json').read()\n"
+        "open('rapport.txt', 'w').write(data)",
+    ]
+    for code in lectures:
+        lang = "powershell" if code.startswith("Get-") else "python"
+        assert analyser_action_sensible(code, lang) == ("", ""), code

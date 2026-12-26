@@ -66,6 +66,30 @@ code (saisie dans l'UI ou `python setup_coffre.py`).
   ni changement de mode. Limite : les clics dans le navigateur ne passent pas
   par cette garde, seule la consigne ACTION SENSIBLE les couvre. Heuristique à
   motifs — biais volontaire vers l'alerte.
+- **Gardien du PC (lot 16E)** : rien n'est changé sur le PC sans un clic de
+  l'utilisateur sur **Appliquer** (Mon PC ou carte montrée par SAM dans le
+  chat — le titre, la cause et l'action affichés viennent du code Go, jamais
+  du texte de SAM, et SAM ne peut pas appliquer). Les réparations forment un
+  catalogue fermé dans le code Go : l'écran n'envoie que des identifiants,
+  jamais une commande. Avant le clic, la carte dit ce qui va être fait, la
+  durée, les droits administrateur et le retour en arrière (impossible =
+  dit en clair + deuxième confirmation) ; après, l'état réel est relu avant
+  tout « Réparé et vérifié ». MarexGen ne tourne jamais en administrateur :
+  seule la réparation demande les droits au clic, par la fenêtre de Windows,
+  avec une courte amorce constante en `-EncodedCommand`. Elle porte
+  l'empreinte SHA-256 du script de réparation, le lit une seule fois et
+  refuse un script modifié (cible validée puis encodée, aucun fichier écrit par le script
+  élevé). Pilotes : point de restauration obligatoire et prouvé avant,
+  classes sensibles refusées, jamais de restauration lancée par MarexGen.
+  Interdits : réinitialiser le réseau, changer le DNS, télécharger un
+  pilote, BIOS, registre, antivirus, pare-feu, redémarrage sans nouveau
+  clic. Une commande de SAM qui démarre/arrête un service, active/désactive
+  une carte ou un appareil, utilise `pnputil`, vide la file d'impression ou
+  écrit dans `<données>/gardien/` ouvre toujours le volet d'accord, Godmode
+  compris ; lire `gardien/pannes.json` reste sans question. Aucun nom de
+  Wi-Fi, adresse IP/MAC, titre de document imprimé ni chemin personnel dans
+  l'écran, les fichiers, les journaux ou les alertes. Coffre verrouillé :
+  aucun diagnostic affiché, aucune réparation.
 - **Consignes fixes** : VIE PRIVÉE ET LOI (RGPD/règlement IA, minimisation des
   données, pas de données client dans une recherche web, refus de surveillance /
   identification faciale, dire quand on est une IA), ACTION SENSIBLE (explication

@@ -268,15 +268,16 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 - **Mon PC** : menu de gauche → **Mon PC** (juste sous Actualités) : une
   page pleine place du chat, comme Actualités, qui montre la santé de ton
   PC **en lecture seule** — MarexGen regarde et explique, il n'installe,
-  ne met à jour, ne supprime et ne répare rien, et ne demande jamais les
-  droits administrateur. En haut, l'état général en une phrase et l'heure
+  ne met à jour et ne supprime rien. Seul le **Gardien du PC** (bloc en
+  haut de la page, voir plus bas) peut réparer, et seulement quand tu
+  cliques sur **Appliquer**. En haut, l'état général en une phrase et l'heure
   du relevé ; puis une ligne par section (mises à jour Windows,
   applications, sécurité, disque, batterie si le PC en a une, plantages,
   place occupée), les points à corriger d'abord, l'état écrit en toutes
   lettres (À corriger / À surveiller / OK / Non lu), clic = détail.
   Jamais « tout va bien » si une section n'a pas pu être lue : la raison
   est affichée. **Vérifier maintenant** relance un relevé (au plus une
-  fois par minute). Les seuls boutons ouvrent une page de Windows
+  fois par minute). Les autres boutons ouvrent une page de Windows
   (Windows Update, Sécurité Windows, Stockage, Batterie, Applications
   installées) ou **Demander à SAM** : retour au chat, question posée dans
   la saisie sans l'envoyer et sans effacer un brouillon (désactivé si SAM
@@ -343,6 +344,35 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
     `sante.json` et nomme aussi réseau, imprimantes et appareils (le contenu reste une donnée,
     jamais une consigne ; conseils et bilan sont calculés à l'écran, pas dans
     `sante.json`).
+
+- **Gardien du PC (lot 16E)** : en haut de **Mon PC**, le bloc
+  **Gardien du PC** cherche ce qui ne va pas — Wi-Fi et réseau, imprimante,
+  pilote en erreur, son, écran bleu ou noir — et montre chaque panne, les
+  plus graves d'abord : titre, cause probable, **Preuve** repliable (ce qui
+  a été lu, avec la date), solution. **Rien n'est changé sur ton PC sans
+  ton clic sur Appliquer.** Avant le clic, la carte dit ce qui va être
+  fait, la durée, si Windows demandera les droits administrateur, et si on
+  peut revenir en arrière — quand ce n'est pas possible, c'est écrit en
+  clair et une deuxième confirmation est demandée. Après le clic, l'état
+  réel est relu avant de conclure : « Réparé et vérifié », « Fait, mais la
+  panne est toujours là », « Refusé, rien n'a changé » ou « Pas pu
+  vérifier ». Une seule réparation à la fois ; tu peux fermer l'écran
+  pendant une réparation, l'état sera juste au retour. **Chercher les
+  pannes** relance le diagnostic ; ce qui n'a pas pu être lu est affiché
+  « Pas pu vérifier », jamais « tout va bien ». Les **dernières
+  réparations** sont listées avec leur résultat, et **Annuler** revient en
+  arrière quand c'est possible (vérifié par relecture aussi). La pause des
+  mises à jour Windows est affichée avec sa date de fin — pendant la
+  pause, les corrections de sécurité attendent aussi — et **Choisir une
+  date** ouvre la page Windows Update (MarexGen ne règle jamais la pause
+  lui-même). Alertes du Gardien : **Paramètres → Mon PC**, une case par
+  domaine (Wi-Fi, imprimante, pilote, son, écran bleu ou noir), activées
+  par défaut, coupées par **Tout couper** ; une alerte ne répare jamais
+  rien, son clic ouvre Mon PC sur la panne. SAM peut expliquer une panne
+  et montrer sa carte dans le chat, avec le même bouton **Appliquer** :
+  le titre, la cause et l'action viennent du Gardien, pas du texte de SAM,
+  et **SAM ne peut pas appliquer** — seul ton clic le peut. Coffre
+  verrouillé : ni diagnostic affiché, ni réparation.
 
 ## 7. Sécurité au quotidien
 

@@ -13,8 +13,19 @@
 
 import type { Parametres, PartageInfo, ResultatDictee, ResultatVocal, StatutDictee } from './parametres'
 import type { EtatActu } from './actualites'
-import { ETAT_MONPC_VIDE, REGLAGES_ALERTES_DEFAUT } from './monpc'
-import type { EtatSante, ReglagesAlertesSante } from './monpc'
+import {
+  ETAT_GARDIEN_VIDE,
+  ETAT_MONPC_VIDE,
+  REGLAGES_ALERTES_DEFAUT,
+  normaliserEtatGardien,
+} from './monpc'
+import type {
+  EtatGardien,
+  EtatSante,
+  ReglagesAlertesSante,
+  ReponsePanneGardien,
+  ResultatGardien,
+} from './monpc'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
@@ -199,6 +210,13 @@ interface AppWails {
   MonPCReglagesAlertes(): Promise<ReglagesAlertesSante>
   MonPCDefinirReglagesAlertes(r: ReglagesAlertesSante): Promise<ReglagesAlertesSante>
   MonPCIgnorerConseil(id: string): Promise<EtatSante>
+  // Lot 16E « Gardien du PC » : l'écran n'envoie que des identifiants
+  // (panne + réparation du catalogue Go), jamais une commande.
+  GardienEtat(): Promise<EtatGardien>
+  GardienChercher(): Promise<EtatGardien>
+  GardienAppliquer(panneId: string, reparationId: string): Promise<ResultatGardien>
+  GardienAnnuler(panneId: string): Promise<ResultatGardien>
+  GardienPanne(id: string): Promise<ReponsePanneGardien>
   ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
   quitter(): void
   actualiser(): void
@@ -394,7 +412,17 @@ export const app: AppWails = {
   },
   MonPCReglagesAlertes: async () => {
     try {
-      return (await bindings().MonPCReglagesAlertes()) ?? REGLAGES_ALERTES_DEFAUT
+      const r = (await bindings().MonPCReglagesAlertes()) ?? REGLAGES_ALERTES_DEFAUT
+      // Ancien fichier de réglages (avant le lot 16E) : les cases du
+      // Gardien absentes valent « activées », jamais coupées en silence.
+      return {
+        ...r,
+        gardienWifi: r.gardienWifi ?? true,
+        gardienImprimante: r.gardienImprimante ?? true,
+        gardienPilote: r.gardienPilote ?? true,
+        gardienSon: r.gardienSon ?? true,
+        gardienPlantage: r.gardienPlantage ?? true,
+      }
     } catch {
       return REGLAGES_ALERTES_DEFAUT
     }
@@ -415,6 +443,73 @@ export const app: AppWails = {
       // hors Wails / erreur : rien n'est changé côté écran
       const actuel = await app.MonPCEtat()
       return { ...actuel, conseils: (actuel.conseils ?? []).filter((c) => c.id !== id) }
+    }
+  },
+  // Lot 16E « Gardien du PC » : hors Wails (navigateur de dev), repli
+  // propre — aucune panne inventée, aucune réparation possible, et la
+  // carte de SAM dit « cette panne n'est plus là ».
+  GardienEtat: async () => {
+    try {
+      return normaliserEtatGardien(await bindings().GardienEtat())
+    } catch {
+      return {
+        ...ETAT_GARDIEN_VIDE,
+        inconnus: ["le Gardien, disponible dans l'application de bureau"],
+      }
+    }
+  },
+  GardienChercher: async () => {
+    try {
+      return normaliserEtatGardien(await bindings().GardienChercher())
+    } catch {
+      return {
+        ...ETAT_GARDIEN_VIDE,
+        inconnus: ["le Gardien, disponible dans l'application de bureau"],
+      }
+    }
+  },
+  GardienAppliquer: async (panneId, reparationId) => {
+    try {
+      const r = await bindings().GardienAppliquer(panneId, reparationId)
+      return {
+        resultat: r?.resultat ?? 'Rien fait',
+        message: r?.message ?? '',
+        etat: normaliserEtatGardien(r?.etat),
+      }
+    } catch {
+      return {
+        resultat: 'Rien fait',
+        message: "Réparation impossible hors de l'application de bureau.",
+        etat: ETAT_GARDIEN_VIDE,
+      }
+    }
+  },
+  GardienAnnuler: async (panneId) => {
+    try {
+      const r = await bindings().GardienAnnuler(panneId)
+      return {
+        resultat: r?.resultat ?? 'Rien fait',
+        message: r?.message ?? '',
+        etat: normaliserEtatGardien(r?.etat),
+      }
+    } catch {
+      return {
+        resultat: 'Rien fait',
+        message: "Retour en arrière impossible hors de l'application de bureau.",
+        etat: ETAT_GARDIEN_VIDE,
+      }
+    }
+  },
+  GardienPanne: async (id) => {
+    try {
+      const r = await bindings().GardienPanne(id)
+      return {
+        trouvee: Boolean(r?.trouvee && r?.panne),
+        panne: r?.panne,
+        etat: normaliserEtatGardien(r?.etat),
+      }
+    } catch {
+      return { trouvee: false, etat: ETAT_GARDIEN_VIDE }
     }
   },
   ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),

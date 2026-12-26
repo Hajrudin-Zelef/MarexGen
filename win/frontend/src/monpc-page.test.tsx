@@ -192,7 +192,9 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     expect(libelles.indexOf('Mon PC')).toBe(libelles.indexOf('Actualités') + 1)
     // État général : pastille, phrase, heure du relevé, lecture seule.
     expect(screen.getByText(/Relevé à/)).toBeTruthy()
-    expect(screen.getByText(/Lecture seule/)).toBeTruthy()
+    expect(screen.getByText(/en lecture seule/)).toBeTruthy()
+    // Lot 16E : bloc Gardien en haut de la page.
+    expect(screen.getByRole('heading', { name: 'Gardien du PC' })).toBeTruthy()
   })
 
   it('retour Accueil, session et « + » ramènent au chat', async () => {

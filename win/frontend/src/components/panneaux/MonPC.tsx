@@ -1,4 +1,5 @@
-// Page « Mon PC » (lot 16A) : santé du PC en LECTURE SEULE, page
+// Page « Mon PC » (lot 16A, Gardien lot 16E en haut) : santé du PC
+// en lecture seule, réparations du Gardien sur clic seulement, page
 // pleine comme Actualités (chat monté caché inerte derrière, retour
 // par la barre latérale). Colonne 760 px, une ligne par section
 // (pastille + nom + phrase + état écrit), rouges d'abord, clic =
@@ -22,6 +23,7 @@ import {
   trierSections,
 } from '../../monpc'
 import type { BaseSection, Conseil, EtatSante, Imprimante, MajItem } from '../../monpc'
+import { BlocGardien } from '../Gardien'
 import './monpc.css'
 
 function Pastille({ niveau }: { niveau: string }) {
@@ -870,6 +872,10 @@ export default function MonPC({
             </span>
           </header>
 
+          {/* Lot 16E : le Gardien en haut — pannes graves d'abord,
+              réparation seulement sur clic « Appliquer ». */}
+          {!etat.verrouille && <BlocGardien visible={visible} />}
+
           {!etat.verrouille && (
             <Conseils
               conseils={etat.conseils ?? []}
@@ -882,8 +888,10 @@ export default function MonPC({
           )}
 
           <p className="monpc-note">
-            Lecture seule : MarexGen regarde et explique, il ne modifie rien sur
-            ton PC. Les boutons ouvrent les pages de Windows.
+            Les sections ci-dessous sont en lecture seule : MarexGen regarde
+            et explique. Seul le Gardien peut réparer, et seulement quand tu
+            cliques sur « Appliquer ». Les autres boutons ouvrent les pages
+            de Windows.
           </p>
           {avis && (
             <p className="monpc-avis" role="status">{avis}</p>

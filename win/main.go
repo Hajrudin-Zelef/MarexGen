@@ -29,6 +29,8 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"strings"
+
 	"marexgen/win/bridge"
 	"marexgen/win/chemins"
 	"marexgen/win/systeme"
@@ -171,6 +173,10 @@ func main() {
 		afficher()
 		if args == "monpc" {
 			relais.Emit("monpc:ouvrir")
+		} else if strings.HasPrefix(args, "gardien:") {
+			// Lot 16E : clic sur une bulle Gardien → Mon PC sur la
+			// panne (jamais de bouton Appliquer dans la bulle).
+			relais.Emit("gardien:ouvrir", strings.TrimPrefix(args, "gardien:"))
 		} else if args != "" {
 			app.ActionBulle(args)
 		}
@@ -255,6 +261,9 @@ func main() {
 		app.collecteurSysteme = collecteur
 		app.monPCMu.Unlock()
 		collecteur.Demarrer(stopSysteme)
+		// Lot 16E : surveillance légère du Gardien (2 min, Go pur),
+		// même canal d'arrêt que la collecte système.
+		app.demarrerGardien(stopSysteme)
 	}
 	// Lot 14n : « Parler à SAM » — cachée : petite barre mini sans voler
 	// le focus autant que Wails le permet ; ouverte : taille gardée.

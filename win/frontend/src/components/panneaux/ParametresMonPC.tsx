@@ -1,11 +1,13 @@
-// Paramètres > Mon PC (lot 16A) : une case par alerte « Mon PC »,
-// plus une pour tout couper. État tenu par Go
+// Paramètres > Mon PC (lot 16A, Gardien lot 16E) : une case par
+// alerte « Mon PC », une par domaine du Gardien, plus une pour tout
+// couper. État tenu par Go
 // (<données>/systeme/reglages-alertes-sante.json), lu/écrit par
-// bindings — le moteur doit les lire pont arrêté. Lecture seule :
-// ces cases ne règlent que les alertes, rien n'est modifié sur le PC.
+// bindings — le moteur doit les lire pont arrêté. Ces cases ne
+// règlent que les alertes : une réparation du Gardien demande
+// toujours un clic sur « Appliquer », jamais une alerte.
 import { useEffect, useState } from 'react'
 import { app } from '../../wails'
-import { ALERTES_MONPC, REGLAGES_ALERTES_DEFAUT } from '../../monpc'
+import { ALERTES_GARDIEN, ALERTES_MONPC, REGLAGES_ALERTES_DEFAUT } from '../../monpc'
 import type { ReglagesAlertesSante } from '../../monpc'
 import './monpc.css'
 
@@ -48,8 +50,8 @@ export default function ParametresMonPC() {
       <h3>Mon PC</h3>
       <p className="parametres-note">
         Alertes de la page « Mon PC » (barre latérale) : une par cause et par
-        jour, seulement pour les faits nouveaux. La page est en lecture seule :
-        MarexGen regarde et explique, il ne modifie rien sur ton PC.
+        jour, seulement pour les faits nouveaux. Une alerte ne répare jamais
+        rien : le Gardien attend ton clic sur « Appliquer ».
       </p>
       <div className="parametres-champ">
         <label className="monpc-param-case">
@@ -80,6 +82,24 @@ export default function ParametresMonPC() {
             réglages pour quand tu les réactiveras.
           </p>
         )}
+        <p className="parametres-note">
+          Alertes du Gardien du PC (une case par domaine, activées par
+          défaut ; « Tout couper » les coupe aussi) :
+        </p>
+        {ALERTES_GARDIEN.map((alerte) => (
+          <label
+            key={alerte.cle}
+            className={`monpc-param-case${reglages.toutCouper ? ' desactivee' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={reglages[alerte.cle] ?? true}
+              disabled={reglages.toutCouper}
+              onChange={(e) => appliquer({ ...reglages, [alerte.cle]: e.target.checked })}
+            />
+            <span>{alerte.libelle}</span>
+          </label>
+        ))}
         <label className="monpc-param-case monpc-param-bilan">
           <input
             type="checkbox"
