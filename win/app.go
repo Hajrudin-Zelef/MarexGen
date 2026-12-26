@@ -443,6 +443,7 @@ func (a *App) reauthentifierSiPossible() {
 				// Lot 14b : pont relancé = environnement vierge, renvoyer les clés.
 				if nom, _ := rep["name"].(string); nom == "auth_ok" {
 					a.RechercheCles()
+					a.FournisseursCles() // lot 15 : clés fournisseurs d'appli
 				}
 				return
 			}
@@ -660,6 +661,7 @@ func (a *App) Authentifier(motDePasse string) Reponse {
 		a.mu.Unlock()
 		a.demarrerPing()
 		a.RechercheCles()
+		a.FournisseursCles() // lot 15 : clés fournisseurs d'appli (RAM pont)
 	}
 	return Reponse{Nom: nom, Message: message}
 }

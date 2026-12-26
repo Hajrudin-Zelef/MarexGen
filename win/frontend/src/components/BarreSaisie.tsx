@@ -881,17 +881,23 @@ export default function BarreSaisie({
           ) : (
             // Groupage par fournisseur (demande propriétaire) : un optgroup par
             // fournisseur, ordre d'essai des slots conservé dans chaque groupe.
-            [...new Set(modeles.map((m) => m.fournisseur))].map((fournisseur) => (
-              <optgroup key={fournisseur} label={fournisseur.toUpperCase()}>
-                {modeles.map((modele, index) => ({ modele, index }))
-                  .filter(({ modele }) => modele.fournisseur === fournisseur)
-                  .map(({ modele, index }) => (
-                    <option key={`${modele.label}-${index}`} value={String(index)}>
-                      {modele.label}
-                    </option>
-                  ))}
-              </optgroup>
-            ))
+            // Lot 15 : clé fournisseur_id si donnée, IA locales marquées
+            // « Sur mon PC ».
+            [...new Map(modeles.map((m) => [m.fournisseur_id || m.fournisseur, m])).entries()]
+              .map(([cle, premier]) => (
+                <optgroup
+                  key={cle}
+                  label={`${premier.fournisseur.toUpperCase()}${premier.local ? ' · SUR MON PC' : ''}`}
+                >
+                  {modeles.map((modele, index) => ({ modele, index }))
+                    .filter(({ modele }) => (modele.fournisseur_id || modele.fournisseur) === cle)
+                    .map(({ modele, index }) => (
+                      <option key={`${modele.label}-${index}`} value={String(index)}>
+                        {modele.label}
+                      </option>
+                    ))}
+                </optgroup>
+              ))
           )}
         </select>
         <button

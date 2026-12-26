@@ -27,6 +27,14 @@ variables.
 | OpenRouter | `OPENROUTER_API_KEY`, clé `sk-or-…` | coffre |
 | DeepSeek | `DEEPSEEK_API_KEY`, clé `sk-…` | coffre |
 | OpenCode Go | clé console OpenCode | coffre |
+| FreeAI / FreeLLMAPI | clé du fournisseur | appli (DPAPI) |
+| IA locales | facultative selon le moteur | appli (DPAPI) |
+
+Une clé saisie dans l'appli est chiffrée par Windows (DPAPI), transmise au
+pont en mémoire seulement, et passe avant celle du coffre ; « Revenir à la
+clé du coffre » la supprime. Le coffre n'est jamais réécrit. Une clé ne part
+que vers l'URL de son fournisseur : changement d'hôte = clé redemandée,
+redirection vers un autre hôte non suivie avec la clé (bouton Tester).
 
 Bonne pratique : une clé par fournisseur, rotation possible sans toucher au
 code (saisie dans l'UI ou `python setup_coffre.py`).

@@ -467,6 +467,13 @@
   padding: 2px 0;
 }
 
+/* Lot 15 : relais de modèle — ligne discrète, toujours visible. */
+.bloc-relais {
+  color: var(--texte-secondaire);
+  font-size: 12.5px;
+  padding: 2px 0 6px;
+}
+
 /* ── modale Paramètres (plan mémoire-sessions) : overlay + carte centrée ── */
 .modale-overlay {
   position: absolute;

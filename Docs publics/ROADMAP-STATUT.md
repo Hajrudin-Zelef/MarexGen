@@ -143,3 +143,5 @@ dans `ARCHITECTURE.md`.
 Lot 17-bis (même lot) : code à montrer en blocs `~~~langage` (consigne tous modes + filet sur le flux brut avant le parseur : un bloc ``` non exécutable — langage non exécuté ici, ou python/sans langage sans « # Étape » et Python invalide — est réécrit en `~~~`, affiché avec Copier, jamais exécuté ; la voix ne le lit pas).
 
 Lot 16C « Présence de SAM » : petits messages en alternance (astuce, bien-être, proverbe, info des Actualités déjà chargées), catalogue écrit de plus de 1 000 messages, silences automatiques (plein écran, réunion, inactivité, nuit, coffre, SAM occupé), bulle sans vol de focus ou notification Windows sans son, réglages dans Paramètres > Présence.
+
+Lot 15 « Fournisseurs et modèles » : relais annoncé dans le chat et pied de réponse avec le vrai modèle/fournisseur, réglage relais ou arrêt, FreeAI et FreeLLMAPI en ligne, configuration des IA locales (llama.cpp, Ollama, LM Studio, Strata, Basalt, éteintes par défaut, jamais en relais), volet API et Modèles (2 modèles par fournisseur, Tester), clés d'appli chiffrées DPAPI prioritaires sur le coffre jamais réécrit.

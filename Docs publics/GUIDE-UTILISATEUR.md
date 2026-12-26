@@ -106,7 +106,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 | **Navigateur** | recherche web, navigateur (Chromium embarqué / Chrome / Edge), statut Browse |
 | **Recherche web** | moteurs de recherche (ordre, clés, test), cache des recherches |
 | **Voix** | Voix françaises locales de Windows (SAM parle : voix, vitesse, Essayer, lecture automatique) + Dictée vocale Hex (Dicter/Vocal) et statut |
-| **API et Modèles** | fournisseurs et clés (sans afficher les clés), modèle prioritaire |
+| **API et Modèles** | fournisseurs en ligne et IA locales (2 modèles chacun, clé masquée, Tester), relais ou arrêt si le modèle choisi échoue, modèle pour les documents, modèle prioritaire |
 | **Compétences** | liste et activation des skills du pont |
 | **Crédit** | dépenses cumulées (total + par session) |
 | **Coffre** | statut (jamais les clés), FAQ |
@@ -118,10 +118,13 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 
 - **Mémoire par session** : chaque session a sa propre mémoire
   (`data/memoires/`) ; la mémoire globale historique est archivée.
-- **Multi-modèles** : DeepSeek direct (`deepseek-flash`), OpenRouter
-  (`deepseek/deepseek-v4.1-flash-1214` et alias `deepseek-flash-latest`),
-  OpenCode Go (`deepseek-v4.1-flash`) — tarifs affichés par ligne méta.
-  Bascule automatique en cas d'échec (timeout, solde, refus…).
+- **Multi-modèles** : DeepSeek, OpenRouter, OpenCode Go, FreeAI et
+  FreeLLMAPI en ligne ; llama.cpp, Ollama, LM Studio, Strata et Basalt
+  sur le PC (éteintes par défaut, jamais en relais automatique : une IA
+  locale ne répond que si elle est choisie). Deux modèles par fournisseur
+  dans le sélecteur. Si le modèle choisi échoue, une ligne dans le chat dit
+  qui prend le relais (ou SAM s'arrête, selon le réglage), et le pied de la
+  réponse donne le modèle et le fournisseur qui ont vraiment répondu.
 - **Browse** : l'agent pilote ton vrai navigateur (logins, handoff 2FA) via le
   binaire `browse` ; sinon repli Chromium (voir `DEPANNAGE-FAQ.md`). Si tu
   fermes la fenêtre du navigateur, il se **relance tout seul** (page puis

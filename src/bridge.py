@@ -147,6 +147,7 @@ from cryptography.fernet import InvalidToken
 import agent_chat
 from bridge_autorisations import analyser_action_sensible, semble_ecriture
 from bridge_browse import consignes_browse as consignes_browse_navigateur
+import bridge_fournisseurs
 import bridge_raisonnement
 from bridge_browse import statut_browse
 from contenu_interdit import code_vers_contenu_interdit
@@ -316,6 +317,11 @@ class Pont:
         self.corpus_prechauffe = False      # lot 14 : corpus.db déjà lu une fois
         self._nws_env_perime = False        # lot 13 : noyau à recréer (env NWS changé)
         self.cles_moteurs = {}           # lot 14b : clés en RAM (jamais en dur)
+        # Lot 15 : clés fournisseurs — appli (DPAPI via Go) et coffre, RAM
+        # seulement, jamais émises ni journalisées.
+        self.cles_fournisseurs_appli = {}
+        self.cles_fournisseurs_coffre = {}
+        self.derniers_etats_fournisseurs = {}
         self.sortie = None                  # SortieEvenements
         self.voyant = None
         self.interpreter = self.injection.get("interpreter")
@@ -444,6 +450,8 @@ class Pont:
     def _modeles_payload(self):
         return [
             {"label": s.label, "fournisseur": s.fournisseur, "prioritaire": i == 0,
+             "fournisseur_id": getattr(s, "fournisseur_id", "") or "",
+             "local": bool(getattr(s, "local", False)),
              "raisonnement": bridge_raisonnement.raisonnement_modele(
                  s, self.catalogue_openrouter)}
             for i, s in enumerate(self.etat.slots)]
@@ -751,6 +759,12 @@ class Pont:
             self.commande_moteur_tester(commande)
         elif nom == "moteurs_statut":
             self.repondre(commande, etat=self._lire_etat_moteurs())
+        elif nom == "fournisseurs_cles":
+            self.commande_fournisseurs_cles(commande)
+        elif nom == "fournisseurs_etat":
+            self.repondre(commande, fournisseurs=self._fournisseurs_etat())
+        elif nom == "fournisseur_tester":
+            self.commande_fournisseur_tester(commande)
         elif nom == "stop":
             self.commande_stop(commande)
         elif nom == "continue":
@@ -1349,6 +1363,12 @@ class Pont:
         labels = [s.label for s in self.etat.slots]
         if not valeur or valeur in labels:
             return
+        # Lot 15 : configuré chez un fournisseur (sans clé / éteint pour
+        # l'instant) = sélection conservée sans perte, pas purgée.
+        config = self.parametres.get("fournisseurs") or {}
+        if any(valeur in (entree.get("modeles") or [])
+               for entree in config.values() if isinstance(entree, dict)):
+            return
         try:
             self.parametres = self.parametres_store.definir(
                 "modele_prioritaire", "", labels_modeles=labels,
@@ -1377,14 +1397,44 @@ class Pont:
 
     def construire_moteur(self, secrets):
         """Slots, Etat, Voyant réel (ses statuts périodiques sont acceptés par l'UI),
-        configuration de l'interpréteur — une seule fois, au premier auth_ok."""
+        configuration de l'interpréteur — une seule fois, au premier auth_ok.
+
+        Lot 15 : slots construits depuis la configuration fournisseurs
+        (2 modèles par fournisseur, ordre de relais) et les clés — appli
+        prioritaire, coffre en lecture seule, jamais réécrit."""
+        self.cles_fournisseurs_coffre = bridge_fournisseurs.cles_depuis_coffre(
+            secrets, agent_chat.extraire_cles)
+        for cle in self.cles_fournisseurs_coffre.values():
+            if len(cle) >= 8:   # trop courte : masquerait du texte ordinaire
+                enregistrer_secret_connu(cle)
         slots = self.injection.get("slots")
         if slots is None:
-            slots = agent_chat.construire_slots(*agent_chat.extraire_cles(secrets))
-        if not slots:
+            slots, config, migre = bridge_fournisseurs.construire_slots(
+                self.parametres.get("fournisseurs"),
+                self.cles_fournisseurs_coffre,
+                self.cles_fournisseurs_appli,
+                self.parametres.get("modele_prioritaire") or "")
+            if migre:
+                # Migration sans perte persistée si possible proprement.
+                self.parametres["fournisseurs"] = config
+                try:
+                    self.parametres = self.parametres_store.ecrire(
+                        self.parametres)
+                except Exception:
+                    pass        # config effective gardée en mémoire
+        else:
+            for slot in slots:      # en place : même liste (injection/tests)
+                bridge_fournisseurs.annoter_slot(slot)
+        # Fournisseurs du coffre éteints : les clés de l'appli n'arrivent
+        # qu'APRÈS l'auth. Refuser ici fermerait l'appli à son propriétaire.
+        if not slots and not self.cles_fournisseurs_coffre:
             return False
         self.sortie = SortieEvenements(self.emettre)
-        self.etat = agent_chat.Etat(slots, self.sortie)
+        self.etat = bridge_fournisseurs.classe_etat_pont(agent_chat)(
+            slots, self.sortie,
+            relais_mode=self.parametres.get("relais_modele") or "relais",
+            emettre=self.emettre,
+            derniers_etats=self.derniers_etats_fournisseurs)
         self.etat.surveillant = agent_chat.Surveillant(self.etat)   # SurveillantPont (no-op)
         self.voyant = agent_chat.Voyant(self.sortie, self.etat)
         self.voyant.start()
@@ -1762,8 +1812,113 @@ class Pont:
             self.repondre(commande, "erreur", message="index invalide")
             return
         slots.insert(0, slots.pop(index))       # comme /modeles du CLI
+        self.etat.redonner_sa_chance(slots[:1])
         self.choix_modele_manuel = True         # le prioritaire ne l'écrasera plus
         self.repondre(commande, modele=slots[0].label)
+
+    # ── fournisseurs et modèles (lot 15) ──
+    def _fournisseurs_etat(self):
+        return bridge_fournisseurs.etat_fournisseurs(
+            self.parametres.get("fournisseurs"),
+            self.cles_fournisseurs_coffre,
+            self.cles_fournisseurs_appli,
+            self.derniers_etats_fournisseurs)
+
+    def reconstruire_slots(self):
+        """Reconstruit les slots (clé ou configuration changée) en gardant
+        la sélection en tête si elle existe encore. Aucun appel réseau."""
+        if self.etat is None or self.injection.get("slots") is not None:
+            return
+        tete = self.etat.slots[0] if self.etat.slots else None
+        identite = (getattr(tete, "fournisseur_id", ""), tete.label) if tete else None
+        slots, config, migre = bridge_fournisseurs.construire_slots(
+            self.parametres.get("fournisseurs"),
+            self.cles_fournisseurs_coffre,
+            self.cles_fournisseurs_appli,
+            self.parametres.get("modele_prioritaire") or "")
+        if migre:
+            self.parametres["fournisseurs"] = config
+            try:
+                self.parametres = self.parametres_store.ecrire(self.parametres)
+            except Exception:
+                pass
+        if identite:
+            for i, slot in enumerate(slots):
+                if (getattr(slot, "fournisseur_id", ""), slot.label) == identite:
+                    if i:
+                        slots.insert(0, slots.pop(i))
+                    break
+        self.etat.slots = slots
+        self.etat.fournisseurs_off = {}
+        self.etat.courant = None
+        # Clé de l'appli reçue après l'auth : son modèle prioritaire n'existait
+        # pas encore, il reprend la tête maintenant.
+        self.appliquer_modele_prioritaire()
+
+    def commande_fournisseurs_cles(self, commande):
+        """Clés saisies dans l'appli (DPAPI côté Go) : mémoire seulement,
+        prioritaires sur le coffre ; "" = revenir à la clé du coffre.
+        Jamais journalisées ni émises."""
+        cles = commande.get("cles")
+        if not isinstance(cles, dict):
+            self.repondre(commande, "erreur",
+                          message="objet {fournisseur: clé} attendu")
+            return
+        for fid, cle in cles.items():
+            if fid not in bridge_fournisseurs.FOURNISSEURS:
+                continue
+            hote = ""
+            if isinstance(cle, dict):
+                cle, hote = cle.get("cle"), cle.get("hote")
+            cle = cle.strip()[:1024] if isinstance(cle, str) else ""
+            if cle:
+                ancienne = self.cles_fournisseurs_appli.get(fid)
+                cle = bridge_fournisseurs.CleLiee(cle, hote or bridge_fournisseurs.hote_de(
+                    bridge_fournisseurs.valider_fournisseurs(
+                        self.parametres.get("fournisseurs"))[fid]["url"]))
+                if ancienne != cle or getattr(ancienne, "hote", "") != cle.hote:
+                    self.cles_fournisseurs_appli[fid] = cle
+                    if len(cle) >= 8:
+                        enregistrer_secret_connu(cle)
+                    self.derniers_etats_fournisseurs.pop(fid, None)
+            else:
+                self.cles_fournisseurs_appli.pop(fid, None)
+                self.derniers_etats_fournisseurs.pop(fid, None)
+        if self.authentifie and self.etat is not None:
+            self.reconstruire_slots()
+            self.repondre(commande, modeles=self._modeles_payload())
+        else:
+            self.repondre(commande)
+
+    def commande_fournisseur_tester(self, commande):
+        """Tester : catalogue + une très courte demande, dans un thread
+        (jamais de test automatique). Réponse sans aucune clé."""
+        fid = str(commande.get("fournisseur") or "")
+        if fid not in bridge_fournisseurs.FOURNISSEURS:
+            self.repondre(commande, "erreur", message="fournisseur inconnu")
+            return
+        config = bridge_fournisseurs.valider_fournisseurs(
+            self.parametres.get("fournisseurs"))
+        entree = config[fid]
+        cle, _source = bridge_fournisseurs.cle_effective(
+            fid, self.cles_fournisseurs_coffre, self.cles_fournisseurs_appli,
+            entree["url"])
+
+        def travail():
+            resultat = bridge_fournisseurs.tester_fournisseur(fid, entree, cle)
+            if resultat["etat"] == "Prêt":
+                self.derniers_etats_fournisseurs.pop(fid, None)
+                if self.etat is not None:
+                    self.etat.redonner_sa_chance(
+                        [s for s in self.etat.slots
+                         if getattr(s, "fournisseur_id", "") == fid])
+            elif resultat["etat"] != "Clé absente":
+                self.derniers_etats_fournisseurs[fid] = {
+                    "etat": resultat["etat"], "message": resultat["message"]}
+            self.repondre(commande, **resultat)
+
+        threading.Thread(target=travail, daemon=True,
+                         name="pont-testeur-fournisseur").start()
 
     def commande_settings_set(self, commande):
         """settings_set {cle, valeur} : clé inconnue → erreur ; valeur hors
@@ -1781,6 +1936,8 @@ class Pont:
         urls_avant = ({m.get("nom"): str(m.get("url") or "")
                        for m in self._moteurs_parametres()}
                       if cle == "moteurs" else None)
+        fournisseurs_avant = (self.parametres.get("fournisseurs")
+                              if cle == "fournisseurs" else None)
         if cle == "cache_dossier" and str(commande.get("valeur") or "").strip():
             erreur = self._verifier_dossier_cache(str(commande["valeur"]).strip())
             if erreur:
@@ -1820,6 +1977,24 @@ class Pont:
             self.lancer_indexation()            # nouveau dossier : index refait
         if cle == "raisonnement":
             self.etat_pont["raisonnement"] = dict(self.parametres.get("raisonnement") or {})
+        if cle == "fournisseurs":
+            # URL changée d'hôte : la clé de l'appli ne suit pas (à
+            # redemander) — elle ne part que vers son fournisseur.
+            config = self.parametres.get("fournisseurs") or {}
+            for fid, entree in config.items():
+                avant = (fournisseurs_avant or {}).get(fid) or {}
+                if (bridge_fournisseurs.hote_de(avant.get("url"))
+                        != bridge_fournisseurs.hote_de(entree.get("url"))):
+                    # La clé du nouvel hôte a pu arriver la première.
+                    cle_app = self.cles_fournisseurs_appli.get(fid)
+                    if getattr(cle_app, "hote", "") != bridge_fournisseurs.hote_de(
+                            entree.get("url")):
+                        self.cles_fournisseurs_appli.pop(fid, None)
+                    self.derniers_etats_fournisseurs.pop(fid, None)
+            if self.authentifie and self.etat is not None:
+                self.reconstruire_slots()
+        if cle == "relais_modele" and self.etat is not None:
+            self.etat.relais_mode = self.parametres.get("relais_modele") or "relais"
         self.repondre(commande, parametres=self.parametres, source="ecriture")
 
     # ── tâches (lot 9) : simples lectures/écritures de fichier, immédiates ──
@@ -3204,6 +3379,21 @@ class Pont:
             meta["modele"] = " → ".join(s.label for s in etat.utilises)
         elif appels:
             meta["modele"] = appels[-1]["slot"].label
+        # Lot 15 : qui a vraiment répondu (modèle réel + fournisseur).
+        dernier_slot = (etat.utilises[-1] if etat.utilises
+                        else appels[-1]["slot"] if appels else None)
+        if dernier_slot is not None:
+            fid = getattr(dernier_slot, "fournisseur_id", "") or ""
+            meta["fournisseur"] = (getattr(etat, "fournisseur_reel", "")
+                                   or bridge_fournisseurs.nom_fournisseur(fid)
+                                   or dernier_slot.fournisseur)
+            reel = (getattr(etat, "modele_reel", "")
+                    or getattr(dernier_slot, "modele_reel", "") or "")
+            if not reel:
+                reel = ("auto" if fid in ("freeai", "freellmapi")
+                        or dernier_slot.label.startswith("auto")
+                        else dernier_slot.label)
+            meta["modele_reel"] = reel
         if not appels:
             return meta
         e_tot = s_tot = c_tot = 0

@@ -188,3 +188,48 @@
   gap: 10px;
 }
 .parametres-vitesse input[type='range'] { flex: 1 1 auto; }
+
+/* Lot 15 : cartes fournisseurs d'IA (API et Modèles). Sobre, clair/
+   sombre via les variables du thème, utilisable en petite fenêtre. */
+.fournisseur-carte {
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin: 0 0 10px;
+  background: var(--surface);
+  min-width: 0;
+}
+.fournisseur-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.fournisseur-tete .parametres-label { margin: 0; }
+.fournisseur-tete .parametres-bascule { margin-left: auto; }
+.fournisseur-etat {
+  font-size: 12px;
+  color: var(--texte-secondaire);
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  padding: 1px 8px;
+  white-space: nowrap;
+}
+.fournisseur-etat[data-etat='pret'],
+.fournisseur-etat[data-etat='ok'] { color: var(--succes); border-color: var(--succes); }
+.fournisseur-etat[data-etat='cle_refusee'],
+.fournisseur-etat[data-etat='solde'],
+.fournisseur-etat[data-etat='injoignable'] { color: var(--erreur); border-color: var(--erreur); }
+.fournisseur-etat[data-etat='limite'],
+.fournisseur-etat[data-etat='cle_absente'] { color: var(--alerte); border-color: var(--alerte); }
+.fournisseur-carte input,
+.fournisseur-carte select { max-width: 100%; box-sizing: border-box; }
+.fournisseur-nombres {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.fournisseur-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+@media (max-width: 520px) {
+  .fournisseur-nombres { grid-template-columns: 1fr; }
+}

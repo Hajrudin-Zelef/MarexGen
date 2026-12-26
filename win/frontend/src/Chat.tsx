@@ -852,6 +852,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         envoyer({ type: 'statut', texte: propre(String(d.texte ?? '')) }),
       ),
       souscrire('pont:statut_efface', () => envoyer({ type: 'statutEfface' })),
+      // Lot 15 : le modèle choisi a échoué, un autre prend le relais —
+      // ligne discrète visible dans le chat, jamais en console repliée.
+      souscrire('pont:modele_relais', (d: Record<string, unknown>) => {
+        const texte = String(d.texte ?? '').trim()
+        if (texte) envoyer({ type: 'modeleRelais', texte })
+      }),
       souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
         const reponseTexte = texteTour.current
         pageUtilisee.current = false

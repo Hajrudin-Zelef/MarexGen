@@ -11,6 +11,8 @@ import math
 import os
 import time
 
+import bridge_fournisseurs
+
 CHEMIN_DEFAUT = os.path.join("data", "parametres.json")
 
 THEMES = ("clair", "sombre")
@@ -50,7 +52,12 @@ CLES = (
     "meta_ouverte",
     "raisonnement",
     "page_sans_fenetre",
+    "relais_modele",
+    "modele_documents",
+    "fournisseurs",
 )
+
+RELAIS_MODES = ("relais", "arret")
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
 RETRY_REPLACE = 4
@@ -179,6 +186,9 @@ def parametres_defaut() -> dict:
         "meta_ouverte": False,      # lot 14m : ligne de méta dépliée
         "raisonnement": {},         # lot 14m : réglage par "Fournisseur|label"
         "page_sans_fenetre": True,  # lot 14d : lire les pages sans fenêtre (page.py)
+        "relais_modele": "relais",  # lot 15 : relais automatique ou arrêt
+        "modele_documents": "",     # lot 15 : modèle documents (lot 18)
+        "fournisseurs": bridge_fournisseurs.fournisseurs_defaut(),
     }
 
 
@@ -225,7 +235,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
     if modele is None:
         modele = defauts["modele_prioritaire"]
     else:
-        modele = modele.strip()[:LONGUEUR_MAX_LABEL]
+        modele = modele.strip()[:200]  # lot 15 : identifiants jusqu'à 200
         if labels_modeles is not None and modele and modele not in set(labels_modeles):
             modele = ""
 
@@ -270,6 +280,9 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "meta_ouverte": brut.get("meta_ouverte") if isinstance(brut.get("meta_ouverte"), bool) else defauts["meta_ouverte"],
         "raisonnement": _raisonnement(brut.get("raisonnement")),
         "page_sans_fenetre": brut.get("page_sans_fenetre") if isinstance(brut.get("page_sans_fenetre"), bool) else defauts["page_sans_fenetre"],
+        "relais_modele": _choix(brut.get("relais_modele"), RELAIS_MODES, defauts["relais_modele"]),
+        "modele_documents": (_texte(brut.get("modele_documents")) or "").strip()[:200],
+        "fournisseurs": bridge_fournisseurs.valider_fournisseurs(brut.get("fournisseurs")),
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

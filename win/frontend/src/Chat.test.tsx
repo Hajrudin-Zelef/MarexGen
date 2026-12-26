@@ -29,6 +29,12 @@ vi.mock('./wails', () => ({
     MoteurSupprimer: vi.fn(async () => ({ enregistree: false })),
     MoteurTester: vi.fn(async () => ({ moteur: 'tavily', statut: 'ok', message: '1 résultat(s)' })),
     MoteursStatut: vi.fn(async () => ({ etat: {} as Record<string, { cause?: string; fin?: number }> })),
+    FournisseursEtat: vi.fn(async () => ({ fournisseurs: [] })),
+    FournisseurTester: vi.fn(async () => ({
+      fournisseur: '', etat: 'injoignable', message: '', modele: '', duree_ms: 0, catalogue: [],
+    })),
+    FournisseurCleEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••abcd' })),
+    FournisseurCleSupprimer: vi.fn(async () => ({ enregistree: false as const })),
     CacheStatut: vi.fn(),
     CacheVider: vi.fn(),
     RelancerPont: vi.fn(),
@@ -198,6 +204,29 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
 
     const meta = await screen.findByText(/DeepSeek Chat · 3\.2s/)
     expect(meta.textContent).toContain('↑ 120 ↓ 45 ⇅ 165 tokens')
+  })
+
+  it('lot 15 : pont:modele_relais = ligne visible ; pied = modèle réel · fournisseur', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('modele_relais', {
+      texte: "GLM 5.3 n'a pas répondu (limite de débit). DeepSeek Flash prend le relais.",
+    })
+    const ligne = await screen.findByText(/prend le relais/)
+    expect(ligne.className).toContain('bloc-relais')
+    emettre('texte_delta', { texte: 'Réponse de secours' })
+    emettre('tour_fin', {
+      meta: {
+        repondu: true,
+        code_execute: false,
+        temps: 2,
+        modele: 'Auto',
+        modele_reel: 'auto/chat:free',
+        fournisseur: 'FreeAI',
+      },
+    })
+    // pied replié derrière « Données » (lot 14m) : texte complet en infobulle
+    expect(await screen.findByTitle(/auto\/chat:free · FreeAI · 2\.0s/)).toBeTruthy()
   })
 
   it('bloc de code markdown rendu avec coloration (pre>code) — au gel (tour_fin)', async () => {

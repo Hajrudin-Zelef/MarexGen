@@ -297,6 +297,29 @@ describe('formaterMeta (pied de page du CLI, spec §4.2)', () => {
     )
   })
 
+  it('lot 15 : modèle réel + fournisseur dans le pied', () => {
+    expect(
+      formaterMeta({
+        repondu: true,
+        code_execute: false,
+        temps: 2,
+        modele: 'Auto',
+        modele_reel: 'auto/chat:free',
+        fournisseur: 'FreeAI',
+      }),
+    ).toBe('↳ auto/chat:free · FreeAI · 2.0s')
+    // sans modèle réel : label · fournisseur
+    expect(
+      formaterMeta({
+        repondu: true,
+        code_execute: false,
+        temps: 2,
+        modele: 'DeepSeek Flash',
+        fournisseur: 'DeepSeek',
+      }),
+    ).toBe('↳ DeepSeek Flash · DeepSeek · 2.0s')
+  })
+
   it('champs absents → parties omises (comportement pied_de_page du CLI)', () => {
     expect(formaterMeta({ repondu: true, code_execute: false, temps: 12 })).toBe('↳ 12.0s')
     expect(
@@ -305,6 +328,24 @@ describe('formaterMeta (pied de page du CLI, spec §4.2)', () => {
   })
 })
 
+
+describe('modeleRelais (lot 15)', () => {
+  it('ligne discrète figée, hors console (pas un bloc sortie)', () => {
+    const etat = reduire(etatInitial(), tourDebut, {
+      type: 'modeleRelais',
+      texte: "GLM 5.3 n'a pas répondu (limite de débit). DeepSeek Flash prend le relais.",
+    })
+    const bloc = etat.blocs[etat.blocs.length - 1]
+    expect(bloc?.id.startsWith('relais-')).toBe(true)
+    expect(bloc?.fige).toBe(true)
+    expect(bloc?.contenu).toContain('prend le relais')
+  })
+
+  it('texte vide ignoré', () => {
+    const etat = etatInitial()
+    expect(scrollbackReducer(etat, { type: 'modeleRelais', texte: '' })).toBe(etat)
+  })
+})
 
 describe('chargerTranscript (lot rapidité)', () => {
   const transcript = [

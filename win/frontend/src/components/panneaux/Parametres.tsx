@@ -11,6 +11,7 @@ import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix,
 import ParametresActualites from './ParametresActualites'
 import ParametresMonPC from './ParametresMonPC'
 import ParametresPresence from './ParametresPresence'
+import ParametresFournisseurs from './ParametresFournisseurs'
 import './parametres.css'
 
 interface ParametresProps {
@@ -698,6 +699,13 @@ export default function Parametres({ parametres, surParametre, modeles, competen
           <section>
             <h3>API et Modèles</h3>
             <Note>
+              Deux modèles par fournisseur : eux seuls apparaissent dans le
+              sélecteur du chat, rangés par fournisseur. Les clés ne sont
+              jamais affichées (indice seulement).
+            </Note>
+            <ParametresFournisseurs parametres={parametres} surParametre={surParametre} />
+            <h4>Modèle prioritaire</h4>
+            <Note>
               Un fournisseur listé a sa clé configurée dans le coffre (jamais
               affichée). L’ordre d’essai suit les slots du pont : le prioritaire
               répond d’abord, les autres restent en secours.
@@ -709,6 +717,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 <section key={groupe.nom} className="groupe-fournisseur">
                   <h4 className="titre-fournisseur" style={{ color: groupe.couleur }}>
                     {groupe.nom.toUpperCase()}
+                    {groupe.local ? ' · SUR MON PC' : ''}
                   </h4>
                   <p className="detail-contexte">
                     {groupe.entrees.length} modèle{groupe.entrees.length > 1 ? 's' : ''} ·

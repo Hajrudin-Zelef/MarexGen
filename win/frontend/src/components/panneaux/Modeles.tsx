@@ -19,6 +19,10 @@ export interface Modele {
   fournisseur: string
   prioritaire: boolean
   raisonnement?: RaisonnementModele
+  // Lot 15 : identifiant du fournisseur (deepseek, ollama…) et IA
+  // locale (« Sur mon PC ») — optionnels, anciens payloads inchangés.
+  fournisseur_id?: string
+  local?: boolean
 }
 
 // PALETTE_PROVIDEURS : couleurs de distinction, fixes pour les fournisseurs
@@ -42,6 +46,7 @@ function couleurFournisseur(nom: string): string {
 export interface GroupeFournisseur {
   nom: string
   couleur: string
+  local?: boolean // lot 15 : IA « Sur mon PC »
   // index originaux dans la liste plate (sémantique set_model)
   entrees: Array<{ index: number; modele: Modele }>
 }
@@ -49,10 +54,18 @@ export interface GroupeFournisseur {
 export function grouper(modeles: Modele[]): GroupeFournisseur[] {
   const groupes = new Map<string, GroupeFournisseur>()
   modeles.forEach((modele, index) => {
-    let g = groupes.get(modele.fournisseur)
+    // Lot 15 : groupé par fournisseur_id quand le pont le donne
+    // (deux fournisseurs peuvent partager un nom affiché).
+    const cle = modele.fournisseur_id || modele.fournisseur
+    let g = groupes.get(cle)
     if (!g) {
-      g = { nom: modele.fournisseur, couleur: couleurFournisseur(modele.fournisseur), entrees: [] }
-      groupes.set(modele.fournisseur, g)
+      g = {
+        nom: modele.fournisseur,
+        couleur: couleurFournisseur(modele.fournisseur),
+        local: modele.local === true,
+        entrees: [],
+      }
+      groupes.set(cle, g)
     }
     g.entrees.push({ index, modele })
   })
@@ -81,6 +94,7 @@ export default function Modeles({ modeles, surChoisir }: ModelesProps) {
             style={{ color: groupe.couleur }}
           >
             {groupe.nom.toUpperCase()}
+            {groupe.local ? ' · SUR MON PC' : ''}
           </h4>
           <ul>
             {groupe.entrees.map(({ index, modele }) => (

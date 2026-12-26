@@ -25,6 +25,7 @@ sys.path.insert(0, str(RACINE / "src"))
 import agent_chat
 from bridge import SOUVENIRS_MAX_CHARS
 from bridge_sessions import Sessions
+from bridge_fournisseurs import fournisseurs_defaut
 from bridge_settings import Parametres
 from cryptography.fernet import InvalidToken
 from bridge import Pont as PontReel, boucle
@@ -833,10 +834,13 @@ def test_g5_list_models_lecture_pure_sans_mutation(pont):
     assert rep["name"] == "ok"
     assert rep["modeles"] == [
         {"label": "a-mini", "fournisseur": "Faux", "prioritaire": True,
+         "fournisseur_id": "", "local": False,
          "raisonnement": {"etat": "inconnu", "defaut": False}},
         {"label": "b-midi", "fournisseur": "Faux", "prioritaire": False,
+         "fournisseur_id": "", "local": False,
          "raisonnement": {"etat": "inconnu", "defaut": False}},
         {"label": "c-maxi", "fournisseur": "Faux", "prioritaire": False,
+         "fournisseur_id": "", "local": False,
          "raisonnement": {"etat": "inconnu", "defaut": False}},
     ]
     # lecture pure : aucun réordonnancement (contrairement à set_model)
@@ -1227,6 +1231,9 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "meta_ouverte": False,
         "raisonnement": {},
         "page_sans_fenetre": True,
+        "relais_modele": "relais",
+        "modele_documents": "",
+        "fournisseurs": fournisseurs_defaut(),
     }
 
 
@@ -4824,7 +4831,8 @@ def test_l14m_list_models_raisonnement_par_fournisseur(tmp_path):
     assert modeles[2]["raisonnement"] == {"etat": "reglable", "defaut": False}
     assert modeles[3]["raisonnement"] == {"etat": "aucun", "defaut": False}
     assert modeles[4]["raisonnement"] == {"etat": "inconnu", "defaut": False}
-    assert all(set(m) == {"label", "fournisseur", "prioritaire", "raisonnement"}
+    assert all(set(m) == {"label", "fournisseur", "prioritaire", "raisonnement",
+                          "fournisseur_id", "local"}
                for m in modeles)
     # Catalogue absent et sans cache → inconnu, sans lever.
     p2, emis2 = _pont_direct(tmp_path / "autre", catalogue_openrouter=None)

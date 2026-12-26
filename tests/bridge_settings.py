@@ -13,6 +13,7 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "src"))
 
+from bridge_fournisseurs import fournisseurs_defaut  # noqa: E402
 from bridge_settings import (  # noqa: E402
     CLES,
     Parametres,
@@ -131,6 +132,9 @@ def test_valeurs_valides_conservees():
         "meta_ouverte": False,
         "raisonnement": {},
         "page_sans_fenetre": True,
+        "relais_modele": "relais",
+        "modele_documents": "",
+        "fournisseurs": fournisseurs_defaut(),
     }
 
 

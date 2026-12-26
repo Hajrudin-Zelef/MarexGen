@@ -832,6 +832,7 @@ function classeActivite(bloc: Bloc): string {
   if (bloc.id.startsWith('erreur-')) return 'bloc-erreur'
   if (bloc.id.startsWith('refus-')) return 'bloc-refus'
   if (bloc.id.startsWith('crash-')) return 'bloc-crash'
+  if (bloc.id.startsWith('relais-')) return 'bloc-relais'
   return 'bloc-suite'
 }
 

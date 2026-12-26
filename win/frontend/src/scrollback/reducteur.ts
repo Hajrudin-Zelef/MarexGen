@@ -35,7 +35,9 @@ export interface MetaTour {
   repondu: boolean
   code_execute: boolean
   temps: number
-  modele?: string
+  modele?: string // label du modèle qui a répondu
+  modele_reel?: string // lot 15 : identifiant réel (auto → vrai modèle, si donné)
+  fournisseur?: string // lot 15 : fournisseur qui a vraiment répondu
   tokens_entree?: number
   tokens_sortie?: number
   tokens_total?: number
@@ -63,6 +65,7 @@ export type EvenementScrollback =
   | { type: 'statutEfface' }
   | { type: 'tourFin'; meta: MetaTour }
   | { type: 'suiteProposee' }
+  | { type: 'modeleRelais'; texte: string } // lot 15 : échec + relais, ligne discrète visible
   | { type: 'erreur'; message: string }
   | { type: 'refus'; message: string }
   | { type: 'crash'; tentative: number }
@@ -143,7 +146,17 @@ function blocFige(etat: EtatScrollback, prefixe: string, contenu: string): EtatS
 // pont ; champs absents → parties omises, dans le même ordre que le CLI.
 export function formaterMeta(meta: MetaTour): string {
   const parties: string[] = []
-  if (meta.modele) parties.push(meta.modele)
+  // Lot 15 : le pied dit qui a VRAIMENT répondu — identifiant réel si
+  // le fournisseur le donne (auto → vrai modèle), sinon le label,
+  // suivi du fournisseur (« auto/chat:free · FreeAI »).
+  const nomModele = meta.modele_reel || meta.modele
+  if (nomModele && meta.fournisseur && meta.fournisseur !== nomModele) {
+    parties.push(`${nomModele} · ${meta.fournisseur}`)
+  } else if (nomModele) {
+    parties.push(nomModele)
+  } else if (meta.fournisseur) {
+    parties.push(meta.fournisseur)
+  }
   parties.push(`${meta.temps.toFixed(1)}s`)
   if (meta.tokens_total !== undefined) {
     parties.push(`↑ ${meta.tokens_entree ?? 0} ↓ ${meta.tokens_sortie ?? 0} ⇅ ${meta.tokens_total} tokens`)
@@ -211,6 +224,12 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
         },
       ])
     }
+
+    case 'modeleRelais':
+      // Lot 15 : ligne discrète VISIBLE dans le chat (jamais dans la
+      // console repliée) — « X n'a pas répondu (…). Y prend le relais. »
+      if (!evenement.texte) return etat
+      return blocFige(etat, 'relais', evenement.texte)
 
     case 'suiteProposee':
       // v2.1 : l'agent propose « continuer ou non » — Task 10 ajoute les boutons.

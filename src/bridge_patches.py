@@ -32,6 +32,7 @@ import weakref
 
 import agent_chat
 from agent_chat import Rendu
+import bridge_fournisseurs
 import bridge_raisonnement
 from bridge_appels import avec_reprise
 from bridge_modeles import appliquer as appliquer_modeles
@@ -281,6 +282,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         "run_text_llm_corrige": agent_chat.run_text_llm_corrige,
         "parametres_slot": agent_chat.parametres_slot,
         "_flux_modele": agent_chat._flux_modele,
+        "fabriquer_completions": agent_chat.fabriquer_completions,
     }
 
     def proposer_suite_pont():
@@ -317,6 +319,14 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
 
     def parametres_slot_pont(slot):
         p = originaux["parametres_slot"](slot)
+        # Lot 15 : délai propre au fournisseur (IA locales surtout). Le
+        # chien de garde du flux est aligné dans flux_modele_pont.
+        # Redirections : aucune option litellm vérifiable ici (litellm
+        # absent de la machine de dev) — on n'envoie pas de paramètre non
+        # vérifié ; le client Tester, lui, refuse tout autre hôte.
+        delai = getattr(slot, "delai_regle", 0) or 0
+        if delai:
+            p["timeout"] = delai
         try:
             return bridge_raisonnement.appliquer_extra_body(
                 p, slot, etat_pont.get("raisonnement"),
@@ -352,7 +362,78 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
                 return valeur
         return ""
 
+    def _modele_reel_du_chunk(chunk, slot):
+        """Vrai modèle d'un morceau de flux : en-tête x-routed-via si
+        litellm l'expose (_hidden_params), sinon champ model."""
+        try:
+            caches = chunk.get("_hidden_params") if isinstance(chunk, dict) \
+                else getattr(chunk, "_hidden_params", None)
+            if isinstance(caches, dict):
+                for cle in ("additional_headers", "headers"):
+                    entetes = caches.get(cle)
+                    if isinstance(entetes, dict):
+                        for nom, valeur in entetes.items():
+                            if str(nom).lower() == "x-routed-via" and valeur:
+                                return str(valeur).strip()[:200]
+            modele = chunk.get("model") if isinstance(chunk, dict) \
+                else getattr(chunk, "model", None)
+            if isinstance(modele, str) and modele.strip():
+                return modele.strip()[:200]
+        except Exception:
+            pass
+        return ""
+
+    class _LitellmEcoute:
+        """litellm remplace le modèle rendu par celui demandé (« auto ») et ne
+        met pas les en-têtes HTTP dans les morceaux : on lit x-routed-via sur
+        la réponse elle-même."""
+
+        def __init__(self, vrai, slot):
+            self._vrai, self._slot = vrai, slot
+
+        def __getattr__(self, nom):
+            return getattr(self._vrai, nom)
+
+        def completion(self, *args, **kwargs):
+            reponse = self._vrai.completion(*args, **kwargs)
+            try:
+                sources = [getattr(reponse, "_response_headers", None)]
+                caches = getattr(reponse, "_hidden_params", None) or {}
+                sources += [caches.get("additional_headers"), caches.get("headers")]
+                for entetes in sources:
+                    for nom, valeur in dict(entetes or {}).items():
+                        if str(nom).lower().endswith("x-routed-via") and valeur:
+                            self._slot.modele_reel = str(valeur).strip()[:200]
+                            return reponse
+            except Exception:
+                pass
+            return reponse
+
+    def _verifier_contexte_local(params, slot):
+        """IA locale : si la consigne système seule dépasse la fenêtre
+        réglée, refuser avant l'envoi (jamais de demande coupée en
+        silence). L'historique, lui, est déjà ajusté par le backend."""
+        if not getattr(slot, "local", False):
+            return
+        contexte = int(getattr(slot, "contexte_regle", 0) or 0)
+        if not contexte:
+            return
+        messages = params.get("messages") or []
+        systeme = [m for m in messages
+                   if isinstance(m, dict) and m.get("role") == "system"]
+        estime_systeme = agent_chat.estimer_tokens(systeme)
+        estime_total = agent_chat.estimer_tokens(messages)
+        if estime_systeme > contexte or estime_total > contexte:
+            nom = bridge_fournisseurs.nom_fournisseur(
+                getattr(slot, "fournisseur_id", "")) or slot.fournisseur
+            raise bridge_fournisseurs.ContexteLocalTropLong(
+                f"La consigne de SAM (~{estime_systeme:,} tokens) ne tient "
+                f"pas dans la fenêtre réglée pour {nom} ({contexte:,} "
+                "tokens). Augmente la fenêtre de contexte du modèle local "
+                "dans API et Modèles, ou choisis un modèle en ligne.")
+
     def flux_modele_pont(litellm, params, slot, etat, **kwargs):
+        _verifier_contexte_local(params, slot)
         tour = etat_pont.get("raisonnement_tour")
         modele = f"{getattr(slot, 'fournisseur', '')}|{getattr(slot, 'label', '')}"
         separateur = ""
@@ -369,31 +450,70 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
                 tour["modele"] = modele
         except Exception:
             pass
-        for chunk in originaux["_flux_modele"](litellm, params, slot, etat, **kwargs):
-            try:
-                texte = _texte_raisonnement(chunk)
-                if texte and isinstance(tour, dict) and not tour.get("tronque"):
-                    if separateur:
-                        texte = separateur + texte
-                        separateur = ""
-                    if tour.get("debut") is None:
-                        tour["debut"] = time.monotonic()
-                    tour["fin"] = time.monotonic()
-                    place = 200_000 - len(tour.get("texte", ""))
-                    if len(texte) > place:
-                        texte = texte[:max(place, 0)] + "\n… suite non affichée"
-                        tour["tronque"] = True
-                    tour["texte"] = tour.get("texte", "") + texte
-                    throttle_raisonnement.ajouter(texte)
-            except Exception:
-                pass
-            yield chunk
+        # Lot 15 : première réponse lente admise pour les IA locales — le
+        # chien de garde du premier token suit le délai réglé du slot.
+        delai_regle = int(getattr(slot, "delai_regle", 0) or 0)
+        delai_avant = agent_chat.DELAI_PREMIER_TOKEN
+        if delai_regle > delai_avant:
+            agent_chat.DELAI_PREMIER_TOKEN = delai_regle
+        succes_note = False
+        slot.modele_reel = ""       # celui de l'appel précédent ne vaut plus
+        ecoute = _LitellmEcoute(litellm, slot)
+        try:
+            for chunk in originaux["_flux_modele"](ecoute, params, slot, etat, **kwargs):
+                reel = _modele_reel_du_chunk(chunk, slot)
+                if reel and reel != slot.label:
+                    slot.modele_reel = reel
+                reel = slot.modele_reel or reel
+                if not succes_note:
+                    succes_note = True
+                    noter = getattr(etat, "noter_succes", None)
+                    if callable(noter):
+                        noter(slot, reel)
+                try:
+                    texte = _texte_raisonnement(chunk)
+                    if texte and isinstance(tour, dict) and not tour.get("tronque"):
+                        if separateur:
+                            texte = separateur + texte
+                            separateur = ""
+                        if tour.get("debut") is None:
+                            tour["debut"] = time.monotonic()
+                        tour["fin"] = time.monotonic()
+                        place = 200_000 - len(tour.get("texte", ""))
+                        if len(texte) > place:
+                            texte = texte[:max(place, 0)] + "\n… suite non affichée"
+                            tour["tronque"] = True
+                        tour["texte"] = tour.get("texte", "") + texte
+                        throttle_raisonnement.ajouter(texte)
+                except Exception:
+                    pass
+                yield chunk
+        finally:
+            agent_chat.DELAI_PREMIER_TOKEN = delai_avant
         try:
             throttle_raisonnement.vider()
         except Exception:
             pass
 
     agent_chat._flux_modele = flux_modele_pont
+
+    # Lot 15 : si aucun modèle n'a répondu, le dire dans le chat (la ligne
+    # console du backend est repliée, donc invisible).
+    def fabriquer_completions_pont(etat, sortie):
+        completions = originaux["fabriquer_completions"](etat, sortie)
+
+        def completions_pont(**params):
+            try:
+                yield from completions(**params)
+            except agent_chat.AucunModele:
+                noter = getattr(etat, "noter_aucun_modele", None)
+                if callable(noter):
+                    noter()
+                raise
+
+        return completions_pont
+
+    agent_chat.fabriquer_completions = fabriquer_completions_pont
     restaurer_modeles = appliquer_modeles(agent_chat)   # slug OpenRouter 1214 + tarif
 
     def desappliquer():

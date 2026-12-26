@@ -1,0 +1,503 @@
+// Paramètres > API et Modèles (lot 15) : une carte par fournisseur,
+// « En ligne » puis « Sur mon PC ». L'état réel (clé, source, même URL)
+// vient du binding Go FournisseursEtat ; les réglages (actif, URL,
+// 2 modèles, contexte, délai) persistent via surParametre('fournisseurs').
+// La clé saisie part seulement vers le binding (DPAPI côté Go), n'est
+// jamais réaffichée : seul l'indice (4 derniers caractères au plus)
+// revient. Tester seulement au clic, jamais automatiquement.
+import { useEffect, useRef, useState } from 'react'
+import { app } from '../../wails'
+import type { FournisseurEtat, ResultatTestFournisseur } from '../../wails'
+import { FOURNISSEURS_DEFAUT, FOURNISSEURS_INFO, hoteDe, libelleEtatFournisseur } from '../../parametres'
+import type { FournisseurReglage, Parametres } from '../../parametres'
+
+interface Brouillon {
+  actif: boolean
+  url: string
+  modele1: string
+  modele2: string
+  contexte: number
+  delai: number
+}
+
+function formaterDuree(ms: number): string {
+  if (!ms) return '0 ms'
+  if (ms < 1000) return `${Math.round(ms)} ms`
+  return `${(ms / 1000).toFixed(1).replace('.', ',')} s`
+}
+
+function reglageDe(parametres: Parametres, id: string): FournisseurReglage {
+  const base = FOURNISSEURS_DEFAUT[id] as FournisseurReglage
+  const actuel = parametres.fournisseurs?.[id]
+  if (!actuel) return base
+  return {
+    actif: actuel.actif ?? base.actif,
+    url: actuel.url ?? base.url,
+    modeles: [actuel.modeles?.[0] ?? '', actuel.modeles?.[1] ?? ''],
+    contexte: actuel.contexte ?? base.contexte,
+    delai: actuel.delai ?? base.delai,
+  }
+}
+
+// État synthétisé hors binding (dev, tests, ancienne appli) : les
+// cartes restent utilisables depuis les réglages, sans inventer d'état
+// de clé.
+function etatsDepuisReglages(parametres: Parametres): FournisseurEtat[] {
+  const reglages = FOURNISSEURS_INFO.map((info) => ({ info, reglage: reglageDe(parametres, info.id) }))
+  return reglages.map(({ info, reglage }) => ({
+    id: info.id,
+    nom: info.nom,
+    groupe: info.groupe,
+    url: reglage.url,
+    modeles: reglage.modeles,
+    actif: reglage.actif,
+    etat: reglage.actif ? '' : 'eteint',
+    indice_cle: '',
+    source_cle: '',
+    meme_url:
+      reglage.actif &&
+      reglage.url.trim() !== '' &&
+      reglages.some(
+        (autre) =>
+          autre.info.id !== info.id &&
+          autre.reglage.actif &&
+          autre.reglage.url.trim() === reglage.url.trim(),
+      ),
+    contexte: reglage.contexte,
+    delai: reglage.delai,
+    message: '',
+  }))
+}
+
+function brouillonDe(etat: FournisseurEtat): Brouillon {
+  return {
+    actif: etat.actif,
+    url: etat.url ?? '',
+    modele1: etat.modeles?.[0] ?? '',
+    modele2: etat.modeles?.[1] ?? '',
+    contexte: etat.contexte ?? 0,
+    delai: etat.delai ?? 0,
+  }
+}
+
+interface ParametresFournisseursProps {
+  parametres: Parametres
+  surParametre: (cle: string, valeur: unknown) => void
+}
+
+export default function ParametresFournisseurs({ parametres, surParametre }: ParametresFournisseursProps) {
+  const [etats, setEtats] = useState<FournisseurEtat[] | null>(null)
+  const [brouillons, setBrouillons] = useState<Record<string, Brouillon>>({})
+  const [cles, setCles] = useState<Record<string, string>>({})
+  const [resultats, setResultats] = useState<Record<string, ResultatTestFournisseur>>({})
+  const [catalogues, setCatalogues] = useState<Record<string, string[]>>({})
+  const [messages, setMessages] = useState<Record<string, string>>({})
+  const [occupes, setOccupes] = useState<Record<string, boolean>>({})
+  // Paramètres au premier rendu seulement : les brouillons ne doivent
+  // pas être écrasés quand surParametre fait redescendre la prop.
+  const parametresInitiaux = useRef(parametres)
+
+  const chargerEtats = async (): Promise<FournisseurEtat[]> => {
+    const secours = etatsDepuisReglages(parametresInitiaux.current)
+    let recus: FournisseurEtat[] = []
+    try {
+      if (typeof app.FournisseursEtat === 'function') {
+        recus = (await app.FournisseursEtat()).fournisseurs ?? []
+      }
+    } catch {
+      recus = []
+    }
+    if (recus.length === 0) return secours
+    // Ordre d'affichage fixe ; un fournisseur absent de la réponse
+    // retombe sur ses réglages plutôt que de disparaître.
+    return FOURNISSEURS_INFO.map(
+      (info) => recus.find((f) => f.id === info.id) ?? (secours.find((f) => f.id === info.id) as FournisseurEtat),
+    )
+  }
+
+  useEffect(() => {
+    let vivant = true
+    void chargerEtats().then((liste) => {
+      if (!vivant) return
+      setEtats(liste)
+      setBrouillons(Object.fromEntries(liste.map((f) => [f.id, brouillonDe(f)])))
+    })
+    return () => {
+      vivant = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const message = (id: string, texte: string) =>
+    setMessages((p) => ({ ...p, [id]: texte }))
+  const occupe = (id: string, valeur: boolean) =>
+    setOccupes((p) => ({ ...p, [id]: valeur }))
+  const majBrouillon = (id: string, maj: Partial<Brouillon>) =>
+    setBrouillons((p) => ({ ...p, [id]: { ...(p[id] as Brouillon), ...maj } }))
+
+  async function enregistrer(etat: FournisseurEtat) {
+    const brouillon = brouillons[etat.id]
+    if (!brouillon) return
+    const cleSaisie = (cles[etat.id] ?? '').trim()
+    const url = brouillon.url.trim()
+    if (url && hoteDe(url) === null) {
+      message(etat.id, 'URL illisible : vérifie son écriture (https://… ou http://127.0.0.1:…).')
+      return
+    }
+    // Une clé ne part que vers l'URL de son fournisseur : si l'hôte
+    // change alors qu'une clé de l'appli existe, elle ne suit pas en
+    // silence — ressaisie exigée avant tout enregistrement.
+    const ancienHote = hoteDe(etat.url)
+    const nouvelHote = hoteDe(url)
+    if (
+      etat.source_cle === 'appli' &&
+      ancienHote &&
+      nouvelHote &&
+      ancienHote !== nouvelHote &&
+      !cleSaisie
+    ) {
+      message(
+        etat.id,
+        `L'hôte change (${ancienHote} → ${nouvelHote}) : la clé enregistrée dans l'appli ne sera pas envoyée au nouvel hôte. Ressaisis la clé pour ce nouvel hôte, puis Enregistrer.`,
+      )
+      return
+    }
+    occupe(etat.id, true)
+    try {
+      const base = { ...FOURNISSEURS_DEFAUT, ...(parametres.fournisseurs ?? {}) }
+      surParametre('fournisseurs', {
+        ...base,
+        [etat.id]: {
+          actif: brouillon.actif,
+          url,
+          modeles: [brouillon.modele1.trim(), brouillon.modele2.trim()],
+          contexte: brouillon.contexte,
+          delai: brouillon.delai,
+        } satisfies FournisseurReglage,
+      })
+      if (cleSaisie) {
+        const r = await app.FournisseurCleEnregistrer(
+          etat.id,
+          cleSaisie,
+          nouvelHote ?? hoteDe(FOURNISSEURS_DEFAUT[etat.id]?.url ?? '') ?? ancienHote ?? '',
+        )
+        setCles((p) => ({ ...p, [etat.id]: '' }))
+        if (!r.enregistree) {
+          message(etat.id, r.erreur ?? 'Réglages enregistrés, mais la clé a été refusée.')
+          return
+        }
+        setEtats((p) =>
+          (p ?? []).map((f) =>
+            f.id === etat.id ? { ...f, indice_cle: r.indice, source_cle: 'appli' as const } : f,
+          ),
+        )
+      }
+      setEtats((p) =>
+        (p ?? []).map((f) =>
+          f.id === etat.id
+            ? {
+                ...f,
+                actif: brouillon.actif,
+                url,
+                modeles: [brouillon.modele1.trim(), brouillon.modele2.trim()] as [string, string],
+                contexte: brouillon.contexte,
+                delai: brouillon.delai,
+              }
+            : f,
+        ),
+      )
+      message(etat.id, 'Enregistré.')
+    } finally {
+      occupe(etat.id, false)
+    }
+  }
+
+  async function tester(etat: FournisseurEtat) {
+    occupe(etat.id, true)
+    try {
+      const r = await app.FournisseurTester(etat.id)
+      setResultats((p) => ({ ...p, [etat.id]: r }))
+      if (r.catalogue.length > 0) {
+        setCatalogues((p) => ({ ...p, [etat.id]: r.catalogue }))
+      }
+    } finally {
+      occupe(etat.id, false)
+    }
+  }
+
+  async function revenirAuCoffre(etat: FournisseurEtat) {
+    occupe(etat.id, true)
+    try {
+      const r = await app.FournisseurCleSupprimer(etat.id)
+      if (r.erreur) {
+        message(etat.id, r.erreur)
+        return
+      }
+      // Relecture : l'indice affiché redevient celui du coffre.
+      const liste = await chargerEtats()
+      setEtats(liste)
+      message(etat.id, 'Clé de l’appli retirée : retour à la clé du coffre.')
+    } finally {
+      occupe(etat.id, false)
+    }
+  }
+
+  const relais = parametres.relais_modele === 'arret' ? 'arret' : 'relais'
+  const modeleDocuments = parametres.modele_documents ?? ''
+  // Modèles configurés (brouillons courants) pour « Modèle pour les
+  // documents » : valeur « fournisseur/modèle », sans effet pour
+  // l'instant (prêt pour le lot 18).
+  const optionsDocuments = FOURNISSEURS_INFO.flatMap((info) => {
+    const brouillon = brouillons[info.id]
+    const modeles = brouillon
+      ? [brouillon.modele1.trim(), brouillon.modele2.trim()]
+      : reglageDe(parametres, info.id).modeles
+    return modeles
+      .filter((m) => m !== '')
+      .map((m) => ({
+        valeur: `${info.id}/${m}`,
+        libelle: `${m} · ${info.nom}${info.groupe === 'pc' ? ' · Sur mon PC' : ''}`,
+      }))
+  })
+
+  const carte = (etat: FournisseurEtat) => {
+    const brouillon = brouillons[etat.id] ?? brouillonDe(etat)
+    const catalogue = catalogues[etat.id] ?? []
+    const resultat = resultats[etat.id]
+    const enCours = occupes[etat.id] === true
+    const modifie =
+      brouillon.actif !== etat.actif ||
+      brouillon.url.trim() !== (etat.url ?? '') ||
+      brouillon.modele1.trim() !== (etat.modeles?.[0] ?? '') ||
+      brouillon.modele2.trim() !== (etat.modeles?.[1] ?? '')
+    const memeUrlLocale =
+      brouillon.actif &&
+      brouillon.url.trim() !== '' &&
+      (etats ?? []).some(
+        (autre) =>
+          autre.id !== etat.id &&
+          (brouillons[autre.id]?.actif ?? autre.actif) &&
+          (brouillons[autre.id]?.url.trim() ?? autre.url) === brouillon.url.trim(),
+      )
+    return (
+      <div key={etat.id} className="fournisseur-carte" data-fournisseur={etat.id}>
+        <div className="fournisseur-tete">
+          <span className="parametres-label">{etat.nom}</span>
+          <span className="fournisseur-etat" data-etat={etat.etat}>
+            {libelleEtatFournisseur(etat.etat)}
+          </span>
+          <button
+            type="button"
+            className="parametres-bascule"
+            aria-pressed={brouillon.actif}
+            aria-label={`Activer ${etat.nom}`}
+            onClick={() => majBrouillon(etat.id, { actif: !brouillon.actif })}
+          >
+            {brouillon.actif ? 'Actif' : 'Éteint'}
+          </button>
+        </div>
+        {etat.message && <p className="parametres-note">{etat.message}</p>}
+        {(etat.meme_url || memeUrlLocale) && (
+          <p className="parametres-note" role="status">
+            Même URL qu’une autre IA activée : un seul serveur répondra sur cette adresse
+            (llama.cpp, Strata et Basalt partagent le port 8080 par défaut).
+          </p>
+        )}
+        <div className="parametres-champ">
+          <label className="parametres-label" htmlFor={`fourn-url-${etat.id}`}>
+            URL de base
+          </label>
+          <input
+            id={`fourn-url-${etat.id}`}
+            aria-label={`URL de ${etat.nom}`}
+            value={brouillon.url}
+            onChange={(e) => majBrouillon(etat.id, { url: e.target.value })}
+          />
+        </div>
+        <div className="parametres-champ">
+          <label className="parametres-label" htmlFor={`fourn-cle-${etat.id}`}>
+            {etat.indice_cle
+              ? `Clé ${etat.source_cle === 'coffre' ? 'du coffre' : 'de l’appli'} : ${etat.indice_cle}`
+              : etat.groupe === 'pc'
+                ? 'Clé (facultative)'
+                : 'Clé API'}
+          </label>
+          <input
+            id={`fourn-cle-${etat.id}`}
+            type="password"
+            autoComplete="off"
+            aria-label={`Clé de ${etat.nom}`}
+            placeholder={etat.indice_cle ? 'Nouvelle clé (vide = garder)' : 'Coller la clé'}
+            value={cles[etat.id] ?? ''}
+            onChange={(e) => setCles((p) => ({ ...p, [etat.id]: e.target.value }))}
+          />
+          {etat.source_cle === 'appli' && (
+            <button type="button" disabled={enCours} onClick={() => void revenirAuCoffre(etat)}>
+              Revenir à la clé du coffre
+            </button>
+          )}
+        </div>
+        {([1, 2] as const).map((rang) => (
+          <div className="parametres-champ" key={rang}>
+            <label className="parametres-label" htmlFor={`fourn-modele${rang}-${etat.id}`}>
+              Modèle {rang}
+            </label>
+            <input
+              id={`fourn-modele${rang}-${etat.id}`}
+              aria-label={`Modèle ${rang} de ${etat.nom}`}
+              list={catalogue.length > 0 ? `fourn-catalogue-${etat.id}` : undefined}
+              value={rang === 1 ? brouillon.modele1 : brouillon.modele2}
+              onChange={(e) =>
+                majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
+              }
+            />
+          </div>
+        ))}
+        {catalogue.length > 0 && (
+          <>
+            <datalist id={`fourn-catalogue-${etat.id}`}>
+              {catalogue.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+            <p className="parametres-note">
+              Catalogue lu au test : {catalogue.length} modèle{catalogue.length > 1 ? 's' : ''} —
+              choisis dans la liste ou saisis à la main.
+            </p>
+          </>
+        )}
+        {etat.groupe === 'pc' && (
+          <div className="fournisseur-nombres">
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor={`fourn-contexte-${etat.id}`}>
+                Contexte (jetons)
+              </label>
+              <input
+                id={`fourn-contexte-${etat.id}`}
+                type="number"
+                min={512}
+                step={512}
+                aria-label={`Contexte de ${etat.nom}`}
+                value={brouillon.contexte}
+                onChange={(e) => majBrouillon(etat.id, { contexte: Number(e.target.value) })}
+              />
+            </div>
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor={`fourn-delai-${etat.id}`}>
+                Délai max (secondes)
+              </label>
+              <input
+                id={`fourn-delai-${etat.id}`}
+                type="number"
+                min={5}
+                max={3600}
+                aria-label={`Délai de ${etat.nom}`}
+                value={brouillon.delai}
+                onChange={(e) => majBrouillon(etat.id, { delai: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+        )}
+        <div className="fournisseur-actions">
+          <button
+            type="button"
+            aria-label={`Tester ${etat.nom}`}
+            disabled={enCours}
+            onClick={() => void tester(etat)}
+          >
+            Tester
+          </button>
+          <button
+            type="button"
+            aria-label={`Enregistrer ${etat.nom}`}
+            disabled={enCours}
+            onClick={() => void enregistrer(etat)}
+          >
+            Enregistrer
+          </button>
+        </div>
+        {modifie && (
+          <p className="parametres-note">
+            Modifications non enregistrées : Tester porte sur la configuration enregistrée.
+          </p>
+        )}
+        {resultat && (
+          <p className="parametres-note" role="status">
+            Test : {libelleEtatFournisseur(resultat.etat)}
+            {resultat.message ? ` — ${resultat.message}` : ''}
+            {resultat.modele ? ` · Modèle : ${resultat.modele}` : ''}
+            {resultat.duree_ms ? ` · Durée : ${formaterDuree(resultat.duree_ms)}` : ''}
+          </p>
+        )}
+        {messages[etat.id] && (
+          <p className="parametres-note" role="alert">
+            {messages[etat.id]}
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="parametres-champ">
+        <span className="parametres-label">Si le modèle choisi échoue</span>
+        <div className="parametres-segments" role="group" aria-label="Si le modèle choisi échoue">
+          <button
+            type="button"
+            aria-pressed={relais === 'relais'}
+            onClick={() => surParametre('relais_modele', 'relais')}
+          >
+            Prendre le relais
+          </button>
+          <button
+            type="button"
+            aria-pressed={relais === 'arret'}
+            onClick={() => surParametre('relais_modele', 'arret')}
+          >
+            M’arrêter et me le dire
+          </button>
+        </div>
+        <p className="parametres-note">
+          En relais, un autre modèle répond et le chat le dit ; le modèle choisi reste choisi.
+          Une IA « Sur mon PC » ne prend jamais le relais toute seule.
+        </p>
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="modele-documents">
+          Modèle pour les documents
+        </label>
+        <select
+          id="modele-documents"
+          value={modeleDocuments}
+          onChange={(e) => surParametre('modele_documents', e.target.value)}
+        >
+          <option value="">Aucun (modèle du chat)</option>
+          {modeleDocuments && !optionsDocuments.some((o) => o.valeur === modeleDocuments) && (
+            <option value={modeleDocuments}>{modeleDocuments}</option>
+          )}
+          {optionsDocuments.map((o) => (
+            <option key={o.valeur} value={o.valeur}>
+              {o.libelle}
+            </option>
+          ))}
+        </select>
+        <p className="parametres-note">Enregistré pour plus tard, sans effet pour l’instant.</p>
+      </div>
+      {!etats ? (
+        <p className="panneau-vide">Chargement des fournisseurs…</p>
+      ) : (
+        <>
+          <h4>En ligne</h4>
+          {etats.filter((f) => f.groupe === 'ligne').map(carte)}
+          <h4>Sur mon PC</h4>
+          <p className="parametres-note">
+            IA locales éteintes par défaut : SAM ne les lance pas et ne les cherche pas au
+            démarrage. Une IA locale ne répond que si tu la choisis dans le sélecteur du chat.
+          </p>
+          {etats.filter((f) => f.groupe === 'pc').map(carte)}
+        </>
+      )}
+    </>
+  )
+}

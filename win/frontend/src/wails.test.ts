@@ -377,3 +377,40 @@ describe('lot 10 : surDepotFichiers', () => {
     expect(OnFileDropOff).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('lot 15 : fournisseurs (bindings et replis)', () => {
+  it('délègue aux bindings Go et normalise les champs absents', async () => {
+    const go = {
+      FournisseursEtat: vi.fn(async () => ({
+        fournisseurs: [{ id: 'freeai', nom: 'FreeAI', groupe: 'ligne', url: 'https://www.freeai.com/api/v1', modeles: ['auto/chat:free'], actif: true, etat: 'pret', meme_url: false, contexte: 0, delai: 0 }],
+      })),
+      FournisseurTester: vi.fn(async () => ({ fournisseur: 'freeai', etat: 'pret', message: 'ok', modele: 'auto/chat:free', duree_ms: 42 })),
+      FournisseurCleEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••abcd' })),
+      FournisseurCleSupprimer: vi.fn(async () => ({ enregistree: false })),
+    }
+    vi.stubGlobal('window', { go: { main: { App: go } }, runtime })
+    const etat = await app.FournisseursEtat()
+    expect(etat.fournisseurs[0]?.modeles).toEqual(['auto/chat:free', ''])
+    expect(etat.fournisseurs[0]?.indice_cle).toBe('')
+    const test = await app.FournisseurTester('freeai')
+    expect(test.catalogue).toEqual([])
+    expect(test.duree_ms).toBe(42)
+    await expect(app.FournisseurCleEnregistrer('freeai', 'cle-factice', 'www.freeai.com')).resolves.toEqual({
+      enregistree: true, indice: '••••abcd', erreur: undefined,
+    })
+    await expect(app.FournisseurCleSupprimer('freeai')).resolves.toEqual({
+      enregistree: false, erreur: undefined,
+    })
+  })
+
+  it('binding absent : replis sûrs, aucune clé prétendue enregistrée', async () => {
+    vi.stubGlobal('window', {})
+    await expect(app.FournisseursEtat()).resolves.toEqual({ fournisseurs: [] })
+    const test = await app.FournisseurTester('ollama')
+    expect(test.etat).toBe('injoignable')
+    expect(test.catalogue).toEqual([])
+    const cle = await app.FournisseurCleEnregistrer('ollama', 'cle-factice', '127.0.0.1')
+    expect(cle.enregistree).toBe(false)
+    await expect(app.FournisseurCleSupprimer('ollama')).resolves.toMatchObject({ enregistree: false })
+  })
+})

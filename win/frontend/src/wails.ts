@@ -11,7 +11,14 @@
 // `app` et `souscrire` lisent window À CHAQUE appel : les tests injectent
 // leurs doubles via vi.stubGlobal('window', …) et le code reste mince.
 
-import type { Parametres, PartageInfo, ResultatDictee, ResultatVocal, StatutDictee } from './parametres'
+import type {
+  GroupeFournisseurId,
+  Parametres,
+  PartageInfo,
+  ResultatDictee,
+  ResultatVocal,
+  StatutDictee,
+} from './parametres'
 import type { EtatActu } from './actualites'
 import {
   ETAT_GARDIEN_VIDE,
@@ -110,6 +117,40 @@ export interface EcranPageInfo {
   jeton: string
 }
 
+// Lot 15 : état d'un fournisseur d'IA (binding FournisseursEtat).
+// etat ∈ pret / cle_absente / cle_refusee / solde / limite /
+// injoignable / eteint (le front tolère les variantes d'écriture).
+// indice_cle : 4 derniers caractères au plus, jamais la clé.
+// source_cle : « appli » (saisie dans l'appli, prioritaire), « coffre »
+// ou « » (aucune). meme_url : une autre IA activée partage cette URL
+// (llama.cpp/Strata/Basalt : même port 8080 par défaut).
+export interface FournisseurEtat {
+  id: string
+  nom: string
+  groupe: GroupeFournisseurId
+  url: string
+  modeles: [string, string]
+  actif: boolean
+  etat: string
+  indice_cle: string
+  source_cle: 'appli' | 'coffre' | ''
+  meme_url: boolean
+  contexte: number
+  delai: number
+  message: string
+}
+
+// Lot 15 : résultat de FournisseurTester (catalogue lu + une très
+// courte demande au premier modèle, au clic seulement).
+export interface ResultatTestFournisseur {
+  fournisseur: string
+  etat: string
+  message: string
+  modele: string
+  duree_ms: number
+  catalogue: string[]
+}
+
 // Contrat des bindings exposés par win/app.go (noms et signatures exacts).
 interface AppWails {
   Authentifier(motDePasse: string): Promise<Reponse>
@@ -128,6 +169,11 @@ interface AppWails {
   MoteurSupprimer(nom: string): Promise<{ enregistree: boolean; erreur?: string }>
   MoteurTester(nom: string): Promise<{ moteur: string; statut: string; message: string }>
   MoteursStatut(): Promise<{ etat: Record<string, { cause?: string; fin?: number }> }>
+  // Lot 15 : fournisseurs d'IA (cartes du volet « API et Modèles »).
+  FournisseursEtat(): Promise<{ fournisseurs: FournisseurEtat[] }>
+  FournisseurTester(id: string): Promise<ResultatTestFournisseur>
+  FournisseurCleEnregistrer(id: string, cle: string, hote: string): Promise<{ enregistree: boolean; indice: string; erreur?: string }>
+  FournisseurCleSupprimer(id: string): Promise<{ enregistree: false; erreur?: string }>
   RelancerPont(): Promise<void>
   DefinirFocus(focus: boolean): Promise<void>
   BasculerCompact(compact: boolean): Promise<void>
@@ -298,6 +344,64 @@ export const app: AppWails = {
   MoteurSupprimer: (n) => bindings().MoteurSupprimer(n),
   MoteurTester: (n) => bindings().MoteurTester(n),
   MoteursStatut: () => bindings().MoteursStatut(),
+  // Lot 15 : hors Wails ou binding absent (ancienne appli, tests),
+  // replis sûrs — liste vide (l'écran retombe sur les défauts),
+  // test « injoignable » explicite, aucune clé prétendue enregistrée.
+  FournisseursEtat: async () => {
+    try {
+      const r = await bindings().FournisseursEtat()
+      const liste = Array.isArray(r?.fournisseurs) ? r.fournisseurs : []
+      return {
+        fournisseurs: liste.map((f) => ({
+          ...f,
+          modeles: [f.modeles?.[0] ?? '', f.modeles?.[1] ?? ''] as [string, string],
+          indice_cle: f.indice_cle ?? '',
+          source_cle: f.source_cle ?? '',
+          message: f.message ?? '',
+        })),
+      }
+    } catch {
+      return { fournisseurs: [] }
+    }
+  },
+  FournisseurTester: async (id) => {
+    try {
+      const r = await bindings().FournisseurTester(id)
+      return {
+        fournisseur: r?.fournisseur ?? id,
+        etat: r?.etat ?? 'injoignable',
+        message: r?.message ?? '',
+        modele: r?.modele ?? '',
+        duree_ms: r?.duree_ms ?? 0,
+        catalogue: Array.isArray(r?.catalogue) ? r.catalogue : [],
+      }
+    } catch {
+      return {
+        fournisseur: id,
+        etat: 'injoignable',
+        message: "Test impossible hors de l'application de bureau.",
+        modele: '',
+        duree_ms: 0,
+        catalogue: [],
+      }
+    }
+  },
+  FournisseurCleEnregistrer: async (id, cle, hote) => {
+    try {
+      const r = await bindings().FournisseurCleEnregistrer(id, cle, hote)
+      return { enregistree: Boolean(r?.enregistree), indice: r?.indice ?? '', erreur: r?.erreur }
+    } catch {
+      return { enregistree: false, indice: '', erreur: "Clé non enregistrée : l'application ne répond pas." }
+    }
+  },
+  FournisseurCleSupprimer: async (id) => {
+    try {
+      const r = await bindings().FournisseurCleSupprimer(id)
+      return { enregistree: false as const, erreur: r?.erreur }
+    } catch {
+      return { enregistree: false as const, erreur: "Retour au coffre impossible : l'application ne répond pas." }
+    }
+  },
   RelancerPont: () => bindings().RelancerPont(),
   DefinirFocus: (focus) => bindings().DefinirFocus(focus),
   BasculerCompact: (compact) => bindings().BasculerCompact(compact),

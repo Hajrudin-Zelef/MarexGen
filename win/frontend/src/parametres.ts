@@ -33,7 +33,143 @@ export interface Parametres {
   meta_ouverte?: boolean // lot 14m : ligne de méta dépliée (défaut non)
   raisonnement?: Record<string, boolean> // lot 14m : réglage par « Fournisseur|label »
   page_sans_fenetre?: boolean // lot 14d : lire les pages sans ouvrir de fenêtre (défaut oui)
+  // Lot 15 : fournisseurs et modèles d'IA.
+  relais_modele?: ModeRelaisModele // modèle choisi en échec : relais (défaut) ou arrêt
+  modele_documents?: string // lot 15 : « fournisseur/modèle », prêt pour le lot 18, sans effet
+  fournisseurs?: Record<string, FournisseurReglage> // par id (voir FOURNISSEURS_INFO)
 }
+
+// Lot 15 : « Si le modèle choisi échoue » — un autre modèle prend le
+// relais (dit dans le chat) ou SAM s'arrête et le dit.
+export type ModeRelaisModele = 'relais' | 'arret'
+
+export type GroupeFournisseurId = 'ligne' | 'pc'
+
+export interface FournisseurInfo {
+  id: string
+  nom: string
+  groupe: GroupeFournisseurId
+}
+
+// Lot 15 : les 10 fournisseurs, dans l'ordre d'affichage (et de relais
+// pour « En ligne » : les nouveaux après les actuels). Les IA locales
+// n'entrent jamais dans le relais automatique.
+export const FOURNISSEURS_INFO: FournisseurInfo[] = [
+  { id: 'deepseek', nom: 'DeepSeek', groupe: 'ligne' },
+  { id: 'openrouter', nom: 'OpenRouter', groupe: 'ligne' },
+  { id: 'opencode', nom: 'OpenCode Go', groupe: 'ligne' },
+  { id: 'freeai', nom: 'FreeAI', groupe: 'ligne' },
+  { id: 'freellmapi', nom: 'FreeLLMAPI', groupe: 'ligne' },
+  { id: 'llamacpp', nom: 'llama.cpp', groupe: 'pc' },
+  { id: 'ollama', nom: 'Ollama', groupe: 'pc' },
+  { id: 'lmstudio', nom: 'LM Studio', groupe: 'pc' },
+  { id: 'strata', nom: 'Strata', groupe: 'pc' },
+  { id: 'basalt', nom: 'Basalt', groupe: 'pc' },
+]
+
+// Réglage d'un fournisseur (miroir du dict « fournisseurs » du pont).
+// contexte/delai : fenêtre de contexte (jetons) et délai de première
+// réponse (secondes), réglables pour les IA locales ; 0 = défaut du
+// fournisseur (en ligne). La clé n'est JAMAIS ici : elle vit côté Go
+// (DPAPI) ou dans le coffre, le front ne voit que son indice.
+export interface FournisseurReglage {
+  actif: boolean
+  url: string
+  modeles: [string, string]
+  contexte: number
+  delai: number
+}
+
+// Défauts lot 15. DeepSeek/OpenRouter/OpenCode Go : URL et modèles
+// actuels repris par le pont sans perte (vides ici = inchangés, le
+// pont/Go fait foi via FournisseursEtat). IA locales éteintes.
+export const FOURNISSEURS_DEFAUT: Record<string, FournisseurReglage> = {
+  deepseek: { actif: true, url: '', modeles: ['', ''], contexte: 0, delai: 0 },
+  openrouter: { actif: true, url: '', modeles: ['', ''], contexte: 0, delai: 0 },
+  opencode: { actif: true, url: '', modeles: ['', ''], contexte: 0, delai: 0 },
+  freeai: {
+    actif: true,
+    url: 'https://www.freeai.com/api/v1',
+    modeles: ['auto/chat:free', 'auto/coding:free'],
+    contexte: 0,
+    delai: 0,
+  },
+  freellmapi: {
+    actif: true,
+    url: 'https://nevallm.neva-ci.pro/v1',
+    modeles: ['auto', ''],
+    contexte: 0,
+    delai: 0,
+  },
+  llamacpp: {
+    actif: false,
+    url: 'http://127.0.0.1:8080/v1',
+    modeles: ['', ''],
+    contexte: 8192,
+    delai: 180,
+  },
+  ollama: {
+    actif: false,
+    url: 'http://127.0.0.1:11434/v1',
+    modeles: ['', ''],
+    contexte: 8192,
+    delai: 180,
+  },
+  lmstudio: {
+    actif: false,
+    url: 'http://127.0.0.1:1234/v1',
+    modeles: ['', ''],
+    contexte: 8192,
+    delai: 180,
+  },
+  strata: {
+    actif: false,
+    url: 'http://127.0.0.1:8080/v1',
+    modeles: ['strata', ''],
+    contexte: 8192,
+    delai: 180,
+  },
+  basalt: {
+    actif: false,
+    url: 'http://127.0.0.1:8080/v1',
+    modeles: ['', ''],
+    contexte: 8192,
+    delai: 180,
+  },
+}
+
+// Libellés d'état du brief ; tolère les variantes d'écriture du pont/Go
+// (accents, tirets, codes HTTP) plutôt que d'afficher un code brut.
+export function libelleEtatFournisseur(etat: string): string {
+  const n = (etat ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[-\s]+/g, '_')
+  if (!n) return 'État inconnu'
+  if (n.includes('absent') || n.includes('manquant') || n.includes('sans_cle')) return 'Clé absente'
+  if (n.includes('refus') || n.includes('invalide') || n.includes('401')) return 'Clé refusée'
+  if (n.includes('solde') || n.includes('credit') || n.includes('402')) return 'Solde insuffisant'
+  if (n.includes('limite') || n.includes('quota') || n.includes('429')) return 'Limite atteinte'
+  if (n.includes('eteint') || n.includes('inactif') || n.includes('desactive')) return 'Éteint'
+  if (n.includes('injoignable') || n.includes('timeout') || n.includes('delai') || n.includes('erreur')) {
+    return 'Injoignable'
+  }
+  if (n.includes('pret') || n === 'ok' || n.includes('disponible')) return 'Prêt'
+  return etat
+}
+
+// Hôte d'une URL (sans port) ; null si illisible ou vide.
+export function hoteDe(url: string): string | null {
+  const propre = (url ?? '').trim()
+  if (!propre) return null
+  try {
+    return new URL(propre).hostname.toLowerCase()
+  } catch {
+    return null
+  }
+}
+
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
 export interface CacheInfo {
@@ -88,6 +224,9 @@ export const PARAMETRES_DEFAUT: Parametres = {
   meta_ouverte: false,
   raisonnement: {},
   page_sans_fenetre: true,
+  relais_modele: 'relais',
+  modele_documents: '',
+  fournisseurs: FOURNISSEURS_DEFAUT,
 }
 
 export interface PaletteInfo {
