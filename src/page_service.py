@@ -26,6 +26,17 @@ Protocole (contrat figé, les autres parties s'y branchent) :
     {"type":"etat","chargement":bool,"palier":"854x480",
      "img_s":30.0,"retard_ms":12,"jetees":3}
     {"type":"clic","x":0.5,"y":0.25}   (écho du clic, normalisé)
+    {"type":"adresse","url":"exemple.com/chemin"}  (domaine + chemin,
+     jamais les paramètres après ? ou #, 200 caractères au plus)
+    {"type":"curseur","x":0.5,"y":0.25,"ms":400}   (trajet du curseur)
+  Lot 14d-bis : quand un écran regarde, les actions sont montrées
+  (adresse écrite avant chargement, curseur vers l'élément, clic au
+  centre réel, frappe lettre par lettre, défilement doux en
+  requestAnimationFrame dans la page) ; le service n'envoie que le
+  point d'arrivée et la durée. Sans écran connecté, aucune attente
+  ajoutée : comportement d'origine exact. Au plus ~1,5 s ajoutée par
+  action ; l'animation ne fait jamais échouer l'action ; aucune
+  valeur tapée dans les messages écran ni dans les journaux.
   Client -> serveur : UN octet d'accusé par image reçue (tout frame
   binaire d'au moins un octet compte), ou un message texte JSON de
   contrôle : {"action":"palier_max","valeur":"854x480"} (ou l'indice
@@ -70,6 +81,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import shutil
 import signal
 import struct
@@ -96,9 +108,51 @@ CIBLE_IMG_S = 30.0
 MIN_IMG_S = 24.0
 RETARD_VISE_MS = 100.0
 FENETRE_DESCENTE = 0.8                  # descente décidée en < 1 s
+PAUSE_IMAGE_S = 0.25                    # au-delà : page immobile
 FLUIDE_MONTEE = 5.0                     # 5 s fluides avant de monter
 ATTENTE_APRES_DESCENTE = 10.0
 GUID_WS = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+# Lot 14d-bis : animation montrée à l'écran (seulement si un écran
+# regarde). Budget total ajouté par action : ~1,5 s au plus.
+ANIM_ADRESSE_S = 0.5              # laisser voir l'adresse s'écrire
+ANIM_CURSEUR_MS = 400             # trajet du curseur (cliquer)
+ANIM_CURSEUR_REMPLIR_MS = 350     # trajet du curseur (remplir)
+ANIM_CURSEUR_CORRECTION_MS = 180  # second trajet si l'élément a bougé
+ANIM_AMENER_MS = 450              # amener l'élément à l'écran (rAF)
+ANIM_DESCENTE_MS = 600            # descente douce après ouvrir
+ANIM_DEFILEMENT_MS = 600          # defiler en douceur (rAF)
+ANIM_BUDGET_S = 1.45              # plafond ajouté par action
+FRAPPE_MAX_S = 1.2                # frappe lettre par lettre, au plus
+FRAPPE_CARACTERES_MAX = 60        # au-delà : la fin d'un coup
+ADRESSE_MAX = 200
+TYPES_CHAMP_FRAPPE = (None, "", "text", "search", "email", "url",
+                      "tel", "number")
+
+
+def adresse_affichee(url):
+    """Adresse montrée à l'écran : domaine et chemin seulement, jamais
+    les paramètres après ? ou # (un jeton dans l'adresse ne doit
+    jamais partir vers l'écran), 200 caractères au plus."""
+    try:
+        morceaux = urllib.parse.urlsplit(str(url or ""))
+    except ValueError:
+        return ""
+    hote = morceaux.hostname or ""
+    if not hote:
+        return ""
+    try:
+        port = morceaux.port
+    except ValueError:
+        port = None
+    if port:
+        hote = f"{hote}:{port}"
+    # Un « ? » encodé (%3F) cache aussi des paramètres : coupé pareil.
+    chemin = re.split(r"[?#]", urllib.parse.unquote(morceaux.path or ""))[0]
+    if chemin == "/":
+        chemin = ""
+    texte = "".join(c for c in hote + chemin
+                    if c.isprintable() and c not in "?#")
+    return texte[:ADRESSE_MAX]
 
 
 def nom_palier(indice):
@@ -171,6 +225,17 @@ class RegulateurEcran:
         recentes = [t for t in self._livraisons
                     if t >= maintenant - FENETRE_DESCENTE]
         return len(recentes) / FENETRE_DESCENTE
+
+    def cadence_mouvement(self):
+        """img/s PENDANT le mouvement, ou None s'il y en a trop peu. Le
+        screencast n'émet qu'au changement : un silence est une page
+        immobile, pas une lenteur, et ne doit pas baisser la netteté."""
+        limite = self.horloge() - FENETRE_DESCENTE
+        t = [i for i in self._livraisons if i >= limite]
+        ecarts = [b - a for a, b in zip(t, t[1:]) if b - a <= PAUSE_IMAGE_S]
+        if len(ecarts) < 4:
+            return None
+        return len(ecarts) / max(sum(ecarts), 1e-6)
 
     def retard_ms(self):
         if not self._retards_ms:
@@ -247,8 +312,9 @@ class RegulateurEcran:
                     debit_efficace = fps_client
                 if retard_client > RETARD_VISE_MS or jetees_client >= 3:
                     sature = True
-        en_mouvement = debit_efficace >= 5
-        if (debit_efficace < MIN_IMG_S and (en_mouvement or sature)
+        cadence = self.cadence_mouvement()
+        lent = cadence is not None and cadence < MIN_IMG_S
+        if ((lent or (sature and debit_efficace < MIN_IMG_S))
                 and self.palier > 0 and not self.en_chargement
                 and self._livrees_depuis_grace >= 20
                 and maintenant >= self._pas_descente_avant):
@@ -400,6 +466,95 @@ _JS_EXTRACTION = r"""
 """
 
 
+# Animation dans la page (lot 14d-bis) : défilement en
+# requestAnimationFrame, jamais de petits sauts depuis Python, et
+# jamais de curseur/cercle ajouté dans la page du site (dessinés par
+# l'appli). window.__marexgenAnimStop coupe l'animation (Arrêter).
+_JS_DEFILEMENT = r"""
+const __defilerVers = async (x, y, ms) => {
+  const x0 = scrollX, y0 = scrollY, dx = x - x0, dy = y - y0;
+  if (!dx && !dy) return;
+  window.__marexgenAnimStop = false;
+  const ease = t => t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  const debut = performance.now();
+  await new Promise(resolve => {
+    const pas = maintenant => {
+      if (window.__marexgenAnimStop) return resolve();
+      const t = Math.min(1, (maintenant - debut) / ms);
+      scrollTo(x0 + dx * ease(t), y0 + dy * ease(t));
+      if (t < 1) requestAnimationFrame(pas); else resolve();
+    };
+    requestAnimationFrame(pas);
+  });
+};
+"""
+
+_JS_POSITION = r"""
+(n) => {
+  const el = document.querySelector(`[data-marexgen-n="${n}"]`);
+  if (!el || !el.isConnected) return null;
+  const r = el.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return null;
+  return {x: (r.left + r.width / 2) / innerWidth,
+          y: (r.top + r.height / 2) / innerHeight};
+}
+"""
+
+_JS_AMENER = r"""
+async ({n, ms}) => {
+""" + _JS_DEFILEMENT + r"""
+  window.__marexgenAnimStop = false;
+  const el = document.querySelector(`[data-marexgen-n="${n}"]`);
+  if (!el || !el.isConnected) return null;
+  const centre = () => {
+    const r = el.getBoundingClientRect();
+    return {r, x: (r.left + r.width / 2) / innerWidth,
+            y: (r.top + r.height / 2) / innerHeight};
+  };
+  const centreVisible = c => c.x >= 0 && c.x <= 1 && c.y >= 0 && c.y <= 1;
+  let c = centre();
+  if (!centreVisible(c)) {
+    await __defilerVers(scrollX + c.r.left + c.r.width / 2 - innerWidth / 2,
+                        scrollY + c.r.top + c.r.height / 2 - innerHeight / 2,
+                        ms);
+    if (!el.isConnected) return null;
+    c = centre();
+    if (!centreVisible(c)) {
+      // Conteneur défilant interne : le défilement de la fenêtre ne
+      // suffit pas, scrollIntoView doux prend le relais.
+      el.scrollIntoView({block: 'center', inline: 'center',
+                         behavior: 'smooth'});
+      let dernier = null, stable = 0;
+      const debut = performance.now();
+      while (performance.now() - debut < 400
+             && !window.__marexgenAnimStop) {
+        await new Promise(r => requestAnimationFrame(r));
+        if (!el.isConnected) return null;
+        const r = el.getBoundingClientRect();
+        const cle = r.left + ',' + r.top;
+        if (cle === dernier) { if (++stable >= 3) break; }
+        else { stable = 0; dernier = cle; }
+      }
+      c = centre();
+    }
+  }
+  if (!el.isConnected) return null;
+  return {x: c.x, y: c.y};
+}
+"""
+
+_JS_DESCENTE = r"""
+async ({fraction, ms}) => {
+""" + _JS_DEFILEMENT + r"""
+  const maxY = Math.max(0, document.documentElement.scrollHeight
+                           - innerHeight);
+  const cible = Math.min(scrollY + innerHeight * fraction, maxY);
+  await __defilerVers(scrollX, cible, ms);
+  return scrollY;
+}
+"""
+
+
 async def _lancer_contexte(playwright, profil, executable_test=None,
                            arguments_test=None, port_filtre=0):
     """chrome -> msedge -> chromium Playwright. Rend (contexte, canal).
@@ -436,7 +591,10 @@ class NavigateurPlaywright:
     ouvrir(url)->statut, instantane(), cliquer(n), remplir(n, texte),
     defiler(), retour()->bool, clic(x, y), annuler(), fermer(),
     demarrer_ecran(rappel), changer_palier(i), arreter_ecran(),
-    dernier_statut, en_chargement, url_actuelle()."""
+    dernier_statut, en_chargement, url_actuelle().
+    Animation écran (lot 14d-bis, optionnelle pour les faux
+    navigateurs de test) : position_element(n, amener)->(x, y)|None,
+    descente_douce(), defiler_doux(), taper(n, texte, budget_s)."""
 
     def __init__(self, resolveur=None, autoriser_local_test=False,
                  executable_test=None, arguments_test=None,
@@ -665,8 +823,13 @@ class NavigateurPlaywright:
             return ErreurPage("Site introuvable : le nom ne répond pas.")
         if "Timeout" in message or "timeout" in message:
             return ErreurPage("Le site met trop de temps à répondre.")
+        # Jamais de paramètres d'adresse (jeton éventuel) dans le
+        # message rendu ni dans un journal.
+        propre = message.splitlines()[0]
+        for separateur in ("?", "#"):
+            propre = propre.split(separateur)[0]
         return ErreurPage("La page n'a pas pu s'ouvrir : "
-                          + message.splitlines()[0][:200])
+                          + propre[:200])
 
     async def instantane(self):
         if self._page is None:
@@ -714,6 +877,88 @@ class NavigateurPlaywright:
             "() => window.scrollBy(0, Math.floor(window.innerHeight * 0.9))")
         await asyncio.sleep(0.3)
 
+    # -- animation montrée à l'écran (lot 14d-bis)
+    async def position_element(self, numero, amener=False):
+        """Centre réel de l'élément, normalisé 0..1, ou None si
+        l'élément a disparu (page remplacée pendant le trajet).
+        amener=True : défilement doux (rAF) pour le mettre à l'écran
+        d'abord. Ne lève jamais (hors annulation) : l'animation ne
+        doit pas faire échouer l'action."""
+        if self._page is None:
+            return None
+        try:
+            if amener:
+                resultat = await asyncio.wait_for(
+                    self._page.evaluate(
+                        _JS_AMENER, {"n": numero, "ms": ANIM_AMENER_MS}),
+                    timeout=ANIM_AMENER_MS / 1000 + 0.8)
+            else:
+                resultat = await asyncio.wait_for(
+                    self._page.evaluate(_JS_POSITION, numero), timeout=1.0)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return None
+        if not resultat:
+            return None
+        try:
+            x, y = float(resultat["x"]), float(resultat["y"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        return (min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0))
+
+    async def descente_douce(self, fraction=0.9, ms=ANIM_DESCENTE_MS):
+        """Descente douce d'environ un écran, animée en rAF dans la
+        page. Échec silencieux : l'action continue normalement."""
+        if self._page is None:
+            return
+        try:
+            await asyncio.wait_for(
+                self._page.evaluate(
+                    _JS_DESCENTE, {"fraction": fraction, "ms": ms}),
+                timeout=ms / 1000 + 0.8)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass
+
+    async def defiler_doux(self):
+        await self.descente_douce(0.9, ANIM_DEFILEMENT_MS)
+
+    async def taper(self, numero, texte, budget_s):
+        """Clic réel sur le champ, champ vidé, frappe lettre par
+        lettre dans le budget (au-delà de 60 caractères, la fin d'un
+        coup). Valeur finale vérifiée : si elle n'est pas exactement
+        celle demandée, repli sur fill. La valeur tapée ne part ni
+        vers l'écran ni dans un journal."""
+        selecteur = f'[data-marexgen-n="{numero}"]'
+        try:
+            await self._page.click(selecteur, timeout=3000)
+            await self._page.fill(selecteur, "", timeout=3000)
+            a_taper = texte[:FRAPPE_CARACTERES_MAX]
+            reste = texte[FRAPPE_CARACTERES_MAX:]
+            if a_taper:
+                delai = min(0.07, budget_s / len(a_taper)) \
+                    if budget_s > 0 else 0.0
+                for indice, caractere in enumerate(a_taper):
+                    await self._page.keyboard.insert_text(caractere)
+                    if delai and indice + 1 < len(a_taper):
+                        await asyncio.sleep(delai)
+            if reste:
+                await self._page.keyboard.insert_text(reste)
+            valeur = await self._page.evaluate(
+                """(n) => { const el = document.querySelector(
+                       `[data-marexgen-n="${n}"]`);
+                     return el ? (el.value ?? el.textContent ?? "") : ""; }""",
+                numero)
+            if valeur == texte:
+                return
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            pass                    # repli fill ci-dessous
+        await self.remplir(numero, texte)
+
     async def retour(self):
         self.dernier_blocage = None
         self.en_chargement = True
@@ -742,7 +987,9 @@ class NavigateurPlaywright:
             return
         try:
             await asyncio.wait_for(
-                self._page.evaluate("() => window.stop()"), timeout=2)
+                self._page.evaluate(
+                    "() => { window.__marexgenAnimStop = true;"
+                    " window.stop(); }"), timeout=2)
         except Exception:
             ancienne, self._page = self._page, None
             await self._fermer_sans_bruit(ancienne)
@@ -854,6 +1101,7 @@ class ServicePage:
         self._boucle = None
         self._taches = set()
         self._dernier_etat_envoye = None
+        self._adresse_envoyee = None    # dernière adresse montrée
 
     # -- cycle de vie
     async def demarrer(self):
@@ -1130,12 +1378,81 @@ class ServicePage:
             prefixe = "Fin de la page : dernière partie du texte."
         return formater_page(page, prefixe, self.partie_lue), page
 
+    # -- animation montrée à l'écran (lot 14d-bis)
+    def _ecran_present(self):
+        return self.client_ecran is not None
+
+    async def _envoyer_adresse(self, url):
+        """Adresse (domaine + chemin, sans paramètres) vers l'écran,
+        seulement si elle change. Sans écran : rien. Rend True si un
+        message est parti."""
+        if not self._ecran_present():
+            return False
+        affichee = adresse_affichee(url)
+        if not affichee or affichee == self._adresse_envoyee:
+            return False
+        self._adresse_envoyee = affichee
+        await self._envoyer_texte_ecran(
+            {"type": "adresse", "url": affichee})
+        return True
+
+    async def _trajet_curseur(self, numero, ms, debut):
+        """Amène l'élément à l'écran en douceur, envoie le curseur
+        (point d'arrivée + durée seulement), attend la fin du trajet,
+        recalcule la position juste avant le clic. Rend le point
+        recalculé, ou None si l'animation est impossible (élément
+        disparu, page remplacée, écran parti) : l'action continue
+        alors normalement. Annulation (Arrêter) propagée."""
+        position = getattr(self.navigateur, "position_element", None)
+        if position is None or not self._ecran_present():
+            return None
+        try:
+            point = await position(numero, amener=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            return None
+        if point is None or not self._ecran_present():
+            return None
+        await self._envoyer_texte_ecran(
+            {"type": "curseur", "x": point[0], "y": point[1], "ms": ms})
+        await asyncio.sleep(ms / 1000)
+        for _ in range(2):
+            if not self._ecran_present():
+                return point
+            try:
+                nouveau = await position(numero, amener=False)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                return point
+            if nouveau is None:
+                return None         # page remplacée pendant le trajet
+            ecart = ((nouveau[0] - point[0]) ** 2
+                     + (nouveau[1] - point[1]) ** 2) ** 0.5
+            point = nouveau
+            if ecart <= 0.005:      # ~5 px : le curseur y est déjà
+                break
+            if time.monotonic() - debut > ANIM_BUDGET_S - 0.3:
+                break               # budget : clic au point recalculé
+            # L'élément a bougé : petit trajet de correction.
+            await self._envoyer_texte_ecran(
+                {"type": "curseur", "x": point[0], "y": point[1],
+                 "ms": ANIM_CURSEUR_CORRECTION_MS})
+            await asyncio.sleep(ANIM_CURSEUR_CORRECTION_MS / 1000)
+        return point
+
     async def _faire(self, action, demande):
         nav = self.navigateur
         if action == "ouvrir":
             url = secu.valider_url(
                 demande.get("url"), resolveur=self.resolveur,
                 autoriser_local_test=self.autoriser_local_test)
+            if self._ecran_present():
+                # L'adresse s'écrit à l'écran avant le chargement
+                # (attente seulement si elle change vraiment).
+                if await self._envoyer_adresse(url):
+                    await asyncio.sleep(ANIM_ADRESSE_S)
             await self._signaler_chargement(True)
             try:
                 await nav.ouvrir(url)
@@ -1148,6 +1465,16 @@ class ServicePage:
                 secu.valider_url(
                     finale, resolveur=self.resolveur,
                     autoriser_local_test=self.autoriser_local_test)
+            if self._ecran_present():       # souvent branché entre-temps
+                await self._envoyer_adresse(finale)
+                descente = getattr(nav, "descente_douce", None)
+                if descente is not None:
+                    try:
+                        await descente()
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        pass        # l'animation ne casse pas l'action
             return await self._lire_page("Page ouverte.")
         if action == "lire":
             return await self._lire_page()
@@ -1161,11 +1488,42 @@ class ServicePage:
             numero = self._resoudre_cible(cible, page)
             libelle = next((e.get("libelle") for e in page["elements"]
                             if e["n"] == numero), "")
+            ecran = self._ecran_present()
+            if ecran:
+                debut = time.monotonic()
+                point = await self._trajet_curseur(
+                    numero, ANIM_CURSEUR_MS, debut)
+                if point is None and \
+                        time.monotonic() - debut < ANIM_BUDGET_S - 0.5:
+                    # Page remplacée / élément disparu pendant le
+                    # trajet : relire et re-résoudre une fois (même
+                    # libellé exigé), puis nouveau trajet court.
+                    # La relecture renumérote la page : si ce n'est plus le
+                    # même élément, cliquer l'ancien numéro viserait un
+                    # AUTRE bouton, jamais accordé. On refuse.
+                    avant = next((e for e in page["elements"]
+                                  if e["n"] == numero), {})
+                    page = await nav.instantane()
+                    numero2 = self._resoudre_cible(cible, page)
+                    apres = next((e for e in page["elements"]
+                                  if e["n"] == numero2), {})
+                    if any(avant.get(c) != apres.get(c)
+                           for c in ("libelle", "genre", "href")):
+                        raise ErreurPage("La page a changé avant le clic : "
+                                         "relis la page.")
+                    numero = numero2
+                    point = await self._trajet_curseur(
+                        numero, ANIM_CURSEUR_CORRECTION_MS, debut)
+                if point is not None:
+                    await self._envoyer_texte_ecran(
+                        {"type": "clic", "x": point[0], "y": point[1]})
             await self._signaler_chargement(True)
             try:
                 await nav.cliquer(numero)
             finally:
                 await self._signaler_chargement(False)
+            if ecran:
+                await self._envoyer_adresse(nav.url_actuelle())
             return await self._lire_page(f"Cliqué : [{numero}] {libelle}")
         if action == "remplir":
             try:
@@ -1179,6 +1537,7 @@ class ServicePage:
             if element is None:
                 raise ErreurPage(f"Champ [{numero}] introuvable : "
                                  "relis la page.")
+            # Refus sensible AVANT toute animation ou frappe.
             if secu.champ_sensible(element.get("type"),
                                    element.get("autocomplete"),
                                    element.get("nom"), element.get("libelle")):
@@ -1186,13 +1545,66 @@ class ServicePage:
                     f"Champ [{numero}] refusé : mot de passe ou carte "
                     "bancaire, jamais rempli par SAM. "
                     "L'utilisateur le saisit lui-même.")
+            taper = getattr(nav, "taper", None)
+            if (self._ecran_present() and taper is not None
+                    and element.get("type") in TYPES_CHAMP_FRAPPE
+                    and not any(c in texte for c in "\n\r\t")):
+                debut = time.monotonic()
+                point = await self._trajet_curseur(
+                    numero, ANIM_CURSEUR_REMPLIR_MS, debut)
+                if point is None and \
+                        time.monotonic() - debut < ANIM_BUDGET_S - 0.5:
+                    # Page remplacée pendant le trajet : relire,
+                    # re-vérifier identité et sensibilité du champ
+                    # avant toute frappe.
+                    page = await nav.instantane()
+                    element2 = next((e for e in page["elements"]
+                                     if e["n"] == numero), None)
+                    if element2 is None or \
+                            element2.get("libelle") != element.get("libelle") \
+                            or element2.get("type") != element.get("type") \
+                            or element2.get("nom") != element.get("nom"):
+                        raise ErreurPage(
+                            f"Champ [{numero}] introuvable : "
+                            "relis la page.")
+                    if secu.champ_sensible(
+                            element2.get("type"),
+                            element2.get("autocomplete"),
+                            element2.get("nom"), element2.get("libelle")):
+                        raise ErreurPage(
+                            f"Champ [{numero}] refusé : mot de passe ou "
+                            "carte bancaire, jamais rempli par SAM. "
+                            "L'utilisateur le saisit lui-même.")
+                    element = element2
+                    point = await self._trajet_curseur(
+                        numero, ANIM_CURSEUR_CORRECTION_MS, debut)
+                if point is not None:
+                    await self._envoyer_texte_ecran(
+                        {"type": "clic", "x": point[0], "y": point[1]})
+                    budget = min(FRAPPE_MAX_S, max(
+                        0.15, ANIM_BUDGET_S - (time.monotonic() - debut)))
+                    # Frappe volontairement lente : pas une saturation.
+                    self.regulateur.suspendre_descente(budget + 1.0)
+                    await taper(numero, texte, budget)
+                    return (f"Champ [{numero}] "
+                            f"{element.get('libelle') or ''} rempli.", page)
             await nav.remplir(numero, texte)
             return (f"Champ [{numero}] {element.get('libelle') or ''} "
                     "rempli.", page)
         if action == "defiler":
-            await nav.defiler()
+            defiler_doux = getattr(nav, "defiler_doux", None)
+            if self._ecran_present() and defiler_doux is not None:
+                try:
+                    await defiler_doux()
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    await nav.defiler()
+            else:
+                await nav.defiler()
             return await self._lire_page("Page défilée.", suite=True)
         if action == "retour":
+            ecran = self._ecran_present()
             await self._signaler_chargement(True)
             try:
                 revenu = await nav.retour()
@@ -1200,6 +1612,8 @@ class ServicePage:
                 await self._signaler_chargement(False)
             if not revenu:
                 raise ErreurPage("Pas de page précédente.")
+            if ecran:
+                await self._envoyer_adresse(nav.url_actuelle())
             return await self._lire_page("Retour à la page précédente.")
         if action == "clic":
             try:
@@ -1208,9 +1622,14 @@ class ServicePage:
                 raise ErreurPage("Coordonnées de clic illisibles.")
             if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
                 raise ErreurPage("Coordonnées de clic hors de l'écran.")
+            ecran = self._ecran_present()
+            if ecran:
+                # Cercle au moment réel du clic, juste avant lui.
+                await self._envoyer_texte_ecran(
+                    {"type": "clic", "x": x, "y": y})
             await nav.clic(x, y)
-            await self._envoyer_texte_ecran(
-                {"type": "clic", "x": x, "y": y})
+            if ecran:
+                await self._envoyer_adresse(nav.url_actuelle())
             return await self._lire_page("Clic fait.")
         raise ErreurPage(f"Action inconnue : {action or '(vide)'}.")
 
@@ -1440,6 +1859,7 @@ class ServicePage:
                 pass
         client = ClientEcran(ecrivain)
         self.client_ecran = client
+        self._adresse_envoyee = None    # nouvel écran : tout renvoyer
         self.regulateur.suspendre_descente(1.5)
         self.derniere_activite = time.monotonic()
         self.regulateur.pause = False
@@ -1451,11 +1871,15 @@ class ServicePage:
                 {"type": "etat", "chargement": False,
                  "erreur": str(exc), **self.regulateur.stats()})
         await self._envoyer_etat(force=True)
+        # Barre d'adresse à jour dès la connexion, même en pleine
+        # session (domaine + chemin seulement).
+        await self._envoyer_adresse(self.navigateur.url_actuelle())
         try:
             await self._boucle_ws(lecteur, client)
         finally:
             if self.client_ecran is client:
                 self.client_ecran = None
+                self._adresse_envoyee = None
                 # Plus de client : screencast arrêté (bloc replié,
                 # fenêtre cachée, front fermé).
                 try:

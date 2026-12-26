@@ -53,6 +53,11 @@ class FauxNavigateur:
         self.rappel_image = None
         self.palier = None
         self.ecran_arrete = False
+        # Lot 14d-bis : animation enregistrée (jamais appelée sans écran)
+        self.animations = []
+        self.journal = []
+        self.positions = {}             # numero -> (x, y) ou [points...]
+        self.positions_absentes = set()
 
     def url_actuelle(self):
         return self.url
@@ -61,6 +66,7 @@ class FauxNavigateur:
         return self.pages[self.url]
 
     async def ouvrir(self, url):
+        self.journal.append("ouvrir")
         if self.lenteur:
             await asyncio.sleep(self.lenteur)
         self.historique.append(self.url)
@@ -76,6 +82,7 @@ class FauxNavigateur:
         return page
 
     async def cliquer(self, numero):
+        self.journal.append("cliquer")
         self.clics.append(numero)
         element = next(e for e in self._page()["elements"]
                        if e["n"] == numero)
@@ -85,10 +92,32 @@ class FauxNavigateur:
             self.dernier_statut = self._page()["statut"]
 
     async def remplir(self, numero, texte):
+        self.journal.append("remplir")
         self.remplis.append((numero, texte))
 
     async def defiler(self):
-        pass
+        self.journal.append("defiler")
+
+    async def position_element(self, numero, amener=False):
+        self.animations.append(("position", numero, amener))
+        if numero in self.positions_absentes:
+            return None
+        point = self.positions.get(numero, (0.5, 0.25))
+        if isinstance(point, list):
+            return point.pop(0) if len(point) > 1 else point[0]
+        return point
+
+    async def descente_douce(self, fraction=0.9, ms=600):
+        self.animations.append(("descente", fraction, ms))
+
+    async def defiler_doux(self):
+        self.animations.append(("defiler_doux",))
+        self.journal.append("defiler_doux")
+
+    async def taper(self, numero, texte, budget_s):
+        self.animations.append(("taper", numero, budget_s))
+        self.journal.append("taper")
+        self.remplis.append((numero, texte))
 
     async def retour(self):
         if not self.historique or self.historique[-1] == "about:blank":
@@ -660,3 +689,590 @@ def test_texte_d_abord_puis_suite_par_defiler():
         assert "[100] champ : Rechercher" in rendu      # le champ avant les menus
         assert ("page.py defiler" in rendu) == (i < 2)
     assert "partie" not in svc.formater_page({"titre": "Vide", "elements": []})
+
+
+# ── lot 14d-bis : voir naviguer en direct ───────────────────────────────────
+class CollecteurEcran:
+    """Lit les frames du WebSocket écran dans un fil, accuse chaque
+    image (un octet) et garde les messages texte JSON."""
+
+    def __init__(self, client):
+        self.client = client
+        self.messages = []
+        self.images = 0
+        self._stop = threading.Event()
+        self._fil = threading.Thread(target=self._lire, daemon=True)
+
+    def __enter__(self):
+        self._fil.start()
+        return self
+
+    def __exit__(self, *_):
+        self._stop.set()
+        self._fil.join(timeout=3)
+
+    def _lire(self):
+        while not self._stop.is_set():
+            try:
+                opcode, charge = self.client.lire_frame(delai=0.3)
+            except (socket.timeout, TimeoutError):
+                continue
+            except Exception:
+                return
+            if opcode == 0x2:
+                self.images += 1
+                try:
+                    self.client.envoyer(0x2, b"\x01")
+                except Exception:
+                    return
+            elif opcode == 0x1:
+                try:
+                    self.messages.append(json.loads(charge.decode()))
+                except ValueError:
+                    pass
+
+    def types(self, depuis=0):
+        return [m["type"] for m in self.messages[depuis:]
+                if m.get("type") in ("adresse", "curseur", "clic")]
+
+    def attendre(self, condition, delai=5):
+        limite = time.time() + delai
+        while time.time() < limite:
+            if condition(self.messages):
+                return True
+            time.sleep(0.02)
+        return condition(self.messages)
+
+
+def test_adresse_affichee_sans_parametres():
+    assert svc.adresse_affichee(
+        "https://fr.wikipedia.org/wiki/S%C3%A9n%C3%A9gal?x=1#y") == \
+        "fr.wikipedia.org/wiki/Sénégal"
+    assert svc.adresse_affichee(
+        "https://exemple.com/chemin?token=secret#frag") == \
+        "exemple.com/chemin"
+    assert svc.adresse_affichee("https://exemple.com/") == "exemple.com"
+    assert svc.adresse_affichee("https://exemple.com:8443/a") == \
+        "exemple.com:8443/a"
+    longue = svc.adresse_affichee("https://exemple.com/" + "a" * 300)
+    assert len(longue) == 200 and "?" not in longue
+    assert svc.adresse_affichee("about:blank") == ""
+    assert svc.adresse_affichee("") == ""
+
+
+def test_ecran_messages_ordre_et_valeur_jamais_envoyee(tmp_path):
+    with ServiceEnThread(tmp_path) as s:
+        client = ClientWS(s.service.port)
+        assert client.statut == 101
+        with CollecteurEcran(client) as ecran:
+            _c, corps = s.action({"action": "ouvrir",
+                                  "url": "https://exemple.com/"})
+            assert corps["ok"]
+            _c, corps = s.action({"action": "remplir", "numero": 2,
+                                  "texte": "valeur-a-ne-pas-montrer"})
+            assert corps["ok"]
+            _c, corps = s.action({"action": "cliquer", "cible": "5"})
+            assert corps["ok"]
+            _c, corps = s.action({"action": "defiler"})
+            assert corps["ok"]
+            assert ecran.attendre(
+                lambda ms: ecran.types() == ["adresse", "curseur", "clic",
+                                             "curseur", "clic"])
+            adresses = [m for m in ecran.messages
+                        if m.get("type") == "adresse"]
+            assert adresses == [{"type": "adresse",
+                                 "url": "exemple.com"}]
+            curseurs = [m for m in ecran.messages
+                        if m.get("type") == "curseur"]
+            assert all(0 <= m["x"] <= 1 and 0 <= m["y"] <= 1
+                       and m["ms"] > 0 for m in curseurs)
+            # La valeur tapée ne part jamais vers l'écran.
+            assert "valeur-a-ne-pas-montrer" not in json.dumps(
+                ecran.messages)
+            # Ordre réel : adresse avant chargement, taper après le
+            # trajet, défilement doux (pas le saut).
+            assert s.navigateur.journal == ["ouvrir", "taper", "cliquer",
+                                            "defiler_doux"]
+            assert ("descente", 0.9, 600) in s.navigateur.animations
+        client.fermer()
+
+
+def _sequence_actions(s):
+    debut = time.monotonic()
+    assert s.action({"action": "ouvrir",
+                     "url": "https://exemple.com/"})[1]["ok"]
+    assert s.action({"action": "remplir", "numero": 2,
+                     "texte": "bonjour"})[1]["ok"]
+    assert s.action({"action": "cliquer", "cible": "5"})[1]["ok"]
+    assert s.action({"action": "defiler"})[1]["ok"]
+    return time.monotonic() - debut
+
+
+def test_sans_ecran_aucune_attente_ajoutee(tmp_path):
+    # Point 3 du brief : mesure avant (sans écran) et après (avec).
+    with ServiceEnThread(tmp_path) as s:
+        sans_ecran = _sequence_actions(s)
+        assert s.navigateur.animations == []    # aucune animation
+        assert s.navigateur.journal == ["ouvrir", "remplir", "cliquer",
+                                        "defiler"]
+    with ServiceEnThread(tmp_path) as s:
+        client = ClientWS(s.service.port)
+        with CollecteurEcran(client):
+            avec_ecran = _sequence_actions(s)
+        client.fermer()
+    print(f"\n[point 3] 4 actions sans écran : {sans_ecran * 1000:.0f} ms ; "
+          f"avec écran : {avec_ecran * 1000:.0f} ms")
+    assert sans_ecran < 0.3
+    assert avec_ecran > sans_ecran + 1.0        # l'animation se voit
+
+
+def test_token_secret_nulle_part(tmp_path, caplog):
+    url = "https://exemple.com/chemin?token=secret#fragment"
+    pages = {url: page_exemple()}
+    with ServiceEnThread(tmp_path, FauxNavigateur(pages)) as s:
+        client = ClientWS(s.service.port)
+        with CollecteurEcran(client) as ecran:
+            _c, corps = s.action({"action": "ouvrir", "url": url})
+            assert corps["ok"]
+            assert ecran.attendre(
+                lambda ms: any(m.get("type") == "adresse" for m in ms))
+            assert "secret" not in json.dumps(ecran.messages)
+            assert "fragment" not in json.dumps(ecran.messages)
+            adresses = [m["url"] for m in ecran.messages
+                        if m.get("type") == "adresse"]
+            assert adresses == ["exemple.com/chemin"]
+        client.fermer()
+    assert "secret" not in caplog.text          # ni dans les journaux
+
+
+def test_mot_de_passe_refus_sans_aucun_message(tmp_path):
+    with ServiceEnThread(tmp_path) as s:
+        client = ClientWS(s.service.port)
+        with CollecteurEcran(client) as ecran:
+            assert s.action({"action": "ouvrir",
+                             "url": "https://exemple.com/"})[1]["ok"]
+            assert ecran.attendre(
+                lambda ms: ecran.types() == ["adresse"])
+            depart = len(ecran.messages)
+            for numero in (3, 4):               # mot de passe, carte
+                _c, corps = s.action({"action": "remplir",
+                                      "numero": numero,
+                                      "texte": "ne-pas-taper"})
+                assert not corps["ok"] and "refusé" in corps["texte"]
+            time.sleep(0.3)
+            assert ecran.types(depart) == []    # ni curseur, ni clic
+            assert s.navigateur.remplis == []
+            assert not any(a[0] == "taper"
+                           for a in s.navigateur.animations)
+        client.fermer()
+
+
+def test_stop_coupe_animation_vite(tmp_path):
+    with ServiceEnThread(tmp_path) as s:
+        client = ClientWS(s.service.port)
+        with CollecteurEcran(client) as ecran:
+            # Arrêter pendant l'écriture de l'adresse (500 ms).
+            resultat = {}
+            fil = threading.Thread(target=lambda: resultat.update(
+                corps=s.action({"action": "ouvrir",
+                                "url": "https://exemple.com/"})[1]))
+            fil.start()
+            assert ecran.attendre(
+                lambda ms: any(m.get("type") == "adresse" for m in ms))
+            debut = time.monotonic()
+            _c, corps = s.action({"action": "stop"})
+            duree_stop = time.monotonic() - debut
+            fil.join(timeout=5)
+            assert corps["ok"] and not resultat["corps"]["ok"]
+            assert duree_stop < 0.3, duree_stop
+            # Arrêter pendant le trajet du curseur (400 ms) : le clic
+            # réel n'a pas lieu.
+            assert s.action({"action": "ouvrir",
+                             "url": "https://exemple.com/"})[1]["ok"]
+            depart = len(ecran.messages)
+            resultat.clear()
+            fil = threading.Thread(target=lambda: resultat.update(
+                corps=s.action({"action": "cliquer", "cible": "5"})[1]))
+            fil.start()
+            assert ecran.attendre(
+                lambda ms: "curseur" in ecran.types(depart))
+            debut = time.monotonic()
+            _c, corps = s.action({"action": "stop"})
+            duree_stop = time.monotonic() - debut
+            fil.join(timeout=5)
+            assert corps["ok"] and not resultat["corps"]["ok"]
+            assert duree_stop < 0.3, duree_stop
+            assert s.navigateur.clics == []
+            print(f"\n[point 6] stop pendant trajet : "
+                  f"{duree_stop * 1000:.0f} ms")
+        client.fermer()
+
+
+# ── lot 14d-bis, vrai Chromium (même injection que page_reel_test) ─────────
+def _chrome_test():
+    chrome = os.environ.get("MAREXGEN_PAGE_TEST_CHROME", "")
+    if not chrome or not os.path.exists(chrome):
+        pytest.skip("MAREXGEN_PAGE_TEST_CHROME non défini")
+    pytest.importorskip("playwright")
+    arguments = os.environ.get("MAREXGEN_PAGE_TEST_ARGS", "").split()
+    return chrome, arguments
+
+
+def _servir_pages(pages):
+    async def servir(route):
+        from urllib.parse import urlsplit
+        morceaux = urlsplit(route.request.url)
+        if morceaux.hostname != "exemple.test":
+            await route.fallback()      # vers l'interception sécurité
+        elif morceaux.path in pages:
+            await route.fulfill(status=200, content_type="text/html",
+                                body=pages[morceaux.path])
+        else:
+            await route.fulfill(status=404, body="absent")
+    return servir
+
+
+PAGES_REELLES = {
+    "/": """<html><head><title>Accueil</title></head><body>
+      <h1>Bonjour</h1>
+      <label>Recherche <input name="q" type="search"></label>
+      <button onclick="location.href='/resultats'">Rechercher</button>
+      <div style="height:2600px"></div><p>Bas de page</p>
+      </body></html>""",
+    "/resultats": """<html><head><title>Résultats</title></head><body>
+      <h1>Résultats</h1>
+      <button id="valider" style="position:absolute;left:300px;top:200px;
+        width:160px;height:48px">Valider</button>
+      <div style="height:2600px"></div>
+      <script>
+        document.getElementById('valider').addEventListener('click', e => {
+          const r = e.currentTarget.getBoundingClientRect();
+          window.__clic = {x: e.clientX, y: e.clientY,
+                           cx: r.left + r.width / 2,
+                           cy: r.top + r.height / 2};
+        });
+      </script></body></html>""",
+}
+
+
+def test_reel_ecran_connecte_ordre_et_clic_centre(tmp_path):
+    """Point 1 : vrai Chromium, écran WebSocket connecté, ouvrir /
+    remplir / cliquer / défiler, ordre des messages, clic < 5 px."""
+    chrome, arguments = _chrome_test()
+    navigateur = svc.NavigateurPlaywright(
+        executable_test=chrome, arguments_test=arguments)
+    with ServiceEnThread(tmp_path, navigateur) as s:
+        asyncio.run_coroutine_threadsafe(
+            navigateur._demarrer(), s.boucle).result(timeout=15)
+        asyncio.run_coroutine_threadsafe(
+            navigateur._contexte.route("**/*", _servir_pages(PAGES_REELLES)),
+            s.boucle).result(timeout=5)
+
+        def evaluer(js):
+            return asyncio.run_coroutine_threadsafe(
+                navigateur._page.evaluate(js), s.boucle).result(timeout=5)
+
+        client = ClientWS(s.service.port)
+        assert client.statut == 101
+        with CollecteurEcran(client) as ecran:
+            _c, corps = s.action({"action": "ouvrir",
+                                  "url": "https://exemple.test/"})
+            assert corps["ok"], corps["texte"]
+            assert evaluer("scrollY") > 100     # descente douce faite
+            champ = next(e for e in corps["elements"]
+                         if e.get("nom") == "q")
+            _c, corps = s.action({"action": "remplir",
+                                  "numero": champ["n"],
+                                  "texte": "Sénégal"})
+            assert corps["ok"], corps["texte"]
+            assert evaluer(
+                "document.querySelector('input[name=q]').value") == "Sénégal"
+            _c, corps = s.action({"action": "cliquer",
+                                  "cible": "Rechercher"})
+            assert corps["ok"], corps["texte"]
+            avant = evaluer("scrollY")
+            _c, corps = s.action({"action": "defiler"})
+            assert corps["ok"], corps["texte"]
+            assert evaluer("scrollY") > avant   # défilement doux réel
+            _c, corps = s.action({"action": "cliquer",
+                                  "cible": "Valider"})
+            assert corps["ok"], corps["texte"]
+            clic = evaluer("window.__clic")
+            assert clic, "le bouton n'a pas reçu le clic"
+            ecart = ((clic["x"] - clic["cx"]) ** 2
+                     + (clic["y"] - clic["cy"]) ** 2) ** 0.5
+            assert ecart < 5, ecart
+            assert ecran.attendre(lambda ms: ecran.types() == [
+                "adresse",                    # ouvrir
+                "curseur", "clic",            # remplir
+                "curseur", "clic", "adresse",  # cliquer -> /resultats
+                "curseur", "clic"])           # cliquer Valider
+            adresses = [m["url"] for m in ecran.messages
+                        if m.get("type") == "adresse"]
+            assert adresses == ["exemple.test", "exemple.test/resultats"]
+            assert "Sénégal" not in json.dumps(ecran.messages)
+            assert ecran.images > 0           # la vidéo a coulé
+        client.fermer()
+
+
+class EcrivainCollecte:
+    """Écrivain WebSocket factice : garde les frames texte du service
+    (écran connecté simulé, pour les scénarios point 2/6 en asyncio)."""
+
+    def __init__(self):
+        self.tampon = b""
+        self.messages = []
+
+    def write(self, donnees):
+        self.tampon += donnees
+        while True:
+            frame, reste = svc._lire_frame_ws(self.tampon)
+            if frame is None:
+                break
+            self.tampon = reste
+            opcode, charge = frame
+            if opcode == 0x1:
+                self.messages.append(json.loads(charge.decode()))
+
+    async def drain(self):
+        pass
+
+    def close(self):
+        pass
+
+    def types(self):
+        return [m["type"] for m in self.messages
+                if m.get("type") in ("adresse", "curseur", "clic")]
+
+
+PAGES_POINT2 = {
+    "/champ": """<html><head><title>Champ</title></head><body>
+      <label>Texte <input name="t" type="text" value="ancien"></label>
+      </body></html>""",
+    "/": """<html><head><title>Longue</title></head><body>
+      <div style="height:2400px"></div>
+      <button id="bas" style="width:160px;height:48px">En bas</button>
+      <script>
+        document.getElementById('bas').addEventListener('click', e => {
+          const r = e.currentTarget.getBoundingClientRect();
+          window.__clic = {x: e.clientX, y: e.clientY,
+                           cx: r.left + r.width / 2,
+                           cy: r.top + r.height / 2};
+        });
+      </script></body></html>""",
+    "/bouge": """<html><head><title>Bouge</title></head><body>
+      <button id="mobile" style="position:absolute;left:100px;top:150px;
+        width:160px;height:48px">Mobile</button>
+      <script>
+        const b = document.getElementById('mobile');
+        let pas = 0;
+        const minuteur = setInterval(() => {
+          pas += 1;
+          b.style.left = (100 + pas * 4) + 'px';
+          if (pas >= 40) clearInterval(minuteur);
+        }, 50);
+        b.addEventListener('click', e => {
+          const r = e.currentTarget.getBoundingClientRect();
+          window.__clic = {x: e.clientX, y: e.clientY,
+                           cx: r.left + r.width / 2,
+                           cy: r.top + r.height / 2};
+        });
+      </script></body></html>""",
+}
+
+
+def test_reel_hors_ecran_bouge_remplacee_stop(tmp_path):
+    """Point 2 : bouton hors écran, bouton qui bouge, page remplacée
+    pendant le trajet. Point 6 : Arrêter pendant un défilement."""
+    chrome, arguments = _chrome_test()
+    navigateur = svc.NavigateurPlaywright(
+        executable_test=chrome, arguments_test=arguments)
+    service = svc.ServicePage(
+        "jeton", donnees=str(tmp_path), navigateur=navigateur,
+        resolveur=lambda h: ["8.8.8.8"])
+    ecrivain = EcrivainCollecte()
+
+    async def scenario():
+        await navigateur._demarrer()
+        await navigateur._contexte.route(
+            "**/*", _servir_pages(PAGES_POINT2))
+        service.client_ecran = svc.ClientEcran(ecrivain)
+        service._boucle = asyncio.get_running_loop()
+        page = navigateur._page
+
+        # Bouton hors de l'écran : amené en douceur, clic au centre.
+        resultat = await service._executer(
+            "ouvrir", {"url": "https://exemple.test/"})
+        assert resultat["ok"], resultat["texte"]
+        resultat = await service._executer("cliquer", {"cible": "En bas"})
+        assert resultat["ok"], resultat["texte"]
+        clic = await page.evaluate("window.__clic")
+        assert clic and abs(clic["x"] - clic["cx"]) < 5
+        assert abs(clic["y"] - clic["cy"]) < 5
+        curseurs = [m for m in ecrivain.messages
+                    if m.get("type") == "curseur"]
+        assert curseurs and 0 <= curseurs[-1]["y"] <= 1
+
+        # Bouton qui bouge pendant le trajet : position recalculée.
+        resultat = await service._executer(
+            "ouvrir", {"url": "https://exemple.test/bouge"})
+        assert resultat["ok"], resultat["texte"]
+        resultat = await service._executer("cliquer", {"cible": "Mobile"})
+        assert resultat["ok"], resultat["texte"]
+        clic = await page.evaluate("window.__clic")
+        assert clic and abs(clic["x"] - clic["cx"]) < 5, clic
+        assert abs(clic["y"] - clic["cy"]) < 5, clic
+
+        # Page remplacée pendant le trajet du curseur.
+        resultat = await service._executer(
+            "ouvrir", {"url": "https://exemple.test/bouge"})
+        assert resultat["ok"], resultat["texte"]
+        tache = asyncio.ensure_future(
+            service._executer("cliquer", {"cible": "Mobile"}))
+        await asyncio.sleep(0.25)       # trajet en cours (400 ms)
+        await page.evaluate(
+            """() => { document.body.innerHTML =
+              '<button id="neuf" style="position:absolute;left:500px;'
+              + 'top:300px;width:160px;height:48px">Mobile</button>';
+              document.getElementById('neuf').onclick =
+                () => { window.__neuf = true; }; }""")
+        resultat = await tache
+        assert resultat["ok"], resultat["texte"]
+        assert await page.evaluate("window.__neuf === true")
+
+        # Frappe longue (> 60 caractères) : début lettre par lettre,
+        # fin d'un coup, valeur finale exacte, budget tenu.
+        resultat = await service._executer(
+            "ouvrir", {"url": "https://exemple.test/champ"})
+        assert resultat["ok"], resultat["texte"]
+        champ = next(e for e in resultat["elements"]
+                     if e.get("nom") == "t")
+        valeur = "x" * 50 + " éè-0123456789 " + "y" * 40
+        debut = time.monotonic()
+        resultat = await service._executer(
+            "remplir", {"numero": champ["n"], "texte": valeur})
+        duree = time.monotonic() - debut
+        assert resultat["ok"], resultat["texte"]
+        assert await page.evaluate(
+            "document.querySelector('input[name=t]').value") == valeur
+        assert duree < 2.0, duree
+        assert valeur not in json.dumps(ecrivain.messages)
+
+        # Arrêter pendant un défilement doux : coupé en < 300 ms,
+        # la page ne continue pas jusqu'à la cible.
+        resultat = await service._executer(
+            "ouvrir", {"url": "https://exemple.test/"})
+        assert resultat["ok"], resultat["texte"]
+        service.tache_action = asyncio.ensure_future(
+            service._executer("defiler", {}))
+        await asyncio.sleep(0.15)
+        debut = time.monotonic()
+        reponse = await service._action_stop()
+        duree = time.monotonic() - debut
+        assert reponse["ok"] and duree < 0.3, duree
+        try:
+            await service.tache_action
+        except asyncio.CancelledError:
+            pass
+        y1 = await page.evaluate("scrollY")
+        await asyncio.sleep(0.5)
+        y2 = await page.evaluate("scrollY")
+        assert abs(y2 - y1) < 5, (y1, y2)   # animation bien coupée
+        print(f"\n[point 6 réel] stop pendant défilement : "
+              f"{duree * 1000:.0f} ms, scroll figé à {y2:.0f} px")
+
+    async def avec_fermeture():
+        try:
+            await scenario()
+        finally:
+            await navigateur.fermer()
+
+    asyncio.run(avec_fermeture())
+
+
+def test_animation_impossible_action_reussit_quand_meme(tmp_path):
+    navigateur = FauxNavigateur()
+    navigateur.positions_absentes = {5}   # élément introuvable à l'écran
+    with ServiceEnThread(tmp_path, navigateur) as s:
+        client = ClientWS(s.service.port)
+        with CollecteurEcran(client) as ecran:
+            assert s.action({"action": "ouvrir",
+                             "url": "https://exemple.com/"})[1]["ok"]
+            _c, corps = s.action({"action": "cliquer", "cible": "5"})
+            assert corps["ok"]            # l'action passe sans curseur
+            assert navigateur.clics == [5]
+            assert "clic" not in ecran.types()
+        client.fermer()
+
+
+def test_regulateur_page_immobile_entre_deux_defilements_garde_la_nettete():
+    horloge = Horloge()
+    reg = svc.RegulateurEcran(horloge=horloge)
+    for _ in range(5):
+        for _ in range(18):                 # 0,6 s de défilement à 30 img/s
+            horloge.t += 1 / 30
+            reg.image_livree(5)
+            assert reg.evaluer() is None
+        for _ in range(10):                 # 1 s sans image, évaluée
+            horloge.t += 0.1
+            reg.stats_client(8, 5, 0)
+            assert reg.evaluer() is None
+    assert reg.palier == svc.PALIER_DEPART
+
+
+def _service_ecran(tmp_path, nav):
+    s = svc.ServicePage("j", donnees=str(tmp_path), navigateur=nav,
+                        resolveur=lambda h: ["93.184.216.34"])
+    s.messages = []
+
+    async def envoyer(donnees):
+        s.messages.append(donnees)
+    s._envoyer_texte_ecran = envoyer
+    return s
+
+
+def test_page_renumerotee_jamais_un_autre_bouton(tmp_path):
+    def page(*libelles):
+        return {"titre": "T", "url": "https://exemple.com/", "texte": "x",
+                "elements": [{"n": i + 1, "genre": "bouton", "libelle": l}
+                             for i, l in enumerate(libelles)]}
+
+    class Nav(FauxNavigateur):
+        lectures = [page("Voir", "Suite"), page("Supprimer", "Voir")]
+
+        async def instantane(self):
+            return self.lectures.pop(0)
+
+        async def position_element(self, numero, amener=False):
+            return None                     # page remplacée
+
+    async def essai():
+        nav = Nav()
+        s = _service_ecran(tmp_path, nav)
+        s.client_ecran = object()
+        with pytest.raises(svc.ErreurPage, match="a changé"):
+            await s._faire("cliquer", {"cible": "1"})
+        assert nav.clics == [] and not [m for m in s.messages if m["type"] == "clic"]
+    asyncio.run(essai())
+
+
+def test_premier_ouvrir_descend_si_l_ecran_arrive_pendant_le_chargement(tmp_path):
+    descentes = []
+
+    class Nav(FauxNavigateur):
+        async def ouvrir(self, url):
+            service.client_ecran = object()
+            return await super().ouvrir(url)
+
+        async def descente_douce(self, *a):
+            descentes.append(1)
+
+    service = _service_ecran(tmp_path, Nav())
+    asyncio.run(service._faire("ouvrir", {"url": "https://exemple.com/"}))
+    assert descentes == [1]
+    assert [m["url"] for m in service.messages if m["type"] == "adresse"] == ["exemple.com"]
+
+
+def test_adresse_parametres_encodes_et_caracteres_invisibles():
+    assert svc.adresse_affichee("https://a.test/p%3Ftoken=secret") == "a.test/p"
+    assert svc.adresse_affichee("https://a.test/a%E2%80%AEb") == "a.test/ab"

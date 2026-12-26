@@ -33,6 +33,19 @@
 // "960x540" | "1280x720") ou null = aucun plafond, le service décide.
 // Sur batterie (navigator.getBattery si dispo) : palier_max "854x480",
 // "640x360" sous 20 % ; sur secteur : null.
+//
+// Lot 14d-bis : voir SAM naviguer. Messages TEXTE service → écran sur le
+// même WebSocket (x/y normalisés 0-1, comme l'image) :
+//   {"type":"adresse","url":"fr.wikipedia.org/wiki/Sénégal"}
+//   {"type":"curseur","x":0.5,"y":0.25,"ms":400}
+//   {"type":"clic","x":0.5,"y":0.25}
+// Barre d'adresse (texte pur, lecture seule) écrite lettre par lettre,
+// curseur animé en transform sous requestAnimationFrame calé sur l'image
+// réelle (pas les bandes autour), cercle au point reçu : le tout dessiné
+// par l'appli via des refs, aucun rendu React par image, indépendant de
+// la cadence vidéo. Messages inconnus/mal formés ignorés sans erreur.
+// L'accusé d'1 octet ne concerne que les frames binaires (inchangé) :
+// un message texte ne doit pas libérer une image de plus.
 import { useEffect, useRef, useState } from 'react'
 import { app, type EcranPageInfo } from '../wails'
 
@@ -74,6 +87,73 @@ const RETARD_MAX_MS = 400
 // dernière image (jamais noir, jamais figé sans explication).
 const SILENCE_LENT_MS = 1500
 const PERIODE_STATS_MS = 2000
+// Lot 14d-bis : adresse écrite lettre par lettre en ~400 ms, quelle que
+// soit sa longueur ; trajet curseur borné (le service vise ≤ 1,5 s/action).
+const DUREE_ADRESSE_MS = 400
+const MS_CURSEUR_MAX = 5000
+const ADRESSE_MAX = 200
+
+interface Point {
+  x: number // normalisé 0-1 sur l'image
+  y: number
+}
+
+interface AnimCurseur {
+  de: Point
+  vers: Point
+  debut: number
+  duree: number
+  // Arc doux perpendiculaire au trajet (amplitude en coordonnées
+  // normalisées, nulle au départ et à l'arrivée : le point visé est exact).
+  perpX: number
+  perpY: number
+  amplitude: number
+}
+
+interface AnimAdresse {
+  lettres: string[]
+  debut: number
+  duree: number
+}
+
+// Coordonnée reçue : nombre fini entre 0 et 1, sinon message mal formé.
+function nombreNormalise(valeur: unknown): number | null {
+  return typeof valeur === 'number' && Number.isFinite(valeur) && valeur >= 0 && valeur <= 1
+    ? valeur
+    : null
+}
+
+// Adresse affichable : texte pur, jamais de paramètres (?/# coupés ici
+// aussi, en plus du service), 200 caractères au plus, aucun contrôle.
+function adresseSure(valeur: unknown): string | null {
+  if (typeof valeur !== 'string') return null
+  const propre = valeur.trim().split(/[?#]/)[0]!
+  const bornee = Array.from(propre)
+    .filter((lettre) => {
+      const code = lettre.codePointAt(0) ?? 0
+      return code > 31 && code !== 127
+    })
+    .slice(0, ADRESSE_MAX)
+    .join('')
+  return bornee || null
+}
+
+function mouvementReduit(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    )
+  } catch {
+    return false
+  }
+}
+
+// Départ et arrivée ralentis (easeInOutCubic).
+function adoucissement(t: number): number {
+  return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
+}
 
 interface CercleClic {
   x: number // % du conteneur, converti depuis les coordonnées normalisées image
@@ -120,6 +200,40 @@ export default function NavigateurDirect({
   const dernierDessinRef = useRef(0)
   const dejaDessineRef = useRef(false)
   const palierMaxRef = useRef<string | null>(null)
+  // Miroirs pour ne pas appeler setState à chaque frame dessinée.
+  const fluxRef = useRef(false)
+  const lentRef = useRef(false)
+  const agrandiRef = useRef(false)
+  // Vrai seulement quand le service annonce un chargement : une page
+  // immobile n'émet aucune image, ce n'est pas une page lente.
+  const chargementRef = useRef(false)
+  const domaineRef = useRef(direct.domaine)
+  // Lot 14d-bis : curseur/adresse/cadres dessinés via refs (transform et
+  // textContent), jamais par rendu React à chaque image. Plusieurs
+  // exemplaires coexistent (normal + agrandi, compact + agrandi) : tous
+  // sont tenus à jour, celui qu'on voit est juste.
+  const curseurs = useRef(new Set<HTMLElement>())
+  const adresses = useRef(new Set<HTMLElement>())
+  const cadres = useRef(new Set<HTMLElement>())
+  const curseurPos = useRef<Point>({ x: 0.5, y: 0.5 })
+  const curseurVisible = useRef(false)
+  const animCurseur = useRef<AnimCurseur | null>(null)
+  const animAdresse = useRef<AnimAdresse | null>(null)
+  const adresseCible = useRef('')
+  const adresseAffichee = useRef('')
+  const adresseRecue = useRef(false)
+  const boucle = useRef<number | null>(null)
+
+  const majFlux = (valeur: boolean) => {
+    if (fluxRef.current === valeur) return
+    fluxRef.current = valeur
+    setFlux(valeur)
+  }
+  const majLent = (valeur: boolean) => {
+    if (lentRef.current === valeur) return
+    lentRef.current = valeur
+    setLent(valeur)
+  }
 
   useEffect(() => {
     if (questionEnAttente) setAgrandi(false)
@@ -199,6 +313,281 @@ export default function NavigateurDirect({
     (agrandi || dansEcran) &&
     fenetreVisible
 
+  // ── Lot 14d-bis : adresse, curseur, cercle ──────────────────────────
+  // Ces fonctions ne lisent que des refs (et setCercle, stable) : l'effet
+  // flux peut les capturer une fois, elles restent justes.
+  //
+  // Rectangle de l'image réellement affichée dans un cadre (canvas du
+  // flux ou img de repli), bandes autour exclues. Image absente/masquée :
+  // le cadre entier sert de référence.
+  const rectImage = (cadre: HTMLElement) => {
+    const conteneur = cadre.getBoundingClientRect()
+    for (const image of cadre.querySelectorAll('canvas, img')) {
+      const rect = image.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) return { conteneur, image: rect }
+    }
+    return { conteneur, image: conteneur }
+  }
+
+  const appliquerCurseur = () => {
+    for (const el of curseurs.current) {
+      el.style.visibility = curseurVisible.current ? 'visible' : 'hidden'
+      const cadre = el.parentElement
+      if (!cadre) continue
+      const { conteneur, image } = rectImage(cadre)
+      const px = image.left - conteneur.left + curseurPos.current.x * image.width
+      const py = image.top - conteneur.top + curseurPos.current.y * image.height
+      el.style.transform = `translate(${px}px, ${py}px)`
+    }
+  }
+
+  const appliquerAdresse = () => {
+    // Avant la première adresse du service : le domaine connu. Pendant
+    // l'écriture : le préfixe tapé (jamais de HTML, textContent seulement).
+    const texte = adresseAffichee.current || (adresseRecue.current ? '' : domaineRef.current)
+    for (const el of adresses.current) el.textContent = texte
+  }
+
+  const arreterBoucleSiInutile = () => {
+    if (animCurseur.current || animAdresse.current || boucle.current === null) return
+    cancelAnimationFrame(boucle.current)
+    boucle.current = null
+  }
+
+  // Une image d'animation : avance curseur et adresse, rend vrai si fini.
+  const avancerAnimations = (maintenant: number): boolean => {
+    if (mouvementReduit()) {
+      if (animCurseur.current) curseurPos.current = animCurseur.current.vers
+      if (animAdresse.current) {
+        adresseAffichee.current = animAdresse.current.lettres.join('')
+        appliquerAdresse()
+      }
+      animCurseur.current = null
+      animAdresse.current = null
+    }
+    const anim = animCurseur.current
+    if (anim) {
+      const t = Math.min(1, Math.max(0, (maintenant - anim.debut) / anim.duree))
+      const e = adoucissement(t)
+      const arc = Math.sin(Math.PI * t) * anim.amplitude
+      curseurPos.current =
+        t >= 1
+          ? anim.vers
+          : {
+              x: Math.min(1, Math.max(0, anim.de.x + (anim.vers.x - anim.de.x) * e + anim.perpX * arc)),
+              y: Math.min(1, Math.max(0, anim.de.y + (anim.vers.y - anim.de.y) * e + anim.perpY * arc)),
+            }
+      if (t >= 1) animCurseur.current = null
+    }
+    const ecriture = animAdresse.current
+    if (ecriture) {
+      const t = Math.min(1, Math.max(0, (maintenant - ecriture.debut) / ecriture.duree))
+      const nombre = t >= 1 ? ecriture.lettres.length : Math.floor(t * ecriture.lettres.length)
+      adresseAffichee.current = ecriture.lettres.slice(0, nombre).join('')
+      if (t >= 1) animAdresse.current = null
+      appliquerAdresse()
+    }
+    // Recalé à chaque image : palier, redimensionnement et agrandissement
+    // pendant le trajet ne décalent jamais le curseur de l'image.
+    if (curseurVisible.current) appliquerCurseur()
+    return !animCurseur.current && !animAdresse.current
+  }
+
+  const demarrerBoucle = () => {
+    if (boucle.current !== null) return
+    const pas = () => {
+      boucle.current = null
+      if (!avancerAnimations(performance.now())) boucle.current = requestAnimationFrame(pas)
+    }
+    boucle.current = requestAnimationFrame(pas)
+  }
+
+  const poserCurseur = (point: Point) => {
+    curseurVisible.current = true
+    animCurseur.current = null
+    curseurPos.current = point
+    appliquerCurseur()
+    arreterBoucleSiInutile()
+  }
+
+  const deplacerCurseur = (point: Point, ms: number) => {
+    if (mouvementReduit() || ms <= 0) {
+      poserCurseur(point)
+      return
+    }
+    // Nouveau point pendant un trajet : on repart de la position actuelle
+    // (curseurPos est tenu à jour à chaque image), sans saut.
+    const de = { ...curseurPos.current }
+    const dx = point.x - de.x
+    const dy = point.y - de.y
+    const distance = Math.hypot(dx, dy)
+    curseurVisible.current = true
+    animCurseur.current = {
+      de,
+      vers: point,
+      debut: performance.now(),
+      duree: ms,
+      perpX: distance > 0 ? dy / distance : 0,
+      perpY: distance > 0 ? -dx / distance : 0,
+      amplitude: Math.min(0.035, distance * 0.18),
+    }
+    appliquerCurseur()
+    demarrerBoucle()
+  }
+
+  // Flux arrêté (coupure, bloc masqué/replié, fenêtre cachée, browse) :
+  // curseur caché, reparti du centre à la prochaine action.
+  const cacherCurseur = () => {
+    curseurVisible.current = false
+    animCurseur.current = null
+    curseurPos.current = { x: 0.5, y: 0.5 }
+    appliquerCurseur()
+    arreterBoucleSiInutile()
+  }
+
+  const ecrireAdresse = (url: string) => {
+    if (adresseRecue.current && url === adresseCible.current) return // déjà écrite/en cours
+    adresseRecue.current = true
+    adresseCible.current = url
+    if (mouvementReduit()) {
+      animAdresse.current = null
+      adresseAffichee.current = url
+      appliquerAdresse()
+      arreterBoucleSiInutile()
+      return
+    }
+    adresseAffichee.current = ''
+    animAdresse.current = {
+      lettres: Array.from(url),
+      debut: performance.now(),
+      duree: DUREE_ADRESSE_MS,
+    }
+    appliquerAdresse()
+    demarrerBoucle()
+  }
+
+  const compteurCercle = useRef(0)
+  const montrerCercle = (x: number, y: number) => {
+    compteurCercle.current += 1 // clé unique : l'animation repart à chaque clic
+    setCercle({ x, y, cle: compteurCercle.current })
+    if (minuteurCercle.current) clearTimeout(minuteurCercle.current)
+    minuteurCercle.current = setTimeout(() => setCercle(null), 700)
+  }
+
+  // Cercle au point reçu, converti en % du cadre visible via le rectangle
+  // de l'image réelle (bandes exclues), comme le clic de l'utilisateur.
+  const montrerCerclePoint = (point: Point) => {
+    const classe = agrandiRef.current ? 'direct-plein-zone' : 'direct-image-cadre'
+    const cadre =
+      [...cadres.current].find((c) => c.classList.contains(classe)) ?? [...cadres.current][0]
+    if (!cadre) return
+    const { conteneur, image } = rectImage(cadre)
+    if (conteneur.width === 0 || conteneur.height === 0) {
+      montrerCercle(point.x * 100, point.y * 100)
+      return
+    }
+    montrerCercle(
+      ((image.left - conteneur.left + point.x * image.width) / conteneur.width) * 100,
+      ((image.top - conteneur.top + point.y * image.height) / conteneur.height) * 100,
+    )
+  }
+
+  // Message texte du service : validé champ par champ, inconnu ou mal
+  // formé = ignoré sans erreur, le flux continue.
+  const recevoirMessageTexte = (texte: string) => {
+    let brut: unknown
+    try {
+      brut = JSON.parse(texte)
+    } catch {
+      return
+    }
+    if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return
+    const message = brut as Record<string, unknown>
+    if (message.type === 'adresse') {
+      const url = adresseSure(message.url)
+      if (url) ecrireAdresse(url)
+    } else if (message.type === 'etat') {
+      chargementRef.current = message.chargement === true
+      if (!chargementRef.current) majLent(false)
+    } else if (message.type === 'curseur') {
+      const x = nombreNormalise(message.x)
+      const y = nombreNormalise(message.y)
+      const ms = message.ms
+      if (x === null || y === null || typeof ms !== 'number' || !Number.isFinite(ms)) return
+      deplacerCurseur({ x, y }, Math.min(MS_CURSEUR_MAX, Math.max(0, ms)))
+    } else if (message.type === 'clic') {
+      const x = nombreNormalise(message.x)
+      const y = nombreNormalise(message.y)
+      if (x === null || y === null) return
+      poserCurseur({ x, y })
+      montrerCerclePoint({ x, y })
+    }
+  }
+
+  const enregistrerCurseur = (el: HTMLElement | null) => {
+    if (!el) return
+    curseurs.current.add(el)
+    appliquerCurseur()
+    return () => {
+      curseurs.current.delete(el)
+    }
+  }
+  const enregistrerAdresse = (el: HTMLElement | null) => {
+    if (!el) return
+    adresses.current.add(el)
+    appliquerAdresse()
+    return () => {
+      adresses.current.delete(el)
+    }
+  }
+  const enregistrerCadre = (el: HTMLElement | null) => {
+    if (!el) return
+    cadres.current.add(el)
+    return () => {
+      cadres.current.delete(el)
+    }
+  }
+
+  // Cercle d'action : pour le flux page, aucun repli au centre — le
+  // cercle n'apparaît qu'au point reçu (message clic). Pour browse,
+  // rien ne change : il n'y avait pas de cercle automatique. Dessiné
+  // par l'appli, rien n'est ajouté à la page.
+
+  // Miroirs pour les messages WebSocket (hors rendu React).
+  useEffect(() => {
+    agrandiRef.current = agrandi
+  }, [agrandi])
+  // Domaine connu mis à jour tant que le service n'a pas envoyé d'adresse.
+  useEffect(() => {
+    domaineRef.current = direct.domaine
+    if (!adresseRecue.current) appliquerAdresse()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [direct.domaine])
+
+  // Recalage hors trajet : fenêtre redimensionnée, image apparue, format
+  // agrandi ouvert/fermé.
+  useEffect(() => {
+    if (curseurVisible.current) appliquerCurseur()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flux, agrandi])
+  useEffect(() => {
+    const surRedim = () => {
+      if (curseurVisible.current) appliquerCurseur()
+    }
+    window.addEventListener('resize', surRedim)
+    return () => window.removeEventListener('resize', surRedim)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(
+    () => () => {
+      if (minuteurCercle.current) clearTimeout(minuteurCercle.current)
+      if (boucle.current !== null) cancelAnimationFrame(boucle.current)
+      boucle.current = null
+    },
+    [],
+  )
+
   useEffect(() => {
     if (!ecranVisible) return
     let arrete = false
@@ -227,6 +616,8 @@ export default function NavigateurDirect({
         if (canvas.height !== bitmap.height) canvas.height = bitmap.height
         canvas.getContext('2d')?.drawImage(bitmap, 0, 0)
       }
+      // Palier ou première image : le curseur suit la géométrie réelle.
+      if (curseurVisible.current) appliquerCurseur()
     }
 
     const traiter = async () => {
@@ -254,8 +645,8 @@ export default function NavigateurDirect({
             dejaDessineRef.current = true
             dessinees += 1
             retardTotal += dernierDessinRef.current - recueA
-            setFlux(true)
-            setLent(false)
+            majFlux(true)
+            majLent(false)
           }
           bitmap.close()
         } catch {
@@ -332,6 +723,13 @@ export default function NavigateurDirect({
         }
       }
       ws.onmessage = (evenement) => {
+        // Lot 14d-bis : message texte (adresse/curseur/clic). Pas d'accusé
+        // pour lui : l'accusé d'1 octet ne libère que les frames, la
+        // fluidité vidéo reste exactement la même.
+        if (typeof evenement.data === 'string') {
+          recevoirMessageTexte(evenement.data)
+          return
+        }
         // Accusé d'1 octet dès réception, AVANT décodage/affichage : le
         // service peut envoyer la frame suivante sans attendre l'écran.
         try {
@@ -349,17 +747,19 @@ export default function NavigateurDirect({
         if (clos || arrete) return
         clos = true
         if (socketRef.current === ws) socketRef.current = null
+        cacherCurseur() // flux arrêté : curseur caché
+        chargementRef.current = false
         // Dernière image gardée + « Chargement… » pendant la reconnexion ;
         // sans image du tout, repli data URL immédiat.
-        if (dejaDessineRef.current) setLent(true)
-        else setFlux(false)
+        if (dejaDessineRef.current) majLent(true)
+        else majFlux(false)
         if (essais < RECONNEXIONS_MAX) {
           essais += 1
           const delai = Math.min(300 * 2 ** essais, 3000)
           minuteur = setTimeout(() => void connecter(), delai)
         } else if (dejaDessineRef.current) {
-          setFlux(false) // reconnexions épuisées : repli, pas figé
-          setLent(false)
+          majFlux(false) // reconnexions épuisées : repli, pas figé
+          majLent(false)
         }
       }
       ws.onclose = surFermeture
@@ -369,7 +769,7 @@ export default function NavigateurDirect({
     void connecter()
     minuteurStats = setInterval(envoyerStats, PERIODE_STATS_MS)
     minuteurLent = setInterval(() => {
-      if (dejaDessineRef.current && performance.now() - dernierDessinRef.current > SILENCE_LENT_MS) setLent(true)
+      if (chargementRef.current && dejaDessineRef.current && performance.now() - dernierDessinRef.current > SILENCE_LENT_MS) majLent(true)
     }, 500)
     return () => {
       arrete = true
@@ -380,36 +780,11 @@ export default function NavigateurDirect({
       socket?.close()
       if (socketRef.current === socket) socketRef.current = null
       dejaDessineRef.current = false
-      setFlux(false)
-      setLent(false)
+      cacherCurseur() // flux arrêté : curseur caché
+      majFlux(false)
+      majLent(false)
     }
   }, [ecranVisible])
-
-  // Cercle d'action : aucun événement clic SAM n'existe dans l'état direct
-  // (titre/domaine/image seulement) — un changement de titre ou de domaine
-  // pendant le flux signale une action, cercle au centre de l'image. Le
-  // cercle est dessiné par l'appli, rien n'est ajouté à la page.
-  const precedent = useRef<{ titre: string; domaine: string } | null>(null)
-  const montrerCercle = (x: number, y: number) => {
-    setCercle({ x, y, cle: Date.now() })
-    if (minuteurCercle.current) clearTimeout(minuteurCercle.current)
-    minuteurCercle.current = setTimeout(() => setCercle(null), 700)
-  }
-  useEffect(() => {
-    const avant = precedent.current
-    precedent.current = { titre: direct.titre, domaine: direct.domaine }
-    if (!avant || !flux) return
-    if (avant.titre !== direct.titre || avant.domaine !== direct.domaine) {
-      montrerCercle(50, 50)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [direct.titre, direct.domaine, flux])
-  useEffect(
-    () => () => {
-      if (minuteurCercle.current) clearTimeout(minuteurCercle.current)
-    },
-    [],
-  )
 
   const enregistrerCanvas = (canvas: HTMLCanvasElement | null) => {
     if (!canvas) return
@@ -458,6 +833,19 @@ export default function NavigateurDirect({
     )
   }
 
+  // Barre d'adresse au-dessus de l'image, dans les trois formats (normal,
+  // agrandi, compact) : lecture seule, texte pur (textContent via ref),
+  // jamais de HTML ni de lien.
+  const barreAdresse = (classeExtra = '') => (
+    <div className={`direct-adresse ${classeExtra}`} role="note" aria-label="Adresse de la page">
+      <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+      </svg>
+      <span ref={enregistrerAdresse} className="direct-adresse-texte" />
+    </div>
+  )
+
   // Écran : canvas du flux page.py quand il coule, sinon image data URL du
   // direct actuel (repli browse), sinon chargement. Flux lent/coupé :
   // dernière image gardée, indicateur « Chargement… » par-dessus.
@@ -491,6 +879,24 @@ export default function NavigateurDirect({
           Chargement…
         </div>
       )}
+      {/* Curseur de SAM : pointe en haut à gauche du transform, caché
+          jusqu'à la première action, déplacé par refs sans rendu React. */}
+      <span
+        ref={enregistrerCurseur}
+        className="direct-curseur"
+        style={{ visibility: 'hidden' }}
+        aria-hidden="true"
+      >
+        <svg width="15" height="21" viewBox="0 0 15 21" aria-hidden="true">
+          <path
+            d="M1 1 L1 16 L5 12.2 L7.6 19 L10.2 17.8 L7.7 11.2 L13 11.2 Z"
+            fill="#fff"
+            stroke="#111"
+            strokeWidth="1.3"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </span>
       {cercle && (
         <span
           key={cercle.cle}
@@ -513,7 +919,8 @@ export default function NavigateurDirect({
           Fermer
         </button>
       </div>
-      <div className="direct-plein-zone" onClick={surClicEcran}>
+      {barreAdresse('direct-adresse-pleine')}
+      <div ref={enregistrerCadre} className="direct-plein-zone" onClick={surClicEcran}>
         {ecran(true)}
       </div>
     </div>
@@ -525,6 +932,7 @@ export default function NavigateurDirect({
         <button type="button" className="direct-ligne-compacte" onClick={() => setAgrandi(true)}>
           En direct — {direct.domaine || 'lecture de page'}
         </button>
+        {barreAdresse('direct-adresse-compacte')}
         {plein}
       </div>
     )
@@ -548,7 +956,8 @@ export default function NavigateurDirect({
           )}
         </div>
       </div>
-      <div className="direct-image-cadre" onClick={surClicEcran}>
+      {barreAdresse()}
+      <div ref={enregistrerCadre} className="direct-image-cadre" onClick={surClicEcran}>
         {ecran(false)}
       </div>
       {plein}
