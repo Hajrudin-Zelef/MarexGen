@@ -528,6 +528,10 @@ class BackendWindows(Backend):
         dwm.DwmGetWindowAttribute.restype = ctypes.c_long
         u.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
         u.MonitorFromWindow.restype = wintypes.HANDLE
+        u.SendMessageTimeoutW.argtypes = [
+            wintypes.HWND, wintypes.UINT, wintypes.WPARAM, ctypes.c_wchar_p,
+            wintypes.UINT, wintypes.UINT, ctypes.POINTER(ctypes.c_size_t)]
+        u.SendMessageTimeoutW.restype = ctypes.c_ssize_t
         proc_moniteurs = _FUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p,
                                    ctypes.c_void_p, wintypes.LPARAM)
         u.EnumDisplayMonitors.argtypes = [ctypes.c_void_p, ctypes.c_void_p,
@@ -976,12 +980,18 @@ try {
             winreg.SetValueEx(k, nom, 0, winreg.REG_DWORD, int(valeur))
         return self._reg(chemin, nom)
 
+    def _diffuser_theme(self):
+        res = ctypes.c_size_t(0)
+        self.u.SendMessageTimeoutW(0xFFFF, 0x001A, 0, "ImmersiveColorSet",
+                                   0x0002, 5000, ctypes.byref(res))
+
     def theme(self, valeur=None):
         cle = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
         if valeur is None:
             return {"theme": "sombre" if self._reg(cle, "AppsUseLightTheme") == 0 else "clair"}
         self._reg(cle, "AppsUseLightTheme", 0 if valeur == "sombre" else 1)
         self._reg(cle, "SystemUsesLightTheme", 0 if valeur == "sombre" else 1)
+        self._diffuser_theme()
         return self.theme()
 
     def lancer(self, nom):

@@ -960,3 +960,29 @@ def test_point16_verifie_compare_radios_processeur_economie(monkeypatch, tmp_pat
                                                 "message": "Windows a gardé 381b4222-f694-41f0-9685-ff5bb260df2e"}
     r = pc.executer(["economie", "on"], backend=b)
     assert r["verifie"] is False and "Windows a gardé" in r["message"]
+
+
+# ── Lot 16d-fix paquet 2, point 17 : prévenir Windows du thème ──────────────
+
+def test_point17_theme_diffuse_immersivecolorset():
+    b = object.__new__(pc.BackendWindows)
+    appels = []
+    reg = {"AppsUseLightTheme": 1, "SystemUsesLightTheme": 1}
+    def faux_reg(chemin, nom, valeur=None):
+        if valeur is None:
+            return reg[nom]
+        reg[nom] = int(valeur)
+        return reg[nom]
+    b._reg = faux_reg
+    class U:
+        def SendMessageTimeoutW(self, hwnd, msg, wparam, lparam, flags, timeout, res):
+            appels.append((int(hwnd), int(msg), int(wparam), lparam, int(flags), int(timeout), res))
+            return 1
+    b.u = U()
+    r = b.theme("sombre")
+    assert r == {"theme": "sombre"}
+    assert len(appels) == 1
+    hwnd, msg, wparam, lparam, flags, timeout, res = appels[0]
+    assert hwnd == 0xFFFF and msg == 0x001A and wparam == 0
+    assert lparam == "ImmersiveColorSet" and flags == 0x0002 and timeout == 5000
+    assert res is not None
