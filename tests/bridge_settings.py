@@ -130,6 +130,7 @@ def test_valeurs_valides_conservees():
         "voix_continuer": True,
         "meta_ouverte": False,
         "raisonnement": {},
+        "page_sans_fenetre": True,
     }
 
 
@@ -365,3 +366,17 @@ def test_l14m_meta_ouverte_et_raisonnement_valides(tmp_path):
     chemin.write_text(json.dumps({"theme": "sombre"}), encoding="utf-8")
     charge = store(tmp_path).charger()
     assert charge["meta_ouverte"] is False and charge["raisonnement"] == {}
+
+
+def test_l14d_page_sans_fenetre_defaut_valide_et_persiste(tmp_path):
+    assert "page_sans_fenetre" in CLES
+    assert valider_parametres({})["page_sans_fenetre"] is True
+    assert valider_parametres({"page_sans_fenetre": False})["page_sans_fenetre"] is False
+    assert valider_parametres({"page_sans_fenetre": "non"})["page_sans_fenetre"] is True
+    # Ancien fichier sans la clé : défaut activé.
+    chemin = tmp_path / "parametres.json"
+    chemin.write_text(json.dumps({"theme": "sombre"}), encoding="utf-8")
+    assert store(tmp_path).charger()["page_sans_fenetre"] is True
+    # Éteint : persisté et relu.
+    store(tmp_path).definir("page_sans_fenetre", False)
+    assert store(tmp_path).charger()["page_sans_fenetre"] is False

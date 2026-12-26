@@ -512,6 +512,35 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 Éteint : aucun enregistrement n’est lancé.
               </Note>
             </div>
+            <div className="parametres-champ">
+              <span className="parametres-label">Lecture des pages</span>
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.page_sans_fenetre !== false}
+                disabled={!parametres.web_defaut}
+                title={
+                  parametres.web_defaut
+                    ? undefined
+                    : 'Recherche web désactivée : réactive-la dans Navigateur'
+                }
+                onClick={() => surParametre('page_sans_fenetre', !(parametres.page_sans_fenetre !== false))}
+              >
+                Lire les pages sans ouvrir de fenêtre
+              </button>
+              <Note>
+                SAM lit les pages publiques en arrière-plan, sans fenêtre.
+                Connecté, paiements, captchas et adresses locales passent
+                toujours par le navigateur visible. Éteint : SAM ouvre les
+                pages dans le navigateur comme avant.
+              </Note>
+              {!parametres.web_defaut && (
+                <Note>
+                  Recherche web désactivée (section Navigateur) : cette
+                  option est sans effet tant qu'elle reste éteinte.
+                </Note>
+              )}
+            </div>
             <MoteursRecherche parametres={parametres} surParametre={surParametre} />
             <CacheRecherches parametres={parametres} cache={cache ?? null} surParametre={surParametre} />
           </section>

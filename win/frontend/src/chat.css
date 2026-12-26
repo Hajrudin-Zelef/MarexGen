@@ -2101,6 +2101,75 @@
   cursor: default;
 }
 
+/* Lot 14d : écran page.py (canvas du flux WebSocket) + cercle de clic
+   dessiné par l'appli en surimpression, rien n'est ajouté à la page. */
+.direct-image-cadre {
+  position: relative;
+}
+
+.direct-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  cursor: default;
+}
+
+.direct-plein-zone {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.direct-canvas-pleine {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  cursor: default;
+}
+
+/* Flux lent/coupé : indicateur sur la dernière image, jamais noir/figé. */
+.direct-lent {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 12.5px;
+  pointer-events: none;
+}
+
+.direct-cercle-clic {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: direct-cercle 0.7s ease-out forwards;
+}
+
+@keyframes direct-cercle {
+  from {
+    transform: scale(0.4);
+    opacity: 0.95;
+  }
+  to {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+
 .navigateur-direct-compact {
   margin: 6px 0 8px;
   padding: 5px 8px;

@@ -69,3 +69,32 @@ def test_statut_browse_present_relais_ferme():
     )
     assert statut["installe"] is True
     assert statut["relais"] is False
+
+
+def test_l14d_page_sans_fenetre_browse_cas_seulement():
+    installe = {"installe": True, "relais": True, "navigateurs": ["chrome-perso"]}
+    texte = "\n".join(bridge_browse.consignes_browse(
+        navigateur="chrome", web_defaut=True, browse=installe,
+        page_sans_fenetre=True))
+    assert "cas browse seulement" in texte
+    assert "page publique à lire = page.py" in texte
+    assert "browse navigate" in texte            # mécanique browse inchangée
+    # Replis sans browse : plus d'ordre de chercher/lire en fenêtre visible.
+    for navigateur in ("chrome", "chromium"):
+        texte = "\n".join(bridge_browse.consignes_browse(
+            navigateur=navigateur, web_defaut=True,
+            browse={"installe": False, "relais": False, "navigateurs": []},
+            page_sans_fenetre=True))
+        assert "cas browse seulement" in texte, navigateur
+        assert "pour les recherches, utilise navigateur.py" not in texte
+        assert "voie la recherche" not in texte
+
+
+def test_l14d_page_eteinte_consignes_browse_inchangees():
+    for navigateur in ("chrome", "edge", "chromium"):
+        for installe in (True, False):
+            browse = {"installe": installe, "relais": installe, "navigateurs": []}
+            assert bridge_browse.consignes_browse(
+                navigateur=navigateur, web_defaut=True, browse=browse,
+                page_sans_fenetre=False) == bridge_browse.consignes_browse(
+                navigateur=navigateur, web_defaut=True, browse=browse)

@@ -102,12 +102,23 @@ export interface SessionInfo {
   'modifié': string
 }
 
+// Lot 14d : flux écran du service page.py (binding EcranPageInfo,
+// win/app_page.go). url = ws://127.0.0.1:<port>/ecran ; le front ajoute
+// ?jeton=… Champs vides = service absent, repli sur le direct actuel.
+export interface EcranPageInfo {
+  url: string
+  jeton: string
+}
+
 // Contrat des bindings exposés par win/app.go (noms et signatures exacts).
 interface AppWails {
   Authentifier(motDePasse: string): Promise<Reponse>
   EnvoyerMessage(texte: string): Promise<void>
   Arreter(): Promise<void>
   MasquerDirect(): Promise<void>
+  // Lot 14d : coordonnées du flux écran page.py ({url, jeton} vides si
+  // service absent ou coffre verrouillé) — seul canal du jeton vers le front.
+  EcranPageInfo(): Promise<EcranPageInfo>
   GodmodeDefinir(password: string, passwordCoffre: string, ancien: string): Promise<void>
   GodmodeDeverrouiller(password: string): Promise<void>
   GodmodeVerrouiller(): Promise<void>
@@ -270,6 +281,14 @@ export const app: AppWails = {
   EnvoyerMessage: (texte) => bindings().EnvoyerMessage(texte),
   Arreter: () => bindings().Arreter(),
   MasquerDirect: () => bindings().MasquerDirect(),
+  EcranPageInfo: async () => {
+    try {
+      const info = await bindings().EcranPageInfo()
+      return { url: info?.url ?? '', jeton: info?.jeton ?? '' }
+    } catch {
+      return { url: '', jeton: '' } // hors Wails : pas de service, repli
+    }
+  },
   GodmodeDefinir: (p, c, a) => bindings().GodmodeDefinir(p, c, a),
   GodmodeDeverrouiller: (p) => bindings().GodmodeDeverrouiller(p),
   GodmodeVerrouiller: () => bindings().GodmodeVerrouiller(),

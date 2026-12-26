@@ -416,6 +416,251 @@ def _verdict_pc(texte):
     return True
 
 
+# Lot 14d : outil src/page.py (lire des pages sans fenêtre). Analyse
+# stricte comme pc.py : le bloc ENTIER doit être la forme reconnue
+# (imports + chemin exact + UN appel subprocess en liste + print du
+# résultat, ou une seule ligne shell python « chemin/page.py » …).
+# ouvrir/lire/liens/defiler/retour/fermer : sans question.
+# cliquer/remplir : mêmes accords que browse click/fill, qui n'est
+# classé ni écriture ni action sensible ici — pas de volet automatique,
+# l'accord passe par la consigne ACTION SENSIBLE (arrêt avant l'action
+# sensible dans le navigateur). Toute autre mention de page.py
+# (arguments ambigus, enchaînements, autre interpréteur, chemin
+# détourné, adresse locale) : accord, volet toujours.
+_RE_PAGE_PY = re.compile(r"(?<![\w-])page\.py\b", re.IGNORECASE)
+_RE_PAGE_IMPORT = re.compile(
+    r"(?m)^\s*(?:import|from)\s+page(?:\s|\.|$)|__import__\(\s*['\"]page['\"]")
+_OUTIL_PAGE_REEL = os.path.normcase(os.path.abspath(os.path.normpath(
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.py"))))
+_RAISON_PAGE = "commande page.py non reconnue"
+_PAGE_SANS_ARGUMENT = {"lire", "liens", "defiler", "retour", "fermer"}
+_FONCTIONS_PAGE = {"run", "call", "check_call", "check_output"}
+_KWARGS_PAGE = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
+_IMPORTS_PAGE = {"subprocess", "sys", "os", "json"}
+
+
+def _est_outil_page(valeur):
+    # Chemin absolu exact seulement : un chemin relatif dépend du dossier
+    # courant du noyau, inconnu ici → douteux (accord).
+    if not valeur:
+        return False
+    v = str(valeur).strip().strip("\"'")
+    return bool(v) and os.path.isabs(v) and os.path.normcase(
+        os.path.abspath(os.path.normpath(v))) == _OUTIL_PAGE_REEL
+
+
+def _url_publique(url):
+    """http(s) vers un hôte public nommé ou une IP globale, sans
+    identifiants : le local/connecté relève de browse, pas de page.py."""
+    if not url or any(c.isspace() or ord(c) < 32 for c in url):
+        return False
+    try:
+        parties = urlsplit(url)
+        hote = (parties.hostname or "").lower().rstrip(".")
+        parties.port                       # lève si port illisible
+    except ValueError:
+        return False
+    if parties.scheme not in ("http", "https") or not hote \
+            or parties.username or parties.password:
+        return False
+    if hote in _HOTES_LOCAUX or hote.endswith(
+            (".local", ".lan", ".home", ".internal", ".intranet")):
+        return False
+    try:
+        import ipaddress
+        return ipaddress.ip_address(hote).is_global
+    except ValueError:
+        pass
+    etiquettes = hote.split(".")
+    return len(etiquettes) >= 2 and all(
+        re.fullmatch(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", e) for e in etiquettes) \
+        and re.fullmatch(r"[a-z]{2,}", etiquettes[-1]) is not None
+
+
+def _page_mots_valides(mots):
+    if not mots:
+        return False
+    commande, args = mots[0], mots[1:]
+    if commande in _PAGE_SANS_ARGUMENT:
+        return not args
+    if commande == "ouvrir":
+        return len(args) == 1 and _url_publique(args[0])
+    if commande == "cliquer":
+        return len(args) == 1 and bool(args[0].strip())
+    if commande == "remplir":
+        return len(args) == 2 and args[0].isdigit()
+    return False
+
+
+def _chemin_page_valide(noeud):
+    if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
+        return _est_outil_page(noeud.value)
+    if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
+            and noeud.func.attr == "join" and isinstance(noeud.func.value, ast.Attribute) \
+            and noeud.func.value.attr == "path" and isinstance(noeud.func.value.value, ast.Name) \
+            and noeud.func.value.value.id == "os" and noeud.args and not noeud.keywords \
+            and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in noeud.args):
+        return _est_outil_page(os.path.join(*[a.value for a in noeud.args]))
+    return False
+
+
+def _appel_page_valide(appel, chemins):
+    if not isinstance(appel.func, ast.Attribute) \
+            or appel.func.attr not in _FONCTIONS_PAGE \
+            or not isinstance(appel.func.value, ast.Name) \
+            or appel.func.value.id != "subprocess":
+        return False
+    if len(appel.args) != 1:
+        return False
+    liste = appel.args[0]
+    if not isinstance(liste, (ast.List, ast.Tuple)) or len(liste.elts) < 3 \
+            or any(isinstance(e, ast.Starred) for e in liste.elts):
+        return False
+    for kw in appel.keywords:
+        if kw.arg not in _KWARGS_PAGE or not isinstance(kw.value, ast.Constant):
+            return False
+    premier = liste.elts[0]
+    if isinstance(premier, ast.Attribute) and premier.attr == "executable" \
+            and isinstance(premier.value, ast.Name) and premier.value.id == "sys":
+        pass
+    elif isinstance(premier, ast.Constant) and isinstance(premier.value, str) \
+            and _exe_python(premier.value):
+        pass
+    else:
+        return False
+    deuxieme = liste.elts[1]
+    if isinstance(deuxieme, ast.Name) and deuxieme.id in chemins:
+        pass
+    elif _chemin_page_valide(deuxieme):
+        pass
+    else:
+        return False
+    mots = []
+    for e in liste.elts[2:]:
+        if not isinstance(e, ast.Constant) or not isinstance(e.value, str):
+            return False
+        mots.append(e.value)
+    return _page_mots_valides(mots)
+
+
+def _sortie_page_valide(noeud, resultat, chemins):
+    """print(<résultat>.stdout) ou print(subprocess.run(…).stdout)."""
+    def attr_resultat(n):
+        if not isinstance(n, ast.Attribute) \
+                or n.attr not in ("stdout", "stderr", "returncode"):
+            return False
+        if resultat and isinstance(n.value, ast.Name) and n.value.id == resultat:
+            return True
+        return isinstance(n.value, ast.Call) \
+            and _appel_page_valide(n.value, chemins)
+    if attr_resultat(noeud):
+        return True
+    return isinstance(noeud, ast.BoolOp) and isinstance(noeud.op, ast.Or) \
+        and len(noeud.values) == 2 and all(attr_resultat(v) for v in noeud.values)
+
+
+def _verdict_page_python(code):
+    """Forme Python stricte reconnue ? False = forme non reconnue (accord)."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return False
+    chemins, resultat, appels = set(), None, 0
+    for stmt in arbre.body:
+        if isinstance(stmt, ast.Import):
+            for a in stmt.names:
+                if a.name not in _IMPORTS_PAGE or a.asname:
+                    return False
+        elif isinstance(stmt, ast.Assign):
+            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
+                return False
+            nom = stmt.targets[0].id
+            if _chemin_page_valide(stmt.value):
+                if nom in chemins:
+                    return False
+                chemins.add(nom)
+            elif isinstance(stmt.value, ast.Call) and appels == 0 \
+                    and _appel_page_valide(stmt.value, chemins):
+                appels, resultat = 1, nom
+            else:
+                return False
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            appel = stmt.value
+            if isinstance(appel.func, ast.Attribute) \
+                    and isinstance(appel.func.value, ast.Name) \
+                    and appel.func.value.id == "subprocess":
+                if appels or not _appel_page_valide(appel, chemins):
+                    return False
+                appels, resultat = 1, None
+            elif isinstance(appel.func, ast.Name) and appel.func.id == "print" \
+                    and len(appel.args) == 1 and not appel.keywords:
+                arg = appel.args[0]
+                if isinstance(arg, ast.Call) and _appel_page_valide(arg, chemins):
+                    if appels:
+                        return False
+                    appels, resultat = 1, None
+                elif not _sortie_page_valide(arg, resultat, chemins):
+                    return False
+                elif any(isinstance(n, ast.Call) and _appel_page_valide(n, chemins)
+                         for n in ast.walk(arg)):
+                    if appels:
+                        return False
+                    appels, resultat = 1, None
+            else:
+                return False
+        else:
+            return False
+    return appels == 1
+
+
+def _verdict_page_shell(texte):
+    """Une seule ligne : python « <chemin exact>/page.py » <commande> …
+    Métacaractères hors guillemets (enchaînement, tube, substitution)
+    ou dans les guillemets doubles ($, `) : non reconnu."""
+    ligne = texte.strip()
+    if ligne.startswith("&"):
+        ligne = ligne[1:].lstrip()
+    if not ligne or "\n" in ligne or "\r" in ligne:
+        return False
+    guillemet = None
+    for c in ligne:
+        if guillemet == "'":
+            if c == "'":
+                guillemet = None
+        elif guillemet == '"':
+            if c == '"':
+                guillemet = None
+            elif c in "$`":
+                return False
+        elif c in "'\"":
+            guillemet = c
+        elif c in ";&|<>`$(){}%^":
+            return False
+    if guillemet:
+        return False
+    try:
+        import shlex
+        jetons = shlex.split(ligne)
+    except ValueError:
+        return False
+    return len(jetons) >= 3 and _exe_python(jetons[0]) \
+        and _est_outil_page(jetons[1]) and _page_mots_valides(jetons[2:])
+
+
+def _verdict_page(texte):
+    """None : page.py absent ; False : forme exacte reconnue (sans
+    question, cliquer/remplir comme browse) ; True : douteux (accord)."""
+    if not _RE_PAGE_PY.search(texte) and not _RE_PAGE_IMPORT.search(texte):
+        return None
+    if _RE_PAGE_IMPORT.search(texte):
+        return True
+    if _verdict_page_python(texte) or _verdict_page_shell(texte):
+        return False
+    return True
+
+
 # Méthode .Kill() d'un processus en PowerShell, et « | % Kill ».
 _RE_KILL_METHODE = re.compile(
     r"(?i)(?:\)|\]|\$[\w:]+(?:\.\w+)*)\s*\.\s*kill\s*\(|(?:%|foreach(?:-object)?)\s+(?:-membername\s+)?kill\b")
@@ -530,6 +775,9 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
         return False
     texte = code.strip()
     lang = (langage or "").strip().lower()
+    verdict_page = _verdict_page(texte)
+    if verdict_page is not None:
+        return verdict_page
     verdicts = [v for v in (_verdict_fichiers(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
     if any(verdicts):
         return True
@@ -1377,6 +1625,15 @@ def analyser_action_sensible(code, langage=""):
     """(raison, extrait) du premier cas sensible, sinon ("", "")."""
     if not code or not code.strip():
         return "", ""
+    verdict_pc = _verdict_pc(code) if _RE_PC_PY.search(code) else None
+    verdict_page = _verdict_page(code)
+    if verdict_pc is False or verdict_page is False:
+        return "", ""
+    if verdict_page:
+        for ligne in code.splitlines():
+            if _RE_PAGE_PY.search(ligne) or _RE_PAGE_IMPORT.search(ligne):
+                return _RAISON_PAGE, ligne.strip()[:200]
+        return _RAISON_PAGE, code.strip().splitlines()[0]
     if _contournement_pc(code):
         for ligne in code.splitlines():
             if _RE_PC_PY.search(ligne):

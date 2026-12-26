@@ -33,14 +33,24 @@ def statut_browse(lequel=None, executer=None):
     return {"installe": True, "relais": bool(joint), "navigateurs": []}
 
 
-def consignes_browse(navigateur="chromium", web_defaut=True, browse=None):
-    """Lignes de consigne Browse pour le tour (liste, éventuellement vide)."""
+def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
+                     page_sans_fenetre=False):
+    """Lignes de consigne Browse pour le tour (liste, éventuellement vide).
+
+    Lot 14d : ``page_sans_fenetre`` actif → Browse ne sert qu'aux cas
+    browse (connecté, connexions, paiements, captchas, adresses locales,
+    refus page.py) ; lire une page publique passe par page.py (consigne
+    PAGE du pont). Éteint : textes inchangés."""
     if not web_defaut:
         return []
     browse = browse or {}
+    cas = ("cas browse seulement (connecté, connexions, paiements, captchas, "
+           "adresses locales, refus page.py ; page publique à lire = page.py) : "
+           if page_sans_fenetre else "")
     if browse.get("installe"):
         return [
-            "NAVIGATEUR (Browse, vrai navigateur avec tes logins) : commence "
+            "NAVIGATEUR (Browse, vrai navigateur avec tes logins) : " + cas
+            + "commence "
             "directement par l'action ; `browse status` seulement si une "
             "commande échoue (puis `browse install` / `browse pair` pour "
             "appairer l'extension). VITESSE : chaque exécution séparée coûte "
@@ -78,19 +88,27 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None):
     if navigateur in CANAUX:
         nom = "Chrome" if navigateur == "chrome" else "Edge"
         return [
-            "NAVIGATEUR : Browse non installé ou non appairé — pilote " + nom
+            "NAVIGATEUR : Browse non installé ou non appairé — " + cas
+            + "pilote " + nom
             + " en visible (playwright channel='"
             + CANAUX[navigateur] + "', headless=False) pour que "
-            + "l'utilisateur voie la recherche ; navigateur.py en repli. "
+            + "l'utilisateur voie la "
+            + ("page" if page_sans_fenetre else "recherche")
+            + " ; navigateur.py en repli. "
             + "Ne scrape jamais en code aveugle. Pour le vrai navigateur avec "
             "tes logins (onglets groupés, handoff login/2FA) : installe Browse "
             "(`irm https://opencode.ai/browse/install.ps1 | iex` dans PowerShell, "
             "puis extension Chrome + `browse pair`).",
         ]
     return [
-        "NAVIGATEUR : pour les recherches, utilise navigateur.py "
-        "(ouvrir/cliquer) — fenêtre visible — plutôt que du "
-        "scraping en code que l'utilisateur ne peut pas suivre. Pour le vrai "
+        "NAVIGATEUR : " + (
+            cas + "utilise navigateur.py (ouvrir/cliquer) — fenêtre visible — "
+            "plutôt que du scraping en code que l'utilisateur ne peut pas suivre. "
+            if page_sans_fenetre else
+            "pour les recherches, utilise navigateur.py "
+            "(ouvrir/cliquer) — fenêtre visible — plutôt que du "
+            "scraping en code que l'utilisateur ne peut pas suivre. ")
+        + "Pour le vrai "
         "navigateur avec tes logins : installe Browse (`irm "
         "https://opencode.ai/browse/install.ps1 | iex`, extension + "
         "`browse pair`).",

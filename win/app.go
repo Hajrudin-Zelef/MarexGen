@@ -256,6 +256,7 @@ type Parametres struct {
 	DureeMaxTour      int             `json:"duree_max_tour"`
 	LignesApercu      int             `json:"lignes_apercu"`
 	NavigateurDirect  bool            `json:"navigateur_direct"`
+	PageSansFenetre   bool            `json:"page_sans_fenetre"`
 	VoixNom           string          `json:"voix_nom"`
 	VoixVitesse       float64         `json:"voix_vitesse"`
 	VoixAuto          bool            `json:"voix_auto"`
@@ -271,7 +272,7 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
-		NavigateurDirect: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{},
+		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{},
 	}
 }
 
@@ -1090,6 +1091,9 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["navigateur_direct"].(bool); ok {
 		p.NavigateurDirect = v
+	}
+	if v, ok := d["page_sans_fenetre"].(bool); ok {
+		p.PageSansFenetre = v
 	}
 	if v, ok := d["voix_nom"].(string); ok {
 		p.VoixNom = v

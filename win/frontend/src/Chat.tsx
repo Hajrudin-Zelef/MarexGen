@@ -155,6 +155,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // scrollback, la session ni le transcript rechargé.
   const [direct, setDirect] = useState<DirectEtat | null>(null)
   const directMasque = useRef(false)
+  // Lot 14d : page.py cité par SAM dans le flux du tour (queue pour un
+  // « page.py » coupé entre deux texte_delta) — condition du sondage
+  // EcranPageInfo ci-dessous, remis à zéro à chaque tour/session.
+  const pageUtilisee = useRef(false)
+  const queueTextePage = useRef('')
   const [godmodeAttente, setGodmodeAttente] = useState(false)
   const [godmodeActif, setGodmodeActif] = useState(false)
   const [bulleSysteme, setBulleSysteme] = useState<string | null>(null)
@@ -520,6 +525,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       directMasque.current = true
       setDirect(null)
     }
+    if (cle === 'page_sans_fenetre' && valeur === false) {
+      setDirect((avant) => (avant?.source === 'page' ? null : avant))
+    }
     ecritureParametres.current = ecritureParametres.current
       .catch(() => undefined)
       .then(() => app.ParametresEcrire(cle, valeur))
@@ -777,6 +785,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:tour_debut', (d: Record<string, unknown> = {}) => {
         texteTour.current = ''
         directMasque.current = false
+        pageUtilisee.current = false
+        queueTextePage.current = ''
         setDirect(null)
         setLectureAuto(false)
         arreterVoix()
@@ -796,6 +806,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:texte_delta', (d: Record<string, unknown>) => {
         const texte = String(d.texte ?? '')
+        // Lot 14d : SAM cite page.py (consigne PAGE : PAGE = '…page.py')
+        // → le sondage EcranPageInfo peut monter le bloc écran direct.
+        const combinePage = queueTextePage.current + texte
+        if (/page\.py/i.test(combinePage)) pageUtilisee.current = true
+        queueTextePage.current = combinePage.slice(-32)
         if (texteTour.current.length < 200_000) texteTour.current += texte
         envoyer({ type: 'texteDelta', texte })
       }),
@@ -838,6 +853,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:statut_efface', () => envoyer({ type: 'statutEfface' })),
       souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
         const reponseTexte = texteTour.current
+        pageUtilisee.current = false
+        queueTextePage.current = ''
         setDirect(null)
         // Revue finale : tour_fin SANS meta (garde) — formaterMeta planterait
         // sur meta.temps ; le tour se termine quand même (bouton Arrêter,
@@ -950,6 +967,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             domaine: '',
             image: '',
             message: String(d.message ?? 'Pause : à toi de jouer dans Chrome'),
+            source: 'browse',
           })
           return
         }
@@ -957,12 +975,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           const image = typeof d.image === 'string' ? d.image : ''
           const titre = typeof d.titre === 'string' ? d.titre : ''
           const domaine = typeof d.domaine === 'string' ? d.domaine : ''
+          // SAM passe à browse : l'écran suit browse (source 'browse',
+          // le flux page.py s'arrête dans NavigateurDirect).
           setDirect((avant) => ({
             etat: 'actif',
-            titre: titre || (avant?.titre ?? ''),
-            domaine: domaine || (avant?.domaine ?? ''),
+            titre: titre || (avant?.source === 'browse' ? avant.titre : ''),
+            domaine: domaine || (avant?.source === 'browse' ? avant.domaine : ''),
             image,
             message: '',
+            source: 'browse',
           }))
         }
       }),
@@ -1071,6 +1092,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         directMasque.current = false
+        pageUtilisee.current = false
+        queueTextePage.current = ''
         setDirect(null)
         arreterTousMedias()
         arreterVoix()
@@ -1839,6 +1862,45 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // ── lot 14n : « Parler à SAM » ──
   useEffect(() => { etatParlerRef.current = etatParler }, [etatParler])
   useEffect(() => { enTourRef.current = enTour }, [enTour])
+
+  // Lot 14d : apparition du bloc écran direct quand SAM utilise page.py.
+  // Rien n'émet pont:navigateur_direct pour page.py (seul le gestionnaire
+  // browse Go l'émet, sur commande browse) : pendant un tour où SAM a cité
+  // page.py, on sonde EcranPageInfo (lecture de service.json côté Go,
+  // bornée au tour, 400 ms) et on monte le bloc dès que le service répond
+  // — y compris tour court : le service démarre pendant « ouvrir », le
+  // sondage le voit, NavigateurDirect ouvre aussitôt le flux. Service
+  // resté d'un tour précédent sans page.py cité : aucun bloc. Bloc déjà
+  // actif (browse ou page) : pas de sondage ; si browse se termine
+  // (événement fin) et que page.py a été cité, le sondage reprend.
+  // Masqué/Arrêter/réglages éteints : jamais monté.
+  const directPagePossible =
+    enTour &&
+    parametres.navigateur_direct !== false &&
+    parametres.page_sans_fenetre !== false
+  useEffect(() => {
+    if (!directPagePossible || direct !== null) return
+    let arrete = false
+    const sonder = async () => {
+      if (arrete || directMasque.current || !pageUtilisee.current) return
+      try {
+        const infos = await app.EcranPageInfo?.()
+        if (arrete || directMasque.current || !infos?.url || !infos.jeton) return
+        setDirect(
+          (avant) =>
+            avant ?? { etat: 'actif', titre: '', domaine: '', image: '', source: 'page' },
+        )
+      } catch {
+        // Binding absent/échec : pas de bloc, comportement actuel.
+      }
+    }
+    void sonder()
+    const minuteur = window.setInterval(() => void sonder(), 400)
+    return () => {
+      arrete = true
+      window.clearInterval(minuteur)
+    }
+  }, [directPagePossible, direct])
   useEffect(() => { autorisationRef.current = autorisation }, [autorisation])
   useEffect(() => { godmodeAttenteRef.current = godmodeAttente }, [godmodeAttente])
   useEffect(() => { suiteProposeeRef.current = suiteProposee }, [suiteProposee])

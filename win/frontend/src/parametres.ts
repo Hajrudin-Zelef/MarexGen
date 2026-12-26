@@ -32,6 +32,7 @@ export interface Parametres {
   voix_continuer?: boolean // lot 14n : continuer la conversation vocale (défaut oui)
   meta_ouverte?: boolean // lot 14m : ligne de méta dépliée (défaut non)
   raisonnement?: Record<string, boolean> // lot 14m : réglage par « Fournisseur|label »
+  page_sans_fenetre?: boolean // lot 14d : lire les pages sans ouvrir de fenêtre (défaut oui)
 }
 
 // Lot 14 : état réel du cache des recherches (pont:ok {cache}).
@@ -86,6 +87,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   voix_continuer: true,
   meta_ouverte: false,
   raisonnement: {},
+  page_sans_fenetre: true,
 }
 
 export interface PaletteInfo {

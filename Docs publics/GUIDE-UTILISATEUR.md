@@ -437,6 +437,34 @@ Comparaisons de produits : une fiche par produit avec photo, puis les différenc
   ralentit pas SAM) ne peuvent pas être vérifiées hors Windows/browse ; la page
   reste visible et suit les changements.
 
+## Lire les pages sans ouvrir de fenêtre (lot 14d)
+
+- **Réglage** : Paramètres › Recherche web › « Lire les pages sans ouvrir de
+  fenêtre » (**activé par défaut**). Activé, SAM lit les pages publiques
+  précises en arrière-plan (outil `page.py`, navigateur sans fenêtre, profil
+  temporaire vide — jamais ton profil) au lieu d'ouvrir ton navigateur.
+  Éteint : SAM ouvre les pages dans le navigateur comme avant. Si la
+  recherche web est désactivée, l'option est grisée et sans effet.
+- **Ce qui passe toujours par le navigateur visible** : sites connectés,
+  connexions, paiements, captchas, adresses locales ou personnelles, et les
+  pages qui refusent la lecture sans fenêtre (un seul essai, puis SAM
+  bascule sur le navigateur visible et cite sa source). Chercher reste le
+  rôle de la recherche web rapide ; lire une page précise, celui de
+  `page.py` ; agir sur un site, celui du navigateur.
+- **Écran direct** : pendant que SAM lit une page sans fenêtre, le bloc
+  **En direct** apparaît dans le chat et montre la page en temps réel
+  (qualité automatique façon vidéo en ligne : la netteté monte ou descend
+  selon la fluidité, réduite sur batterie ; dernière image gardée avec
+  « Chargement… » si la page est lente, jamais d'écran noir). Agrandir,
+  Masquer, mode compact/mini et arrêt en fin de tour fonctionnent comme pour
+  le navigateur en direct. Si SAM passe au navigateur visible, l'écran suit
+  le navigateur. Images en mémoire seulement, jamais enregistrées ni
+  envoyées au modèle.
+- **Limites honnêtes** : aucun champ mot de passe ou carte bancaire n'est
+  rempli ; les téléchargements sont refusés ; si aucun navigateur compatible
+  ne démarre sur le PC, SAM le dit (« option indisponible : … ») et utilise
+  le navigateur visible — MarexGen n'installe rien.
+
 ## Recherche web rapide
 
 Paramètres › Recherche web : NWS d'abord, puis 8 autres moteurs (Tavily, Exa, Brave, You.com, Parallel, Oxylabs, SearXNG, Jina) dans l'ordre de la liste (modifiable) — SAM s'arrête au premier qui répond, une seule recherche payée par question. Sur chaque moteur : interrupteur (bloqué sans clé ; SearXNG : URL d'instance obligatoire, http:// local permis, clé facultative), champ clé masqué (••••XXXX une fois enregistrée), Supprimer, Tester (« utilise 1 recherche de ton crédit »), boutons ↑ ↓ pour changer l'ordre. Une clé refusée ou un quota épuisé met le moteur de côté automatiquement (le badge le montre) : il reprend à la relance de l'app, un rate-limit après 10 minutes. Activée : SAM cherche vite des sources et vérifie les faits ; le navigateur reste pour ouvrir les pages, agir sur les sites, comparer les produits et contrôler visuellement. Désactivée : navigateur pour tout.

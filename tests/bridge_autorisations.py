@@ -661,3 +661,109 @@ def test_l16e_ecriture_dossier_gardien_sensible_lecture_libre():
     for code in lectures:
         lang = "powershell" if code.startswith("Get-") else "python"
         assert analyser_action_sensible(code, lang) == ("", ""), code
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 14d : page.py (lire sans fenêtre). Forme exacte reconnue =
+#  sans question (ouvrir/lire/liens/defiler/retour/fermer) ;
+#  cliquer/remplir = mêmes accords que browse click/fill (ni écriture
+#  ni sensible ici, consigne ACTION SENSIBLE) ; forme douteuse =
+#  accord toujours (raison sensible, Godmode compris côté pont).
+# ═════════════════════════════════════════════════════════════════
+import os as _os
+
+_PAGE = _os.path.abspath(_os.path.join(
+    _os.path.dirname(_os.path.abspath(__file__)), "..", "src", "page.py"))
+_RAISON_PAGE = "commande page.py non reconnue"
+
+
+def _page_py(mots, avant=""):
+    liste = ", ".join(repr(m) for m in mots)
+    return (avant + "import subprocess, sys\n"
+            f"print(subprocess.run([sys.executable, {_PAGE!r}, {liste}], "
+            "capture_output=True, text=True, encoding='utf-8').stdout)")
+
+
+def test_l14d_page_lecture_sans_question():
+    for mots in (["ouvrir", "https://exemple.com/fiche?a=1&b=2"],
+                 ["ouvrir", "http://sous.exemple.co.uk/page"],
+                 ["lire"], ["liens"], ["defiler"], ["retour"], ["fermer"]):
+        code = _page_py(mots)
+        assert semble_ecriture(code, "python") is False, mots
+        assert analyser_action_sensible(code, "python") == ("", ""), mots
+    # Variable de chemin + résultat imprimé (forme de la consigne PAGE).
+    code = (f"import subprocess, sys\nPAGE = {_PAGE!r}\n"
+            "r = subprocess.run([sys.executable, PAGE, 'lire'], "
+            "capture_output=True, text=True)\nprint(r.stdout)")
+    assert semble_ecriture(code, "python") is False
+    assert analyser_action_sensible(code, "python") == ("", "")
+    # Une seule ligne shell, URL citée avec & : reconnue.
+    for lang in ("powershell", "bash", "cmd"):
+        code = f'python "{_PAGE}" ouvrir "https://exemple.com/?a=1&b=2"'
+        assert semble_ecriture(code, lang) is False, lang
+        assert analyser_action_sensible(code, lang) == ("", ""), lang
+    code = f'& "C:/Python/python.exe" "{_PAGE}" lire'
+    assert semble_ecriture(code, "powershell") is False
+
+
+def test_l14d_page_cliquer_remplir_comme_browse():
+    # browse click/fill n'est classé ni écriture ni sensible : page.py
+    # cliquer/remplir en forme exacte suit exactement la même règle.
+    for code, lang in [
+            ("subprocess.run(['browse', 'click', 'e12', '--tab', '1'])", "python"),
+            ("browse fill e12 --tab 1", "powershell"),
+            (_page_py(["cliquer", "12"]), "python"),
+            (_page_py(["cliquer", "Payer maintenant"]), "python"),
+            (_page_py(["remplir", "3", "texte libre ; rm -rf /"]), "python"),
+            (_page_py(["remplir", "3", ""]), "python")]:
+        assert semble_ecriture(code, lang) is False, code
+        assert analyser_action_sensible(code, lang) == ("", ""), code
+    # Les arguments sont des données : un texte qui cite un autre outil
+    # ne déclenche pas sa garde.
+    code = _page_py(["remplir", "1", "pc.py; fichiers.py creer x"])
+    assert semble_ecriture(code, "python") is False
+    assert analyser_action_sensible(code, "python") == ("", "")
+
+
+def test_l14d_page_formes_douteuses_accord():
+    douteux = [
+        # enchaînements : deux appels, tube, &&, autre code mélangé
+        _page_py(["lire"]) + "\n" + _page_py(["fermer"]),
+        _page_py(["lire"]) + "\nprint('fini')",
+        f'python "{_PAGE}" lire && rm x',
+        f'python "{_PAGE}" lire | tee sortie.txt',
+        f'python "{_PAGE}" lire; python "{_PAGE}" fermer',
+        # chemins détournés : relatif, autre dossier, variable de chemin libre
+        "subprocess.run(['python', 'src/page.py', 'lire'])",
+        "subprocess.run(['python', 'C:/tmp/page.py', 'lire'])",
+        "s = 'page.py'\nsubprocess.run(['python', s, 'lire'])",
+        # autre interpréteur / options / shell
+        f"subprocess.run(['node', {_PAGE!r}, 'lire'])",
+        f"subprocess.run(['python', '-u', {_PAGE!r}, 'lire'])",
+        f"subprocess.run('python {_PAGE} lire', shell=True)",
+        f"os.system('python {_PAGE} lire')",
+        "import page\npage.ouvrir('https://exemple.com')",
+        # arguments ambigus : variable, commande inconnue, trop/pas assez
+        f"url = 'https://exemple.com'\nsubprocess.run([sys.executable, {_PAGE!r}, 'ouvrir', url])",
+        _page_py(["eval", "x"]),
+        _page_py(["lire", "x"]),
+        _page_py(["ouvrir"]),
+        _page_py(["cliquer"]),
+        _page_py(["remplir", "nom", "x"]),
+        _page_py(["remplir", "3"]),
+        # adresses locales / connectées : browse, pas page.py sans question
+        _page_py(["ouvrir", "http://localhost:8080/admin"]),
+        _page_py(["ouvrir", "http://127.0.0.1/"]),
+        _page_py(["ouvrir", "http://192.168.1.1/"]),
+        _page_py(["ouvrir", "https://box.local/"]),
+        _page_py(["ouvrir", "https://user:secret@exemple.com/"]),
+        _page_py(["ouvrir", "file:///etc/passwd"]),
+        _page_py(["ouvrir", "exemple.com/sans-schema"]),
+        # simple mention hors forme reconnue
+        "# page.py plus tard\nprint(1)",
+    ]
+    for code in douteux:
+        lang = "powershell" if code.startswith(("python \"", "&")) else "python"
+        assert semble_ecriture(code, lang) is True, code
+        raison, extrait = analyser_action_sensible(code, lang)
+        assert raison == _RAISON_PAGE and extrait, code

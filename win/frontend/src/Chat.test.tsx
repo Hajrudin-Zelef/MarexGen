@@ -17,6 +17,7 @@ vi.mock('./wails', () => ({
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
     MasquerDirect: vi.fn(),
+    EcranPageInfo: vi.fn(async () => ({ url: '', jeton: '' })),
     SessionRetenue: vi.fn(),
     GodmodeDefinir: vi.fn(),
     GodmodeDeverrouiller: vi.fn(),
@@ -137,6 +138,7 @@ beforeEach(() => {
   vi.mocked(app.RappelsManques).mockResolvedValue([])
   vi.mocked(app.Raccourci).mockResolvedValue({ valeur: 'Ctrl+Espace' })
   vi.mocked(app.VlcDisponible).mockResolvedValue(true)
+  vi.mocked(app.EcranPageInfo).mockResolvedValue({ url: '', jeton: '' })
 })
 
 afterEach(() => {
@@ -4141,6 +4143,80 @@ describe('lot 14c : navigateur de SAM en direct', () => {
     await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeTruthy())
     emettre('session_chargee', { titre: 'Ancienne', messages: [{ role: 'user', content: 'salut' }] })
     await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeNull())
+  })
+
+  it('lot 14d : page.py cité + service actif → bloc monté par sondage, browse reprend l’écran', async () => {
+    // Service pas encore démarré au début du tour (tour court) : il
+    // apparaît pendant « ouvrir », le sondage borné au tour le voit.
+    let serviceActif = false
+    vi.mocked(app.EcranPageInfo).mockImplementation(async () =>
+      serviceActif
+        ? { url: 'ws://127.0.0.1:51234/ecran', jeton: 'jeton-test' }
+        : { url: '', jeton: '' },
+    )
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', {
+      texte: "```python\nPAGE = 'C:\\\\app\\\\src\\\\page.py'\nprint(subprocess.run([sys.executable, PAGE, \"ouvrir\", \"https://sam.test\"], capture_output=True, text=True).stdout)\n```",
+    })
+    // Service absent : aucun bloc (pas d'écran de chargement fantôme).
+    await new Promise((r) => setTimeout(r, 500))
+    expect(document.querySelector('.navigateur-direct')).toBeNull()
+    serviceActif = true
+    const bloc = await waitFor(
+      () => {
+        const el = document.querySelector('.navigateur-direct') as HTMLElement | null
+        expect(el).toBeTruthy()
+        return el as HTMLElement
+      },
+      { timeout: 3000 },
+    )
+    expect(bloc.textContent).toContain('En direct')
+    // SAM passe à browse (REFUS_SITE) : l'événement browse reprend
+    // l'écran, image data URL affichée.
+    emettreDirect({
+      etat: 'actif',
+      titre: 'Page browse',
+      domaine: 'sam.test',
+      image: 'data:image/jpeg;base64,EEEE',
+    })
+    await waitFor(() =>
+      expect(
+        document.querySelector('img.direct-image')?.getAttribute('src'),
+      ).toBe('data:image/jpeg;base64,EEEE'),
+    )
+    expect(document.querySelector('.navigateur-direct')?.textContent).toContain('Page browse')
+    // Fin de tour : bloc disparu, sondage arrêté.
+    emettre('tour_fin', { meta: { repondu: true, code_execute: true, temps: 1 } })
+    await waitFor(() => expect(document.querySelector('.navigateur-direct')).toBeNull())
+  })
+
+  it('lot 14d : service resté actif sans page.py cité → aucun bloc', async () => {
+    vi.mocked(app.EcranPageInfo).mockResolvedValue({
+      url: 'ws://127.0.0.1:51234/ecran',
+      jeton: 'jeton-test',
+    })
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: '```python\nprint(1)\n```' })
+    await new Promise((r) => setTimeout(r, 900))
+    expect(document.querySelector('.navigateur-direct')).toBeNull()
+    expect(app.EcranPageInfo).not.toHaveBeenCalled()
+  })
+
+  it('lot 14d : page.py coupé entre deux texte_delta → détecté quand même', async () => {
+    vi.mocked(app.EcranPageInfo).mockResolvedValue({
+      url: 'ws://127.0.0.1:51234/ecran',
+      jeton: 'jeton-test',
+    })
+    await connecter()
+    emettre('tour_debut', {})
+    emettre('texte_delta', { texte: "PAGE = 'src/pag" })
+    emettre('texte_delta', { texte: "e.py'\n" })
+    await waitFor(
+      () => expect(document.querySelector('.navigateur-direct')).toBeTruthy(),
+      { timeout: 3000 },
+    )
   })
 })
 

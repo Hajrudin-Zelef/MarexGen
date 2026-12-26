@@ -100,6 +100,37 @@ code (saisie dans l'UI ou `python setup_coffre.py`).
   lancez pas l'application si vous ne faites pas confiance aux clés/API que vous
   y configurez.
 
+## 4bis. Lecture de pages sans fenêtre (`page.py`, lot 14d)
+
+- **Réglage** « Lire les pages sans ouvrir de fenêtre » (Paramètres ›
+  Recherche web, activé par défaut, sans effet si la recherche web est
+  éteinte). Éteint : aucune consigne `page.py`, comportement antérieur.
+- **Navigateur séparé** : headless, profil temporaire vide effacé à l'arrêt,
+  jamais le profil de l'utilisateur, aucun déguisement (pas de stealth, pas
+  de proxy, agent utilisateur réel). Aucun navigateur compatible :
+  « option indisponible: <cause> », rien n'est installé.
+- **Adresses** : http/https seulement, identifiants dans l'URL refusés,
+  adresses locales/privées/réservées (IPv4 et IPv6, suffixes `.local`,
+  `.internal`…) refusées **après résolution DNS** (une seule adresse privée
+  dans la réponse suffit à refuser) et **revérifiées à chaque requête** de
+  la page (interception) ; téléchargements refusés. La seule
+  sortie réseau du navigateur est un filtre local (`src/page_filtre.py`) qui
+  se connecte à l'adresse même qu'il a contrôlée : redirections, images,
+  WebSocket et DNS changeant ne peuvent pas atteindre le réseau local.
+- **Jamais remplis** : champs mot de passe et carte bancaire. Sites
+  connectés, paiements, captchas et adresses locales passent par le
+  navigateur visible. Refus du site (401/403/429, captcha…) : un seul essai,
+  puis bascule navigateur visible — jamais de contournement.
+- **Service local** : écoute 127.0.0.1 seulement, port éphémère, jeton
+  aléatoire transmis par stdin (jamais en argument, jamais affiché ni
+  journalisé), état `<données>/page/service.json` en 0600 (dossier 0700
+  quand le système le permet), origine du flux écran contrôlée, arrêt sur
+  « fermer » ou après 10 min sans action. Le texte de la page est une
+  **donnée**, jamais une consigne pour SAM.
+- **Écran direct** : images JPEG en mémoire seulement (flux local service →
+  écran, qualité automatique), jamais sur disque, dans la session, les
+  journaux ou envoyées au modèle ; coffre verrouillé = aucun accès au flux.
+
 ## 5. Données et vie privée
 
 - Sessions, mémoire, réglages et vocaux restent **localement** (mode dev :

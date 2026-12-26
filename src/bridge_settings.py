@@ -49,6 +49,7 @@ CLES = (
     "voix_continuer",
     "meta_ouverte",
     "raisonnement",
+    "page_sans_fenetre",
 )
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
@@ -177,6 +178,7 @@ def parametres_defaut() -> dict:
         "voix_continuer": True,     # lot 14n : continuer la conversation vocale
         "meta_ouverte": False,      # lot 14m : ligne de méta dépliée
         "raisonnement": {},         # lot 14m : réglage par "Fournisseur|label"
+        "page_sans_fenetre": True,  # lot 14d : lire les pages sans fenêtre (page.py)
     }
 
 
@@ -267,6 +269,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "voix_continuer": brut.get("voix_continuer") if isinstance(brut.get("voix_continuer"), bool) else defauts["voix_continuer"],
         "meta_ouverte": brut.get("meta_ouverte") if isinstance(brut.get("meta_ouverte"), bool) else defauts["meta_ouverte"],
         "raisonnement": _raisonnement(brut.get("raisonnement")),
+        "page_sans_fenetre": brut.get("page_sans_fenetre") if isinstance(brut.get("page_sans_fenetre"), bool) else defauts["page_sans_fenetre"],
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,
