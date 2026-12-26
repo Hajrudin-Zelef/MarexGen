@@ -1,6 +1,6 @@
 """Lot 16d : outil pc.py — commander le PC, uniquement sur demande explicite.
 
-    python pc.py son volume|plus|moins|muet|app|sortie ...
+    python pc.py son volume|plus|moins|muet|app|sorties|sortie ...
     python pc.py ecran luminosite|theme|nuit ...
     python pc.py fenetres lister|devant|reduire-tout|cote-a-cote ...
     python pc.py lancer <nom> | capture [--fenetre <id|nom>] | copier <texte>
@@ -39,6 +39,9 @@ except Exception:  # pragma: no cover
         return texte
 
 MAX_TEXTE = 5500
+MAX_FENETRES = 2000       # parcours de fenêtres : jamais sans borne
+MAX_SESSIONS = 256
+TITRE_PROTEGE = "(fenêtre protégée)"
 CAPTURES_JOURS = 30
 _BANQUES_INTERDITES = (
     r"société générale|societe generale|sgci|sgbci|bicici|nsia|coris|ecobank|boa|"
@@ -99,7 +102,7 @@ PROCESSUS_WINDOWS = {
 
 COMMANDES_B = {
     ("son", "volume"), ("son", "plus"), ("son", "moins"), ("son", "muet"),
-    ("son", "app"), ("son", "sortie"), ("ecran", "luminosite"), ("ecran", "theme"),
+    ("son", "app"), ("son", "sorties"), ("son", "sortie"), ("ecran", "luminosite"), ("ecran", "theme"),
     ("ecran", "nuit"), ("fenetres", "lister"), ("fenetres", "devant"),
     ("fenetres", "reduire-tout"), ("fenetres", "cote-a-cote"), ("lancer",),
     ("capture",), ("copier",), ("minuteur",), ("verrouiller",), ("diagnostic",),
@@ -398,8 +401,9 @@ class Backend:
     def volume(self): self._non("volume")
     def regler_volume(self, v): self._non("volume")
     def muet(self, etat=None): self._non("muet")
-    def volume_app(self, nom, valeur): self._non("volume application")
-    def sortie_audio(self, sortie): self._non("sortie audio")
+    def volume_app(self, nom, valeur=None): self._non("volume application")
+    def sorties_audio(self): self._non("sorties audio")
+    def sortie_audio(self, sortie=None): self._non("sortie audio")
     def luminosite(self): self._non("luminosité")
     def regler_luminosite(self, v): self._non("luminosité")
     def theme(self, valeur): self._non("thème")
@@ -430,28 +434,163 @@ class Backend:
 PREFIXE_PS = ("[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
               "$OutputEncoding = [Console]::OutputEncoding; $ErrorActionPreference = 'Stop'; ")
 
-SCRIPT_CAPTURE_ECRAN = (
-    "Add-Type -AssemblyName System.Drawing; Add-Type -AssemblyName System.Windows.Forms; "
-    "$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height; "
-    "$g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); "
-    "$bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png); '{}'")
-
-SCRIPT_CAPTURE_FENETRE = r"""
-Add-Type -AssemblyName System.Drawing
+# PowerShell ignore l'échelle de l'écran (125 %, 150 %) : sans cet appel, fait
+# avant toute mesure, l'image serait coupée.
+_PS_ECHELLE = r"""
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class PW {
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Ri, B; }
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
 }
 '@
-$h = [IntPtr][long]$env:PC_HWND; $r = New-Object PW+R; [void][PW]::GetWindowRect($h, [ref]$r)
-$bmp = New-Object Drawing.Bitmap ($r.Ri-$r.L), ($r.B-$r.T)
+[void][PW]::SetProcessDPIAware()
+Add-Type -AssemblyName System.Drawing
+"""
+
+SCRIPT_CAPTURE_ECRAN = _PS_ECHELLE + r"""
+Add-Type -AssemblyName System.Windows.Forms
+$b = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($b.Width -le 0 -or $b.Height -le 0) { throw 'écran sans taille' }
+$bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
+$g = [Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+$bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png)
+"""
+
+SCRIPT_CAPTURE_FENETRE = _PS_ECHELLE + r"""
+$h = [IntPtr][long]$env:PC_HWND; $r = New-Object PW+R
+if (-not [PW]::GetWindowRect($h, [ref]$r)) { throw 'fenêtre introuvable' }
+$l = $r.Ri - $r.L; $ht = $r.B - $r.T
+if ($l -le 0 -or $ht -le 0) { throw 'fenêtre sans taille' }
+$bmp = New-Object Drawing.Bitmap $l, $ht
 $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc()
 $ok = [PW]::PrintWindow($h, $dc, 2); $g.ReleaseHdc($dc)
 if (-not $ok) { throw 'capture refusée' }
 $bmp.Save($env:PC_CAPTURE, [Drawing.Imaging.ImageFormat]::Png)
+"""
+
+# Un objet WinRT est vu par PowerShell 5.1 comme System.__ComObject : le type
+# du résultat ne se déduit pas, il est toujours donné. Attente bornée.
+_PS_WINRT = r"""
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Attendre($op, $type) {
+  $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op))
+  if (-not $t.Wait(15000)) { throw 'Windows ne répond pas' }
+  return $t.Result
+}
+"""
+
+SCRIPT_RADIO = _PS_WINRT + r"""
+$null = [Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioKind, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioState, Windows.System.Devices, ContentType=WindowsRuntime]
+$null = [Windows.Devices.Radios.RadioAccessStatus, Windows.System.Devices, ContentType=WindowsRuntime]
+try {
+  $acces = Attendre ([Windows.Devices.Radios.Radio]::RequestAccessAsync()) ([Windows.Devices.Radios.RadioAccessStatus])
+  $radios = Attendre ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])
+  $genre = if ($env:PC_RADIO -eq 'wifi') { 'WiFi' } else { 'Bluetooth' }
+  $cible = $null
+  foreach ($r in $radios) { if ([string]$r.Kind -eq $genre) { $cible = $r; break } }
+  if ($null -eq $cible) { [PSCustomObject]@{ ok=$false; etat='absente'; acces=[string]$acces } | ConvertTo-Json -Compress; exit 0 }
+  if ($env:PC_RADIO_ETAT) {
+    $voulu = if ($env:PC_RADIO_ETAT -eq 'on') { [Windows.Devices.Radios.RadioState]::On } else { [Windows.Devices.Radios.RadioState]::Off }
+    $rep = Attendre ($cible.SetStateAsync($voulu)) ([Windows.Devices.Radios.RadioAccessStatus])
+    if ([string]$rep -ne 'Allowed') { throw "refus : $rep" }
+    for ($i = 0; $i -lt 30 -and [string]$cible.State -ne [string]$voulu; $i++) { Start-Sleep -Milliseconds 100 }
+  }
+  [PSCustomObject]@{ ok=$true; etat=([string]$cible.State).ToLower(); acces=[string]$acces } | ConvertTo-Json -Compress
+} catch {
+  [PSCustomObject]@{ ok=$false; etat='refus'; erreur=$_.Exception.Message } | ConvertTo-Json -Compress
+}
+"""
+
+_PS_UIA = r"""
+Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes
+$AE = [Windows.Automation.AutomationElement]
+$e = $AE::FromHandle([IntPtr][long]$env:PC_HWND)
+$tout = [Windows.Automation.TreeScope]::Descendants
+"""
+
+SCRIPT_ADRESSE = _PS_UIA + r"""
+$cond = New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
+$out = @()
+foreach ($x in $e.FindAll($tout, $cond)) {
+  $p = $null
+  if ($x.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $out += [string]$p.Current.Value }
+}
+[PSCustomObject]@{ champs=$out.Count; adresse=($out -join "`n") } | ConvertTo-Json -Compress
+"""
+
+# Champ mot de passe cherché avant ET après la lecture : un navigateur ne
+# construit son arbre qu'au premier appel, donc la première réponse peut être
+# incomplète. Parcours borné à 5 000 éléments et 15 s.
+SCRIPT_LIRE = _PS_UIA + r"""
+$cmdp = New-Object Windows.Automation.PropertyCondition($AE::IsPasswordProperty, $true)
+function MotDePasse { return $null -ne $e.FindFirst($tout, $cmdp) }
+function Sortir($t, $m) { [PSCustomObject]@{ texte=$t; motDePasse=$m } | ConvertTo-Json -Compress }
+if (MotDePasse) { Sortir '' $true; exit 0 }
+Start-Sleep -Milliseconds 800
+if (MotDePasse) { Sortir '' $true; exit 0 }
+$w = [Windows.Automation.TreeWalker]::ControlViewWalker
+$montre = [Diagnostics.Stopwatch]::StartNew()
+$pile = New-Object System.Collections.Stack
+$pile.Push($e)
+$out = New-Object System.Collections.Generic.List[string]
+$vus = 0
+while ($pile.Count -gt 0 -and $vus -lt 5000 -and $montre.ElapsedMilliseconds -lt 15000) {
+  $x = $pile.Pop(); $vus++
+  try {
+    $t = ''; $lu = $false; $p = $null
+    if ($x.TryGetCurrentPattern([Windows.Automation.TextPattern]::Pattern, [ref]$p)) {
+      $t = [string]$p.DocumentRange.GetText(200000); $lu = $t.Trim().Length -gt 0
+    }
+    if (-not $lu) {
+      $t = [string]$x.Current.Name; $p = $null
+      if ($x.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) {
+        $v = [string]$p.Current.Value
+        if ($v -and $v -ne $t) { $t = ($t + ' ' + $v).Trim() }
+      }
+    }
+    if ($t -and ($out.Count -eq 0 -or $out[$out.Count - 1] -ne $t)) { $out.Add($t) }
+    if (-not $lu) {
+      $enfants = @(); $c = $w.GetFirstChild($x)
+      while ($null -ne $c -and $enfants.Count -lt 5000 -and $montre.ElapsedMilliseconds -lt 15000) { $enfants += $c; $c = $w.GetNextSibling($c) }
+      for ($i = $enfants.Count - 1; $i -ge 0; $i--) { $pile.Push($enfants[$i]) }
+    }
+  } catch {}
+}
+if (MotDePasse) { Sortir '' $true; exit 0 }
+Sortir ($out -join "`n") $false
+"""
+
+SCRIPT_OCR = _PS_WINRT + r"""
+Add-Type -AssemblyName System.Drawing
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+$null = [Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.SoftwareBitmap, Windows.Graphics, ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrResult, Windows.Foundation, ContentType=WindowsRuntime]
+$moteur = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if ($null -eq $moteur) { throw 'lecture de texte Windows (OCR) non installée' }
+$f = Attendre ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:PC_IMAGE)) ([Windows.Storage.StorageFile])
+$flux = Attendre ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$dec = Attendre ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($flux)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$max = [Windows.Media.Ocr.OcrEngine]::MaxImageDimension
+if ($dec.PixelWidth -gt $max -or $dec.PixelHeight -gt $max) { throw 'fenêtre trop grande pour être lue' }
+$bmp = Attendre ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$res = Attendre ($moteur.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+$lignes = @(); foreach ($l in $res.Lines) { $lignes += [string]$l.Text }
+[PSCustomObject]@{ texte=($lignes -join "`n") } | ConvertTo-Json -Compress
+"""
+
+SCRIPT_OCR_PRESENT = r"""
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+$l = @([Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | ForEach-Object { [string]$_.LanguageTag })
+[PSCustomObject]@{ langues=($l -join ', ') } | ConvertTo-Json -Compress
 """
 
 _FUNCTYPE = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
@@ -483,7 +622,58 @@ COM_INDEX = {
     "IMMDeviceCollection_GetCount": 3,
     "IMMDeviceCollection_Item": 4,
     "IPropertyStore_GetValue": 5,
+    "IPolicyConfig_SetDefaultEndpoint": 13,
 }
+
+
+class _GUID(ctypes.Structure):
+    _fields_ = [("Data1", ctypes.c_uint32), ("Data2", ctypes.c_uint16),
+                ("Data3", ctypes.c_uint16), ("Data4", ctypes.c_ubyte * 8)]
+
+
+class _PROPERTYKEY(ctypes.Structure):
+    _fields_ = [("fmtid", _GUID), ("pid", ctypes.c_uint32)]
+
+
+class _PROPVARIANT(ctypes.Structure):
+    # Union à l'octet 8 ; 24 octets en 64 bits.
+    _fields_ = [("vt", ctypes.c_uint16), ("r1", ctypes.c_uint16), ("r2", ctypes.c_uint16),
+                ("r3", ctypes.c_uint16), ("val", ctypes.c_void_p), ("val2", ctypes.c_void_p)]
+
+
+def _guid(texte):
+    return _GUID.from_buffer_copy(uuid.UUID(texte).bytes_le)
+
+
+CLSID_ENUM = _guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
+IID_ENUM = _guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
+IID_VOL = _guid("5CDF2C82-841E-4546-9722-0CF74078229A")
+IID_SESSIONS = _guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F")
+IID_CONTROLE2 = _guid("BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D")
+IID_SIMPLE_VOL = _guid("87CE5498-68D6-44E5-9215-6DA47EF883D8")
+CLSID_POLITIQUE = _guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")
+IID_POLITIQUE = _guid("F8679F50-850A-41CF-9C72-430F290290C8")
+CLE_NOM = _PROPERTYKEY(_guid("A45C254E-DF1C-4EFD-8020-67D146A850E0"), 14)
+CLE_FORME = _PROPERTYKEY(_guid("1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E"), 0)
+_RE_CASQUE = re.compile(r"casque|[ée]couteur|headphone|headset|earphone|buds|airpods|hands-free", re.I)
+
+
+def _genre_sortie(nom, forme):
+    """EndpointFormFactor : 1 enceintes, 3 casque, 5 casque avec micro."""
+    if forme in (3, 5) or _RE_CASQUE.search(nom or ""):
+        return "casque"
+    return "haut-parleurs" if forme == 1 else "autre"
+
+
+def _choisir_sortie(sorties, voulu):
+    """Sorties qui correspondent, de la plus sûre à la plus large."""
+    v = str(voulu).strip().casefold()
+    for test in (lambda x: x["id"].casefold() == v, lambda x: x["nom"].casefold() == v,
+                 lambda x: x["genre"] == v, lambda x: v in x["nom"].casefold()):
+        trouve = [x for x in sorties if test(x)]
+        if trouve:
+            return trouve
+    return []
 
 
 def _vt(ptr, idx, *argtypes):
@@ -547,6 +737,7 @@ class BackendWindows(Backend):
             (o, "CoInitialize", [ctypes.c_void_p], ctypes.c_long),
             (o, "CoCreateInstance", [ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], ctypes.c_long),
             (o, "CoUninitialize", [], None),
+            (o, "PropVariantClear", [ctypes.c_void_p], ctypes.c_long),
             (self.powr, "SetSuspendState", [ctypes.c_ubyte, ctypes.c_ubyte, ctypes.c_ubyte], ctypes.c_ubyte),
             (d, "GetNumberOfPhysicalMonitorsFromHMONITOR", [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
             (d, "GetPhysicalMonitorsFromHMONITOR", [ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p], wintypes.BOOL),
@@ -616,7 +807,10 @@ class BackendWindows(Backend):
     def _processus(self, hwnd):
         pid = self.wt.DWORD(0)
         self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        h = self.k.OpenProcess(0x1000, False, pid.value)
+        return self._nom_pid(pid.value)
+
+    def _nom_pid(self, pid):
+        h = self.k.OpenProcess(0x1000, False, pid)
         if not h:
             return "-"
         try:
@@ -634,44 +828,40 @@ class BackendWindows(Backend):
         return h == 0 and val.value != 0
 
     def _adresse_navigateur(self, hwnd, processus):
+        """Adresse(s) lues dans la fenêtre ; « » si vide, None si illisible."""
         if _nom_processus(processus) not in NAVIGATEURS:
             return ""
-        script = (
-            "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
-            "$e = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:PC_HWND); "
-            "$cond = New-Object Windows.Automation.PropertyCondition("
-            "[Windows.Automation.AutomationElement]::ControlTypeProperty, "
-            "[Windows.Automation.ControlType]::Edit); "
-            "$edits = $e.FindAll([Windows.Automation.TreeScope]::Descendants, $cond); "
-            "$out = @(); foreach ($x in $edits) { try { "
-            "$v = $x.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern); "
-            "if ($v) { $out += [string]$v.Current.Value } } catch {} }; $out -join \"`n\""
-        )
         try:
-            res = self._powershell(script, {"PC_HWND": int(hwnd)}, timeout=10)
+            res = self._powershell(SCRIPT_ADRESSE, {"PC_HWND": int(hwnd)}, timeout=10)
         except Exception:
-            return ""
-        if isinstance(res, list):
-            return "\n".join(str(x) for x in res)
-        if isinstance(res, dict):
-            return str(res.get("adresse") or res.get("texte") or "")
-        if isinstance(res, str):
-            return res
-        return ""
+            return None
+        if not isinstance(res, dict) or not res.get("champs"):
+            return None
+        return str(res.get("adresse") or "")
 
     def fenetre_est_interdite(self, f):
         titre, proc = f.get("titre", ""), f.get("processus", "")
         interdit = fenetre_interdite(titre, proc)
-        if interdit:
+        if interdit or _nom_processus(proc) not in NAVIGATEURS:
             return interdit
-        if _nom_processus(proc) in NAVIGATEURS:
-            try:
-                adresse = self._adresse_navigateur(f.get("id", "0"), proc)
-            except Exception:
-                adresse = ""
-            if adresse and _domaine_interdit(adresse):
-                return "fenêtre interdite (site bancaire ou paiement)"
+        # Une commande dure quelques secondes : une lecture par fenêtre et titre.
+        cache = self.__dict__.setdefault("_adresses", {})
+        cle = (str(f.get("id", "0")), titre)
+        if cle not in cache:
+            cache[cle] = self._adresse_navigateur(cle[0], proc)
+        if cache[cle] is None:
+            return "adresse de la page illisible : refus par prudence"
+        if _domaine_interdit(cache[cle]):
+            return "fenêtre interdite (site bancaire ou paiement)"
         return ""
+
+    def _publique(self, f):
+        """Seule forme d'une fenêtre rendue à SAM : titre masqué si protégée."""
+        g = dict(f)
+        if self.fenetre_est_interdite(f):
+            g["titre"] = TITRE_PROTEGE
+            g["protegee"] = True
+        return g
 
     def _classe(self, hwnd):
         buf = ctypes.create_unicode_buffer(256)
@@ -681,8 +871,12 @@ class BackendWindows(Backend):
 
     def _fenetres_brutes(self):
         liste = []
+        vus = set()
         hwnd = self.u.GetTopWindow(None)
-        while hwnd:
+        # L'ordre des fenêtres peut changer pendant le parcours : borne et
+        # arrêt sur répétition, sinon la boucle peut ne jamais finir.
+        while hwnd and hwnd not in vus and len(vus) < MAX_FENETRES:
+            vus.add(hwnd)
             if self.u.IsWindowVisible(hwnd) and not self._cachee(hwnd):
                 titre = self._titre(hwnd)
                 classe = self._classe(hwnd).lower()
@@ -695,16 +889,7 @@ class BackendWindows(Backend):
         return liste
 
     def fenetres(self):
-        liste = []
-        for f in self._fenetres_brutes():
-            if self.fenetre_est_interdite(f):
-                g = dict(f)
-                g["titre"] = "(fenêtre protégée)"
-                g["protegee"] = True
-                liste.append(g)
-            else:
-                liste.append(dict(f))
-        return liste
+        return [self._publique(f) for f in self._fenetres_brutes()]
 
     def fenetres_visibles(self):
         return [f for f in self._fenetres_brutes() if not f.get("reduite")]
@@ -728,7 +913,7 @@ class BackendWindows(Backend):
             if not match:
                 raise ErreurPC("fenêtre introuvable")
             if len(match) > 1:
-                raise ChoixFenetres([{"id": f["id"], "titre": f["titre"],
+                raise ChoixFenetres([{"id": f["id"], "titre": self._publique(f)["titre"],
                                       "processus": f["processus"]} for f in match])
             return match[0]
         # Première fenêtre sous MarexGen : parcours z-order, non réduite.
@@ -745,7 +930,7 @@ class BackendWindows(Backend):
         hwnd = int(f["id"])
         self.u.ShowWindow(hwnd, 9)  # SW_RESTORE
         ok = self.u.SetForegroundWindow(hwnd)
-        return {"fenetre": f, "active": bool(ok)}
+        return {"fenetre": self._publique(f), "active": bool(ok)}
 
     def reduire_tout(self):
         # Simule le bouton « Afficher le bureau » : réduit les fenêtres visibles.
@@ -765,7 +950,7 @@ class BackendWindows(Backend):
         for f, (x, y, w, h) in ((fa, g1), (fb, g2)):
             self.u.ShowWindow(int(f["id"]), 9)  # SW_RESTORE
             self.u.MoveWindow(int(f["id"]), x, y, w, h, True)
-        return {"gauche": fa, "droite": fb}
+        return {"gauche": self._publique(fa), "droite": self._publique(fb)}
 
     def verrouiller(self):
         if not self.u.LockWorkStation():
@@ -807,33 +992,8 @@ class BackendWindows(Backend):
             self.u.CloseClipboard()
 
     def _radio_ps(self, genre, etat=None):
-        script = r'''
-Add-Type -AssemblyName System.Runtime.WindowsRuntime
-$null = [Windows.Devices.Radios.Radio, Windows.System.Devices, ContentType=WindowsRuntime]
-$null = [Windows.Devices.Radios.RadioKind, Windows.System.Devices, ContentType=WindowsRuntime]
-$null = [Windows.Devices.Radios.RadioState, Windows.System.Devices, ContentType=WindowsRuntime]
-$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-function Attendre($op) { $t = $asTask.MakeGenericMethod($op.GetType().GenericTypeArguments[0]).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; return $t.Result }
-try {
-  $acces = Attendre ([Windows.Devices.Radios.Radio]::RequestAccessAsync())
-  $radios = Attendre ([Windows.Devices.Radios.Radio]::GetRadiosAsync())
-  $genre = $env:PC_RADIO
-  $cible = $null
-  foreach ($r in $radios) {
-    if (($genre -eq 'wifi' -and $r.Kind -eq [Windows.Devices.Radios.RadioKind]::WiFi) -or ($genre -eq 'bluetooth' -and $r.Kind -eq [Windows.Devices.Radios.RadioKind]::Bluetooth)) { $cible = $r; break }
-  }
-  if ($null -eq $cible) { [PSCustomObject]@{ ok=$false; etat='absente'; acces=[string]$acces } | ConvertTo-Json -Compress; exit 0 }
-  if ($env:PC_RADIO_ETAT) {
-    $voulu = if ($env:PC_RADIO_ETAT -eq 'on') { [Windows.Devices.Radios.RadioState]::On } else { [Windows.Devices.Radios.RadioState]::Off }
-    $null = Attendre ($cible.SetStateAsync($voulu))
-  }
-  [PSCustomObject]@{ ok=$true; etat=([string]$cible.State).ToLower(); acces=[string]$acces } | ConvertTo-Json -Compress
-} catch {
-  [PSCustomObject]@{ ok=$false; etat='refus'; erreur=$_.Exception.Message } | ConvertTo-Json -Compress
-}
-'''
         vars = {"PC_RADIO": genre, "PC_RADIO_ETAT": etat or ""}
-        return self._powershell(script, vars, timeout=20)
+        return self._powershell(SCRIPT_RADIO, vars, timeout=55)
 
     def radio(self, genre, etat=None):
         res = self._radio_ps(genre, etat)
@@ -859,65 +1019,236 @@ try {
         if bas in PROCESSUS_WINDOWS or any(x in bas for x in ("msmpeng", "mssense", "securityhealth", "marexgen")):
             raise ErreurPC("fermeture refusée : processus de Windows, antivirus ou MarexGen")
         hwnd = int(f["id"])
+        publique = self._publique(f)
         if forcer:
             pid = self.wt.DWORD(0)
             self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             self._powershell("Stop-Process -Id $env:PC_PID -Force -ErrorAction Stop; '{}'", {"PC_PID": int(pid.value)})
-            return {"ferme": True, "force": True, "fenetre": f}
+            return {"ferme": True, "force": True, "fenetre": publique}
         self.u.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
         for _ in range(10):
             time.sleep(0.5)
             if not self.u.IsWindow(hwnd):
-                return {"ferme": True, "force": False, "fenetre": f}
+                return {"ferme": True, "force": False, "fenetre": publique}
         raise ErreurPC("application encore ouverte après 5 s (proposer de forcer)")
 
     @contextmanager
-    def _audio_com(self):
-        from ctypes import wintypes
-        class GUID(ctypes.Structure):
-            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD),
-                        ("Data3", wintypes.WORD), ("Data4", ctypes.c_ubyte * 8)]
-        def guid(s):
-            u = uuid.UUID(s)
-            g = GUID()
-            g.Data1, g.Data2, g.Data3 = u.time_low, u.time_mid, u.time_hi_version
-            for i, b in enumerate(u.bytes[8:]):
-                g.Data4[i] = b
-            return g
-        CLSID = guid("BCDE0395-E52F-467C-8E3D-C4579291692E")
-        IID_ENUM = guid("A95664D2-9614-4F35-A746-DE8DB63617E6")
-        IID_VOL = guid("5CDF2C82-841E-4546-9722-0CF74078229A")
-        uninit = False
-        enum = ctypes.c_void_p()
-        device = ctypes.c_void_p()
-        vol = ctypes.c_void_p()
+    def _com(self):
+        """COM ouvert ; donne une liste d'objets, tous relâchés à la sortie."""
+        if self.ole.CoInitialize(None) not in (0, 1):
+            raise ErreurPC("audio Windows indisponible")
+        objets = []
         try:
-            hr_init = self.ole.CoInitialize(None)
-            if hr_init not in (0, 1):
-                raise ErreurPC("audio Windows indisponible")
-            uninit = True
-            hr = self.ole.CoCreateInstance(ctypes.byref(CLSID), None, 0x17,
-                                           ctypes.byref(IID_ENUM), ctypes.byref(enum))
-            if hr < 0 or not enum.value:
-                raise ErreurPC("audio Windows indisponible")
-            hr = _vt(enum, COM_INDEX["IMMDeviceEnumerator_GetDefaultAudioEndpoint"],
-                     ctypes.c_int, ctypes.c_int, ctypes.POINTER(ctypes.c_void_p))(
-                enum, 0, 0, ctypes.byref(device))
-            if hr < 0 or not device.value:
-                raise ErreurPC("sortie audio introuvable")
-            hr = _vt(device, COM_INDEX["IMMDevice_Activate"],
-                     ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
-                     ctypes.POINTER(ctypes.c_void_p))(
-                device, ctypes.byref(IID_VOL), 0x17, None, ctypes.byref(vol))
-            if hr < 0 or not vol.value:
-                raise ErreurPC("volume Windows indisponible")
-            yield vol
+            yield objets
         finally:
-            _release(vol)
-            _release(device)
-            _release(enum)
-            if uninit:
-                self.ole.CoUninitialize()
+            for o in reversed(objets):
+                _release(o)
+            self.ole.CoUninitialize()
+
+    def _creer(self, objets, clsid, iid):
+        o = ctypes.c_void_p()
+        hr = self.ole.CoCreateInstance(ctypes.byref(clsid), None, 0x17,
+                                       ctypes.byref(iid), ctypes.byref(o))
+        if hr < 0 or not o.value:
+            raise ErreurPC("audio Windows indisponible")
+        objets.append(o)
+        return o
+
+    @staticmethod
+    def _obtenir(objets, source, methode, types, args, erreur):
+        """Appelle une méthode COM dont le dernier paramètre reçoit un objet."""
+        o = ctypes.c_void_p()
+        hr = _vt(source, COM_INDEX[methode], *types, ctypes.POINTER(ctypes.c_void_p))(
+            source, *args, ctypes.byref(o))
+        if hr < 0 or not o.value:
+            raise ErreurPC(erreur)
+        objets.append(o)
+        return o
+
+    def _activer(self, objets, appareil, iid, erreur):
+        return self._obtenir(objets, appareil, "IMMDevice_Activate",
+                             (ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p),
+                             (ctypes.addressof(iid), 0x17, None), erreur)
+
+    @staticmethod
+    def _interroger(objets, source, iid):
+        o = ctypes.c_void_p()
+        hr = _vt(source, 0, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(
+            source, ctypes.addressof(iid), ctypes.byref(o))
+        if hr < 0 or not o.value:
+            return None
+        objets.append(o)
+        return o
+
+    def _sortie_defaut(self, objets, enum):
+        return self._obtenir(objets, enum, "IMMDeviceEnumerator_GetDefaultAudioEndpoint",
+                             (ctypes.c_int, ctypes.c_int), (0, 0), "sortie audio introuvable")
+
+    @contextmanager
+    def _audio_com(self):
+        with self._com() as objets:
+            enum = self._creer(objets, CLSID_ENUM, IID_ENUM)
+            appareil = self._sortie_defaut(objets, enum)
+            yield self._activer(objets, appareil, IID_VOL, "volume Windows indisponible")
+
+    def _appareils(self, objets, enum):
+        """Sorties audio branchées et actives."""
+        col = self._obtenir(objets, enum, "IMMDeviceEnumerator_EnumAudioEndpoints",
+                            (ctypes.c_int, ctypes.c_uint32), (0, 1), "sorties audio illisibles")
+        n = ctypes.c_uint32(0)
+        if _vt(col, COM_INDEX["IMMDeviceCollection_GetCount"],
+               ctypes.POINTER(ctypes.c_uint32))(col, ctypes.byref(n)) < 0:
+            raise ErreurPC("sorties audio illisibles")
+        return [self._obtenir(objets, col, "IMMDeviceCollection_Item", (ctypes.c_uint32,), (i,),
+                              "sorties audio illisibles") for i in range(min(n.value, 32))]
+
+    def _id_appareil(self, appareil):
+        p = ctypes.c_void_p()
+        hr = _vt(appareil, COM_INDEX["IMMDevice_GetId"],
+                 ctypes.POINTER(ctypes.c_void_p))(appareil, ctypes.byref(p))
+        if hr < 0 or not p.value:
+            return ""
+        try:
+            return ctypes.wstring_at(p.value)
+        finally:
+            self.ole.CoTaskMemFree(p)
+
+    def _propriete(self, magasin, cle):
+        v = _PROPVARIANT()
+        hr = _vt(magasin, COM_INDEX["IPropertyStore_GetValue"], ctypes.c_void_p, ctypes.c_void_p)(
+            magasin, ctypes.addressof(cle), ctypes.addressof(v))
+        if hr < 0:
+            return None
+        try:
+            if v.vt == 31 and v.val:            # VT_LPWSTR
+                return ctypes.wstring_at(v.val)
+            if v.vt == 19:                      # VT_UI4
+                return (v.val or 0) & 0xFFFFFFFF
+            return None
+        finally:
+            self.ole.PropVariantClear(ctypes.addressof(v))
+
+    def sorties_audio(self):
+        with self._com() as objets:
+            enum = self._creer(objets, CLSID_ENUM, IID_ENUM)
+            try:
+                actuel = self._id_appareil(self._sortie_defaut(objets, enum))
+            except ErreurPC:
+                actuel = ""
+            liste = []
+            for a in self._appareils(objets, enum):
+                magasin = self._obtenir(objets, a, "IMMDevice_OpenPropertyStore",
+                                        (ctypes.c_uint32,), (0,), "sorties audio illisibles")
+                nom = self._propriete(magasin, CLE_NOM) or "sortie sans nom"
+                ident = self._id_appareil(a)
+                liste.append({"id": ident, "nom": nom,
+                              "genre": _genre_sortie(nom, self._propriete(magasin, CLE_FORME)),
+                              "actuelle": bool(ident) and ident == actuel})
+            return liste
+
+    def sortie_audio(self, sortie=None):
+        """Sans argument : sortie actuelle. Sinon la change, puis relit."""
+        def actuelle(liste):
+            return next(({"id": x["id"], "nom": x["nom"]} for x in liste if x["actuelle"]), None)
+        sorties = self.sorties_audio()
+        if sortie is None:
+            return actuelle(sorties)
+        trouve = _choisir_sortie(sorties, sortie)
+        if len(trouve) > 1:
+            raise ChoixFenetres([x["nom"] for x in trouve])
+        noms = ", ".join(x["nom"] for x in sorties) or "aucune"
+        if not trouve:
+            raise ErreurPC(f"aucune sortie « {sortie} » ; branchées : {noms}"[:300])
+        cible = trouve[0]
+        try:
+            with self._com() as objets:
+                pol = self._creer(objets, CLSID_POLITIQUE, IID_POLITIQUE)
+                for role in (0, 1, 2):          # console, multimédia, communications
+                    hr = _vt(pol, COM_INDEX["IPolicyConfig_SetDefaultEndpoint"],
+                             ctypes.c_wchar_p, ctypes.c_int)(pol, cible["id"], role)
+                    if hr < 0:
+                        raise ErreurPC("changement refusé")
+            apres = actuelle(self.sorties_audio())
+        except ErreurPC:
+            apres = None
+        if apres and apres["id"] == cible["id"]:
+            return {**apres, "verifie": True}
+        self.ouvrir_settings("ms-settings:sound")
+        raise ErreurPC("Windows a refusé le changement de sortie : page Son ouverte, choisis "
+                       + cible["nom"])
+
+    def _sessions(self, objets):
+        """(processus, ISimpleAudioVolume) de chaque appli qui a une session audio."""
+        enum = self._creer(objets, CLSID_ENUM, IID_ENUM)
+        res = []
+        for a in self._appareils(objets, enum):
+            try:
+                gest = self._activer(objets, a, IID_SESSIONS, "sessions audio indisponibles")
+                liste = self._obtenir(objets, gest, "IAudioSessionManager2_GetSessionEnumerator",
+                                      (), (), "sessions audio indisponibles")
+            except ErreurPC:
+                continue
+            n = ctypes.c_int(0)
+            if _vt(liste, COM_INDEX["IAudioSessionEnumerator_GetCount"],
+                   ctypes.POINTER(ctypes.c_int))(liste, ctypes.byref(n)) < 0:
+                continue
+            for i in range(min(n.value, MAX_SESSIONS)):
+                try:
+                    ctl = self._obtenir(objets, liste, "IAudioSessionEnumerator_GetSession",
+                                        (ctypes.c_int,), (i,), "session audio illisible")
+                except ErreurPC:
+                    continue
+                ctl2 = self._interroger(objets, ctl, IID_CONTROLE2)
+                vol = self._interroger(objets, ctl, IID_SIMPLE_VOL)
+                if ctl2 is None or vol is None:
+                    continue
+                pid = ctypes.c_uint32(0)
+                hr = _vt(ctl2, COM_INDEX["IAudioSessionControl2_GetProcessId"],
+                         ctypes.POINTER(ctypes.c_uint32))(ctl2, ctypes.byref(pid))
+                if hr < 0 or not pid.value:     # 0 = sons de Windows
+                    continue
+                res.append((_nom_processus(self._nom_pid(pid.value)), vol))
+        return res
+
+    @staticmethod
+    def _lire_session(vol):
+        v, m = ctypes.c_float(0), ctypes.c_int(0)
+        if _vt(vol, COM_INDEX["ISimpleAudioVolume_GetMasterVolume"],
+               ctypes.POINTER(ctypes.c_float))(vol, ctypes.byref(v)) < 0 \
+                or _vt(vol, COM_INDEX["ISimpleAudioVolume_GetMute"],
+                       ctypes.POINTER(ctypes.c_int))(vol, ctypes.byref(m)) < 0:
+            raise ErreurPC("volume de l'application illisible")
+        return {"volume": int(round(v.value * 100)), "muet": bool(m.value)}
+
+    def volume_app(self, nom, valeur=None):
+        """valeur : None (lecture), « muet » ou 0 à 100 (rétablit aussi le son)."""
+        with self._com() as objets:
+            sessions = self._sessions(objets)
+            cherche = _nom_processus(nom)
+            noms = sorted({p for p, _ in sessions if p not in ("", "-")})
+            choisis = [p for p in noms if p == cherche] or [p for p in noms if cherche in p]
+            if not choisis:
+                raise ErreurPC(f"aucun son pour « {nom} » ; applis avec du son : "
+                               f"{', '.join(noms) or 'aucune'}"[:300])
+            if len(choisis) > 1:
+                raise ChoixFenetres(choisis)
+            vols = [v for p, v in sessions if p == choisis[0]]
+            for vol in vols if valeur is not None else ():
+                hr = 0
+                if valeur != "muet":
+                    hr = _vt(vol, COM_INDEX["ISimpleAudioVolume_SetMasterVolume"],
+                             ctypes.c_float, ctypes.c_void_p)(vol, valeur / 100.0, None)
+                if hr >= 0:
+                    hr = _vt(vol, COM_INDEX["ISimpleAudioVolume_SetMute"],
+                             ctypes.c_int, ctypes.c_void_p)(vol, int(valeur == "muet"), None)
+                if hr < 0:
+                    raise ErreurPC("Windows a refusé le volume de l'application")
+            etats = [self._lire_session(v) for v in vols]
+            res = {"application": choisis[0], **etats[0]}
+            if valeur is not None:
+                res["verifie"] = all(e["muet"] if valeur == "muet" else
+                                     not e["muet"] and abs(e["volume"] - valeur) <= 1 for e in etats)
+            return res
 
     def volume(self):
         from ctypes import wintypes
@@ -953,13 +1284,6 @@ try {
             if hr < 0:
                 raise ErreurPC("Windows a refusé le muet")
         return self.volume()
-
-    def volume_app(self, nom, valeur):
-        # Application volume : non exposé simplement sans dépendance ; dire la limite.
-        raise ErreurPC("volume par application indisponible sans mixeur tiers")
-
-    def sortie_audio(self, sortie):
-        raise ErreurPC("changement de sortie audio refusé par Windows (ouvre ms-settings:sound)")
 
     def _wmi_luminosite(self):
         res = self._powershell(
@@ -1000,7 +1324,7 @@ try {
 
         def cb(hm, _hdc, _rect, _lparam):
             n = self.wt.DWORD(0)
-            if self.dx.GetNumberOfPhysicalMonitorsFromHMONITOR(hm, ctypes.byref(n)) and n.value:
+            if self.dx.GetNumberOfPhysicalMonitorsFromHMONITOR(hm, ctypes.byref(n)) and 0 < n.value <= 32:
                 arr = (PHYS * n.value)()
                 if self.dx.GetPhysicalMonitorsFromHMONITOR(hm, n.value, ctypes.cast(arr, ctypes.c_void_p)):
                     for i in range(n.value):
@@ -1145,7 +1469,7 @@ try {
                 self.u.ShowWindow(int(f["id"]), 6)  # SW_MINIMIZE
         if not os.path.isfile(chemin):
             raise ErreurPC("capture impossible")
-        return {"fichier": chemin, "nom": nom, "fenetre": f, "jeton": "capture"}
+        return {"fichier": chemin, "nom": nom, "fenetre": f and self._publique(f), "jeton": "capture"}
 
     @staticmethod
     def _refus_capture_ecran(visibles):
@@ -1155,26 +1479,45 @@ try {
                     "capture une fenêtre précise")
         return "une fenêtre protégée est visible ; capture une fenêtre précise"
 
+    def _ocr(self, hwnd):
+        """Texte de l'image de la fenêtre, lu par Windows sur ce PC ; image effacée."""
+        dossier = os.path.join(dossier_pc(), "captures")
+        os.makedirs(dossier, exist_ok=True)
+        image = os.path.join(dossier, f"lecture-{secrets.token_hex(6)}.png")
+        try:
+            self._powershell(SCRIPT_CAPTURE_FENETRE, {"PC_HWND": hwnd, "PC_CAPTURE": image}, timeout=20)
+            res = self._powershell(SCRIPT_OCR, {"PC_IMAGE": image}, timeout=60)
+        finally:
+            try:
+                os.remove(image)
+            except OSError:
+                pass
+        return str(res.get("texte") or "") if isinstance(res, dict) else ""
+
     def lire_fenetre(self, cible=None, debut=0):
         f = self.fenetre_cible(cible)
-        interdit = fenetre_interdit = fenetre_interdite(f["titre"], f["processus"])
+        interdit = self.fenetre_est_interdite(f)
         if interdit:
             raise ErreurPC(interdit)
-        res = self._powershell(
-            "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
-            "$e = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:PC_HWND); "
-            "$all = $e.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition); "
-            "$out = @(); $mdp = $false; foreach ($x in $all) { try { if ($x.Current.IsPassword) { $mdp = $true; break }; "
-            "$n = [string]$x.Current.Name; if ($n) { $out += $n } } catch {} }; "
-            "[PSCustomObject]@{ texte=($out -join \"`n\"); motDePasse=$mdp } | ConvertTo-Json -Compress",
-            {"PC_HWND": int(f["id"])}, timeout=20)
+        res = self._powershell(SCRIPT_LIRE, {"PC_HWND": int(f["id"])}, timeout=40)
         if not isinstance(res, dict):
             raise ErreurPC("lecture de la fenêtre impossible")
         if res.get("motDePasse"):
             raise ErreurPC("champ mot de passe détecté : lecture refusée")
-        texte = _masquer(str(res.get("texte") or ""))
-        texte = texte[debut:debut + MAX_TEXTE]
-        return {"fenetre": f, "texte": texte, "debut": debut, "tronque": len(texte) >= MAX_TEXTE}
+        texte, methode = str(res.get("texte") or ""), "texte"
+        # Rien de plus que le titre : l'appli dessine son texte, on lit l'image.
+        if len(texte.replace(f["titre"], "").strip()) < 20 and not f.get("reduite"):
+            try:
+                lu = self._ocr(int(f["id"]))
+            except Exception:
+                lu = ""
+            if len(lu.strip()) > len(texte.strip()):
+                texte, methode = lu, "image"
+        texte = _masquer(texte)
+        if not texte.strip():
+            raise ErreurPC("aucun texte lisible dans cette fenêtre")
+        return {"fenetre": self._publique(f), "texte": texte[debut:debut + MAX_TEXTE], "debut": debut,
+                "tronque": len(texte) > debut + MAX_TEXTE, "methode": methode}
 
     def processeur(self, valeur=None, economie=None):
         return _powercfg_windows(valeur=valeur, economie=economie)
@@ -1191,28 +1534,76 @@ try {
                 raise ErreurPC("mode économie absent de ce PC, page ouverte")
             raise
 
+    def _diag_ddc(self):
+        handles = self._moniteurs()
+        try:
+            ok = 0
+            for h in handles:
+                a, b, c = self.wt.DWORD(0), self.wt.DWORD(0), self.wt.DWORD(0)
+                ok += bool(self.dx.GetMonitorBrightness(h, ctypes.byref(a), ctypes.byref(b), ctypes.byref(c)))
+            return f"{ok} écran(s) réglable(s) sur {len(handles)}"
+        finally:
+            for h in handles:
+                self.dx.DestroyPhysicalMonitor(h)
+
+    def _diag_wmi(self):
+        v = self._wmi_luminosite()
+        if v is None:
+            raise ErreurPC("absent (normal sur un écran externe)")
+        return v
+
+    def _diag_sessions(self):
+        with self._com() as objets:
+            return sorted({p for p, _ in self._sessions(objets)})
+
+    def _diag_menu(self):
+        n = self._powershell("@(Get-StartApps).Count", timeout=20)
+        if not isinstance(n, int) or n <= 0:
+            raise ErreurPC("menu Démarrer illisible")
+        return f"{n} applications"
+
+    def _diag_uia(self):
+        self._powershell("Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
+                         "if ($null -eq [Windows.Automation.AutomationElement]::RootElement) { throw 'absent' }",
+                         timeout=20)
+        return "accessible"
+
+    def _diag_ocr(self):
+        res = self._powershell(SCRIPT_OCR_PRESENT, timeout=20)
+        if not isinstance(res, dict) or not res.get("langues"):
+            raise ErreurPC("aucune langue installée")
+        return res["langues"]
+
+    def _diag_presse_papiers(self):
+        if not self.u.OpenClipboard(None):
+            raise ErreurPC("presse-papiers occupé")
+        self.u.CloseClipboard()
+        return "accessible (contenu non lu)"
+
+    def _diag_radio(self, genre):
+        r = self._radio_ps(genre)
+        if not isinstance(r, dict) or not r.get("ok"):
+            r = r if isinstance(r, dict) else {}
+            raise ErreurPC(str(r.get("erreur") or r.get("etat") or "illisible"))
+        return r.get("etat")
+
     def diagnostic(self):
+        """Lecture seule : chaque partie est isolée, une panne n'arrête rien."""
         res = {}
-        for nom, fn in (("volume", self.volume), ("luminosite", self.luminosite)):
+        for nom, fn in (
+                ("volume", self.volume), ("sorties audio", self.sorties_audio),
+                ("applis avec du son", self._diag_sessions),
+                ("luminosité WMI", self._diag_wmi), ("luminosité DDC", self._diag_ddc),
+                ("thème", self.theme), ("fenêtres", lambda: len(self._fenetres_brutes())),
+                ("menu Démarrer", self._diag_menu), ("lecture de fenêtre", self._diag_uia),
+                ("lecture d'image", self._diag_ocr), ("presse-papiers", self._diag_presse_papiers),
+                ("wifi", lambda: self._diag_radio("wifi")),
+                ("bluetooth", lambda: self._diag_radio("bluetooth")),
+                ("processeur", _powercfg_windows)):
             try:
                 res[nom] = {"etat": "OK", "valeur": fn()}
             except Exception as e:
-                res[nom] = {"etat": "erreur", "erreur": str(e)[:120]}
-        try:
-            w = self.fenetres()
-            res["fenetres"] = {"etat": "OK", "nombre": len(w)}
-        except Exception as e:
-            res["fenetres"] = {"etat": "erreur", "erreur": str(e)[:120]}
-        for radio in ("wifi", "bluetooth"):
-            try:
-                r = self._radio_ps(radio)
-                res[radio] = {"etat": "OK" if r.get("ok") else "non disponible", "valeur": r.get("etat")}
-            except Exception as e:
-                res[radio] = {"etat": "erreur", "erreur": str(e)[:120]}
-        try:
-            res["powercfg"] = {"etat": "OK", "valeur": _powercfg_windows()}
-        except Exception as e:
-            res["powercfg"] = {"etat": "erreur", "erreur": str(e)[:120]}
+                res[nom] = {"etat": "erreur", "erreur": str(e)[:160]}
         return res
 
 
@@ -1381,7 +1772,10 @@ def executer(argv, backend=None, maintenant=None):
                 cible = _valider_int(args[2], 0, 100, "volume") if args[2].isdigit() else args[2].lower()
                 if cible not in ("muet",) and not isinstance(cible, int):
                     raise ErreurPC("volume application invalide")
+                avant = _relire(lambda: backend.volume_app(nom, None), "app")
                 res = backend.volume_app(nom, cible)
+                if isinstance(avant, dict) and isinstance(avant.get("volume"), int):
+                    etat.avant("app:" + str(avant.get("application") or nom), avant)
                 out = {"application": nom, "apres": res}
                 if isinstance(res, dict) and "verifie" in res:
                     out["verifie"] = bool(res["verifie"])
@@ -1394,9 +1788,20 @@ def executer(argv, backend=None, maintenant=None):
                     out["message"] = "demandé, mais je n'ai pas pu vérifier"
                 return out
             if sub == "sortie":
-                if len(args) != 2 or args[1].lower() not in ("casque", "haut-parleurs"):
-                    raise ErreurPC("sortie attendue casque ou haut-parleurs")
-                return _regler(etat, "sortie", backend.sortie_audio, lambda: None, args[1].lower())
+                if len(args) != 2:
+                    raise ErreurPC("sortie attendue : casque, haut-parleurs ou un nom")
+                voulu = _valider_nom(args[1], "sortie")
+                avant = _relire(lambda: backend.sortie_audio(None), "sortie")
+                res = backend.sortie_audio(voulu)
+                if isinstance(avant, dict) and avant.get("id"):
+                    etat.avant("sortie", avant)
+                ok = isinstance(res, dict) and res.get("verifie") is True
+                return _resultat(avant=avant, apres=res, verifie=ok,
+                                 message="" if ok else "demandé, mais je n'ai pas pu vérifier")
+            if sub == "sorties":
+                if len(args) != 1:
+                    raise ErreurPC("arguments sorties invalides")
+                return {"sorties": backend.sorties_audio()}
             raise ErreurPC("commande son invalide")
         if cmd == "ecran":
             if sub == "luminosite":
@@ -1647,6 +2052,16 @@ def _remettre(backend, etat):
                 if not ok:
                     entree["message"] = f"Windows a gardé {apres}"
                 res.append(entree)
+            elif cle == "sortie":
+                apres = backend.sortie_audio(valeur["id"])
+                res.append({"reglage": "sortie", "apres": apres, "verifie": bool(apres.get("verifie"))})
+            elif cle.startswith("app:"):
+                nom_app = cle[4:]
+                apres = backend.volume_app(nom_app, _valider_int(valeur.get("volume"), 0, 100, "volume"))
+                if valeur.get("muet"):
+                    apres = backend.volume_app(nom_app, "muet")
+                res.append({"reglage": "volume de " + nom_app, "apres": apres,
+                            "verifie": bool(apres.get("verifie"))})
             elif cle == "economie_precedent":
                 r = backend.economie_mode(False, etat)
                 res.append({"reglage": "economie", **r})

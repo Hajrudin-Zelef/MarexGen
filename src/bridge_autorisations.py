@@ -416,8 +416,9 @@ def _verdict_pc(texte):
     return True
 
 
-_RE_KILL_PC = re.compile(
-    r"(?i)(?<![\w-])(kill|taskkill|pkill|killall|tskill|stop-process|spps|wmic\s+process)\b")
+# Méthode .Kill() d'un processus en PowerShell, et « | % Kill ».
+_RE_KILL_METHODE = re.compile(
+    r"(?i)(?:\)|\]|\$[\w:]+(?:\.\w+)*)\s*\.\s*kill\s*\(|(?:%|foreach(?:-object)?)\s+(?:-membername\s+)?kill\b")
 _RE_FICHIERS_PC = re.compile(r"(?i)\b(plans|accuses|etat)(\.json)?(\.lock)?\b")
 _RE_PC_ISOLE = re.compile(r"""['"]pc['"]|[\\/]pc[\\/]""", re.I)
 _RE_SHELL_PC_DANGER = re.compile(r"[`$;&|<>()%^\r\n]")
@@ -432,23 +433,33 @@ def _contournement_pc_ast(code):
         return False
     noms_processus = {"process", "processus", "proc", "p", "ps", "child", "children",
                       "subprocess", "psutil", "os"}
+    # « import os as o » : o.kill vaut os.kill.
+    noms_os = {"os"} | {a.asname for n in ast.walk(arbre) if isinstance(n, ast.Import)
+                        for a in n.names if a.name == "os" and a.asname}
     for n in ast.walk(arbre):
         if isinstance(n, ast.Import):
             for a in n.names:
                 if a.name.split(".")[0] in ("pc", "importlib", "runpy", "psutil"):
                     return True
         elif isinstance(n, ast.ImportFrom):
+            if n.module == "os" and any(a.name in ("kill", "killpg", "*") for a in n.names):
+                return True
             if (n.module or "").split(".")[0] in ("pc", "importlib", "runpy", "psutil"):
                 return True
         elif isinstance(n, ast.Call):
             f = n.func
             if isinstance(f, ast.Name) and f.id in ("__import__", "exec", "eval", "compile"):
                 return True
+            if isinstance(f, ast.Name) and f.id == "getattr" and len(n.args) >= 2 \
+                    and isinstance(n.args[0], ast.Name) and n.args[0].id in noms_os:
+                nom = n.args[1]
+                if not isinstance(nom, ast.Constant) or nom.value in ("kill", "killpg"):
+                    return True
             if isinstance(f, ast.Attribute):
                 attr = f.attr
                 base = f.value
                 if isinstance(base, ast.Name):
-                    if base.id == "os" and attr in ("kill", "killpg"):
+                    if base.id in noms_os and attr in ("kill", "killpg"):
                         return True
                     if base.id == "psutil":
                         return True
@@ -918,7 +929,7 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
             or prog == "disable-netfirewallrule":
         return [(RAISON_PROTECTION, None)]
 
-    if prog in ("taskkill", "stop-process", "powercfg") \
+    if prog in ("taskkill", "stop-process", "spps", "powercfg") \
             or (prog == "wmic" and any("process" in a.lower() for a in args)):
         return [(RAISON_ARRET, None)]
     if prog in _ARRETS:
@@ -961,6 +972,8 @@ def _analyser_shell(texte, dialectes, prof=0):
                 res.append((RAISON_ENVOI, _hotes(texte), m.start()))
             for m in re.finditer(r"Win32\.Registry\]::SetValue", texte, re.I):
                 res.append((RAISON_REGISTRE, None, m.start()))
+            for m in _RE_KILL_METHODE.finditer(texte):
+                res.append((RAISON_ARRET, None, m.start()))
     return res
 
 

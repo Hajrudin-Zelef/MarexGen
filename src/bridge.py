@@ -2840,7 +2840,7 @@ class Pont:
         outil = os.path.abspath(os.path.join(RACINE, "src", "pc.py"))
         commandes = (
             "son volume N|son plus|son moins|son muet on|off|basculer|"
-            "son app NOM N|muet|son sortie NOM|ecran luminosite N|"
+            "son app NOM N|muet|son sorties|son sortie NOM|ecran luminosite N|"
             "ecran theme sombre|clair|ecran nuit|fenetres lister|"
             "fenetres devant X|fenetres reduire-tout|fenetres cote-a-cote X Y|"
             "lancer NOM|capture [--fenetre X]|copier TEXTE|"

@@ -34,8 +34,15 @@ class FauxBackend(pc.Backend):
     def muet(self, etat=None):
         if etat is not None: self.muet_etat = etat
         return self.volume()
-    def volume_app(self, nom, valeur): return {"application": nom, "valeur": valeur}
-    def sortie_audio(self, sortie): self.appels.append(("sortie", sortie))
+    def volume_app(self, nom, valeur=None):
+        if valeur is None: return {"application": nom, "volume": 80, "muet": False}
+        self.appels.append(("app", nom, valeur))
+        return {"application": nom, "volume": valeur, "muet": False, "verifie": True}
+    def sorties_audio(self): return [{"id": "a", "nom": "Casque", "genre": "casque", "actuelle": True}]
+    def sortie_audio(self, sortie=None):
+        if sortie is None: return {"id": "a", "nom": "Casque"}
+        self.appels.append(("sortie", sortie))
+        return {"id": "b", "nom": "Haut-parleurs", "verifie": True}
     def luminosite(self): return {"luminosite": self.lum}
     def regler_luminosite(self, v): self.lum = v
     def theme(self, valeur=None):
@@ -236,6 +243,7 @@ def test_point1_table_com_gelée():
         "IMMDeviceCollection_GetCount": 3,
         "IMMDeviceCollection_Item": 4,
         "IPropertyStore_GetValue": 5,
+        "IPolicyConfig_SetDefaultEndpoint": 13,
     }
     assert pc.COM_INDEX == attendu
 
@@ -1025,12 +1033,278 @@ def test_point21_navigateur_adresse_uia_domaine_interdit():
     reponse = {"v": "https://www.sgci.ci/particuliers"}
     def ps(script, variables=None, timeout=20):
         scripts.append(script)
-        return reponse["v"]
+        return {"champs": 1, "adresse": reponse["v"]}
     b._powershell = ps
     assert "sgci.ci" in b._adresse_navigateur(123, "chrome.exe")
     assert "Edit" in scripts[0] and "ValuePattern" in scripts[0]
     f = {"id": "123", "titre": "Ma page", "processus": "chrome.exe"}
     assert b.fenetre_est_interdite(f)
     reponse["v"] = "https://example.com/page"
+    b._adresses.clear()
     assert b.fenetre_est_interdite(f) == ""
     assert pc.fenetre_interdite("Ma page", "chrome.exe", "https://www.paypal.com/") != ""
+
+
+# ── Paquet 3 : reprises A à G, points 18, 19, 20 et 22 ───────────────────────
+
+def test_a_parcours_de_fenetres_toujours_borne():
+    b, _ = _backend_fenetres()
+    appels = {"n": 0}
+    b._titre = lambda h: "x"
+    b._classe = lambda h: "y"
+    b._processus = lambda h: "notepad.exe"
+    b.u.IsIconic = lambda h: False
+    def sans_fin(h, _):
+        appels["n"] += 1
+        return h + 1
+    b.u.GetWindow = sans_fin
+    assert len(b._fenetres_brutes()) == pc.MAX_FENETRES
+    assert appels["n"] == pc.MAX_FENETRES
+    b.u.GetWindow = lambda h, _: 2 if h == 1 else 1      # l'ordre change : 1, 2, 1, 2…
+    assert len(b._fenetres_brutes()) == 2
+
+
+@pytest.mark.parametrize("lang,code", [
+    ("powershell", "Get-Process word | spps"),
+    ("powershell", "spps -Name word"),
+    ("powershell", "(Get-Process word).Kill()"),
+    ("powershell", "$p.Kill()"),
+    ("powershell", "Get-Process word | % { $_.Kill() }"),
+    ("powershell", "Get-Process word | ForEach-Object Kill"),
+    ("python", "from os import kill\nkill(1, 9)"),
+    ("python", "import os as o\no.kill(1, 9)"),
+    ("python", "import os\ngetattr(os, 'kill')(1, 9)"),
+    ("python", "import subprocess\nsubprocess.run(['powershell', '-Command', '(Get-Process word).Kill()'])"),
+])
+def test_b_arret_de_processus_demande_toujours(lang, code):
+    assert ba.analyser_action_sensible(code, lang)[0]
+
+
+@pytest.mark.parametrize("lang,code", [
+    ("python", "print('kill')"),
+    ("python", "titre = 'Kill Bill (2003)'\nprint(titre)"),
+    ("python", "import os\nprint(getattr(os, 'name'))"),
+    ("python", "import os as o\nprint(o.getcwd())"),
+    ("powershell", "Write-Output 'comment kill un process'"),
+])
+def test_b_un_simple_texte_ne_demande_rien(lang, code):
+    assert ba.analyser_action_sensible(code, lang) == ("", "")
+
+
+def test_c_titre_masque_dans_choix_devant_cote_a_cote_et_fermer(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b, _ = _backend_fenetres()
+    b._adresse_navigateur = lambda hwnd, proc: ""
+    b._titre = lambda h: {1: "SGCI compte 1", 2: "SGCI compte 2", 3: "Program Manager", 4: "Bloc-notes"}[h]
+    b.u.PostMessageW = lambda *a: 1
+    b.u.IsWindow = lambda h: False
+    b.u.MonitorFromWindow = lambda h, d: 1
+    b.u.GetMonitorInfoW = lambda h, mi: 1
+    b.u.MoveWindow = lambda *a: 1
+    sorties = [pc.executer(c, backend=b) for c in (
+        ["fenetres", "devant", "chrome"], ["fenetres", "devant", "1"],
+        ["fenetres", "cote-a-cote", "1", "4"], ["fermer", "1"])]
+    assert "SGCI" not in str(sorties)
+    assert str(sorties).count(pc.TITRE_PROTEGE) == 5
+
+
+def test_d_e_adresse_illisible_ou_bancaire_refuse_capture_et_lecture(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b, _ = _backend_fenetres()
+    def panne(*a, **k): raise pc.ErreurPC("délai")
+    for reponse, attendu in ((panne, "illisible"), (lambda *a, **k: None, "illisible"),
+                             (lambda *a, **k: {"champs": 0, "adresse": ""}, "illisible"),
+                             (lambda *a, **k: {"champs": 1, "adresse": "www.sgci.ci"}, "bancaire")):
+        b._adresses = {}
+        b._powershell = reponse
+        for fn in (b.capture, b.lire_fenetre):
+            with pytest.raises(pc.ErreurPC, match=attendu):
+                fn("1")
+        assert b.fenetres()[0]["titre"] == pc.TITRE_PROTEGE
+    b._adresses = {}
+    b._powershell = lambda *a, **k: {"champs": 1, "adresse": ""}      # nouvel onglet
+    assert b.fenetre_est_interdite(b._fenetres_brutes()[0]) == ""
+
+
+def test_f_g_scripts_types_attente_et_echelle():
+    assert "GenericTypeArguments" not in pc.SCRIPT_RADIO and "Wait(-1)" not in pc.SCRIPT_RADIO
+    assert "IReadOnlyList[Windows.Devices.Radios.Radio]" in pc.SCRIPT_RADIO
+    for s in (pc.SCRIPT_CAPTURE_ECRAN, pc.SCRIPT_CAPTURE_FENETRE):
+        assert s.index("::SetProcessDPIAware()") < s.index("sans taille")
+
+
+class _FauxAudio:
+    """Un appareil par sortie ; sessions audio en objets COM factices."""
+    def __init__(self, sorties, sessions):
+        self.gardes, self.refs = [], {}
+        self.sorties, self.defaut, self.sessions = sorties, 0, sessions
+        self.pol_hr = 0
+        self.textes = {}
+
+        def ecrire(sortie, objet):
+            self.refs[objet.value] = self.refs.get(objet.value, 0) + 1
+            ctypes.cast(sortie, ctypes.POINTER(ctypes.c_void_p))[0] = objet.value
+            return 0
+        PP, L, V = ctypes.POINTER(ctypes.c_void_p), ctypes.c_long, ctypes.c_void_p
+        U, I = ctypes.c_uint32, ctypes.c_int
+
+        def objet(table):
+            boite = {}
+            def lacher(_p):
+                self.refs[boite["o"].value] -= 1
+                return 0
+            o, g = _fake_com_ptr({2: (ctypes.c_ulong, [], lacher), **table})
+            boite["o"] = o
+            self.gardes.append(g)
+            return o
+
+        def session(s):
+            def lire(p, v):
+                p[0] = v; return 0
+            def fixer(cle, v):
+                s[cle] = v; return 0
+            vol = objet({3: (L, [ctypes.c_float, V], lambda _p, v, _g: fixer("vol", v)),
+                         4: (L, [ctypes.POINTER(ctypes.c_float)], lambda _p, o: lire(o, s["vol"])),
+                         5: (L, [I, V], lambda _p, v, _g: fixer("muet", v)),
+                         6: (L, [ctypes.POINTER(I)], lambda _p, o: lire(o, s["muet"]))})
+            ctl2 = objet({14: (L, [ctypes.POINTER(U)], lambda _p, o: lire(o, s["pid"]))})
+            simple = bytes(pc.IID_SIMPLE_VOL)
+            return objet({0: (L, [V, PP], lambda _p, iid, o: ecrire(
+                o, vol if ctypes.string_at(iid, 16) == simple else ctl2))})
+
+        def compte(p, n):
+            p[0] = n; return 0
+        ctls = [session(s) for s in sessions]
+        enum_s = objet({3: (L, [ctypes.POINTER(I)], lambda _p, o: compte(o, len(ctls))),
+                        4: (L, [I, PP], lambda _p, i, o: ecrire(o, ctls[i]))})
+        vide = objet({3: (L, [ctypes.POINTER(I)], lambda _p, o: compte(o, 0))})
+
+        def chaine(texte):
+            t = ctypes.create_unicode_buffer(texte)
+            self.gardes.append(t)
+            return ctypes.addressof(t)
+
+        def appareil(i, x):
+            def valeur(_p, cle, sortie):
+                v = pc._PROPVARIANT.from_address(sortie)
+                if pc._PROPERTYKEY.from_address(cle).pid == 14:
+                    v.vt, v.val = 31, chaine(x["nom"])
+                else:
+                    v.vt, v.val = 19, x["forme"]
+                return 0
+            magasin = objet({5: (L, [V, V], valeur)})
+            gest = objet({5: (L, [PP], lambda _p, o: ecrire(o, enum_s if i == 0 else vide))})
+            def ident(_p, o):
+                o[0] = chaine(x["id"]); return 0
+            return objet({3: (L, [V, U, V, PP], lambda _p, _i, _c, _r, o: ecrire(o, gest)),
+                          4: (L, [U, PP], lambda _p, _m, o: ecrire(o, magasin)),
+                          5: (L, [PP], ident)})
+        app = [appareil(i, x) for i, x in enumerate(sorties)]
+        col = objet({3: (L, [ctypes.POINTER(U)], lambda _p, o: compte(o, len(app))),
+                     4: (L, [U, PP], lambda _p, i, o: ecrire(o, app[i]))})
+        self.enum = objet({3: (L, [I, U, PP], lambda _p, _f, _s, o: ecrire(o, col)),
+                           4: (L, [I, I, PP], lambda _p, _f, _r, o: ecrire(o, app[self.defaut]))})
+
+        def changer(_p, ident, _role):
+            if self.pol_hr >= 0:
+                self.defaut = [x["id"] for x in sorties].index(ident)
+            return self.pol_hr
+        self.pol = objet({13: (L, [ctypes.c_wchar_p, I], changer)})
+        self.ecrire = ecrire
+
+    def CoInitialize(self, _): return 0
+    def CoUninitialize(self): pass
+    def CoTaskMemFree(self, _): pass
+    def PropVariantClear(self, _): return 0
+    def CoCreateInstance(self, clsid, _o, _c, _iid, sortie):
+        pol = bytes(clsid._obj) == bytes(pc.CLSID_POLITIQUE)
+        return self.ecrire(sortie, self.pol if pol else self.enum)
+
+
+def _backend_audio():
+    sorties = [{"id": "{hp}", "nom": "Haut-parleurs (Realtek)", "forme": 1},
+               {"id": "{bt}", "nom": "Casque (WH-1000)", "forme": 3}]
+    sessions = [{"pid": 11, "vol": 0.8, "muet": 0}, {"pid": 12, "vol": 0.5, "muet": 1},
+                {"pid": 11, "vol": 0.8, "muet": 0}, {"pid": 0, "vol": 1.0, "muet": 0}]
+    b = object.__new__(pc.BackendWindows)
+    b.ole = _FauxAudio(sorties, sessions)
+    b._nom_pid = lambda pid: {11: "chrome.exe", 12: "Spotify.exe"}[pid]
+    b.pages = []
+    b.ouvrir_settings = b.pages.append
+    return b
+
+
+def test_18_volume_d_une_appli_lu_regle_relu_et_remis(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = _backend_audio()
+    s = b.ole.sessions
+    r = pc.executer(["son", "app", "Chrome", "30"], backend=b)
+    assert r["verifie"] is True and r["apres"]["volume"] == 30
+    assert [round(x["vol"], 2) for x in s] == [0.3, 0.5, 0.3, 1.0]
+    assert pc.executer(["son", "app", "spotify", "20"], backend=b)["verifie"] is True
+    assert s[1]["muet"] == 0
+    assert pc.executer(["son", "app", "chrome.exe", "muet"], backend=b)["verifie"] is True
+    assert s[0]["muet"] == 1 and s[2]["muet"] == 1
+    with pytest.raises(pc.ErreurPC, match="chrome, spotify"):
+        pc.executer(["son", "app", "vlc", "30"], backend=b)
+    remis = pc.executer(["remettre"], backend=b)["remis"]
+    assert all(x["verifie"] for x in remis) and len(remis) == 2
+    assert round(s[0]["vol"], 2) == 0.8 and s[0]["muet"] == 0
+    assert round(s[1]["vol"], 2) == 0.5 and s[1]["muet"] == 1
+    assert set(b.ole.refs.values()) == {0}, "chaque objet COM doit être relâché"
+
+
+def test_19_sorties_listees_changees_et_repli_page_son(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = _backend_audio()
+    l = pc.executer(["son", "sorties"], backend=b)["sorties"]
+    assert [(x["genre"], x["actuelle"]) for x in l] == [("haut-parleurs", True), ("casque", False)]
+    r = pc.executer(["son", "sortie", "casque"], backend=b)
+    assert r["verifie"] is True and r["avant"]["id"] == "{hp}" and r["apres"]["id"] == "{bt}"
+    assert pc.executer(["remettre"], backend=b)["remis"][0]["verifie"] is True
+    assert b.ole.defaut == 0
+    with pytest.raises(pc.ErreurPC, match="Haut-parleurs"):
+        pc.executer(["son", "sortie", "télé"], backend=b)
+    b.ole.pol_hr = -1
+    with pytest.raises(pc.ErreurPC, match="page Son ouverte"):
+        pc.executer(["son", "sortie", "casque"], backend=b)
+    assert b.pages == ["ms-settings:sound"]
+    assert set(b.ole.refs.values()) == {0}
+
+
+def test_20_lecture_texte_puis_image_et_mot_de_passe(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b, _ = _backend_fenetres()
+    b.u.IsIconic = lambda h: False
+    rep = {"texte": "a" * 6000, "motDePasse": False}
+    images = []
+    def ps(script, variables=None, timeout=20):
+        if script == pc.SCRIPT_LIRE:
+            return rep
+        if script == pc.SCRIPT_CAPTURE_FENETRE:
+            Path(variables["PC_CAPTURE"]).write_bytes(b"PNG"); images.append(variables["PC_CAPTURE"]); return None
+        assert script == pc.SCRIPT_OCR and os.path.isfile(variables["PC_IMAGE"])
+        return {"texte": "Total de la facture : 12 500 F"}
+    b._powershell = ps
+    r = b.lire_fenetre("Bloc-notes")
+    assert len(r["texte"]) == pc.MAX_TEXTE and r["tronque"] is True and r["methode"] == "texte"
+    r = b.lire_fenetre("Bloc-notes", debut=pc.MAX_TEXTE)
+    assert len(r["texte"]) == 500 and r["tronque"] is False and images == []
+    rep["texte"] = "Bloc-notes"
+    r = b.lire_fenetre("Bloc-notes")
+    assert r["methode"] == "image" and "facture" in r["texte"]
+    assert images and not os.path.exists(images[0])
+    rep["motDePasse"] = True
+    with pytest.raises(pc.ErreurPC, match="mot de passe"):
+        b.lire_fenetre("Bloc-notes")
+    assert len(images) == 1
+
+
+def test_22_diagnostic_isole_chaque_panne_et_ne_change_rien():
+    b = _backend_audio()
+    avant = [dict(x) for x in b.ole.sessions]
+    r = b.diagnostic()                      # sans Windows : tout le reste est en panne
+    assert r["sorties audio"]["etat"] == "OK" and r["applis avec du son"]["valeur"] == ["chrome", "spotify"]
+    assert r["wifi"]["etat"] == r["presse-papiers"]["etat"] == r["processeur"]["etat"] == "erreur"
+    assert len(r) == 14 and json.dumps(r, ensure_ascii=False)
+    assert b.ole.sessions == avant and b.ole.defaut == 0 and b.pages == []
