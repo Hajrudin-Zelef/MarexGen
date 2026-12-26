@@ -136,3 +136,31 @@ def test_navigateur_bloque_coupe(tmp_path, monkeypatch):
 def test_browse_absent(tmp_path):
     r = lancer(["ouvrir", "gmail"], {**os.environ, "PATH": str(tmp_path)})
     assert "pas installé" in json.loads(r.stdout)["erreur"]
+
+
+def test_l14d_lecture_publique_sans_fenetre(monkeypatch, tmp_path):
+    import page
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    demandes, browse = [], []
+    rendu = {"ok": True, "texte": "Texte de la page", "titre": "T"}
+    monkeypatch.setattr(page, "demander", lambda d: demandes.append(d["url"]) or rendu)
+    monkeypatch.setattr(sites, "_browse", lambda args, delai: browse.append(args[0]) or '{"tab": 7}')
+    resultat, texte = sites.ouvrir("wikipedia", "Côte d'Ivoire", lire=True)
+    assert resultat["sans_fenetre"] and "Texte de la page" in texte and not browse
+    sites.ouvrir("https://exemple.com/a", lire=True)
+    assert len(demandes) == 2 and not browse
+    # Connecté, ouverture demandée ou onglet existant : navigateur de l'utilisateur.
+    sites.ouvrir("gmail", lire=True)
+    sites.ouvrir("https://mail.google.com/x", lire=True)
+    sites.ouvrir("wikipedia", "x")
+    sites.ouvrir("wikipedia", "x", lire=True, onglet="7")
+    assert len(demandes) == 2 and browse.count("navigate") == 4
+    # Refus du site : navigateur, une seule fois.
+    rendu = {"ok": False, "texte": "REFUS_SITE: 403"}
+    browse.clear()
+    sites.ouvrir("ldlc", "imprimante", lire=True)
+    assert browse.count("navigate") == 1 and len(demandes) == 3
+    # Réglage éteint : comportement d'avant.
+    (tmp_path / "parametres.json").write_text('{"page_sans_fenetre": false}', encoding="utf-8")
+    sites.ouvrir("wikipedia", "x", lire=True)
+    assert len(demandes) == 3

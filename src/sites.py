@@ -3,7 +3,8 @@
     python sites.py youtube "<mots>"
         → 5 vidéos au plus (id, titre, chaine, duree, integrable), sans navigateur
     python sites.py ouvrir <site ou https://…> [--chercher "<mots>"] [--lire] [--onglet <id>]
-        → page ouverte dans le navigateur de l'utilisateur (browse), délai borné
+        → page ouverte dans le navigateur de l'utilisateur (browse), délai borné ;
+          avec --lire, un site public est lu sans fenêtre (page.py)
 
 Une ligne JSON sur stdout (puis le contenu de la page avec --lire), erreurs
 courtes, jamais de traceback.
@@ -24,6 +25,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import contenu_interdit
+import page_securite
 
 DELAI_YOUTUBE = 10
 DELAI_INTEGRABLE = 4
@@ -253,8 +255,49 @@ def _browse(args, delai):
     return sortie
 
 
+# Sites lisibles sans compte. Les autres sites connus (messagerie, réseaux,
+# IA…) servent surtout connecté : navigateur de l'utilisateur.
+SITES_PUBLICS = ("wikipedia", "ldlc", "amazon", "jumia")
+
+
+def _domaine(url):
+    return ".".join((urllib.parse.urlsplit(url).hostname or "").lower().split(".")[-2:])
+
+
+def _sans_fenetre(url):
+    """Lire cette adresse sans fenêtre ? Réglage éteint ou site connu
+    utilisé connecté : non."""
+    connectes = {_domaine(v[0]) for k, v in SITES.items() if k not in SITES_PUBLICS}
+    if _domaine(url) in connectes:
+        return False
+    try:
+        with open(os.path.join(page_securite.dossier_donnees(), "parametres.json"), encoding="utf-8") as f:
+            reglages = json.load(f)
+        return reglages.get("page_sans_fenetre", True) is not False and bool(reglages.get("web_defaut", True))
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def _lire_sans_fenetre(url):
+    """(résultat, texte), ou None si le site refuse ou si le mode est
+    indisponible : l'appelant ouvre alors le navigateur, une fois."""
+    try:
+        import page
+        rendu = page.demander({"action": "ouvrir", "url": url})
+    except Exception:
+        return None
+    if not rendu.get("ok"):
+        return None
+    return ({"sans_fenetre": True, "url": rendu.get("url") or url, "titre": rendu.get("titre") or ""},
+            str(rendu.get("texte") or "")[:MAX_TEXTE] + "\n(suite : page.py defiler, liens ou cliquer ; pas browse)")
+
+
 def ouvrir(site, mots="", lire=False, onglet=None):
     url = adresse(site, mots)
+    if lire and not onglet and _sans_fenetre(url):
+        rendu = _lire_sans_fenetre(url)
+        if rendu:
+            return rendu
     demande = {"url": url, "waitUntil": "domcontentloaded", "timeout": ATTENTE_PAGE_MS}
     if onglet:
         demande["tab"] = int(onglet) if str(onglet).isdigit() else str(onglet)

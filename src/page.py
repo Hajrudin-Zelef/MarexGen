@@ -134,7 +134,9 @@ def _lancer_service():
     limite = time.monotonic() + 10
     while time.monotonic() < limite:
         etat = _lire_etat()
-        if etat and etat.get("pid") == processus.pid and _service_vivant(etat):
+        # Le jeton, pas le pid : dans un .venv Windows, python.exe est un
+        # lanceur et le vrai service porte un autre numéro.
+        if etat and etat.get("jeton") == jeton and _service_vivant(etat):
             return etat
         if processus.poll() is not None:
             break
@@ -153,6 +155,11 @@ def _obtenir_service(lancer):
         if _service_vivant(etat):
             return etat
         return _lancer_service()
+
+
+def demander(demande):
+    """Une action, service lancé au besoin (utilisé aussi par sites.py)."""
+    return _envoyer(_obtenir_service(lancer=True), demande)
 
 
 def main(argv):

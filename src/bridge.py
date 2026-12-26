@@ -2914,7 +2914,9 @@ class Pont:
         priorite = (
             "Prioritaire sur web.py dès que l'utilisateur nomme un site à "
             "ouvrir ou où agir ; lire une page publique précise sans agir : "
-            "page.py (consigne PAGE). "
+            "page.py (consigne PAGE). Avec --lire, un site public (wikipedia, "
+            "ldlc, amazon, jumia, adresse https) est lu sans fenêtre : si la "
+            "réponse contient sans_fenetre, continue avec page.py, jamais browse. "
             if self.page_sans_fenetre_actif() else
             "Prioritaire sur web.py et sur les autres façons d'ouvrir une page dès que "
             "l'utilisateur nomme un site : ")
