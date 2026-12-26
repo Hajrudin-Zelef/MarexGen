@@ -302,7 +302,7 @@ def _relire(lecteur, cle):
 
 def _regler(etat, cle, setter, lecteur, valeur, conforme=None):
     avant = _relire(lecteur, cle)
-    if avant is not None:
+    if etat is not None and avant is not None:
         etat.avant(cle, avant)
     try:
         setter(valeur)
@@ -310,11 +310,27 @@ def _regler(etat, cle, setter, lecteur, valeur, conforme=None):
         raise ErreurPC(str(e) or "action refusée")
     apres = _relire(lecteur, cle)
     if apres is None:
-        return _resultat(avant=avant if avant is not None else "inconnu", message="demandé, mais je n'ai pas pu vérifier")
+        return _resultat(avant=avant if avant is not None else "inconnu", verifie=False,
+                         message="demandé, mais je n'ai pas pu vérifier")
     ok = conforme(apres, valeur) if conforme else (apres == valeur)
     if not ok:
-        return _resultat(avant=avant if avant is not None else "inconnu", apres=apres, verifie=False, message=f"Windows a gardé {apres}")
+        return _resultat(avant=avant if avant is not None else "inconnu", apres=apres,
+                         verifie=False, message=f"Windows a gardé {apres}")
     return _resultat(avant=avant if avant is not None else "inconnu", apres=apres, verifie=True)
+
+
+def _etat_radio(backend, genre):
+    res = backend.radio(genre)
+    if isinstance(res, dict):
+        return res.get("etat")
+    return res
+
+
+def _regler_radio(backend, genre, voulu):
+    return _regler(None, f"radio_{genre}",
+                   lambda etat: backend.radio(genre, etat),
+                   lambda: _etat_radio(backend, genre), voulu,
+                   conforme=lambda a, v: a == v)
 
 
 def fenetre_interdite(titre, processus=""):
@@ -1238,20 +1254,28 @@ def executer(argv, backend=None, maintenant=None):
                 if len(args) != 2:
                     raise ErreurPC("volume attendu entre 0 et 100")
                 v = _valider_int(args[1], 0, 100, "volume")
-                return _regler(etat, "volume", backend.regler_volume, backend.volume, v)
+                return _regler(etat, "volume", backend.regler_volume, backend.volume, v,
+                               conforme=lambda a, x: isinstance(a, dict)
+                               and abs(int(a.get("volume", -999)) - x) <= 1)
             if sub == "plus":
                 cur = backend.volume()["volume"]
-                return _regler(etat, "volume", backend.regler_volume, backend.volume, min(100, cur + 10))
+                return _regler(etat, "volume", backend.regler_volume, backend.volume, min(100, cur + 10),
+                               conforme=lambda a, x: isinstance(a, dict)
+                               and abs(int(a.get("volume", -999)) - x) <= 1)
             if sub == "moins":
                 cur = backend.volume()["volume"]
-                return _regler(etat, "volume", backend.regler_volume, backend.volume, max(0, cur - 10))
+                return _regler(etat, "volume", backend.regler_volume, backend.volume, max(0, cur - 10),
+                               conforme=lambda a, x: isinstance(a, dict)
+                               and abs(int(a.get("volume", -999)) - x) <= 1)
             if sub == "muet":
                 if len(args) != 2 or args[1].lower() not in ("on", "off", "basculer"):
                     raise ErreurPC("muet attendu on, off ou basculer")
                 v = args[1].lower()
                 if v == "basculer":
                     v = "off" if backend.volume().get("muet") else "on"
-                return _regler(etat, "muet", lambda x: backend.muet(x == "on"), backend.volume, v)
+                return _regler(etat, "muet", lambda x: backend.muet(x == "on"), backend.volume, v,
+                               conforme=lambda a, x: isinstance(a, dict)
+                               and bool(a.get("muet")) == (x == "on"))
             if sub == "app":
                 if len(args) != 3:
                     raise ErreurPC("son app <nom> <0-100|muet>")
@@ -1259,7 +1283,18 @@ def executer(argv, backend=None, maintenant=None):
                 cible = _valider_int(args[2], 0, 100, "volume") if args[2].isdigit() else args[2].lower()
                 if cible not in ("muet",) and not isinstance(cible, int):
                     raise ErreurPC("volume application invalide")
-                return {"application": nom, "apres": backend.volume_app(nom, cible), "verifie": True}
+                res = backend.volume_app(nom, cible)
+                out = {"application": nom, "apres": res}
+                if isinstance(res, dict) and "verifie" in res:
+                    out["verifie"] = bool(res["verifie"])
+                    if res.get("message"):
+                        out["message"] = res["message"]
+                    elif not res["verifie"]:
+                        out["message"] = f"Windows a gardé {res}"
+                else:
+                    out["verifie"] = False
+                    out["message"] = "demandé, mais je n'ai pas pu vérifier"
+                return out
             if sub == "sortie":
                 if len(args) != 2 or args[1].lower() not in ("casque", "haut-parleurs"):
                     raise ErreurPC("sortie attendue casque ou haut-parleurs")
@@ -1270,11 +1305,15 @@ def executer(argv, backend=None, maintenant=None):
                 if len(args) != 2:
                     raise ErreurPC("luminosité attendue entre 10 et 100")
                 v = _valider_int(args[1], 10, 100, "luminosité")
-                return _regler(etat, "luminosite", backend.regler_luminosite, backend.luminosite, v)
+                return _regler(etat, "luminosite", backend.regler_luminosite, backend.luminosite, v,
+                               conforme=lambda a, x: isinstance(a, dict)
+                               and abs(int(a.get("luminosite", -999)) - x) <= 2)
             if sub == "theme":
                 if len(args) != 2 or args[1].lower() not in ("sombre", "clair"):
                     raise ErreurPC("thème attendu sombre ou clair")
-                return _regler(etat, "theme", backend.theme, backend.theme, args[1].lower())
+                v = args[1].lower()
+                return _regler(etat, "theme", backend.theme, backend.theme, v,
+                               conforme=lambda a, x: isinstance(a, dict) and a.get("theme") == x)
             if sub == "nuit":
                 backend.ouvrir_settings("ms-settings:nightlight")
                 return {"page": "ms-settings:nightlight", "message": "mode nuit : page Windows ouverte (pas d'API publique)"}
@@ -1367,18 +1406,35 @@ def executer(argv, backend=None, maintenant=None):
                 if cible == "on":
                     plan_w = ecrire_plan("wifi_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
                     plan_b = ecrire_plan("bluetooth_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
-                    backend.radio("wifi", "off")
-                    backend.radio("bluetooth", "off")
-                    return {"wifi": "off", "bluetooth": "off", "message": "Mode avion : Wi-Fi et Bluetooth coupés, retour dans 5 min", "plans": [plan_w, plan_b]}
-                backend.radio("wifi", "on")
-                backend.radio("bluetooth", "on")
+                    rw = _regler_radio(backend, "wifi", "off")
+                    rb = _regler_radio(backend, "bluetooth", "off")
+                    verifie = rw.get("verifie") is True and rb.get("verifie") is True
+                    msg = "Mode avion : Wi-Fi et Bluetooth coupés, retour dans 5 min"
+                    if not verifie:
+                        details = [x.get("message") for x in (rw, rb) if x.get("message")]
+                        msg = " ; ".join(details) if details else f"Windows a gardé {rw.get('apres')}/{rb.get('apres')}"
+                    return {"wifi": rw.get("apres"), "bluetooth": rb.get("apres"),
+                            "message": msg, "plans": [plan_w, plan_b], "verifie": verifie}
+                rw = _regler_radio(backend, "wifi", "on")
+                rb = _regler_radio(backend, "bluetooth", "on")
                 annuler_plans_pour_type(("wifi_on", "bluetooth_on"))
-                return {"wifi": "on", "bluetooth": "on"}
+                verifie = rw.get("verifie") is True and rb.get("verifie") is True
+                out = {"wifi": rw.get("apres"), "bluetooth": rb.get("apres"), "verifie": verifie}
+                if not verifie:
+                    details = [x.get("message") for x in (rw, rb) if x.get("message")]
+                    out["message"] = " ; ".join(details) if details else f"Windows a gardé {rw.get('apres')}/{rb.get('apres')}"
+                return out
             if cible == "off" and cmd in ("wifi", "bluetooth"):
                 plan = ecrire_plan(cmd + "_on", maintenant + timedelta(minutes=5), maintenant=maintenant)
-                before = backend.radio(cmd, "off")
-                return {"radio": cmd, "etat": before.get("etat", "off"), "plan": plan, "message": "Retour automatique dans 5 min."}
-            return backend.radio(cmd, cible)
+                res = _regler_radio(backend, cmd, "off")
+                out = {"radio": cmd, "etat": res.get("apres"), "plan": plan,
+                       "message": "Retour automatique dans 5 min."}
+                if res.get("verifie") is not None:
+                    out["verifie"] = res.get("verifie")
+                if res.get("verifie") is False:
+                    out["message"] = res.get("message", f"Windows a gardé {res.get('apres')}")
+                return out
+            return _regler_radio(backend, cmd, cible)
         if cmd == "processeur":
             if len(args) != 1:
                 raise ErreurPC("limite processeur (50 à 100) attendue")
@@ -1394,6 +1450,8 @@ def executer(argv, backend=None, maintenant=None):
             else:
                 verifie = False
                 message = ""
+            if verifie is False and not message:
+                message = f"Windows a gardé {apres}"
             return _resultat(avant=avant, apres=apres, verifie=verifie, message=message)
         if cmd == "economie":
             if len(args) != 1 or args[0].lower() not in ("on", "off"):
@@ -1403,6 +1461,14 @@ def executer(argv, backend=None, maintenant=None):
             res = backend.economie_mode(v, etat)
             message = res.get("message", "") if isinstance(res, dict) else ""
             verifie = res.get("verifie") if isinstance(res, dict) else None
+            if verifie is None and isinstance(res, dict):
+                attendu = SCHEME_MAX if v else avant
+                if attendu:
+                    verifie = str(res.get("actif", "")).lower() == str(attendu).lower()
+                    if not verifie:
+                        message = message or f"Windows a gardé {res.get('actif')}"
+            if verifie is False and not message:
+                message = f"Windows a gardé {res}"
             return _resultat(avant=avant, apres=res, verifie=verifie, message=message)
         if cmd == "lire-presse-papiers":
             if args:
@@ -1444,24 +1510,45 @@ def _remettre(backend, etat):
             if cle == "volume":
                 avant = backend.volume()
                 v = valeur.get("volume") if isinstance(valeur, dict) else valeur
-                backend.regler_volume(_valider_int(v, 0, 100, "volume"))
+                v = _valider_int(v, 0, 100, "volume")
+                backend.regler_volume(v)
                 apres = backend.volume()
-                res.append({"reglage": "volume", "avant": avant, "apres": apres})
+                ok = isinstance(apres, dict) and abs(int(apres.get("volume", -999)) - v) <= 1
+                entree = {"reglage": "volume", "avant": avant, "apres": apres, "verifie": ok}
+                if not ok:
+                    entree["message"] = f"Windows a gardé {apres}"
+                res.append(entree)
             elif cle == "muet":
                 avant = backend.muet()
                 voulu = valeur.get("muet") if isinstance(valeur, dict) else valeur == "on"
                 backend.muet(bool(voulu))
-                res.append({"reglage": "muet", "avant": avant, "apres": backend.muet()})
+                apres = backend.muet()
+                ok = isinstance(apres, dict) and bool(apres.get("muet")) == bool(voulu)
+                entree = {"reglage": "muet", "avant": avant, "apres": apres, "verifie": ok}
+                if not ok:
+                    entree["message"] = f"Windows a gardé {apres}"
+                res.append(entree)
             elif cle == "luminosite":
                 avant = backend.luminosite()
                 v = valeur.get("luminosite") if isinstance(valeur, dict) else valeur
-                backend.regler_luminosite(_valider_int(v, 10, 100, "luminosité"))
-                res.append({"reglage": "luminosite", "avant": avant, "apres": backend.luminosite()})
+                v = _valider_int(v, 10, 100, "luminosité")
+                backend.regler_luminosite(v)
+                apres = backend.luminosite()
+                ok = isinstance(apres, dict) and abs(int(apres.get("luminosite", -999)) - v) <= 2
+                entree = {"reglage": "luminosite", "avant": avant, "apres": apres, "verifie": ok}
+                if not ok:
+                    entree["message"] = f"Windows a gardé {apres}"
+                res.append(entree)
             elif cle == "theme":
                 avant = backend.theme()
                 v = valeur.get("theme") if isinstance(valeur, dict) else valeur
                 backend.theme(v)
-                res.append({"reglage": "theme", "avant": avant, "apres": backend.theme()})
+                apres = backend.theme()
+                ok = isinstance(apres, dict) and apres.get("theme") == v
+                entree = {"reglage": "theme", "avant": avant, "apres": apres, "verifie": ok}
+                if not ok:
+                    entree["message"] = f"Windows a gardé {apres}"
+                res.append(entree)
             elif cle == "economie_precedent":
                 r = backend.economie_mode(False, etat)
                 res.append({"reglage": "economie", **r})

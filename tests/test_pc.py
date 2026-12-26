@@ -22,17 +22,17 @@ class FauxBackend(pc.Backend):
     def __init__(self):
         super().__init__()
         self.vol = 40
-        self.muet = False
+        self.muet_etat = False
         self.lum = 50
         self.theme_v = "clair"
         self.appels = []
         self.radio_etat = {"wifi": "on", "bluetooth": "on"}
         self.radio_refus = False
 
-    def volume(self): return {"volume": self.vol, "muet": self.muet}
+    def volume(self): return {"volume": self.vol, "muet": self.muet_etat}
     def regler_volume(self, v): self.vol = v
     def muet(self, etat=None):
-        if etat is not None: self.muet = etat
+        if etat is not None: self.muet_etat = etat
         return self.volume()
     def volume_app(self, nom, valeur): return {"application": nom, "valeur": valeur}
     def sortie_audio(self, sortie): self.appels.append(("sortie", sortie))
@@ -908,3 +908,55 @@ def test_point15_zone_de_travail_cote_a_cote():
         (0, 0, 960, 1040), (960, 0, 960, 1040))
     assert pc._geometrie_cote_a_cote(100, 50, 1200, 850) == (
         (100, 50, 550, 800), (650, 50, 550, 800))
+
+
+# ── Lot 16d-fix paquet 2, point 16 : « verifie » comparé partout ────────────
+
+def test_point16_verifie_compare_volume_luminosite_muet_theme(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = FauxBackend()
+    b.regler_volume = lambda v: None
+    r = pc.executer(["son", "volume", "60"], backend=b)
+    assert r["verifie"] is False and "40" in r["message"]
+    b = FauxBackend()
+    b.regler_volume = lambda v: setattr(b, "vol", 59)
+    r = pc.executer(["son", "volume", "60"], backend=b)
+    assert r["verifie"] is True
+    b = FauxBackend()
+    b.regler_luminosite = lambda v: None
+    r = pc.executer(["ecran", "luminosite", "80"], backend=b)
+    assert r["verifie"] is False and "50" in r["message"]
+    b = FauxBackend()
+    b.regler_luminosite = lambda v: setattr(b, "lum", 48)
+    r = pc.executer(["ecran", "luminosite", "50"], backend=b)
+    assert r["verifie"] is True
+    class MuetGarde(FauxBackend):
+        def muet(self, etat=None):
+            return self.volume()
+    b = MuetGarde()
+    r = pc.executer(["son", "muet", "on"], backend=b)
+    assert r["verifie"] is False and "False" in r["message"]
+    b = FauxBackend()
+    b.theme = lambda valeur=None: {"theme": "clair"}
+    r = pc.executer(["ecran", "theme", "sombre"], backend=b)
+    assert r["verifie"] is False and "clair" in r["message"]
+
+
+def test_point16_verifie_compare_radios_processeur_economie(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b = FauxBackend()
+    b.radio = lambda genre, etat=None: {"etat": "off"}
+    r = pc.executer(["wifi", "on"], backend=b)
+    assert r["verifie"] is False and "off" in r["message"]
+    b = FauxBackend()
+    b.radio = lambda genre, etat=None: {"etat": "on" if etat == "on" else "on"}
+    assert pc.executer(["wifi", "on"], backend=b)["verifie"] is True
+    b = FauxBackend()
+    b.processeur = lambda valeur=None, economie=None: {"secteur": 80, "batterie": 60}
+    r = pc.executer(["processeur", "50"], backend=b)
+    assert r["verifie"] is False and "80" in r["message"]
+    b = FauxBackend()
+    b.economie_mode = lambda actif, etat=None: {"actif": pc.SCHEME_BALANCED, "verifie": False,
+                                                "message": "Windows a gardé 381b4222-f694-41f0-9685-ff5bb260df2e"}
+    r = pc.executer(["economie", "on"], backend=b)
+    assert r["verifie"] is False and "Windows a gardé" in r["message"]
