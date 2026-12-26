@@ -851,3 +851,60 @@ def test_point13_lancer_resultats_vides_et_dict(monkeypatch):
         reponse["v"] = [{"nom": "Mon Appli", "id": mauvais}]
         with pytest.raises(pc.ErreurPC, match="invalide"):
             b.lancer("Mon")
+
+
+# ── Lot 16d-fix paquet 2, point 15 : fenêtres ───────────────────────────────
+
+def _backend_fenetres():
+    import ctypes.wintypes as wt
+    b = object.__new__(pc.BackendWindows)
+    b.wt = wt
+    titres = {1: "Chrome - A", 2: "Chrome - B", 3: "Program Manager", 4: "Bloc-notes"}
+    procs = {1: "chrome.exe", 2: "chrome.exe", 3: "explorer.exe", 4: "notepad.exe"}
+    classes = {1: "Chrome_WidgetWin_1", 2: "Chrome_WidgetWin_1", 3: "Progman", 4: "Notepad"}
+    class U:
+        def GetTopWindow(self, _): return 1
+        def GetWindow(self, h, _): return h + 1 if h < 4 else 0
+        def IsWindowVisible(self, h): return True
+        def IsIconic(self, h): return h == 4
+        def GetClassNameW(self, h, buf, n):
+            buf.value = classes[h]
+            return len(buf.value)
+        def ShowWindow(self, h, cmd):
+            appels.append(("show", int(h), cmd)); return True
+        def SetForegroundWindow(self, h):
+            appels.append(("front", int(h))); return True
+    appels = []
+    b.u = U()
+    b._cachee = lambda h: False
+    b._titre = lambda h: titres[h]
+    b._processus = lambda h: procs[h]
+    return b, appels
+
+
+def test_point15_liste_reduites_bureau_exclu_choix_et_restauration(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b, appels = _backend_fenetres()
+    fen = b.fenetres()
+    assert all(f["titre"] != "Program Manager" for f in fen)
+    bloc = [f for f in fen if f["titre"] == "Bloc-notes"]
+    assert len(bloc) == 1 and bloc[0].get("reduite") is True
+    with pytest.raises(pc.ChoixFenetres) as err:
+        b.fenetre_cible("Chrome")
+    assert len(err.value.choix) == 2
+    assert set(err.value.choix[0]) == {"id", "titre", "processus"}
+    r = pc.executer(["fenetres", "devant", "Chrome"], backend=b)
+    assert "choix" in r and len(r["choix"]) == 2
+    r = b.activer_fenetre("Bloc-notes")
+    assert appels[0] == ("show", 4, 9)
+    assert ("front", 4) in appels
+    assert r["active"] is True
+    # Nom de processus sans .exe, insensible à la casse.
+    assert b.fenetre_cible("NOTEPAD")["id"] == "4"
+
+
+def test_point15_zone_de_travail_cote_a_cote():
+    assert pc._geometrie_cote_a_cote(0, 0, 1920, 1040) == (
+        (0, 0, 960, 1040), (960, 0, 960, 1040))
+    assert pc._geometrie_cote_a_cote(100, 50, 1200, 850) == (
+        (100, 50, 550, 800), (650, 50, 550, 800))

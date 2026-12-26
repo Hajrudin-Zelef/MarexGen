@@ -87,6 +87,22 @@ class ErreurPC(Erreur):
     pass
 
 
+class ChoixFenetres(Exception):
+    def __init__(self, choix):
+        super().__init__("plusieurs fenêtres correspondent")
+        self.choix = choix
+
+
+class _RECT32(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_int32), ("top", ctypes.c_int32),
+                ("right", ctypes.c_int32), ("bottom", ctypes.c_int32)]
+
+
+class _MONITORINFO(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("rcMonitor", _RECT32),
+                ("rcWork", _RECT32), ("dwFlags", ctypes.c_uint32)]
+
+
 def dossier_pc(dossier=None):
     if dossier:
         return os.path.abspath(str(dossier))
@@ -452,6 +468,8 @@ class BackendWindows(Backend):
             (u, "IsIconic", [wintypes.HWND], wintypes.BOOL),
             (u, "GetWindowTextW", [wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int], ctypes.c_int),
             (u, "GetWindowTextLengthW", [wintypes.HWND], ctypes.c_int),
+            (u, "GetClassNameW", [wintypes.HWND, ctypes.c_wchar_p, ctypes.c_int], ctypes.c_int),
+            (u, "GetMonitorInfoW", [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)], wintypes.BOOL),
             (u, "GetForegroundWindow", [], wintypes.HWND),
             (u, "GetTopWindow", [wintypes.HWND], wintypes.HWND),
             (u, "GetWindow", [wintypes.HWND, wintypes.UINT], wintypes.HWND),
@@ -559,14 +577,24 @@ class BackendWindows(Backend):
         h = self.dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(val), ctypes.sizeof(val))
         return h == 0 and val.value != 0
 
+    def _classe(self, hwnd):
+        buf = ctypes.create_unicode_buffer(256)
+        if self.u.GetClassNameW(hwnd, buf, 256) <= 0:
+            return ""
+        return buf.value
+
     def fenetres(self):
         liste = []
         hwnd = self.u.GetTopWindow(None)
         while hwnd:
-            if self.u.IsWindowVisible(hwnd) and not self.u.IsIconic(hwnd) and not self._cachee(hwnd):
+            if self.u.IsWindowVisible(hwnd) and not self._cachee(hwnd):
                 titre = self._titre(hwnd)
-                if titre:
-                    liste.append({"id": str(int(hwnd)), "titre": titre, "processus": self._processus(hwnd)})
+                classe = self._classe(hwnd).lower()
+                if titre and classe not in ("progman", "workerw") \
+                        and titre.strip().casefold() != "program manager":
+                    liste.append({"id": str(int(hwnd)), "titre": titre,
+                                  "processus": self._processus(hwnd),
+                                  "reduite": bool(self.u.IsIconic(hwnd))})
             hwnd = self.u.GetWindow(hwnd, 2)  # GW_HWNDNEXT
         return liste
 
@@ -574,22 +602,31 @@ class BackendWindows(Backend):
         fen = self.fenetres()
         if cible:
             c = str(cible).strip()
-            for f in fen:
-                if f["id"] == c or f["titre"].casefold() == c.casefold():
-                    return f
-            for f in fen:
-                if c.casefold() in f["titre"].casefold():
-                    return f
-            raise ErreurPC("fenêtre introuvable")
-        # Première fenêtre sous MarexGen (visible, non réduite, non masquée, titrée).
-        fen_mar = self.u.GetForegroundWindow()
-        if fen_mar and "marexgen" in (self._processus(fen_mar) or "").lower():
-            for f in fen:
-                if f["id"] != str(int(fen_mar)):
-                    return f
+            cf = c.casefold()
+            cproc = cf[:-4] if cf.endswith(".exe") else cf
+            match = [f for f in fen if f["id"] == c]
+            if not match:
+                match = [f for f in fen if f["titre"].casefold() == cf]
+            if not match:
+                match = [f for f in fen if cf in f["titre"].casefold()]
+            if not match:
+                def racine(proc):
+                    p = str(proc or "").casefold()
+                    return p[:-4] if p.endswith(".exe") else p
+                match = [f for f in fen if racine(f["processus"]) == cproc]
+            if not match:
+                raise ErreurPC("fenêtre introuvable")
+            if len(match) > 1:
+                raise ChoixFenetres([{"id": f["id"], "titre": f["titre"],
+                                      "processus": f["processus"]} for f in match])
+            return match[0]
+        # Première fenêtre sous MarexGen : parcours z-order, non réduite.
         for f in fen:
-            if "marexgen" not in (f["processus"] or "").lower():
-                return f
+            if f.get("reduite"):
+                continue
+            if "marexgen" in str(f.get("processus", "")).lower():
+                continue
+            return f
         raise ErreurPC("aucune fenêtre lisible devant MarexGen")
 
     def activer_fenetre(self, cible):
@@ -600,7 +637,6 @@ class BackendWindows(Backend):
         return {"fenetre": f, "active": bool(ok)}
 
     def reduire_tout(self):
-        hwnd = self.u.GetForegroundWindow()
         # Simule le bouton « Afficher le bureau » : réduit les fenêtres visibles.
         for f in self.fenetres():
             self.u.ShowWindow(int(f["id"]), 6)  # SW_MINIMIZE
@@ -608,16 +644,16 @@ class BackendWindows(Backend):
 
     def cote_a_cote(self, a, b):
         fa, fb = self.fenetre_cible(a), self.fenetre_cible(b)
-        re = self.wt.RECT()
-        self.u.GetWindowRect(int(self.u.GetForegroundWindow()), ctypes.byref(re))
-        if re.right - re.left < 400:
-            ecran_w, ecran_h = 1280, 800
-        else:
-            ecran_w, ecran_h = re.right - re.left, re.bottom - re.top
-        moitie = ecran_w // 2
-        for f, x in ((fa, 0), (fb, moitie)):
-            self.u.ShowWindow(int(f["id"]), 9)
-            self.u.MoveWindow(int(f["id"]), x, 0, moitie, ecran_h, True)
+        hm = self.u.MonitorFromWindow(int(fa["id"]), 2)  # MONITOR_DEFAULTTONEAREST
+        mi = _MONITORINFO()
+        mi.cbSize = ctypes.sizeof(_MONITORINFO)
+        if not hm or not self.u.GetMonitorInfoW(hm, ctypes.byref(mi)):
+            raise ErreurPC("zone de travail du moniteur introuvable")
+        g1, g2 = _geometrie_cote_a_cote(mi.rcWork.left, mi.rcWork.top,
+                                        mi.rcWork.right, mi.rcWork.bottom)
+        for f, (x, y, w, h) in ((fa, g1), (fb, g2)):
+            self.u.ShowWindow(int(f["id"]), 9)  # SW_RESTORE
+            self.u.MoveWindow(int(f["id"]), x, y, w, h, True)
         return {"gauche": fa, "droite": fb}
 
     def verrouiller(self):
@@ -1066,6 +1102,13 @@ try {
         return res
 
 
+def _geometrie_cote_a_cote(left, top, right, bottom):
+    w = right - left
+    h = bottom - top
+    demi = w // 2
+    return ((left, top, demi, h), (left + demi, top, w - demi, h))
+
+
 def _ddc_pourcentage(mn, cur, mx):
     return int(round(100 * (cur - mn) / max(1, mx - mn)))
 
@@ -1380,6 +1423,8 @@ def executer(argv, backend=None, maintenant=None):
             res = backend.lire_fenetre(cible, debut)
             res["texte"] = _masquer(str(res.get("texte") or ""))[:MAX_TEXTE]
             return res
+    except ChoixFenetres as e:
+        return {"choix": e.choix}
     except ErreurPC:
         raise
     except Erreur as e:
