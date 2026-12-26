@@ -40,20 +40,54 @@ except Exception:  # pragma: no cover
 
 MAX_TEXTE = 5500
 CAPTURES_JOURS = 30
+_BANQUES_INTERDITES = (
+    r"société générale|societe generale|sgci|sgbci|bicici|nsia|coris|ecobank|boa|"
+    r"bank of africa|sib|bni|bridge bank|uba|orabank|banque atlantique|"
+    r"versus bank|moov money|djamo"
+)
 FORBIDDEN_WINDOW = re.compile(
-    r"keepass|bitwarden|1password|dashlane|lastpass|keeper|roboform|nordpass|"
-    r"proton\s*pass|gestionnaire\s+de\s+mots|password\s+manager|"
-    r"banque|bank|paypal|stripe|wise|orange\s*money|mtn\s*momo|wave|visa|mastercard|"
-    r"impots|impôts|tax|paiement|payment|checkout|"
-    r"inprivate|incognito|navigation\s+priv[ée]e|private\s+browsing|"
-    r"marexgen",
+    r"\b(?:keepass|bitwarden|1password|dashlane|lastpass|keeper|roboform|nordpass)\b|"
+    r"\bproton\s*pass\b|\bgestionnaire\s+de\s+mots(?:\s+de\s+passe)?\b|"
+    r"\bpassword\s+manager\b|"
+    r"\b(?:banque|bank|paypal|stripe|wise|visa|mastercard|paiement|payment|checkout|wave)\b|"
+    r"\borange\s*money\b|\bmtn\s*momo\b|"
+    r"\bimp[oô]ts?\b|\btax(?:e|es)?\b|"
+    r"\binprivate\b|\bincognito\b|\bnavigation\s+priv[ée]e\b|\bprivate\s+browsing\b|"
+    r"\b(?:" + _BANQUES_INTERDITES + r")\b",
     re.IGNORECASE,
 )
 FORBIDDEN_PROCESS = re.compile(
-    r"keepass|bitwarden|1password|dashlane|lastpass|keeper|roboform|nordpass|"
-    r"marexgen|bank|banque|paypal|stripe|wise",
+    r"\b(?:keepass|bitwarden|1password|dashlane|lastpass|keeper|roboform|nordpass|"
+    r"marexgen|bank|banque|paypal|stripe|wise)(?:\.exe)?\b|"
+    r"\b(?:" + _BANQUES_INTERDITES + r")(?:\.exe)?\b",
     re.IGNORECASE,
 )
+DOMAINES_INTERDITS = (
+    "sgci.ci", "sgbci.ci", "bicici.ci", "nsia.com", "nsia.net", "ecobank.com",
+    "ecobank.net", "coris.com", "coris.net", "moovmoney.com", "djamo.com",
+    "paypal.com", "paypal.me", "stripe.com", "wise.com", "societegenerale.com",
+    "orangemoney.com", "orange.money", "labank.com",
+)
+NAVIGATEURS = {"chrome", "msedge", "firefox", "brave", "opera"}
+
+
+def _nom_processus(proc):
+    p = str(proc or "").strip().lower()
+    return p[:-4] if p.endswith(".exe") else p
+
+
+def _domaine_interdit(texte):
+    if not texte:
+        return False
+    for m in re.finditer(r"(?:https?://)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)",
+                         str(texte), re.I):
+        hote = m.group(1).lower().rstrip(".")
+        for d in DOMAINES_INTERDITS:
+            if hote == d or hote.endswith("." + d):
+                return True
+    return False
+
+
 PROCESSUS_WINDOWS = {
     "system", "system idle process", "smss.exe", "csrss.exe", "wininit.exe",
     "services.exe", "lsass.exe", "winlogon.exe", "explorer.exe", "svchost.exe",
@@ -333,9 +367,11 @@ def _regler_radio(backend, genre, voulu):
                    conforme=lambda a, v: a == v)
 
 
-def fenetre_interdite(titre, processus=""):
+def fenetre_interdite(titre, processus="", adresse=None):
     t, p = str(titre or ""), str(processus or "")
-    if FORBIDDEN_WINDOW.search(t) or FORBIDDEN_PROCESS.search(p) or FORBIDDEN_WINDOW.search(p):
+    if _domaine_interdit(adresse):
+        return "fenêtre interdite (site bancaire ou paiement)"
+    if FORBIDDEN_WINDOW.search(t) or FORBIDDEN_PROCESS.search(p):
         return "fenêtre interdite (mot de passe, banque, paiement, navigation privée ou MarexGen)"
     if not t.strip():
         return "fenêtre sans titre : refus par prudence"
@@ -597,13 +633,53 @@ class BackendWindows(Backend):
         h = self.dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(val), ctypes.sizeof(val))
         return h == 0 and val.value != 0
 
+    def _adresse_navigateur(self, hwnd, processus):
+        if _nom_processus(processus) not in NAVIGATEURS:
+            return ""
+        script = (
+            "Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTypes; "
+            "$e = [Windows.Automation.AutomationElement]::FromHandle([IntPtr][long]$env:PC_HWND); "
+            "$cond = New-Object Windows.Automation.PropertyCondition("
+            "[Windows.Automation.AutomationElement]::ControlTypeProperty, "
+            "[Windows.Automation.ControlType]::Edit); "
+            "$edits = $e.FindAll([Windows.Automation.TreeScope]::Descendants, $cond); "
+            "$out = @(); foreach ($x in $edits) { try { "
+            "$v = $x.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern); "
+            "if ($v) { $out += [string]$v.Current.Value } } catch {} }; $out -join \"`n\""
+        )
+        try:
+            res = self._powershell(script, {"PC_HWND": int(hwnd)}, timeout=10)
+        except Exception:
+            return ""
+        if isinstance(res, list):
+            return "\n".join(str(x) for x in res)
+        if isinstance(res, dict):
+            return str(res.get("adresse") or res.get("texte") or "")
+        if isinstance(res, str):
+            return res
+        return ""
+
+    def fenetre_est_interdite(self, f):
+        titre, proc = f.get("titre", ""), f.get("processus", "")
+        interdit = fenetre_interdite(titre, proc)
+        if interdit:
+            return interdit
+        if _nom_processus(proc) in NAVIGATEURS:
+            try:
+                adresse = self._adresse_navigateur(f.get("id", "0"), proc)
+            except Exception:
+                adresse = ""
+            if adresse and _domaine_interdit(adresse):
+                return "fenêtre interdite (site bancaire ou paiement)"
+        return ""
+
     def _classe(self, hwnd):
         buf = ctypes.create_unicode_buffer(256)
         if self.u.GetClassNameW(hwnd, buf, 256) <= 0:
             return ""
         return buf.value
 
-    def fenetres(self):
+    def _fenetres_brutes(self):
         liste = []
         hwnd = self.u.GetTopWindow(None)
         while hwnd:
@@ -618,8 +694,23 @@ class BackendWindows(Backend):
             hwnd = self.u.GetWindow(hwnd, 2)  # GW_HWNDNEXT
         return liste
 
+    def fenetres(self):
+        liste = []
+        for f in self._fenetres_brutes():
+            if self.fenetre_est_interdite(f):
+                g = dict(f)
+                g["titre"] = "(fenêtre protégée)"
+                g["protegee"] = True
+                liste.append(g)
+            else:
+                liste.append(dict(f))
+        return liste
+
+    def fenetres_visibles(self):
+        return [f for f in self._fenetres_brutes() if not f.get("reduite")]
+
     def fenetre_cible(self, cible=None):
-        fen = self.fenetres()
+        fen = self._fenetres_brutes()
         if cible:
             c = str(cible).strip()
             cf = c.casefold()
@@ -658,7 +749,7 @@ class BackendWindows(Backend):
 
     def reduire_tout(self):
         # Simule le bouton « Afficher le bureau » : réduit les fenêtres visibles.
-        for f in self.fenetres():
+        for f in self._fenetres_brutes():
             self.u.ShowWindow(int(f["id"]), 6)  # SW_MINIMIZE
         return {"reduites": True}
 
@@ -764,9 +855,6 @@ try {
     def fermer(self, cible, forcer=False):
         f = self.fenetre_cible(cible)
         titre, proc = str(f["titre"]), str(f["processus"])
-        interdit = fenetre_interdite(titre, proc)
-        if interdit:
-            raise ErreurPC(interdit)
         bas = proc.lower()
         if bas in PROCESSUS_WINDOWS or any(x in bas for x in ("msmpeng", "mssense", "securityhealth", "marexgen")):
             raise ErreurPC("fermeture refusée : processus de Windows, antivirus ou MarexGen")

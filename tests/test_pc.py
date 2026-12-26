@@ -986,3 +986,51 @@ def test_point17_theme_diffuse_immersivecolorset():
     assert hwnd == 0xFFFF and msg == 0x001A and wparam == 0
     assert lparam == "ImmersiveColorSet" and flags == 0x0002 and timeout == 5000
     assert res is not None
+
+
+# ── Lot 16d-fix paquet 2, point 21 : fenêtres interdites ────────────────────
+
+def test_point21_mots_entiers_banques_afrique_et_marexgen():
+    for titre in ("Taxi Abidjan", "Microwave", "Explorateur — MarexGen"):
+        assert pc.fenetre_interdite(titre, "explorer.exe") == "", titre
+    for titre in ("SGCI Online", "BICICI", "Ecobank", "NSIA", "Société Générale", "Djamo"):
+        assert pc.fenetre_interdite(titre, "notepad.exe"), titre
+    assert pc.fenetre_interdite("MarexGen", "notepad.exe") == ""
+    assert pc.fenetre_interdite("Sans processus", "MarexGen.exe")
+    assert pc.fenetre_interdite("", "notepad.exe")
+
+
+def test_point21_liste_masque_titre_et_fermer_bicici_accepte(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    b, appels = _backend_fenetres()
+    b._adresse_navigateur = lambda hwnd, proc: ""
+    b._titre = lambda h: {1: "BICICI", 2: "SGCI Online", 3: "Program Manager", 4: "Bloc-notes"}[h]
+    fen = b.fenetres()
+    bic = [f for f in fen if f["id"] == "1"]
+    assert len(bic) == 1 and bic[0]["titre"] == "(fenêtre protégée)" and bic[0]["protegee"] is True
+    assert "BICICI" not in str(fen)
+    bloc = [f for f in fen if f["id"] == "4"][0]
+    assert bloc["titre"] == "Bloc-notes" and not bloc.get("protegee")
+    # fermer une fenêtre interdite est permis (processus normal)
+    b.fenetre_cible = lambda cible: {"id": "7", "titre": "BICICI", "processus": "chrome.exe"}
+    b.u.PostMessageW = lambda hwnd, msg, w, l: 1
+    b.u.IsWindow = lambda hwnd: False
+    r = b.fermer("BICICI")
+    assert r["ferme"] is True and r["force"] is False
+
+
+def test_point21_navigateur_adresse_uia_domaine_interdit():
+    b = object.__new__(pc.BackendWindows)
+    scripts = []
+    reponse = {"v": "https://www.sgci.ci/particuliers"}
+    def ps(script, variables=None, timeout=20):
+        scripts.append(script)
+        return reponse["v"]
+    b._powershell = ps
+    assert "sgci.ci" in b._adresse_navigateur(123, "chrome.exe")
+    assert "Edit" in scripts[0] and "ValuePattern" in scripts[0]
+    f = {"id": "123", "titre": "Ma page", "processus": "chrome.exe"}
+    assert b.fenetre_est_interdite(f)
+    reponse["v"] = "https://example.com/page"
+    assert b.fenetre_est_interdite(f) == ""
+    assert pc.fenetre_interdite("Ma page", "chrome.exe", "https://www.paypal.com/") != ""
