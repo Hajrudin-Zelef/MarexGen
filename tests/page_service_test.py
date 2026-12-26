@@ -1276,3 +1276,36 @@ def test_premier_ouvrir_descend_si_l_ecran_arrive_pendant_le_chargement(tmp_path
 def test_adresse_parametres_encodes_et_caracteres_invisibles():
     assert svc.adresse_affichee("https://a.test/p%3Ftoken=secret") == "a.test/p"
     assert svc.adresse_affichee("https://a.test/a%E2%80%AEb") == "a.test/ab"
+
+
+def test_commande_chercher_accueil_puis_recherche(monkeypatch):
+    import page
+    import sites
+    demandes = []
+    monkeypatch.setattr(sites, "_sans_fenetre", lambda url: "google" not in url)
+
+    def demander(d):
+        demandes.append(d)
+        return {"ok": d["action"] == "ouvrir" or trouve, "texte": "x"}
+    monkeypatch.setattr(page, "demander", demander)
+    trouve = True
+    assert page.chercher("wikipedia", "Yamoussoukro")["ok"]
+    assert [d["action"] for d in demandes] == ["ouvrir", "rechercher"]
+    assert demandes[0]["url"] == "https://fr.wikipedia.org/"
+    trouve = False                      # champ caché : adresse connue
+    demandes.clear()
+    assert page.chercher("ldlc", "écran")["ok"]
+    assert demandes[-1]["url"].startswith("https://www.ldlc.com/recherche/")
+    demandes.clear()                    # site connecté : jamais sans fenêtre
+    assert page.chercher("google", "x")["texte"].startswith(svc.secu.PREFIXE_REFUS_SITE)
+    assert demandes == []
+
+
+def test_chercher_autorise_seulement_site_public():
+    import bridge_autorisations as ba
+    assert ba._page_mots_valides(["chercher", "wikipedia", "Yamoussoukro"])
+    assert ba._page_mots_valides(["chercher", "voomstore.ci", "écran"])
+    for mauvais in (["chercher", "192.168.1.1", "x"], ["chercher", "localhost", "x"],
+                    ["chercher", "wikipedia", " "], ["chercher", "wikipedia"],
+                    ["chercher", "http://a:b@site.ci", "x"]):
+        assert not ba._page_mots_valides(mauvais)

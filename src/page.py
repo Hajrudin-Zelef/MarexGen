@@ -33,7 +33,8 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import page_securite as secu
 
-USAGE = ("Usage : page.py ouvrir <url> | lire | liens | "
+USAGE = ("Usage : page.py ouvrir <url> | "
+         "chercher <site> <mots> | lire | liens | "
          "cliquer <n° ou texte> | remplir <n°> <texte> | defiler | "
          "retour | fermer | stop")
 
@@ -162,11 +163,44 @@ def demander(demande):
     return _envoyer(_obtenir_service(lancer=True), demande)
 
 
+def chercher(site, mots):
+    """Accueil du site, recherche tapée et lancée sous les yeux de
+    l'utilisateur. Champ introuvable : adresse de recherche connue."""
+    import sites
+    try:
+        accueil = sites.adresse(site)
+        if not sites._sans_fenetre(accueil):
+            return {"ok": False, "texte": secu.PREFIXE_REFUS_SITE
+                    + "site utilisé connecté ou lecture sans fenêtre éteinte. Utilise browse."}
+        rendu = demander({"action": "ouvrir", "url": accueil, "descente": False})
+        if rendu.get("ok"):
+            rendu = demander({"action": "rechercher", "texte": mots})
+        if rendu.get("ok") or secu.PREFIXE_REFUS_SITE in str(rendu.get("texte")):
+            return rendu
+        try:
+            directe = sites.adresse(site, mots)
+        except sites.Erreur:
+            return rendu
+        return demander({"action": "ouvrir", "url": directe})
+    except sites.Erreur as exc:
+        return {"ok": False, "texte": str(exc)}
+
+
 def main(argv):
     if not argv:
         print(USAGE)
         return 2
     commande, reste = argv[0].lower(), argv[1:]
+    if commande == "chercher":
+        if len(reste) < 2 or not " ".join(reste[1:]).strip():
+            print(USAGE)
+            return 2
+        try:
+            resultat = chercher(reste[0], " ".join(reste[1:]).strip())
+        except Exception:
+            resultat = {"ok": False, "texte": "option indisponible: le service page ne répond pas"}
+        print(str(resultat.get("texte") or "").strip())
+        return 0 if resultat.get("ok") else 1
     if commande == "ouvrir":
         if len(reste) != 1:
             print(USAGE)

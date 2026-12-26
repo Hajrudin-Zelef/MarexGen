@@ -485,6 +485,11 @@ def _page_mots_valides(mots):
         return not args
     if commande == "ouvrir":
         return len(args) == 1 and _url_publique(args[0])
+    if commande == "chercher":
+        # Équivaut à ouvrir l'adresse de recherche du site.
+        return len(args) == 2 and bool(args[1].strip()) and (
+            args[0].lower() in ("wikipedia", "ldlc", "amazon", "jumia")
+            or _url_publique(args[0] if "://" in args[0] else "https://" + args[0]))
     if commande == "cliquer":
         return len(args) == 1 and bool(args[0].strip())
     if commande == "remplir":

@@ -104,6 +104,8 @@ export function titreEtape(code: string, langue: string): string {
   if (m) return (m[1] ?? '').trim()
   const corpus = /corpus\.py.*?chercher["']?\s*,\s*["']([^"']+)["']|corpus\.py["']?\s+chercher\s+["']([^"']+)["']/.exec(code)
   if (corpus) return `Cherche dans tes documents « ${corpus[1] ?? corpus[2]} »`
+  const recherche = /["']chercher["']\s*,\s*["']([^"']+)["']\s*,\s*["'](.+?)["']\s*\]/.exec(code)
+  if (recherche && /page\.py/.test(code)) return `Cherche « ${recherche[2]} » sur ${recherche[1]}`
   const url = /https?:\/\/[^\s"')]+/.exec(code)?.[0] ?? ''
   if (url && /(browse|chromium|playwright|navigateur)/i.test(code)) {
     return `Ouvre ${domaineDe(url)} dans le navigateur`
@@ -113,6 +115,9 @@ export function titreEtape(code: string, langue: string): string {
 }
 
 function causeErreur(sortie: string): string {
+  // Texte d'une page web lue : ses mots et ses nombres (« 500 habitants »,
+  // « erreur ») ne disent rien de l'étape.
+  if (/^Texte, partie \d+ sur \d+ :/m.test(sortie)) return ''
   const http = /\b(404|403|500|502|503)\b/.exec(sortie)
   if (/Traceback|Error|Exception|error/i.test(sortie)) {
     const ligne = sortie

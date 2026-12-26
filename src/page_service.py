@@ -543,6 +543,50 @@ async ({n, ms}) => {
 }
 """
 
+# Champ de recherche du site et son bouton, repérés à chaque appel :
+# beaucoup de sites remplacent le champ dès qu'on clique dedans.
+CHAMP_RECHERCHE, BOUTON_RECHERCHE = 9001, 9002
+_JS_RECHERCHE = r"""
+([champN, boutonN]) => {
+  const visible = el => {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 20 && r.height > 8 && s.visibility !== 'hidden'
+        && s.display !== 'none' && !el.disabled && !el.readOnly;
+  };
+  for (const n of [champN, boutonN])
+    document.querySelectorAll(`[data-marexgen-n="${n}"]`)
+      .forEach(e => e.removeAttribute('data-marexgen-n'));
+  const mots = /recherch|search|cherch/i;
+  const note = el => {
+    const type = (el.getAttribute('type') || 'text').toLowerCase();
+    if (el.tagName === 'INPUT' && !['text', 'search'].includes(type)) return 0;
+    const nom = el.getAttribute('name') || '';
+    const dit = [nom, el.id, el.placeholder, el.getAttribute('aria-label'),
+                 el.getAttribute('title')].join(' ');
+    return (type === 'search' || el.getAttribute('role') === 'searchbox' ? 4 : 0)
+         + (mots.test(dit) ? 3 : 0)
+         + (/^(q|s|k|query|keyword|keywords|field-keywords)$/i.test(nom) ? 3 : 0)
+         + (el.closest('[role="search"], form[action*="search" i], form[action*="recherche" i]') ? 2 : 0);
+  };
+  let champ = null, meilleur = 0;
+  for (const el of document.querySelectorAll('input, textarea')) {
+    const points = visible(el) ? note(el) : 0;
+    if (points > meilleur) { champ = el; meilleur = points; }
+  }
+  if (!champ || meilleur < 3) return null;
+  champ.setAttribute('data-marexgen-n', String(champN));
+  const cadre = champ.form || champ.closest('[role="search"]');
+  const bouton = cadre && [...cadre.querySelectorAll(
+      'button[type="submit"], input[type="submit"], input[type="image"], button:not([type])')]
+    .find(visible);
+  if (bouton) bouton.setAttribute('data-marexgen-n', String(boutonN));
+  return {valeur: champ.value, bouton: !!bouton,
+          type: champ.getAttribute('type'), nom: champ.getAttribute('name'),
+          autocomplete: champ.getAttribute('autocomplete'),
+          libelle: champ.placeholder || champ.getAttribute('aria-label') || ''};
+}
+"""
+
 _JS_DESCENTE = r"""
 async ({fraction, ms}) => {
 """ + _JS_DEFILEMENT + r"""
@@ -958,6 +1002,62 @@ class NavigateurPlaywright:
         except Exception:
             pass                    # repli fill ci-dessous
         await self.remplir(numero, texte)
+
+    async def champ_recherche(self):
+        return await self._page.evaluate(
+            _JS_RECHERCHE, [CHAMP_RECHERCHE, BOUTON_RECHERCHE])
+
+    async def saisir_recherche(self, texte, lent):
+        """Clic, puis frappe dans le champ ACTIF : le site a pu remplacer
+        celui où l'on a cliqué. Valeur relue sur le champ du moment."""
+        selecteur = f'[data-marexgen-n="{CHAMP_RECHERCHE}"]'
+        await self._page.click(selecteur, timeout=3000)
+        await asyncio.sleep(0.3)
+        champ = await self.champ_recherche()
+        if champ is None:
+            raise ErreurPage("Le champ de recherche a disparu.")
+        await self._page.fill(selecteur, "", timeout=2000)
+        await self._page.focus(selecteur, timeout=2000)
+        pause = min(0.07, FRAPPE_MAX_S / max(len(texte), 1)) if lent else 0
+        for caractere in texte:
+            await self._page.keyboard.insert_text(caractere)
+            if pause:
+                await asyncio.sleep(pause)
+        champ = await self.champ_recherche()
+        if champ is None or champ["valeur"] != texte:
+            await self._page.fill(selecteur, texte, timeout=2000)
+            champ = await self.champ_recherche() or {}
+        return champ
+
+    async def lancer_recherche(self, bouton):
+        """Bouton du site s'il répond, sinon touche Entrée."""
+        self.dernier_blocage = None
+        self.en_chargement = True
+        avant = self._page.url
+        try:
+            for essai in (("bouton", "entree") if bouton else ("entree",)):
+                try:
+                    async with self._page.expect_navigation(
+                            wait_until="domcontentloaded", timeout=6000):
+                        if essai == "bouton":
+                            await self._page.click(
+                                f'[data-marexgen-n="{BOUTON_RECHERCHE}"]',
+                                timeout=2000)
+                        else:
+                            await self._page.press(
+                                f'[data-marexgen-n="{CHAMP_RECHERCHE}"]',
+                                "Enter", timeout=2000)
+                    return True
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    if self.dernier_blocage:
+                        raise ErreurPage("Adresse locale ou privée refusée.")
+                    if self._page.url != avant:
+                        return True
+            return False
+        finally:
+            self.en_chargement = False
 
     async def retour(self):
         self.dernier_blocage = None
@@ -1442,6 +1542,47 @@ class ServicePage:
             await asyncio.sleep(ANIM_CURSEUR_CORRECTION_MS / 1000)
         return point
 
+    async def _rechercher(self, texte):
+        """Recherche montrée de bout en bout : champ, frappe, bouton."""
+        nav = self.navigateur
+        if not texte or len(texte) > 200 or any(ord(c) < 32 for c in texte):
+            raise ErreurPage("Mots de recherche vides ou illisibles.")
+        await self._verifier_refus(await nav.instantane())
+        champ = await nav.champ_recherche()
+        if champ is None:
+            raise ErreurPage("Pas de champ de recherche visible sur cette page.")
+        if secu.champ_sensible(champ.get("type"), champ.get("autocomplete"),
+                               champ.get("nom"), champ.get("libelle")):
+            raise ErreurPage("Champ refusé : mot de passe ou carte bancaire.")
+
+        async def montrer(numero, ms):
+            point = await self._trajet_curseur(numero, ms, time.monotonic())
+            if point is not None:
+                await self._envoyer_texte_ecran(
+                    {"type": "clic", "x": point[0], "y": point[1]})
+
+        await montrer(CHAMP_RECHERCHE, ANIM_CURSEUR_REMPLIR_MS)
+        ecran = self._ecran_present()
+        if ecran:
+            self.regulateur.suspendre_descente(FRAPPE_MAX_S + 1.5)
+        champ = await nav.saisir_recherche(texte, ecran)
+        if champ.get("bouton"):
+            await montrer(BOUTON_RECHERCHE, ANIM_CURSEUR_MS)
+        await self._signaler_chargement(True)
+        try:
+            parti = await nav.lancer_recherche(bool(champ.get("bouton")))
+        finally:
+            await self._signaler_chargement(False)
+        if not parti:
+            raise ErreurPage("Le site n'a pas lancé la recherche.")
+        finale = nav.url_actuelle()
+        secu.valider_url(finale, resolveur=self.resolveur,
+                         autoriser_local_test=self.autoriser_local_test)
+        if self._ecran_present():
+            await self._envoyer_adresse(finale)
+            await nav.descente_douce()
+        return await self._lire_page(f"Recherche « {texte} » faite sur le site.")
+
     async def _faire(self, action, demande):
         nav = self.navigateur
         if action == "ouvrir":
@@ -1468,7 +1609,7 @@ class ServicePage:
             if self._ecran_present():       # souvent branché entre-temps
                 await self._envoyer_adresse(finale)
                 descente = getattr(nav, "descente_douce", None)
-                if descente is not None:
+                if descente is not None and demande.get("descente", True):
                     try:
                         await descente()
                     except asyncio.CancelledError:
@@ -1476,6 +1617,8 @@ class ServicePage:
                     except Exception:
                         pass        # l'animation ne casse pas l'action
             return await self._lire_page("Page ouverte.")
+        if action == "rechercher":
+            return await self._rechercher(str(demande.get("texte") or "").strip())
         if action == "lire":
             return await self._lire_page()
         if action == "liens":
