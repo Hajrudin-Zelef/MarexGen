@@ -319,3 +319,30 @@ Lot 16E « Gardien du PC » : diagnostics et textes dans le code Go (`win/gardie
 Lot 16C « Présence de SAM » : moteur Go `win/presence/` (catalogue écrit embarqué de plus de 1 000 messages — astuces Windows/Office/navigateur/MarexGen, bien-être, proverbes — plus les infos des Actualités déjà chargées, aucune requête web, aucun appel à l'IA, fonctionne sans internet et pont Python arrêté). Alternance des 4 sortes activées, non-répétition persistée dans `<données>/presence/etat.json` (écriture atomique ; catalogue épuisé = reprise du plus ancien ; « Pas intéressé » = jamais reproposé). Priorité d'astuce selon la catégorie de l'application au premier plan (nom du processus seulement, jamais le titre de fenêtre). Silences : plein écran, micro/caméra (registre ConsentStore lecture seule), inactivité 5 min, 3 min après démarrage/veille, nuit réglable, pause, coffre verrouillé, SAM occupé (état remonté par l'écran + tour Go), alerte Gardien/rappel récente ; état illisible = silence ; message sauté jamais rattrapé. Fenêtre visible : événement `presence:message`, bulle sans vol de focus ; fenêtre cachée : toast silencieux, anti-empilement par construction (une seule en attente).
 
 Lot 15 : `src/bridge_fournisseurs.py` (catalogue fournisseurs en ligne et locaux, construction des slots, `EtatPont` : relais annoncé par événement `modele_relais`, mode arrêt, locales seulement si choisies, client Tester sans redirection d'hôte avec clé), réglages `fournisseurs`/`relais_modele`/`modele_documents`, clés d'appli DPAPI côté Go (`win/app_fournisseurs.go`, transmises au pont en mémoire, prioritaires sur le coffre), volet Paramètres > API et Modèles.
+
+
+### Documents professionnels (lot 18-1, patch A)
+
+- `src/documents.py` : moteur unique. Un modèle est un JSON versionné
+  (thème, société/service/responsable, blocs génériques ordonnés :
+  en-tête, titre, informations, encadré, texte, liste, cases, tableau,
+  totaux, montant en lettres, signatures, pied). Le même JSON produit
+  l'aperçu HTML (`data-bloc` sur chaque bloc), le PDF (Chromium de
+  Playwright via `src/pdf.py`, mêmes protections : aucun réseau,
+  JavaScript coupé, 30 s) et le Word `.docx` (bibliothèque standard,
+  vrais titres/tableaux à en-tête répété/listes/pied numéroté). Les
+  types vivent dans un registre : ajouter un type ne réécrit pas le
+  moteur.
+- Calculs par le code : FCFA entiers, remise par ligne, TVA réglable,
+  montant en lettres, durée d'intervention (après minuit compris),
+  numéro de devis automatique (compteur persisté sous verrou, jamais
+  redonné). Commandes `types`, `champs`, `creer`, `vierge` ; mêmes
+  accords que `fichiers.py creer`.
+- Données dans `<données>/documents/` (modèles, logos, brouillons,
+  devis/interventions/rapports/reunions/visites par année), créées au
+  démarrage, jamais dans le dépôt (modèles neutres seulement). Logo
+  vérifié (PNG/JPEG, 2 Mo, 4000 px), import de thème validé champ par
+  champ (5 Mo, aucun chemin ni HTML), écritures atomiques, modèle abîmé
+  → modèle d'origine + avertissement. Bindings Go `Documents*`
+  (`win/app_documents.go`), carte chat Lire/Word/PDF/Ouvrir le dossier,
+  lecture du vrai PDF dans l'aperçu existant.

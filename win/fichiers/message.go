@@ -47,6 +47,24 @@ var reCarte = regexp.MustCompile(`(?s):::carte\s+(.*?)\s*:::`)
 var reCheminCarte = regexp.MustCompile(`"chemin"\s*:\s*"([^"]*)"`)
 var reTypeFichier = regexp.MustCompile(`"type"\s*:\s*"fichier"`)
 var reTypeVoix = regexp.MustCompile(`"type"\s*:\s*"voix"`)
+var reTypeDocument = regexp.MustCompile(`"type"\s*:\s*"document"`)
+var rePdfCarte = regexp.MustCompile(`"pdf"\s*:\s*"([^"]*)"`)
+var reWordCarte = regexp.MustCompile(`"word"\s*:\s*"([^"]*)"`)
+
+// cheminsCarteDocument : lot 18-1, carte {"type":"document","pdf":…,
+// "word":…} → [pdf, word] (même réparation des barres inverses).
+func cheminsCarteDocument(source string) []string {
+	if !reTypeDocument.MatchString(source) {
+		return nil
+	}
+	var chemins []string
+	for _, re := range []*regexp.Regexp{rePdfCarte, reWordCarte} {
+		if m := re.FindStringSubmatch(source); m != nil && m[1] != "" {
+			chemins = append(chemins, strings.ReplaceAll(m[1], `\\`, `\`))
+		}
+	}
+	return chemins
+}
 
 // cheminCarteFichier : répare le seul champ chemin (barres obliques inverses
 // de Windows) d'une carte {"type":"fichier","chemin":"…"}.
@@ -58,20 +76,27 @@ func cheminCarteFichier(source string) string {
 	return ""
 }
 
-// ExtraireCartesFichier : chemins des cartes fichier d'une réponse
-// (assistant uniquement côté appelant), 10 au plus, sans doublon.
+// ExtraireCartesFichier : chemins des cartes fichier et document d'une
+// réponse (assistant uniquement côté appelant), 10 au plus, sans doublon.
 func ExtraireCartesFichier(contenu string) []string {
 	var chemins []string
 	vus := map[string]bool{}
 	for _, m := range reCarte.FindAllStringSubmatch(contenu, -1) {
-		chemin := cheminCarteFichier(m[1])
-		if chemin == "" || vus[chemin] {
-			continue
+		trouves := cheminsCarteDocument(m[1])
+		if len(trouves) == 0 {
+			if chemin := cheminCarteFichier(m[1]); chemin != "" {
+				trouves = []string{chemin}
+			}
 		}
-		vus[chemin] = true
-		chemins = append(chemins, chemin)
-		if len(chemins) >= 10 {
-			break
+		for _, chemin := range trouves {
+			if vus[chemin] {
+				continue
+			}
+			vus[chemin] = true
+			chemins = append(chemins, chemin)
+			if len(chemins) >= 10 {
+				return chemins
+			}
 		}
 	}
 	return chemins

@@ -218,6 +218,14 @@ func main() {
 		return runtime.OpenDirectoryDialog(ctx, runtime.OpenDialogOptions{Title: "Dossier de tes documents"})
 	}
 
+	// Lot 18-1 : sélecteur d'un fichier (logo, thème de documents).
+	app.dialogueDocument = func(titre string) (string, error) {
+		ctx := relais.contexte()
+		if ctx == nil {
+			return "", errors.New("fenêtre pas encore prête")
+		}
+		return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{Title: titre})
+	}
 	// Lot 11c : liens des réponses → navigateur par défaut.
 	app.ouvrirLien = func(url string) {
 		if ctx := relais.contexte(); ctx != nil {

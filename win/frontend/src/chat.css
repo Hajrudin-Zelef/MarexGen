@@ -3158,3 +3158,24 @@
   --code-cle-json: #9cdcfe;
 }
 .apercu-ligne-texte { color: var(--code-texte); }
+
+/* lot 18-1 : carte document + barre PDF de l'aperçu */
+.carte-document {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  background: var(--surface-elevee);
+  padding: 9px 11px;
+  max-width: 420px;
+}
+.carte-document-titre { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.carte-document-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.apercu-pdf-barre {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 16px;
+  border-top: 1px solid #2c2c35;
+}

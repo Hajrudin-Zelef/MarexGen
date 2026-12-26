@@ -3030,6 +3030,7 @@ class Pont:
             "(3 au plus). Ne l'ajoute jamais toi-même : c'est l'utilisateur qui décide d'un clic.")
         if self.parametres.get("mode_agent") != "chat":
             lignes.append(self.consigne_fichiers())
+            lignes.append(self.consigne_documents())
             lignes.append(self.consigne_medias())
             lignes.append(self.consigne_sites())
             lignes.append(self.consigne_voix())
@@ -3071,6 +3072,33 @@ class Pont:
             'fichier créé en fin de réponse : :::carte {"type":"fichier",'
             '"chemin":"<chemin rendu>"} ::: (10 au plus). Dans un document, '
             "blocs de code avec ~~~, jamais ``` (exécuté).")
+
+    def consigne_documents(self) -> str:
+        """Lot 18-1 : documents professionnels (devis, fiche d'intervention,
+        rapport hebdomadaire, compte rendu de réunion, rapport de visite).
+        Une seule entrée fixe, absente en mode Chat."""
+        python = sys.executable or "python"
+        script = os.path.join(RACINE, "src", "documents.py")
+        return (
+            "DOCUMENTS PRO : devis, fiche d'intervention, rapport "
+            "hebdomadaire, compte rendu de réunion, rapport de visite : "
+            "outil dédié, jamais un document fabriqué à la main. En Python, "
+            f"subprocess comme FICHIERS : [{python!r}, {script!r}, "
+            '"types"] ; "champs", type pour les champs ; "creer", type avec '
+            "input=json.dumps(donnees) (JSON sur stdin) ; \"vierge\", type "
+            "pour un modèle vierge à imprimer. Types : devis, intervention, "
+            "rapport, reunion, visite. Information obligatoire manquante "
+            "(client, date, prix, problème…) : pose UNE question courte, "
+            "n'invente jamais prix, n° de série, nom ni date. Le numéro de "
+            "devis, les totaux, la TVA et le montant en lettres sont calculés "
+            "par l'outil : ne les fournis pas. Aucune signature, aucun "
+            "cachet, aucun « Bon pour accord » rempli. Modifier un document "
+            "créé : relance \"creer\" avec {\"_base\": chemin_json rendu, "
+            "...changements} : nouvelle version, l'ancienne reste. Réussite : "
+            "recopie telle quelle la ligne \"carte\" rendue en fin de "
+            "réponse (boutons Lire, Word, PDF, Ouvrir le dossier) ; aucun "
+            "envoi. Erreur, manquants ou avertissements rendus : dis-les, demande ce qui "
+            "manque.")
 
     def consigne_medias(self) -> str:
         """Lot 14k : une seule entrée MÉDIAS, fixe (≤ 900 caractères hors

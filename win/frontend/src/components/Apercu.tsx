@@ -110,6 +110,7 @@ export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surA
   const [index, setIndex] = useState(() => Math.max(0, (images ?? []).findIndex((i) => i === fichier || (i.id !== undefined && i.id === fichier.id))))
   const [avis, setAvis] = useState<string | null>(null)
   const [zoom, setZoom] = useState(1)
+  const cadrePdf = useRef<HTMLIFrameElement>(null)
   const carte = useRef<HTMLDivElement>(null)
   const surFermerRef = useRef(surFermer)
   surFermerRef.current = surFermer
@@ -276,11 +277,26 @@ export default function Apercu({ fichier, images, surFermer, surOuvrirAvec, surA
             <>
               {courant.id && (
                 <iframe
+                  ref={cadrePdf}
                   className="apercu-pdf"
                   src={urlFichier(courant.id)}
                   title={nomAffiche}
                 />
               )}
+              <div className="apercu-pdf-barre">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cadrePdf.current?.contentWindow?.focus()
+                    cadrePdf.current?.contentWindow?.print()
+                  }}
+                >
+                  Imprimer
+                </button>
+                <span className="apercu-note-exec">
+                  Zoom et pages : barre du lecteur PDF ci-dessus.
+                </span>
+              </div>
               <div className="apercu-pdf-repli apercu-carte-info">
                 <BlocAction fichier={{ ...fichierCourant, id: courant.id }} surOuvrirAvec={surOuvrirAvec} surAfficherDossier={surAfficherDossier} />
               </div>

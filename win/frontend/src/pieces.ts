@@ -180,16 +180,50 @@ export function carteFichierEnAttente(source: string): CarteFichierInfo | null {
   return { chemin, nom: nomDeChemin(chemin), lire: false }
 }
 
-// Chemins des cartes fichier d'une réponse assistant (10 au plus, dédoublonnés).
+// ── Lot 18-1 : carte « document » de SAM ────────────────────────────────────
+export interface CarteDocumentInfo {
+  titre: string
+  pdf: string
+  word: string
+  dossier: string
+}
+
+function champCarte(source: string, cle: string): string {
+  const m = new RegExp(`"${cle}"\\s*:\\s*"([^"]*)"`).exec(source)
+  return m ? (m[1] ?? '').replace(/\\\\/g, '\\') : ''
+}
+
+// Carte {"type":"document","titre":…,"pdf":…,"word":…,"dossier":…} :
+// boutons Lire, Word, PDF, Ouvrir le dossier. Aucun envoi.
+export function carteDocumentDe(source: string): CarteDocumentInfo | null {
+  if (!/"type"\s*:\s*"document"/.test(source)) return null
+  const pdf = champCarte(source, 'pdf')
+  const word = champCarte(source, 'word')
+  if (!pdf && !word) return null
+  return {
+    titre: champCarte(source, 'titre') || 'Document',
+    pdf,
+    word,
+    dossier: champCarte(source, 'dossier'),
+  }
+}
+
+// Chemins des cartes fichier et document d'une réponse assistant
+// (10 au plus, dédoublonnés).
 export function extraireCartesFichier(contenu: string): string[] {
   const chemins: string[] = []
   const re = /:::carte\s+([\s\S]*?)\s*:::/g
   let m: RegExpExecArray | null
   while ((m = re.exec(contenu)) !== null) {
-    const carte = carteFichierDe(m[1] ?? '')
-    if (!carte || chemins.includes(carte.chemin)) continue
-    chemins.push(carte.chemin)
-    if (chemins.length >= 10) break
+    const document = carteDocumentDe(m[1] ?? '')
+    const trouves = document
+      ? [document.pdf, document.word].filter(Boolean)
+      : [carteFichierDe(m[1] ?? '')?.chemin ?? ''].filter(Boolean)
+    for (const chemin of trouves) {
+      if (chemins.includes(chemin)) continue
+      chemins.push(chemin)
+      if (chemins.length >= 10) return chemins
+    }
   }
   return chemins
 }

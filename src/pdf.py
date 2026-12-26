@@ -73,6 +73,14 @@ img {{ display: none; }}
 def generer_pdf(markdown, sortie):
     """Génère le PDF à `sortie`. Lève ErreurPDF (message court). 30 s max,
     navigateur toujours fermé."""
+    generer_pdf_html(markdown_vers_html(markdown), sortie)
+
+
+def generer_pdf_html(page_html, sortie, marges_mm=16, pied=None):
+    """Lot 18-1 : PDF depuis un HTML déjà construit (documents.py), avec
+    exactement les mêmes protections : aucun réseau, JavaScript coupé,
+    30 s au plus, Chromium toujours refermé. `pied` : texte de pied de
+    page à gauche, « Page x / y » à droite ; sans pied, numéros centrés."""
     debut = time.monotonic()
 
     def restant():
@@ -80,7 +88,6 @@ def generer_pdf(markdown, sortie):
 
     if restant() <= 0:
         raise ErreurPDF("délai dépassé")
-    page_html = markdown_vers_html(markdown)
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
@@ -93,8 +100,19 @@ def generer_pdf(markdown, sortie):
             if restant() <= 0:
                 raise ErreurPDF("délai dépassé")
             try:
+                options_lancement = {}
+                # Surcharge de développement (Chromium système) ; en
+                # production, le Chromium de Playwright est utilisé.
+                chromium = os.environ.get("MAREXGEN_CHROMIUM", "").strip()
+                if chromium:
+                    options_lancement["executable_path"] = chromium
+                    args = os.environ.get("MAREXGEN_CHROMIUM_ARGS", "").strip()
+                    if args:
+                        import shlex
+                        options_lancement["args"] = shlex.split(args)
                 navigateur = pw.chromium.launch(
-                    headless=True, timeout=max(1000, int(min(10.0, restant()) * 1000)))
+                    headless=True, timeout=max(1000, int(min(10.0, restant()) * 1000)),
+                    **options_lancement)
             except Exception as e:
                 raise ErreurPDF("Chromium absent ou lancement impossible") from e
             contexte = navigateur.new_context(
@@ -108,15 +126,40 @@ def generer_pdf(markdown, sortie):
                              timeout=max(1000, int(min(8.0, restant()) * 1000)))
             if restant() <= 2:
                 raise ErreurPDF("délai dépassé")
+            if pied is None:
+                pied_template = (
+                    '<div style="width:100%;text-align:center;font-size:9px;'
+                    'color:#666;font-family:Arial,sans-serif;">'
+                    '<span class="pageNumber"></span> / '
+                    '<span class="totalPages"></span></div>')
+                marges = {"top": "18mm", "bottom": "18mm",
+                          "left": "16mm", "right": "16mm"}
+            else:
+                # Un e-mail ou un numéro n'est jamais coupé en fin de ligne.
+                morceaux_pied = " · ".join(
+                    m if len(m) > 60 else
+                    f'<span style="white-space:nowrap;">{m}</span>'
+                    for m in html.escape(pied).split(" · "))
+                pied_template = (
+                    '<div style="width:100%;font-size:10px;color:#66757d;'
+                    'font-family:Arial,sans-serif;">'
+                    f'<div style="margin:0 {marges_mm}mm;'
+                    'border-top:0.6pt solid #8aa5ae;padding-top:5px;'
+                    'display:flex;justify-content:space-between;gap:12px;">'
+                    f'<span>{morceaux_pied}</span>'
+                    '<span style="white-space:nowrap;">Page '
+                    '<span class="pageNumber"></span> / '
+                    '<span class="totalPages"></span></span></div></div>')
+                marges = {"top": f"{marges_mm}mm",
+                          "bottom": f"{marges_mm}mm",
+                          "left": f"{marges_mm}mm",
+                          "right": f"{marges_mm}mm"}
             page.pdf(
                 path=sortie, format="A4", print_background=True,
                 display_header_footer=True,
                 header_template="<span></span>",
-                footer_template=(
-                    '<div style="width:100%;text-align:center;font-size:9px;'
-                    'color:#666;font-family:Arial,sans-serif;">'
-                    '<span class="pageNumber"></span> / <span class="totalPages"></span></div>'),
-                margin={"top": "18mm", "bottom": "18mm", "left": "16mm", "right": "16mm"},
+                footer_template=pied_template,
+                margin=marges,
             )
     except ErreurPDF:
         raise
@@ -144,6 +187,10 @@ def main(argv=None):
     parseur = argparse.ArgumentParser(prog="pdf.py")
     parseur.add_argument("sortie", nargs="?")
     parseur.add_argument("--sortie", dest="sortie_opt")
+    parseur.add_argument("--html", action="store_true",
+                         help="stdin = HTML déjà construit (documents.py)")
+    parseur.add_argument("--marge", type=float, default=15)
+    parseur.add_argument("--pied", default="")
     try:
         args = parseur.parse_args(argv)
     except SystemExit:
@@ -161,8 +208,12 @@ def main(argv=None):
     garde.daemon = True
     garde.start()
     try:
-        markdown = sys.stdin.buffer.read().decode("utf-8", errors="replace")
-        generer_pdf(markdown, sortie)
+        contenu = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+        if args.html:
+            generer_pdf_html(contenu, sortie, marges_mm=args.marge,
+                             pied=args.pied)
+        else:
+            generer_pdf(contenu, sortie)
         return 0
     except ErreurPDF as e:
         print(f"PDF impossible : {e}")

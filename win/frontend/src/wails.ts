@@ -65,6 +65,27 @@ export interface ResultatFichier {
   erreur?: string
 }
 
+// Lot 18-1 : documents professionnels (bindings Documents*, app_documents.go).
+export interface ReglagesDocuments {
+  reglages?: {
+    version: number
+    theme: Record<string, string | number>
+    societe: Record<string, string>
+    service: Record<string, string>
+    responsable: Record<string, string>
+    devis: { prefixe: string }
+  }
+  annee?: number
+  prochain_numero?: string
+  types?: Array<{ type: string; nom: string }>
+  avertissements?: string[]
+  erreur?: string
+  fichier?: InfoFichier
+  chemin_pdf?: string
+  chemin_word?: string
+  note?: string
+}
+
 // Lot 10 : contenu du presse-papiers (LirePressePapiers).
 export interface ResultatPressePapiers {
   id?: string
@@ -287,6 +308,11 @@ interface AppWails {
   PresencePasInteresse(id: string): Promise<void>
   PresenceEtatSam(actif: boolean): Promise<void>
   ParlerTermine(cacheAvant: boolean, modeAvant: string): Promise<void>
+  DocumentsLire(): Promise<ReglagesDocuments>
+  DocumentsEnregistrer(donnees: Record<string, unknown>): Promise<ReglagesDocuments>
+  DocumentsVierge(typeDoc: string): Promise<ReglagesDocuments>
+  DocumentsChoisirLogo(): Promise<ReglagesDocuments>
+  DocumentsImporterTheme(): Promise<ReglagesDocuments>
   quitter(): void
   actualiser(): void
 }
@@ -704,6 +730,42 @@ export const app: AppWails = {
     }
   },
   ParlerTermine: (cacheAvant, modeAvant) => bindings().ParlerTermine(cacheAvant, modeAvant),
+  // Lot 18-1 : hors Wails ou binding absent, erreur explicite (pas de faux succès).
+  DocumentsLire: async () => {
+    try {
+      return (await bindings().DocumentsLire()) ?? { erreur: 'Réglages documents indisponibles.' }
+    } catch {
+      return { erreur: "Documents indisponibles hors de l'application de bureau." }
+    }
+  },
+  DocumentsEnregistrer: async (donnees) => {
+    try {
+      return (await bindings().DocumentsEnregistrer(donnees)) ?? { erreur: 'Enregistrement impossible.' }
+    } catch {
+      return { erreur: "Enregistrement impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsVierge: async (typeDoc) => {
+    try {
+      return (await bindings().DocumentsVierge(typeDoc)) ?? { erreur: 'Modèle vierge impossible.' }
+    } catch {
+      return { erreur: "Modèle vierge impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsChoisirLogo: async () => {
+    try {
+      return (await bindings().DocumentsChoisirLogo()) ?? {}
+    } catch {
+      return { erreur: "Choix du logo impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsImporterTheme: async () => {
+    try {
+      return (await bindings().DocumentsImporterTheme()) ?? {}
+    } catch {
+      return { erreur: "Import impossible hors de l'application de bureau." }
+    }
+  },
   quitter: () => {
     const runtime = window.runtime
     if (!runtime?.Quit) {

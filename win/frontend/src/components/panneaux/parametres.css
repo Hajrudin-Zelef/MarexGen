@@ -233,3 +233,6 @@
 @media (max-width: 520px) {
   .fournisseur-nombres { grid-template-columns: 1fr; }
 }
+
+/* lot 18-1 : section Documents */
+.documents-vierge { flex-direction: row; align-items: center; }

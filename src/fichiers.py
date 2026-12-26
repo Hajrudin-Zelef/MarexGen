@@ -544,18 +544,34 @@ def contient_carte_voix(texte):
     return any(est_carte_voix(m.group(1)) for m in _RE_CARTE.finditer(texte or ""))
 
 
+def _chemins_carte_document(source):
+    """Lot 18-1 : carte {"type":"document","pdf":…,"word":…} → [pdf, word].
+    Mêmes réparations de barres inverses que la carte fichier."""
+    if not re.search(r'"type"\s*:\s*"document"', source):
+        return []
+    chemins = []
+    for cle in ("pdf", "word"):
+        m = re.search(r'"%s"\s*:\s*"([^"]*)"' % cle, source)
+        if m and m.group(1):
+            chemins.append(m.group(1).replace("\\\\", "\\"))
+    return chemins
+
+
 def extraire_chemins_cartes(texte, maxi=MAX_FICHIERS_CARTE):
-    """Chemins des cartes fichier d'une réponse assistant, dans l'ordre,
-    dédoublonnés, 10 au plus ; JSON invalide à cause des \\ réparé."""
+    """Chemins des cartes fichier et document d'une réponse assistant,
+    dans l'ordre, dédoublonnés, 10 au plus ; JSON invalide à cause des
+    \\ réparé."""
     chemins = []
     for m in _RE_CARTE.finditer(texte or ""):
-        chemin = _chemin_carte(m.group(1))
-        if not chemin:
-            continue
-        if chemin not in chemins:
-            chemins.append(chemin)
-        if len(chemins) >= maxi:
-            break
+        trouves = _chemins_carte_document(m.group(1))
+        if not trouves:
+            chemin = _chemin_carte(m.group(1))
+            trouves = [chemin] if chemin else []
+        for chemin in trouves:
+            if chemin not in chemins:
+                chemins.append(chemin)
+            if len(chemins) >= maxi:
+                return chemins
     return chemins
 
 

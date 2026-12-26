@@ -91,29 +91,48 @@ _PATTERNS_SQL = re.compile(
 
 # Lot 14j-2 : l'outil src/fichiers.py. « creer » est une écriture, « lire »
 # n'en est pas une ; si la sous-commande n'est pas lisible : écriture.
+# Lot 18-1 : mêmes règles pour src/documents.py — « creer », « vierge »,
+# « exemple », « reglages-ecrire », « logo » et « importer-theme » écrivent
+# (mêmes accords que fichiers.py creer) ; « types », « champs », « apercu »,
+# « reglages-lire » et « exporter-theme » lisent.
 _RE_FICHIERS_PY = re.compile(r"(?<![\w-])fichiers\.py\b", re.IGNORECASE)
 _RE_FICHIERS_SHELL = re.compile(r"""(?<![\w-])fichiers\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_RE_DOCUMENTS_PY = re.compile(r"(?<![\w-])documents\.py\b", re.IGNORECASE)
+_RE_DOCUMENTS_SHELL = re.compile(r"""(?<![\w-])documents\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_DOCUMENTS_LECTURE = {"types", "champs", "apercu", "reglages-lire",
+                      "exporter-theme"}
 
 
-def _shell_fichiers_lire(texte):
-    appels = _RE_FICHIERS_SHELL.findall(texte)
-    return len(appels) == len(_RE_FICHIERS_PY.findall(texte)) and all(a == "lire" for a in appels)
+def _shell_outil_lire(texte, re_py, re_shell, lectures):
+    appels = re_shell.findall(texte)
+    return len(appels) == len(re_py.findall(texte)) and all(
+        a in lectures for a in appels)
 
 
 def _verdict_fichiers(texte):
-    """None : fichiers.py absent ; True : écriture ou incertain ; False : que des « lire »."""
-    if not _RE_FICHIERS_PY.search(texte):
+    return _verdict_outil(texte, _RE_FICHIERS_PY, _RE_FICHIERS_SHELL,
+                          {"lire"})
+
+
+def _verdict_documents(texte):
+    return _verdict_outil(texte, _RE_DOCUMENTS_PY, _RE_DOCUMENTS_SHELL,
+                          _DOCUMENTS_LECTURE)
+
+
+def _verdict_outil(texte, re_py, re_shell, lectures):
+    """None : outil absent ; True : écriture ou incertain ; False : que des lectures."""
+    if not re_py.search(texte):
         return None
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")       # 'C:\\M' : échappement inconnu
             arbre = ast.parse(texte)
     except (SyntaxError, ValueError):
-        return not _shell_fichiers_lire(texte)
+        return not _shell_outil_lire(texte, re_py, re_shell, lectures)
 
     def cite(noeud):
         return isinstance(noeud, ast.Constant) and isinstance(noeud.value, str) \
-            and bool(_RE_FICHIERS_PY.search(noeud.value))
+            and bool(re_py.search(noeud.value))
 
     def est_script(noeud):
         # chemin direct, os.path.join(…, "fichiers.py"), str(Path(…) / "fichiers.py")
@@ -125,7 +144,7 @@ def _verdict_fichiers(texte):
     for n in ast.walk(arbre):
         if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
                 and not isinstance(n.value, (ast.List, ast.Tuple)) \
-                and any(cite(x) and _RE_FICHIERS_PY.search(x.value).end() == len(x.value.rstrip())
+                and any(cite(x) and re_py.search(x.value).end() == len(x.value.rstrip())
                         for x in ast.walk(n.value)) \
                 and not any(isinstance(x, (ast.List, ast.Tuple)) for x in ast.walk(n.value)):
             noms.add(n.targets[0].id)
@@ -138,14 +157,14 @@ def _verdict_fichiers(texte):
             if not est_script(element):
                 continue
             suivant = n.elts[i + 1] if i + 1 < len(n.elts) else None
-            if not (isinstance(suivant, ast.Constant) and suivant.value == "lire"):
+            if not (isinstance(suivant, ast.Constant) and suivant.value in lectures):
                 return True
             appels += 1
             vus.update(id(x) for x in ast.walk(element) if cite(x))
     # Reste : le script cité ailleurs (os.system("… fichiers.py lire …")).
     for n in ast.walk(arbre):
         if cite(n) and id(n) not in vus:
-            if not _shell_fichiers_lire(n.value):
+            if not _shell_outil_lire(n.value, re_py, re_shell, lectures):
                 return True
             appels += 1
     # Variable du script utilisée hors d'une liste (f-string, concaténation).
@@ -755,7 +774,7 @@ def _sans_arguments_outils(texte):
     debuts = [0]
     for ligne in lignes:
         debuts.append(debuts[-1] + len(ligne))
-    connues = _MEDIA_COMMANDES | {"lire"}
+    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE
     zones = set()
     for n in ast.walk(arbre):
         if not isinstance(n, (ast.List, ast.Tuple)):
@@ -783,7 +802,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

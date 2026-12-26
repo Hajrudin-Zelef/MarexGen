@@ -328,6 +328,7 @@ export type SectionParametres =
   | 'faq'
   | 'connecteurs'
   | 'remote'
+  | 'documents'
 
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 

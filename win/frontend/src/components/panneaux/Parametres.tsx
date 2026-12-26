@@ -12,6 +12,8 @@ import ParametresActualites from './ParametresActualites'
 import ParametresMonPC from './ParametresMonPC'
 import ParametresPresence from './ParametresPresence'
 import ParametresFournisseurs from './ParametresFournisseurs'
+import ParametresDocuments from './ParametresDocuments'
+import type { Fichier } from '../../pieces'
 import './parametres.css'
 
 interface ParametresProps {
@@ -32,6 +34,7 @@ interface ParametresProps {
   surArreterPartage: () => void
   section: SectionParametres
   surSection: (section: SectionParametres) => void
+  surLireDocument?: (f: Fichier) => void
 }
 
 const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
@@ -50,6 +53,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'faq', nom: 'FAQ' },
   { id: 'connecteurs', nom: 'Connecteurs' },
   { id: 'remote', nom: 'Remote' },
+  { id: 'documents', nom: 'Documents' },
 ]
 
 function Note({ children }: { children: string }) {
@@ -266,7 +270,7 @@ function SamParle({
   )
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument }: ParametresProps) {
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -886,6 +890,10 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'monpc' && <ParametresMonPC />}
 
         {section === 'presence' && <ParametresPresence />}
+
+        {section === 'documents' && (
+          <ParametresDocuments surLireDocument={surLireDocument} />
+        )}
 
         {section === 'connecteurs' && (
           <section>

@@ -2809,6 +2809,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 surArreterPartage={arreterPartage}
                 section={sectionParametres}
                 surSection={(section) => allerSection(section)}
+                surLireDocument={ouvrirApercu}
               />
             </div>
           </div>

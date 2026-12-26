@@ -152,20 +152,23 @@ type App struct {
 	ouvrirAvecFichier      func(chemin string) error
 	afficherFichier        func(chemin string) error
 	// Lot 14k : serveur média local, outil Python media.py (VLC/MPC).
-	mediaMu                sync.Mutex
-	srvMedia               *fichiers.ServeurMedia
-	pythonMedia            string
-	scriptMedia            string
-	dirMedia               string   // répertoire de travail du pont (chemins relatifs)
-	envMedia               []string // même dossier de données que le pont (vlc.json partagé)
-	lancerVlcMedia         func(chemin string) Resultat
-	vlcDisponibleFn        func() bool
-	vlcDispoCalcule        bool
-	vlcDispoValeur         bool
-	dialogueDossier        func() (string, error) // lot 11 : dossier du corpus
-	ouvrirExplorateur      func(string) error     // lot 11b : injectable (tests)
-	ouvrirLien             func(string)           // lot 11c : navigateur par défaut (injectable)
-	ouvrirParametresVocaux func(string) error     // lot 14l : ms-settings:speech (injectable)
+	mediaMu         sync.Mutex
+	srvMedia        *fichiers.ServeurMedia
+	pythonMedia     string
+	scriptMedia     string
+	dirMedia        string   // répertoire de travail du pont (chemins relatifs)
+	envMedia        []string // même dossier de données que le pont (vlc.json partagé)
+	lancerVlcMedia  func(chemin string) Resultat
+	vlcDisponibleFn func() bool
+	vlcDispoCalcule bool
+	vlcDispoValeur  bool
+	dialogueDossier func() (string, error) // lot 11 : dossier du corpus
+	// Lot 18-1 : documents professionnels (app_documents.go).
+	dialogueDocument       func(titre string) (string, error)
+	executerDocumentsFn    func(stdin []byte, args ...string) (map[string]any, error)
+	ouvrirExplorateur      func(string) error // lot 11b : injectable (tests)
+	ouvrirLien             func(string)       // lot 11c : navigateur par défaut (injectable)
+	ouvrirParametresVocaux func(string) error // lot 14l : ms-settings:speech (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci             RaccourciGlobal
@@ -328,6 +331,7 @@ func (a *App) Demarrer() {
 	}
 	a.demarreRel = true
 	a.mu.Unlock()
+	a.assurerDossiersDocuments() // lot 18-1 : data/documents/… au démarrage
 	go a.relais()
 }
 

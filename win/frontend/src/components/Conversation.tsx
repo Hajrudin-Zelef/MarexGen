@@ -15,9 +15,10 @@ import MesDemandes, { libellesDemandes } from './MesDemandes'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
 import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
 import { extraireChoix, masquerChoix } from '../choix'
-import { carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { carteDocumentDe, carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
 import { estMedia } from '../media'
 import CarteFichier from './CarteFichier'
+import CarteDocument from './CarteDocument'
 import CarteYoutube from './CarteYoutube'
 import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
@@ -272,7 +273,17 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           estCarteVoix(segment.contenu) ? null :
-          carteFichierDe(segment.contenu) ? (
+          carteDocumentDe(segment.contenu) ? (
+            <CarteDocument
+              key={i}
+              source={segment.contenu}
+              enAttente={enEcriture || undefined}
+              fichiersConnus={fichiersConnus}
+              surApercuFichier={surApercuFichier}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
+          ) : carteFichierDe(segment.contenu) ? (
             <CarteFichier
               key={i}
               source={segment.contenu}

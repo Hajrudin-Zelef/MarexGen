@@ -113,6 +113,7 @@ commandes : `/nouvelle`, `/sessions`, `/compact` (alias `/summarize`),
 | **FAQ** | permissions, navigateur, prompt, volet d'écriture |
 | **Connecteurs** | intégrations locales (Browse, Hex) |
 | **Remote** | partage téléphone : Partager / URL + jeton / Arrêter |
+| **Documents** | société, service, responsable, logo, préfixe et prochain numéro de devis, Imprimer vierge |
 
 ## 6. Fonctionnalités avancées
 
@@ -611,3 +612,28 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - Fenêtre ouverte : bulle discrète qui part seule, avec fermer, « Pas intéressé » et pause ; elle ne prend jamais le focus. Fenêtre cachée : notification Windows sans son, sans empilement. Une alerte du Gardien ou un rappel passe toujours avant.
 - Silence automatique : plein écran ou présentation, micro ou caméra utilisés, aucune activité depuis 5 minutes, 3 minutes après démarrage ou veille, nuit (22 h à 7 h par défaut), coffre verrouillé, SAM en train de répondre, d'écouter ou de parler. Un message sauté n'est jamais rattrapé en rafale.
 - Réglages dans Paramètres > Présence : activé ou non, fréquence 10/30/60 minutes, pause 1 heure ou jusqu'à demain, heures de nuit, une case par sorte de message.
+
+
+## Documents professionnels (lot 18-1, moteur)
+
+- Demande à SAM un **devis**, une **fiche d'intervention**, un **rapport
+  hebdomadaire**, un **compte rendu de réunion** ou un **rapport de
+  visite** : il remplit le modèle et produit le **Word et le PDF**, avec
+  une carte dans le chat (**Lire** le vrai PDF dans l'appli, **Word**,
+  **PDF**, **Ouvrir le dossier**). Aucun envoi.
+- S'il manque une information obligatoire (client, date, prix…), SAM pose
+  une question courte : il n'invente jamais un prix, un n° de série, un
+  nom ou une date. Le numéro de devis, les totaux, la TVA (18 % par
+  défaut) et le montant en lettres sont calculés par l'appli. Aucune
+  signature ni cachet n'est rempli par SAM.
+- **Paramètres > Documents** : société (logo PNG/JPEG, nom, activité,
+  téléphone, e-mail, adresse, RC, compte contribuable, site), service et
+  responsable, saisis une fois pour les 5 modèles ; préfixe et prochain
+  numéro de devis ; bouton **Imprimer vierge** (modèle sans donnée
+  d'exemple, lignes vides à remplir à la main). Un champ vide disparaît
+  du document. L'éditeur de modèles sur page A4 arrive ensuite.
+- Les documents vivent dans les données de l'appli
+  (`documents/devis/AAAA/`, `interventions/`, `rapports/`, `reunions/`,
+  `visites/`) : un Word, un PDF et les données JSON sous le même nom.
+  « Change le prix de la ligne 2 » crée une nouvelle version (même numéro
+  de devis, indice `-V2`) sans écraser l'ancienne.
