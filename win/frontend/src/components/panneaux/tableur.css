@@ -556,16 +556,18 @@
 .assistant-resultat{padding:9px;background:var(--surface);border-radius:7px;overflow-wrap:anywhere}
 .tableur-dialogue input[aria-label^='Choix']{flex:1;min-width:220px}
 
-.tableur-colonne-sam{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;padding:12px;border-left:1px solid var(--bordure);background:var(--surface);font-size:13px}
+.tableur-colonne-sam{flex:none;width:300px;display:flex;flex-direction:column;min-height:0;overflow-y:auto;box-sizing:border-box;padding:12px 12px 0;border-left:1px solid var(--bordure);background:var(--surface);font-size:13px}
+.tableur-colonne-sam>*{flex:none}
 .sam-contexte{margin:0 0 9px;color:var(--texte-secondaire)}
-.sam-fil{flex:1;min-height:60px;overflow:auto}
+.tableur-colonne-sam>.sam-fil{flex:1 1 0;min-height:100px;overflow:auto}
 .sam-reponse{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
 .sam-proposition{padding:10px;margin-bottom:10px;border:1px solid #c26a12;border-radius:8px;background:color-mix(in srgb,#e6a817 14%,var(--fond))}
 .sam-proposition ul{margin:7px 0;padding-left:18px;overflow-wrap:anywhere}
 .sam-proposition button+button{margin-left:7px}
 .sam-idees{display:grid;gap:5px;margin:9px 0}
 .sam-idees button{text-align:left;background:var(--fond)}
-.tableur-colonne-sam form{display:grid;gap:7px}
+/* Écran bas : la colonne défile, la saisie et Envoyer restent visibles. */
+.tableur-colonne-sam form{display:grid;gap:7px;position:sticky;bottom:0;padding:4px 0 12px;background:var(--surface)}
 .tableur-colonne-sam textarea{resize:vertical;font-family:inherit}
 
 .tableur-voile{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:rgba(8,14,26,.5)}
