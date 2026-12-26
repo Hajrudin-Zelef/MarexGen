@@ -1525,9 +1525,9 @@
 
 /* ── lot 11c : rendu propre façon ChatGPT ─────────────────────────────────── */
 .flux {
-  max-width: 760px;
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15.5px;
+  max-width: 768px;
+  font-family: var(--police-texte);
+  font-size: 16px;
   line-height: 1.6;
 }
 .ecran-chat.compact .flux {
@@ -1538,8 +1538,8 @@
   line-height: 1.6;
 }
 .bloc-message.bloc-vivant {
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15.5px;
+  font-family: var(--police-texte);
+  font-size: 16px;
   white-space: pre-wrap;
 }
 .bloc-message p { margin: 0 0 12px; }
@@ -1799,9 +1799,10 @@
 .source-pages button:hover{color:var(--texte);text-decoration:underline}
 
 /* Lot 14e : réponses en un clic (boutons sous la dernière réponse) */
-.rangee-choix{display:flex;flex-wrap:wrap;gap:7px;margin:8px 0}
-.choix-pastille{display:inline-flex;align-items:center;height:32px;max-width:100%;padding:0 14px;border:1px solid var(--bordure-fine);border-radius:999px;background:var(--surface);color:var(--texte);font:inherit;font-size:13px;cursor:pointer;transition:border-color .15s,background .15s}
-.choix-pastille:hover{border-color:var(--bordure);background:color-mix(in srgb, var(--texte) 5%, var(--surface))}
+/* Lot 16d-bis : suggestions à droite, l'une sous l'autre, sous les icônes. */
+.rangee-choix{display:flex;flex-direction:column;align-items:flex-end;gap:10px;margin:22px 0 8px}
+.choix-pastille{display:inline-flex;align-items:center;min-height:32px;max-width:min(100%, 460px);padding:6px 11px;border:1px solid var(--bordure);border-radius:12px;background:transparent;color:var(--texte-secondaire);font:inherit;font-size:14px;line-height:1.35;text-align:left;cursor:pointer;transition:border-color .15s,background .15s,color .15s}
+.choix-pastille:hover{border-color:var(--texte-secondaire);color:var(--texte);background:color-mix(in srgb, var(--texte) 5%, transparent)}
 .choix-pastille:disabled{opacity:.6;cursor:default}
 
 /* ═══ Lot 14f : accueil centré, nouvelle barre de saisie, fond avec halo ═══
@@ -1867,7 +1868,7 @@
 }
 .champ-message-saisie {
   resize: none;
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--police-texte);
   font-size: 14.5px;
   line-height: 1.45;
   padding: 6px 2px;
@@ -2846,8 +2847,8 @@
   line-height: 1.75;
 }
 .bloc-message.bloc-vivant {
-  font-family: 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15.5px;
+  font-family: var(--police-texte);
+  font-size: 16px;
   white-space: normal;
 }
 .ecran-chat.compact .bloc-message.bloc-vivant {
@@ -2859,16 +2860,16 @@
 .bloc-assistant h2 {
   color: var(--role-titre);
   border: none;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.3;
   margin: 26px 0 10px;
 }
-.bloc-assistant h1 { font-size: 1.42em; } /* 22 px à la taille de base */
-.bloc-assistant h2 { font-size: 1.29em; } /* 20 px */
+.bloc-assistant h1 { font-size: 1.375em; } /* 22 px à la taille de base */
+.bloc-assistant h2 { font-size: 1.25em; } /* 20 px */
 .bloc-assistant h3,
 .bloc-assistant h4 {
   color: var(--role-sous-titre);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.35;
   margin: 20px 0 8px;
 }
@@ -2881,7 +2882,7 @@
 .bloc-assistant strong,
 .bloc-assistant b {
   color: var(--role-gras);
-  font-weight: 700;
+  font-weight: 600;
 }
 .bloc-assistant a {
   color: var(--role-lien);

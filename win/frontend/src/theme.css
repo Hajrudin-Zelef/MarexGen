@@ -10,6 +10,8 @@
 :root {
   /* Police des surfaces de chat (carry Task 8→10) : pile mono TUI explicite. */
   --police-mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* Texte du chat ; Segoe UI Emoji : émojis toujours en couleur. */
+  --police-texte: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, 'Segoe UI Emoji', sans-serif;
 
   /* ── thème clair (chat, Task 9/10) ── */
   --fond: #ffffff;

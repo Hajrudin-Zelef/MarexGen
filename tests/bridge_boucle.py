@@ -1477,10 +1477,10 @@ def test_17bis_consigne_code_a_montrer_tous_modes(pont):
 def test_16a_consigne_format_reponse_tous_modes(pont):
     """Lot 16A B3 : une ligne, agent et Chat."""
     from bridge import CONSIGNE_FORMAT_REPONSE
-    assert CONSIGNE_FORMAT_REPONSE == (
-        "FORMAT : réponse de plus de 5 lignes : titres courts (##, ###) et "
-        "noms importants en gras, sans excès ; réponse courte : simple "
-        "texte, sans titre.")
+    for motif in ("réponse directe", "## émoji Titre", "émoji **Mot** :",
+                  "👉 **À retenir :**", "sans titre ni liste"):
+        assert motif in CONSIGNE_FORMAT_REPONSE, motif
+    assert len(CONSIGNE_FORMAT_REPONSE) <= 850
     assert "\n" not in CONSIGNE_FORMAT_REPONSE
     p = pont()
     authentifier(p, 1)
@@ -3834,8 +3834,8 @@ def test_l14e_consigne_choix_deux_modes_et_interrupteur(pont):
 
 def test_l14e_consigne_choix_longueur_et_regles():
     from bridge import CONSIGNE_CHOIX
-    assert len(CONSIGNE_CHOIX) <= 500, len(CONSIGNE_CHOIX)
-    for motif in ("CHOIX :", "|", "30 caractères", "UNE question",
+    assert len(CONSIGNE_CHOIX) <= 600, len(CONSIGNE_CHOIX)
+    for motif in ("CHOIX :", "|", "45 caractères", "UNE question",
                   "jamais de lien", "autorisation", "synthèse"):
         assert motif in CONSIGNE_CHOIX, motif
 

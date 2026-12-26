@@ -764,12 +764,13 @@ def test_point10_consigne_forme_exacte_et_commandes():
     assert len(c) <= 900, len(c)
     for cmd in pc.COMMANDES_B | pc.COMMANDES_C:
         assert " ".join(cmd) in c, cmd
-    assert "subprocess.run([sys.executable, PC, <mots>], capture_output=True, text=True)" in c
+    # Sans encoding, Windows relit l'UTF-8 en cp1252 : « fenÃªtre ».
+    assert 'subprocess.run([sys.executable, PC, <mots>], capture_output=True, text=True, encoding="utf-8")' in c
     assert f'PC = r"{OUTIL_PC_REEL}"' in c
     code = (
         "import subprocess, sys\n"
         f"PC = r\"{OUTIL_PC_REEL}\"\n"
-        "subprocess.run([sys.executable, PC, \"son\", \"volume\", \"30\"], capture_output=True, text=True)\n"
+        "subprocess.run([sys.executable, PC, \"son\", \"volume\", \"30\"], capture_output=True, text=True, encoding=\"utf-8\")\n"
     )
     assert ba._verdict_pc(code) is False
     p.authentifie = False

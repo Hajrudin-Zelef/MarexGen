@@ -15,11 +15,16 @@ describe('lot 14e : lecture de la ligne CHOIX', () => {
     expect(masquerChoix('Réponse.\n- **CHOIX :** Oui | Non')).not.toContain('CHOIX')
   })
 
-  it('filtre : vides, doublons, > 40 caractères, « / », lien ; 3 gardés au plus', () => {
-    const long = 'x'.repeat(41)
+  it('filtre : vides, doublons, > 60 caractères, « / », lien ; 3 gardés au plus', () => {
+    const long = 'x'.repeat(61)
     const r = extraireChoix(
       'R.\nCHOIX : | Oui | oui | /compact | Voir https://x.fr | www.site.fr | ' + long + ' | A | B | C | D')
     expect(r.choix).toEqual(['Oui', 'A', 'B'])
+  })
+
+  it('une question entière façon Copilot est gardée', () => {
+    const r = extraireChoix('R.\nCHOIX : Le sucre des fruits est-il bon pour la santé ? | Quels fruits sont les plus sucrés ?')
+    expect(r.choix).toEqual(['Le sucre des fruits est-il bon pour la santé ?', 'Quels fruits sont les plus sucrés ?'])
   })
 
   it('aucun choix valable = aucun bouton, ligne retirée quand même', () => {

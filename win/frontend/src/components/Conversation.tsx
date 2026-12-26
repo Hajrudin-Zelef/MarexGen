@@ -1101,10 +1101,6 @@ export default function Conversation({
             compact={compact}
           />
         ))}
-        {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
-          !dernierArrete && choix.length > 0 && (
-          <RangeeChoix choix={choix} surChoix={surChoix} />
-        )}
         {rangeePresente && (
           <ActionsReponse
             idVoix={groupe.cle}
@@ -1131,6 +1127,10 @@ export default function Conversation({
         )}
         {metaBloc && (metaEnEntier || !rangeePresente || metaOuverte) && (
           <div className={`bloc-meta${rangeePresente ? ' meta-ouverte' : ''}`}>{metaBloc.contenu}</div>
+        )}
+        {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
+          !dernierArrete && choix.length > 0 && (
+          <RangeeChoix choix={choix} surChoix={surChoix} />
         )}
       </div>
     )

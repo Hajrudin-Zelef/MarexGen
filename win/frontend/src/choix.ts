@@ -86,7 +86,7 @@ export function extraireChoix(
   for (const brut of complet.split('|')) {
     const c = sansGrasFinal(brut.trim().replace(/^[\s>*_•-]+/, ''))
     if (!c) continue
-    if (c.length > 40) continue
+    if (c.length > 60) continue
     if (c.startsWith('/')) continue
     if (/https?:\/\/|www\.|\[[^\]]*\]\([^)]*\)/i.test(c)) continue
     const cle = c.toLowerCase()
