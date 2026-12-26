@@ -323,7 +323,8 @@ def _cellule_json_vers_xlsx(cellule):
     if not isinstance(style, dict):
         raise Erreur("cellule : style illisible")
     for cle in ("gras", "italique", "couleur", "fond", "bordure",
-                "alignement"):
+                "alignement", "bordures", "police", "taille", "souligne",
+                "barre", "vertical"):
         if style.get(cle) not in (None, False, ""):
             resultat[cle] = style[cle]
     # Alias du frontend : format / retourLigne.
@@ -332,6 +333,8 @@ def _cellule_json_vers_xlsx(cellule):
         resultat["fmt"] = fmt
     if style.get("retour") or style.get("retourLigne"):
         resultat["retour"] = True
+    if cellule.get("note"):
+        resultat["note"] = str(cellule["note"])[:2000]
     valeur = cellule.get("v")
     if resultat.get("fmt") == "date" and isinstance(valeur, str) \
             and valeur:
@@ -381,6 +384,10 @@ def _largeurs_xlsx_vers_json(largeurs):
     return resultat
 
 
+# Lot 18-2 D : réglages de feuille repris tels quels dans les deux sens.
+_REGLAGES_FEUILLE = ("page", "listes", "protegee", "quadrillage")
+
+
 def classeur_json_vers_feuilles(classeur):
     _valider_classeur(classeur)
     feuilles = []
@@ -399,6 +406,8 @@ def classeur_json_vers_feuilles(classeur):
             "figer_colonne": bool(feuille.get("figerColonne")),
             "fusions": feuille.get("fusions") or [],
             "filtre": bool(feuille.get("filtre")),
+            **{cle: feuille[cle] for cle in _REGLAGES_FEUILLE
+               if feuille.get(cle) is not None},
         })
     return feuilles
 
@@ -420,13 +429,16 @@ def _cellule_xlsx_vers_json(cellule):
         resultat["v"] = resultat["erreur"]
     style = {cle: cellule[cle] for cle in
              ("fmt", "gras", "italique", "couleur", "fond", "bordure",
-              "alignement", "retour") if cellule.get(cle)}
+              "alignement", "retour", "bordures", "police", "taille",
+              "souligne", "barre", "vertical") if cellule.get(cle)}
     if style.get("fmt"):
         style["format"] = style["fmt"]          # alias frontend
     if style.get("retour"):
         style["retourLigne"] = True             # alias frontend
     if style:
         resultat["style"] = style
+    if cellule.get("note"):
+        resultat["note"] = cellule["note"]
     return resultat
 
 
@@ -453,6 +465,8 @@ def feuilles_vers_classeur_json(feuilles):
             "figerColonne": bool(feuille.get("figer_colonne")),
             "fusions": feuille.get("fusions") or [],
             "filtre": bool(feuille.get("filtre")),
+            **{cle: feuille[cle] for cle in _REGLAGES_FEUILLE
+               if feuille.get(cle) is not None},
         })
     return {"feuilles": resultat, "feuilleActive": 0}
 
@@ -848,7 +862,16 @@ def commande_exporter_pdf(brut):
                                dir=dossier)
     os.close(fd)
     try:
-        module_pdf.generer_pdf_html(_html_classeur(classeur), tmp, 12, None)
+        # Le volet envoie la page de son aperçu : PDF et impression sont
+        # identiques. Sans elle (SAM), page simple construite ici.
+        page = brut.get("html")
+        marge = brut.get("marge")
+        if isinstance(page, str) and page.startswith("<!doctype html>"):
+            module_pdf.generer_pdf_html(
+                page, tmp, marge if marge in (8, 15, 25) else 15, None)
+        else:
+            module_pdf.generer_pdf_html(_html_classeur(classeur), tmp, 12,
+                                        None)
         _remplacer(tmp, chemin)
     except module_pdf.ErreurPDF as e:
         raise Erreur(str(e))

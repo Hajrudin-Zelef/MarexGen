@@ -159,7 +159,40 @@ def _cellule(brute):
 def _a_un_style(cellule):
     return any(cellule.get(cle) for cle in
                ("fmt", "gras", "italique", "couleur", "fond", "bordure",
-                "alignement", "retour"))
+                "alignement", "retour", "bordures", "police", "taille",
+                "souligne", "barre", "vertical"))
+
+
+# Lot 18-2 D : bordures par côté, police, page, commentaires.
+_COTES = (("g", "left"), ("d", "right"), ("h", "top"), ("b", "bottom"))
+_TRAITS = {"fin": "thin", "epais": "medium", "double": "double"}
+_VERTICAUX = {"haut": "top", "milieu": "center", "bas": "bottom"}
+_MARGES_POUCES = {"etroites": 0.31, "normales": 0.59, "larges": 0.98}
+
+
+def _bordures(cellule):
+    """→ ((trait, couleur) ou None) × 4, ou None sans bordure."""
+    cotes = cellule.get("bordures")
+    if isinstance(cotes, dict) and cotes:
+        resultat = []
+        for cle, _ in _COTES:
+            cote = cotes.get(cle)
+            resultat.append(
+                (_TRAITS.get(cote.get("s"), "thin"), _couleur(cote.get("c")))
+                if isinstance(cote, dict) else None)
+        return tuple(resultat) if any(resultat) else None
+    return (("thin", None),) * 4 if cellule.get("bordure") else None
+
+
+def _police(cellule):
+    nom = str(cellule.get("police") or "").strip()[:60] or "Calibri"
+    try:
+        taille = min(96.0, max(6.0, float(cellule.get("taille") or 11)))
+    except (TypeError, ValueError):
+        taille = 11.0
+    return (bool(cellule.get("gras")), bool(cellule.get("italique")),
+            _couleur(cellule.get("couleur")), nom, taille,
+            bool(cellule.get("souligne")), bool(cellule.get("barre")))
 
 
 class _Styles:
@@ -169,12 +202,12 @@ class _Styles:
     """
 
     def __init__(self):
-        self.polices = [(False, False, None)]          # gras, italique, couleur
+        self.polices = [_police({})]                   # voir _police
         self.fonds = [None, "gray125"]                 # None = aucun fond
-        self.bordures = [False]
+        self.bordures = [None]                         # voir _bordures
         self.formats = {}                              # code → numFmtId (≥164)
-        self.xfs = [(0, 0, 0, 0, None, False)]         # fmt, police, fond,
-        #                                                bordure, align., retour
+        self.xfs = [(0, 0, 0, 0, None, False, None)]   # fmt, police, fond,
+        #                                    bordure, align., retour, vertical
         self._index_xf = {self.xfs[0]: 0}
 
     def _format_id(self, code):
@@ -192,20 +225,20 @@ class _Styles:
                 cellule.get("v"), (datetime.date, datetime.datetime)):
             fmt = "date"
         code = FORMATS_NOMMES.get(fmt, fmt) if fmt else None
-        police = (bool(cellule.get("gras")), bool(cellule.get("italique")),
-                  _couleur(cellule.get("couleur")))
+        police = _police(cellule)
         if police not in self.polices:
             self.polices.append(police)
         fond = _couleur(cellule.get("fond"))
         if fond not in self.fonds:
             self.fonds.append(fond)
-        bordure = bool(cellule.get("bordure"))
+        bordure = _bordures(cellule)
         if bordure not in self.bordures:
             self.bordures.append(bordure)
         alignement = ALIGNEMENTS.get(cellule.get("alignement"))
         cle = (self._format_id(code), self.polices.index(police),
                self.fonds.index(fond), self.bordures.index(bordure),
-               alignement, bool(cellule.get("retour")))
+               alignement, bool(cellule.get("retour")),
+               _VERTICAUX.get(cellule.get("vertical")))
         if cle not in self._index_xf:
             self._index_xf[cle] = len(self.xfs)
             self.xfs.append(cle)
@@ -221,16 +254,21 @@ class _Styles:
                     f'<numFmt numFmtId="{fmt_id}" formatCode="{_x(code)}"/>')
             morceaux.append("</numFmts>")
         morceaux.append(f'<fonts count="{len(self.polices)}">')
-        for gras, italique, couleur in self.polices:
+        for gras, italique, couleur, nom, taille, souligne, barre \
+                in self.polices:
             morceaux.append("<font>")
             if gras:
                 morceaux.append("<b/>")
             if italique:
                 morceaux.append("<i/>")
-            morceaux.append('<sz val="11"/>')
+            if barre:
+                morceaux.append("<strike/>")
+            if souligne:
+                morceaux.append("<u/>")
+            morceaux.append(f'<sz val="{taille:g}"/>')
             if couleur:
                 morceaux.append(f'<color rgb="{couleur}"/>')
-            morceaux.append('<name val="Calibri"/></font>')
+            morceaux.append(f'<name val="{_x(nom)}"/></font>')
         morceaux.append(f'</fonts><fills count="{len(self.fonds)}">')
         for fond in self.fonds:
             if fond is None:
@@ -249,17 +287,21 @@ class _Styles:
             if not bordure:
                 morceaux.append("<border/>")
             else:
-                cote = ('<left style="thin"><color auto="1"/></left>'
-                        '<right style="thin"><color auto="1"/></right>'
-                        '<top style="thin"><color auto="1"/></top>'
-                        '<bottom style="thin"><color auto="1"/></bottom>'
-                        "<diagonal/>")
-                morceaux.append(f"<border>{cote}</border>")
+                morceaux.append("<border>")
+                for trait, (_, nom) in zip(bordure, _COTES):
+                    if trait is None:
+                        morceaux.append(f"<{nom}/>")
+                        continue
+                    teinte = f'rgb="{trait[1]}"' if trait[1] else 'auto="1"'
+                    morceaux.append(f'<{nom} style="{trait[0]}">'
+                                    f"<color {teinte}/></{nom}>")
+                morceaux.append("<diagonal/></border>")
         morceaux.append(
             '</borders><cellStyleXfs count="1">'
             '<xf numFmtId="0" fontId="0" fillId="0" borderId="0"/>'
             f'</cellStyleXfs><cellXfs count="{len(self.xfs)}">')
-        for fmt_id, police, fond, bordure, alignement, retour in self.xfs:
+        for fmt_id, police, fond, bordure, alignement, retour, vertical \
+                in self.xfs:
             attrs = (f'numFmtId="{fmt_id}" fontId="{police}" '
                      f'fillId="{fond}" borderId="{bordure}" xfId="0"')
             if fmt_id:
@@ -270,12 +312,12 @@ class _Styles:
                 attrs += ' applyFill="1"'
             if bordure:
                 attrs += ' applyBorder="1"'
-            if alignement or retour:
+            if alignement or retour or vertical:
                 attrs += ' applyAlignment="1"'
                 horiz = f' horizontal="{alignement}"' if alignement else ""
                 wrap = ' wrapText="1"' if retour else ""
                 morceaux.append(
-                    f'<xf {attrs}><alignment{horiz} vertical="center"'
+                    f'<xf {attrs}><alignment{horiz} vertical="{vertical or "center"}"'
                     f"{wrap}/></xf>")
             else:
                 morceaux.append(f"<xf {attrs}/>")
@@ -348,7 +390,7 @@ def ecrire_classeur(feuilles):
         return index_chaines[texte]
 
     styles = _Styles()
-    feuilles_xml = []
+    feuilles_xml, notes_feuilles = [], []
     for feuille in feuilles:
         cellules = _cellules_feuille(feuille)
         hauteurs = {}
@@ -415,7 +457,10 @@ def ecrire_classeur(feuilles):
         figer = int(feuille.get("figer") or 0)
         figer_col = feuille.get("figer_colonne") or 0
         figer_col = 1 if figer_col is True else int(figer_col)
-        vues = '<sheetViews><sheetView workbookViewId="0">'
+        vues = "<sheetViews><sheetView"
+        if feuille.get("quadrillage") is False:
+            vues += ' showGridLines="0"'
+        vues += ' workbookViewId="0">'
         if figer or figer_col:
             if figer and figer_col:
                 actif = "bottomRight"
@@ -471,13 +516,58 @@ def ecrire_classeur(feuilles):
         if max_colonne and max_ligne:
             dimension = (f'<dimension ref="A1:'
                          f'{_colonne_lettres(max_colonne)}{max_ligne}"/>')
+        page = feuille.get("page") if isinstance(feuille.get("page"), dict) \
+            else {}
+        ajuster = page.get("ajuster", "largeur") if page else "aucun"
+        proprietes = ('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
+                      if ajuster in ("largeur", "page") else "")
+        protection = '<sheetProtection sheet="1"/>' \
+            if feuille.get("protegee") else ""
+        listes = []
+        for liste in feuille.get("listes") or []:
+            plage_l = str((liste or {}).get("plage") or "")
+            normale = _plage(plage_l) or _plage(f"{plage_l}:{plage_l}")
+            choix = ",".join(str(v) for v in (liste or {}).get("valeurs") or [])
+            if normale is None or not choix or len(choix) > 255:
+                raise ErreurXlsx("liste de choix illisible ou trop longue "
+                                 "(255 caractères au plus)")
+            guillemets = choix.replace('"', '""')
+            listes.append(
+                '<dataValidation type="list" allowBlank="1" '
+                f'showErrorMessage="1" sqref="{normale[0]}"><formula1>'
+                f'"{_x(guillemets)}"</formula1></dataValidation>')
+        validations = (f'<dataValidations count="{len(listes)}">'
+                       f"{''.join(listes)}</dataValidations>"
+                       if listes else "")
+        impression = ""
+        if page:
+            options = (' horizontalCentered="1"' if page.get("centrer") else "") \
+                + (' gridLines="1"' if page.get("quadrillage") else "")
+            if options:
+                impression += f"<printOptions{options}/>"
+            m = _MARGES_POUCES.get(page.get("marges"),
+                                   _MARGES_POUCES["normales"])
+            impression += (f'<pageMargins left="{m}" right="{m}" top="{m}" '
+                           f'bottom="{m}" header="0.3" footer="0.3"/>')
+            impression += (
+                f'<pageSetup paperSize="{8 if page.get("format") == "A3" else 9}"'
+                + (f' fitToWidth="1" fitToHeight="{1 if ajuster == "page" else 0}"'
+                   if ajuster in ("largeur", "page") else "")
+                + ' orientation="' + ("landscape" if page.get("orientation")
+                                      == "paysage" else "portrait") + '"/>')
+        notes = {position: str(cellule["note"]) for position, cellule
+                 in sorted(cellules.items(), key=lambda x: (x[0][1], x[0][0]))
+                 if cellule.get("note")}
+        notes_feuilles.append(notes)
+        dessin = '<legacyDrawing r:id="rId1"/>' if notes else ""
         feuilles_xml.append(
             f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             f'<worksheet xmlns="{NS}" xmlns:r="{NS_R}">'
-            f"{dimension}{vues}"
+            f"{proprietes}{dimension}{vues}"
             f'<sheetFormatPr defaultRowHeight="15"/>{cols}'
             f'<sheetData>{"".join(lignes_xml)}</sheetData>'
-            f"{filtre_xml}{fusions_xml}</worksheet>")
+            f"{protection}{filtre_xml}{fusions_xml}{validations}"
+            f"{impression}{dessin}</worksheet>")
 
     noms, vus = [], set()
     for feuille in feuilles:
@@ -491,12 +581,29 @@ def ecrire_classeur(feuilles):
             suffixe += 1
         vus.add(nom.lower())
         noms.append(nom)
+    definis = []
+    for i, (feuille, nom) in enumerate(zip(feuilles, noms)):
+        page = feuille.get("page")
+        if not isinstance(page, dict):
+            continue
+        cite = _x("'" + nom.replace("'", "''") + "'")
+        zone = _plage(page.get("zone")) if page.get("zone") else None
+        if zone:
+            absolue = re.sub(r"([A-Z]+)(\d+)", r"$\1$\2", zone[0])
+            definis.append(f'<definedName name="_xlnm.Print_Area" '
+                           f'localSheetId="{i}">{cite}!{absolue}</definedName>')
+        if page.get("titres"):
+            definis.append(f'<definedName name="_xlnm.Print_Titles" '
+                           f'localSheetId="{i}">{cite}!$1:$1</definedName>')
     workbook = (
         f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         f'<workbook xmlns="{NS}" xmlns:r="{NS_R}"><sheets>'
         + "".join(f'<sheet name="{_x(nom)}" sheetId="{i}" r:id="rId{i}"/>'
                   for i, nom in enumerate(noms, 1))
-        + '</sheets><calcPr fullCalcOnLoad="1"/></workbook>')
+        + "</sheets>"
+        + (f"<definedNames>{''.join(definis)}</definedNames>"
+           if definis else "")
+        + '<calcPr fullCalcOnLoad="1"/></workbook>')
     rels_wb = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/'
@@ -527,6 +634,15 @@ def ecrire_classeur(feuilles):
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats'
         '-package.relationships+xml"/>'
         '<Default Extension="xml" ContentType="application/xml"/>'
+        + ('<Default Extension="vml" ContentType="application/vnd.'
+           'openxmlformats-officedocument.vmlDrawing"/>'
+           if any(notes_feuilles) else "")
+        + "".join(
+            f'<Override PartName="/xl/comments{i}.xml" ContentType='
+            '"application/vnd.openxmlformats-officedocument.spreadsheetml.'
+            'comments+xml"/>'
+            for i, n in enumerate(notes_feuilles, 1) if n)
+        +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.'
         'openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
         + "".join(
@@ -557,7 +673,52 @@ def ecrire_classeur(feuilles):
             z.writestr("xl/sharedStrings.xml", shared)
         for i, xml in enumerate(feuilles_xml, 1):
             z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
+            if notes_feuilles[i - 1]:
+                _ecrire_notes(z, i, notes_feuilles[i - 1])
     return tampon.getvalue()
+
+
+def _ecrire_notes(z, i, notes):
+    """Commentaires Excel : le texte, sa petite fenêtre (VML, imposée par
+    le format) et les relations de la feuille."""
+    paquet = "http://schemas.openxmlformats.org/package/2006/relationships"
+    z.writestr(
+        f"xl/worksheets/_rels/sheet{i}.xml.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        f'<Relationships xmlns="{paquet}">'
+        f'<Relationship Id="rId1" Type="{NS_R}/vmlDrawing" '
+        f'Target="../drawings/vmlDrawing{i}.vml"/>'
+        f'<Relationship Id="rId2" Type="{NS_R}/comments" '
+        f'Target="../comments{i}.xml"/></Relationships>')
+    z.writestr(
+        f"xl/comments{i}.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+        f'<comments xmlns="{NS}"><authors><author>MarexGen</author></authors>'
+        "<commentList>" + "".join(
+            f'<comment ref="{_colonne_lettres(c)}{r}" authorId="0"><text><r>'
+            f'<t xml:space="preserve">{_x(texte)}</t></r></text></comment>'
+            for (c, r), texte in notes.items())
+        + "</commentList></comments>")
+    formes = "".join(
+        f'<v:shape id="_x0000_s{1024 * i + n}" type="#_x0000_t202" '
+        'style="position:absolute;width:160pt;height:70pt;visibility:hidden" '
+        'fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/>'
+        '<v:textbox/><x:ClientData ObjectType="Note"><x:MoveWithCells/>'
+        f"<x:SizeWithCells/><x:Anchor>{c}, 12, {r - 1}, 4, {c + 2}, 60, "
+        f"{r + 3}, 8</x:Anchor><x:AutoFill>False</x:AutoFill>"
+        f"<x:Row>{r - 1}</x:Row><x:Column>{c - 1}</x:Column></x:ClientData>"
+        "</v:shape>" for n, (c, r) in enumerate(notes, 1))
+    z.writestr(
+        f"xl/drawings/vmlDrawing{i}.vml",
+        '<xml xmlns:v="urn:schemas-microsoft-com:vml" '
+        'xmlns:o="urn:schemas-microsoft-com:office:office" '
+        'xmlns:x="urn:schemas-microsoft-com:office:excel">'
+        '<o:shapelayout v:ext="edit"><o:idmap v:ext="edit" '
+        f'data="{i}"/></o:shapelayout><v:shapetype id="_x0000_t202" '
+        'coordsize="21600,21600" o:spt="202" '
+        'path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/>'
+        '<v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>'
+        f"{formes}</xml>")
 
 
 def _serie_date(valeur):
@@ -600,6 +761,9 @@ _NON_GARDES = (
 
 def _avertissements(noms):
     avertissements = []
+    # Le dessin VML d'un commentaire n'est pas une image perdue.
+    noms = {n for n in noms if not n.endswith(".vml")
+            and "/vmlDrawing" not in n}
     for prefixe, message in _NON_GARDES:
         if any(n.startswith(prefixe) for n in noms) \
                 and message not in avertissements:
@@ -656,6 +820,23 @@ def _lire_styles(brut):
             if rgb and re.fullmatch(r"[0-9A-Fa-f]{8}", rgb) \
                     and rgb.upper() != "FF000000":
                 info["couleur"] = rgb[2:].upper()
+            for balise, cle in (("u", "souligne"), ("strike", "barre")):
+                trouve = police.find(f"{{{NS}}}{balise}")
+                if trouve is not None and trouve.get("val") not in (
+                        "0", "false", "none"):
+                    info[cle] = True
+            nom = police.find(f"{{{NS}}}name")
+            if nom is not None and nom.get("val") not in (None, "Calibri",
+                                                          "Aptos Narrow"):
+                info["police"] = nom.get("val")[:60]
+            taille = police.find(f"{{{NS}}}sz")
+            try:
+                points = float(taille.get("val")) if taille is not None else 11
+            except (TypeError, ValueError):
+                points = 11
+            if points != 11 and 6 <= points <= 96:
+                info["taille"] = int(points) if points == int(points) \
+                    else points
             polices.append(info)
     fonds = []
     bloc = racine.find(f"{{{NS}}}fills")
@@ -673,11 +854,25 @@ def _lire_styles(brut):
     bloc = racine.find(f"{{{NS}}}borders")
     if bloc is not None:
         for bordure in bloc.findall(f"{{{NS}}}border"):
-            actif = any(
-                (cote := bordure.find(f"{{{NS}}}{nom}")) is not None
-                and cote.get("style")
-                for nom in ("left", "right", "top", "bottom"))
-            bordures.append({"bordure": True} if actif else {})
+            cotes = {}
+            for cle, nom in _COTES:
+                cote = bordure.find(f"{{{NS}}}{nom}")
+                trait = cote.get("style") if cote is not None else None
+                if not trait or trait == "none":
+                    continue
+                cotes[cle] = {"s": "double" if trait == "double" else "epais"
+                              if trait.startswith(("medium", "thick"))
+                              else "fin"}
+                couleur = cote.find(f"{{{NS}}}color")
+                rgb = couleur.get("rgb") if couleur is not None else None
+                if rgb and re.fullmatch(r"[0-9A-Fa-f]{8}", rgb) \
+                        and rgb.upper() != "FF000000":
+                    cotes[cle]["c"] = "#" + rgb[2:].upper()
+            if len(cotes) == 4 and all(c == {"s": "fin"}
+                                       for c in cotes.values()):
+                bordures.append({"bordure": True})
+            else:
+                bordures.append({"bordures": cotes} if cotes else {})
     styles = []
     bloc = racine.find(f"{{{NS}}}cellXfs")
     if bloc is not None:
@@ -705,6 +900,8 @@ def _lire_styles(brut):
                     info["alignement"] = horiz
                 if alignement.get("wrapText") in ("1", "true"):
                     info["retour"] = True
+                if alignement.get("vertical") == "top":
+                    info["vertical"] = "haut"
             styles.append(info)
     return styles
 
@@ -850,8 +1047,101 @@ def lire_classeur_complet(octets):
         filtre = racine.find(f"{{{NS}}}autoFilter")
         if filtre is not None and filtre.get("ref"):
             resultat["filtre"] = filtre.get("ref")
+        _lire_page(racine, resultat)
+        for ref, texte in _lire_notes(chemin, lire).items():
+            cellules.setdefault(ref, {"v": None})["note"] = texte
+        if cellules:
+            resultat["cellules"] = cellules
         feuilles.append(resultat)
+    _lire_noms(classeur, feuilles)
     return {"feuilles": feuilles, "avertissements": avertissements}
+
+
+def _lire_page(racine, resultat):
+    """Mise en page, protection, quadrillage et listes de choix."""
+    vue = racine.find(f"{{{NS}}}sheetViews/{{{NS}}}sheetView")
+    if vue is not None and vue.get("showGridLines") in ("0", "false"):
+        resultat["quadrillage"] = False
+    protection = racine.find(f"{{{NS}}}sheetProtection")
+    if protection is not None and protection.get("sheet") in ("1", "true"):
+        resultat["protegee"] = True
+    reglage = racine.find(f"{{{NS}}}pageSetup")
+    if reglage is not None:
+        page = {"orientation": "paysage" if reglage.get("orientation")
+                == "landscape" else "portrait",
+                "format": "A3" if reglage.get("paperSize") == "8" else "A4",
+                "marges": "normales", "ajuster": "aucun", "titres": False}
+        ajuste = racine.find(f"{{{NS}}}sheetPr/{{{NS}}}pageSetUpPr")
+        if ajuste is not None and ajuste.get("fitToPage") in ("1", "true"):
+            page["ajuster"] = "largeur" if reglage.get("fitToHeight") == "0" \
+                else "page"
+        marges = racine.find(f"{{{NS}}}pageMargins")
+        try:
+            gauche = float(marges.get("left")) if marges is not None else 0.7
+        except (TypeError, ValueError):
+            gauche = 0.7
+        page["marges"] = "etroites" if gauche < 0.45 else \
+            "larges" if gauche > 0.85 else "normales"
+        options = racine.find(f"{{{NS}}}printOptions")
+        if options is not None:
+            page["centrer"] = options.get("horizontalCentered") in ("1", "true")
+            page["quadrillage"] = options.get("gridLines") in ("1", "true")
+        resultat["page"] = page
+    listes = []
+    for regle in racine.iter(f"{{{NS}}}dataValidation"):
+        source = regle.find(f"{{{NS}}}formula1")
+        texte = (source.text or "").strip() if source is not None else ""
+        if regle.get("type") != "list" or len(texte) < 3 \
+                or texte[0] != '"' or texte[-1] != '"':
+            continue
+        valeurs = [v.strip() for v in
+                   texte[1:-1].replace('""', '"').split(",") if v.strip()]
+        listes += [{"plage": plage, "valeurs": valeurs}
+                   for plage in (regle.get("sqref") or "").split() if valeurs]
+    if listes:
+        resultat["listes"] = listes
+
+
+def _lire_notes(chemin, lire):
+    """→ {« B2 »: texte} depuis les commentaires liés à la feuille."""
+    dossier, _, fichier = chemin.rpartition("/")
+    brut = lire(f"{dossier}/_rels/{fichier}.rels")
+    if brut is None:
+        return {}
+    notes = {}
+    for rel in _xml_protege(brut, "relations de feuille"):
+        if not (rel.get("Type") or "").endswith("/comments"):
+            continue
+        cible = rel.get("Target") or ""
+        contenu = lire(cible.lstrip("/") if cible.startswith("/")
+                       else "xl/" + cible.replace("../", ""))
+        if contenu is None:
+            continue
+        for note in _xml_protege(contenu, "commentaires").iter(
+                f"{{{NS}}}comment"):
+            texte = "".join(t.text or "" for t in note.iter(f"{{{NS}}}t"))
+            if _reference(note.get("ref")) and texte.strip():
+                notes[note.get("ref")] = texte.strip()
+    return notes
+
+
+def _lire_noms(classeur, feuilles):
+    """Zone d'impression et première ligne répétée (noms définis)."""
+    for nom in classeur.iter(f"{{{NS}}}definedName"):
+        try:
+            feuille = feuilles[int(nom.get("localSheetId"))]
+        except (TypeError, ValueError, IndexError):
+            continue
+        cible = (nom.text or "").rpartition("!")[2].replace("$", "")
+        page = feuille.setdefault("page", {"ajuster": "aucun",
+                                           "titres": False}) \
+            if nom.get("name") in ("_xlnm.Print_Area", "_xlnm.Print_Titles") \
+            else None
+        if nom.get("name") == "_xlnm.Print_Area" and _plage(cible):
+            page["zone"] = _plage(cible)[0]
+        elif nom.get("name") == "_xlnm.Print_Titles" \
+                and re.fullmatch(r"1:\d+", cible):
+            page["titres"] = True
 
 
 def _lire_cellule(c, chaines, styles):

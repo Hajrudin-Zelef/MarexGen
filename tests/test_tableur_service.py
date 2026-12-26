@@ -518,3 +518,45 @@ def test_pdf_garde_les_couleurs_du_volet():
     page = ts._html_classeur({"feuilles": [{"nom": "F", "cellules": {"A1": {
         "v": "x", "style": {"couleur": "#C0392B", "fond": "F1C40F"}}}}]})
     assert "color:#C0392B" in page and "background:#F1C40F" in page
+
+
+# ── lot 18-2 D ──────────────────────────────────────────────────────────────
+def test_aller_retour_excel_bordures_police_page_notes():
+    import io
+    import xml.dom.minidom
+    import zipfile
+
+    import tableur_service as ts
+    import tableur_xlsx
+    style = {"police": "Arial", "taille": 14, "souligne": True, "barre": True,
+             "vertical": "haut",
+             "bordures": {"b": {"s": "double"}, "h": {"s": "fin",
+                                                       "c": "#C00000"}}}
+    page = {"orientation": "paysage", "format": "A3", "marges": "etroites",
+            "ajuster": "page", "titres": True, "centrer": True,
+            "quadrillage": True, "zone": "A1:C9"}
+    classeur = {"feuilles": [{
+        "nom": "L'été & co", "protegee": True, "quadrillage": False,
+        "page": page, "listes": [{"plage": "B2:B9", "valeurs": ["Payé", "Dû"]}],
+        "cellules": {"A1": {"v": "x", "style": style, "note": "À <voir>"},
+                     "B1": {"v": 1, "style": {"bordure": True}}}}]}
+    octets = tableur_xlsx.ecrire_classeur(
+        ts.classeur_json_vers_feuilles(classeur))
+    with zipfile.ZipFile(io.BytesIO(octets)) as z:
+        for nom in z.namelist():
+            xml.dom.minidom.parseString(z.read(nom))
+        feuille = z.read("xl/worksheets/sheet1.xml").decode()
+    ordre = [feuille.index(b) for b in (
+        "<sheetPr", "<sheetViews", "<sheetData", "<sheetProtection",
+        "<dataValidations", "<printOptions", "<pageMargins", "<pageSetup",
+        "<legacyDrawing")]
+    assert ordre == sorted(ordre)
+    lu = tableur_xlsx.lire_classeur_complet(octets)
+    assert lu["avertissements"] == []
+    f = ts.feuilles_vers_classeur_json(lu["feuilles"])["feuilles"][0]
+    assert f["page"] == page and f["protegee"] is True
+    assert f["quadrillage"] is False
+    assert f["listes"] == classeur["feuilles"][0]["listes"]
+    a1 = f["cellules"]["A1"]
+    assert a1["note"] == "À <voir>" and a1["style"] == style
+    assert f["cellules"]["B1"]["style"] == {"bordure": True}

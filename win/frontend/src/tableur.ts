@@ -2,9 +2,12 @@
 // conversions Excel, tri/filtre/recherche, modèles, TSV/CSV. Aucun eval, aucune dépendance.
 
 export type Valeur = number | string | boolean | null
-export interface StyleCellule { gras?: boolean; italique?: boolean; couleur?: string; fond?: string; bordure?: boolean; alignement?: 'gauche' | 'centre' | 'droite'; retourLigne?: boolean; format?: 'general' | 'nombre' | 'montant' | 'pourcentage' | 'date' | 'texte' }
-export interface Cellule { v?: Valeur; f?: string /*formule sans =, séparateur ; affichage FR*/; f_excel?: string /*formule Excel d'origine, conservée telle quelle*/; erreur?: string; style?: StyleCellule }
-export interface Feuille { nom: string; cellules: Record<string, Cellule> /*clé "A1"*/; largeurs?: Record<number, number>; hauteurs?: Record<number, number>; figerLigne?: boolean; figerColonne?: boolean; fusions?: string[] /*"A1:B2"*/; filtre?: boolean }
+export interface Bord { s: 'fin' | 'epais' | 'double'; c?: string }
+export interface Bordures { g?: Bord; d?: Bord; h?: Bord; b?: Bord }
+export interface PageFeuille { orientation?: 'portrait' | 'paysage'; format?: 'A4' | 'A3'; marges?: 'normales' | 'etroites' | 'larges'; ajuster?: 'aucun' | 'largeur' | 'page'; quadrillage?: boolean; titres?: boolean; centrer?: boolean; zone?: string }
+export interface StyleCellule { gras?: boolean; italique?: boolean; couleur?: string; fond?: string; bordure?: boolean /*ancien : cadre fin complet*/; bordures?: Bordures; police?: string; taille?: number /*points*/; souligne?: boolean; barre?: boolean; vertical?: 'haut' | 'milieu' | 'bas'; alignement?: 'gauche' | 'centre' | 'droite'; retourLigne?: boolean; format?: 'general' | 'nombre' | 'montant' | 'pourcentage' | 'date' | 'texte' }
+export interface Cellule { v?: Valeur; f?: string /*formule sans =, séparateur ; affichage FR*/; f_excel?: string /*formule Excel d'origine, conservée telle quelle*/; erreur?: string; style?: StyleCellule; note?: string }
+export interface Feuille { nom: string; cellules: Record<string, Cellule> /*clé "A1"*/; largeurs?: Record<number, number>; hauteurs?: Record<number, number>; figerLigne?: boolean; figerColonne?: boolean; fusions?: string[] /*"A1:B2"*/; filtre?: boolean; filtres?: Record<number, string[]> /*colonne → valeurs gardées*/; listes?: Array<{ plage: string; valeurs: string[] }>; page?: PageFeuille; protegee?: boolean; quadrillage?: boolean }
 export interface Classeur { feuilles: Feuille[]; feuilleActive: number }
 export interface ResultatCellule { valeur: Valeur; erreur?: string /*#DIV/0! etc*/; explication?: string; avertissement?: string }
 
@@ -284,7 +287,7 @@ function nomCanonique(nom: string): string {
 // ---------------------------------------------------------------- scanner de formule (réécritures)
 // Parcourt une formule sans toucher aux textes "…" ni aux noms de feuille '…',
 // et laisse un gestionnaire réécrire références, fonctions, nombres, séparateurs, erreurs.
-interface RefScan { col: number; ligne: number; colAbs: boolean; ligneAbs: boolean }
+export interface RefScan { col: number; ligne: number; colAbs: boolean; ligneAbs: boolean }
 interface GestionnaireScan {
   reference?: (feuilleBrut: string | null, r1: RefScan, r2: RefScan | null) => string
   fonction?: (nom: string) => string
@@ -1648,8 +1651,8 @@ function rangTri(r: ResultatCellule | undefined): number {
 // Les valeurs de tri sont calculées avec tout le classeur.
 export class ErreurTri extends Error {}
 
-interface RefFormule { feuille: string | null; r1: RefScan; r2: RefScan | null }
-function referencesFormule(f: string): RefFormule[] {
+export interface RefFormule { feuille: string | null; r1: RefScan; r2: RefScan | null }
+export function referencesFormule(f: string): RefFormule[] {
   const refs: RefFormule[] = []
   scannerFormule(f, 'fr', {
     reference: (feuilleBrut, r1, r2) => {
@@ -1759,7 +1762,7 @@ export function echangerAxe(
       if (feuille !== active) return { ...feuille, cellules }
       return axe === 'ligne'
         ? { ...feuille, cellules, hauteurs: echangerCles(feuille.hauteurs) }
-        : { ...feuille, cellules, largeurs: echangerCles(feuille.largeurs) }
+        : { ...feuille, cellules, largeurs: echangerCles(feuille.largeurs), filtres: undefined }
     }),
   }
 }

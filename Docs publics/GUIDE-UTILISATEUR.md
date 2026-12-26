@@ -713,6 +713,17 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - Les boutons Word / PDF / Excel / dossier portent la **vraie icône
   Windows** du type de fichier ; si Windows n'en rend pas, l'extension
   est écrite à la place, jamais un carré vide.
+- **Tableur, ruban du lot 18-2 D** : Fichier (modèles, imprimer), Accueil
+  (police, taille, bordures, couleurs), Insertion, Mise en page (marges,
+  orientation, papier, zone d'impression), Formules (fonctions guidées pas à
+  pas, repères, recherche d'erreurs), Données (tri sur plusieurs colonnes,
+  filtre par flèches, séparer, doublons, listes de choix), Révision
+  (commentaires, vérification, protection contre les erreurs, sans mot de
+  passe) et Affichage. **Demander à SAM** ouvre une colonne à droite : SAM
+  voit la case choisie et propose, rien ne change sans accord. La petite
+  flèche à côté d'Enregistrer choisit les actions rapides. À
+  l'impression, l'imprimante et les copies se choisissent dans la fenêtre
+  de Windows. Un filtre actif n'est pas gardé dans le fichier `.xlsx`.
 - **Tableur** (**Documents > Tableur**) : un vrai tableur sans Microsoft Excel.
   En haut, un **ruban** comme dans les logiciels de bureau : onglets
   Fichier, Accueil, Insertion, Formules, Données, Affichage, boutons

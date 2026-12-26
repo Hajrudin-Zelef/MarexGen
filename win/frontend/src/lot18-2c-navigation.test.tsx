@@ -267,14 +267,10 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
       expect(bouton.className).toContain('documents-bouton-icone')
     }
     expect(actions.querySelector('.documents-actions-separateur')).not.toBeNull()
-    expect(actions.querySelectorAll('[data-place-vide]')).toHaveLength(0)
 
-    // PDF seul : Word et Excel absents = places vides, rien ne décale.
+    // PDF seul : Word et Excel absents, sans trou entre les icônes.
     const actions2 = cartes[1]!.querySelector('.documents-actions-liste') as HTMLElement
-    const vides = [...actions2.querySelectorAll('[data-place-vide]')].map((e) =>
-      e.getAttribute('data-place-vide'),
-    )
-    expect(vides).toEqual(['Word', 'Excel'])
+    expect(actions2.children).toHaveLength(7) // 6 boutons et le séparateur
     expect(
       within(actions2)
         .getAllByRole('button')

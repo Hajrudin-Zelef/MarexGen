@@ -28,6 +28,7 @@ import IconeFichier, {
   IconeImprimerVierge,
   IconeOeil,
 } from '../IconeFichier'
+import type { EtatSam } from './TableurPanneaux'
 import { ONGLETS_DOCUMENTS, ecrireOnglet, lireOnglet } from '../../navigation'
 import type { OngletDocuments } from '../../navigation'
 import Suivi from './Suivi'
@@ -39,7 +40,9 @@ interface Props {
   surLireDocument: (f: Fichier) => void
   surOuvrirAvec: (f: Fichier) => void
   surAfficherDossier: (f: Fichier) => void
-  surDemanderSam: (texte: string) => void
+  // rester : la réponse s'affiche dans la page, sans aller au chat.
+  surDemanderSam: (texte: string, rester?: boolean) => boolean | void
+  etatSam?: EtatSam
   propositionSam: string | null
   surPropositionSamTraitee: () => void
 }
@@ -168,6 +171,7 @@ export default function Documents({
   surOuvrirAvec,
   surAfficherDossier,
   surDemanderSam,
+  etatSam,
   propositionSam,
   surPropositionSamTraitee,
 }: Props) {
@@ -793,8 +797,8 @@ export default function Documents({
     )
   }
 
-  // Point 11 : dans la liste, icônes seules en colonnes alignées
-  // (format absent = place vide, rien ne décale) ; après Générer et
+  // Dans la liste, icônes seules serrées à droite (format absent = pas
+  // de trou, le dossier et les actions restent alignés) ; après Générer et
   // dans le chat, les mêmes boutons gardent leur texte.
   const boutonsFichier = (fichiers: any, iconesSeules = false) => {
     const dossier =
@@ -839,16 +843,7 @@ export default function Documents({
     return (
       <>
         {entrees.map((entree) =>
-          !entree.present ? (
-            iconesSeules ? (
-              <span
-                key={entree.nom}
-                className="documents-action-vide"
-                aria-hidden="true"
-                data-place-vide={entree.nom}
-              />
-            ) : null
-          ) : iconesSeules ? (
+          !entree.present ? null : iconesSeules ? (
             <BoutonIconeListe key={entree.nom} nom={entree.nom} onClick={entree.clic}>
               {entree.icone}
             </BoutonIconeListe>
@@ -919,9 +914,11 @@ export default function Documents({
         <Tableur
           visible={visible && onglet === 'tableur'}
           surDemanderSam={(texte) => {
-            setDemandeTableur(true)
-            surDemanderSam(texte)
+            const parti = surDemanderSam(texte, true) !== false
+            if (parti) setDemandeTableur(true)
+            return parti
           }}
+          etatSam={etatSam}
           propositionSam={demandeTableur ? propositionSam : null}
           surPropositionSamTraitee={() => {
             setDemandeTableur(false)

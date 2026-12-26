@@ -318,6 +318,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [documentsMontee, setDocumentsMontee] = useState(false)
   if (panneau === 'documents' && !documentsMontee) setDocumentsMontee(true)
   const [propositionDocument, setPropositionDocument] = useState<string | null>(null)
+  const [reponseSam, setReponseSam] = useState('') // dernière réponse, pour la colonne SAM du Tableur
   // Pages pleines (Actualités, Mon PC) : le chat est caché et inerte
   // derrière, l'entrée de la page est active à la place d'« Accueil ».
   const pagePleine = panneau === 'actualites' || panneau === 'monpc' || panneau === 'documents'
@@ -954,6 +955,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           setNotifsMini((n) => n + 1)
           setDerniereNotif(d.resume_matin === true ? 'Résumé du matin prêt' : 'Réponse terminée')
         }
+        setReponseSam(texteTour.current)
         const propositionDoc = extrairePropositionDocument(texteTour.current)
         if (propositionDoc) setPropositionDocument(propositionDoc)
         const nouvelles = extrairePropositions(texteTour.current, tachesRef.current)
@@ -3195,10 +3197,19 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surLireDocument={ouvrirApercu}
               surOuvrirAvec={ouvrirAvecFichier}
               surAfficherDossier={afficherFichierDossier}
-              surDemanderSam={(texte) => {
-                if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
-                ouvrirVolet(null)
+              surDemanderSam={(texte, rester) => {
+                if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return false
+                if (!rester) ouvrirVolet(null)
+                setReponseSam('')
                 envoyerMessage(texte)
+                return true
+              }}
+              etatSam={{
+                occupe: enTour,
+                // Accord, suite ou Godmode : la décision se prend dans le chat.
+                accord: autorisation !== null || suiteProposee || godmodeAttente,
+                reponse: reponseSam,
+                surVoir: () => ouvrirVolet(null),
               }}
               propositionSam={propositionDocument}
               surPropositionSamTraitee={() => setPropositionDocument(null)}

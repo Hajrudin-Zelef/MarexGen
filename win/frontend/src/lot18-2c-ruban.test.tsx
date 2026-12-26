@@ -43,8 +43,9 @@ describe('ruban 18-2 C', () => {
     expect(screen.getByRole('button', { name: 'Ajouter une ligne' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Ajouter une colonne' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Formules' }))
-    expect(screen.getByRole('button', { name: 'Insérer la fonction SOMME' })).toBeTruthy()
-    expect(screen.getByText('Additionne des nombres')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Fonctions Maths' }))
+    expect(screen.getByRole('menuitem', { name: 'SOMME' })).toBeTruthy()
+    expect(screen.getByText('Additionne les nombres d’une plage')).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Données' }))
     expect(screen.getByRole('button', { name: 'Trier A→Z' })).toBeTruthy()
     fireEvent.click(screen.getByRole('tab', { name: 'Affichage' }))
@@ -53,7 +54,7 @@ describe('ruban 18-2 C', () => {
   it('palette couleur avec Aucun fond, état actif, repli du ruban', () => {
     rendre()
     fireEvent.click(screen.getByRole('button', { name: 'Couleur de fond' }))
-    expect(screen.getByRole('button', { name: 'Aucun fond' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Aucun fond' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Gras' }))
     expect(screen.getByRole('button', { name: 'Gras' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: /Cacher les boutons/ }))
@@ -61,11 +62,12 @@ describe('ruban 18-2 C', () => {
     fireEvent.click(screen.getByRole('button', { name: /Afficher les boutons/ }))
     expect(screen.getByRole('button', { name: 'Somme automatique' })).toBeTruthy()
   })
-  it('fonction insérée dans la barre de formule', () => {
+  it('fonction choisie dans un menu : assistant ouvert dessus', () => {
     rendre()
     fireEvent.click(screen.getByRole('tab', { name: 'Formules' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Insérer la fonction MOYENNE' }))
-    expect((screen.getByLabelText('Barre de formule') as HTMLInputElement).value).toBe('=MOYENNE(')
+    fireEvent.click(screen.getByRole('button', { name: 'Fonctions Maths' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'MOYENNE' }))
+    expect(screen.getByRole('dialog', { name: 'Insérer une fonction' }).textContent).toContain('MOYENNE')
   })
 })
 

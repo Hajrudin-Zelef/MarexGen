@@ -183,8 +183,9 @@
    alignés en colonnes (Lire, Word, PDF, Excel, dossier | Modifier,
    Dupliquer, Imprimer vierge), format absent = place vide. */
 .documents-actions-liste {
-  display: grid;
-  grid-template-columns: repeat(5, 34px) 1px repeat(3, 34px);
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-end;
   gap: 6px;
   align-items: center;
   flex: none;
@@ -199,10 +200,6 @@
 .documents-bouton-icone:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
-}
-.documents-action-vide {
-  width: 34px;
-  height: 34px;
 }
 .documents-actions-separateur {
   width: 1px;
@@ -536,6 +533,8 @@
 
 .suivi-sam {
   display: inline-block;
+  margin-left: 8px;
+  vertical-align: 1px;
   white-space: nowrap;
   font-size: 10px;
   font-weight: 700;
