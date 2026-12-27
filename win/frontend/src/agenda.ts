@@ -21,7 +21,7 @@ export interface ElementAgenda {
   note: string
   document: string
   rappels: RappelSpec[]
-  repetition: { frequence: string; fin: string } | null
+  repetition: { frequence: string; fin: string; intervalle?: number } | null
   statut: string
   origine: string
   occurrence: string
@@ -30,6 +30,18 @@ export interface ElementAgenda {
   en_retard: boolean
   statut_affiche: string
   source?: string
+  // Lot 18-4 B : type de rendez-vous et échéances document/rapport.
+  type_rdv?: string
+  rapport_demande?: boolean
+  type_document?: string
+  sorte?: string
+  rdv_id?: string
+  rdv_occurrence?: string
+  titre_rdv?: string
+  debut_rdv?: string
+  journee_rdv?: boolean
+  semaine_debut?: string
+  brouillon_id?: string
 }
 
 // Échéance calculée depuis un devis, un travail ou une certification :

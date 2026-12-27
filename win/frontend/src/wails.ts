@@ -121,6 +121,7 @@ export interface ReglagesAlertes {
   auto_devis?: boolean
   auto_travail?: boolean
   auto_certification?: boolean
+  auto_rapport?: boolean
   programmation_ok: boolean
   programmation_verifiee: boolean
   jeton_present?: boolean

@@ -63,6 +63,9 @@ type elementAgenda struct {
 	JourneeEntiere bool                       `json:"journee_entiere"`
 	DureeMinutes   int                        `json:"duree_minutes"`
 	Client         string                     `json:"client"`
+	Lieu           string                     `json:"lieu"`
+	TypeRDV        string                     `json:"type_rdv"`
+	RapportDemande bool                       `json:"rapport_demande"`
 	Important      bool                       `json:"important"`
 	Rappels        []RappelSpec               `json:"rappels"`
 	Repetition     *repetitionAgenda          `json:"repetition"`
@@ -73,8 +76,9 @@ type elementAgenda struct {
 }
 
 type repetitionAgenda struct {
-	Frequence string `json:"frequence"`
-	Fin       string `json:"fin"`
+	Frequence  string `json:"frequence"`
+	Fin        string `json:"fin"`
+	Intervalle int    `json:"intervalle"` // semaine : 1, 2 (sur deux)… 4
 }
 
 type exceptionAgenda struct {
@@ -85,6 +89,10 @@ type exceptionAgenda struct {
 	Important *bool        `json:"important"`
 	Rappels   []RappelSpec `json:"rappels"`
 	Journee   *bool        `json:"journee_entiere"`
+	Duree     *int         `json:"duree_minutes"`
+	TypeRDV   *string      `json:"type_rdv"`
+	Rapport   *bool        `json:"rapport_demande"`
+	Client    *string      `json:"client"`
 }
 
 // programmeeNtfy : alerte confiée au serveur ntfy. Gardée après son
@@ -113,6 +121,7 @@ type etatAgendaSurveillance struct {
 	retardsEmis   int
 	// caches de lecture (mtime+taille)
 	cacheElements []elementAgenda
+	cacheIgnores  map[string]bool
 	cacheCle      string
 	cacheAuto     []AlerteAgenda
 	cacheAutoCle  string
@@ -222,6 +231,7 @@ func (s *surveillantRappels) elementsAgenda(
 		Reprise  struct {
 			IDs []string `json:"ids"`
 		} `json:"reprise"`
+		DocumentsIgnores []string `json:"documents_ignores"`
 	}
 	if json.Unmarshal(brut, &magasin) != nil {
 		// Abîmé : agenda.py le met de côté et le dit ; ici on réessaiera.
@@ -229,6 +239,10 @@ func (s *surveillantRappels) elementsAgenda(
 		return nil
 	}
 	e.cacheElements = magasin.Elements
+	e.cacheIgnores = map[string]bool{}
+	for _, cle := range magasin.DocumentsIgnores {
+		e.cacheIgnores[cle] = true
+	}
 	e.cacheRepris = map[string]bool{}
 	for _, id := range magasin.Reprise.IDs {
 		e.cacheRepris[id] = true
@@ -257,14 +271,19 @@ func dernierJourMois(annee int, mois time.Month) int {
 
 // occurrenceAgenda : k-ième occurrence (31 → dernier jour du mois,
 // 29 février → 28 les années sans 29), comme agenda.py.
-func occurrenceAgenda(ancre time.Time, k int, frequence string) time.Time {
+func occurrenceAgenda(ancre time.Time, k int, frequence string,
+	intervalle int) time.Time {
+	if intervalle < 1 {
+		intervalle = 1
+	}
 	annee, mois, jour := ancre.Date()
 	var cible time.Time
 	switch frequence {
 	case "jour":
 		cible = ancre.AddDate(0, 0, k)
 	case "semaine":
-		cible = ancre.AddDate(0, 0, 7*k)
+		// L'ancre fixe la bonne semaine (une semaine sur deux).
+		cible = ancre.AddDate(0, 0, 7*intervalle*k)
 	case "mois":
 		total := annee*12 + int(mois) - 1 + k
 		a, m := total/12, time.Month(total%12+1)
@@ -338,6 +357,11 @@ func (s *surveillantRappels) alertesCalculees(maintenant time.Time) (
 	retards := 0
 	ajouter := func(a AlerteAgenda, specs []RappelSpec) {
 		for _, spec := range specs {
+			// Journée entière : pas d'heure inventée, le rappel
+			// « minutes avant » ne s'applique pas (veille seulement).
+			if a.journee && spec.Genre != "veille" {
+				continue
+			}
 			quand := heureAlerte(a.debut, spec)
 			if quand.Before(debutFenetre) || quand.After(finFenetre) {
 				continue
@@ -429,14 +453,15 @@ func (s *surveillantRappels) alertesCalculees(maintenant time.Time) (
 		if f := element.Repetition.Frequence; f == "jour" || f == "semaine" {
 			pas := 1
 			if f == "semaine" {
-				pas = 7
+				pas = 7 * max(1, element.Repetition.Intervalle)
 			}
 			if ecart := int(debutFenetre.Sub(ancre).Hours() / 24); ecart > 0 {
 				k = max(0, ecart/pas-1)
 			}
 		}
 		for ; k <= 20000; k++ {
-			debut := occurrenceAgenda(ancre, k, element.Repetition.Frequence)
+			debut := occurrenceAgenda(ancre, k, element.Repetition.Frequence,
+				element.Repetition.Intervalle)
 			if debut.IsZero() || debut.After(horizon) ||
 				(element.Repetition.Fin != "" &&
 					debut.Format("2006-01-02") > element.Repetition.Fin) {
@@ -463,12 +488,15 @@ func (s *surveillantRappels) alertesCalculees(maintenant time.Time) (
 		if auto.EnRetard {
 			retards++
 		}
-		specs := reglages.RappelsDefaut
-		if auto.Source != "devis" {
-			zero := 0
-			specs = []RappelSpec{{Minutes: &zero}}
+		switch auto.Source {
+		case "document":
+			// Discret : visible dans l'agenda et au point du matin.
+		case "travail", "certification":
+			// Toujours annoncé, même sans rappel « la veille » par défaut.
+			ajouter(auto, []RappelSpec{{Genre: "veille", Heure: "18:00"}})
+		default:
+			ajouter(auto, reglages.RappelsDefaut)
 		}
-		ajouter(auto, specs)
 	}
 	sort.Slice(alertes, func(i, j int) bool {
 		return alertes[i].quand.Before(alertes[j].quand)
@@ -509,6 +537,9 @@ func (s *surveillantRappels) alertesTaches(maintenant, debutFenetre,
 		}
 		if enRetard {
 			*retards++
+		}
+		if journee {
+			continue // veille/point du matin seulement, pas d'heure inventée
 		}
 		if debut.Before(debutFenetre) || debut.After(finFenetre) {
 			continue

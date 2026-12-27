@@ -309,6 +309,7 @@ var commandesDocuments = map[string]bool{
 	"suivi-lire": true, "suivi-ecrire": true,
 	"suivi-supprimer": true, "suivi-reglage": true,
 	"suivi-exporter": true, "suivi-importer-accepter": true,
+	"rapport-preparer": true, "bilan": true,
 	// Lot 18-2 F : page Signature et cachet (appli seulement ; ces
 	// commandes sont interdites au code de SAM, voir bridge_securite).
 	"signature-cachet-lire":        true,

@@ -52,6 +52,7 @@ type ReglagesAlertes struct {
 	AutoDevis         *bool           `json:"auto_devis,omitempty"`
 	AutoTravail       *bool           `json:"auto_travail,omitempty"`
 	AutoCertification *bool           `json:"auto_certification,omitempty"`
+	AutoRapport       *bool           `json:"auto_rapport,omitempty"`
 	// Programmation vérifiée par Tester (le serveur sait annuler).
 	ProgrammationOK       bool `json:"programmation_ok"`
 	ProgrammationVerifiee bool `json:"programmation_verifiee"`
@@ -79,6 +80,7 @@ func reglagesAlertesDefaut() ReglagesAlertes {
 			{Genre: "veille", Heure: "18:00"}, {Minutes: &soixante},
 		},
 		AutoDevis: &vrai, AutoTravail: &vrai, AutoCertification: &vrai,
+		AutoRapport: &vrai,
 	}
 }
 
@@ -91,6 +93,8 @@ func (r ReglagesAlertes) autoActive(cle string) bool {
 		v = r.AutoTravail
 	case "certification":
 		v = r.AutoCertification
+	case "rapport":
+		v = r.AutoRapport
 	}
 	return v == nil || *v
 }

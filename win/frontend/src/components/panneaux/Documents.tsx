@@ -8,6 +8,7 @@
 // Le Tableur arrive au patch B : sa place est dans la navigation.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { app } from '../../wails'
+import { signalerAgenda } from '../../agenda'
 import type { Fichier } from '../../pieces'
 import {
   appliquerOperationLigne,
@@ -55,6 +56,11 @@ interface Props {
   surDemanderSam: (texte: string, rester?: boolean) => boolean | void
   etatSam?: EtatSam
   propositionSam: string | null
+  // Lot 18-4 B : document prérempli ou brouillon rapport, depuis l'agenda.
+  demandeExterne?: {
+    cle: number; type: string
+    donnees?: Record<string, unknown>; brouillonId?: string
+  } | null
   surPropositionSamTraitee: () => void
 }
 
@@ -273,6 +279,7 @@ export default function Documents({
   surDemanderSam,
   etatSam,
   propositionSam,
+  demandeExterne,
   surPropositionSamTraitee,
 }: Props) {
   // Point 12 : dernier onglet retrouvé après redémarrage ; Suivi et
@@ -628,6 +635,26 @@ export default function Documents({
     )
   }
 
+  // Lot 18-4 B : ouverture demandée depuis l'agenda, une seule fois
+  // par demande — une réponse tardive n'écrase jamais une saisie.
+  const demandeTraitee = useRef(0)
+  useEffect(() => {
+    if (!demandeExterne || demandeExterne.cle === demandeTraitee.current) return
+    demandeTraitee.current = demandeExterne.cle
+    changerOnglet('documents')
+    void (async () => {
+      // Un document en cours de saisie est d'abord gardé en brouillon.
+      if (vue === 'edition') await enregistrerBrouillon()
+      if (demandeExterne.brouillonId) {
+        await ouvrirBrouillon(demandeExterne.brouillonId)
+      } else if (demandeExterne.donnees) {
+        await ouvrirEdition(
+          demandeExterne.type, demandeExterne.donnees as Donnees, '', '', null)
+      }
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demandeExterne])
+
   const ouvrirDocument = async (doc: any, dupliquer: boolean) => {
     const r = await app.DocumentsOutil('document-ouvrir', {
       chemin_json: doc.chemin_json,
@@ -692,6 +719,7 @@ export default function Documents({
       _formats: choisis,
     })
     setOccupe(false)
+    signalerAgenda() // la « fiche à faire » disparaît tout de suite
     if (r.erreur) {
       setMessage(r.erreur)
       return
@@ -1366,6 +1394,24 @@ export default function Documents({
                 {nom}
               </button>
             ))}
+            <button
+              type="button"
+              className="documents-bouton"
+              disabled={occupe}
+              onClick={async () => {
+                setOccupe(true)
+                const rep = await app.DocumentsOutil('rapport-preparer', {})
+                setOccupe(false)
+                if (rep.erreur) setMessage(rep.erreur)
+                else if (rep.existe) setMessage(rep.message)
+                else {
+                  if (rep.message) setMessage(rep.message)
+                  if (rep.brouillon?.id) await ouvrirBrouillon(rep.brouillon.id)
+                }
+              }}
+            >
+              Préparer le rapport de la semaine
+            </button>
           </div>
           <div className="documents-filtres">
             <input
@@ -1579,6 +1625,23 @@ export default function Documents({
               <p className="documents-note" role="status">
                 {message}
               </p>
+            )}
+            {typeDoc === 'rapport'
+              && Array.isArray(donnees.lignes)
+              && donnees.lignes.some((l: any) => l?.source) && (
+              <div className="documents-proposition" role="note"
+                aria-label="Sources des lignes du rapport">
+                <p><strong>Sources des lignes</strong> (à l'écran seulement,
+                  pas sur le document imprimé) :</p>
+                <ul>
+                  {donnees.lignes.filter((l: any) => l?.source).map(
+                    (l: any, i: number) => (
+                      <li key={i}>
+                        {l.jour} — {l.travail} : {l.source}
+                      </li>
+                    ))}
+                </ul>
+              </div>
             )}
             {conflit && (
               <div className="documents-proposition" role="alertdialog" aria-label="Brouillon modifié ailleurs">

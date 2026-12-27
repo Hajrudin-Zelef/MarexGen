@@ -170,7 +170,10 @@ def test_devis_expire_puis_accepte(tmp_path):
         "id": "t1", "date": "2027-01-04", "statut": "En cours",
         "travail": "Travaux", "numero_devis": "DV2026-001"}],
         "certifications": []}), encoding="utf-8")
-    assert ag.echeances_auto(str(tmp_path), MAINTENANT) == []
+    # Le devis accepté ne donne plus d'échéance (lot 18-4 B : il reste
+    # le rapport de la semaine, le travail du suivi compte).
+    assert [a for a in ag.echeances_auto(str(tmp_path), MAINTENANT)
+            if a["source"] == "devis"] == []
 
 
 def test_certification_et_travail_bloque(tmp_path):

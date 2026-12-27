@@ -97,6 +97,18 @@ export default function Suivi({
   const [apercuImport, setApercuImport] = useState<any>(null)
   const [exportExiste, setExportExiste] = useState<string[] | null>(null)
   const [occupe, setOccupe] = useState(false)
+  // Lot 18-4 B : bilan pour la direction, à la demande seulement.
+  const [bilanOuvert, setBilanOuvert] = useState(false)
+  const [bilanPeriode, setBilanPeriode] = useState('mois')
+  // Mois choisi (ou un mois du trimestre) : le bilan porte souvent sur
+  // le mois d'avant.
+  const [bilanMois, setBilanMois] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  })
+  const [bilanDebut, setBilanDebut] = useState('')
+  const [bilanFin, setBilanFin] = useState('')
+  const [bilanResultat, setBilanResultat] = useState<any>(null)
   // Lot 18-2 G : recherche, affichage et pages ; suppression confirmée
   // par la même question que partout (« Non » par défaut).
   const [recherche, setRecherche] = useState('')
@@ -183,6 +195,27 @@ export default function Suivi({
     }
     void surOuvrirAvec
     void surAfficherDossier
+  }
+
+  const genererBilan = async (confirme: boolean) => {
+    setOccupe(true)
+    const rep = await app.DocumentsOutil('bilan', {
+      periode: bilanPeriode,
+      debut: bilanPeriode === 'dates' ? bilanDebut
+        : bilanPeriode === 'annee' ? undefined : `${bilanMois}-01`,
+      fin: bilanPeriode === 'dates' ? bilanFin : undefined,
+      annee,
+      confirme,
+    })
+    setOccupe(false)
+    if (rep.erreur) {
+      setMessage(rep.erreur)
+      return
+    }
+    setBilanResultat(rep)
+    if (rep.existe) {
+      setMessage(`Le bilan existe déjà (${(rep.fichiers ?? []).join(', ')}).`)
+    } else if (rep.note) setMessage(rep.note)
   }
 
   const importer = async () => {
@@ -430,6 +463,14 @@ export default function Suivi({
         <button type="button" className="documents-bouton" disabled={occupe} onClick={() => void importer()}>
           Importer Excel…
         </button>
+        <button
+          type="button"
+          className="documents-bouton"
+          aria-pressed={bilanOuvert}
+          onClick={() => setBilanOuvert(!bilanOuvert)}
+        >
+          Bilan
+        </button>
         <label className="documents-reglage">
           <input
             type="checkbox"
@@ -463,6 +504,111 @@ export default function Suivi({
             Annuler la suppression
           </button>
         </p>
+      )}
+      {bilanOuvert && (
+        <div className="documents-proposition" role="group"
+          aria-label="Bilan pour la direction">
+          <p><strong>Bilan pour la direction</strong> — une page A4,
+            chiffres du suivi.</p>
+          <div className="documents-filtres">
+            <label>
+              Période{' '}
+              <select
+                aria-label="Période du bilan"
+                value={bilanPeriode}
+                onChange={(e) => { setBilanPeriode(e.target.value); setBilanResultat(null) }}
+              >
+                <option value="mois">Mois</option>
+                <option value="trimestre">Trimestre</option>
+                <option value="annee">Année</option>
+                <option value="dates">Deux dates</option>
+              </select>
+            </label>
+            {(bilanPeriode === 'mois' || bilanPeriode === 'trimestre') && (
+              <label>
+                {bilanPeriode === 'mois' ? 'Mois choisi' : 'Un mois du trimestre'}{' '}
+                <input type="month" aria-label="Mois du bilan"
+                  value={bilanMois}
+                  onChange={(e) => setBilanMois(e.target.value)} />
+              </label>
+            )}
+            {bilanPeriode === 'dates' && (
+              <>
+                <label>
+                  Du{' '}
+                  <input type="date" aria-label="Début du bilan"
+                    value={bilanDebut}
+                    onChange={(e) => setBilanDebut(e.target.value)} />
+                </label>
+                <label>
+                  Au{' '}
+                  <input type="date" aria-label="Fin du bilan"
+                    value={bilanFin}
+                    onChange={(e) => setBilanFin(e.target.value)} />
+                </label>
+              </>
+            )}
+            <button type="button" className="documents-bouton principal"
+              disabled={occupe
+                || (bilanPeriode === 'dates' && (!bilanDebut || !bilanFin))
+                || ((bilanPeriode === 'mois' || bilanPeriode === 'trimestre')
+                  && !bilanMois)}
+              onClick={() => void genererBilan(false)}>
+              Générer le bilan
+            </button>
+            {bilanResultat?.existe && (
+              <button type="button" className="documents-bouton"
+                disabled={occupe} onClick={() => void genererBilan(true)}>
+                Remplacer l'ancien
+              </button>
+            )}
+          </div>
+          {bilanResultat && !bilanResultat.existe && (
+            <>
+              <p role="status">
+                Bilan {bilanResultat.periode} :{' '}
+                {bilanResultat.resume?.par_statut?.['Terminé'] ?? 0} terminé(s),{' '}
+                {bilanResultat.resume?.par_statut?.['En cours'] ?? 0} en cours,{' '}
+                {bilanResultat.resume?.par_statut?.['Bloqué'] ?? 0} bloqué(s) —{' '}
+                généré {formaterMontant(bilanResultat.resume?.montant_genere ?? 0)} F CFA,
+                à venir {formaterMontant(bilanResultat.resume?.montant_a_venir ?? 0)} F CFA.
+              </p>
+              <div className="documents-actions">
+                {bilanResultat.fichiers?.pdf?.id && surLireDocument && (
+                  <button type="button" className="documents-bouton"
+                    onClick={() => surLireDocument({
+                      id: bilanResultat.fichiers.pdf.id,
+                      nom: bilanResultat.fichiers.pdf.nom,
+                      taille: bilanResultat.fichiers.pdf.taille,
+                      chemin: bilanResultat.fichiers.pdf.chemin,
+                    })}>
+                    Lire le PDF
+                  </button>
+                )}
+                {bilanResultat.fichiers?.word?.id && surOuvrirAvec && (
+                  <button type="button" className="documents-bouton"
+                    onClick={() => surOuvrirAvec({
+                      id: bilanResultat.fichiers.word.id,
+                      nom: bilanResultat.fichiers.word.nom,
+                      taille: bilanResultat.fichiers.word.taille,
+                      chemin: bilanResultat.fichiers.word.chemin,
+                    })}>
+                    Ouvrir le Word
+                  </button>
+                )}
+              </div>
+              {bilanResultat.html && (
+                <iframe
+                  title="Aperçu du bilan"
+                  sandbox=""
+                  srcDoc={bilanResultat.html}
+                  style={{ width: '100%', height: 520, border: 0,
+                    background: '#fff' }}
+                />
+              )}
+            </>
+          )}
+        </div>
       )}
       {exportExiste && (
         <div className="documents-proposition" role="alertdialog" aria-label="Export existant">

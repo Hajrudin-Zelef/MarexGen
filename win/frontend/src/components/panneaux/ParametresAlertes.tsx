@@ -113,6 +113,7 @@ export default function ParametresAlertes() {
         ['auto_devis', "Fin de validité d'un devis"],
         ['auto_travail', 'Travail bloqué ou en cours depuis 7 jours'],
         ['auto_certification', 'Certification qui expire (60 et 15 jours avant)'],
+        ['auto_rapport', 'Rapport de la semaine à faire'],
       ] as const).map(([cle, nom]) => (
         <label key={cle} className="agenda-case">
           <input

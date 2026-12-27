@@ -1623,6 +1623,9 @@ describe('slash (lot 4 : registre + exécution)', () => {
     await envoyerSlash('/contexte')
     expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'Contexte' }).getAttribute('aria-selected')).toBe('true')
+    // Lot 18-4 B : Mémoire en pleine page, on la ferme pour revenir
+    // au chat avant le slash suivant.
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
 
     await envoyerSlash('/memoire')
     expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
@@ -1851,10 +1854,15 @@ describe('correctifs revue (M3 surOK, m4 doc)', () => {
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(1))
+    // Lot 18-4 B : pleine page, on ferme pour la nouvelle session ;
+    // le panneau reste monté et se rafraîchit quand même.
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
     emettre('ok', { session: 'sess_nouvelle', titre: '' })
 
+    // Rouverte, la Mémoire montre les données fraîches.
+    fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledTimes(2))
   })
 })
@@ -2345,6 +2353,9 @@ describe('colonnes redimensionnables (sidebar + panneau)', () => {
 
   it('panneau latéral : glisser élargit vers la gauche et persiste', async () => {
     await connecter()
+    // Lot 18-4 B : Mémoire pleine page en fenêtre complète ; le volet
+    // redimensionnable, c'est le mode compact.
+    ecouteurs.get('fenetre:mode')!({ mode: 'compact', opacite: 100 })
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     const panneau = await screen.findByRole('dialog', { name: 'Mémoire' })
 

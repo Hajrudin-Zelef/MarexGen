@@ -324,6 +324,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [documentsMontee, setDocumentsMontee] = useState(false)
   if (panneau === 'documents' && !documentsMontee) setDocumentsMontee(true)
   const [propositionDocument, setPropositionDocument] = useState<string | null>(null)
+  // Lot 18-4 B : document à ouvrir depuis une échéance de l'agenda
+  // (prérempli, ou brouillon du rapport de la semaine préparé).
+  const [demandeDocument, setDemandeDocument] = useState<{
+    cle: number; type: string; donnees?: Record<string, unknown>; brouillonId?: string
+  } | null>(null)
   const [reponseSam, setReponseSam] = useState('') // dernière réponse, pour la colonne SAM du Tableur
   // Pages pleines (Actualités, Mon PC) : le chat est caché et inerte
   // derrière, l'entrée de la page est active à la place d'« Accueil ».
@@ -331,8 +336,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // compacte il reste un volet, sinon il n'y serait plus accessible.
   const agendaPlein = !compact && (panneau === 'agenda' || panneau === 'taches'
     || panneau === 'rappels' || panneau === 'notes')
+  // Lot 18-4 B : Mémoire en page entière comme l'Agenda ; en fenêtre
+  // compacte elle reste un volet.
+  const memoirePleine = !compact && (panneau === 'memoire'
+    || panneau === 'contexte' || panneau === 'corpus')
   const pagePleine = panneau === 'actualites' || panneau === 'monpc'
-    || panneau === 'documents' || agendaPlein
+    || panneau === 'documents' || agendaPlein || memoirePleine
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
   // une page pleine — on la quitte (le chat compact reprend).
   if (compact && pagePleine) {
@@ -2824,78 +2833,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             )}
           </aside>
         )}
-        {memoireMontee && (
-          <PanneauOnglets
-            titre="Mémoire"
-            visible={panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus'}
-            actif={ongletMemoire}
-            surOnglet={(cle) => ouvrirVolet(cle as OngletMemoire)}
-            surFermer={() => ouvrirVolet(null)}
-            style={{ width: largeurPanneau }}
-            avantEntete={(
-            <PoigneeRedim
-              label="Redimensionner le panneau"
-              largeur={largeurPanneau}
-              min={260}
-              max={640}
-              sens={-1}
-              cote="gauche"
-              surLargeur={changerLargeurPanneau}
-            />
-            )}
-            onglets={[
-              { cle: 'memoire', nom: 'Mémoire', contenu: (
-                <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />
-              ) },
-              { cle: 'contexte', nom: 'Contexte', contenu: (
-                <Contexte info={contexte} surCompacter={compacter} />
-              ) },
-              { cle: 'corpus', nom: 'Corpus', contenu: (
-            <Corpus
-              dossier={parametres.corpus_dossier ?? ''}
-              etat={corpus}
-              resultats={resultatsCorpus}
-              surChoisirDossier={() => {
-                void app
-                  .ChoisirDossierCorpus()
-                  .then((r) => {
-                    if (r.erreur) {
-                      const erreur = r.erreur
-                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
-                    } else if (r.valeur) {
-                      setResultatsCorpus(null)
-                      setCorpus((avant) => (avant ? { ...avant, enCours: true, aJour: false, erreur: '' } : avant))
-                      changerParametre('corpus_dossier', r.valeur)
-                    }
-                  })
-                  .catch((e: unknown) => {
-                    const erreur = e instanceof Error ? e.message : 'sélecteur de dossier indisponible'
-                    setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
-                  })
-              }}
-              surRevenirDefaut={() => {
-                setResultatsCorpus(null)
-                setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: true, erreur: '' } : avant))
-                changerParametre('corpus_dossier', '')
-              }}
-              surOuvrirDossier={() => {
-                const chemin = corpus?.dossier || parametres.corpus_dossier || ''
-                if (!chemin) return
-                void app.OuvrirDossierCorpus(chemin).then((r) => {
-                  if (r.erreur) {
-                    const erreur = r.erreur
-                    setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
-                  }
-                })
-              }}
-              surReindexer={() => app.CorpusReindexer()}
-              surChercher={(q, d) => app.CorpusChercher(q, d)}
-              surEffacer={() => setResultatsCorpus(null)}
-            />
-              ) },
-            ]}
-          />
-        )}
         {(etatParler !== 'repos' || messageParler) && (
           <div className="barre-parler" role="status" aria-label={messageParler}>
             <span>{messageParler}</span>
@@ -3230,6 +3167,81 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           </div>
         )}
         {pagePleine && banniereAlertes}
+        {/* Lot 18-4 B : Mémoire page entière, hors de chat-contenu
+            comme l'Agenda (sinon la page est inerte) ; volet en compact. */}
+        {memoireMontee && (
+          <PanneauOnglets
+            titre="Mémoire"
+            visible={panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus'}
+            actif={ongletMemoire}
+            surOnglet={(cle) => ouvrirVolet(cle as OngletMemoire)}
+            surFermer={() => ouvrirVolet(null)}
+            pleine={!compact}
+            style={compact ? { width: largeurPanneau } : undefined}
+            avantEntete={compact ? (
+            <PoigneeRedim
+              label="Redimensionner le panneau"
+              largeur={largeurPanneau}
+              min={260}
+              max={640}
+              sens={-1}
+              cote="gauche"
+              surLargeur={changerLargeurPanneau}
+            />
+            ) : undefined}
+            onglets={[
+              { cle: 'memoire', nom: 'Mémoire', contenu: (
+                <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />
+              ) },
+              { cle: 'contexte', nom: 'Contexte', contenu: (
+                <Contexte info={contexte} surCompacter={compacter} />
+              ) },
+              { cle: 'corpus', nom: 'Corpus', contenu: (
+            <Corpus
+              dossier={parametres.corpus_dossier ?? ''}
+              etat={corpus}
+              resultats={resultatsCorpus}
+              surChoisirDossier={() => {
+                void app
+                  .ChoisirDossierCorpus()
+                  .then((r) => {
+                    if (r.erreur) {
+                      const erreur = r.erreur
+                      setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                    } else if (r.valeur) {
+                      setResultatsCorpus(null)
+                      setCorpus((avant) => (avant ? { ...avant, enCours: true, aJour: false, erreur: '' } : avant))
+                      changerParametre('corpus_dossier', r.valeur)
+                    }
+                  })
+                  .catch((e: unknown) => {
+                    const erreur = e instanceof Error ? e.message : 'sélecteur de dossier indisponible'
+                    setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                  })
+              }}
+              surRevenirDefaut={() => {
+                setResultatsCorpus(null)
+                setCorpus((avant) => (avant ? { ...avant, aJour: false, enCours: true, erreur: '' } : avant))
+                changerParametre('corpus_dossier', '')
+              }}
+              surOuvrirDossier={() => {
+                const chemin = corpus?.dossier || parametres.corpus_dossier || ''
+                if (!chemin) return
+                void app.OuvrirDossierCorpus(chemin).then((r) => {
+                  if (r.erreur) {
+                    const erreur = r.erreur
+                    setCorpus((avant) => ({ ...(avant ?? (lireEtatCorpus({}) as EtatCorpus)), erreur }))
+                  }
+                })
+              }}
+              surReindexer={() => app.CorpusReindexer()}
+              surChercher={(q, d) => app.CorpusChercher(q, d)}
+              surEffacer={() => setResultatsCorpus(null)}
+            />
+              ) },
+            ]}
+          />
+        )}
         {/* Lot 18-4 A : l'Agenda, page pleine montée une fois. */}
         {agendaMontee && (
           <PanneauOnglets
@@ -3241,7 +3253,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             pleine={!compact}
             style={compact ? { width: largeurPanneau } : undefined}
             onglets={[
-              { cle: 'agenda', nom: 'Agenda', contenu: <Agenda /> },
+              { cle: 'agenda', nom: 'Agenda', contenu: (
+              <Agenda
+                surOuvrirDocument={(type, donnees) => {
+                  setDemandeDocument({ cle: Date.now(), type, donnees })
+                  ouvrirVolet('documents')
+                }}
+                surOuvrirBrouillon={(brouillonId) => {
+                  setDemandeDocument({ cle: Date.now(), type: 'rapport', brouillonId })
+                  ouvrirVolet('documents')
+                }}
+              />
+            ) },
               { cle: 'taches', nom: 'Tâches', contenu: (
             <Taches
               taches={taches}
@@ -3308,6 +3331,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 reponse: reponseSam,
                 surVoir: () => ouvrirVolet(null),
               }}
+              demandeExterne={demandeDocument}
               propositionSam={propositionDocument}
               surPropositionSamTraitee={() => setPropositionDocument(null)}
             />

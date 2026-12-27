@@ -40,6 +40,9 @@ interface Brouillon {
   minutes_avant: string
   repetition: string
   repetition_fin: string
+  intervalle: number
+  type_rdv: string
+  rapport_demande: boolean
   statut: string
 }
 
@@ -58,7 +61,8 @@ function brouillonVide(date: string, rappels: RappelSpec[]): Brouillon {
     journee_entiere: false, duree_minutes: 60, lieu: '', client: '',
     priorite: 'normale', important: false, note: '', document: '',
     ...rappelsBrouillon(rappels),
-    repetition: '', repetition_fin: '', statut: 'a_faire',
+    repetition: '', repetition_fin: '', intervalle: 1,
+    type_rdv: 'autre', rapport_demande: false, statut: 'a_faire',
   }
 }
 
@@ -72,7 +76,10 @@ function brouillonDe(e: ElementAgenda): Brouillon {
     important: e.important, note: e.note, document: e.document,
     ...rappelsBrouillon(e.rappels),
     repetition: e.repetition?.frequence ?? '',
-    repetition_fin: e.repetition?.fin ?? '', statut: e.statut,
+    repetition_fin: e.repetition?.fin ?? '',
+    intervalle: e.repetition?.intervalle ?? 1,
+    type_rdv: e.type_rdv ?? 'autre',
+    rapport_demande: Boolean(e.rapport_demande), statut: e.statut,
   }
 }
 
@@ -88,13 +95,23 @@ function elementDe(b: Brouillon): Record<string, unknown> {
     journee_entiere: b.journee_entiere, duree_minutes: b.duree_minutes,
     lieu: b.lieu, client: b.client, priorite: b.priorite,
     important: b.important, note: b.note, document: b.document,
+    type_rdv: b.genre === 'rendez-vous' ? b.type_rdv : 'autre',
+    rapport_demande: b.genre === 'rendez-vous' && b.rapport_demande,
     rappels, statut: b.statut,
     repetition: b.repetition
-      ? { frequence: b.repetition, fin: b.repetition_fin } : null,
+      ? { frequence: b.repetition, fin: b.repetition_fin,
+          intervalle: b.repetition === 'semaine' ? b.intervalle : 1 }
+      : null,
   }
 }
 
-export default function Agenda() {
+export default function Agenda({
+  surOuvrirDocument,
+  surOuvrirBrouillon,
+}: {
+  surOuvrirDocument?: (type: string, donnees: Record<string, unknown>) => void
+  surOuvrirBrouillon?: (brouillonId: string) => void
+} = {}) {
   const [vue, setVue] = useState<VueAgenda>(() => {
     try {
       const gardee = localStorage.getItem('marexgen:vue-agenda')
@@ -110,6 +127,8 @@ export default function Agenda() {
   const [clients, setClients] = useState<string[]>([])
   const [documents, setDocuments] = useState<string[]>([])
   const [erreur, setErreur] = useState('')
+  const [info, setInfo] = useState('')
+  const [propositionRythme, setPropositionRythme] = useState<any>(null)
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null)
   const [portee, setPortee] = useState<string | null>(null)
   const [aSupprimer, setASupprimer] = useState<ElementAgenda | null>(null)
@@ -192,6 +211,9 @@ export default function Agenda() {
     setErreur('')
     setBrouillon(null)
     setPortee(null)
+    if (rep.retour?.proposition_rythme) {
+      setPropositionRythme(rep.retour.proposition_rythme)
+    }
     void charger()
   }
 
@@ -284,6 +306,90 @@ export default function Agenda() {
   const fenetre = fenetreVue(vueEffective, ancre)
   const aujourdhui = jourISO(new Date())
 
+  // Lot 18-4 B : clic sur une échéance document = document prérempli
+  // (client, date, lieu du rendez-vous, rien d'inventé).
+  function ouvrirDocumentAuto(e: ElementAgenda) {
+    // Déjà commencé : le même brouillon, pas un deuxième.
+    if (e.brouillon_id && surOuvrirBrouillon) {
+      surOuvrirBrouillon(e.brouillon_id)
+      return
+    }
+    if (!surOuvrirDocument || !e.type_document) return
+    const lien = {
+      _agenda_element_id: e.rdv_id, _agenda_occurrence: e.rdv_occurrence,
+    }
+    const heureDebut = !e.journee_rdv && e.debut_rdv?.includes('T')
+      ? e.debut_rdv.slice(11, 16) : undefined
+    surOuvrirDocument(e.type_document, {
+      client: e.client ? { nom: e.client } : undefined,
+      date: (e.debut_rdv ?? e.debut).slice(0, 10),
+      objet: e.titre_rdv ?? '',
+      ...(e.type_document === 'intervention'
+        ? { site: e.lieu, heure_debut: heureDebut }
+        : { lieu: e.lieu,
+          ...(e.sorte === 'rapport' ? { nature: 'intervention' } : {}) }),
+      ...lien,
+    })
+  }
+
+  async function pasBesoin(e: ElementAgenda) {
+    const rep = await app.AgendaOutil('pas-besoin', {
+      element_id: e.rdv_id, occurrence: e.rdv_occurrence, sorte: e.sorte,
+    })
+    if (rep.erreur) setErreur(String(rep.erreur))
+    else void charger()
+  }
+
+  async function preparerRapport(e: ElementAgenda) {
+    setInfo('')
+    const rep = await app.DocumentsOutil('rapport-preparer', {
+      semaine_debut: e.semaine_debut,
+    })
+    if (rep.erreur) {
+      setErreur(String(rep.erreur))
+      return
+    }
+    if (rep.existe) {
+      setInfo(String(rep.message ?? 'Rapport déjà fait.'))
+      void charger()
+      return
+    }
+    if (rep.message) setInfo(String(rep.message))
+    if (rep.brouillon?.id && surOuvrirBrouillon) {
+      surOuvrirBrouillon(String(rep.brouillon.id))
+    }
+  }
+
+  async function repeterRythme() {
+    if (!propositionRythme) return
+    const rep = await app.AgendaOutil('ecrire', {
+      element: {
+        id: propositionRythme.element_id,
+        repetition: {
+          frequence: 'semaine', fin: '',
+          intervalle: propositionRythme.intervalle,
+        },
+      },
+      portee: 'tous',
+    })
+    if (rep.erreur) setErreur(String(rep.erreur))
+    else {
+      setInfo(`« ${propositionRythme.titre} » se répétera `
+        + `${propositionRythme.intervalle === 2 ? 'une semaine sur deux' : 'chaque semaine'}`
+        + ` le ${propositionRythme.jour}.`)
+      setPropositionRythme(null)
+      void charger()
+    }
+  }
+
+  async function refuserRythme() {
+    if (!propositionRythme) return
+    await app.AgendaOutil('rythme-refuser', {
+      titre: propositionRythme.titre,
+    })
+    setPropositionRythme(null)
+  }
+
   function ligne(e: ElementAgenda) {
     return (
       <li
@@ -296,6 +402,14 @@ export default function Agenda() {
           type="button"
           className="agenda-element-bouton"
           onClick={() => {
+            if (e.source === 'document') {
+              ouvrirDocumentAuto(e)
+              return
+            }
+            if (e.source === 'rapport-semaine') {
+              void preparerRapport(e)
+              return
+            }
             if (estAutomatique(e)) {
               setErreur('Échéance automatique : règle-la à sa source (devis, suivi ou certification), elle suivra.')
               return
@@ -318,7 +432,25 @@ export default function Agenda() {
           {estAutomatique(e) && (
             <span className="agenda-statut">automatique</span>
           )}
+          {e.type_rdv === 'intervention' && (
+            <span className="agenda-statut">Intervention</span>
+          )}
+          {e.type_rdv === 'visite' && (
+            <span className="agenda-statut">Visite</span>
+          )}
         </button>
+        {e.source === 'document' && (
+          <button type="button" className="agenda-action-auto"
+            onClick={() => void pasBesoin(e)}>
+            Pas besoin
+          </button>
+        )}
+        {e.source === 'rapport-semaine' && (
+          <button type="button" className="agenda-action-auto"
+            onClick={() => void preparerRapport(e)}>
+            Préparer
+          </button>
+        )}
         {!estAutomatique(e) && (
           <button
             type="button"
@@ -366,6 +498,21 @@ export default function Agenda() {
         </button>
       </div>
       {erreur && <p className="rappel-erreur" role="alert">{erreur}</p>}
+      {info && <p className="agenda-info" role="status">{info}</p>}
+      {propositionRythme && (
+        <p className="agenda-info" role="status">
+          Tu ajoutes souvent « {propositionRythme.titre} » le{' '}
+          {propositionRythme.jour}
+          {propositionRythme.intervalle === 2 ? ', une semaine sur deux' : ''}.
+          Tu veux que je le répète ?{' '}
+          <button type="button" onClick={() => void repeterRythme()}>
+            Répéter
+          </button>{' '}
+          <button type="button" onClick={() => void refuserRythme()}>
+            Non
+          </button>
+        </p>
+      )}
       {deplace && (
         <p className="agenda-annuler" role="status">
           « {deplace.element.titre} » déplacé.{' '}
@@ -433,6 +580,31 @@ export default function Agenda() {
               <option value="echeance">Échéance</option>
             </select>
           </label>
+          {brouillon.genre === 'rendez-vous' && (
+            <>
+              <label>
+                Type
+                <select
+                  value={brouillon.type_rdv}
+                  onChange={(e) => setBrouillon({ ...brouillon, type_rdv: e.target.value })}
+                >
+                  <option value="autre">Autre</option>
+                  <option value="intervention">Intervention</option>
+                  <option value="visite">Visite</option>
+                </select>
+              </label>
+              {brouillon.type_rdv !== 'autre' && (
+                <label className="agenda-case">
+                  <input
+                    type="checkbox"
+                    checked={brouillon.rapport_demande}
+                    onChange={(e) => setBrouillon({ ...brouillon, rapport_demande: e.target.checked })}
+                  />
+                  Rapport demandé
+                </label>
+              )}
+            </>
+          )}
           <label>
             Titre
             <input
@@ -529,11 +701,18 @@ export default function Agenda() {
               <input type="time" value={brouillon.veille_heure} aria-label="Heure de la veille"
                 onChange={(e) => setBrouillon({ ...brouillon, veille_heure: e.target.value })} />
             </label>
-            <label>
-              Minutes avant (vide = aucun)
-              <input type="number" min={0} value={brouillon.minutes_avant}
-                onChange={(e) => setBrouillon({ ...brouillon, minutes_avant: e.target.value })} />
-            </label>
+            {brouillon.journee_entiere ? (
+              <p className="agenda-info">
+                Journée entière : pas de rappel « minutes avant »,
+                seulement la veille et le point du matin.
+              </p>
+            ) : (
+              <label>
+                Minutes avant (vide = aucun)
+                <input type="number" min={0} value={brouillon.minutes_avant}
+                  onChange={(e) => setBrouillon({ ...brouillon, minutes_avant: e.target.value })} />
+              </label>
+            )}
           </fieldset>
           <label>
             Répétition
@@ -546,6 +725,18 @@ export default function Agenda() {
               <option value="annee">Chaque année</option>
             </select>
           </label>
+          {brouillon.repetition === 'semaine' && (
+            <label>
+              Rythme
+              <select
+                value={brouillon.intervalle}
+                onChange={(e) => setBrouillon({ ...brouillon, intervalle: Number(e.target.value) })}
+              >
+                <option value={1}>Chaque semaine</option>
+                <option value={2}>Une semaine sur deux</option>
+              </select>
+            </label>
+          )}
           {brouillon.repetition && (
             <label>
               Répétition jusqu'au (vide = sans fin)

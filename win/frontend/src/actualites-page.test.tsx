@@ -219,17 +219,16 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     expect((document.querySelector('.actu-zone') as HTMLElement).scrollTop).toBe(321)
   })
 
-  it('autre panneau inchangé : Mémoire s’ouvre comme avant, page quittée', async () => {
+  it('autre panneau : Mémoire s’ouvre en pleine page, page quittée', async () => {
     await ouvrirChat()
     await ouvrirPage()
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
 
     const panneau = await screen.findByRole('dialog', { name: 'Mémoire' })
-    expect(panneau.className).toContain('panneau')
+    // Lot 18-4 B : Mémoire en pleine page comme l'Agenda.
+    expect(panneau.className).toContain('panneau-plein')
     expect(app.ListerMemoire).toHaveBeenCalled()
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
-    // Le chat est de nouveau là, derrière le panneau.
-    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mémoire' })).toBeNull())

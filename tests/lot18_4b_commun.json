@@ -1,0 +1,343 @@
+{
+ "attendu_auto": [
+  {
+   "debut": "2026-12-29",
+   "en_retard": true,
+   "id": "auto-doc-e1-2026-12-29-fiche",
+   "titre": "Fiche d'intervention à faire"
+  },
+  {
+   "id": "auto-doc-e7-2027-01-02-fiche",
+   "titre": "Fiche d'intervention à faire",
+   "debut": "2027-01-02",
+   "en_retard": true
+  },
+  {
+   "id": "auto-doc-e7-2027-01-02-rapport",
+   "titre": "Rapport d'intervention à faire",
+   "debut": "2027-01-02",
+   "en_retard": true
+  },
+  {
+   "id": "auto-rapport-2026-12-28",
+   "titre": "Rapport de la semaine à faire",
+   "debut": "2027-01-02",
+   "en_retard": true
+  },
+  {
+   "id": "auto-rapport-2027-01-04",
+   "titre": "Rapport de la semaine à faire",
+   "debut": "2027-01-09",
+   "en_retard": false
+  }
+ ],
+ "attendu_occurrences": {
+  "e3": [
+   "2026-12-26",
+   "2027-01-09",
+   "2027-01-23"
+  ]
+ },
+ "documents": [
+  {
+   "chemin": "documents/interventions/2026/fiche-exemple.json",
+   "contenu": {
+    "donnees": {
+     "client": {
+      "nom": "Autre client"
+     },
+     "date": "2026-12-31",
+     "objet": "Réparation"
+    },
+    "exemple": false,
+    "type": "intervention"
+   }
+  },
+  {
+   "chemin": "documents/interventions/2026/b.json",
+   "contenu": {
+    "type": "intervention",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client déplacé"
+     },
+     "date": "2026-12-30",
+     "objet": "x"
+    }
+   }
+  },
+  {
+   "chemin": "documents/interventions/2027/c.json",
+   "contenu": {
+    "type": "intervention",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client refait"
+     },
+     "date": "2027-01-02",
+     "objet": "x"
+    }
+   }
+  },
+  {
+   "chemin": "documents/interventions/2027/c_V2.json",
+   "contenu": {
+    "type": "intervention",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client refait"
+     },
+     "date": "2027-01-02",
+     "objet": "x"
+    },
+    "remplace": "interventions/2027/c.json"
+   }
+  }
+ ],
+ "elements": [
+  {
+   "client": "Client exemple",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2026-12-29T10:00:00+01:00",
+   "document": "",
+   "duree_minutes": 60,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e1",
+   "important": false,
+   "journee_entiere": false,
+   "lieu": "Agence",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": null,
+   "statut": "a_faire",
+   "titre": "Dépannage poste",
+   "type_rdv": "intervention"
+  },
+  {
+   "client": "Client exemple",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2027-01-07T10:00:00+01:00",
+   "document": "",
+   "duree_minutes": 60,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e2",
+   "important": false,
+   "journee_entiere": false,
+   "lieu": "Agence",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": null,
+   "statut": "a_faire",
+   "titre": "Visite de suivi",
+   "type_rdv": "visite"
+  },
+  {
+   "client": "",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2026-12-26",
+   "document": "",
+   "duree_minutes": 0,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e3",
+   "important": false,
+   "journee_entiere": true,
+   "lieu": "",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": {
+    "fin": "",
+    "frequence": "semaine",
+    "intervalle": 2
+   },
+   "statut": "a_faire",
+   "titre": "Contrôle",
+   "type_rdv": "autre"
+  },
+  {
+   "client": "Autre client",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2026-12-30T10:00:00+01:00",
+   "document": "",
+   "duree_minutes": 60,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e4",
+   "important": false,
+   "journee_entiere": false,
+   "lieu": "",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": null,
+   "statut": "a_faire",
+   "titre": "Réparation",
+   "type_rdv": "intervention"
+  },
+  {
+   "client": "Client déplacé",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2026-12-31T09:00:00+01:00",
+   "document": "",
+   "duree_minutes": 60,
+   "exceptions": {
+    "2026-12-31": {
+     "debut": "2026-12-30T09:00:00+01:00"
+    }
+   },
+   "genre": "rendez-vous",
+   "id": "e5",
+   "important": false,
+   "journee_entiere": false,
+   "lieu": "Agence",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": {
+    "frequence": "mois",
+    "fin": "2026-12-31",
+    "intervalle": 1
+   },
+   "statut": "a_faire",
+   "titre": "Entretien",
+   "type_rdv": "intervention"
+  },
+  {
+   "client": "Client refait",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2027-01-02T09:00:00+01:00",
+   "document": "",
+   "duree_minutes": 60,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e6",
+   "important": false,
+   "journee_entiere": false,
+   "lieu": "Agence",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": null,
+   "statut": "a_faire",
+   "titre": "Panne",
+   "type_rdv": "intervention"
+  },
+  {
+   "client": "Client refait",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2027-01-02T14:00:00+01:00",
+   "document": "",
+   "duree_minutes": 60,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e7",
+   "important": false,
+   "journee_entiere": false,
+   "lieu": "Agence",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": true,
+   "repetition": null,
+   "statut": "a_faire",
+   "titre": "Panne",
+   "type_rdv": "intervention"
+  },
+  {
+   "client": "",
+   "cree": "2026-12-20T09:00:00+01:00",
+   "debut": "2027-01-09",
+   "document": "",
+   "duree_minutes": 0,
+   "exceptions": {},
+   "genre": "rendez-vous",
+   "id": "e8",
+   "important": false,
+   "journee_entiere": true,
+   "lieu": "Agence",
+   "modifie": "2026-12-20T09:00:00+01:00",
+   "note": "",
+   "origine": "",
+   "priorite": "normale",
+   "rappels": [
+    {
+     "genre": "veille",
+     "heure": "18:00"
+    }
+   ],
+   "rapport_demande": false,
+   "repetition": null,
+   "statut": "a_faire",
+   "titre": "Travail",
+   "type_rdv": "autre"
+  }
+ ],
+ "maintenant": "2027-01-04T08:00:00+01:00",
+ "suivi": {
+  "certifications": [],
+  "travaux": []
+ }
+}

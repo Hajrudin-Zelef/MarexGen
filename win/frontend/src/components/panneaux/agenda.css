@@ -291,3 +291,15 @@
 .zone-chat.page-pleine-affichee > .proposition-tache {
   margin-top: 10px;
 }
+
+/* Lot 18-4 B : info discrète et actions des échéances automatiques. */
+.agenda-info {
+  font-size: 12.5px;
+  color: var(--texte-secondaire);
+  margin: 6px 0;
+}
+.agenda-action-auto {
+  flex: none;
+  font-size: 12px;
+  padding: 2px 8px;
+}

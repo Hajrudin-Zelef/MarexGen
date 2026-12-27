@@ -16,6 +16,7 @@ export function CarteAgenda({ source }: { source: string }) {
   const [titre, setTitre] = useState('')
   const [date, setDate] = useState('')
   const [heure, setHeure] = useState('')
+  const [propositionRythme, setPropositionRythme] = useState<any>(null)
 
   useEffect(() => {
     if (!numero) return
@@ -61,7 +62,12 @@ export function CarteAgenda({ source }: { source: string }) {
       return
     }
     setEtat(action === 'ajouter' ? 'fait' : 'annule')
-    if (action === 'ajouter') signalerAgenda()
+    if (action === 'ajouter') {
+      signalerAgenda()
+      if (rep.resultat?.proposition_rythme) {
+        setPropositionRythme(rep.resultat.proposition_rythme)
+      }
+    }
   }
 
   const action = String(carte.action ?? 'ajouter')
@@ -89,6 +95,62 @@ export function CarteAgenda({ source }: { source: string }) {
       )}
       {carte.element?.lieu && (
         <p className="carte-modification-note">Lieu : {String(carte.element.lieu)}</p>
+      )}
+      {(carte.element?.type_rdv === 'intervention'
+        || carte.element?.type_rdv === 'visite') && (
+        <p className="carte-modification-note">
+          Type : <strong>
+            {carte.element.type_rdv === 'intervention' ? 'Intervention' : 'Visite'}
+          </strong>
+          {carte.element.rapport_demande ? ' — rapport demandé' : ''}
+        </p>
+      )}
+      {carte.rythme && (
+        <p className="carte-modification-note">
+          Rythme : <strong>{String(carte.rythme)}</strong>
+          {Array.isArray(carte.prochaines_dates)
+            && carte.prochaines_dates.length > 0
+            ? ` — ${carte.prochaines_dates.join(', ')}` : ''}
+        </p>
+      )}
+      {propositionRythme && (
+        <p className="carte-modification-note" role="status">
+          Tu ajoutes souvent « {propositionRythme.titre} » le{' '}
+          {propositionRythme.jour}
+          {propositionRythme.intervalle === 2 ? ', une semaine sur deux' : ''}.
+          Tu veux que je le répète ?{' '}
+          <button type="button" className="fichier-action"
+            onClick={() => {
+              void app.AgendaOutil('ecrire', {
+                element: {
+                  id: propositionRythme.element_id,
+                  repetition: {
+                    frequence: 'semaine', fin: '',
+                    intervalle: propositionRythme.intervalle,
+                  },
+                },
+                portee: 'tous',
+              }).then((r) => {
+                if (r.erreur) {
+                  setErreur(String(r.erreur))
+                  setEtat('erreur')
+                  return
+                }
+                setPropositionRythme(null)
+                signalerAgenda()
+              })
+            }}>
+            Répéter
+          </button>{' '}
+          <button type="button" className="fichier-action"
+            onClick={() => {
+              void app.AgendaOutil('rythme-refuser', {
+                titre: propositionRythme.titre,
+              }).then(() => setPropositionRythme(null))
+            }}>
+            Non
+          </button>
+        </p>
       )}
       {etat === 'fait' ? (
         <p className="carte-modification-note" role="status">C'est fait.</p>

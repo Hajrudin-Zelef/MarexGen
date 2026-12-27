@@ -39,6 +39,9 @@ GENRES = ("rendez-vous", "echeance")
 STATUTS = ("a_faire", "fait", "annule")
 PRIORITES = ("basse", "normale", "haute")
 FREQUENCES = ("jour", "semaine", "mois", "annee")
+# Lot 18-4 B : type d'un rendez-vous (Autre par défaut) ; Intervention et
+# Visite peuvent demander un rapport le jour même.
+TYPES_RDV = ("autre", "intervention", "visite")
 PORTEES = ("un", "suivants", "tous")
 JOURS_FR = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
             "dimanche")
@@ -416,9 +419,27 @@ def valider_element(brut, defauts_rappels=RAPPELS_DEFAUT, existant=None):
             if fin < (debut.date() if isinstance(debut, datetime)
                       else debut).isoformat():
                 raise ErreurAgenda("la répétition finit avant de commencer")
-        repetition = {"frequence": repetition["frequence"], "fin": fin}
+        # Lot 18-4 B : « une semaine sur deux » = intervalle 2 (1 par
+        # défaut, 1 à 4, semaine seulement). La date de début fixe la
+        # bonne semaine ; les anciennes répétitions valent 1.
+        intervalle = repetition.get("intervalle", 1)
+        if isinstance(intervalle, bool) or not isinstance(intervalle, int) \
+                or not 1 <= intervalle <= 4:
+            raise ErreurAgenda("intervalle de répétition : 1 à 4")
+        if intervalle != 1 and repetition["frequence"] != "semaine":
+            raise ErreurAgenda(
+                "l'intervalle ne vaut que pour « chaque semaine »")
+        repetition = {"frequence": repetition["frequence"], "fin": fin,
+                      "intervalle": intervalle}
     else:
         repetition = None
+    type_rdv = base.get("type_rdv") or "autre"
+    if type_rdv not in TYPES_RDV:
+        raise ErreurAgenda("type de rendez-vous inconnu")
+    if genre != "rendez-vous":
+        type_rdv = "autre"
+    rapport_demande = bool(base.get("rapport_demande")) \
+        and type_rdv in ("intervention", "visite")
     exceptions = base.get("exceptions") or {}
     if not isinstance(exceptions, dict):
         exceptions = {}
@@ -432,6 +453,8 @@ def valider_element(brut, defauts_rappels=RAPPELS_DEFAUT, existant=None):
         "duree_minutes": duree,
         "lieu": _texte(base.get("lieu"), 200, "lieu"),
         "client": _texte(base.get("client"), 200, "client"),
+        "type_rdv": type_rdv,
+        "rapport_demande": rapport_demande,
         "priorite": priorite,
         "important": bool(base.get("important")),
         "note": _texte(base.get("note"), TEXTE_MAX, "note"),
@@ -451,13 +474,14 @@ def valider_element(brut, defauts_rappels=RAPPELS_DEFAUT, existant=None):
 
 # ── occurrences (répétition, 31 → dernier jour, exceptions) ────────────────
 
-def _occurrence_suivante(anchor, k, frequence):
-    """k-ième occurrence depuis l'ancre (jour du mois gardé, borné)."""
+def _occurrence_suivante(anchor, k, frequence, intervalle=1):
+    """k-ième occurrence depuis l'ancre (jour du mois gardé, borné).
+    Semaine avec intervalle : l'ancre fixe la bonne semaine."""
     jour = anchor.date() if isinstance(anchor, datetime) else anchor
     if frequence == "jour":
         cible = jour + timedelta(days=k)
     elif frequence == "semaine":
-        cible = jour + timedelta(days=7 * k)
+        cible = jour + timedelta(days=7 * intervalle * k)
     elif frequence == "mois":
         total = (jour.year * 12 + jour.month - 1) + k
         cible = _date_bornee(total // 12, total % 12 + 1, jour.day)
@@ -486,14 +510,16 @@ def occurrences_element(element, debut_fenetre, fin_fenetre):
     sortie = []
     k = 0
     if repetition and repetition["frequence"] in ("jour", "semaine"):
-        pas = 1 if repetition["frequence"] == "jour" else 7
+        pas = 1 if repetition["frequence"] == "jour" \
+            else 7 * repetition.get("intervalle", 1)
         ecart = (debut_fenetre.date()
                  - (anchor.date() if isinstance(anchor, datetime)
                     else anchor)).days
         k = max(0, ecart // pas - 1)
     while k <= 20000:
         quand = _occurrence_suivante(
-            anchor, k, repetition["frequence"]) if repetition else anchor
+            anchor, k, repetition["frequence"],
+            repetition.get("intervalle", 1)) if repetition else anchor
         k += 1
         jour = quand.date() if isinstance(quand, datetime) else quand
         if fin_rep and jour > fin_rep:
@@ -510,7 +536,8 @@ def occurrences_element(element, debut_fenetre, fin_fenetre):
         occ.pop("exceptions", None)
         for champ in ("titre", "lieu", "client", "priorite", "important",
                       "note", "document", "statut", "duree_minutes",
-                      "rappels", "journee_entiere"):
+                      "rappels", "journee_entiere", "type_rdv",
+                      "rapport_demande"):
             if champ in exception:
                 occ[champ] = exception[champ]
         debut_occ = _lire_debut(exception["debut"], occ["journee_entiere"]) \
@@ -597,6 +624,7 @@ def lire_reglages_alertes(dossier):
         "auto_travail": brut.get("auto_travail", True) is not False,
         "auto_certification":
             brut.get("auto_certification", True) is not False,
+        "auto_rapport": brut.get("auto_rapport", True) is not False,
     }
 
 
@@ -613,7 +641,322 @@ def _lire_json_doux(chemin):
         return None
 
 
-def echeances_auto(dossier, maintenant=None, reglages=None):
+# Lot 18-4 B : document à faire après une intervention ou une visite, et
+# rapport de la semaine. Calculés depuis les rendez-vous, les documents
+# créés et le suivi — jamais copiés. Même calcul côté Go
+# (win/rappels_auto.go), test commun sur les mêmes données.
+
+# sorte -> (type de document, titre de l'échéance)
+SORTES_DOCUMENT = {
+    "fiche": ("intervention", "Fiche d'intervention à faire"),
+    "visite": ("visite", "Rapport de visite à faire"),
+    # « Rapport demandé » après une intervention : rapport de visite au
+    # titre « Rapport d'intervention » (le rapport hebdomadaire est un
+    # autre document, un seul par semaine).
+    "rapport": ("visite", "Rapport d'intervention à faire"),
+}
+DOSSIERS_DOCUMENTS = {"intervention": "interventions",
+                      "visite": "visites", "rapport": "rapports"}
+
+
+def _lundi(jour):
+    return jour - timedelta(days=jour.weekday())
+
+
+def _rappels_veille(reglages):
+    """Journée entière : le rappel « minutes avant » ne s'applique pas,
+    il reste celui de la veille (et le point du matin)."""
+    veille = [dict(r) for r in reglages["rappels_defaut"]
+              if r.get("genre") == "veille"]
+    return veille
+
+
+def documents_crees(dossier, types=("intervention", "visite", "rapport"),
+                    depuis=None):
+    """Documents créés (JSON de données), exemples et vierges exclus ;
+    d'un document refait, seule la dernière version compte. ``depuis`` :
+    les dossiers des années d'avant ne sont pas relus.
+    Rend des dicts {type, date, client, chemin, agenda, donnees} triés
+    par date puis chemin — même ordre côté Go."""
+    sortie = []
+    remplaces = set()
+    base_documents = os.path.join(dossier, "documents")
+    for type_doc in types:
+        racine = os.path.join(dossier, "documents",
+                              DOSSIERS_DOCUMENTS[type_doc])
+        for annee in sorted(os.listdir(racine)) if os.path.isdir(racine) \
+                else []:
+            dossier_annee = os.path.join(racine, annee)
+            if not os.path.isdir(dossier_annee) or (
+                    depuis and annee.isdigit() and int(annee) < depuis.year):
+                continue
+            for nom in sorted(os.listdir(dossier_annee)):
+                if not nom.endswith(".json") \
+                        or nom.startswith(("Exemple_", "Vierge_")):
+                    continue
+                chemin = os.path.join(dossier_annee, nom)
+                stocke = _lire_json_doux(chemin)
+                if not isinstance(stocke, dict) or stocke.get("exemple") \
+                        or stocke.get("vierge") \
+                        or stocke.get("type") != type_doc:
+                    continue
+                if stocke.get("remplace"):
+                    remplaces.add(str(stocke["remplace"]))
+                donnees = stocke.get("donnees") or {}
+                brut_date = donnees.get("date") \
+                    or donnees.get("semaine_debut") \
+                    or donnees.get("date_debut") or ""
+                try:
+                    jour = date.fromisoformat(str(brut_date)[:10])
+                except ValueError:
+                    jour = None
+                lien = stocke.get("agenda") \
+                    if isinstance(stocke.get("agenda"), dict) else {}
+                sortie.append({
+                    "type": type_doc, "date": jour,
+                    "client": _client_nom(donnees), "chemin": chemin,
+                    "agenda": lien, "donnees": donnees,
+                })
+    sortie = [d for d in sortie if os.path.relpath(
+        d["chemin"], base_documents).replace(os.sep, "/") not in remplaces]
+    sortie.sort(key=lambda d: (d["date"] or date.min, d["chemin"]))
+    return sortie
+
+
+def _brouillons_lies(dossier):
+    """Brouillons commencés depuis une échéance : on les rouvre au lieu
+    d'en créer un deuxième. {(type, élément, occurrence): id}."""
+    racine = os.path.join(dossier, "documents", "brouillons")
+    sortie = {}
+    for nom in sorted(os.listdir(racine)) if os.path.isdir(racine) else []:
+        if not nom.endswith(".json") or nom.startswith("Exemple_"):
+            continue
+        lu = _lire_json_doux(os.path.join(racine, nom))
+        donnees = lu.get("donnees") if isinstance(lu, dict) else None
+        if isinstance(donnees, dict) and donnees.get("_agenda_element_id"):
+            sortie[(lu.get("type"), donnees["_agenda_element_id"],
+                    donnees.get("_agenda_occurrence"))] = lu.get("id")
+    return sortie
+
+
+def _jour_occurrence(occ):
+    """Jour réel : un rendez-vous déplacé compte à sa nouvelle date."""
+    return date.fromisoformat(occ["debut"][:10])
+
+
+def _magasin_brut(dossier):
+    """Éléments et « Pas besoin » lus tels quels (échéances auto)."""
+    brut = _lire_json_doux(os.path.join(dossier, "agenda", "agenda.json"))
+    if not isinstance(brut, dict):
+        return [], []
+    elements = []
+    for brut_element in brut.get("elements") or []:
+        try:
+            elements.append(valider_element(brut_element))
+        except ErreurAgenda:
+            continue
+    ignores = [str(i) for i in brut.get("documents_ignores") or []]
+    return elements, ignores
+
+
+def _occurrences_rdv(elements, debut_jour, fin_jour):
+    """Occurrences de rendez-vous entre deux jours (fin comprise)."""
+    debut = datetime.combine(debut_jour, heure(0, 0)).astimezone()
+    fin = datetime.combine(fin_jour + timedelta(days=1),
+                           heure(0, 0)).astimezone()
+    sortie = []
+    for element in elements:
+        if element["genre"] != "rendez-vous":
+            continue
+        sortie.extend(occurrences_element(element, debut, fin))
+    sortie.sort(key=lambda o: (o["occurrence"], o["id"]))
+    return sortie
+
+
+def _rdv_passe(occurrence, maintenant):
+    debut = _lire_debut(occurrence["debut"],
+                        occurrence["journee_entiere"])
+    if not isinstance(debut, datetime):
+        return debut < maintenant.date()
+    fin = debut + timedelta(minutes=occurrence["duree_minutes"] or 0)
+    return fin <= maintenant
+
+
+def _besoins_documents(elements, maintenant, ignores):
+    """Documents dus après un rendez-vous passé : une fiche ou un
+    rapport de visite, plus le rapport du jour si demandé. Annulé ou
+    « Pas besoin » : rien. Au-delà de 30 jours, plus signalé."""
+    aujourdhui = maintenant.date()
+    besoins = []
+    for occ in _occurrences_rdv(
+            elements, aujourdhui - timedelta(days=AUTO_RETARD_MAX),
+            aujourdhui):
+        if occ["statut"] == "annule" \
+                or occ.get("type_rdv") not in ("intervention", "visite") \
+                or not _rdv_passe(occ, maintenant):
+            continue
+        sortes = ["fiche" if occ["type_rdv"] == "intervention"
+                  else "visite"]
+        if occ.get("rapport_demande") and occ["type_rdv"] == "intervention":
+            sortes.append("rapport")    # une visite a déjà son rapport
+        for sorte in sortes:
+            cle = f"{occ['id']}|{occ['occurrence']}|{sorte}"
+            if cle in ignores:
+                continue
+            besoins.append({"cle": cle, "sorte": sorte, "rdv": occ,
+                            "jour": _jour_occurrence(occ)})
+    besoins.sort(key=lambda b: (b["jour"], b["rdv"]["id"],
+                                0 if b["sorte"] != "rapport" else 1))
+    return besoins
+
+
+def _document_regle(besoin, doc):
+    """Ce document règle-t-il ce besoin (hors lien explicite) ? Même
+    type, même client, daté du jour du rendez-vous ou des 7 jours
+    suivants. Sans client, seul le lien explicite règle."""
+    type_doc = SORTES_DOCUMENT[besoin["sorte"]][0]
+    if doc["type"] != type_doc or doc["date"] is None:
+        return False
+    client_rdv = _sans_accents(besoin["rdv"]["client"].strip())
+    if not client_rdv or _sans_accents(doc["client"].strip()) != client_rdv:
+        return False
+    return besoin["jour"] <= doc["date"] \
+        <= besoin["jour"] + timedelta(days=7)
+
+
+def besoins_non_regles(docs, elements, maintenant, ignores):
+    """Besoins restants après appariement : un document ne règle qu'un
+    seul rendez-vous. Lien explicite d'abord, puis même type/client."""
+    besoins = _besoins_documents(elements, maintenant, ignores)
+    utilises = set()
+    regles = set()
+    for besoin in besoins:
+        for i, doc in enumerate(docs):
+            if i in utilises:
+                continue
+            lien = doc["agenda"]
+            if lien.get("element_id") == besoin["rdv"]["id"] \
+                    and lien.get("occurrence") == besoin["rdv"]["occurrence"] \
+                    and doc["type"] == SORTES_DOCUMENT[besoin["sorte"]][0]:
+                utilises.add(i)
+                regles.add(besoin["cle"])
+                besoin["document"] = doc
+                break
+    for besoin in besoins:
+        if besoin["cle"] in regles:
+            continue
+        for i, doc in enumerate(docs):
+            if i in utilises or doc["agenda"].get("element_id"):
+                continue
+            if _document_regle(besoin, doc):
+                utilises.add(i)
+                regles.add(besoin["cle"])
+                besoin["document"] = doc
+                break
+    return [b for b in besoins if b["cle"] not in regles]
+
+
+def _travail_semaine(docs, elements, travaux_suivi, lundi):
+    """Jours travaillés de la semaine (lundi–dimanche) : rendez-vous
+    Intervention, Visite, avec client ou intitulé « Travail… », fiche ou
+    visite créée, travail du suivi daté. Un rendez-vous personnel ne
+    compte jamais."""
+    dimanche = lundi + timedelta(days=6)
+    jours = set()
+    for occ in _occurrences_rdv(elements, lundi, dimanche):
+        if occ["statut"] == "annule":
+            continue
+        if occ.get("type_rdv") in ("intervention", "visite") \
+                or occ["client"].strip() \
+                or _cle_titre(occ["titre"]).startswith("travail"):
+            jours.add(_jour_occurrence(occ))
+    for doc in docs:
+        if doc["type"] != "rapport" and doc["date"] and lundi <= doc["date"] <= dimanche:
+            jours.add(doc["date"])
+    for travail in travaux_suivi:
+        try:
+            jour = date.fromisoformat(str(travail.get("date"))[:10])
+        except ValueError:
+            continue
+        if lundi <= jour <= dimanche:
+            jours.add(jour)
+    return jours
+
+
+def _rapport_semaine_existe(docs, lundi):
+    for doc in docs:
+        if doc["type"] == "rapport" and doc["date"] and _lundi(doc["date"]) == lundi:
+            return doc
+    return None
+
+
+def echeances_documents_rapport(dossier, elements, travaux_suivi,
+                                maintenant, reglages, ignores):
+    """Échéances « document à faire » et « rapport de la semaine »,
+    discrètes : le document à faire ne sonne jamais (agenda et point du
+    matin), le rapport de la semaine s'annonce la veille."""
+    aujourdhui = maintenant.date()
+    sortie = []
+    docs = documents_crees(
+        dossier, depuis=aujourdhui - timedelta(days=AUTO_RETARD_MAX + 7))
+    brouillons = _brouillons_lies(dossier)
+    for besoin in besoins_non_regles(docs, elements, maintenant,
+                                     ignores):
+        rdv, sorte = besoin["rdv"], besoin["sorte"]
+        type_doc, titre = SORTES_DOCUMENT[sorte]
+        sortie.append({
+            "id": f"auto-doc-{rdv['id']}-{rdv['occurrence']}-{sorte}",
+            "genre": "echeance", "source": "document",
+            "titre": titre, "debut": besoin["jour"].isoformat(),
+            "journee_entiere": True, "duree_minutes": 0,
+            "lieu": rdv["lieu"], "client": rdv["client"],
+            "priorite": "normale", "important": False, "note": "",
+            "document": "", "rappels": [],
+            "repetition": None, "statut": "a_faire",
+            "origine": "automatique",
+            "brouillon_id": brouillons.get(
+                (type_doc, rdv["id"], rdv["occurrence"])) or "",
+            "occurrence": besoin["jour"].isoformat(),
+            "repete": False, "conflit": False,
+            "en_retard": besoin["jour"] < aujourdhui,
+            "type_document": type_doc, "sorte": sorte,
+            "rdv_id": rdv["id"], "rdv_occurrence": rdv["occurrence"],
+            "titre_rdv": rdv["titre"], "debut_rdv": rdv["debut"],
+            "journee_rdv": rdv["journee_entiere"],
+        })
+    if reglages.get("auto_rapport", True):
+        # Semaine en cours et semaine passée (en retard le lendemain de
+        # l'échéance) ; une semaine sans travail n'a pas de rapport dû.
+        for lundi in (_lundi(aujourdhui) - timedelta(days=7),
+                      _lundi(aujourdhui)):
+            jours = _travail_semaine(docs, elements, travaux_suivi,
+                                     lundi)
+            if not jours or _rapport_semaine_existe(docs, lundi):
+                continue
+            samedi = lundi + timedelta(days=5)
+            echeance = samedi if samedi in jours \
+                else lundi + timedelta(days=4)
+            sortie.append({
+                "id": f"auto-rapport-{lundi.isoformat()}",
+                "genre": "echeance", "source": "rapport-semaine",
+                "titre": "Rapport de la semaine à faire",
+                "debut": echeance.isoformat(), "journee_entiere": True,
+                "duree_minutes": 0, "lieu": "", "client": "",
+                "priorite": "normale", "important": False, "note": "",
+                "document": "", "rappels": _rappels_veille(reglages),
+                "repetition": None, "statut": "a_faire",
+                "origine": "automatique",
+                "occurrence": echeance.isoformat(),
+                "repete": False, "conflit": False,
+                "en_retard": echeance < aujourdhui,
+                "type_document": "rapport", "sorte": "rapport-semaine",
+                "semaine_debut": lundi.isoformat(),
+            })
+    return sortie
+
+
+def echeances_auto(dossier, maintenant=None, reglages=None,
+                   elements=None, ignores=None):
     maintenant = maintenant or maintenant_local()
     reglages = reglages or lire_reglages_alertes(dossier)
     aujourdhui = maintenant.date()
@@ -741,6 +1084,11 @@ def echeances_auto(dossier, maintenant=None, reglages=None):
                     # la certification vraiment expirée.
                     "conflit": False, "en_retard": expiration < aujourdhui,
                 })
+    if elements is None:
+        elements, ignores = _magasin_brut(dossier)
+    sortie.extend(echeances_documents_rapport(
+        dossier, elements, travaux, maintenant, reglages,
+        set(ignores or [])))
     for o in sortie:
         o["statut_affiche"] = "En retard" if o["en_retard"] else "À faire"
     return sortie
@@ -755,6 +1103,52 @@ def _client_nom(donnees):
 
 # ── magasin ─────────────────────────────────────────────────────────────────
 
+def _cle_titre(titre):
+    return " ".join(_sans_accents(str(titre)).split())
+
+
+def _proposition_rythme(magasin, element):
+    """Lot 18-4 B point 6 : même titre ajouté 3 fois au même rythme
+    (chaque semaine, ou une semaine sur deux) → proposer une seule
+    fois de le répéter. Repéré par le code, jamais par l'IA. Refusé ou
+    déjà proposé : plus jamais pour ce titre."""
+    if element["genre"] != "rendez-vous" or element.get("repetition"):
+        return None
+    cle = _cle_titre(element["titre"])
+    rythmes = magasin.setdefault("rythmes", {})
+    if cle in rythmes:
+        return None
+    memes = [e for e in magasin["elements"]
+             if _cle_titre(e["titre"]) == cle and e["statut"] != "annule"]
+    if any(e.get("repetition") for e in memes):
+        return None
+    jours = {date.fromisoformat(e["debut"][:10]): e["id"] for e in memes}
+    nouveau = date.fromisoformat(element["debut"][:10])
+    intervalle = None
+    for ecart, valeur in ((7, 1), (14, 2)):
+        pas = timedelta(days=ecart)
+        debut = fin = nouveau
+        while debut - pas in jours:
+            debut -= pas
+        while fin + pas in jours:
+            fin += pas
+        if (fin - debut).days >= 2 * ecart:
+            intervalle = valeur
+            break
+    if intervalle is None:
+        return None
+    rythmes[cle] = {"etat": "propose", "titre": element["titre"]}
+    return {
+        # La série part du dernier déjà noté : aucun jour en double.
+        "titre": element["titre"], "element_id": jours[fin],
+        "intervalle": intervalle,
+        "jour": JOURS_FR[nouveau.weekday()],
+        "prochaines_dates": [
+            date_complete_fr(fin + timedelta(
+                days=7 * intervalle * i)) for i in (1, 2, 3)],
+    }
+
+
 class Agenda:
     def __init__(self, dossier):
         self.dossier = dossier
@@ -768,7 +1162,8 @@ class Agenda:
                 brut = json.load(f)
         except FileNotFoundError:
             return {"version": 1, "elements": [], "reprise": {},
-                    "illisibles": []}
+                    "illisibles": [], "documents_ignores": [],
+                    "rythmes": {}}
         except OSError as e:
             # Occupé (antivirus, autre écriture) : le fichier est bon, on
             # n'y touche pas.
@@ -807,7 +1202,11 @@ class Agenda:
             elements.append(element)
         return {"version": 1, "elements": elements,
                 "reprise": brut.get("reprise") or {},
-                "illisibles": illisibles}
+                "illisibles": illisibles,
+                "documents_ignores": [str(i) for i in
+                                      brut.get("documents_ignores") or []],
+                "rythmes": brut.get("rythmes")
+                if isinstance(brut.get("rythmes"), dict) else {}}
 
     def _modifier(self, changement):
         with verrou_fichier(self.chemin):
@@ -911,7 +1310,9 @@ class Agenda:
         if isinstance(fin, date) and not isinstance(fin, datetime):
             fin = datetime.combine(fin, heure(0, 0)).astimezone()
         occurrences = []
-        for element in self.elements():
+        self.reprendre_anciens()
+        magasin = self._lire()
+        for element in magasin["elements"]:
             occurrences.extend(occurrences_element(element, debut, fin))
         # Tâches datées (taches.json, anciens chemins) : échéances aussi.
         for tache in self._taches_datees():
@@ -935,7 +1336,9 @@ class Agenda:
                                    else quand).isoformat(),
                     "repete": False,
                 })
-        for auto in echeances_auto(self.dossier, maintenant):
+        for auto in echeances_auto(self.dossier, maintenant,
+                                   elements=magasin["elements"],
+                                   ignores=magasin["documents_ignores"]):
             quand = date.fromisoformat(auto["debut"])
             if debut.date() <= quand < fin.date() + timedelta(days=1):
                 occurrences.append(auto)
@@ -1007,6 +1410,9 @@ class Agenda:
                 element = valider_element(brut, reglages["rappels_defaut"])
                 elements.append(element)
                 self.retour = {"cree": element["id"]}
+                proposition = _proposition_rythme(magasin, element)
+                if proposition:
+                    self.retour["proposition_rythme"] = proposition
                 return element
             self.retour = {"avant": copy.deepcopy(existant)}
             premiere = occurrence and existant.get("repetition") \
@@ -1048,7 +1454,8 @@ class Agenda:
                 champs = [c for c in (
                     "titre", "debut", "lieu", "client", "priorite",
                     "important", "note", "document", "statut",
-                    "duree_minutes", "rappels", "journee_entiere")
+                    "duree_minutes", "rappels", "journee_entiere",
+                    "type_rdv", "rapport_demande")
                     if brut.get(c) is not None]
                 controle = valider_element(
                     {c: brut[c] for c in champs},
@@ -1068,7 +1475,8 @@ class Agenda:
             nouveau_brut = dict(existant)
             existant["repetition"] = {
                 "frequence": existant["repetition"]["frequence"],
-                "fin": veille}
+                "fin": veille,
+                "intervalle": existant["repetition"].get("intervalle", 1)}
             existant["exceptions"] = anciens_exceptions
             nouveau_brut.pop("id", None)
             ecart = timedelta(0)
@@ -1136,10 +1544,33 @@ class Agenda:
                       - timedelta(days=1)).isoformat()
             existant["repetition"] = {
                 "frequence": existant["repetition"]["frequence"],
-                "fin": veille}
+                "fin": veille,
+                "intervalle": existant["repetition"].get("intervalle", 1)}
             existant["exceptions"] = {
                 k: v for k, v in (existant.get("exceptions") or {}).items()
                 if k < occurrence}
+            return True
+        return self._modifier(changement)
+
+    def pas_besoin(self, element_id, occurrence, sorte):
+        """« Pas besoin » sur une échéance document : elle ne revient
+        plus pour ce rendez-vous (le rendez-vous lui-même ne bouge pas)."""
+        if sorte not in SORTES_DOCUMENT:
+            raise ErreurAgenda("document inconnu")
+        cle = f"{element_id}|{occurrence}|{sorte}"
+
+        def changement(magasin):
+            ignores = magasin.setdefault("documents_ignores", [])
+            if cle not in ignores:
+                ignores.append(cle)
+            return True
+        return self._modifier(changement)
+
+    def rythme_refuser(self, titre):
+        """Refus de la proposition de rythme : plus jamais ce titre."""
+        def changement(magasin):
+            magasin.setdefault("rythmes", {})[_cle_titre(titre)] = {
+                "etat": "refuse", "titre": str(titre)}
             return True
         return self._modifier(changement)
 
@@ -1204,7 +1635,8 @@ def _purger_propositions(dossier):
 
 # Ce que SAM peut remplir ; date, identifiant et statut viennent du code.
 CHAMPS_SAM = ("genre", "titre", "lieu", "client", "priorite", "important",
-              "note", "document", "duree_minutes", "rappels", "repetition")
+              "note", "document", "duree_minutes", "rappels", "repetition",
+              "type_rdv", "rapport_demande")
 
 
 def _champs_sam(brut):
@@ -1222,6 +1654,74 @@ def _numero_proposition(dossier):
                 _dossier_propositions(dossier), numero + ".json")):
             return numero
     raise ErreurAgenda("proposition impossible, réessaie")
+
+
+def _libelle_rythme(element):
+    repetition = element.get("repetition")
+    if not repetition:
+        return ""
+    jour = JOURS_FR[date.fromisoformat(element["debut"][:10]).weekday()]
+    if repetition["frequence"] == "semaine":
+        intervalle = repetition.get("intervalle", 1)
+        if intervalle == 1:
+            return f"chaque {jour}"
+        if intervalle == 2:
+            return f"un {jour} sur deux"
+        return f"un {jour} toutes les {intervalle} semaines"
+    return {"jour": "chaque jour", "mois": "chaque mois",
+            "annee": "chaque année"}[repetition["frequence"]]
+
+
+def _prochaines_dates(element, nombre=3):
+    debut = _lire_debut(element["debut"], element["journee_entiere"])
+    repetition = element.get("repetition")
+    dates = []
+    for k in range(nombre):
+        quand = _occurrence_suivante(
+            debut, k, repetition["frequence"],
+            repetition.get("intervalle", 1)) if repetition else debut
+        dates.append(date_complete_fr(quand, element["journee_entiere"]))
+    return dates
+
+
+def _rythme_texte(texte, maintenant):
+    """« chaque mardi à 10 h », « un samedi sur deux à partir du
+    9 janvier » → (champs de début, répétition) calculés par le code.
+    Sans samedi de départ connu : DateFloue, SAM demande. Rend None si
+    le texte n'est pas un rythme."""
+    bas = " ".join(_sans_accents(str(texte)).split())
+    jours = "|".join(JOURS_FR)
+    m = re.fullmatch(rf"(?:chaque|tous les)\s+({jours})s?\b\s*(.*)", bas)
+    if m:
+        jour, reste = m.group(1), m.group(2).strip()
+        champs = debut_depuis_texte(f"{jour} {reste}".strip(), maintenant)
+        return champs, {"frequence": "semaine", "fin": "", "intervalle": 1}
+    m = re.fullmatch(rf"(?:un|une)\s+({jours})\s+sur\s+deux\b\s*(.*)", bas)
+    if m:
+        jour, reste = m.group(1), m.group(2).strip()
+        depart = re.search(
+            r"(?:a partir (?:du|de|des)|des le|debut le|premier le)\s+(.+)$",
+            reste)
+        if not depart:
+            # Quel samedi commencer ? Le code ne devine pas la semaine.
+            ecart = (JOURS_FR.index(jour) - maintenant.weekday()) % 7
+            premier = maintenant.date() + timedelta(days=ecart or 7)
+            raise DateFloue(
+                f"un {jour} sur deux, d'accord — mais quel {jour} "
+                f"commencer : le {date_complete_fr(premier)} ou le "
+                f"{date_complete_fr(premier + timedelta(days=7))} ?")
+        texte_depart = depart.group(1)
+        if not re.search(r"\d\s*(?:h|:)|\bmidi\b", texte_depart):
+            # « un samedi sur deux à 10 h à partir du 9 » : garder l'heure.
+            texte_depart += " " + reste[:depart.start()].strip()
+        champs = debut_depuis_texte(texte_depart.strip(), maintenant)
+        debut_jour = date.fromisoformat(champs["debut"][:10])
+        if JOURS_FR[debut_jour.weekday()] != jour:
+            raise DateFloue(
+                f"le {date_complete_fr(debut_jour)} n'est pas un {jour} : "
+                f"quel {jour} commencer ?")
+        return champs, {"frequence": "semaine", "fin": "", "intervalle": 2}
+    return None
 
 
 def proposer(dossier, brut, maintenant=None):
@@ -1243,9 +1743,16 @@ def proposer(dossier, brut, maintenant=None):
             cible = _trouver(agenda, brut)
             _viser(agenda, cible, brut, carte, maintenant)
         if brut.get("quand_texte"):
-            changes.update(debut_depuis_texte(
-                str(brut["quand_texte"]), maintenant,
-                carte["visee"] if cible else None))
+            rythme = _rythme_texte(str(brut["quand_texte"]), maintenant) \
+                if not cible else None
+            if rythme:
+                champs, repetition = rythme
+                changes.update(champs)
+                changes["repetition"] = repetition
+            else:
+                changes.update(debut_depuis_texte(
+                    str(brut["quand_texte"]), maintenant,
+                    carte["visee"] if cible else None))
         elif action != "modifier":
             raise DateFloue("quel jour, et à quelle heure ?")
         if cible:
@@ -1262,10 +1769,25 @@ def proposer(dossier, brut, maintenant=None):
         carte["element"] = element
         carte["date_complete"] = date_complete_fr(
             element["debut"], element["journee_entiere"])
+        # Lot 18-4 B : la carte montre le rythme et les 3 prochaines
+        # dates, le type et le rapport demandé — calculés par le code.
+        carte["rythme"] = _libelle_rythme(element)
+        carte["prochaines_dates"] = _prochaines_dates(element) \
+            if element.get("repetition") else []
+        details = ""
+        if element.get("type_rdv") in ("intervention", "visite"):
+            details += " — " + ("Intervention"
+                                if element["type_rdv"] == "intervention"
+                                else "Visite")
+            if element.get("rapport_demande"):
+                details += ", rapport demandé"
+        if carte["rythme"]:
+            details += f" — {carte['rythme']}"
         carte["resume"] = (
             ("Ajouter" if action == "ajouter" else
              "Reporter" if action == "reporter" else "Modifier")
             + f" : {element['titre']} — {carte['date_complete']}"
+            + details
             + (_texte_portee(cible, carte["portee"]) if cible else ""))
     elif action == "supprimer":
         cible = _trouver(agenda, brut)
@@ -1412,9 +1934,14 @@ def appliquer_proposition(dossier, numero, corrections=None):
             element.update({k: v for k, v in corrections.items()
                             if k in ("titre", "debut", "lieu", "client",
                                      "note", "genre", "duree_minutes",
-                                     "journee_entiere")})
+                                     "journee_entiere", "type_rdv",
+                                     "rapport_demande")})
         resultat = agenda.ecrire(element, carte.get("occurrence"),
                                  carte.get("portee") or "tous")
+        if agenda.retour.get("proposition_rythme"):
+            resultat = {"element": resultat,
+                        "proposition_rythme":
+                            agenda.retour["proposition_rythme"]}
     elif action == "supprimer":
         agenda.supprimer(carte["element_id"], carte.get("occurrence"),
                          carte.get("portee") or "tous")
@@ -1509,6 +2036,18 @@ def main(argv=None):
             sortie = appliquer_proposition(
                 dossier, str(brut.get("numero") or ""),
                 brut.get("corrections"))
+        elif args.commande == "pas-besoin":
+            if not _preuve_ecran(dossier):
+                raise ErreurAgenda("réservé à l'écran")
+            agenda.pas_besoin(str(brut.get("element_id") or ""),
+                              str(brut.get("occurrence") or ""),
+                              str(brut.get("sorte") or ""))
+            sortie = {"pas_besoin": True}
+        elif args.commande == "rythme-refuser":
+            if not _preuve_ecran(dossier):
+                raise ErreurAgenda("réservé à l'écran")
+            agenda.rythme_refuser(str(brut.get("titre") or ""))
+            sortie = {"refuse": True}
         elif args.commande == "point-matin":
             sortie = agenda.du_jour_et_semaine()
         else:

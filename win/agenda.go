@@ -26,6 +26,7 @@ import (
 
 var commandesAgenda = map[string]bool{
 	"lister": true, "ecrire": true, "supprimer": true, "restaurer": true,
+	"pas-besoin": true, "rythme-refuser": true,
 }
 
 var commandesNotes = map[string]bool{

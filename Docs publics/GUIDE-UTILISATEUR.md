@@ -860,3 +860,38 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   dossier** si besoin). Le nouveau fichier arrive dans le dossier de
   MarexGen, ton fichier d'origine ne bouge pas. PDF vers Word : la
   mise en page peut changer, relis le résultat.
+
+## Agenda, rapport de la semaine et bilan (lot 18-4 B)
+
+- **Mémoire** s'ouvre en pleine page comme l'Agenda (onglets Mémoire,
+  Contexte, Corpus) ; en fenêtre compacte, elle reste un volet.
+- **Une semaine sur deux** : dans un rendez-vous répété chaque semaine,
+  choisis le rythme **Chaque semaine** ou **Une semaine sur deux** — la
+  date de début fixe la bonne semaine. À SAM, dis « chaque mardi » ou
+  « un samedi sur deux » : il te montre le rythme et les 3 prochaines
+  dates, et te demande quel samedi commencer s'il ne le sait pas.
+- **Sans heure = journée entière** : pas de sonnerie à une heure
+  inventée, seulement le rappel de la veille et le point du matin.
+- **Type de rendez-vous** : Autre, Intervention ou Visite, avec la case
+  **Rapport demandé** si besoin. Quand le rendez-vous est passé, une
+  échéance discrète apparaît dans l'agenda (« Fiche d'intervention à
+  faire », « Rapport de visite à faire », et « Rapport d'intervention
+  à faire » si la case est cochée) : un clic ouvre le document déjà prérempli, **Pas
+  besoin** la retire, et elle disparaît toute seule quand le document
+  existe. Aucune heure ne t'est imposée.
+- **Rapport de la semaine** : « rapport hebdomadaire » et « rapport de
+  semaine », c'est le même document, un par semaine. L'échéance tombe
+  le dernier jour travaillé (samedi si ton agenda a du travail ce
+  samedi-là, par exemple un élément nommé « Travail », sinon vendredi ; case à couper dans Réglages > Alertes). **Préparer** —
+  sur l'échéance, dans Documents, ou en le demandant à SAM — rassemble
+  ta semaine dans un brouillon : fiches, visites, suivi, rendez-vous
+  de travail, tâches faites qui citent un client, sans doublon et sans tes rendez-vous
+  personnels. Chaque ligne montre sa source à l'écran (jamais sur le
+  document imprimé) ; ce que tu as écrit à la main n'est jamais
+  remplacé.
+- **Bilan pour la direction** : bouton **Bilan** dans le Suivi annuel,
+  ou demande à SAM. Mois au choix, trimestre, année ou deux dates : une page A4
+  en Word et PDF, avec les chiffres du suivi.
+- Si tu ajoutes 3 fois le même rendez-vous au même rythme, SAM te
+  propose une seule fois de le répéter. Si tu dis non, il ne te le
+  reproposera plus pour ce titre.
