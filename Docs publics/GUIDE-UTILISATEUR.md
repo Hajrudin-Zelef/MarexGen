@@ -733,6 +733,14 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   ajoute une autre. Hors formule, Ctrl + clic choisit des cases séparées.
   Tirer le petit carré d'une sélection **recopie** ou continue une série ; le
   bouton qui apparaît ensuite permet de changer d'avis.
+- **Fichiers du Tableur** : les boutons du haut sont repliés au départ, un
+  clic sur un onglet les ouvre. **Fichier > Ouvrir un fichier** travaille
+  directement sur un Excel du PC ; au premier enregistrement, MarexGen demande
+  s'il faut écrire dans ce fichier et garde une sauvegarde de l'ancien dans
+  `data/documents/tableurs/sauvegardes/`. Si le fichier contient des éléments
+  non gérés (graphiques, tableaux croisés), une copie est proposée. **Fermer**
+  demande s'il faut sauvegarder ; **Supprimer** met le fichier dans la
+  corbeille de Windows. Un classeur fermé ne revient pas au démarrage.
 - **Tableur** (**Documents > Tableur**) : un vrai tableur sans Microsoft Excel.
   En haut, un **ruban** comme dans les logiciels de bureau : onglets
   Fichier, Accueil, Insertion, Formules, Données, Affichage, boutons

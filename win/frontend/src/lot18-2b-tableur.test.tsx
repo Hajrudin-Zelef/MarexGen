@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 function rendre(props: Partial<Parameters<typeof Tableur>[0]> = {}) {
-  return render(
+  const vue = render(
     <Tableur
       visible
       surDemanderSam={vi.fn()}
@@ -34,6 +34,9 @@ function rendre(props: Partial<Parameters<typeof Tableur>[0]> = {}) {
       {...props}
     />,
   )
+  // Ruban replié au départ : ces essais portent sur ses boutons.
+  fireEvent.click(screen.getByRole('button', { name: /Afficher les boutons/ }))
+  return vue
 }
 
 describe('volet Tableur', () => {

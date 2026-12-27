@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -22,7 +23,8 @@ var commandesTableur = map[string]bool{
 	"liste": true, "ouvrir": true, "enregistrer": true,
 	"exporter-pdf": true, "csv-lire": true, "csv-ecrire": true,
 	"brouillon-ecrire": true, "brouillon-lire": true,
-	"brouillon-supprimer": true,
+	"brouillon-supprimer":  true,
+	"enregistrer-original": true, "supprimer": true,
 }
 
 func (a *App) executerTableur(stdin []byte, args ...string) (map[string]any, error) {
@@ -81,6 +83,20 @@ func (a *App) TableurOutil(commande string, donnees map[string]any) map[string]a
 	}
 	a.assurerDossiersDocuments()
 	_ = os.MkdirAll(filepath.Join(a.dossierApp, "documents", "tableurs"), 0o755)
+	if commande == "enregistrer-original" {
+		// Le chemin vient du sélecteur Windows, jamais de l'écran.
+		id, _ := donnees["origine"].(string)
+		chemin, ok := a.originauxTableur.Load(id)
+		if !ok {
+			return map[string]any{"erreur": "Fichier d'origine perdu de vue : rouvre-le, ou enregistre une copie."}
+		}
+		copie := make(map[string]any, len(donnees)+1)
+		for cle, valeur := range donnees {
+			copie[cle] = valeur
+		}
+		copie["chemin"] = chemin
+		donnees = copie
+	}
 	var stdin []byte
 	if donnees != nil {
 		stdin, _ = json.Marshal(donnees)
@@ -115,9 +131,9 @@ func (a *App) TableurOutil(commande string, donnees map[string]any) map[string]a
 	return rep
 }
 
-// TableurOuvrirPC : sélecteur Windows, puis lecture d'une copie par le
-// service (l'original n'est jamais touché ; avertissements rendus avant
-// ouverture dans le volet).
+// TableurOuvrirPC : sélecteur Windows, puis lecture par le service. L'écran
+// reçoit un identifiant, pas le droit d'écrire où il veut : l'original n'est
+// réécrit que par « enregistrer-original », après accord de l'utilisateur.
 func (a *App) TableurOuvrirPC() map[string]any {
 	if a.dialogueDocument == nil {
 		return map[string]any{"erreur": "sélecteur de fichier indisponible"}
@@ -131,5 +147,10 @@ func (a *App) TableurOuvrirPC() map[string]any {
 	}
 	brut, _ := json.Marshal(map[string]any{"chemin": chemin, "copie": true})
 	rep, _ := a.executerTableur(brut, "ouvrir")
+	if ok, _ := rep["reinscriptible"].(bool); ok {
+		id := strconv.FormatInt(time.Now().UnixNano(), 36)
+		a.originauxTableur.Store(id, chemin)
+		rep["origine"] = id
+	}
 	return rep
 }

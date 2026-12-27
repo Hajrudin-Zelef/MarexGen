@@ -72,6 +72,7 @@ describe('à l’écran', () => {
     vi.clearAllMocks(); localStorage.clear()
     vi.mocked(app.TableurOutil).mockResolvedValue({}); vi.mocked(app.IconeFichier).mockResolvedValue('')
     render(<Tableur visible surDemanderSam={() => true} propositionSam={null} surPropositionSamTraitee={vi.fn()} surCreerDevis={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: /Afficher les boutons/ }))
   })
   afterEach(cleanup)
 

@@ -38,9 +38,9 @@ import {
 } from '../../tableurOutils'
 import { accepteTexte, estTrait, formeDe, GALERIE } from '../../tableurFormes'
 import {
-  AssistantFonction, Choix, ColonneSam, Deroulant, FenetreImpression, Icone, IconeBordure, PaletteCouleurs,
+  AssistantFonction, Choix, ColonneSam, Question, Deroulant, FenetreImpression, Icone, IconeBordure, PaletteCouleurs,
   PanneauVerification, ReglagesEchelle,
-  type EtatFonction, type EtatSam,
+  type EtatFonction, type EtatSam, type QuestionProps,
 } from './TableurPanneaux'
 import IconeFichier from '../IconeFichier'
 import './tableur.css'
@@ -67,6 +67,9 @@ const LARGEUR_ENTETE = 46
 // Un seul brouillon, toujours le même : repris après une fermeture brutale.
 const ID_BROUILLON = 'volet-tableur'
 
+interface Courant { nom: string; chemin?: string; annee?: number; origine?: string; empreinte?: string; pertes?: string[]; accord?: boolean }
+const estVierge = (c: Classeur): boolean => c.feuilles.every((f) =>
+  !f.dessins?.length && !f.dessinsInconnus?.length && Object.values(f.cellules).every((x) => !x.f && !x.f_excel && !x.note && (x.v ?? '') === ''))
 function cloner<T>(v: T): T {
   // Les textes sont partagés, pas recopiés : 100 annulations avec des images
   // ne remplissent pas la mémoire.
@@ -177,7 +180,13 @@ export default function Tableur({
   const [plein, setPlein] = useState(false)
   const [fichiers, setFichiers] = useState<any[]>([])
   const [listeOuverte, setListeOuverte] = useState(false)
-  const [attentePC, setAttentePC] = useState<any>(null)
+  // Fichier dans lequel « Enregistrer » écrit : classeur de MarexGen, ou original du PC.
+  const [courant, setCourant] = useState<Courant | null>(null)
+  // Contenu au dernier enregistrement : dit s'il reste quelque chose à sauvegarder.
+  const sauve = useRef<Feuille[] | null>(null)
+  const [question, setQuestion] = useState<(Omit<QuestionProps, 'surReponse'> & { repondre: (r: string | null) => void }) | null>(null)
+  const poser = (q: Omit<QuestionProps, 'surReponse'>): Promise<string | null> =>
+    new Promise((ok) => setQuestion({ ...q, repondre: (x) => { setQuestion(null); ok(x) } }))
   const [recherche, setRecherche] = useState('')
   const [remplacement, setRemplacement] = useState('')
   const [modeleChoisi, setModeleChoisi] = useState('')
@@ -418,11 +427,19 @@ export default function Tableur({
     })()
   }, [visible])
 
+  // Un ordre après l'autre : une écriture en retard ne ressuscite pas un
+  // brouillon supprimé.
+  const fileBrouillon = useRef<Promise<unknown>>(Promise.resolve())
+  const ecrireBrouillon = (commande: string, donnees: Record<string, unknown>) => {
+    fileBrouillon.current = fileBrouillon.current.then(() => app.TableurOutil(commande, donnees)).catch(() => {})
+  }
   useEffect(() => {
     if (!brouillonPret.current) return
     window.clearTimeout(minuteurBrouillon.current)
     minuteurBrouillon.current = window.setTimeout(() => {
-      void app.TableurOutil('brouillon-ecrire', { id: ID_BROUILLON, classeur, nom })
+      // Classeur vide : rien à reprendre au prochain démarrage.
+      if (estVierge(classeur)) ecrireBrouillon('brouillon-supprimer', { id: ID_BROUILLON })
+      else ecrireBrouillon('brouillon-ecrire', { id: ID_BROUILLON, classeur, nom })
     }, 900)
   }, [classeur, nom])
 
@@ -826,14 +843,37 @@ export default function Tableur({
       }
     return copie
   }
-  const enregistrer = async (format: 'xlsx' | 'csv' | 'pdf', pageForcee?: { html: string; marge: number }) => {
+  const enregistrer = async (format: 'xlsx' | 'csv' | 'pdf', pageForcee?: { html: string; marge: number }): Promise<boolean> => {
     // Dessin Excel non affichable : signalé AVANT l'enregistrement, jamais
     // perdu en silence.
     const inconnus = classeur.feuilles.flatMap((f) => (f.dessinsInconnus ?? []).map((x) => `${f.nom} : ${x}`))
     let confirmerDessinsInconnus = false
     if (format === 'xlsx' && inconnus.length) {
-      if (!window.confirm(`Ce classeur contient des dessins que MarexGen ne sait pas afficher :\n${inconnus.join('\n')}\nIls ne seront pas dans le fichier enregistré. Continuer quand même ?`)) return
+      if (!window.confirm(`Ce classeur contient des dessins que MarexGen ne sait pas afficher :\n${inconnus.join('\n')}\nIls ne seront pas dans le fichier enregistré. Continuer quand même ?`)) return false
       confirmerDessinsInconnus = true
+    }
+    // Même nom que le fichier ouvert : c'est lui que l'on met à jour.
+    let cible = format === 'xlsx' && courant?.nom === nom ? courant : null
+    if (cible?.origine && !cible.accord) {
+      const rep = await poser({
+        titre: 'Enregistrer dans ton fichier du PC ?',
+        texte: `« ${nom}.xlsx » sera remplacé par ta nouvelle version. Une sauvegarde de l’ancien est gardée dans data/documents/tableurs/sauvegardes.`,
+        liste: cible.pertes?.map((x) => `Ne sera pas gardé : ${x}`), sinon: 'Non : une copie sera enregistrée dans MarexGen.',
+      })
+      if (!rep) return false
+      if (rep === 'non') { cible = null; setCourant(null) }
+    }
+    if (cible?.origine) {
+      setOccupe(true)
+      const r = await app.TableurOutil('enregistrer-original', {
+        origine: cible.origine, empreinte: cible.empreinte, premiere: !cible.accord, classeur: classeurPourFichier(), confirmerDessinsInconnus,
+      })
+      setOccupe(false)
+      if (r.erreur) { setMessage(r.erreur); return false }
+      sauve.current = classeur.feuilles
+      setCourant({ ...cible, empreinte: r.empreinte, accord: true })
+      setMessage(`Enregistré dans ton fichier « ${r.nom} ».`)
+      return true
     }
     setOccupe(true)
     const commande =
@@ -847,7 +887,7 @@ export default function Tableur({
           format: pageNorm.format, orientation: pageNorm.orientation, ...pageForcee,
         }
       : {}
-    let r = await app.TableurOutil(commande, { nom, classeur: classeurPourFichier(), confirmerDessinsInconnus, ...pdf })
+    let r = await app.TableurOutil(commande, { nom, classeur: classeurPourFichier(), confirmerDessinsInconnus, ...pdf, ...(cible?.chemin && { ecraser: true, annee: cible.annee }) })
     if (r.erreur && /existe|écraser/i.test(String(r.erreur))) {
       if (window.confirm(`${r.erreur}\nÉcraser le fichier existant ?`))
         r = await app.TableurOutil(commande, {
@@ -857,10 +897,67 @@ export default function Tableur({
     setOccupe(false)
     if (r.erreur) setMessage(r.erreur)
     else {
+      if (format === 'xlsx') {
+        sauve.current = classeur.feuilles
+        setCourant({ nom, chemin: r.chemin, annee: r.annee })
+      }
       setMessage(r.note ?? `Enregistré : ${r.fichier?.nom ?? nom} (data/documents/tableurs/).`)
       const f = r.fichier_pdf ?? r.fichier
       if (format === 'pdf' && f && surLireDocument) surLireDocument(f)
     }
+    return !r.erreur
+  }
+
+  // ── ouvrir, fermer, supprimer ────────────────────────────────────────
+  /** Remplace le classeur affiché ; l'historique repart de zéro. */
+  const charger = (c: Classeur, nouveauNom: string, fichier: Courant | null) => {
+    passe.current = []
+    futur.current = []
+    sauve.current = c.feuilles
+    setClasseur(c)
+    setNom(nouveauNom)
+    setCourant(fichier)
+    setModeleChoisi('')
+    setProposition(null)
+    setDessinSel(null)
+    majEdition(null)
+    setSel({ c: 1, l: 1 })
+    setAncre({ c: 1, l: 1 })
+  }
+  /** « Sauvegarder ? » seulement s'il y a quelque chose à perdre. */
+  const peutQuitter = async (): Promise<boolean> => {
+    if (estVierge(classeur) || sauve.current === classeur.feuilles) return true
+    const rep = await poser({ titre: `Sauvegarder « ${nom} » ?`, texte: 'Ce classeur a des changements qui ne sont pas enregistrés.', sinon: 'Non : ces changements seront perdus.' })
+    if (!rep) return false
+    return rep === 'non' || enregistrer('xlsx')
+  }
+  const vider = () => {
+    window.clearTimeout(minuteurBrouillon.current)
+    ecrireBrouillon('brouillon-supprimer', { id: ID_BROUILLON })
+    charger(classeurVide(), 'Classeur sans titre', null)
+  }
+  const fermerClasseur = async () => {
+    if (!(await peutQuitter())) return
+    vider()
+    setMessage('Classeur fermé.')
+  }
+  const supprimerClasseur = async (f?: { nom: string; chemin?: string }) => {
+    const cible = f ?? { nom, chemin: courant?.chemin }
+    if (!f && !cible.chemin && estVierge(classeur)) return setMessage('Il n’y a rien à supprimer.')
+    const rep = await poser({
+      titre: `Supprimer « ${cible.nom} » ?`, danger: true,
+      texte: cible.chemin ? 'Attention : le fichier sera retiré de MarexGen et mis dans la corbeille de Windows.'
+        : courant?.origine ? 'Attention : tes changements seront perdus. Ton fichier du PC n’est pas supprimé.'
+          : 'Attention : ce classeur n’a jamais été enregistré. Il sera perdu pour de bon.',
+    })
+    if (rep !== 'oui') return
+    if (cible.chemin) {
+      const r = await app.TableurOutil('supprimer', { chemin: cible.chemin })
+      if (r.erreur) return setMessage(r.erreur)
+      setFichiers((liste) => liste.filter((x) => x.chemin !== cible.chemin))
+    }
+    if (!f || f.chemin === courant?.chemin) vider()
+    setMessage(`« ${cible.nom} » est supprimé.`)
   }
   const ouvrirListe = async () => {
     const r = await app.TableurOutil('liste', {})
@@ -869,30 +966,34 @@ export default function Tableur({
     if (r.erreur) setMessage(r.erreur)
   }
   const ouvrirFichier = async (f: any) => {
-    setOccupe(true)
-    const r = await app.TableurOutil('ouvrir', {
-      chemin: f.chemin ?? f.relatif ?? f.nom,
-      nom: f.nom,
-    })
-    setOccupe(false)
     setListeOuverte(false)
+    if (!(await peutQuitter())) return
+    setOccupe(true)
+    const r = await app.TableurOutil('ouvrir', { chemin: f.chemin ?? f.relatif ?? f.nom, nom: f.nom })
+    setOccupe(false)
     if (r.erreur) setMessage(r.erreur)
     else if (r.classeur) {
-      appliquer(r.classeur)
-      setModeleChoisi('')
-      setNom(String(f.nom ?? 'Classeur').replace(/\.(xlsx|csv)$/i, ''))
-      setMessage(
-        (r.avertissements ?? []).join(' ') ||
-          'Classeur ouvert. Le suivi annuel exporté s’ouvre ici aussi.',
-      )
+      const court = String(f.nom ?? 'Classeur').replace(/\.(xlsx|csv)$/i, '')
+      charger(r.classeur, court, /\.csv$/i.test(String(f.nom)) ? null : { nom: court, chemin: f.chemin, annee: f.annee })
+      setMessage((r.avertissements ?? []).join(' ') || 'Classeur ouvert.')
     }
   }
   const ouvrirPC = async () => {
     setOccupe(true)
     const r = await app.TableurOuvrirPC()
     setOccupe(false)
-    if (r.erreur) setMessage(r.erreur)
-    else if (r.classeur) setAttentePC(r) // avertissements montrés avant ouverture
+    if (r.erreur) return setMessage(r.erreur)
+    if (!r.classeur) return
+    const pertes: string[] = r.avertissements ?? []
+    if (pertes.length && await poser({
+      titre: 'Une partie de ce fichier ne sera pas gardée', liste: pertes, oui: 'Ouvrir une copie', non: 'Annuler',
+      texte: 'Tu peux travailler sur une copie. Ton fichier du PC restera intact.',
+    }) !== 'oui') return
+    if (!(await peutQuitter())) return
+    const court = String(r.nom ?? 'Classeur').replace(/\.(xlsx|csv)$/i, '')
+    const direct = !!r.origine && !pertes.length
+    charger(r.classeur, direct ? court : `${court} (copie)`, direct ? { nom: court, origine: r.origine, empreinte: r.empreinte, pertes: r.pertes } : null)
+    setMessage(direct ? `« ${r.nom} » est ouvert.` : 'Copie ouverte. Ton fichier du PC n’a pas été touché.')
   }
 
   // Correction 9 (affichage seulement) : largeur ajustée au contenu.
@@ -957,15 +1058,11 @@ export default function Tableur({
     })
   }
 
-  const nouveau = (idModele?: string) => {
+  const nouveau = async (idModele?: string) => {
+    if (!(await peutQuitter())) return
     const modele = modeles().find((m) => m.id === idModele)
+    charger(modele ? ajusterLargeursModele(cloner(modele.classeur)) : classeurVide(), modele ? modele.nom : 'Classeur sans titre', null)
     setModeleChoisi(modele ? modele.id : '')
-    appliquer(
-      modele ? ajusterLargeursModele(cloner(modele.classeur)) : classeurVide(),
-    )
-    setNom(modele ? modele.nom : 'Classeur sans titre')
-    setSel({ c: 1, l: 1 })
-    setAncre({ c: 1, l: 1 })
   }
 
   const demanderSam = (demande: string) => {
@@ -1414,7 +1511,7 @@ export default function Tableur({
 
   // ── ruban ────────────────────────────────────────────────────────────
   const [onglet, setOnglet] = useState('Accueil')
-  const [rubanReplie, setRubanReplie] = useState(false)
+  const [rubanReplie, setRubanReplie] = useState(true)
   const [menuRepli, setMenuRepli] = useState(false)
   const [largeurRuban, setLargeurRuban] = useState(1600)
   const rubanRef = useRef<HTMLDivElement>(null)
@@ -1429,7 +1526,8 @@ export default function Tableur({
   const page = feuille.page ?? {}
   const niveauxZoom = [...new Set([0.5, 0.75, 1, 1.25, 1.5, 2, zoom])].sort((a, b) => a - b)
   const commandes: Record<string, { libelle: string; icone: string; clic: () => void }> = {
-    nouveau: { libelle: 'Nouveau', icone: 'nouveau', clic: () => nouveau() },
+    nouveau: { libelle: 'Nouveau', icone: 'nouveau', clic: () => void nouveau() },
+    fermer: { libelle: 'Fermer le classeur', icone: 'fermer', clic: () => void fermerClasseur() },
     ouvrir: { libelle: 'Ouvrir', icone: 'ouvrir', clic: () => void ouvrirListe() },
     enregistrer: { libelle: 'Enregistrer', icone: 'enregistrer', clic: () => void enregistrer('xlsx') },
     annuler: { libelle: 'Annuler', icone: 'annuler', clic: annuler },
@@ -1492,16 +1590,18 @@ export default function Tableur({
   }
   const groupes: Record<string, Array<{ nom: string; largeur: number; largeurCompacte?: number; contenu: React.ReactNode }>> = {
     Fichier: [
-      { nom: 'Nouveau', largeur: 292, largeurCompacte: 187, contenu: <div className="ruban-ligne">
-        {Grand({ libelle: 'Nouveau classeur vide', icone: 'nouveau', aide: 'Commencer un classeur vide', clic: () => nouveau() })}
+      { nom: 'Nouveau et ouvrir', largeur: 380, largeurCompacte: 240, contenu: <div className="ruban-ligne">
+        {Grand({ libelle: 'Nouveau classeur vide', icone: 'nouveau', aide: 'Commencer un classeur vide', clic: () => void nouveau() })}
+        {Grand({ libelle: 'Ouvrir depuis le PC…', texteVisible: 'Ouvrir un fichier', icone: 'ouvrir', aide: 'Ouvrir un fichier Excel ou CSV de ton ordinateur et travailler dessus', clic: () => void ouvrirPC(), desactive: occupe })}
         <label className="ruban-choix">Modèles tout prêts
-          <select aria-label="Nouveau classeur" value={modeleChoisi} onChange={(e) => e.target.value && nouveau(e.target.value === 'vide' ? undefined : e.target.value)}>
+          <select aria-label="Nouveau classeur" value={modeleChoisi} onChange={(e) => e.target.value && void nouveau(e.target.value === 'vide' ? undefined : e.target.value)}>
             <option value="" disabled>Choisir un modèle…</option><option value="vide">Classeur vide</option>
             {modeles().map((m) => <option key={m.id} value={m.id}>{m.nom}</option>)}
           </select></label></div> },
-      { nom: 'Ouvrir', largeur: 212, largeurCompacte: 53, contenu: Pile([
-        { libelle: 'Ouvrir un classeur enregistré', icone: 'ouvrir', aide: 'Retrouver un classeur déjà enregistré dans MarexGen', clic: () => void ouvrirListe() },
-        { libelle: 'Ouvrir depuis le PC…', icone: 'pc', aide: 'Ouvrir un fichier Excel ou CSV de ton ordinateur, sur une copie', clic: () => void ouvrirPC() },
+      { nom: 'Classeur', largeur: 190, largeurCompacte: 53, contenu: Pile([
+        { libelle: 'Classeurs enregistrés', icone: 'pc', aide: 'Retrouver, ouvrir ou supprimer un classeur enregistré dans MarexGen', clic: () => void ouvrirListe() },
+        { libelle: 'Fermer le classeur', icone: 'fermer', aide: 'Fermer ce classeur ; il ne reviendra pas au prochain démarrage', clic: () => void fermerClasseur(), desactive: occupe },
+        { libelle: 'Supprimer le classeur', icone: 'poubelle', aide: 'Supprimer ce classeur, après confirmation', clic: () => void supprimerClasseur(), desactive: occupe },
       ]) },
       { nom: 'Enregistrer', largeur: 249, largeurCompacte: 89, contenu: <div className="ruban-ligne">
         {Grand({ libelle: 'Enregistrer en Excel', icone: 'enregistrer', aide: 'Enregistrer le classeur en fichier Excel (.xlsx)', clic: () => void enregistrer('xlsx'), desactive: occupe })}
@@ -1949,46 +2049,15 @@ export default function Tableur({
                   {f.nom}
                 </button>
                 {f.annee && <small> {f.annee}</small>}
+                <button type="button" className="tableur-supprimer" aria-label={`Supprimer ${f.nom}`} title="Supprimer ce classeur"
+                  onClick={() => void supprimerClasseur(f)}><Icone nom="poubelle" taille={15} /></button>
               </li>
             ))}
           </ul>
           <button type="button" onClick={() => setListeOuverte(false)}>Fermer</button>
         </div>
       )}
-      {attentePC && (
-        <div className="tableur-dialogue" role="alertdialog" aria-label="Fichier du PC">
-          <strong>Ouverture sur une copie</strong>
-          <p>
-            Le fichier du PC est travaillé sur une copie : l’original reste intact et
-            l’enregistrement se fera sous un autre nom dans le dossier des tableurs.
-          </p>
-          {(attentePC.avertissements ?? []).length > 0 ? (
-            <ul>
-              {(attentePC.avertissements as string[]).map((a) => (
-                <li key={a}>{a}</li>
-              ))}
-            </ul>
-          ) : (
-            <p>Ce que le tableur ne sait pas garder (graphiques, macros, tableaux croisés, images) serait perdu dans la copie.</p>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              appliquer(attentePC.classeur)
-              setNom(
-                String(attentePC.nom ?? 'Copie de classeur').replace(/\.(xlsx|csv)$/i, '') +
-                  ' (copie)',
-              )
-              setAttentePC(null)
-              setModeleChoisi('')
-              setMessage('Copie ouverte. L’original du PC n’a pas été touché.')
-            }}
-          >
-            Ouvrir la copie
-          </button>
-          <button type="button" onClick={() => setAttentePC(null)}>Annuler</button>
-        </div>
-      )}
+      {question && <Question {...question} surReponse={question.repondre} />}
       {proposition && !colonneSam && (
         <div className="tableur-dialogue" role="alertdialog" aria-label="Proposition de SAM">
           <strong>SAM propose :</strong>{' '}
@@ -2268,13 +2337,18 @@ export default function Tableur({
             <div className="tableur-limite-page horizontale" data-bord="bas" aria-hidden="true"
               style={{ top: hauteur + positionsLigne[rangLigne.get(bords.ligne)!]!, left: LARGEUR_ENTETE, width: positionsCol[nbColonnes]! }} />
           )}
-          {limitesPage && decoupage.pages.map((pg) => {
-            const cadre = rectPlage({ c1: pg.colonnes[0]!, c2: pg.colonnes.at(-1)!, l1: pg.lignes[0]!, l2: pg.lignes.at(-1)! })
+          {limitesPage && (decoupage.vide ? [{ numero: 1, colonnes: [1], lignes: [1], colonnePage: 0, lignePage: 0 }] : decoupage.pages).map((pg) => {
+            // La dernière page va jusqu'à son bord, même au-delà du tableau.
+            const derniereC = pg.colonnePage >= decoupage.colonnesPages.length - 1, derniereL = pg.lignePage >= decoupage.lignesPages.length - 1
+            const cadre = rectPlage({
+              c1: pg.colonnes[0]!, l1: pg.lignes[0]!,
+              c2: derniereC && bords.colonne ? Math.max(pg.colonnes[0]!, bords.colonne - 1) : pg.colonnes.at(-1)!,
+              l2: derniereL && bords.ligne ? Math.max(pg.lignes[0]!, bords.ligne - 1) : pg.lignes.at(-1)!,
+            })
             if (!cadre || (defil.w > 0 && (cadre.left > defil.x + defil.w || cadre.left + cadre.width < defil.x
               || cadre.top > defil.y + defil.h || cadre.top + cadre.height < defil.y))) return null
-            // En filigrane au milieu, comme Excel : aucun chiffre caché. Une seule page : rien à dire.
-            return decoupage.pages.length > 1
-              ? <div key={`page${pg.numero}`} className="tableur-etiquette-page" aria-hidden="true" style={cadre}><span>Page {pg.numero}</span></div> : null
+            // Filigrane d'écran seulement : l'impression a sa propre page.
+            return <div key={`page${pg.numero}`} className="tableur-etiquette-page" aria-hidden="true" style={cadre}><span>Page {pg.numero}</span></div>
           })}
           {decoupage.page.hauteurPages === 0 && decoupage.page.sautsLignes.map((l) => {
             const rang = rangLigne.get(l)

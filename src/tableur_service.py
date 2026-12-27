@@ -110,6 +110,7 @@ csv-ecrire       {"classeur", "nom", "annee", "ecraser",
 import argparse
 import csv
 import datetime
+import hashlib
 import html
 import io
 import json
@@ -639,11 +640,24 @@ def _avertissements_plages_entieres(feuilles):
             + ("…" if len(exemples) > 5 else "") + "."]
 
 
+def _octets(chemin):
+    with open(chemin, "rb") as f:
+        return f.read()
+
+
+def _empreinte(chemin):
+    return hashlib.sha256(_octets(chemin)).hexdigest()
+
+
 def commande_ouvrir(brut):
     chemin, copie = _chemin_lecture((brut or {}).get("chemin"))
     extension = os.path.splitext(chemin)[1].lower()
     if extension == ".csv":
         return _csv_lire_chemin(chemin, copie)
+    if extension in (".xls", ".xlsm", ".xlsb", ".ods"):
+        raise Erreur(f"Les fichiers {extension} ne s'ouvrent pas encore ici. "
+                     "Dans Excel : Enregistrer sous, type « Classeur Excel "
+                     "(.xlsx) », puis ouvre ce nouveau fichier.")
     if extension != ".xlsx":
         raise Erreur("fichier .xlsx ou .csv attendu")
     lu = _lire_xlsx(chemin)
@@ -654,6 +668,11 @@ def commande_ouvrir(brut):
     return {"classeur": feuilles_vers_classeur_json(lu["feuilles"]),
             "avertissements": lu["avertissements"] + inconnus
             + _avertissements_plages_entieres(lu["feuilles"]),
+            # Original réinscriptible seulement si rien d'important n'est perdu.
+            "reinscriptible": copie and not lu["avertissements"]
+            and not inconnus,
+            "empreinte": _empreinte(chemin),
+            "pertes": tableur_xlsx.pertes_possibles(_octets(chemin)),
             "copie": copie,
             "nom": os.path.basename(chemin),
             "chemin": (brut or {}).get("chemin")}
@@ -739,7 +758,83 @@ def commande_csv_lire(brut):
 
 # ── enregistrer / exporter-pdf / csv-ecrire ─────────────────────────────────
 def commande_enregistrer(brut):
+    octets = _octets_classeur(brut or {})
+    nom, chemin, relatif = _cible_enregistrement(brut, ".xlsx")
+    _ecrire_atomique(chemin, octets)
+    return {"nom": nom, "chemin": relatif, "chemin_absolu": chemin,
+            "annee": int(os.path.basename(os.path.dirname(chemin)))}
+
+
+def commande_enregistrer_original(brut):
+    """Écrit dans le fichier du PC ouvert par l'utilisateur. Le chemin vient
+    de l'app (sélecteur Windows), jamais de l'écran. Une sauvegarde de
+    l'original est faite avant la première écriture."""
     brut = brut or {}
+    chemin = str(brut.get("chemin") or "")
+    if not os.path.isabs(chemin) or not chemin.lower().endswith(".xlsx") \
+            or not os.path.isfile(chemin):
+        raise Erreur("fichier d'origine introuvable : enregistre une copie")
+    if _empreinte(chemin) != brut.get("empreinte"):
+        raise Erreur("Ce fichier a été modifié ailleurs depuis son ouverture. "
+                     "Rien n'a été écrit : rouvre-le, ou enregistre une "
+                     "copie.", extra={"change": True})
+    octets = _octets_classeur(brut)
+    if brut.get("premiere"):
+        base = os.path.splitext(os.path.basename(chemin))[0]
+        moment = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        _ecrire_atomique(os.path.join(dossier_tableurs(), "sauvegardes",
+                                      f"{base}-{moment}.xlsx"),
+                         _octets(chemin))
+    try:
+        _ecrire_atomique(chemin, octets)
+    except OSError:
+        raise Erreur("Écriture impossible : ferme ce fichier dans Excel, "
+                     "puis réessaie. L'original n'a pas changé.")
+    return {"nom": os.path.basename(chemin), "chemin_absolu": chemin,
+            "empreinte": hashlib.sha256(octets).hexdigest()}
+
+
+def _vers_corbeille(chemin):
+    """Corbeille de Windows ; ailleurs, suppression simple."""
+    if os.name != "nt":
+        os.unlink(chemin)
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    class Operation(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT),
+                    ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
+                    ("fFlags", wintypes.WORD),
+                    ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", wintypes.LPVOID),
+                    ("lpszProgressTitle", wintypes.LPCWSTR)]
+    liste = ctypes.create_unicode_buffer(chemin + "\0")  # double zéro final
+    # Supprimer (3) ; annulable, sans question ni fenêtre ni erreur affichée.
+    op = Operation(None, 3, ctypes.cast(liste, wintypes.LPCWSTR), None,
+                   0x40 | 0x10 | 0x4 | 0x400, False, None, None)
+    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) \
+            or os.path.exists(chemin):
+        raise Erreur("Suppression impossible : ferme ce fichier s'il est "
+                     "ouvert ailleurs, puis réessaie.")
+
+
+def commande_supprimer(brut):
+    """Un classeur enregistré par MarexGen, jamais un autre fichier."""
+    absolu, _ = _chemin_lecture((brut or {}).get("chemin"))
+    absolu = os.path.realpath(absolu)
+    relatif = os.path.relpath(absolu, os.path.realpath(dossier_tableurs()))
+    if not re.fullmatch(r"\d{4}[\\/][^\\/]+\.(xlsx|csv)", relatif,
+                        re.IGNORECASE):
+        raise Erreur("suppression refusée : ce n'est pas un classeur "
+                     "enregistré dans MarexGen")
+    if not os.path.isfile(absolu):
+        raise Erreur("fichier introuvable")
+    _vers_corbeille(absolu)
+    return {"supprime": True, "nom": os.path.basename(absolu)}
+
+
+def _octets_classeur(brut):
     feuilles = classeur_json_vers_feuilles(brut.get("classeur") or {})
     inconnus = [f"{f.get('nom')} : {x}" for f in feuilles
                 for x in f.get("dessins_inconnus") or []]
@@ -747,13 +842,10 @@ def commande_enregistrer(brut):
         raise Erreur("Dessins non affichables qui ne seraient pas dans "
                      "le fichier : " + " ; ".join(inconnus)
                      + ". Confirme pour enregistrer sans eux.")
-    nom, chemin, relatif = _cible_enregistrement(brut, ".xlsx")
     try:
-        octets = tableur_xlsx.ecrire_classeur(feuilles)
+        return tableur_xlsx.ecrire_classeur(feuilles)
     except tableur_xlsx.ErreurXlsx as e:
         raise Erreur(str(e))
-    _ecrire_atomique(chemin, octets)
-    return {"nom": nom, "chemin": relatif, "chemin_absolu": chemin}
 
 
 def _texte_cellule_pdf(cellule):
@@ -1022,6 +1114,8 @@ COMMANDES = {
     "liste": commande_liste,
     "ouvrir": commande_ouvrir,
     "enregistrer": commande_enregistrer,
+    "enregistrer-original": commande_enregistrer_original,
+    "supprimer": commande_supprimer,
     "exporter-pdf": commande_exporter_pdf,
     "brouillon-ecrire": commande_brouillon_ecrire,
     "brouillon-lire": commande_brouillon_lire,

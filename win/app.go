@@ -165,6 +165,7 @@ type App struct {
 	dialogueDossier func() (string, error) // lot 11 : dossier du corpus
 	// Lot 18-1 : documents professionnels (app_documents.go).
 	dialogueDocument       func(titre string) (string, error)
+	originauxTableur       sync.Map // identifiant → fichier Excel du PC ouvert
 	executerDocumentsFn    func(stdin []byte, args ...string) (map[string]any, error)
 	executerTableurFn      func(stdin []byte, args ...string) (map[string]any, error) // lot 18-2 B
 	ouvrirExplorateur      func(string) error                                         // lot 11b : injectable (tests)

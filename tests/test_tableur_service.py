@@ -789,3 +789,38 @@ def test_galerie_formes_identique_et_aller_retour():
         y = lambda d: (d["ligne"] - 1) * 24 + d["dy"]  # noqa: E731
         assert abs(x(apres) - x(avant)) <= 1, avant["forme"]
         assert abs(y(apres) - y(avant)) <= 1, avant["forme"]
+
+
+def test_supprimer_et_original_du_pc(donnees, tmp_path):
+    classeur = {"feuilles": [{"nom": "F", "cellules": {"A1": {"v": 1}}}]}
+    r = service.commande_enregistrer(
+        {"nom": "Essai", "annee": 2027, "classeur": classeur})
+    assert r["annee"] == 2027
+    for refus in ("documents/tableurs/brouillons/x.json",
+                  "documents/tableurs/sauvegardes/x.xlsx",
+                  str(tmp_path / "autre.xlsx"), "../x.xlsx"):
+        with pytest.raises(service.Erreur):
+            service.commande_supprimer({"chemin": refus})
+    assert service.commande_supprimer({"chemin": r["chemin"]})["supprime"]
+    assert not Path(r["chemin_absolu"]).exists()
+
+    original = tmp_path / "Mon budget.xlsx"
+    original.write_bytes(tableur_xlsx.ecrire_classeur(
+        [{"nom": "F", "cellules": {"A1": {"v": 1}}}]))
+    avant = original.read_bytes()
+    ouvert = service.commande_ouvrir({"chemin": str(original)})
+    assert ouvert["reinscriptible"] is True and ouvert["pertes"] == []
+    ecrire = {"chemin": str(original), "classeur": classeur,
+              "empreinte": ouvert["empreinte"], "premiere": True}
+    classeur["feuilles"][0]["cellules"]["A1"]["v"] = 7
+    rep = service.commande_enregistrer_original(ecrire)
+    relu = service.commande_ouvrir({"chemin": str(original)})
+    assert relu["empreinte"] == rep["empreinte"]
+    assert relu["classeur"]["feuilles"][0]["cellules"]["A1"]["v"] == 7
+    copies = list((Path(service.dossier_tableurs()) / "sauvegardes").iterdir())
+    assert [c.read_bytes() for c in copies] == [avant]
+    # Modifié ailleurs entre-temps : rien n'est écrit.
+    with pytest.raises(service.Erreur, match="modifié ailleurs"):
+        service.commande_enregistrer_original(ecrire)
+    with pytest.raises(service.Erreur, match="Classeur Excel"):
+        service.commande_ouvrir({"chemin": str(tmp_path / "vieux.xls")})

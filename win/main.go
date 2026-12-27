@@ -245,7 +245,11 @@ func main() {
 		if ctx == nil {
 			return "", errors.New("fenêtre pas encore prête")
 		}
-		return runtime.OpenFileDialog(ctx, runtime.OpenDialogOptions{Title: titre})
+		choix := runtime.OpenDialogOptions{Title: titre}
+		if strings.Contains(titre, "classeur") {
+			choix.Filters = []runtime.FileFilter{{DisplayName: "Classeurs (*.xlsx, *.csv)", Pattern: "*.xlsx;*.csv"}}
+		}
+		return runtime.OpenFileDialog(ctx, choix)
 	}
 	// Lot 11c : liens des réponses → navigateur par défaut.
 	app.ouvrirLien = func(url string) {

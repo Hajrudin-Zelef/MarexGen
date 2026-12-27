@@ -13,9 +13,12 @@ beforeEach(() => {
   vi.mocked(app.IconeFichier).mockResolvedValue('')
 })
 afterEach(cleanup)
-const rendre = () =>
+const rendre = () => {
   render(<Tableur visible surDemanderSam={vi.fn()} propositionSam={null}
     surPropositionSamTraitee={vi.fn()} surCreerDevis={vi.fn()} />)
+  // Ruban replié au départ : ces essais portent sur ses boutons.
+  fireEvent.click(screen.getByRole('button', { name: /Afficher les boutons/ }))
+}
 
 describe('ruban 18-2 C', () => {
   it('barre fine, 6 onglets, Accueil par défaut, libellés visibles', () => {
@@ -280,6 +283,7 @@ describe('corrections affichage 18-2 C', () => {
     fireEvent.change(screen.getByLabelText('Nouveau classeur'), {
       target: { value: 'suivi-stock' },
     })
+    await act(async () => {})
     // Chaque titre tient dans la largeur de sa colonne (estimation
     // prudente : 8,4 px par caractère en gras 13 px + marges).
     const titres: Record<string, string> = {

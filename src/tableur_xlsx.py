@@ -1342,6 +1342,24 @@ def lire_classeur(octets):
     return lire_classeur_complet(octets)["feuilles"]
 
 
+def pertes_possibles(octets):
+    """Ce que l'on ne sait pas réécrire et qui n'empêche pas de travailler :
+    montré avant d'enregistrer dans le fichier d'origine."""
+    motifs = ((b"<conditionalFormatting", "mise en forme conditionnelle"),
+              (b"<hyperlink ", "liens cliquables"),
+              (b' hidden="1"', "lignes, colonnes ou feuilles masquées"),
+              (b'state="hidden"', "lignes, colonnes ou feuilles masquées"))
+    trouves = []
+    with zipfile.ZipFile(io.BytesIO(octets)) as archive:
+        for nom in archive.namelist():
+            if nom == "xl/workbook.xml" or re.fullmatch(
+                    r"xl/worksheets/[^/]+\.xml", nom):
+                contenu = archive.read(nom)
+                trouves += [texte for motif, texte in motifs
+                            if motif in contenu and texte not in trouves]
+    return trouves
+
+
 def lire_classeur_complet(octets):
     """→ {"feuilles": […], "avertissements": [str, …]}."""
     if len(octets) > TAILLE_MAX:

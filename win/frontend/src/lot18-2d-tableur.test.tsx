@@ -117,8 +117,12 @@ describe('outils purs', () => {
 
 describe('à l’écran', () => {
   const surDemander = vi.fn((_t: string): boolean => true)
-  const rendre = (plus = {}) => render(<Tableur visible surDemanderSam={surDemander} propositionSam={null}
+  const rendre = (plus = {}) => {
+    const vue = render(<Tableur visible surDemanderSam={surDemander} propositionSam={null}
     surPropositionSamTraitee={vi.fn()} surCreerDevis={vi.fn()} {...plus} />)
+    fireEvent.click(screen.getByRole('button', { name: /Afficher les boutons/ }))
+    return vue
+  }
   const onglet = (name: string) => fireEvent.click(screen.getByRole('tab', { name }))
   const bouton = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
   const case_ = (ref: string) => document.querySelector(`[data-ref="${ref}"]`) as HTMLElement
@@ -137,15 +141,15 @@ describe('à l’écran', () => {
   })
   afterEach(cleanup)
 
-  it('le modèle choisi reste affiché', () => {
+  it('le modèle choisi reste affiché', async () => {
     rendre()
     onglet('Fichier')
     const choix = screen.getByLabelText('Nouveau classeur') as HTMLSelectElement
     const id = choix.options[2]!.value
     fireEvent.change(choix, { target: { value: id } })
-    expect(choix.value).toBe(id)
+    await waitFor(() => expect(choix.value).toBe(id))
     bouton('Nouveau classeur vide')
-    expect(choix.value).toBe('')
+    await waitFor(() => expect(choix.value).toBe(''))
   })
   it('police, taille et bordure appliquées à la case', () => {
     rendre()

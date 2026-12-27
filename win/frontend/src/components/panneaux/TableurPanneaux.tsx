@@ -24,6 +24,7 @@ const TRACES: Record<string, string> = {
   saut: 'M6 3h12v18H6z M6 12h12 M9 7.500h6 M9 16.500h6',
   numero: 'M6 3h12v18H6z M10 17.500h4 M12 14.500v6 M10.500 16l1.500-1.500',
   echelle: 'M4 9V4h5 M20 15v5h-5 M4 4l6 6 M20 20l-6-6',
+  fermer: 'M6 6l12 12 M18 6L6 18', poubelle: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5',
   premierPlan: 'M8 8h12v12H8z M4 16V4h12', arrierePlan: 'M4 4h12v12H4z M8 20h12V8',
   lignePlus: 'M4 5h16v5H4z M12 13v8 M8 17h8', ligneMoins: 'M4 5h16v5H4z M8 17h8', colPlus: 'M4 4h5v16H4z M16 8v8 M12 12h8', colMoins: 'M4 4h5v16H4z M12 12h8',
   monter: 'M12 19V5 M5 12l7-7 7 7', descendre: 'M12 5v14 M5 12l7 7 7-7', gaucheF: 'M19 12H5 M12 19l-7-7 7-7', droiteF: 'M5 12h14 M12 5l7 7-7 7',
@@ -339,6 +340,28 @@ export function FenetreImpression({ nom, page, apercu, surPage, zoneSelection, s
           </div>
           <iframe ref={cadre} title={`Aperçu de ${nom}`} sandbox="allow-same-origin allow-modals" srcDoc={rendu.html} onLoad={suivreDefilement} />
         </div>
+      </section>
+    </div>
+  )
+}
+
+export interface QuestionProps {
+  titre: string; texte: string; liste?: string[]; oui?: string; non?: string; sinon?: string; danger?: boolean
+  surReponse: (r: string | null) => void
+}
+/** Question Oui / Non. Échap ou la croix : on ne change rien. */
+export function Question({ titre, texte, liste, oui = 'Oui', non = 'Non', sinon, danger, surReponse }: QuestionProps) {
+  return (
+    <div className="tableur-voile" onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') surReponse(null) }}>
+      <section className="tableur-question" role="alertdialog" aria-modal="true" aria-label={titre}>
+        <header><h2>{titre}</h2><button type="button" aria-label="Annuler" title="Annuler" onClick={() => surReponse(null)}><Icone nom="fermer" taille={16} /></button></header>
+        <p>{texte}</p>
+        {!!liste?.length && <ul>{liste.map((x) => <li key={x}>{x}</li>)}</ul>}
+        {sinon && <p>{sinon}</p>}
+        <footer>
+          <button type="button" className={danger ? 'danger' : 'fort'} autoFocus={!danger} onClick={() => surReponse('oui')}>{oui}</button>
+          <button type="button" autoFocus={danger} onClick={() => surReponse('non')}>{non}</button>
+        </footer>
       </section>
     </div>
   )
