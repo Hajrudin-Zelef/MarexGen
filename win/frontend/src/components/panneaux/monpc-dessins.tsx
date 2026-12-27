@@ -1,4 +1,4 @@
-// Icônes et dessins de la page « Mon PC », faits pour MarexGen. Tout est
+// Icônes et dessins des pages « Mon PC » et « Documents », faits pour MarexGen. Tout est
 // décoratif (aria-hidden) : le texte à côté dit la même chose.
 // `monpc-bouge` marque la pièce animée d'un dessin (monpc-effets.css).
 import type { ReactNode } from 'react'
@@ -29,6 +29,15 @@ const CHEMINS: Record<string, string> = {
   ok: 'M5.5 12.5l4 4L18.5 8',
   attention: 'M12 5v8.5M12 18v.1',
   question: 'M9 9a3 3 0 1 1 4.4 2.6c-.9.5-1.4 1-1.4 2.2M12 17.6v.1',
+  nouveau: 'M12 5v14M5 12h14',
+  documents: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+  brouillons: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
+  contrats: 'M6 3h12v18H6zM9 7h6M9 11h6M9 16.5c1.5-2 2.5-2 2.5 0s1.5 1 3.5-.5',
+  annee: 'M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6',
+  tableur: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
+  modeles: 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z',
+  signature: 'M4 16c3-8 6-10 6-6s-3 7-1 7 4-5 5-3 1 2 5 1M4 20h16',
+  filtre: 'M4 6h16M7 12h10M10 18h4',
   monde: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17',
 }
 
@@ -65,10 +74,18 @@ export function Rond({ nom, niveau = 'vert' }: { nom: string; niveau?: string })
 
 export function RondEtat({ niveau }: { niveau: string }) {
   return (
-    <span className={`monpc-ico monpc-plein monpc-n-${niveau}`}>
+    <span className={`monpc-ico monpc-rond-etat monpc-n-${niveau}`}>
       <span><Icone nom={SIGNES[niveau] ?? 'question'} taille={16} gras={2.6} /></span>
     </span>
   )
+}
+
+export function Fond() {
+  return <div className="monpc-fond" aria-hidden="true"><i /><i /><i /></div>
+}
+
+export function Ondes() {
+  return <span className="monpc-ondes" aria-hidden="true" />
 }
 
 const D1 = 'var(--mp-d1)'

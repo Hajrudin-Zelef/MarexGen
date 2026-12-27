@@ -1,6 +1,6 @@
 /* Page « Mon PC » (pleine place du chat, comme Actualités) + cases de
-   Paramètres > Mon PC. Palette à elle : gris et une touche de vert,
-   orange et rouge pour un vrai problème seulement. Les variables du thème
+   Paramètres > Mon PC. Couleurs : la palette choisie dans
+   Paramètres ; orange et rouge pour un vrai problème seulement. Les variables du thème
    sont redirigées ici, donc le Gardien (gardien.css) suit la page.
    Effets et mouvements : monpc-effets.css. */
 
@@ -35,35 +35,40 @@
   padding-right: 0;
 }
 
-/* ── palette et base ─────────────────────────────────────────────── */
-.monpc-page {
-  --mp-teinte: #f1f4f1;
+/* ── palette et base ───────────────────────────────────────────────
+   Tout part de --accent, la palette choisie dans Paramètres : un gris à
+   peine teinté, une touche de couleur. Orange et rouge restent fixes, ils
+   veulent dire « problème ». .mp-theme donne le même habit à une autre
+   page (Documents). */
+.monpc-page,
+.mp-theme {
+  --mp-teinte: color-mix(in srgb, var(--accent) 4%, #f6f7f6);
   --mp-carte: #fff;
-  --mp-piste: #e2e7e2;
-  --mp-rond: #dce8de;
+  --mp-piste: color-mix(in srgb, var(--accent) 8%, #eaecea);
+  --mp-rond: color-mix(in srgb, var(--accent) 17%, #fbfcfb);
   --mp-texte: #1b2520;
   --mp-texte2: #59635d;
-  --mp-bord: #c9d0ca;
+  --mp-bord: color-mix(in srgb, var(--accent) 12%, #d6d9d6);
   --mp-bord-fort: #737c76;
-  --mp-trait: #dfe4e0;
-  --mp-vert: #5f7f63;
-  --mp-vert-bouton: #5c7b60;
-  --mp-vert-fonce: #48614c;
-  --mp-vert-texte: #48634d;
-  --mp-pill-vert: #d8e8da;
+  --mp-trait: color-mix(in srgb, var(--accent) 7%, #e6e8e6);
+  --mp-contour: color-mix(in srgb, var(--accent) 48%, #d6d9d6);
+  --mp-vert: var(--accent);
+  --mp-vert-bouton: var(--accent);
+  --mp-vert-fonce: var(--accent-fonce);
+  --mp-vert-texte: color-mix(in srgb, var(--accent) 66%, #0d1410);
+  --mp-pill-vert: color-mix(in srgb, var(--accent) 19%, #fbfcfb);
   --mp-orange: #92490a;
   --mp-orange-fond: #f8e6d0;
   --mp-orange-arc: #c0752c;
   --mp-rouge: #a82c25;
   --mp-rouge-fond: #f8dcd9;
   --mp-rouge-arc: #cf6058;
-  --mp-d1: #7f9f84;
-  --mp-d2: #48614c;
+  --mp-d1: color-mix(in srgb, var(--accent) 72%, #cdd3ce);
+  --mp-d2: color-mix(in srgb, var(--accent) 74%, #0d1410);
   --mp-d3: #fff;
   --mp-d4: #aab4ac;
   --mp-ombre: 0 1px 3px rgba(20, 35, 25, 0.14);
   --mp-ombre2: 0 0 9px rgba(20, 35, 25, 0.38);
-
 
   --texte: var(--mp-texte);
   --texte-secondaire: var(--mp-texte2);
@@ -71,12 +76,12 @@
   --surface-elevee: var(--mp-carte);
   --bordure: var(--mp-bord);
   --bordure-fine: var(--mp-trait);
-  --accent: var(--mp-vert-bouton);
-  --accent-fonce: var(--mp-vert-fonce);
-  --accent-contraste: #fff;
-  --succes: var(--mp-vert-texte);
   --alerte: var(--mp-orange);
   --erreur: var(--mp-rouge);
+  color: var(--mp-texte);
+  font: 14.5px/1.4 var(--police-texte);
+}
+.monpc-page {
   /* La page mesure sa propre place : la barre de MarexGen peut être ouverte,
      repliée ou absente. */
   container: monpc / size;
@@ -85,38 +90,52 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  color: var(--mp-texte);
   background: var(--mp-teinte);
-  font: 14.5px/1.4 var(--police-texte);
 }
-[data-theme='sombre'] .monpc-page {
+[data-theme='sombre'] :is(.monpc-page, .mp-theme) {
   color-scheme: dark;
-  --mp-teinte: #161a18;
-  --mp-carte: #1f2421;
-  --mp-piste: #363d39;
-  --mp-rond: #2e3a31;
+  --mp-teinte: color-mix(in srgb, var(--accent) 3%, #151816);
+  --mp-carte: color-mix(in srgb, var(--accent) 4%, #1d211f);
+  --mp-piste: color-mix(in srgb, var(--accent) 7%, #343a37);
+  --mp-rond: color-mix(in srgb, var(--accent) 15%, #232826);
   --mp-texte: #e9edea;
   --mp-texte2: #a7b0aa;
-  --mp-bord: #3b433e;
+  --mp-bord: color-mix(in srgb, var(--accent) 10%, #363c39);
   --mp-bord-fort: #78827b;
-  --mp-trait: #343b37;
-  --mp-vert: #83a588;
-  --mp-vert-fonce: #4e6952;
-  --mp-vert-texte: #a6c5ab;
-  --mp-pill-vert: #2c3f30;
+  --mp-trait: color-mix(in srgb, var(--accent) 6%, #313734);
+  --mp-contour: color-mix(in srgb, var(--accent) 48%, #363c39);
+  --mp-vert-texte: color-mix(in srgb, var(--accent) 72%, #fff);
+  --mp-pill-vert: color-mix(in srgb, var(--accent) 19%, #1f2421);
   --mp-orange: #e2ab69;
   --mp-orange-fond: #41311d;
   --mp-orange-arc: #c98a4a;
   --mp-rouge: #f09a92;
   --mp-rouge-fond: #472825;
   --mp-rouge-arc: #cb655d;
-  --mp-d1: #7f9f84;
-  --mp-d2: #55705a;
+  --mp-d1: color-mix(in srgb, var(--accent) 80%, #4d5650);
+  --mp-d2: color-mix(in srgb, var(--accent) 48%, #1f2421);
   --mp-d3: #dfe6e0;
   --mp-d4: #69736c;
   --mp-ombre: 0 1px 3px rgba(0, 0, 0, 0.5);
   --mp-ombre2: 0 0 9px rgba(0, 0, 0, 0.8);
-
+}
+/* Palettes rouge et jaune or : « tout va bien » reste vert, sinon un état
+   normal se lirait comme une alerte. */
+:is([data-palette='rouge'], [data-palette='jaune_or'])
+  :is(.monpc-pill, .monpc-etat, .monpc-pt, .monpc-signe, .monpc-arc, .monpc-rond-etat).monpc-n-vert {
+  --mp-vert: #5f7f63;
+  --mp-vert-bouton: #5c7b60;
+  --mp-vert-texte: #48634d;
+  --mp-pill-vert: #d8e8da;
+  --mp-rond: #dce8de;
+  --accent-contraste: #fff;
+}
+[data-theme='sombre']:is([data-palette='rouge'], [data-palette='jaune_or'])
+  :is(.monpc-pill, .monpc-etat, .monpc-pt, .monpc-signe, .monpc-arc, .monpc-rond-etat).monpc-n-vert {
+  --mp-vert: #83a588;
+  --mp-vert-texte: #a6c5ab;
+  --mp-pill-vert: #2c3f30;
+  --mp-rond: #2e3a31;
 }
 :where(.monpc-page) :where(h1, h2, h3, h4, p, ul, ol, dl, dd) {
   margin: 0;
@@ -135,12 +154,12 @@
   line-height: 1.3;
   font-weight: 700;
 }
-:where(.monpc-page) button {
+:where(.monpc-page, .doc-rail) button {
   font: inherit;
   color: inherit;
   cursor: pointer;
 }
-:where(.monpc-page) button:disabled {
+:where(.monpc-page, .doc-rail) button:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -151,7 +170,7 @@
 :where(.monpc-page) * {
   min-width: 0;
 }
-:where(.monpc-page) svg {
+:where(.monpc-page, .doc-rail) svg {
   flex: none;
   max-width: 100%;
 }
@@ -187,7 +206,7 @@
   overflow: hidden;
   height: 100%;
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
+  grid-template-columns: 94px minmax(0, 1fr);
   grid-template-rows: 48px minmax(0, 1fr);
 }
 .monpc-tetiere {
@@ -252,7 +271,9 @@
   flex-direction: column;
   gap: 8px;
   background: var(--mp-carte);
-  border-right: 1px solid var(--mp-trait);
+  margin: 10px 0 10px 10px;
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
   padding: 16px 2px 12px;
   overflow: hidden auto;
   scrollbar-width: thin;
@@ -304,7 +325,7 @@
   padding: 0 5px;
   border-radius: 9px;
   background: var(--mp-vert-bouton);
-  color: #fff;
+  color: var(--accent-contraste);
   font-size: 11px;
   line-height: 18px;
   font-style: normal;
@@ -341,7 +362,7 @@
 .monpc-b.monpc-fort {
   background: var(--mp-vert-bouton);
   border-color: var(--mp-vert-bouton);
-  color: #fff;
+  color: var(--accent-contraste);
 }
 .monpc-b.monpc-fort:hover:not(:disabled) {
   background: var(--mp-vert-fonce);
@@ -384,23 +405,26 @@
   background: var(--mp-piste);
   color: var(--mp-texte2);
 }
-.monpc-ico.monpc-plein span {
+.monpc-ico.monpc-rond-etat span {
   display: grid;
   place-items: center;
   width: 24px;
   height: 24px;
   border-radius: 50%;
   background: var(--mp-vert-bouton);
+  color: var(--accent-contraste);
+}
+.monpc-ico.monpc-rond-etat:not(.monpc-n-vert) span {
   color: #fff;
 }
-.monpc-ico.monpc-plein.monpc-n-orange span {
+.monpc-ico.monpc-rond-etat.monpc-n-orange span {
   background: #a35a17;
 }
-.monpc-ico.monpc-plein.monpc-n-rouge span {
+.monpc-ico.monpc-rond-etat.monpc-n-rouge span {
   background: #b03a33;
 }
-.monpc-ico.monpc-plein.monpc-n-inconnu span,
-.monpc-ico.monpc-plein.monpc-n-info span {
+.monpc-ico.monpc-rond-etat.monpc-n-inconnu span,
+.monpc-ico.monpc-rond-etat.monpc-n-info span {
   background: #69736c;
 }
 .monpc-pill {
@@ -1599,13 +1623,14 @@ details.monpc-trois > summary:hover {
 }
 @container monpc (max-width:570px) {
   .monpc-cadre {
-    grid-template-columns: 70px minmax(0, 1fr);
+    grid-template-columns: 78px minmax(0, 1fr);
   }
   .monpc-tetiere {
     padding: 0 8px 0 12px;
     gap: 8px;
   }
   .monpc-rail {
+    margin: 6px 0 6px 6px;
     padding: 10px 1px 8px;
   }
   .monpc-rail button {

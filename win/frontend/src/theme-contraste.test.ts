@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest'
 
 // Lot 14f : contraste du texte sur le halo AU POINT LE PLUS FORT
 // (color-mix(in srgb, var(--accent) var(--halo-alpha), var(--fond-page))),
-// pas seulement sur le fond uni : 7 palettes × 2 thèmes, texte secondaire
+// pas seulement sur le fond uni : 8 palettes × 2 thèmes, texte secondaire
 // compris. cwd = win/frontend.
 const theme = readFileSync('src/theme.css', 'utf8')
 const chat = readFileSync('src/chat.css', 'utf8')
 const menus = readFileSync('src/menus.css', 'utf8')
-const PALETTES = ['bleu', 'violet', 'vert', 'vert_pur', 'bleu_ocean', 'jaune_or', 'rouge']
+const PALETTES = ['bleu', 'violet', 'vert', 'vert_pur', 'vert_sauge', 'bleu_ocean', 'jaune_or', 'rouge']
 
 function bloc(selecteur: string): Record<string, string> {
   const i = theme.indexOf(selecteur + ' {')
@@ -63,7 +63,7 @@ function melange(accent: string, fond: string, alpha: number): string {
 const base = bloc(':root')
 const sombre = { ...base, ...bloc("[data-theme='sombre']") }
 
-describe('lot 14f : contraste sur le halo (7 palettes × 2 thèmes)', () => {
+describe('lot 14f : contraste sur le halo (8 palettes × 2 thèmes)', () => {
   it('texte et texte secondaire ≥ 4,5:1 sur le halo au point le plus fort', () => {
     const echecs: string[] = []
     for (const palette of PALETTES) {
@@ -148,7 +148,7 @@ describe('lot 14g : couleurs des modes Plan (jaune), Build (bleu), Auto (vert)',
   })
 })
 
-describe('lot 16A B3 : rôles du texte de réponse (7 palettes × 2 thèmes)', () => {
+describe('lot 16A B3 : rôles du texte de réponse (8 palettes × 2 thèmes)', () => {
   const ROLES_TEXTE = ['role-texte', 'role-titre', 'role-sous-titre', 'role-gras', 'role-lien']
 
   it('chaque rôle texte ≥ 4,5:1 sur le fond et le halo de conversation', () => {

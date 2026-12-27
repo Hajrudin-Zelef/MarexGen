@@ -7,6 +7,7 @@
 // Mêmes données que SAM : un document commencé avec SAM s'ouvre ici.
 // Le Tableur arrive au patch B : sa place est dans la navigation.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { app } from '../../wails'
 import { signalerAgenda } from '../../agenda'
 import type { Fichier } from '../../pieces'
@@ -56,6 +57,11 @@ import Tableur from './Tableur'
 import Contrats from './Contrats'
 import SignatureCachet from './SignatureCachet'
 import EditeurModeles from './EditeurModeles'
+import PageDeGarde from './documents-dessins'
+import { Fond, Icone, Ondes } from './monpc-dessins'
+import { useEffetsMonPC, useGlissement } from './monpc-effets'
+import './monpc.css'
+import './monpc-effets.css'
 import './documents.css'
 
 interface Props {
@@ -80,6 +86,42 @@ interface Props {
 // Lot 18-5 A : 10 types (contrats, devis de contrat, planning, relevé
 // en plus des 5 d'origine), même formulaire construit depuis le modèle.
 const TYPES = TYPES_DOCUMENTS
+
+// Petit menu de la page, même barre que « Mon PC ».
+type PageListe = 'nouveau' | 'liste' | 'brouillons'
+type Entree = PageListe | 'contrats' | 'suivi' | 'tableur' | 'modeles' | 'signature'
+const MENU: Array<[Entree, string, string]> = [
+  ['nouveau', 'Nouveau', 'nouveau'],
+  ['liste', 'Documents', 'documents'],
+  ['brouillons', 'Brouillons', 'brouillons'],
+  ['contrats', 'Contrats', 'contrats'],
+  ['suivi', 'Suivi annuel', 'annee'],
+  ['tableur', 'Tableur', 'tableur'],
+  ['modeles', 'Modèles', 'modeles'],
+  ['signature', 'Signature', 'signature'],
+]
+
+// Cartes de « Nouveau » : type, groupe, petite précision.
+// 'rapport_semaine' n'est pas un type : c'est le rapport préparé par SAM.
+const GROUPES = ['Tous', 'Interventions', 'Commercial', 'Contrats', 'Rapports']
+const CARTES: Array<[string, string, string?]> = [
+  ['intervention', 'Interventions'],
+  ['visite', 'Interventions'],
+  ['devis', 'Commercial'],
+  ['devis_contrat', 'Commercial'],
+  ['contrat_maintenance', 'Contrats'],
+  ['contrat_location', 'Contrats'],
+  ['planning', 'Contrats'],
+  ['releve', 'Contrats'],
+  ['rapport_semaine', 'Rapports', 'Rempli tout seul'],
+  ['rapport', 'Rapports', 'Vide'],
+  ['reunion', 'Rapports'],
+]
+const NOMS: Record<string, string> = {
+  ...Object.fromEntries(TYPES), rapport_semaine: 'Rapport de la semaine',
+}
+const groupeDe = (type: string) => CARTES.find(([t]) => t === type)?.[1]
+const rang = (i: number) => ({ '--mp-i': Math.min(i, 14) }) as CSSProperties
 
 function fichierDe(brut: any): Fichier | undefined {
   if (!brut?.id) return undefined
@@ -308,20 +350,28 @@ export default function Documents({
     if (nouveau === 'tableur') setTableurMonte(true)
   }
   const [demandeTableur, setDemandeTableur] = useState(false)
-  const [vue, setVue] = useState<'liste' | 'edition' | 'signature' | 'modeles'>('liste')
+  const [vue, setVue] = useState<PageListe | 'edition' | 'signature' | 'modeles'>('nouveau')
   // Retour de la page Signature : on revient où on était (la saisie en
   // cours n'est pas perdue) et on relit la présence signature/cachet.
   const [vueAvantSignature, setVueAvantSignature] =
-    useState<'liste' | 'edition'>('liste')
+    useState<PageListe | 'edition'>('nouveau')
+  // Page d'où un document a été ouvert : « Retour » y ramène.
+  const [vueAvantEdition, setVueAvantEdition] = useState<PageListe>('nouveau')
+  const [groupe, setGroupe] = useState('Tous')
+  const [rechercheBrouillons, setRechercheBrouillons] = useState('')
+  const [filtresOuverts, setFiltresOuverts] = useState(false)
+  const corps = useRef<HTMLDivElement | null>(null)
+  const menu = useRef<HTMLElement | null>(null)
+  const numeroListe = useRef(0)
   const ouvrirSignature = () => {
-    setVueAvantSignature(vue === 'edition' ? 'edition' : 'liste')
+    setVueAvantSignature(vue === 'modeles' ? vueAvantModeles : vue === 'signature' ? vueAvantSignature : vue)
     setVue('signature')
   }
   // Lot 18-1 B : éditeur de modèles A4, toute la place du volet.
   const [vueAvantModeles, setVueAvantModeles] =
-    useState<'liste' | 'edition'>('liste')
+    useState<PageListe | 'edition'>('nouveau')
   const ouvrirModeles = () => {
-    if (vue === 'liste' || vue === 'edition') setVueAvantModeles(vue)
+    setVueAvantModeles(vue === 'signature' ? vueAvantSignature : vue === 'modeles' ? vueAvantModeles : vue)
     setVue('modeles')
   }
   const fermerSignature = () => {
@@ -422,13 +472,13 @@ export default function Documents({
       brouillons.filter((b) =>
         correspondRecherche(
           `${b.nom_type} ${b.client ?? ''} ${b.objet ?? ''}`,
-          recherche,
+          rechercheBrouillons,
         ),
       ),
-    [brouillons, recherche],
+    [brouillons, rechercheBrouillons],
   )
   const etatBrouillons = useListe('brouillons', brouillonsFiltres, {
-    cleFiltre: recherche,
+    cleFiltre: rechercheBrouillons,
   })
   const produitsTries = useMemo(() => {
     const listeProduits = [...(produits?.produits ?? [])]
@@ -446,25 +496,29 @@ export default function Documents({
     cleFiltre: `${motsProduit}|${triProduits}|${produits?.date_lecture ?? ''}`,
   })
 
+  // « Nouveau » montre les derniers documents, sans les filtres de la liste.
+  const sansFiltre = vue === 'nouveau'
   const chargerListe = useCallback(async () => {
+    const numero = ++numeroListe.current
     const [r, b, c] = await Promise.all([
       app.DocumentsOutil('liste', {
-        recherche,
-        type: filtreType,
-        client: filtreClient,
-        annee: filtreAnnee ? Number(filtreAnnee) : undefined,
+        recherche: sansFiltre ? '' : recherche,
+        type: sansFiltre ? '' : filtreType,
+        client: sansFiltre ? '' : filtreClient,
+        annee: !sansFiltre && filtreAnnee ? Number(filtreAnnee) : undefined,
       }),
       app.DocumentsOutil('brouillons-lister', {}),
       app.DocumentsOutil('clients-lister', {}),
     ])
+    if (numero !== numeroListe.current) return
     if (r.erreur) setMessage(r.erreur)
     else setListe(r)
     setBrouillons(b.brouillons ?? [])
     setClients(c.clients ?? [])
-  }, [recherche, filtreType, filtreClient, filtreAnnee])
+  }, [sansFiltre, recherche, filtreType, filtreClient, filtreAnnee])
 
   useEffect(() => {
-    if (visible && vue === 'liste') void chargerListe() // oxlint-disable-line react/set-state-in-effect
+    if (visible && (vue === 'nouveau' || vue === 'liste' || vue === 'brouillons')) void chargerListe() // oxlint-disable-line react/set-state-in-effect
   }, [visible, vue, chargerListe])
 
   // Lot 18-2 G : suppression après réponse « Oui » à la question.
@@ -639,6 +693,7 @@ export default function Documents({
     setResultat(null)
     setPrixAVerifier(prix)
     setProduits(null)
+    if (vue === 'nouveau' || vue === 'liste' || vue === 'brouillons') setVueAvantEdition(vue)
     setVue('edition')
     void majApercu(type, d, baseDoc)
   }
@@ -1471,6 +1526,63 @@ export default function Documents({
   )
 
 
+  // Un document en cours est caché derrière Signature ou Modèles aussi.
+  const enEdition = vue === 'edition'
+    || (vue === 'signature' && vueAvantSignature === 'edition')
+    || (vue === 'modeles' && vueAvantModeles === 'edition')
+  const entreeEdition: Entree = vueAvantEdition === 'brouillons' ? 'brouillons' : 'liste'
+  const actif: Entree = onglet !== 'documents' ? onglet
+    : vue === 'edition' ? entreeEdition : vue
+  const aller = async (cible: Entree) => {
+    if (cible === 'contrats' || cible === 'suivi' || cible === 'tableur') {
+      changerOnglet(cible)
+      return
+    }
+    const formulaireVisible = onglet === 'documents' && vue === 'edition'
+    changerOnglet('documents')
+    if (cible === 'signature') ouvrirSignature()
+    else if (cible === 'modeles') ouvrirModeles()
+    // Retour d'une autre page : la saisie en cours est toujours là.
+    else if (enEdition && !formulaireVisible && cible === entreeEdition) {
+      if (vue === 'signature') fermerSignature()
+      else setVue('edition')
+    } else {
+      if (enEdition) await enregistrerBrouillon()
+      setMessage('')
+      setVue(cible)
+    }
+  }
+  const preparerRapport = async () => {
+    setOccupe(true)
+    const rep = await app.DocumentsOutil('rapport-preparer', {})
+    setOccupe(false)
+    if (rep.erreur) setMessage(rep.erreur)
+    else {
+      if (rep.message) setMessage(rep.message)
+      if (!rep.existe && rep.brouillon?.id) await ouvrirBrouillon(rep.brouillon.id)
+    }
+  }
+  const recents = [
+    ...brouillons.map((b) => ({
+      cle: `b-${b.id}`, type: b.type, date: String(b.modifie_le ?? ''), nom: titreBrouillon(b),
+      detail: `Brouillon, ${formaterDateDocument(b.modifie_le)}`, icone: 'brouillons',
+      ouvrir: () => void ouvrirBrouillon(b.id),
+    })),
+    ...(liste?.documents ?? []).map((d: any) => ({
+      cle: d.chemin_json, type: d.type, date: String(d.date ?? ''), nom: d.titre,
+      detail: [d.client, formaterDateDocument(d.date)].filter(Boolean).join(', '),
+      icone: estContrat(d.type) ? 'contrats' : 'documents',
+      ouvrir: () => void ouvrirDocument(d, false),
+    })),
+  ]
+    .filter((r) => groupe === 'Tous' || groupeDe(r.type) === groupe)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 6)
+  const nombreFiltres = [filtreType, filtreClient, filtreAnnee].filter(Boolean).length
+
+  useEffetsMonPC(corps, visible && onglet !== 'tableur', occupe)
+  useGlissement(menu, actif)
+
   return (
     <div className="documents-volet">
       {suppression && (
@@ -1483,71 +1595,31 @@ export default function Documents({
           }}
         />
       )}
-      <div className="documents-barre">
-        <div className="documents-onglets" role="tablist" aria-label="Documents et suivi">
+      <nav ref={menu} className="mp-theme doc-rail monpc-rail" role="tablist"
+        aria-orientation="vertical" aria-label="Menu de Documents">
+        {MENU.map(([id, nom, icone]) => (
           <button
+            key={id}
             type="button"
             role="tab"
-            aria-selected={onglet === 'documents'}
-            className={onglet === 'documents' ? 'actif' : ''}
-            onClick={() => changerOnglet('documents')}
+            aria-selected={id === actif}
+            aria-current={id === actif ? 'page' : undefined}
+            onClick={() => void aller(id)}
           >
-            Documents
+            <i>
+              {id === actif && <span className="monpc-rail-rond" />}
+              <Icone nom={icone} taille={23} gras={1.8} />
+              {id === 'brouillons' && brouillons.length > 0 && (
+                <b aria-hidden="true">{brouillons.length}</b>
+              )}
+            </i>
+            {nom}
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={onglet === 'contrats'}
-            className={onglet === 'contrats' ? 'actif' : ''}
-            onClick={() => changerOnglet('contrats')}
-          >
-            Contrats
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={onglet === 'suivi'}
-            className={onglet === 'suivi' ? 'actif' : ''}
-            onClick={() => changerOnglet('suivi')}
-          >
-            Suivi annuel
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={onglet === 'tableur'}
-            className={onglet === 'tableur' ? 'actif' : ''}
-            onClick={() => changerOnglet('tableur')}
-          >
-            Tableur
-          </button>
-        </div>
-        <button
-          type="button"
-          className="documents-bouton"
-          aria-pressed={vue === 'signature'}
-          onClick={() => {
-            changerOnglet('documents')
-            if (vue === 'signature') fermerSignature()
-            else ouvrirSignature()
-          }}
-        >
-          Signature et cachet
-        </button>
-        <button
-          type="button"
-          className="documents-bouton"
-          aria-pressed={vue === 'modeles'}
-          onClick={() => {
-            changerOnglet('documents')
-            if (vue === 'modeles') setVue(vueAvantModeles)
-            else ouvrirModeles()
-          }}
-        >
-          Modèles
-        </button>
-      </div>
+        ))}
+      </nav>
 
+      <div ref={corps} className="mp-theme doc-corps" hidden={onglet === 'tableur'}>
+      <Fond />
       {onglet === 'documents' && vue === 'signature' && (
         <div className="documents-liste">
           <button
@@ -1555,7 +1627,7 @@ export default function Documents({
             className="documents-bouton"
             onClick={fermerSignature}
           >
-            {vueAvantSignature === 'edition' ? '← Retour au document' : '← Liste'}
+            {vueAvantSignature === 'edition' ? '← Retour au document' : '← Retour'}
           </button>
           <SignatureCachet />
         </div>
@@ -1621,69 +1693,54 @@ export default function Documents({
         </div>
       )}
 
-      {tableurMonte && (
-        <div className="documents-onglet-contenu" hidden={onglet !== 'tableur'}>
-        <Tableur
-          visible={visible && onglet === 'tableur'}
-          surDemanderSam={(texte) => {
-            const parti = surDemanderSam(texte, true) !== false
-            if (parti) setDemandeTableur(true)
-            return parti
-          }}
-          etatSam={etatSam}
-          propositionSam={demandeTableur ? propositionSam : null}
-          surPropositionSamTraitee={() => {
-            setDemandeTableur(false)
-            surPropositionSamTraitee()
-          }}
-          surLireDocument={surLireDocument}
-          surCreerDevis={async (lignes) => {
-            changerOnglet('documents')
-            setOccupe(true)
-            const r = await app.DocumentsOutil('formulaire', { type: 'devis' })
-            setOccupe(false)
-            if (r.erreur) {
-              setMessage(r.erreur)
-              return
-            }
-            const aujourdhui = new Date().toISOString().slice(0, 10)
-            const d = donneesNouvelles('devis', r as SchemaFormulaire, aujourdhui)
-            d.lignes = lignes
-            await ouvrirEdition('devis', d, '', '', null)
-            setMessage('Devis créé depuis le tableur : vérifiez le client et les prix.')
-          }}
-        />
+      {onglet === 'documents' && vue === 'nouveau' && (
+        <div className="documents-liste">
+          <div className="doc-tete">
+            <h2>Nouveau document</h2>
+            <div className="doc-groupes" role="group" aria-label="Groupe">
+              {GROUPES.map((g) => (
+                <button key={g} type="button" className="documents-bouton"
+                  aria-pressed={g === groupe} onClick={() => setGroupe(g)}>
+                  {g}
+                </button>
+              ))}
+            </div>
+          </div>
+          {message && <p className="documents-note" role="status">{message}</p>}
+          {recents.length > 0 && (
+            <>
+              <h3>Récents</h3>
+              <ul className="doc-recents">
+                {recents.map((r, i) => (
+                  <li key={r.cle} className="doc-anime" style={rang(i)}>
+                    <button type="button" disabled={occupe} onClick={r.ouvrir}>
+                      <span className="doc-tuile"><Icone nom={r.icone} taille={18} /></span>
+                      <span className="doc-recent-nom">{r.nom}<small>{r.detail}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h3>Créer un document</h3>
+          <div key={groupe} className="doc-creer">
+            {CARTES.filter(([, g]) => groupe === 'Tous' || g === groupe).map(([type, , detail], i) => (
+              <div key={type} className="doc-anime" style={rang(i)}>
+                <button type="button" className="doc-garde monpc-lueur monpc-penche" disabled={occupe}
+                  onClick={() => void (type === 'rapport_semaine' ? preparerRapport() : nouveau(type))}>
+                  <PageDeGarde type={type} />
+                  <strong>{NOMS[type]}</strong>
+                </button>
+                {detail && <small>{detail}</small>}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
       {onglet === 'documents' && vue === 'liste' && (
         <div className="documents-liste">
-          <div className="documents-nouveau">
-            <strong>Nouveau :</strong>
-            {TYPES.map(([type, nom]) => (
-              <button key={type} type="button" className="documents-bouton" disabled={occupe} onClick={() => void nouveau(type)}>
-                {nom}
-              </button>
-            ))}
-            <button
-              type="button"
-              className="documents-bouton"
-              disabled={occupe}
-              onClick={async () => {
-                setOccupe(true)
-                const rep = await app.DocumentsOutil('rapport-preparer', {})
-                setOccupe(false)
-                if (rep.erreur) setMessage(rep.erreur)
-                else if (rep.existe) setMessage(rep.message)
-                else {
-                  if (rep.message) setMessage(rep.message)
-                  if (rep.brouillon?.id) await ouvrirBrouillon(rep.brouillon.id)
-                }
-              }}
-            >
-              Préparer le rapport de la semaine
-            </button>
-          </div>
+          <div className="doc-tete"><h2>Documents créés</h2></div>
           <div className="documents-filtres">
             <input
               type="search"
@@ -1692,6 +1749,21 @@ export default function Documents({
               value={recherche}
               onChange={(e) => setRecherche(e.target.value)}
             />
+            <button type="button" className="documents-bouton" aria-expanded={filtresOuverts}
+              onClick={() => setFiltresOuverts((o) => !o)}>
+              <Icone nom="filtre" taille={16} />
+              Filtres{nombreFiltres > 0 ? ` (${nombreFiltres})` : ''}
+            </button>
+            <ChoixAffichage
+              affichage={etatDocs.affichage}
+              miniatures
+              surChoix={etatDocs.setAffichage}
+              etat={etatDocs}
+              libelle="Affichage des documents créés"
+            />
+          </div>
+          {filtresOuverts && (
+          <div className="documents-filtres doc-filtres">
             <select aria-label="Filtrer par type" value={filtreType} onChange={(e) => setFiltreType(e.target.value)}>
               <option value="">Tous les types</option>
               {TYPES.map(([type, nom]) => (
@@ -1722,14 +1794,8 @@ export default function Documents({
               <option value="client">Client de A à Z</option>
               <option value="taille">Plus gros d'abord</option>
             </select>
-            <ChoixAffichage
-              affichage={etatDocs.affichage}
-              miniatures
-              surChoix={etatDocs.setAffichage}
-              etat={etatDocs}
-              libelle="Affichage des documents créés"
-            />
           </div>
+          )}
           {message && (
             <p className="documents-note" role="status">
               {message}
@@ -1740,63 +1806,6 @@ export default function Documents({
               {a.message}
             </p>
           ))}
-          {brouillons.length > 0 && (
-            <>
-              <div className="documents-filtres">
-                <h4 style={{ margin: 0 }}>Brouillons</h4>
-                <ChoixAffichage
-                  affichage={etatBrouillons.affichage}
-                  surChoix={etatBrouillons.setAffichage}
-                  etat={etatBrouillons}
-                  libelle="Affichage des brouillons"
-                />
-              </div>
-              {etatBrouillons.affichage === 'detail' ? (
-                <div className="liste-detail-zone">
-                  <table className="liste-detail">
-                    <thead>
-                      <tr>
-                        <th>Nom</th>
-                        <th>Type</th>
-                        <th>Client</th>
-                        <th>Modifié le</th>
-                        <th>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {etatBrouillons.affiches.map((b) => (
-                        <tr key={b.id}>
-                          <td>{titreBrouillon(b)}</td>
-                          <td>{b.nom_type}</td>
-                          <td>{b.client || '—'}</td>
-                          <td>{formaterDateDocument(b.modifie_le)}</td>
-                          <td className="liste-detail-actions">{actionsBrouillon(b)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <ul className="documents-cartes">
-                  {etatBrouillons.affiches.map((b) => (
-                    <li key={b.id} className="documents-carte">
-                      <IconeFichier extension=".docx" taille={22} />
-                      <span className="documents-carte-titre">
-                        {titreBrouillon(b)}
-                        <small> modifié le {formaterDateDocument(b.modifie_le)}</small>
-                      </span>
-                      {actionsBrouillon(b)}
-                    </li>
-                  ))}
-                  {etatBrouillons.total === 0 && (
-                    <li className="documents-note">Aucun brouillon pour cette recherche.</li>
-                  )}
-                </ul>
-              )}
-              <BarrePages etat={etatBrouillons} libelle="Pages des brouillons" />
-            </>
-          )}
-          <h4>Documents créés</h4>
           {etatDocs.total === 0 ? (
             <p className="documents-note">Aucun document pour ces filtres.</p>
           ) : etatDocs.affichage === 'detail' ? (
@@ -1851,7 +1860,7 @@ export default function Documents({
           ) : (
             <ul className="documents-cartes">
               {etatDocs.affiches.map((doc: any) => (
-                <li key={doc.chemin_json} className="documents-carte">
+                <li key={doc.chemin_json} className="documents-carte monpc-lueur doc-anime">
                   <IconeFichier
                     extension={doc.chemin_pdf ? '.pdf' : doc.chemin_word ? '.docx' : '.xlsx'}
                     taille={22}
@@ -1874,6 +1883,75 @@ export default function Documents({
         </div>
       )}
 
+      {onglet === 'documents' && vue === 'brouillons' && (
+        <div className="documents-liste">
+          <div className="doc-tete"><h2>Brouillons</h2></div>
+          {message && <p className="documents-note" role="status">{message}</p>}
+          <div className="documents-filtres">
+            <input
+              type="search"
+              aria-label="Rechercher un brouillon"
+              placeholder="Rechercher…"
+              value={rechercheBrouillons}
+              onChange={(e) => setRechercheBrouillons(e.target.value)}
+            />
+            <ChoixAffichage
+              affichage={etatBrouillons.affichage}
+              surChoix={etatBrouillons.setAffichage}
+              etat={etatBrouillons}
+              libelle="Affichage des brouillons"
+            />
+          </div>
+          {etatBrouillons.affichage === 'detail' ? (
+            <div className="liste-detail-zone">
+              <table className="liste-detail">
+                <thead>
+                  <tr>
+                    <th>Nom</th>
+                    <th>Type</th>
+                    <th>Client</th>
+                    <th>Modifié le</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {etatBrouillons.affiches.map((b) => (
+                    <tr key={b.id}>
+                      <td>{titreBrouillon(b)}</td>
+                      <td>{b.nom_type}</td>
+                      <td>{b.client || '—'}</td>
+                      <td>{formaterDateDocument(b.modifie_le)}</td>
+                      <td className="liste-detail-actions">{actionsBrouillon(b)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <ul className="documents-cartes">
+              {etatBrouillons.affiches.map((b) => (
+                <li key={b.id} className="documents-carte monpc-lueur doc-anime">
+                  <IconeFichier extension=".docx" taille={22} />
+                  <span className="documents-carte-titre">
+                    {titreBrouillon(b)}
+                    <small> modifié le {formaterDateDocument(b.modifie_le)}</small>
+                  </span>
+                  {actionsBrouillon(b)}
+                </li>
+              ))}
+              {etatBrouillons.total === 0 && (
+                <li className="documents-note">
+                  {brouillons.length > 0
+                    ? 'Aucun brouillon pour cette recherche.'
+                    : 'Aucun brouillon. Un document commencé se garde ici tout seul.'}
+                </li>
+              )}
+            </ul>
+          )}
+          <BarrePages etat={etatBrouillons} libelle="Pages des brouillons" />
+        </div>
+      )}
+
       {onglet === 'documents' && vue === 'edition' && schema && (
         <div className="documents-edition">
           <div className="documents-formulaire">
@@ -1883,10 +1961,10 @@ export default function Documents({
                 className="documents-bouton"
                 onClick={async () => {
                   await enregistrerBrouillon()
-                  setVue('liste')
+                  setVue(vueAvantEdition)
                 }}
               >
-                ← Liste
+                ← Retour
               </button>
               <strong>{schema.nom}</strong>
               {base && <span className="documents-note">nouvelle version</span>}
@@ -2402,6 +2480,43 @@ export default function Documents({
           <div className="documents-apercu">
             <ApercuA4 html={apercu} />
           </div>
+        </div>
+      )}
+      <Ondes />
+      </div>
+
+      {tableurMonte && (
+        <div className="doc-tableur" hidden={onglet !== 'tableur'}>
+        <Tableur
+          visible={visible && onglet === 'tableur'}
+          surDemanderSam={(texte) => {
+            const parti = surDemanderSam(texte, true) !== false
+            if (parti) setDemandeTableur(true)
+            return parti
+          }}
+          etatSam={etatSam}
+          propositionSam={demandeTableur ? propositionSam : null}
+          surPropositionSamTraitee={() => {
+            setDemandeTableur(false)
+            surPropositionSamTraitee()
+          }}
+          surLireDocument={surLireDocument}
+          surCreerDevis={async (lignes) => {
+            changerOnglet('documents')
+            setOccupe(true)
+            const r = await app.DocumentsOutil('formulaire', { type: 'devis' })
+            setOccupe(false)
+            if (r.erreur) {
+              setMessage(r.erreur)
+              return
+            }
+            const aujourdhui = new Date().toISOString().slice(0, 10)
+            const d = donneesNouvelles('devis', r as SchemaFormulaire, aujourdhui)
+            d.lignes = lignes
+            await ouvrirEdition('devis', d, '', '', null)
+            setMessage('Devis créé depuis le tableur : vérifiez le client et les prix.')
+          }}
+        />
         </div>
       )}
     </div>

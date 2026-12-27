@@ -16,7 +16,9 @@ import bridge_fournisseurs
 CHEMIN_DEFAUT = os.path.join("data", "parametres.json")
 
 THEMES = ("clair", "sombre")
-PALETTES = ("bleu", "violet", "vert", "vert_pur", "bleu_ocean", "jaune_or", "rouge")
+PALETTES = (
+    "bleu", "violet", "vert", "vert_pur", "vert_sauge", "bleu_ocean", "jaune_or", "rouge",
+)
 MODES_AGENT = ("agent", "chat")
 MODES_AUDIO = ("dictee", "vocal")
 PERMISSIONS = ("auto", "lecture", "ecriture")

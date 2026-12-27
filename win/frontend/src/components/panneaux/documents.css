@@ -3,7 +3,6 @@
 
 .documents-volet {
   display: flex;
-  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow: hidden;
@@ -115,7 +114,6 @@
   padding: 12px;
 }
 
-.documents-nouveau,
 .documents-filtres {
   display: flex;
   gap: 8px;
@@ -740,4 +738,298 @@
 @media (max-width: 760px) {
   .contrats-sous-liste li { align-items: flex-start; }
   .contrats-date input { max-width: 132px; }
+}
+
+/* ── Habit de « Mon PC » (monpc.css, monpc-effets.css) : petit menu à
+   gauche, cartes, verre, mouvements. Le Tableur reste hors de .mp-theme :
+   rien n'y change. ── */
+.documents-volet > .doc-rail {
+  flex: 0 0 86px;
+  box-sizing: border-box;
+  background: var(--mp-carte);
+}
+.doc-rail button:hover .monpc-ic {
+  animation: monpc-ic-saute 0.5s var(--mp-e-ressort);
+}
+.doc-corps,
+.doc-tableur {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.doc-corps[hidden],
+.doc-tableur[hidden] {
+  display: none;
+}
+.doc-corps {
+  overflow: hidden;
+}
+.documents-volet:has(> .doc-corps:not([hidden])) {
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-elevee));
+}
+/* Pas de couche isolée ici : les infobulles et les questions se placent
+   par rapport à la fenêtre. Le fond passe dessous par l'ordre d'écriture. */
+.doc-corps > .monpc-fond {
+  z-index: auto;
+}
+.doc-corps > :is(.documents-liste, .documents-edition, .em-racine),
+.doc-corps > .documents-onglet-contenu > * {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.doc-corps .documents-liste {
+  padding: 22px 26px 26px;
+}
+.doc-corps :is(h2, h3) {
+  margin: 0;
+  line-height: 1.25;
+}
+.doc-corps h2 {
+  font-size: 23px;
+}
+.doc-corps .documents-liste > h3 {
+  margin: 24px 0 10px;
+  font-size: 16px;
+}
+.doc-tete {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+.doc-groupes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Entrée en cascade, comme Mon PC. */
+.doc-anime {
+  animation: monpc-entree var(--mp-t-long) var(--mp-e-sortie) backwards;
+  animation-delay: calc(var(--mp-i, 0) * var(--mp-pas));
+}
+
+.doc-recents {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+  gap: 4px 18px;
+}
+.doc-recents button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 7px 8px;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background-color var(--mp-t-court);
+}
+.doc-recents button:hover {
+  background: var(--mp-piste);
+}
+.doc-tuile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: var(--mp-texte2);
+  background: var(--mp-piste);
+}
+.doc-recents button:hover .doc-tuile {
+  color: var(--mp-vert-texte);
+  background: var(--mp-carte);
+}
+.doc-recent-nom {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.doc-recent-nom small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--mp-texte2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.doc-creer {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 22px;
+  max-width: 1180px;
+}
+.doc-creer > div > small {
+  display: block;
+  margin-top: 6px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--mp-texte2);
+}
+.doc-garde {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+  background: #fff;
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.doc-garde > svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.doc-garde > strong {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  font-size: 13.5px;
+  line-height: 1.25;
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+
+/* Boutons, champs et listes de Documents dans ce même habit. */
+.doc-corps .documents-bouton,
+.doc-corps .em-bouton {
+  min-height: 36px;
+  padding: 6px 16px;
+  font-size: 13.5px;
+  border-radius: 18px;
+  transition:
+    background-color var(--mp-t-court),
+    border-color var(--mp-t-court),
+    box-shadow var(--mp-t-moyen),
+    transform var(--mp-t-court) var(--mp-e-sortie);
+}
+.doc-corps .documents-bouton:hover:not(:disabled) {
+  box-shadow: var(--mp-ombre-haut);
+}
+.doc-corps .documents-bouton:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.doc-corps .documents-bouton:is([aria-pressed='true'], [aria-expanded='true']) {
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  border-color: var(--mp-vert);
+}
+.doc-corps .documents-bouton-icone,
+.doc-corps .liste-corbeille {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+.doc-corps :is(.documents-filtres, .documents-champ, .documents-produits-recherche, .suivi-edition)
+  :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+  min-height: 36px;
+  padding: 7px 12px;
+  font-size: 13.5px;
+  border-radius: 12px;
+}
+.doc-corps .documents-filtres > input[type='search'] {
+  flex: 1 1 200px;
+  max-width: 380px;
+}
+.doc-corps .doc-filtres {
+  padding: 12px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 14px;
+  animation: monpc-deplie var(--mp-t-moyen) var(--mp-e-sortie);
+}
+.doc-corps :is(.documents-carte, .contrats-carte, .suivi-carte, .documents-tableau, .documents-resultat, .signature-volet) {
+  background: var(--mp-carte-verre);
+  border-color: var(--mp-bord);
+  border-radius: 14px;
+}
+.doc-corps :is(.documents-carte, .contrats-carte) {
+  padding: 10px 14px;
+}
+.doc-corps :is(.documents-carte-titre small, .documents-note, .documents-alerte) {
+  font-size: 13px;
+}
+.doc-corps .documents-champ label,
+.doc-corps .documents-tableau legend {
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+.doc-corps :is(.documents-tableau table, .suivi-tableau, .liste-detail) {
+  font-size: 13px;
+}
+.doc-corps .documents-formulaire {
+  padding: 16px 18px;
+}
+.doc-corps .documents-apercu {
+  background: none;
+}
+.doc-corps .suivi .documents-barre {
+  background: var(--mp-carte);
+}
+.doc-corps .documents-ligne-actions {
+  background: var(--mp-carte);
+}
+.doc-corps .documents-onglets button {
+  font-size: 13.5px;
+  padding: 7px 14px;
+  border-radius: 18px;
+}
+.doc-corps .documents-onglets button.actif {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  border-color: transparent;
+}
+:is(.doc-corps, .doc-rail) :is(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--mp-vert);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .documents-volet > .doc-rail {
+    flex-basis: 72px;
+  }
+  .documents-volet > .doc-rail button {
+    font-size: 11px;
+  }
+  .doc-corps .documents-liste {
+    padding: 16px 14px 20px;
+  }
+}
+@media (max-height: 760px) {
+  .documents-volet > .doc-rail {
+    gap: 3px;
+    padding-top: 8px;
+  }
+  .documents-volet > .doc-rail i {
+    width: 34px;
+    height: 34px;
+  }
+  .documents-volet > .doc-rail button {
+    gap: 2px;
+    padding-bottom: 4px;
+  }
 }

@@ -253,6 +253,8 @@ describe('volet Documents 18-5 A', () => {
     ]) {
       expect(await screen.findByRole('button', { name: nom })).toBeTruthy()
     }
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Filtres' }))
     const filtre = screen.getByLabelText('Filtrer par type') as HTMLSelectElement
     expect([...filtre.options].map((o) => o.value)).toContain('planning')
   })
@@ -304,6 +306,7 @@ describe('volet Documents 18-5 A', () => {
       },
     })
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText('Signé')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Modifier' }))
     const client = (await screen.findByLabelText(/Nom du client/)) as HTMLInputElement

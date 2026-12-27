@@ -2,7 +2,8 @@
    les variables ci-dessous. Une animation dit quelque chose de vrai : un
    travail tourne, un résultat est arrivé. Jamais de pourcentage inventé.
    Partie JavaScript : monpc-effets.ts. */
-.monpc-page {
+.monpc-page,
+.mp-theme {
   interpolate-size: allow-keywords;
   --mp-t-court: 0.15s;
   --mp-t-moyen: 0.26s;
@@ -15,27 +16,25 @@
   --mp-pas: 38ms;
   --mp-monte: 12px;
   --mp-flou-verre: 14px;
-  --mp-verre: rgba(255, 255, 255, 0.72);
-  --mp-carte-verre: rgba(255, 255, 255, 0.86);
-  --mp-lueur: rgba(95, 127, 99, 0.17);
-  --mp-lumiere: rgba(95, 127, 99, 0.22);
-  --mp-tache: rgba(95, 127, 99, 0.17);
+  --mp-verre: color-mix(in srgb, var(--mp-carte) 72%, transparent);
+  --mp-carte-verre: color-mix(in srgb, var(--mp-carte) 86%, transparent);
+  --mp-lueur: color-mix(in srgb, var(--accent) 15%, transparent);
+  --mp-lumiere: color-mix(in srgb, var(--accent) 20%, transparent);
+  --mp-tache: color-mix(in srgb, var(--accent) 15%, transparent);
   --mp-grain: rgba(27, 37, 32, 0.075);
   --mp-ombre-haut: 0 10px 24px -8px rgba(20, 35, 25, 0.28);
-  --mp-halo-vert: rgba(95, 127, 99, 0.34);
+  --mp-halo-vert: color-mix(in srgb, var(--accent) 32%, transparent);
   --mp-halo-orange: rgba(192, 117, 44, 0.34);
   --mp-halo-rouge: rgba(207, 96, 88, 0.38);
 }
-[data-theme='sombre'] .monpc-page {
-  --mp-verre: rgba(31, 36, 33, 0.72);
-  --mp-carte-verre: rgba(31, 36, 33, 0.86);
-  --mp-lueur: rgba(166, 197, 171, 0.13);
-  --mp-lumiere: rgba(166, 197, 171, 0.18);
-  --mp-tache: rgba(131, 165, 136, 0.13);
+[data-theme='sombre'] :is(.monpc-page, .mp-theme) {
+  --mp-lueur: color-mix(in srgb, var(--accent) 13%, transparent);
+  --mp-lumiere: color-mix(in srgb, var(--accent) 18%, transparent);
+  --mp-tache: color-mix(in srgb, var(--accent) 11%, transparent);
   --mp-grain: rgba(233, 237, 234, 0.05);
   --mp-ombre-haut: 0 10px 24px -8px rgba(0, 0, 0, 0.7);
 }
-.monpc-page [aria-hidden='true'] {
+:is(.monpc-page, .mp-theme) [aria-hidden='true'] {
   pointer-events: none;
 }
 
@@ -310,7 +309,7 @@
 .monpc-rang:hover .monpc-ic-reseau path {
   animation: monpc-trace 0.7s var(--mp-e-sortie);
 }
-.monpc-ico.monpc-plein .monpc-ic path {
+.monpc-ico.monpc-rond-etat .monpc-ic path {
   animation: monpc-trace 0.55s 0.22s var(--mp-e-sortie) backwards;
 }
 @keyframes monpc-ic-saute {
@@ -848,15 +847,15 @@
 .monpc-pause *::after {
   animation-play-state: paused !important;
 }
-[data-effets='non'] .monpc-page *,
-[data-effets='non'] .monpc-page *::before,
-[data-effets='non'] .monpc-page *::after,
-[data-effets='non'] .monpc-page ::details-content {
+[data-effets='non'] :is(.monpc-page, .mp-theme) *,
+[data-effets='non'] :is(.monpc-page, .mp-theme) *::before,
+[data-effets='non'] :is(.monpc-page, .mp-theme) *::after,
+[data-effets='non'] :is(.monpc-page, .mp-theme) ::details-content {
   animation: none !important;
   transition: none !important;
   backdrop-filter: none !important;
 }
-[data-effets='non'] .monpc-page :is(.monpc-tetiere, .monpc-choix) {
+[data-effets='non'] :is(.monpc-page, .mp-theme) :is(.monpc-tetiere, .monpc-choix) {
   background: var(--mp-carte);
 }
 /* effets.css coupe déjà *, ::before et ::after. */

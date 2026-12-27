@@ -215,10 +215,11 @@ describe('documents : cases et marque', () => {
         surPropositionSamTraitee={vi.fn()}
       />,
     )
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText('Signé · cachet')).toBeTruthy()
-    // Page ouverte depuis Documents, menu de gauche inchangé (3 onglets).
-    expect(screen.getByRole('button', { name: 'Signature et cachet' }))
-      .toBeTruthy()
+    // Page ouverte depuis le petit menu de Documents.
+    expect(screen.getByRole('tab', { name: 'Signature' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Nouveau' }))
     fireEvent.click(screen.getByRole('button', { name: 'Devis' }))
     const caseSignature = await screen.findByLabelText(/Ajouter ma signature/)
     const caseCachet = screen.getByLabelText(/Ajouter le cachet/)

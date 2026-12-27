@@ -242,6 +242,7 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
   it('ordre des 9 boutons (corbeille au bout, lot 18-2 G), places vides, séparateur, date, info-bulle survol et clavier', async () => {
     brancherListe()
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText('Devis exemple complet')).toBeTruthy()
     expect(screen.getByText(/26\/12\/2026/)).toBeTruthy()
 
@@ -306,6 +307,7 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
   it('point 12 : dernier onglet Documents retrouvé, filtre conservé au changement d’onglet', async () => {
     brancherListe()
     const premier = rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText('Devis exemple complet')).toBeTruthy()
     const recherche = screen.getByLabelText('Rechercher un document') as HTMLInputElement
     fireEvent.change(recherche, { target: { value: 'exemple' } })
@@ -323,5 +325,31 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
     premier.unmount()
     rendreDocuments()
     expect(screen.getByRole('tab', { name: 'Tableur' }).getAttribute('aria-selected')).toBe('true')
+  })
+})
+
+describe('petit menu de Documents', () => {
+  it('Nouveau : 11 cartes, groupes, récents ; saisie gardée en changeant de page', async () => {
+    brancherListe()
+    rendreDocuments()
+    expect(await screen.findByText('Devis exemple complet')).toBeTruthy()
+    expect(document.querySelectorAll('.doc-garde')).toHaveLength(11)
+    for (const garde of document.querySelectorAll('.doc-garde svg')) {
+      expect(garde.childElementCount).toBeGreaterThan(5)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Commercial' }))
+    expect(document.querySelectorAll('.doc-garde')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Devis' }))
+    expect(await screen.findByRole('button', { name: 'Générer' })).toBeTruthy()
+    // Un tour par Contrats puis Signature : le formulaire revient.
+    for (const page of ['Contrats', 'Signature']) {
+      fireEvent.click(screen.getByRole('tab', { name: page }))
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Générer' })).toBeNull())
+      fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
+      expect(await screen.findByRole('button', { name: 'Générer' })).toBeTruthy()
+    }
+    // Depuis le formulaire, « Nouveau » revient aux cartes.
+    fireEvent.click(screen.getByRole('tab', { name: 'Nouveau' }))
+    await waitFor(() => expect(document.querySelectorAll('.doc-garde')).toHaveLength(2))
   })
 })

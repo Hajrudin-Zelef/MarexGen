@@ -39,7 +39,7 @@ import { BoutonAnnulerReparation, CartePanneGardien, useGardien } from '../Gardi
 import type { GardienMonPC } from '../Gardien'
 import { DetailPlace, DetailSection, Kv, lignesSection, msLisible } from './MonPCDetails'
 import ParametresMonPC from './ParametresMonPC'
-import { Dessin, Icone, IconeTrois, Rond, RondEtat } from './monpc-dessins'
+import { Dessin, Fond, Icone, IconeTrois, Ondes, Rond, RondEtat } from './monpc-dessins'
 import {
   eclats, useArc, useCascade, useCompteur, useEffetsMonPC, useGlissement,
 } from './monpc-effets'
@@ -1178,14 +1178,6 @@ interface MonPCProps {
   surVerifier: () => Promise<EtatSante | null>
   surDemander: (question: string) => void
   surIgnorerConseil: (id: string) => Promise<EtatSante | null>
-}
-
-function Ondes() {
-  return <span className="monpc-ondes" aria-hidden="true" />
-}
-
-function Fond() {
-  return <div className="monpc-fond" aria-hidden="true"><i /><i /><i /></div>
 }
 
 function PageVerrouillee({ visible }: { visible: boolean }) {

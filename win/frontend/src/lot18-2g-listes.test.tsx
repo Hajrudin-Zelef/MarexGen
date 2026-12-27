@@ -159,6 +159,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
   it('200 documents : 50 au départ, pages, dernière, par page', async () => {
     brancherDocuments(200)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText(/DEV2027-001/)).toBeTruthy()
     expect(screen.getByText('1 à 50 sur 200')).toBeTruthy()
     expect(screen.queryByText(/DEV2027-051/)).toBeNull()
@@ -188,6 +189,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
   it('1 000 documents : seule la page est rendue', async () => {
     brancherDocuments(1000)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText('1 à 50 sur 1000')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /^Supprimer Devis/ }))
       .toHaveLength(50)
@@ -198,6 +200,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
     // « 1 à 50 sur 132 » et les flèches seulement au-delà de 10 lignes.
     brancherDocuments(0)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText('Aucun document pour ces filtres.'))
       .toBeTruthy()
     expect(screen.getByLabelText('Éléments par page — des documents créés'))
@@ -206,6 +209,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
     cleanup()
     brancherDocuments(10)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText(/DEV2027-010/)).toBeTruthy()
     expect(screen.getByLabelText('Éléments par page — des documents créés'))
       .toBeTruthy()
@@ -215,6 +219,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
   it('Détail : colonnes nom, type, client, date, taille', async () => {
     brancherDocuments(3)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText(/DEV2027-001/)).toBeTruthy()
     const groupe = screen.getByRole('group', {
       name: 'Affichage des documents créés',
@@ -233,6 +238,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
   it('Miniatures : demandées seulement dans ce mode, puis en cache', async () => {
     brancherDocuments(2)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     expect(await screen.findByText(/DEV2027-001/)).toBeTruthy()
     expect(outil.mock.calls.some(([c]) => c === 'document-miniature'))
       .toBe(false)
@@ -257,6 +263,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
   it('corbeille : question, Non par défaut, Oui supprime une version', async () => {
     const restants = brancherDocuments(2)
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
     const corbeilles = await screen.findAllByRole('button', {
       name: /^Supprimer Devis/,
     })
@@ -298,6 +305,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
       },
     ])
     rendreDocuments()
+    fireEvent.click(screen.getByRole('tab', { name: 'Brouillons' }))
     const corbeille = await screen.findByRole('button', {
       name: 'Supprimer Devis — Client Test · Objet',
     })

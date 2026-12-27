@@ -205,6 +205,25 @@
   --role-lien: #117f3a;
 }
 
+[data-palette='vert_sauge'] {
+  --accent: #5c7b60;
+  --accent-fonce: #48614c;
+  --accent-contraste: #ffffff;
+  --halo-alpha: 9%;
+  --role-texte: #3a453d;
+  --role-titre: #35503a;
+  --role-sous-titre: #526c56;
+  --role-gras: #141a16;
+  --role-code-inline: #48634d;
+  --role-code-inline-fond: #f3f6f3;
+  --role-puce: #afc4b2;
+  --role-citation: #ccdbce;
+  --role-tableau-ligne: #e7ede8;
+  --role-bloc-fond: #fafbfa;
+  --role-bloc-bord: #ecf0ed;
+  --role-lien: #48634d;
+}
+
 [data-palette='bleu_ocean'] {
   --accent: #0e7490;
   --accent-fonce: #0b5d73;
@@ -337,6 +356,25 @@
   --role-bloc-fond: #101a14;
   --role-bloc-bord: #22362b;
   --role-lien: #4ade80;
+}
+
+[data-theme='sombre'][data-palette='vert_sauge'] {
+  --accent: #8fb295;
+  --accent-fonce: #a6c5ab;
+  --accent-contraste: #0d1a10;
+  --halo-alpha: 22%;
+  --role-texte: #cbd5cd;
+  --role-titre: #c0d8c4;
+  --role-sous-titre: #a9c6ae;
+  --role-gras: #f2f7f3;
+  --role-code-inline: #c0d8c4;
+  --role-code-inline-fond: #19221b;
+  --role-puce: #66846b;
+  --role-citation: #3d5442;
+  --role-tableau-ligne: #263029;
+  --role-bloc-fond: #121814;
+  --role-bloc-bord: #263229;
+  --role-lien: #a6c5ab;
 }
 
 [data-theme='sombre'][data-palette='bleu_ocean'] {
