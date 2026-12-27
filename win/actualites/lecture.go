@@ -33,12 +33,22 @@ const (
 	lectureCacheMax    = 50 << 20
 	taillePageLecture  = 4 << 20
 	texteLectureMin    = 500
+	// versionLecture : gardés avec une version plus ancienne, les
+	// articles sont relus une fois pour prendre la nouvelle présentation.
+	versionLecture = 2
 )
 
 // SegmentLecture : morceau de texte, lien éventuel (http/https seul).
 type SegmentLecture struct {
-	Texte string `json:"texte"`
-	Lien  string `json:"lien,omitempty"`
+	Texte    string `json:"texte"`
+	Lien     string `json:"lien,omitempty"`
+	Fort     bool   `json:"fort,omitempty"`
+	Italique bool   `json:"italique,omitempty"`
+	Code     bool   `json:"code,omitempty"`
+}
+
+func (s SegmentLecture) memeStyle(t SegmentLecture) bool {
+	return s.Lien == t.Lien && s.Fort == t.Fort && s.Italique == t.Italique && s.Code == t.Code
 }
 
 // BlocLecture : un bloc affiché. AdresseImage reste côté Go : l'écran
@@ -49,6 +59,7 @@ type BlocLecture struct {
 	Niveau       int                `json:"niveau,omitempty"`
 	Segments     []SegmentLecture   `json:"segments,omitempty"`
 	Elements     [][]SegmentLecture `json:"elements,omitempty"`
+	Numerotee    bool               `json:"numerotee,omitempty"` // liste 1, 2, 3
 	Lignes       [][]string         `json:"lignes,omitempty"`
 	ImageID      string             `json:"imageId,omitempty"`
 	AdresseImage string             `json:"adresseImage,omitempty"`
@@ -79,6 +90,8 @@ type ArticleLecture struct {
 	// traduction a été arrêtée avant la fin ; 0 = finie.
 	TraductionJusqua int       `json:"traductionJusqua,omitempty"`
 	OuvertLe         time.Time `json:"ouvertLe"`
+	Version          int       `json:"version,omitempty"` // mise en forme du texte gardé
+	AGarder          bool      `json:"-"`                 // à écrire dans le corpus
 	Sujet            string    `json:"sujet,omitempty"`
 }
 
@@ -249,7 +262,7 @@ func segmentsDe(n *html.Node, base *url.URL) []SegmentLecture {
 	var segments []SegmentLecture
 	// Espaces du site gardés tels quels (un seul à la fois) : « l'eau »
 	// et « lien, suite » ne sont pas coupés par une balise.
-	ajouter := func(texte, lien string) {
+	ajouter := func(texte string, style SegmentLecture) {
 		texte = reBlancsLecture.ReplaceAllString(texte, " ")
 		if len(segments) == 0 || strings.HasSuffix(segments[len(segments)-1].Texte, " ") {
 			texte = strings.TrimPrefix(texte, " ")
@@ -257,16 +270,17 @@ func segmentsDe(n *html.Node, base *url.URL) []SegmentLecture {
 		if texte == "" {
 			return
 		}
-		if len(segments) > 0 && (segments[len(segments)-1].Lien == lien || texte == " ") {
+		if len(segments) > 0 && (segments[len(segments)-1].memeStyle(style) || texte == " ") {
 			segments[len(segments)-1].Texte += texte
 			return
 		}
-		segments = append(segments, SegmentLecture{Texte: texte, Lien: lien})
+		style.Texte = texte
+		segments = append(segments, style)
 	}
-	var marcher func(*html.Node, string)
-	marcher = func(x *html.Node, lien string) {
+	var marcher func(*html.Node, SegmentLecture)
+	marcher = func(x *html.Node, style SegmentLecture) {
 		if x.Type == html.TextNode {
-			ajouter(x.Data, lien)
+			ajouter(x.Data, style)
 			return
 		}
 		if x.Type != html.ElementNode {
@@ -275,27 +289,34 @@ func segmentsDe(n *html.Node, base *url.URL) []SegmentLecture {
 		if noeudRetire(x) || x.Data == "img" {
 			return
 		}
-		if x.Data == "a" {
-			lien = ""
+		switch x.Data {
+		case "strong", "b":
+			style.Fort = true
+		case "em", "i", "cite":
+			style.Italique = true
+		case "code", "kbd", "samp":
+			style.Code = true
+		case "a":
+			style.Lien = ""
 			if href := strings.TrimSpace(attribut(x, "href")); href != "" {
 				if u, err := base.Parse(href); err == nil &&
 					(u.Scheme == "http" || u.Scheme == "https") && u.User == nil {
-					lien = u.String()
+					style.Lien = u.String()
 				}
 			}
 		}
 		if x.Data == "br" {
-			ajouter(" ", lien)
+			ajouter(" ", style)
 			return
 		}
 		if baliseBloc[x.Data] {
-			ajouter(" ", lien)
+			ajouter(" ", style)
 		}
 		for c := x.FirstChild; c != nil; c = c.NextSibling {
-			marcher(c, lien)
+			marcher(c, style)
 		}
 	}
-	marcher(n, "")
+	marcher(n, SegmentLecture{})
 	if i := len(segments) - 1; i >= 0 {
 		segments[i].Texte = strings.TrimSuffix(segments[i].Texte, " ")
 		if segments[i].Texte == "" {
@@ -342,9 +363,34 @@ func texteSegments(segments []SegmentLecture) string {
 	return strings.Join(parties, "")
 }
 
+var reSrcset = regexp.MustCompile(`,\s+`)
+
+// imageAdaptee : la plus petite version encore nette pour la page, le
+// site n'envoie alors que ce qu'il faut. "" si les largeurs sont inconnues.
+func imageAdaptee(srcset string) string {
+	choix, largeurChoix := "", 0
+	for _, candidat := range reSrcset.Split(srcset, -1) {
+		mots := strings.Fields(strings.Trim(candidat, ", "))
+		var largeur int
+		if len(mots) != 2 || strings.HasPrefix(mots[0], "data:") {
+			continue
+		}
+		if _, err := fmt.Sscanf(mots[1], "%dw", &largeur); err != nil || largeur < 700 {
+			continue
+		}
+		if choix == "" || largeur < largeurChoix {
+			choix, largeurChoix = mots[0], largeur
+		}
+	}
+	return choix
+}
+
 func imageDe(n *html.Node, base *url.URL) (string, string) {
-	adresse := ""
+	adresse := imageAdaptee(attribut(n, "srcset") + ", " + attribut(n, "data-srcset"))
 	for _, nom := range []string{"src", "data-src", "data-lazy-src", "data-original"} {
+		if adresse != "" {
+			break
+		}
 		if v := strings.TrimSpace(attribut(n, nom)); v != "" && !strings.HasPrefix(v, "data:") {
 			adresse = v
 			break
@@ -445,7 +491,7 @@ func blocsDepuis(racine *html.Node, base *url.URL) []BlocLecture {
 				}
 			}
 			if len(elements) > 0 {
-				blocs = append(blocs, BlocLecture{Type: "liste", Elements: elements})
+				blocs = append(blocs, BlocLecture{Type: "liste", Elements: elements, Numerotee: n.Data == "ol"})
 			}
 			return
 		case "table":
@@ -505,6 +551,37 @@ func blocsDepuis(racine *html.Node, base *url.URL) []BlocLecture {
 		vider()
 	}
 	marcher(racine)
+	return blocs
+}
+
+// sansEtiquettes : lignes de mots-clés ou de partage (rien que des liens)
+// avant et après l'article.
+func sansEtiquettes(blocs []BlocLecture) []BlocLecture {
+	etiquettes := func(b BlocLecture) bool {
+		segments := b.Segments
+		if b.Type == "liste" {
+			for _, e := range b.Elements {
+				segments = append(append([]SegmentLecture{}, segments...), e...)
+			}
+		} else if b.Type != "paragraphe" {
+			return false
+		}
+		total, liens := 0, 0
+		for _, s := range segments {
+			n := utf8.RuneCountInString(strings.Trim(s.Texte, " ,;|·•/#-:"))
+			total += n
+			if s.Lien != "" {
+				liens += n
+			}
+		}
+		return total > 0 && total <= 160 && liens*10 >= total*8
+	}
+	for len(blocs) > 1 && etiquettes(blocs[0]) {
+		blocs = blocs[1:]
+	}
+	for len(blocs) > 1 && etiquettes(blocs[len(blocs)-1]) {
+		blocs = blocs[:len(blocs)-1]
+	}
 	return blocs
 }
 
@@ -628,6 +705,7 @@ func extraireArticle(corps []byte, adresse string) ([]BlocLecture, string, strin
 	payant := strings.EqualFold(m["isaccessibleforfree"], "false") ||
 		rePayant.Match(corps)
 	tronque := estTronque(blocs) || payant
+	blocs = sansEtiquettes(blocs)
 	if longueur < texteLectureMin {
 		return nil, "non-disponible", auteur, langue
 	}
@@ -658,6 +736,11 @@ func (m *Moteur) lireCacheLecture(id string) (ArticleLecture, bool) {
 }
 
 func (m *Moteur) ecrireCacheLecture(article ArticleLecture) {
+	m.ecrireArticleCache(article)
+	m.bornerCacheLecture()
+}
+
+func (m *Moteur) ecrireArticleCache(article ArticleLecture) {
 	if err := os.MkdirAll(m.dossierLecture(), 0o755); err != nil {
 		return
 	}
@@ -665,10 +748,7 @@ func (m *Moteur) ecrireCacheLecture(article ArticleLecture) {
 	if err != nil {
 		return
 	}
-	if systeme.EcrireAtomique(m.cheminLecture(article.ID), brut) != nil {
-		return
-	}
-	m.bornerCacheLecture()
+	_ = systeme.EcrireAtomique(m.cheminLecture(article.ID), brut)
 }
 
 // bornerCacheLecture : 50 articles et 50 Mo (fichiers + images citées),
@@ -751,19 +831,24 @@ func (m *Moteur) LireArticle(ctx context.Context, id string) ArticleLecture {
 			Message: "Ce site ne permet pas la lecture ici.", Blocs: []BlocLecture{}}
 	}
 	m.MarquerOuvert(id)
-	if cache, ok := m.lireCacheLecture(id); ok && cache.Statut != "non-disponible" {
+	ancien, dejaLu := m.lireCacheLecture(id)
+	dejaLu = dejaLu && ancien.Statut != "non-disponible"
+	rendreCache := func(cache ArticleLecture) ArticleLecture {
 		cache.ImageFichier, cache.ImageType = article.ImageFichier, article.ImageType
 		cache.OuvertLe = m.maintenant()
-		m.ecrireCacheLecture(cache)
+		m.ecrireArticleCache(cache)
 		m.noterLienDuJour(cache, article)
 		return cache
+	}
+	if dejaLu && (ancien.Version == versionLecture || len(ancien.Traduction) > 0) {
+		return rendreCache(ancien)
 	}
 	lecture := ArticleLecture{
 		ID: id, Titre: article.Titre, Source: article.Source,
 		Auteur: article.Auteur, Date: article.Date, URL: article.URL,
 		Description: article.Description, EN: article.EN,
 		ImageFichier: article.ImageFichier, ImageType: article.ImageType,
-		OuvertLe: m.maintenant(), Sujet: firstNonEmpty(article.SousSujet, article.Sujet),
+		OuvertLe: m.maintenant(), Version: versionLecture, Sujet: firstNonEmpty(article.SousSujet, article.Sujet),
 		Blocs: []BlocLecture{},
 	}
 	if article.EN {
@@ -813,6 +898,9 @@ func (m *Moteur) LireArticle(ctx context.Context, id string) ArticleLecture {
 			}
 		}
 	}
+	if dejaLu && lecture.Statut != "complet" {
+		return rendreCache(ancien) // site muet : la version gardée reste lisible
+	}
 	if lecture.Blocs == nil {
 		lecture.Blocs = []BlocLecture{}
 	}
@@ -832,12 +920,24 @@ func (m *Moteur) LireArticle(ctx context.Context, id string) ArticleLecture {
 	}
 	mots := longueurBlocs(lecture.Blocs) / 6
 	lecture.TempsMinutes = (mots + 199) / 200
-	m.ecrireCacheLecture(lecture)
+	m.ecrireArticleCache(lecture)
 	m.noterLienDuJour(lecture, article)
-	if lecture.Statut == "complet" {
-		m.enregistrerCorpus(lecture)
-	}
+	// Relu pour la présentation : seulement s'il est encore au corpus.
+	lecture.AGarder = lecture.Statut == "complet" &&
+		(!dejaLu || m.cheminCorpus(lecture) != "")
 	return lecture
+}
+
+// RangerLecture : ménage du cache et corpus, après l'affichage. fini est
+// appelé si le corpus a changé.
+func (m *Moteur) RangerLecture(lecture ArticleLecture, fini func()) {
+	m.lancerTravail(func() {
+		m.bornerCacheLecture()
+		if lecture.AGarder {
+			m.enregistrerCorpus(lecture)
+			fini()
+		}
+	})
 }
 
 // ImageLecture : image d'un bloc devenue visible, téléchargée par Go

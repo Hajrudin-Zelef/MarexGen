@@ -458,3 +458,40 @@ func TestPlaceSansSuivreLesLiens(t *testing.T) {
 		t.Fatal("chemin personnel complet dans sante.json")
 	}
 }
+
+// Après une réparation du Gardien : la section touchée est relue tout de
+// suite, elle seule, même juste après un « Vérifier maintenant ».
+func TestRelireSections(t *testing.T) {
+	src := nouvelleFausseSante()
+	c, _, _, _ := nouveauSante(t, src)
+	lus := func(cle string) int {
+		src.mu.Lock()
+		defer src.mu.Unlock()
+		return src.appels[cle]
+	}
+	c.RelireSections(CleDisque)
+	c.travauxSante.Wait()
+	if lus(CleDisque) != 0 {
+		t.Fatal("relecture avant le premier relevé complet")
+	}
+	c.VerifierMaintenant()
+	c.travauxSante.Wait()
+	c.RelireSections(CleDisque)
+	c.travauxSante.Wait()
+	if lus(CleDisque) != 2 || lus(CleSecurite) != 1 {
+		t.Fatalf("disque %d, sécurité %d", lus(CleDisque), lus(CleSecurite))
+	}
+
+	// Un relevé tourne déjà : la demande attend sa fin, elle n'est pas perdue.
+	c.enCoursSante.Store(true)
+	c.RelireSections(CleDisque, CleDisque)
+	c.enCoursSante.Store(false)
+	if lus(CleDisque) != 2 {
+		t.Fatal("deux relevés à la fois")
+	}
+	c.relireEnAttente()
+	c.travauxSante.Wait()
+	if lus(CleDisque) != 3 || len(c.aRelire) != 0 {
+		t.Fatalf("demande perdue ou doublée : %d, reste %v", lus(CleDisque), c.aRelire)
+	}
+}

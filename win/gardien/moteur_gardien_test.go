@@ -477,3 +477,30 @@ func TestEtatListesNonNulles(t *testing.T) {
 		t.Error("panne inconnue trouvée")
 	}
 }
+
+// Mon PC doit suivre la réparation : le domaine touché est annoncé après
+// une action, jamais quand Windows a refusé ni quand rien n'est parti.
+func TestApresActionAnnonceLeDomaine(t *testing.T) {
+	m, f := nouveauFauxMoteur(t)
+	var domaines []string
+	m.deps.ApresAction = func(domaine string) { domaines = append(domaines, domaine) }
+	f.pannes = []Panne{panneTest("wifi-service-arrete", "wifi", RepWifiService)}
+	m.diagnostiquer(domainesComplets, false)
+
+	m.Appliquer("panne-inconnue", RepWifiService)
+	f.resultat = ResultatExec{RefusUAC: true}
+	if r := m.Appliquer("wifi-service-arrete", RepWifiService); r.Resultat != ResultatRefuse {
+		t.Fatalf("résultat %q", r.Resultat)
+	}
+	if len(domaines) != 0 {
+		t.Fatalf("annonce sans changement : %v", domaines)
+	}
+	f.resultat = ResultatExec{}
+	m.Appliquer("wifi-service-arrete", RepWifiService)
+	if r := m.Annuler("wifi-service-arrete"); r.Resultat != ResultatAnnule {
+		t.Fatalf("annulation %q", r.Resultat)
+	}
+	if len(domaines) != 2 || domaines[0] != DomaineWifi || domaines[1] != DomaineWifi {
+		t.Fatalf("domaines %v", domaines)
+	}
+}

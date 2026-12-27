@@ -56,8 +56,11 @@ type Dependances struct {
 	PleinEcran   func() (bool, error)
 	PeutRelever  func() bool // conditions des diagnostics d'arrière-plan
 	Emettre      func()      // événement « gardien:maj » côté app
-	Maintenant   func() time.Time
-	Sonde        SondeLegere
+	// ApresAction : une réparation ou un retour en arrière vient d'être
+	// tenté sur ce domaine ; l'app relit les sections de Mon PC touchées.
+	ApresAction func(domaine string)
+	Maintenant  func() time.Time
+	Sonde       SondeLegere
 
 	IntervalleSurveillance time.Duration
 	DelaiVerification      time.Duration // relecture après réparation (30 s)
@@ -508,6 +511,7 @@ func (m *Moteur) Appliquer(panneID, reparationID string) ResultatReparation {
 	exec := m.executerCommandes(commandes)
 	resultat, message := m.verifierApres(panne, reparationID, exec, false)
 	m.poserEnCours("", "", "")
+	m.apresAction(panne.Domaine, resultat)
 
 	if resultat == ResultatRefuse && annulable {
 		// Rien n'a changé : pas d'annulation à proposer.
@@ -549,6 +553,7 @@ func (m *Moteur) Annuler(panneID string) ResultatReparation {
 	exec := m.executerCommandes(commandes)
 	resultat, message := m.verifierApres(panne, ancien.ReparationID, exec, true)
 	m.poserEnCours("", "", "")
+	m.apresAction(panne.Domaine, resultat)
 
 	if resultat == ResultatAnnule {
 		anciens := m.lireAnciensEtats()
@@ -558,6 +563,13 @@ func (m *Moteur) Annuler(panneID string) ResultatReparation {
 	m.journaliser(panneID, ancien.Titre, ancien.ReparationID, resultat)
 	m.emettre()
 	return ResultatReparation{Resultat: resultat, Message: message, Etat: m.Etat()}
+}
+
+// apresAction : Windows a refusé = rien n'a changé, rien à relire.
+func (m *Moteur) apresAction(domaine, resultat string) {
+	if m.deps.ApresAction != nil && resultat != ResultatRefuse {
+		m.deps.ApresAction(domaine)
+	}
 }
 
 func (m *Moteur) poserEnCours(panneID, reparationID, titre string) {

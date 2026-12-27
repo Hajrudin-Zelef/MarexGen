@@ -1,6 +1,12 @@
 package actualites
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,5 +226,58 @@ func TestCorpusRelecture(t *testing.T) {
 	m.SauverTraduction("a-1", []BlocLecture{{Type: "paragraphe", Texte: "texte"}}, 0)
 	if n, _ := m.statsCorpus(); n != 0 {
 		t.Fatal("article retiré revenu")
+	}
+}
+
+func TestMiseEnFormeEtEtiquettes(t *testing.T) {
+	para := "<p>Un paragraphe inventé assez long pour compter comme du vrai texte, avec <strong>un mot fort</strong>, <em>un autre</em> et <code>du code</code>, puis la suite de la phrase.</p>"
+	corps := `<html><body><article><p><a href="/a">Apple</a>, <a href="/l">Linux</a></p>` +
+		strings.Repeat(para+"<p>Autre phrase.</p>", 4) +
+		`<ol><li>Un</li><li>Deux</li></ol><p><a href="/t">Partager</a></p></article></body></html>`
+	blocs, statut, _, _ := extraireArticle([]byte(corps), "https://exemple.org/a")
+	if statut != "complet" || !blocs[0].Segments[1].Fort || !blocs[0].Segments[3].Italique ||
+		!blocs[0].Segments[5].Code {
+		t.Fatalf("%s %+v", statut, blocs[0].Segments)
+	}
+	if fin := blocs[len(blocs)-1]; fin.Type != "liste" || !fin.Numerotee {
+		t.Fatalf("fin : %+v", fin)
+	}
+	if md := blocsEnMarkdown(blocs); !strings.HasSuffix(md, "1. Un\n2. Deux") {
+		t.Fatalf("markdown : %s", md)
+	}
+	if a := imageAdaptee("https://e.org/p.jpg 300w, https://e.org/m.jpg 800w, https://e.org/g.jpg 2400w"); a != "https://e.org/m.jpg" {
+		t.Fatalf("image choisie : %s", a)
+	}
+}
+
+func TestAllegerImages(t *testing.T) {
+	photo := image.NewRGBA(image.Rect(0, 0, 2400, 1200))
+	for i := range photo.Pix {
+		photo.Pix[i] = uint8(rand.Uint32()) //nolint:gosec // bruit d'image
+	}
+	for i := 3; i < len(photo.Pix); i += 4 {
+		photo.Pix[i] = 255
+	}
+	var brut bytes.Buffer
+	_ = png.Encode(&brut, photo)
+	petit, typeImage, ext := alleger(brut.Bytes(), "image/png", ".png")
+	config, format, err := image.DecodeConfig(bytes.NewReader(petit))
+	if err != nil || format != "jpeg" || typeImage != "image/jpeg" || ext != ".jpg" ||
+		config.Width != 1200 || config.Height != 600 || len(petit) >= brut.Len() {
+		t.Fatalf("%v %s %s %s %+v %d/%d", err, format, typeImage, ext, config, len(petit), brut.Len())
+	}
+	// Transparence gardée, image tournée laissée telle quelle.
+	photo.Set(0, 0, color.RGBA{})
+	brut.Reset()
+	_ = png.Encode(&brut, photo)
+	if _, typeImage, _ = alleger(brut.Bytes(), "image/png", ".png"); typeImage != "image/png" {
+		t.Fatal("transparence perdue")
+	}
+	brut.Reset()
+	_ = jpeg.Encode(&brut, photo, nil)
+	exif := append([]byte{0xFF, 0xD8, 0xFF, 0xE1, 0, 34}, []byte("Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00")...)
+	tournee := append(exif, brut.Bytes()[2:]...)
+	if sortie, _, _ := alleger(tournee, "image/jpeg", ".jpg"); len(sortie) != len(tournee) {
+		t.Fatal("image tournée refaite sans son orientation")
 	}
 }

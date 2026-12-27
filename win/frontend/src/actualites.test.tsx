@@ -449,3 +449,28 @@ describe('volet Blogs', () => {
     expect(screen.getByRole('tab', { name: 'Blogs' }).getAttribute('aria-selected')).toBe('true')
   })
 })
+
+it('lecture : texte structuré, lien ouvert dans le navigateur', async () => {
+  vi.mocked(app.ActualitesLire).mockResolvedValueOnce({
+    id: 'lu', titre: 'Article lu', source: 'Exemple', date: new Date().toISOString(),
+    url: 'https://exemple.fr/lu', statut: 'complet',
+    blocs: [
+      { type: 'paragraphe', texte: 'Un mot fort, un lien.', segments: [
+        { texte: 'Un ' }, { texte: 'mot fort', fort: true }, { texte: ', ' },
+        { texte: 'un lien', lien: 'https://exemple.fr/x' }, { texte: '.' }] },
+      { type: 'liste', numerotee: true, elements: [[{ texte: 'Premier' }]] },
+    ],
+  })
+  render(
+    <Actualites etat={{ actif: true, nouveautes: 0, enCours: false, sources: [], articles: [article('lu', 'tech')] } as EtatActu}
+      nouvelles={0} resumeBloque={false} visible surAfficherNouvelles={vi.fn()}
+      surResumer={vi.fn()} surActualiser={vi.fn()} surOuvrirParametres={vi.fn()} />,
+  )
+  fireEvent.click(screen.getByText('Article lu'))
+  const lien = await screen.findByRole('link', { name: 'un lien' })
+  expect(lien.closest('p')?.textContent).toBe('Un mot fort, un lien.')
+  expect(screen.getByText('mot fort').tagName).toBe('STRONG')
+  expect(screen.getByText('Premier').closest('ol')).toBeTruthy()
+  fireEvent.click(lien)
+  expect(app.OuvrirLien).toHaveBeenCalledWith('https://exemple.fr/x')
+})

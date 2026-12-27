@@ -38,7 +38,10 @@
   pointer-events: none;
 }
 
+/* Police de lecture (comme le texte du chat) pour toute la page : plus
+   légère et plus serrée que la police à chasse fixe. */
 .page-actualites {
+  font-family: var(--police-texte);
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -93,7 +96,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 28px 0 14px;
+  padding: 18px 0 10px;
 }
 
 .actu-entete-texte {
@@ -105,7 +108,7 @@
 
 .actu-titre-page {
   margin: 0;
-  font-size: 30px;
+  font-size: 23px;
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -0.01em;
@@ -252,11 +255,11 @@
 .actu-article {
   display: flex;
   gap: 12px;
-  padding: 22px 0;
+  padding: 15px 0;
 }
 
 .actu-article:first-child {
-  padding-top: 14px;
+  padding-top: 10px;
 }
 
 /* Logo du site (32 px) dans la marge gauche ; tout le reste est
@@ -291,8 +294,8 @@
 
 .actu-titre {
   font: inherit;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 650;
   line-height: 1.35;
   text-align: left;
   color: var(--texte);
@@ -406,8 +409,8 @@
 }
 
 .actu-description {
-  margin: 6px 0 0;
-  font-size: 14px;
+  margin: 4px 0 0;
+  font-size: 13.5px;
   line-height: 1.5;
   color: var(--texte-secondaire);
   cursor: pointer;
@@ -424,8 +427,8 @@
   display: block;
   width: auto;
   height: auto;
-  max-width: min(420px, 100%);
-  max-height: 320px;
+  max-width: min(360px, 100%);
+  max-height: 240px;
   object-fit: contain;
   border-radius: 12px;
   margin-top: 10px;
@@ -665,60 +668,89 @@
 /* La liste reste montée derrière la lecture, à sa place exacte. */
 .actu-liste-enveloppe { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .actu-liste-enveloppe.cachee { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
-.actu-lecture-colonne { max-width: 680px; margin: 0 auto; padding: 12px 16px 40px; }
+.actu-lecture-colonne { max-width: 660px; margin: 0 auto; padding: 0 20px 48px; }
 .actu-lecture-barre {
-  position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px;
-  align-items: center; padding: 8px 0; background: var(--fond, var(--surface));
+  position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px;
+  align-items: center; padding: 8px 0; margin-bottom: 14px;
+  background: var(--fond-page, var(--fond)); border-bottom: 1px solid var(--bordure-fine);
 }
-.actu-lecture-bouton, .actu-liens-actions button, .actu-liens-jours button,
-.actu-liens-liste button, .actu-lecture-nav button, .actu-lecture-avis button {
-  font: inherit; font-size: 13px; color: var(--texte);
-  background: var(--surface-elevee); border: 1px solid var(--bordure);
-  border-radius: 7px; padding: 5px 10px; cursor: pointer;
+.actu-lecture-barre .actu-titre-page { margin-left: 8px; font-size: 18px; }
+.actu-lecture-bouton, .actu-lecture-taille button {
+  font: inherit; font-size: 12.5px; color: var(--texte-secondaire);
+  background: transparent; border: 1px solid transparent;
+  border-radius: 7px; padding: 5px 9px; cursor: pointer;
+}
+.actu-lecture-bouton:hover:not(:disabled), .actu-lecture-taille button:hover {
+  color: var(--texte); background: var(--surface-elevee); border-color: var(--bordure-fine);
 }
 .actu-lecture-bouton:disabled { opacity: .5; cursor: default; }
-.actu-lecture-taille { display: inline-flex; gap: 2px; }
-.actu-lecture-taille button {
-  font: inherit; width: 28px; color: var(--texte);
-  background: var(--surface-elevee); border: 1px solid var(--bordure);
-  border-radius: 7px; padding: 4px 0; cursor: pointer;
+.actu-lecture-taille { display: inline-flex; }
+.actu-lecture-actions-bas .actu-lecture-bouton, .actu-blogs-groupe .actu-lecture-bouton,
+.actu-blogs-outils .actu-lecture-bouton, .actu-liens-actions button, .actu-liens-jours button,
+.actu-liens-liste button, .actu-lecture-avis button {
+  font: inherit; font-size: 12.5px; color: var(--texte);
+  background: var(--surface-elevee); border: 1px solid var(--bordure-fine);
+  border-radius: 7px; padding: 5px 10px; cursor: pointer;
 }
-.actu-lecture-titre { font-size: 26px; line-height: 1.25; color: var(--texte); margin: 14px 0 6px; }
-.actu-lecture-meta { color: var(--texte-secondaire); font-size: 13px; margin: 0 0 14px; }
+
+/* Titre, source, puis le texte : rien d'autre. */
+.actu-lecture-titre {
+  font-size: 23px; line-height: 1.28; font-weight: 700; letter-spacing: -.01em;
+  color: var(--texte); margin: 0 0 6px; text-wrap: balance;
+}
+.actu-lecture-titre:focus { outline: none; }
+.actu-lecture-meta { color: var(--texte-secondaire); font-size: 12.5px; margin: 0 0 18px; }
 .actu-lecture-image-principale, .actu-lecture-image img {
-  max-width: 100%; border-radius: 10px; display: block; margin: 12px 0;
+  display: block; max-width: 100%; height: auto; max-height: 380px;
+  object-fit: contain; border-radius: 8px; margin: 0 auto 1.2em;
 }
-.actu-lecture-texte { line-height: 1.65; color: var(--texte); }
-.actu-lecture-paragraphe { margin: 0 0 1em; }
-.actu-lecture-titre-bloc { margin: 1.2em 0 .5em; line-height: 1.3; }
-.actu-lecture-liste { margin: 0 0 1em; padding-left: 1.4em; }
+.actu-lecture-texte { line-height: 1.62; color: var(--texte); overflow-wrap: anywhere; }
+.actu-lecture-paragraphe { margin: 0 0 .9em; text-wrap: pretty; }
+.actu-lecture-titre-bloc { margin: 1.6em 0 .5em; line-height: 1.3; font-weight: 700; }
+h2.actu-lecture-titre-bloc { font-size: 1.22em; }
+h3.actu-lecture-titre-bloc { font-size: 1.08em; }
+h4.actu-lecture-titre-bloc { font-size: 1em; }
+.actu-lecture-liste { margin: 0 0 .9em; padding-left: 1.4em; }
+.actu-lecture-liste li { margin: .25em 0; }
+.actu-lecture-liste li::marker { color: var(--texte-secondaire); }
 .actu-lecture-citation {
-  margin: 0 0 1em; padding-left: 14px;
-  border-left: 3px solid var(--bordure); color: var(--texte-secondaire);
+  margin: 0 0 1em; padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--bordure); color: var(--texte-secondaire);
 }
 .actu-lecture-code {
   overflow-x: auto; background: var(--code-fond, var(--surface-elevee));
-  border: 1px solid var(--bordure); border-radius: 8px; padding: 10px;
-  font-size: .85em; white-space: pre-wrap;
+  border: 1px solid var(--bordure-fine); border-radius: 8px; padding: 10px 12px; margin: 0 0 1em;
+  font-family: var(--police-mono); font-size: .84em; line-height: 1.5; white-space: pre-wrap;
+}
+.actu-lecture-texte :not(pre) > code {
+  font-family: var(--police-mono); font-size: .88em; padding: 1px 4px;
+  background: var(--surface-elevee); border-radius: 4px;
 }
 .actu-lecture-tableau-zone { overflow-x: auto; margin: 0 0 1em; }
 .actu-lecture-tableau { border-collapse: collapse; font-size: .9em; }
-.actu-lecture-tableau td { border: 1px solid var(--bordure); padding: 5px 8px; }
+.actu-lecture-tableau td { border: 1px solid var(--bordure-fine); padding: 5px 9px; }
+.actu-lecture-tableau tr:first-child td { font-weight: 600; background: var(--surface-elevee); }
+/* Lien discret : couleur du texte, trait fin ; la couleur vient au survol. */
 .actu-lecture-lien {
-  font: inherit; color: var(--accent); background: none; border: 0;
-  padding: 0; cursor: pointer; text-decoration: underline;
-  display: inline; text-align: left;
+  cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px;
+  text-underline-offset: 3px; text-decoration-color: var(--bordure);
 }
+.actu-lecture-lien:hover { color: var(--accent); text-decoration-color: currentColor; }
 .actu-lecture-avis {
-  background: var(--surface-elevee); border: 1px solid var(--bordure);
-  border-radius: 8px; padding: 10px 12px; font-size: 14px;
+  background: var(--surface-elevee); border: 1px solid var(--bordure-fine);
+  border-radius: 8px; padding: 9px 12px; font-size: 13px;
 }
 .actu-lecture-nav {
-  display: flex; justify-content: space-between; gap: 10px; margin-top: 28px;
-  border-top: 1px solid var(--bordure); padding-top: 14px;
+  display: flex; justify-content: space-between; gap: 14px; margin-top: 26px;
+  border-top: 1px solid var(--bordure-fine); padding-top: 14px;
 }
-.actu-lecture-nav button { max-width: 48%; text-align: left; }
-.actu-liens-jours, .actu-liens-liste { list-style: none; padding: 0; margin: 12px 0; }
+.actu-lecture-nav button {
+  font: inherit; font-size: 12.5px; line-height: 1.4; max-width: 48%; text-align: left;
+  color: var(--texte-secondaire); background: transparent; border: 0; padding: 4px 0; cursor: pointer;
+}
+.actu-lecture-nav button:last-child { text-align: right; }
+.actu-lecture-nav button:hover { color: var(--texte); text-decoration: underline; }
+.actu-liens-jours, .actu-liens-liste { list-style: none; padding: 0; margin: 12px 0; font-size: 13.5px; }
 .actu-liens-jours li, .actu-liens-liste li { margin: 6px 0; }
 .actu-liens-jours button.actif { border-color: var(--accent); font-weight: 600; }
 .actu-liens-actions { display: flex; flex-wrap: wrap; gap: 6px; }

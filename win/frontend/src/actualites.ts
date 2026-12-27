@@ -36,13 +36,16 @@ export interface SourceActu {
   dernierArticle?: string
 }
 
-export interface SegmentLecture { texte: string; lien?: string }
+export interface SegmentLecture {
+  texte: string; lien?: string; fort?: boolean; italique?: boolean; code?: boolean
+}
 export interface BlocLecture {
   type: string
   texte?: string
   niveau?: number
   segments?: SegmentLecture[]
   elements?: SegmentLecture[][]
+  numerotee?: boolean
   lignes?: string[][]
   imageId?: string
   alt?: string

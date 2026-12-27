@@ -314,6 +314,9 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   « Remettre la liste d'origine ». Coffre verrouillé : ni relevé, ni
   affichage. Aucune notification pour les nouvelles elles-mêmes ;
   seul le rappel du soir des liens à envoyer peut sonner.
+- **Lecture d'un article** : page épurée, titres, gras, listes et citations
+  gardés ; **−** et **+** changent la taille du texte (gardée). Les images
+  sont réduites avant d'être affichées et arrivent après le texte.
 - **Blogs** : dans **Actualités**, onglet **Blogs**. Une liste à part, jamais
   mêlée à « Tout ». **Choisir mes blogs** : un clic allume ou éteint un
   site ; un site éteint n'est pas chargé. Tu peux ajouter l'adresse d'un
@@ -321,13 +324,16 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
 - **Mon PC** : menu de gauche → **Mon PC** (juste sous Actualités) : une
   page pleine place du chat, comme Actualités, qui montre la santé de ton
   PC **en lecture seule** — MarexGen regarde et explique, il n'installe,
-  ne met à jour et ne supprime rien. Seul le **Gardien du PC** (bloc en
-  haut de la page, voir plus bas) peut réparer, et seulement quand tu
-  cliques sur **Appliquer**. En haut, l'état général en une phrase et l'heure
-  du relevé ; puis une ligne par section (mises à jour Windows,
+  ne met à jour et ne supprime rien. Seul le **Gardien du PC** (voir plus
+  bas) peut réparer, et seulement quand tu cliques sur **Appliquer** puis
+  que tu confirmes. Une barre étroite à gauche mène aux écrans : **Tableau
+  de bord** (état général, compteur des sections OK, heure du relevé),
+  **Que faire ?** (pannes et conseils, le plus grave d'abord), **Vérifier**,
+  **Sections**, **Bilan**, **Historique**, **SAM**, **Réparations** et
+  **Alertes**. Dans **Sections**, une carte par sujet (mises à jour Windows,
   applications, sécurité, disque, batterie si le PC en a une, plantages,
-  place occupée), les points à corriger d'abord, l'état écrit en toutes
-  lettres (À corriger / À surveiller / OK / Non lu), clic = détail.
+  place occupée), l'état écrit en toutes lettres (À corriger / À surveiller
+  / OK / Non lu), clic = détail.
   Jamais « tout va bien » si une section n'a pas pu être lue : la raison
   est affichée. **Vérifier maintenant** relance un relevé (au plus une
   fois par minute). Les autres boutons ouvrent une page de Windows
@@ -335,12 +341,12 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   installées) ou **Demander à SAM** : retour au chat, question posée dans
   la saisie sans l'envoyer et sans effacer un brouillon (désactivé si SAM
   attend une réponse, une autorisation ou le mot de passe Godmode).
-  Historique des changements d'état sur 30 jours en bas de page.
-  Alertes (une par cause et par jour) : **Paramètres → Mon PC**, une case
-  par alerte et une pour tout couper. Coffre verrouillé : ni relevé, ni
+  **Historique** montre les changements d'état sur 30 jours.
+  Alertes (une par cause et par jour) : écran **Alertes** de la page ou
+  **Paramètres → Mon PC**, une case par alerte et une pour tout couper. Coffre verrouillé : ni relevé, ni
   affichage.
 - **Mon PC — réseau, imprimantes, appareils, conseils, bilan (lot 16B)** :
-  trois sections de plus, même présentation (pastille, phrase, détail,
+  trois sections de plus, même présentation (carte, phrase, détail,
   « Demander à SAM ») :
   - **Réseau** (toutes les heures, bouton **Ouvrir Réseau** vers
     `ms-settings:network-status`) : carte active Wi-Fi ou câble, débit, signal
@@ -398,24 +404,25 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
     jamais une consigne ; conseils et bilan sont calculés à l'écran, pas dans
     `sante.json`).
 
-- **Gardien du PC (lot 16E)** : en haut de **Mon PC**, le bloc
+- **Gardien du PC (lot 16E)** : dans **Mon PC → Que faire ?**, le
   **Gardien du PC** cherche ce qui ne va pas — Wi-Fi et réseau, imprimante,
   pilote en erreur, son, écran bleu ou noir — et montre chaque panne, les
   plus graves d'abord : titre, cause probable, **Preuve** repliable (ce qui
   a été lu, avec la date), solution. **Rien n'est changé sur ton PC sans
-  ton clic sur Appliquer.** Avant le clic, la carte dit ce qui va être
+  ton clic sur Appliquer, puis ton accord.** Avant, la carte dit ce qui va être
   fait, la durée, si Windows demandera les droits administrateur, et si on
   peut revenir en arrière — quand ce n'est pas possible, c'est écrit en
-  clair et une deuxième confirmation est demandée. Après le clic, l'état
+  clair aussi dans la demande d'accord. Après, l'état
   réel est relu avant de conclure : « Réparé et vérifié », « Fait, mais la
   panne est toujours là », « Refusé, rien n'a changé » ou « Pas pu
   vérifier ». Une seule réparation à la fois ; tu peux fermer l'écran
   pendant une réparation, l'état sera juste au retour. **Chercher les
   pannes** relance le diagnostic ; ce qui n'a pas pu être lu est affiché
   « Pas pu vérifier », jamais « tout va bien ». Les **dernières
-  réparations** sont listées avec leur résultat, et **Annuler** revient en
-  arrière quand c'est possible (vérifié par relecture aussi). La pause des
-  mises à jour Windows est affichée avec sa date de fin — pendant la
+  réparations** (écran **Réparations**) sont listées avec leur résultat, et
+  **Annuler** revient en arrière quand c'est possible, après ton accord
+  (vérifié par relecture aussi). La pause des mises à jour Windows est
+  affichée dans la section **Mises à jour Windows** avec sa date de fin — pendant la
   pause, les corrections de sécurité attendent aussi — et **Choisir une
   date** ouvre la page Windows Update (MarexGen ne règle jamais la pause
   lui-même). Alertes du Gardien : **Paramètres → Mon PC**, une case par

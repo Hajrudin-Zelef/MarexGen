@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"marexgen/win/gardien"
+	"marexgen/win/systeme"
 )
 
 // État du Gardien côté app : variables de paquet (pas de champ App
@@ -39,6 +40,14 @@ var (
 	// par défaut du moteur.
 	executeurGardien gardien.Executeur
 )
+
+// sectionsMonPCGardien : sections de Mon PC touchées par une réparation,
+// par domaine. Le son n'a pas de section ; plantage ne se répare pas.
+var sectionsMonPCGardien = map[string][]string{
+	gardien.DomaineWifi:       {systeme.CleReseau, systeme.CleAppareils},
+	gardien.DomaineImprimante: {systeme.CleImprimantes},
+	gardien.DomainePilote:     {systeme.CleAppareils},
+}
 
 // gardienMoteur : moteur créé à la demande, dossier
 // <données>/gardien, alertes par le collecteur système (une par
@@ -63,6 +72,11 @@ func (a *App) gardienMoteur() *gardien.Moteur {
 					if a.emetteur != nil {
 						a.emetteur.Emit("gardien:maj")
 					}
+				},
+				// L'état affiché suit la réparation : sections relues
+				// tout de suite, « monpc:maj » à la fin.
+				ApresAction: func(domaine string) {
+					a.monPC().RelireSections(sectionsMonPCGardien[domaine]...)
 				},
 				Alerter: func(cause, fait16B, titre, corps, cible string) bool {
 					return a.monPC().AlerterGardien(cause, fait16B, titre, corps, cible)

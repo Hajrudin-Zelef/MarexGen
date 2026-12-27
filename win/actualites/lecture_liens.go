@@ -605,8 +605,12 @@ func blocsEnMarkdown(blocs []BlocLecture) string {
 			parties = append(parties, strings.Repeat("#", niveau)+" "+bloc.Texte)
 		case "liste":
 			var lignes []string
-			for _, e := range bloc.Elements {
-				lignes = append(lignes, "- "+texteSegments(e))
+			for i, e := range bloc.Elements {
+				puce := "- "
+				if bloc.Numerotee {
+					puce = fmt.Sprintf("%d. ", i+1)
+				}
+				lignes = append(lignes, puce+texteSegments(e))
 			}
 			parties = append(parties, strings.Join(lignes, "\n"))
 		case "citation":

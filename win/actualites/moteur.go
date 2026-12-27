@@ -519,6 +519,8 @@ func (m *Moteur) Etat() Etat {
 	if !m.deverrouille() {
 		return Etat{Verrouille: true, Articles: []Article{}, Sources: []Source{}}
 	}
+	// Lecture des fichiers avant le verrou : l'écran n'attend pas.
+	reglages := m.ReglagesLecture()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.charger()
@@ -543,7 +545,6 @@ func (m *Moteur) Etat() Etat {
 	})
 	sources := make([]Source, len(m.etat.Sources))
 	copy(sources, m.etat.Sources)
-	reglages := m.ReglagesLecture()
 	return Etat{
 		ReglagesLecture: &reglages,
 		Actif:           m.etat.Actif,

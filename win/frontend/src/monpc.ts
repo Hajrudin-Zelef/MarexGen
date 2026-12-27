@@ -406,6 +406,36 @@ export const NOMS_SECTIONS: Record<string, string> = {
   place: 'Place occupée',
 }
 
+// Une phrase simple par section : ce que c'est, sans terme technique.
+export const ROLES_SECTIONS: Record<string, string> = {
+  maj: 'Les corrections que Windows propose pour ce PC.',
+  applis: 'Les logiciels du PC qui ont une version plus récente.',
+  securite: "L'antivirus et le pare-feu, qui protègent le PC.",
+  disque: 'Là où tes fichiers sont gardés.',
+  batterie: 'Ce que la batterie garde par rapport à son état neuf.',
+  plantages: "Les applications ou le PC qui se sont arrêtés d'un coup.",
+  reseau: "La connexion du PC jusqu'à la box, puis jusqu'à Internet.",
+  imprimantes: "Les imprimantes du PC et ce qui attend d'être imprimé.",
+  appareils: 'Ce qui est branché ou intégré au PC.',
+  place: 'Ce qui prend de la place sur le disque.',
+}
+
+export const GROUPES_SECTIONS: Array<{ nom: string; cles: string[] }> = [
+  { nom: 'Protection', cles: ['securite', 'maj', 'applis'] },
+  { nom: 'Santé du PC', cles: ['disque', 'batterie', 'plantages', 'place'] },
+  { nom: 'Connexions et appareils', cles: ['reseau', 'imprimantes', 'appareils'] },
+]
+
+// sectionsMonPC : la liste triée que tous les écrans comptent. Avant la
+// première réponse de Go, les dix sections sont là, « Non lu ».
+export function sectionsMonPC(etat: EtatSante): BaseSection[] {
+  const liste: Array<BaseSection | undefined> = (etat.sections ?? []).length > 0
+    ? etat.sections
+    : [etat.maj, etat.applis, etat.securite, etat.disque, etat.batterie, etat.plantages,
+        etat.reseau, etat.imprimantes, etat.appareils, etat.place]
+  return trierSections(liste.filter((s): s is BaseSection => Boolean(s?.cle)))
+}
+
 // Page Windows ouvrable par section : clé fixe seulement, l'adresse
 // vit côté Go (win/app_monpc.go). Disque et Plantages n'ont pas de
 // page dédiée dans la liste du brief : pas de bouton.
@@ -629,10 +659,12 @@ export function trierPannes(pannes: PanneGardien[]): PanneGardien[] {
     .sort((a, b) => (RANG_GRAVITE[a.gravite] ?? 3) - (RANG_GRAVITE[b.gravite] ?? 3))
 }
 
+// Mêmes mots que libelleNiveau : une panne et une section de même couleur
+// se lisent pareil sur toute la page.
 export function libelleGravite(gravite: string): string {
   switch (gravite) {
-    case 'rouge': return 'Grave'
-    case 'orange': return 'À corriger'
+    case 'rouge': return 'À corriger'
+    case 'orange': return 'À surveiller'
     case 'info': return 'Information'
     default: return 'À regarder'
   }
@@ -677,4 +709,53 @@ export function dureeReparationLisible(secondes: number): string {
   if (secondes < 60) return `environ ${Math.round(secondes)} s`
   const minutes = Math.round(secondes / 60)
   return `environ ${minutes} min`
+}
+
+// ── Refonte « Mon PC » : sections et Gardien dits d'une seule voix ──
+
+// Section où se voit le sujet d'une panne ; le son n'en a pas.
+export const SECTION_DOMAINE: Record<string, string> = {
+  wifi: 'reseau',
+  imprimante: 'imprimantes',
+  pilote: 'appareils',
+  plantage: 'plantages',
+}
+
+export const SECTIONS_CONSEIL: Record<string, string[]> = {
+  'batterie-arrets': ['batterie', 'plantages'],
+  'applis-exposees': ['applis'],
+  'imprimante-virtuelle': ['imprimantes'],
+  'internet-lent': ['reseau'],
+  'windows-old': ['place'],
+}
+
+// conseilsAffiches : le Gardien montre déjà la panne et sait la réparer,
+// le conseil sur le même sujet serait un doublon.
+export function conseilsAffiches(conseils: Conseil[], pannes: PanneGardien[]): Conseil[] {
+  const deja = pannes.some((p) => p.id === 'imprimante-defaut-virtuelle')
+  return deja ? conseils.filter((c) => c.id !== 'imprimante-virtuelle') : conseils
+}
+
+// niveauMonPC : le pire entre les sections et les pannes du Gardien. Une
+// panne « information » ne change pas l'état général.
+export function niveauMonPC(etat: EtatSante, pannes: PanneGardien[]): string {
+  return pannes
+    .filter((p) => p.gravite === 'rouge' || p.gravite === 'orange')
+    .reduce<string>(
+      (pire, p) => ((RANG_NIVEAU[p.gravite] ?? 2) < (RANG_NIVEAU[pire] ?? 2) ? p.gravite : pire),
+      etat.niveau,
+    )
+}
+
+export function resumeGardien(etat: EtatGardien | null): string {
+  if (!etat) return "Lecture de l'état du Gardien…"
+  const n = etat.pannes.length
+  if (n > 0) return `${n} panne${n > 1 ? 's' : ''} trouvée${n > 1 ? 's' : ''}`
+  return etat.diagnosticLe
+    ? 'Aucune panne trouvée au dernier diagnostic.'
+    : 'Pas encore de diagnostic : clique sur « Chercher les pannes ».'
+}
+
+export function pluriel(n: number, un: string, plusieurs: string): string {
+  return `${n} ${n > 1 ? plusieurs : un}`
 }

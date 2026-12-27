@@ -1,29 +1,45 @@
 // Page de lecture d'un article et « Liens du jour » (lot lecture
 // Actualités). Blocs texte seulement : aucun HTML du site, aucune
 // adresse distante d'image — Go sert les images en local à jeton.
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { app, souscrire } from '../../wails'
 import type { ArticleActu, ArticleLecture, BlocLecture, JourLiens, SegmentLecture } from '../../actualites'
 import { formaterDateListe } from '../../listes'
+
+// Lien dans le texte : un vrai mot de la phrase (il passe à la ligne comme
+// les autres), ouvert dans le navigateur, jamais dans l'appli.
+function LienTexte({ adresse, children }: { adresse: string; children: ReactNode }) {
+  const ouvrir = () => void app.OuvrirLien(adresse).catch(() => undefined)
+  return (
+    <span
+      role="link"
+      tabIndex={0}
+      className="actu-lecture-lien"
+      title={adresse}
+      onClick={ouvrir}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') ouvrir()
+      }}
+    >
+      {children}
+    </span>
+  )
+}
 
 function Segments({ segments }: { segments?: SegmentLecture[] }) {
   if (!segments) return null
   return (
     <>
-      {segments.map((s, i) =>
-        s.lien ? (
-          <button
-            key={i}
-            type="button"
-            className="actu-lecture-lien"
-            onClick={() => void app.OuvrirLien(s.lien ?? '').catch(() => undefined)}
-          >
-            {s.texte}
-          </button>
-        ) : (
-          <span key={i}>{s.texte}</span>
-        ),
-      )}
+      {segments.map((s, i) => {
+        let contenu: ReactNode = s.texte
+        if (s.code) contenu = <code>{contenu}</code>
+        if (s.italique) contenu = <em>{contenu}</em>
+        if (s.fort) contenu = <strong>{contenu}</strong>
+        return s.lien
+          ? <LienTexte key={i} adresse={s.lien}>{contenu}</LienTexte>
+          : <Fragment key={i}>{contenu}</Fragment>
+      })}
     </>
   )
 }
@@ -56,7 +72,7 @@ function ImageBloc({ articleId, bloc, visible }: { articleId: string; bloc: Bloc
           charger()
         }
       },
-      { rootMargin: '200px' },
+      { rootMargin: '600px' },
     )
     observateur.observe(ref.current)
     return () => observateur.disconnect()
@@ -64,7 +80,7 @@ function ImageBloc({ articleId, bloc, visible }: { articleId: string; bloc: Bloc
   if (!adresse || cassee) return <span ref={ref} aria-hidden="true" />
   return (
     <span ref={ref} className="actu-lecture-image">
-      <img src={adresse} alt={bloc.alt ?? ''} loading="lazy" onError={() => setCassee(true)} />
+      <img src={adresse} alt={bloc.alt ?? ''} decoding="async" onError={() => setCassee(true)} />
     </span>
   )
 }
@@ -77,15 +93,18 @@ function Bloc({ articleId, bloc, visible }: { articleId: string; bloc: BlocLectu
       return <Balise className="actu-lecture-titre-bloc">{bloc.texte}</Balise>
     }
     case 'liste':
+    {
+      const Liste = bloc.numerotee ? 'ol' : 'ul'
       return (
-        <ul className="actu-lecture-liste">
+        <Liste className="actu-lecture-liste">
           {(bloc.elements ?? []).map((e, i) => (
             <li key={i}>
               <Segments segments={e} />
             </li>
           ))}
-        </ul>
+        </Liste>
       )
+    }
     case 'citation':
       return (
         <blockquote className="actu-lecture-citation">
@@ -123,16 +142,16 @@ function Bloc({ articleId, bloc, visible }: { articleId: string; bloc: BlocLectu
   }
 }
 
-const CLE_TAILLE = 'marexgen:actualites:taille-texte'
+const CLE_TAILLE = 'marexgen:actualites:taille-lecture'
 
 function tailleInitiale(): number {
   try {
     const v = Number(localStorage.getItem(CLE_TAILLE))
-    if (v >= 14 && v <= 24) return v
+    if (v >= 13 && v <= 22) return v
   } catch {
     /* stockage indisponible */
   }
-  return 17
+  return 15
 }
 
 export interface LectureProps {
@@ -283,10 +302,10 @@ export function LectureArticle({
             </button>
           )}
           <span className="actu-lecture-taille" role="group" aria-label="Taille du texte">
-            <button type="button" aria-label="Texte plus petit" onClick={() => setTaille((t) => Math.max(14, t - 1))}>
+            <button type="button" aria-label="Texte plus petit" onClick={() => setTaille((t) => Math.max(13, t - 1))}>
               −
             </button>
-            <button type="button" aria-label="Texte plus grand" onClick={() => setTaille((t) => Math.min(24, t + 1))}>
+            <button type="button" aria-label="Texte plus grand" onClick={() => setTaille((t) => Math.min(22, t + 1))}>
               +
             </button>
           </span>
@@ -318,7 +337,7 @@ export function LectureArticle({
         {message && <p className="actu-lecture-avis" role="status">{message}</p>}
         {chargement && <p className="panneau-vide" role="status">Lecture de l’article…</p>}
         {!chargement && lecture?.image && (
-          <img className="actu-lecture-image-principale" src={lecture.image} alt="" />
+          <img className="actu-lecture-image-principale" src={lecture.image} alt="" decoding="async" />
         )}
         {!chargement && lecture && lecture.statut === 'non-disponible' && (
           <div className="actu-lecture-indisponible">

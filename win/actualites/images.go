@@ -63,7 +63,11 @@ func (m *Moteur) telechargerImage(ctx context.Context, adresse string, maxOctets
 	if typeImage == "" {
 		return nil, "", "", errors.New("contenu qui n'est pas une image acceptée")
 	}
-	return rep.Corps, typeImage, extension, nil
+	corps := rep.Corps
+	if !logo {
+		corps, typeImage, extension = alleger(corps, typeImage, extension)
+	}
+	return corps, typeImage, extension, nil
 }
 
 // ecrireCache : fichier du cache images/ (nom = empreinte de l'adresse),

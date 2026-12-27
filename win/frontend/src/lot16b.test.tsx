@@ -50,7 +50,6 @@ function props(etat: EtatSante, surcharge: Partial<Parameters<typeof MonPC>[0]> 
     visible: true,
     surVerifier: vi.fn(async () => etat),
     surDemander: vi.fn(),
-    surOuvrirParametres: vi.fn(),
     surIgnorerConseil: vi.fn(async () => etat),
     ...surcharge,
   }
@@ -58,6 +57,18 @@ function props(etat: EtatSante, surcharge: Partial<Parameters<typeof MonPC>[0]> 
 
 function section(cle: string, nom: string, niveau: NiveauSante = 'orange', phrase = ''): BaseSection {
   return { cle, nom, niveau, phrase, present: true, releveLe: MAINTENANT }
+}
+
+// Barre étroite de la page : le nom peut suivre un compteur (« 3 Que faire ? »).
+function ecran(nom: RegExp): void {
+  const menu = screen.getByRole('navigation', { name: 'Menu de Mon PC' })
+  fireEvent.click(within(menu).getByRole('button', { name: nom }))
+}
+
+async function ouvrirSection(nom: RegExp): Promise<HTMLElement> {
+  ecran(/^Sections$/)
+  fireEvent.click(screen.getByRole('button', { name: nom }))
+  return screen.findByRole('region', { name: 'Détail' })
 }
 
 beforeEach(() => {
@@ -93,7 +104,7 @@ describe('lot 16b : retouches 16a et miroirs', () => {
 })
 
 describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, bilan', () => {
-  it('conseils en haut : page Windows, Demander à SAM, Ignorer ; rien si vide', async () => {
+  it('conseils dans « Que faire ? » : page Windows, Demander à SAM, Ignorer ; rien si vide', async () => {
     const etat = etatBase()
     etat.conseils = [
       { id: 'applis-exposees', phrase: 'Mets à jour tes applications exposées.', raison: '2 applications exposées.',
@@ -105,8 +116,10 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     const surIgnorerConseil = vi.fn(async () => etat)
     const surDemander = vi.fn()
     const { rerender } = render(<MonPC {...props(etat, { surIgnorerConseil, surDemander })} />)
-    const conseils = screen.getByRole('region', { name: 'Conseils' })
-    expect(within(conseils).getByText(/Mets à jour tes applications exposées/)).toBeTruthy()
+    ecran(/Que faire/)
+    const conseils = screen.getByRole('heading', { name: 'Conseils (2)' }).closest('details') as HTMLDetailsElement
+    conseils.open = true
+    expect(within(conseils).getByRole('heading', { name: /Mets à jour tes applications exposées/ })).toBeTruthy()
     expect(within(conseils).getByText(/Cause possible, pas certaine/)).toBeTruthy()
     fireEvent.click(within(conseils).getByRole('button', { name: 'Ouvrir Applications installées' }))
     await waitFor(() => expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('applications'))
@@ -118,7 +131,7 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     const vide = etatBase()
     vide.conseils = []
     rerender(<MonPC {...props(vide)} />)
-    expect(screen.queryByRole('region', { name: 'Conseils' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: /^Conseils/ })).toBeNull()
   })
 
   it('réseau : carte lisible, mesures, déconnexions, aucune adresse ; ping bloqué', async () => {
@@ -132,15 +145,14 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     etat.sections = [section('reseau', 'Réseau', 'orange', reseau.phrase)]
     etat.reseau = reseau
     render(<MonPC {...props(etat)} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Réseau —/ }))
-    const detail = await screen.findByRole('region', { name: 'Détail : Réseau' })
+    const detail = await ouvrirSection(/^Réseau —/)
     expect(within(detail).getByText('Wi-Fi')).toBeTruthy()
     expect(within(detail).getByText(/143 Mbps/)).toBeTruthy()
     expect(within(detail).getByText(/signal 94 % · 2,4 GHz · canal 6/)).toBeTruthy()
     expect(within(detail).getByText(/moyenne 412 ms · max 679 ms/)).toBeTruthy()
     expect(within(detail).getByText(/7 déconnexions Wi-Fi en 7 jours/)).toBeTruthy()
     expect(within(detail).getByText(/la connexion est en cause/)).toBeTruthy()
-    fireEvent.click(within(detail).getByRole('button', { name: 'Ouvrir Réseau' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir Réseau' }))
     await waitFor(() => expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('reseau'))
     cleanup()
 
@@ -152,12 +164,11 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     }
     bloque.sections = [section('reseau', 'Réseau', 'vert', bloque.reseau.phrase)]
     render(<MonPC {...props(bloque)} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Réseau —/ }))
-    const detail2 = await screen.findByRole('region', { name: 'Détail : Réseau' })
+    const detail2 = await ouvrirSection(/^Réseau —/)
     expect(within(detail2).getByText(/Mesure bloquée par ce réseau/)).toBeTruthy()
   })
 
-  it('imprimantes : réelles visibles, virtuelles repliées, port muet, jamais « elle marche »', async () => {
+  it('imprimantes : réelles visibles, virtuelles à part, port muet, jamais « elle marche »', async () => {
     const etat = etatBase()
     const imprimantes: SectionImprimantes = {
       ...section('imprimantes', 'Imprimantes', 'vert', "Windows ne signale pas d'erreur sur les imprimantes."),
@@ -174,17 +185,16 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     etat.sections = [section('imprimantes', 'Imprimantes', 'vert', imprimantes.phrase)]
     etat.imprimantes = imprimantes
     render(<MonPC {...props(etat)} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Imprimantes —/ }))
-    const detail = await screen.findByRole('region', { name: 'Détail : Imprimantes' })
+    const detail = await ouvrirSection(/^Imprimantes —/)
     expect(within(detail).getByText(/MGPRI011/)).toBeTruthy()
     expect(within(detail).getByText(/ne répond pas d'ici : éteinte, ou tu n'es pas sur le même réseau/)).toBeTruthy()
     expect(within(detail).getAllByText(/Windows ne signale pas d'erreur/).length).toBeGreaterThan(0)
     expect(within(detail).getByText(/2 travaux en attente, le plus ancien depuis 20 min/)).toBeTruthy()
     expect(within(detail).queryByText(/travailx/)).toBeNull()
     expect(within(detail).queryByText(/elle marche/i)).toBeNull()
-    expect(detail.querySelector('details summary')?.textContent).toContain('Imprimantes virtuelles (2)')
+    expect(within(detail).getByRole('heading', { name: 'Imprimantes virtuelles (2)' })).toBeTruthy()
     expect(within(detail).getAllByText(/Universal Document Converter/).length).toBeGreaterThan(0)
-    fireEvent.click(within(detail).getByRole('button', { name: 'Ouvrir Imprimantes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ouvrir Imprimantes' }))
     await waitFor(() => expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('imprimantes'))
   })
 
@@ -199,16 +209,15 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
       ],
     }
     render(<MonPC {...props(etat)} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Appareils —/ }))
-    const detail = await screen.findByRole('region', { name: 'Détail : Appareils' })
+    const detail = await ouvrirSection(/^Appareils —/)
     expect(within(detail).getByText(/HP T87 System Firmware/)).toBeTruthy()
     expect(within(detail).getByText(/code 10 · Cet appareil ne peut pas démarrer/)).toBeTruthy()
     expect(within(detail).getByText(/code 22 · Cet appareil est désactivé/)).toBeTruthy()
     expect(within(detail).getByText(/\(information\)/)).toBeTruthy()
-    expect(within(detail).queryByRole('button', { name: /^Ouvrir / })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Ouvrir / })).toBeNull()
   })
 
-  it('bilan de la semaine au-dessus de l’historique, trous et moins de 3 jours', async () => {
+  it('bilan de la semaine : trous et moins de 3 jours ; historique sur son écran', async () => {
     const bilan: BilanSemaine = {
       debut: '2026-12-19', fin: '2026-12-25',
       jours: [
@@ -226,17 +235,21 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     etat.bilan = bilan
     etat.historique = [{ date: MAINTENANT, section: 'securite', de: 'vert', a: 'rouge', phrase: 'x' }]
     render(<MonPC {...props(etat)} />)
-    const bloc = screen.getByRole('region', { name: 'Bilan de la semaine' })
+    ecran(/^Bilan$/)
+    expect(screen.getByRole('heading', { level: 2, name: 'Bilan de la semaine' })).toBeTruthy()
+    const bloc = document.querySelector('.monpc-ecran') as HTMLElement
     expect(within(bloc).getByText(/Moins de 3 jours de données/)).toBeTruthy()
     expect(within(bloc).getByText('chrome.exe')).toBeTruthy()
     expect(within(bloc).getByText('PC allumé par jour')).toBeTruthy()
     expect(within(bloc).getByText('Applications le plus souvent au premier plan')).toBeTruthy()
     expect(within(bloc).getByText(/2 h 05/)).toBeTruthy()
-    expect(within(bloc).getByText(/Arrêts brutaux : 2 · Plantages : 3/)).toBeTruthy()
+    expect(bloc.textContent).toContain('Arrêts brutaux : 2')
+    expect(bloc.textContent).toContain('Plantages : 3')
     expect(within(bloc).getByText(/Disque : À surveiller → OK/)).toBeTruthy()
     expect(within(bloc).getByText(/Sécurité : OK → À corriger/)).toBeTruthy()
-    const texte = document.body.textContent ?? ''
-    expect(texte.indexOf('Bilan de la semaine')).toBeLessThan(texte.indexOf('Historique (30 jours)'))
+    ecran(/^Historique$/)
+    expect(screen.getByRole('heading', { level: 2, name: 'Historique (30 jours)' })).toBeTruthy()
+    expect(screen.getByRole('table').textContent).toContain('OK → À corriger')
   })
 
   it('place : une seule mention par ligne (pas de doublon note/libellé)', async () => {
@@ -254,8 +267,7 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     etat.sections = [place]
     etat.place = place
     render(<MonPC {...props(etat)} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Place occupée —/ }))
-    const detail = await screen.findByRole('region', { name: 'Détail : Place occupée' })
+    const detail = await ouvrirSection(/^Place occupée —/)
     const texte = detail.textContent ?? ''
     expect(texte).toContain('2,0 Go')
     expect(texte).not.toContain('à trier à trier')
@@ -277,13 +289,12 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     etat.sections[0]!.avertissement = reseau.avertissement
     etat.reseau = reseau
     render(<MonPC {...props(etat)} />)
-    fireEvent.click(screen.getByRole('button', { name: /^Réseau —/ }))
-    const detail = await screen.findByRole('region', { name: 'Détail : Réseau' })
+    const detail = await ouvrirSection(/^Réseau —/)
     const texte = detail.textContent ?? ''
     expect(texte).toContain('Câble')
     expect(texte).toContain('moyenne 12 ms')
     expect(texte.toLowerCase()).not.toContain('wi-fi')
-    expect(within(detail).getAllByText(/Localisation désactivée/)).toHaveLength(1)
+    expect(screen.getAllByText(/Localisation désactivée/)).toHaveLength(1)
   })
 
   it('Paramètres > Mon PC : nouvelles alertes et bulle du bilan', async () => {

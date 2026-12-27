@@ -295,10 +295,7 @@ func (a *App) ActualitesLire(id string) actualites.ArticleLecture {
 			lecture.Image = adresse
 		}
 	}
-	if lecture.Statut == "complet" {
-		// Le corpus suit sans attendre la réindexation de fond.
-		a.CorpusIndexer()
-	}
+	moteur.RangerLecture(lecture, a.CorpusIndexer)
 	a.compteurLiensChange()
 	return lecture.DTO()
 }

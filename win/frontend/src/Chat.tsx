@@ -3384,7 +3384,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               visible={panneau === 'monpc'}
               surVerifier={verifierMonPC}
               surDemander={demanderMonPC}
-              surOuvrirParametres={() => ouvrirSectionParametres('monpc')}
               surIgnorerConseil={ignorerConseilMonPC}
             />
           </div>

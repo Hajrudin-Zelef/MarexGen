@@ -75,13 +75,14 @@ code (saisie dans l'UI ou `python setup_coffre.py`).
   par cette garde, seule la consigne ACTION SENSIBLE les couvre. Heuristique à
   motifs — biais volontaire vers l'alerte.
 - **Gardien du PC (lot 16E)** : rien n'est changé sur le PC sans un clic de
-  l'utilisateur sur **Appliquer** (Mon PC ou carte montrée par SAM dans le
+  l'utilisateur sur **Appliquer** ou **Annuler**, puis son accord dans une
+  fenêtre de confirmation (Mon PC ou carte montrée par SAM dans le
   chat — le titre, la cause et l'action affichés viennent du code Go, jamais
   du texte de SAM, et SAM ne peut pas appliquer). Les réparations forment un
   catalogue fermé dans le code Go : l'écran n'envoie que des identifiants,
   jamais une commande. Avant le clic, la carte dit ce qui va être fait, la
   durée, les droits administrateur et le retour en arrière (impossible =
-  dit en clair + deuxième confirmation) ; après, l'état réel est relu avant
+  dit en clair dans la confirmation) ; après, l'état réel est relu avant
   tout « Réparé et vérifié ». MarexGen ne tourne jamais en administrateur :
   seule la réparation demande les droits au clic, par la fenêtre de Windows,
   avec une courte amorce constante en `-EncodedCommand`. Elle porte

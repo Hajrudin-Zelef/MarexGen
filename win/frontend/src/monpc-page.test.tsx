@@ -1,7 +1,8 @@
 // Lot 16A : page « Mon PC » à la place du chat (même mécanique
-// qu'Actualités), sections triées rouges d'abord avec état écrit,
-// détails dépliés, lecture seule (boutons = pages Windows à clé fixe
-// et « Demander à SAM » sans envoi), Paramètres > Mon PC.
+// qu'Actualités), barre étroite et un écran par sujet, sections avec
+// état écrit, lecture seule (boutons = pages Windows à clé fixe et
+// « Demander à SAM » sans envoi), alertes dans la page et dans
+// Paramètres > Mon PC.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
@@ -168,9 +169,23 @@ async function ouvrirPage(): Promise<void> {
   await screen.findByText(/Un point demande ton attention/)
 }
 
-function ligneSection(nom: RegExp): HTMLElement {
-  return screen.getByRole('button', { name: nom })
+// Barre étroite de la page : le nom peut suivre un compteur (« 3 Que faire ? »).
+function ecran(nom: RegExp): void {
+  const menu = screen.getByRole('navigation', { name: 'Menu de Mon PC' })
+  fireEvent.click(within(menu).getByRole('button', { name: nom }))
 }
+
+function ouvrirSection(nom: RegExp): void {
+  ecran(/^Sections$/)
+  fireEvent.click(screen.getByRole('button', { name: nom }))
+}
+
+const contenu = () => document.querySelector('.monpc-ecran') as HTMLElement
+
+// Le même bouton est dans l'en-tête et sur l'écran.
+const verifier = (nom = 'Vérifier maintenant') =>
+  within(screen.getByRole('heading', { level: 1, name: 'Mon PC' }).closest('header') as HTMLElement)
+    .getByRole('button', { name: nom }) as HTMLButtonElement
 
 describe('lot 16A : page Mon PC à la place du chat', () => {
   it('page pleine : rien du chat, entrée active, chat monté inerte', async () => {
@@ -190,11 +205,15 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     const nav = document.querySelector('.colonne-gauche nav') as HTMLElement
     const libelles = within(nav).getAllByRole('button').map((b) => b.textContent)
     expect(libelles.indexOf('Mon PC')).toBe(libelles.indexOf('Actualités') + 1)
-    // État général : pastille, phrase, heure du relevé, lecture seule.
+    // Tableau de bord : état général, heure du relevé, Gardien.
     expect(screen.getByText(/Relevé à/)).toBeTruthy()
-    expect(screen.getByText(/en lecture seule/)).toBeTruthy()
-    // Lot 16E : bloc Gardien en haut de la page.
+    expect(screen.getByRole('heading', { level: 2, name: 'À corriger' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Gardien du PC' })).toBeTruthy()
+    // Aucun onglet : une barre étroite, l'écran affiché est annoncé.
+    expect(screen.queryByRole('tab')).toBeNull()
+    ecran(/^Vérifier$/)
+    expect(screen.getByRole('button', { name: 'Vérifier', current: 'page' })).toBeTruthy()
+    expect(screen.getByText(/en lecture seule/)).toBeTruthy()
   })
 
   it('retour Accueil, session et « + » ramènent au chat', async () => {
@@ -215,7 +234,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     await screen.findByRole('textbox', { name: 'Message' })
   })
 
-  it('autre panneau et Paramètres quittent la page', async () => {
+  it('autre panneau quitte la page ; les alertes s’ouvrent dans la page', async () => {
     await ouvrirChat()
     await ouvrirPage()
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
@@ -225,75 +244,78 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
 
     await ouvrirPage()
     fireEvent.click(screen.getByRole('button', { name: 'Réglages des alertes Mon PC' }))
-    await screen.findByRole('dialog', { name: 'Paramètres' })
-    expect(screen.queryByRole('heading', { level: 1, name: 'Mon PC' })).toBeNull()
+    expect(await screen.findByRole('heading', { level: 2, name: 'Alertes Mon PC' })).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Paramètres' })).toBeNull()
+    expect(screen.getByRole('heading', { level: 1, name: 'Mon PC' })).toBeTruthy()
   })
 
-  it('tri rouges, orange, non lu, OK ; état écrit ; batterie absente masquée', async () => {
+  it('sections : rouges d’abord, par famille, état écrit ; batterie absente masquée', async () => {
     await ouvrirChat()
     await ouvrirPage()
 
-    const lignes = Array.from(document.querySelectorAll('.monpc-ligne-nom'))
-      .map((e) => e.textContent)
+    const lignes = Array.from(document.querySelectorAll('.monpc-score li')).map((e) => e.textContent)
     expect(lignes).toEqual([
-      'Sécurité', 'Applications', 'Plantages', 'Place occupée',
-      'Mises à jour Windows', 'Disque',
+      'SécuritéÀ corriger', 'ApplicationsÀ surveiller', 'PlantagesÀ surveiller',
+      'Place occupéeNon lu', 'Mises à jour WindowsOK',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 6 sections' }))
+    const noms = (famille: string) => within(screen.getByRole('region', { name: famille }))
+      .getAllByRole('button').map((b) => b.getAttribute('aria-label')?.split(' : ')[0])
+    expect(noms('Protection')).toEqual([
+      'Sécurité — À corriger', 'Mises à jour Windows — OK', 'Applications — À surveiller',
+    ])
+    expect(noms('Santé du PC')).toEqual([
+      'Disque — OK', 'Plantages — À surveiller', 'Place occupée — Non lu',
     ])
     expect(screen.queryByText('Batterie')).toBeNull()
-    // État écrit, pas seulement la couleur.
-    expect(screen.getAllByText('À corriger').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('À surveiller').length).toBe(2)
-    expect(screen.getByText('Non lu')).toBeTruthy()
-    expect(screen.getAllByText('OK').length).toBe(2)
   })
 
-  it('détail déplié : sécurité, applis prioritaires, pilotes repliés, plantages', async () => {
+  it('un écran par section : sécurité, applis prioritaires, pilotes, plantages, disque', async () => {
     await ouvrirChat()
     await ouvrirPage()
 
-    fireEvent.click(ligneSection(/^Sécurité —/))
-    const detailSecu = await screen.findByRole('region', { name: 'Détail : Sécurité' })
-    expect(within(detailSecu).getByText(/Antivirus Exemple/)).toBeTruthy()
-    expect(within(detailSecu).getByText(/inactif/)).toBeTruthy()
-    expect(within(detailSecu).getByText(/coupé/)).toBeTruthy()
-    expect(ligneSection(/^Sécurité —/).getAttribute('aria-expanded')).toBe('true')
+    ouvrirSection(/^Sécurité —/)
+    expect(screen.getByRole('heading', { level: 2, name: 'Sécurité' })).toBeTruthy()
+    expect(within(contenu()).getByText(/Antivirus Exemple/)).toBeTruthy()
+    expect(within(contenu()).getByText('inactif')).toBeTruthy()
+    expect(within(contenu()).getByText('coupé')).toBeTruthy()
+    // Fermer ramène à la liste.
+    fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
+    expect(screen.getByRole('heading', { level: 2, name: 'Sections' })).toBeTruthy()
 
-    fireEvent.click(ligneSection(/^Applications —/))
-    const detailApplis = await screen.findByRole('region', { name: 'Détail : Applications' })
-    expect(within(detailApplis).getByText(/À faire en premier/)).toBeTruthy()
-    expect(within(detailApplis).getByText(/Navigateur Exemple/)).toBeTruthy()
-    expect(within(detailApplis).getByText(/Autres applications \(2\)/)).toBeTruthy()
+    ouvrirSection(/^Applications —/)
+    expect(within(contenu()).getByRole('heading', { name: 'À faire en premier (1)' })).toBeTruthy()
+    expect(within(contenu()).getByText(/Navigateur Exemple/)).toBeTruthy()
+    expect(within(contenu()).getByRole('heading', { name: 'Autres applications (2)' })).toBeTruthy()
 
-    fireEvent.click(ligneSection(/^Mises à jour Windows —/))
-    const detailMaj = await screen.findByRole('region', { name: 'Détail : Mises à jour Windows' })
-    expect(within(detailMaj).getByText(/Pilotes facultatifs \(2\)/)).toBeTruthy()
+    ouvrirSection(/^Mises à jour Windows —/)
+    expect(within(contenu()).getByRole('heading', { name: 'Pilotes facultatifs (2)' })).toBeTruthy()
 
-    fireEvent.click(ligneSection(/^Plantages —/))
-    const detailPlant = await screen.findByRole('region', { name: 'Détail : Plantages' })
-    expect(within(detailPlant).getByText(/arrêts brutaux constatés/)).toBeTruthy()
-    expect(within(detailPlant).getByText(/appli\.exe/)).toBeTruthy()
-    expect(within(detailPlant).getAllByText(/écran bleu/).length).toBeGreaterThan(0)
+    ouvrirSection(/^Plantages —/)
+    const detail = await screen.findByRole('region', { name: 'Détail' })
+    expect(within(detail).getByText(/arrêts brutaux constatés/)).toBeTruthy()
+    expect(within(detail).getByText(/appli\.exe/)).toBeTruthy()
+    expect(within(detail).getAllByText(/écran bleu/).length).toBeGreaterThan(0)
     // Causes présentées comme telles, pas comme un diagnostic.
-    expect(within(detailPlant).getByText(/Causes possibles/)).toBeTruthy()
-    expect(within(detailPlant).getByText(/pas un diagnostic/)).toBeTruthy()
-    expect(within(detailPlant).getByText(/Alimentation instable/)).toBeTruthy()
+    expect(within(detail).getByText(/Causes possibles/)).toBeTruthy()
+    expect(within(detail).getByText(/pas un diagnostic/)).toBeTruthy()
+    expect(within(detail).getByText(/Alimentation instable/)).toBeTruthy()
 
-    fireEvent.click(ligneSection(/^Disque —/))
-    const detailDisque = await screen.findByRole('region', { name: 'Détail : Disque' })
-    expect(within(detailDisque).getByText(/non lisible sans droits administrateur/)).toBeTruthy()
+    ouvrirSection(/^Disque —/)
+    expect(within(contenu()).getByText(/non lisible sans droits administrateur/)).toBeTruthy()
   })
 
   it('place en erreur : raison + dernier résultat réussi gardé, avec sa date', async () => {
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Place occupée —/))
-    const detail = await screen.findByRole('region', { name: 'Détail : Place occupée' })
+    ouvrirSection(/^Place occupée —/)
+    const detail = contenu()
     expect(within(detail).getByText(/n'a pas pu être lue : délai dépassé/)).toBeTruthy()
     expect(within(detail).getByText(/Dernier relevé réussi/)).toBeTruthy()
     expect(within(detail).getByText(/Fichiers temporaires/)).toBeTruthy()
   })
 
-  it('lecture partielle : avertissement affiché dans le détail', async () => {
+  it('lecture partielle : avertissement affiché sur l’écran de la section', async () => {
     const etat = structuredClone(ETAT)
     etat.securite.niveau = 'inconnu'
     etat.securite.phrase = "Je n'ai pas pu vérifier l'antivirus."
@@ -308,9 +330,10 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     vi.mocked(app.MonPCEtat).mockResolvedValue(etat)
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Sécurité —/))
-    const detail = await screen.findByRole('region', { name: 'Détail : Sécurité' })
-    expect(within(detail).getByText(/pas pu vérifier l'antivirus/)).toBeTruthy()
+    ouvrirSection(/^Sécurité —/)
+    const detail = contenu()
+    expect(within(detail).getAllByText(/pas pu vérifier l'antivirus/).length).toBeGreaterThan(0)
+    expect(within(detail).getByRole('note')).toBeTruthy()
   })
 
   it('place lisible : nettoyable sans risque, à trier, top AppData, date', async () => {
@@ -327,8 +350,9 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     vi.mocked(app.MonPCEtat).mockResolvedValue(etat)
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Place occupée —/))
-    const detail = await screen.findByRole('region', { name: 'Détail : Place occupée' })
+    ouvrirSection(/^Place occupée —/)
+    expect(screen.getByRole('heading', { level: 2, name: /2,0 Go nettoyables sans risque/ })).toBeTruthy()
+    const detail = await screen.findByRole('region', { name: 'Détail' })
     expect(within(detail).getByText(/Nettoyable sans risque par l'outil de Windows/)).toBeTruthy()
     expect(within(detail).getByText(/à trier à la main/)).toBeTruthy()
     expect(within(detail).getByText(/Fichiers temporaires/)).toBeTruthy()
@@ -352,8 +376,8 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     vi.mocked(app.MonPCEtat).mockResolvedValue(etat)
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Batterie —/))
-    const detail = await screen.findByRole('region', { name: 'Détail : Batterie' })
+    ouvrirSection(/^Batterie —/)
+    const detail = contenu()
     expect(within(detail).getByText(/Santé de la batterie : 65 %/)).toBeTruthy()
     fireEvent.click(within(detail).getByRole('button', { name: 'Ouvrir Batterie' }))
     expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('batterie')
@@ -365,7 +389,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     vi.mocked(app.MonPCEtat).mockResolvedValue(accord)
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Applications —/))
+    ouvrirSection(/^Applications —/)
     expect(await screen.findByText(/ne les\s+accepte jamais à ta place/)).toBeTruthy()
     cleanup()
 
@@ -374,7 +398,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     vi.mocked(app.MonPCEtat).mockResolvedValue(absent)
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Applications —/))
+    ouvrirSection(/^Applications —/)
     expect(await screen.findByText(/winget n'est pas installé/)).toBeTruthy()
   })
 
@@ -388,39 +412,42 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
       [/^Place occupée —/, 'Ouvrir Stockage', 'stockage'],
     ]
     for (const [ligne, libelle, cle] of cas) {
-      fireEvent.click(ligneSection(ligne))
+      ouvrirSection(ligne)
       fireEvent.click(await screen.findByRole('button', { name: libelle }))
       expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith(cle)
-      fireEvent.click(ligneSection(ligne))
     }
     expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledTimes(4)
   })
 
-  it('historique 30 jours affiché, repliable si long', async () => {
+  it('historique 30 jours : le plus récent en haut ; rien = dit en clair', async () => {
+    const etat = structuredClone(ETAT)
+    etat.historique = [
+      { date: MAINTENANT, section: 'disque', de: 'vert', a: 'orange', phrase: 'Changement ancien' },
+      { date: MAINTENANT, section: 'securite', de: 'vert', a: 'rouge', phrase: 'Aucun antivirus actif.' },
+    ]
+    vi.mocked(app.MonPCEtat).mockResolvedValue(etat)
     await ouvrirChat()
     await ouvrirPage()
-    expect(screen.getByRole('heading', { name: 'Historique (30 jours)' })).toBeTruthy()
-    expect(screen.getByText(/OK → À corriger/)).toBeTruthy()
+    ecran(/^Historique$/)
+    const lignes = within(screen.getByRole('table')).getAllByRole('row').map((l) => l.textContent)
+    expect(lignes).toHaveLength(3)
+    expect(lignes[1]).toContain('OK → À corriger')
+    expect(lignes[2]).toContain('Changement ancien')
     cleanup()
 
-    const long = structuredClone(ETAT)
-    long.historique = Array.from({ length: 10 }, (_, i) => ({
-      date: MAINTENANT, section: 'disque', de: 'vert', a: 'orange',
-      phrase: `Changement ${i}`,
-    }))
-    vi.mocked(app.MonPCEtat).mockResolvedValue(long)
+    vi.mocked(app.MonPCEtat).mockResolvedValue({ ...ETAT, historique: [] })
     await ouvrirChat()
     await ouvrirPage()
-    expect(screen.getByText('Voir les 10 changements')).toBeTruthy()
+    ecran(/^Historique$/)
+    expect(screen.getByText(/Aucun changement d'état ces 30 derniers jours/)).toBeTruthy()
   })
 
   it('Vérifier maintenant : enCours grisé, fin par monpc:maj', async () => {
     vi.mocked(app.MonPCVerifierMaintenant).mockResolvedValue({ ...ETAT, enCours: true })
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Vérifier maintenant' }))
-    const bouton = await screen.findByRole('button', { name: 'Vérification en cours…' })
-    expect((bouton as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(verifier())
+    await waitFor(() => expect(verifier('Vérification en cours…').disabled).toBe(true))
 
     vi.mocked(app.MonPCEtat).mockResolvedValue({
       ...ETAT, enCours: false, phrase: 'Relevé terminé, phrase à jour.',
@@ -429,21 +456,21 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     if (!cb) throw new Error('aucun abonné à monpc:maj')
     act(() => cb('rouge'))
     await screen.findByText(/Relevé terminé, phrase à jour/)
-    expect((screen.getByRole('button', { name: 'Vérifier maintenant' }) as HTMLButtonElement).disabled)
-      .toBe(false)
+    expect(verifier().disabled).toBe(false)
   })
 
   it('Vérifier maintenant refusé (anti-spam) : dit à l’écran', async () => {
     vi.mocked(app.MonPCVerifierMaintenant).mockResolvedValue({ ...ETAT, enCours: false })
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Vérifier maintenant' }))
+    fireEvent.click(verifier())
     expect(await screen.findByText(/moins d’une minute/)).toBeTruthy()
   })
 
   it('Demander à SAM : question posée dans la saisie, sans envoyer', async () => {
     await ouvrirChat()
     await ouvrirPage()
+    ecran(/^SAM$/)
     fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM par quoi commencer' }))
     const saisie = await screen.findByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     expect(saisie.value).toContain('Regarde l\'état de mon PC')
@@ -457,8 +484,8 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     const saisie = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     fireEvent.change(saisie, { target: { value: 'mon brouillon' } })
     await ouvrirPage()
-    fireEvent.click(ligneSection(/^Sécurité —/))
-    const detail = await screen.findByRole('region', { name: 'Détail : Sécurité' })
+    ouvrirSection(/^Sécurité —/)
+    const detail = contenu()
     fireEvent.click(within(detail).getByRole('button', { name: 'Demander à SAM' }))
 
     const retour = await screen.findByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
@@ -470,6 +497,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
   it('Demander à SAM bloqué pendant Godmode', async () => {
     await ouvrirChat()
     await ouvrirPage()
+    ecran(/^SAM$/)
     emettrePont('godmode', { actif: false, attente: true })
 
     const bouton = screen.getByRole('button', { name: 'Demander à SAM par quoi commencer' })
@@ -487,6 +515,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
   it('Demander à SAM bloqué pendant une autorisation', async () => {
     await ouvrirChat()
     await ouvrirPage()
+    ecran(/Que faire/)
     emettrePont('autorisation_demandee', {
       code: "open('sortie.txt', 'w').write('x')",
       langage: 'python', permission: 'ecriture', mode: 'agent',
@@ -510,11 +539,27 @@ describe('lot 16B : clic sur la bulle du bilan', () => {
 })
 
 describe('lot 16A : Paramètres > Mon PC', () => {
-  it('8 cases + tout couper, branchées sur les bindings', async () => {
+  it('écran « Alertes » de la page : mêmes réglages, en interrupteurs', async () => {
     await ouvrirChat()
     await ouvrirPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Réglages des alertes Mon PC' }))
+    ecran(/^Alertes$/)
+    const pareFeu = await screen.findByRole('switch', { name: 'Pare-feu coupé' })
+    expect((pareFeu as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(pareFeu)
+    expect(app.MonPCDefinirReglagesAlertes).toHaveBeenCalledWith(
+      expect.objectContaining({ pareFeuCoupe: false, toutCouper: false }),
+    )
+    expect(screen.getByRole('switch', { name: 'Gardien : son' })).toBeTruthy()
+    expect(screen.getByRole('switch', { name: 'Bulle du bilan de la semaine (le lundi)' })).toBeTruthy()
+  })
+
+  it('8 cases + tout couper, branchées sur les bindings', async () => {
+    await ouvrirChat()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    fireEvent.click(within((await screen.findByText('Paramètres')).closest('.menu-avatar') as HTMLElement)
+      .getByText('Paramètres'))
     const dialogue = await screen.findByRole('dialog', { name: 'Paramètres' })
+    fireEvent.click(within(dialogue).getByRole('button', { name: 'Mon PC' }))
 
     const libelles = [
       'Aucun antivirus actif', 'Pare-feu coupé', 'Disque non sain', 'Écran bleu',

@@ -1,7 +1,7 @@
-// Lot 16E « Gardien du PC » (partie écran + SAM) : bloc en haut de
-// Mon PC, carte de panne partagée avec le chat, confirmation des
-// actions non annulables, résultats exacts de Go, pause des mises à
-// jour, inconnus « pas pu vérifier », cases Paramètres > Mon PC.
+// Lot 16E « Gardien du PC » (partie écran + SAM) : écrans de Mon PC,
+// carte de panne partagée avec le chat, accord demandé avant chaque
+// réparation et chaque annulation, résultats exacts de Go, pause des
+// mises à jour, inconnus « pas pu vérifier », cases Paramètres > Mon PC.
 // Le contrat bindings est celui figé pour le lot (GardienEtat,
 // GardienChercher, GardienAppliquer, GardienAnnuler, GardienPanne,
 // événement « gardien:maj »).
@@ -24,20 +24,24 @@ vi.mock('./wails', () => {
 })
 
 import { app, souscrire } from './wails'
-import { BlocGardien } from './components/Gardien'
+import MonPC from './components/panneaux/MonPC'
 import { viserPanne } from './gardien-cible'
 import { Carte } from './components/Cartes'
 import ParametresMonPC from './components/panneaux/ParametresMonPC'
 import {
   ETAT_GARDIEN_VIDE,
+  ETAT_MONPC_VIDE,
   REGLAGES_ALERTES_DEFAUT,
+  conseilsAffiches,
   dureeReparationLisible,
   libelleAdminGardien,
+  libelleGravite,
   libelleRetourArriere,
+  niveauMonPC,
   normaliserEtatGardien,
   trierPannes,
 } from './monpc'
-import type { EtatGardien, PanneGardien } from './monpc'
+import type { Conseil, EtatGardien, PanneGardien } from './monpc'
 import { carteValide } from './reponse'
 import { reponsePartage } from './partage'
 import { texteALire } from './voix'
@@ -115,6 +119,41 @@ function etatGardien(partiel: Partial<EtatGardien> = {}): EtatGardien {
   }
 }
 
+function page(visible = true) {
+  return (
+    <MonPC
+      etat={ETAT_MONPC_VIDE}
+      demandeBloquee={false}
+      visible={visible}
+      surVerifier={vi.fn(async () => null)}
+      surDemander={vi.fn()}
+      surIgnorerConseil={vi.fn(async () => null)}
+    />
+  )
+}
+
+// Barre étroite de la page : le nom peut suivre un compteur (« 3 Que faire ? »).
+function ecran(nom: RegExp): void {
+  const menu = screen.getByRole('navigation', { name: 'Menu de Mon PC' })
+  fireEvent.click(within(menu).getByRole('button', { name: nom }))
+}
+
+function ouvrir(nom: RegExp) {
+  const rendu = render(page())
+  ecran(nom)
+  return rendu
+}
+
+function ouvrirMaj(): void {
+  ouvrir(/^Sections$/)
+  fireEvent.click(screen.getByRole('button', { name: /^Mises à jour Windows —/ }))
+}
+
+async function appliquerEtConfirmer(): Promise<void> {
+  fireEvent.click(await screen.findByRole('button', { name: /Appliquer la réparation/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirmer et appliquer' }))
+}
+
 beforeEach(() => {
   ecouteurs.clear()
   vi.mocked(souscrire).mockImplementation((nom: string, cb: (data: unknown) => void) => {
@@ -134,12 +173,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-describe('lot 16E : bloc Gardien de Mon PC', () => {
+describe('lot 16E : Gardien dans la page Mon PC', () => {
   it('pannes graves d’abord, carte complète avant le clic, preuve repliable', async () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(
       etatGardien({ pannes: [PANNE_SON, PANNE_FILE, PANNE_SPOOLER] }),
     )
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     await screen.findByText("Le service d'impression est arrêté")
 
     const titres = Array.from(document.querySelectorAll('.gardien-panne-titre'))
@@ -150,8 +189,8 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
       'Le son est coupé (muet)',
     ])
     // Gravité écrite, pas seulement la couleur.
-    expect(screen.getByText('Grave')).toBeTruthy()
-    expect(screen.getByText('Information')).toBeTruthy()
+    expect(Array.from(document.querySelectorAll('.gardien-gravite')).map((e) => e.textContent))
+      .toEqual(['À corriger', 'À surveiller', 'Information'])
     // Cause + certitude, solution.
     expect(screen.getAllByText(/Cause \(sûre\)/).length).toBe(2)
     expect(screen.getByText(/Cause probable/)).toBeTruthy()
@@ -175,19 +214,25 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
     expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('imprimantes')
   })
 
-  it('Appliquer sans confirmation : un clic, identifiants seuls, résultat affiché', async () => {
+  it('Appliquer : rien sans accord, identifiants seuls, résultat affiché', async () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({ pannes: [PANNE_SPOOLER] }))
     vi.mocked(app.GardienAppliquer).mockResolvedValue({
       resultat: 'Réparé et vérifié',
       message: 'Le service tourne de nouveau.',
       etat: etatGardien({ pannes: [] }),
     })
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     fireEvent.click(
       await screen.findByRole('button', {
         name: "Appliquer la réparation : Le service d'impression est arrêté",
       }),
     )
+    // Action annulable : accord demandé quand même, avec ce qui sera fait.
+    const accord = await screen.findByRole('dialog', { name: PANNE_SPOOLER.titre })
+    expect(within(accord).getByText(/Démarrer le service d’impression/)).toBeTruthy()
+    expect(within(accord).queryByText(/ne peut pas être annulée/)).toBeNull()
+    expect(app.GardienAppliquer).not.toHaveBeenCalled()
+    fireEvent.click(within(accord).getByRole('button', { name: 'Confirmer et appliquer' }))
     expect(app.GardienAppliquer).toHaveBeenCalledWith(
       'imprimante-service-arrete', 'spooler-demarrer',
     )
@@ -211,10 +256,8 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
       vi.mocked(app.GardienAppliquer).mockResolvedValue({
         resultat, message: 'Détail de Go.', etat: etatGardien({ pannes: [PANNE_SON] }),
       })
-      render(<BlocGardien />)
-      fireEvent.click(
-        await screen.findByRole('button', { name: /Appliquer la réparation/ }),
-      )
+      ouvrir(/Que faire/)
+      await appliquerEtConfirmer()
       expect(await screen.findByText(resultat)).toBeTruthy()
       cleanup()
       vi.clearAllMocks()
@@ -225,14 +268,14 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
     }
   })
 
-  it('confirmation seulement si non annulable : Retour ne lance rien, Confirmer lance', async () => {
+  it('action non annulable : dit dans l’accord, Retour ne lance rien, Confirmer lance', async () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({ pannes: [PANNE_FILE] }))
     vi.mocked(app.GardienAppliquer).mockResolvedValue({
       resultat: 'Réparé et vérifié', message: '', etat: etatGardien(),
     })
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     fireEvent.click(await screen.findByRole('button', { name: /Appliquer la réparation/ }))
-    // Deuxième confirmation, rien n'est encore lancé.
+    // Accord demandé, rien n'est encore lancé.
     expect(await screen.findByText(/Cette action ne peut pas être annulée/)).toBeTruthy()
     expect(app.GardienAppliquer).not.toHaveBeenCalled()
     // Focus sur le choix sûr.
@@ -249,48 +292,44 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
     expect(await screen.findByText('Réparé et vérifié')).toBeTruthy()
   })
 
-  it('aucune panne : une ligne ; inconnus « pas pu vérifier » ; pause MAJ', async () => {
+  it('aucune panne : une ligne ; inconnus « pas pu vérifier »', async () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({
       pannes: [],
       inconnus: ['le pilote audio', 'les écrans bleus'],
+    }))
+    ouvrir(/Que faire/)
+    expect(await screen.findByText('Aucune panne trouvée au dernier diagnostic.'))
+      .toBeTruthy()
+    expect(screen.getByText('Pas pu vérifier : le pilote audio')).toBeTruthy()
+    expect(screen.getByText('Pas pu vérifier : les écrans bleus')).toBeTruthy()
+  })
+
+  it('pause MAJ dans la section : active, entreprise, lecture impossible, pas de pause', async () => {
+    vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({
       pauseMaj: {
         connue: true, active: true,
         fin: new Date(Date.now() + 10 * 86400000).toISOString(),
       },
     }))
-    render(<BlocGardien />)
-    expect(await screen.findByText('Aucune panne trouvée au dernier diagnostic.'))
-      .toBeTruthy()
-    expect(screen.getByText('Pas pu vérifier : le pilote audio')).toBeTruthy()
-    expect(screen.getByText('Pas pu vérifier : les écrans bleus')).toBeTruthy()
-    expect(screen.getByText(/Mises à jour en pause jusqu'au/)).toBeTruthy()
+    ouvrirMaj()
+    expect(await screen.findByText(/Mises à jour en pause jusqu'au/)).toBeTruthy()
     expect(screen.getByText(/corrections de sécurité attendent aussi/)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Choisir une date' }))
     expect(app.MonPCOuvrirPageWindows).toHaveBeenCalledWith('windows-update')
-  })
-
-  it('pause MAJ : entreprise, lecture impossible, pas de pause', async () => {
-    vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({
-      pauseMaj: { connue: false, active: false, gereEntreprise: true },
-    }))
-    render(<BlocGardien />)
-    expect(await screen.findByText(/gérées par ton entreprise/)).toBeTruthy()
     cleanup()
 
-    vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({
-      pauseMaj: { connue: false, active: false },
-    }))
-    render(<BlocGardien />)
-    expect(await screen.findByText(/Pas pu vérifier si les mises à jour sont en pause/))
-      .toBeTruthy()
-    cleanup()
-
-    vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({
-      pauseMaj: { connue: true, active: false },
-    }))
-    render(<BlocGardien />)
-    expect(await screen.findByText('Aucune pause des mises à jour en cours.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Choisir une date' })).toBeTruthy()
+    const cas: Array<[EtatGardien['pauseMaj'], RegExp]> = [
+      [{ connue: false, active: false, gereEntreprise: true }, /gérées par ton entreprise/],
+      [{ connue: false, active: false }, /Pas pu vérifier si les mises à jour sont en pause/],
+      [{ connue: true, active: false }, /Aucune pause des mises à jour en cours/],
+    ]
+    for (const [pauseMaj, attendu] of cas) {
+      vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({ pauseMaj }))
+      ouvrirMaj()
+      expect(await screen.findByText(attendu)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Choisir une date' })).toBeTruthy()
+      cleanup()
+    }
   })
 
   it('réparation en cours : Appliquer désactivés, gardien:maj relit l’état', async () => {
@@ -301,7 +340,7 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
         titre: PANNE_SPOOLER.titre,
       },
     }))
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     expect(await screen.findByText(/Réparation en cours :/)).toBeTruthy()
     for (const bouton of screen.getAllByRole('button', { name: /Appliquer la réparation/ })) {
       expect((bouton as HTMLButtonElement).disabled).toBe(true)
@@ -326,11 +365,11 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
         titre: PANNE_SPOOLER.titre,
       },
     }))
-    const { rerender } = render(<BlocGardien visible />)
+    const { rerender } = ouvrir(/Que faire/)
     expect(await screen.findByText(/Réparation en cours :/)).toBeTruthy()
-    rerender(<BlocGardien visible={false} />)
+    rerender(page(false))
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({ pannes: [] }))
-    rerender(<BlocGardien visible />)
+    rerender(page())
     expect(await screen.findByText('Aucune panne trouvée au dernier diagnostic.'))
       .toBeTruthy()
   })
@@ -340,7 +379,7 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
     vi.mocked(app.GardienChercher).mockImplementation(
       () => new Promise<EtatGardien>((resoudre) => { terminer = resoudre }),
     )
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     fireEvent.click(await screen.findByRole('button', { name: 'Chercher les pannes' }))
     expect(app.GardienChercher).toHaveBeenCalled()
     const bouton = await screen.findByRole('button', { name: 'Recherche en cours…' })
@@ -366,12 +405,16 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
     vi.mocked(app.GardienAnnuler).mockResolvedValue({
       resultat: 'Annulé et vérifié', message: 'Muet remis.', etat: etatGardien(),
     })
-    render(<BlocGardien />)
-    expect(await screen.findByText('Dernières réparations')).toBeTruthy()
-    expect(screen.getAllByText(/Réparé et vérifié/).length).toBe(2)
+    ouvrir(/^Réparations$/)
+    expect(await screen.findByRole('heading', { name: 'Dernières réparations' })).toBeTruthy()
+    expect((await screen.findAllByText(/Réparé et vérifié/)).length).toBe(2)
     const annuler = screen.getAllByRole('button', { name: /^Annuler/ })
     expect(annuler.length).toBe(1)
     fireEvent.click(annuler[0] as HTMLElement)
+    // L'annulation change aussi le PC : même accord avant.
+    const accord = await screen.findByRole('dialog', { name: /^Annuler la réparation/ })
+    expect(app.GardienAnnuler).not.toHaveBeenCalled()
+    fireEvent.click(within(accord).getByRole('button', { name: 'Confirmer et annuler' }))
     expect(app.GardienAnnuler).toHaveBeenCalledWith('son-muet')
     expect(await screen.findByText('Annulé et vérifié')).toBeTruthy()
   })
@@ -380,7 +423,7 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({
       verrouille: true, pannes: [PANNE_SPOOLER],
     }))
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     expect(await screen.findByText(/Coffre verrouillé/)).toBeTruthy()
     expect(screen.queryByText(PANNE_SPOOLER.titre)).toBeNull()
     expect((screen.getByRole('button', { name: 'Chercher les pannes' }) as HTMLButtonElement)
@@ -389,14 +432,22 @@ describe('lot 16E : bloc Gardien de Mon PC', () => {
 })
 
 describe('lot 16E : relecture', () => {
-  it('clic sur une bulle : la panne visée reçoit le focus, bloc ouvert ou non', async () => {
+  it('clic sur une bulle : la panne visée vient à l’écran avec le focus', async () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({ pannes: [PANNE_SPOOLER, PANNE_SON] }))
     viserPanne('son-muet')
-    render(<BlocGardien />)
+    render(page())
     await waitFor(() => expect((document.activeElement as HTMLElement).dataset.panne).toBe('son-muet'))
     act(() => viserPanne('imprimante-service-arrete'))
     await waitFor(() => expect((document.activeElement as HTMLElement).dataset.panne)
       .toBe('imprimante-service-arrete'))
+  })
+
+  it('bulle « fin de la pause » : ouvre la section des mises à jour', async () => {
+    vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien())
+    viserPanne('pause-maj')
+    render(page())
+    expect(await screen.findByRole('heading', { level: 2, name: 'Mises à jour Windows' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Pause des mises à jour' })).toBeTruthy()
   })
 
   it('textes de Go sans répétition', async () => {
@@ -404,15 +455,18 @@ describe('lot 16E : relecture', () => {
       inconnus: ['Son : pas pu vérifier'],
       pauseMaj: { connue: true, active: true, fin: MAINTENANT, phrase: 'En pause jusqu’au 10 janvier.' },
     }))
-    render(<BlocGardien />)
+    ouvrir(/Que faire/)
     expect(await screen.findByText('Son : pas pu vérifier')).toBeTruthy()
-    expect(screen.getByText('En pause jusqu’au 10 janvier.')).toBeTruthy()
+    cleanup()
+    ouvrirMaj()
+    expect(await screen.findByText('En pause jusqu’au 10 janvier.')).toBeTruthy()
   })
 
   it('recherche jamais complète : pas de « aucune panne »', async () => {
     vi.mocked(app.GardienEtat).mockResolvedValue(etatGardien({ diagnosticLe: undefined }))
-    render(<BlocGardien />)
-    expect(await screen.findByText(/Pas encore de diagnostic/)).toBeTruthy()
+    ouvrir(/Que faire/)
+    expect((await screen.findAllByText(/Pas encore de diagnostic/i)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/aucune panne/i)).toBeNull()
   })
 })
 
@@ -435,9 +489,11 @@ describe('lot 16E : carte de SAM', () => {
     expect(screen.queryByText('Titre inventé par SAM')).toBeNull()
     expect(screen.queryByText(/Cause inventée/)).toBeNull()
     expect(app.GardienPanne).toHaveBeenCalledWith('imprimante-service-arrete')
-    // Rien n'est lancé sans le clic humain.
+    // Rien n'est lancé sans le clic humain, puis son accord.
     expect(app.GardienAppliquer).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: /Appliquer la réparation/ }))
+    expect(app.GardienAppliquer).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmer et appliquer' }))
     expect(app.GardienAppliquer).toHaveBeenCalledWith(
       'imprimante-service-arrete', 'spooler-demarrer',
     )
@@ -529,6 +585,22 @@ describe('lot 16E : Paramètres > Mon PC, cases du Gardien', () => {
 })
 
 describe('lot 16E : helpers du Gardien', () => {
+  it('sections et Gardien d’une seule voix : mots, niveau général, conseil en double', () => {
+    expect(libelleGravite('rouge')).toBe('À corriger')
+    expect(libelleGravite('orange')).toBe('À surveiller')
+    const vert = { ...ETAT_MONPC_VIDE, niveau: 'vert' as const }
+    expect(niveauMonPC(vert, [])).toBe('vert')
+    expect(niveauMonPC(vert, [PANNE_SON])).toBe('vert')
+    expect(niveauMonPC(vert, [PANNE_FILE, PANNE_SPOOLER])).toBe('rouge')
+    expect(niveauMonPC({ ...vert, niveau: 'rouge' }, [PANNE_FILE])).toBe('rouge')
+
+    const conseil: Conseil = {
+      id: 'imprimante-virtuelle', phrase: 'Choisis une vraie imprimante.', raison: '', action: 'page', gravite: 1,
+    }
+    expect(conseilsAffiches([conseil], [])).toEqual([conseil])
+    expect(conseilsAffiches([conseil], [{ ...PANNE_FILE, id: 'imprimante-defaut-virtuelle' }])).toEqual([])
+  })
+
   it('tri rouge > orange > info, stable', () => {
     const triees = trierPannes([PANNE_SON, PANNE_FILE, PANNE_SPOOLER])
     expect(triees.map((p) => p.gravite)).toEqual(['rouge', 'orange', 'info'])

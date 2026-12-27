@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -94,6 +95,7 @@ type champsSante struct {
 	reglages       ReglagesAlertesSante
 	reglagesCharge bool
 	dernierManuel  time.Time
+	aRelire        []string // sections à relire après une réparation du Gardien
 
 	enCoursSante atomic.Bool
 	ctxSante     context.Context
@@ -282,6 +284,36 @@ func (c *Collecteur) VerifierMaintenant() bool {
 	return true
 }
 
+// RelireSections : relit tout de suite les sections touchées par une
+// réparation du Gardien, sans attendre leur rythme ni compter comme un
+// « Vérifier maintenant ». Un relevé tourne déjà : elles sont relues
+// juste après lui. Avant le premier relevé complet, rien à relire.
+func (c *Collecteur) RelireSections(cles ...string) {
+	if len(cles) == 0 || !c.deverrouilleSante() || c.fermeSante.Load() ||
+		!c.chargerInterne().PremierReleveFait {
+		return
+	}
+	c.santeMu.Lock()
+	for _, cle := range cles {
+		if !slices.Contains(c.aRelire, cle) {
+			c.aRelire = append(c.aRelire, cle)
+		}
+	}
+	c.santeMu.Unlock()
+	c.relireEnAttente()
+}
+
+// relireEnAttente : la liste n'est vidée que par le relevé qui part. Si
+// un autre tourne, il repasse ici à sa fin : aucune demande perdue.
+func (c *Collecteur) relireEnAttente() {
+	c.santeMu.Lock()
+	reste := len(c.aRelire) > 0
+	c.santeMu.Unlock()
+	if reste && c.deverrouilleSante() {
+		c.lancerReleve(nil, false)
+	}
+}
+
 // lancerReleve : relevé en arrière-plan, un seul à la fois.
 func (c *Collecteur) lancerReleve(cles []string, manuel bool) bool {
 	c.initSante()
@@ -291,7 +323,16 @@ func (c *Collecteur) lancerReleve(cles []string, manuel bool) bool {
 	c.travauxSante.Add(1)
 	go func() {
 		defer c.travauxSante.Done()
+		defer c.relireEnAttente()
 		defer c.enCoursSante.Store(false)
+		c.santeMu.Lock()
+		for _, cle := range c.aRelire {
+			if !slices.Contains(cles, cle) {
+				cles = append(cles, cle)
+			}
+		}
+		c.aRelire = nil
+		c.santeMu.Unlock()
 		c.sansPanique("santé", func() { c.releverSections(cles) })
 		if c.Emettre != nil {
 			c.Emettre("monpc:maj", c.EtatSante().Niveau)
