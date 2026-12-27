@@ -7,7 +7,8 @@ import type { FormEvent } from 'react'
 import { app } from './wails'
 import logo from './assets/logo-marexgen.png'
 import logoSombre from './assets/logo-marexgen-sombre.png'
-import { themeAmorce } from './parametres'
+import { paletteAmorce, themeAmorce } from './parametres'
+import { Fond } from './components/panneaux/monpc-dessins'
 import { RondChargement } from './Chargement'
 import { avecDelai } from './delai'
 
@@ -71,7 +72,8 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
 
   const theme = themeAmorce()
   return (
-    <div className="ecran-login" data-theme={theme}>
+    <div className="ecran-login mp-theme" data-theme={theme} data-palette={paletteAmorce()}>
+      <Fond />
       <div className="carte-login">
         <img src={theme === 'sombre' ? logoSombre : logo}
              alt="Logo MarexGen" className="logo-login" />

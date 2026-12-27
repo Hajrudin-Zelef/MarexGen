@@ -1604,6 +1604,7 @@ export default function Documents({
             role="tab"
             aria-selected={id === actif}
             aria-current={id === actif ? 'page' : undefined}
+            title={nom}
             onClick={() => void aller(id)}
           >
             <i>

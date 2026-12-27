@@ -27,6 +27,7 @@
   --mp-halo-orange: rgba(192, 117, 44, 0.34);
   --mp-halo-rouge: rgba(207, 96, 88, 0.38);
 }
+[data-theme='sombre'].mp-theme,
 [data-theme='sombre'] :is(.monpc-page, .mp-theme) {
   --mp-lueur: color-mix(in srgb, var(--accent) 13%, transparent);
   --mp-lumiere: color-mix(in srgb, var(--accent) 18%, transparent);

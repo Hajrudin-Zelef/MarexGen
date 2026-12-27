@@ -748,6 +748,9 @@
   box-sizing: border-box;
   background: var(--mp-carte);
 }
+.doc-rail > div {
+  display: contents;
+}
 .doc-rail button:hover .monpc-ic {
   animation: monpc-ic-saute 0.5s var(--mp-e-ressort);
 }

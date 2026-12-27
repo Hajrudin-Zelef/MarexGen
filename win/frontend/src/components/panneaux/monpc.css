@@ -92,6 +92,7 @@
   overflow: hidden;
   background: var(--mp-teinte);
 }
+[data-theme='sombre'].mp-theme,
 [data-theme='sombre'] :is(.monpc-page, .mp-theme) {
   color-scheme: dark;
   --mp-teinte: color-mix(in srgb, var(--accent) 3%, #151816);

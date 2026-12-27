@@ -568,11 +568,11 @@ export default function Agenda({
         ))}
         <span className="agenda-periode">{titrePeriode(vueEffective, ancre)}</span>
         {vueEffective !== 'liste' && (
-          <>
+          <span className="agenda-nav">
             <button type="button" onClick={() => naviguer(-1)} aria-label="Période précédente">‹</button>
             <button type="button" onClick={() => setAncre(new Date())}>Aujourd'hui</button>
             <button type="button" onClick={() => naviguer(1)} aria-label="Période suivante">›</button>
-          </>
+          </span>
         )}
         <button
           type="button"

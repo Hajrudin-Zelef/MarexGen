@@ -1,0 +1,1142 @@
+/* Habit commun de MarexGen, chargé en dernier : la barre latérale, le
+   login, le chat, Paramètres, Actualités, Agenda et Mémoire prennent les
+   couleurs, les formes et les mouvements de « Mon PC » (monpc.css,
+   monpc-effets.css). Tout part de --accent, la palette choisie.
+   Le Tableur garde exactement son aspect : voir .doc-tableur. */
+
+.mp-theme {
+  --fond: var(--mp-carte);
+  --fond-page: var(--mp-teinte);
+  --barre-fond: var(--mp-carte);
+  --barre-bordure: var(--mp-contour);
+  --code-fond: var(--mp-teinte);
+  --relief: 0 14px 34px -10px rgba(20, 35, 25, 0.3);
+}
+[data-theme='sombre'].mp-theme,
+[data-theme='sombre'] .mp-theme {
+  --relief: 0 14px 34px -10px rgba(0, 0, 0, 0.75);
+}
+
+/* ── Tableur : valeurs d'origine de theme.css, rien n'y change. ── */
+.doc-tableur {
+  --fond: #ffffff;
+  --fond-page: #ffffff;
+  --surface: #f7f7f8;
+  --surface-elevee: #ffffff;
+  --texte: #17181c;
+  --texte-secondaire: #6b6f76;
+  --bordure: #e5e6ea;
+  --bordure-fine: #eceef1;
+  --code-fond: #f6f8fa;
+  --alerte: #b45309;
+  --erreur: #d1242f;
+  color: var(--texte);
+  background: var(--fond);
+  font: 12.5px/1.5 var(--police-mono);
+}
+[data-theme='sombre'] .doc-tableur {
+  --fond: #0b0b0f;
+  --fond-page: #0b0b0f;
+  --surface: #131319;
+  --surface-elevee: #1a1a21;
+  --texte: #ececf1;
+  --texte-secondaire: #9aa0ab;
+  --bordure: #2c2c35;
+  --bordure-fine: #23232b;
+  --code-fond: #161b22;
+  --alerte: #d29922;
+  --erreur: #f85149;
+}
+
+/* Fond vivant posé par l'ordre d'écriture, sans couche isolée : les
+   aperçus et les questions restent placés par rapport à la fenêtre. */
+:is(.chat-contenu, .actu-page, .panneau-plein) > .monpc-fond {
+  z-index: auto;
+}
+.chat-contenu > :is(.accueil-hero, .proposition-tache, .bulle-systeme, .bandeau-crash, .barre-compacte, .volet-autorisation) {
+  position: relative;
+}
+.actu-page > :not(.monpc-fond, .cachee, .actu-annuler),
+.panneau-plein > .doc-rail {
+  position: relative;
+}
+.en-conversation .chat-contenu > .monpc-fond {
+  opacity: 0.4;
+}
+.fond-uni .chat-contenu > .monpc-fond,
+.compact .chat-contenu > .monpc-fond {
+  display: none;
+}
+
+/* Une seule police pour l'interface ; le code garde la sienne. */
+.mp-theme :is(.panneau, .carte-raccourci, .champ-message, .select-modele, .menu-partage, .mes-demandes-liste, .appel-entete, .etapes-repliees, .bloc-meta, .contenu-panneau input) {
+  font-family: var(--police-texte);
+}
+
+/* ── Boutons, champs ── */
+.mp-theme :is(.bouton-panneau, .volet-boutons button, .suite-proposition button, .bandeau-crash button, .panneau-entete button, .bouton-mode-compact, .actu-actualiser, .actu-reglages, .actu-lecture-bouton, .actu-lecture-taille button, .actu-actions button, .actu-liens-actions button, .actu-liens-jours button, .actu-liens-liste button, .actu-lecture-avis button, .actu-param-retirer, .agenda-barre button, .agenda-action-auto, .bouton-oublier, .bouton-choisir-modele, .parametres-segments button, .parametres-bascule, .parametres-champ > button, .moteur-actions button, .presence-action, .fichier-action, .carte-source, .bouton-envoyer, .bouton-arreter) {
+  min-height: 34px;
+  padding: 6px 15px;
+  font-family: inherit;
+  font-size: 13.5px;
+  border-radius: 17px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mp-theme :is(.panneau-entete button, .bouton-mode-compact, .agenda-barre button, .parametres-champ > button, .moteur-actions button):not(.bouton-panneau, .actif, [aria-pressed='true']) {
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  cursor: pointer;
+}
+.mp-theme :is(.volet-boutons button, .panneau-entete button, .bouton-mode-compact, .agenda-barre button, .actu-actualiser, .actu-reglages, .actu-actions button, .bouton-panneau, .bouton-envoyer, .parametres-segments button, .parametres-bascule, .parametres-champ > button):hover:not(:disabled) {
+  border-color: var(--mp-vert);
+  box-shadow: var(--mp-ombre-haut);
+}
+.mp-theme :is(.agenda-barre button.actif, .parametres-segments button[aria-pressed='true'], .parametres-bascule[aria-pressed='true'], .actu-onglet.actif, .actu-pastille.actif, .actu-liens-jours button.actif) {
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  border-color: var(--mp-vert);
+}
+.mp-theme :is(.contenu-panneau, .parametres-contenu, .documents-parametres, .actu-blogs-outils, .actu-param-ajout, .page-actualites .documents-filtres, .agenda-formulaire, .notes-editeur)
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), select, textarea) {
+  min-height: 36px;
+  max-width: 100%;
+  padding: 7px 12px;
+  font: 14px/1.4 var(--police-texte);
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 12px;
+}
+.mp-theme :is(input, select, textarea):focus-visible:not(.doc-tableur *) {
+  border-color: var(--mp-vert);
+}
+.mp-theme :is(input[type='checkbox'], input[type='radio'], input[type='range'], progress):not(.doc-tableur *) {
+  accent-color: var(--accent);
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-affichage button.actif {
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-affichage {
+  border-radius: 17px;
+  max-width: 100%;
+}
+:is(.doc-corps, .panneau, .page-actualites) :is(.liste-affichage button, .liste-afficher) {
+  font-size: 13.5px;
+}
+:is(.doc-corps, .panneau, .page-actualites) :is(.liste-pages button, .liste-corbeille) {
+  border-radius: 50%;
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-pages button {
+  width: 36px;
+  height: 36px;
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-detail-zone {
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 14px;
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-detail {
+  font-size: 13.5px;
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-detail :is(th, td) {
+  padding: 9px 12px;
+  border-width: 0 0 1px;
+  overflow-wrap: anywhere;
+}
+:is(.doc-corps, .panneau, .page-actualites) .liste-detail tr:last-child td {
+  border-bottom: 0;
+}
+
+/* ── Barre latérale ── */
+.mp-theme > .colonne-gauche {
+  min-width: 0;
+  margin: 10px 0 10px 10px;
+  padding: 14px 10px 10px;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  scrollbar-width: thin;
+}
+.mp-theme.ecran-chat {
+  background: var(--mp-teinte);
+}
+.mp-theme.ecran-chat:not(.compact) > .zone-chat {
+  grid-area: 1 / 2;
+}
+.colonne-gauche .logo-colonne {
+  flex: none;
+  width: min(150px, 70%);
+  margin: 2px 0 16px;
+}
+.colonne-gauche nav {
+  flex: none;
+  gap: 3px;
+}
+.colonne-gauche .nav-item {
+  gap: 11px;
+  min-height: 42px;
+  padding: 4px 10px 4px 5px;
+  font-size: 14.5px;
+  border: 0;
+  border-radius: 21px;
+}
+.colonne-gauche .nav-icone {
+  box-sizing: content-box;
+  width: 19px;
+  height: 19px;
+  padding: 7px;
+  color: var(--mp-texte2);
+  border-radius: 50%;
+  transition: background-color var(--mp-t-court), color var(--mp-t-court);
+}
+.colonne-gauche .nav-item:hover {
+  background: var(--mp-piste);
+  transform: none;
+}
+.colonne-gauche .nav-item:hover .nav-icone {
+  animation: monpc-ic-saute 0.5s var(--mp-e-ressort);
+}
+.colonne-gauche .nav-item.actif {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+.colonne-gauche .nav-item.actif .nav-icone {
+  color: var(--accent-contraste);
+  background: var(--accent);
+}
+.colonne-gauche .titre-section {
+  flex: none;
+  margin: 18px 4px 6px 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.colonne-gauche :is(.bouton-nouvelle-session, .bouton-replier-sidebar, .bouton-actualiser) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+.colonne-gauche :is(.bouton-nouvelle-session, .bouton-actualiser):hover {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  border-color: var(--mp-vert);
+}
+.colonne-gauche .bouton-actualiser:hover svg {
+  animation: monpc-ic-tour 0.7s var(--mp-e-sortie);
+}
+/* Seules les sessions défilent : le menu et le profil restent visibles. */
+.colonne-gauche .liste-sessions {
+  flex: 1 1 120px;
+  min-height: 96px;
+  gap: 2px;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+}
+.colonne-gauche .session-item {
+  flex: none;
+  border-radius: 12px;
+}
+.colonne-gauche .session-item:hover {
+  background: var(--mp-piste);
+}
+.colonne-gauche .session-item.actif {
+  background: var(--mp-pill-vert);
+  box-shadow: none;
+}
+.colonne-gauche .session-titre {
+  font-size: 13.5px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.colonne-gauche .session-item .bouton-session {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.colonne-gauche .session-item:focus-within .bouton-session {
+  visibility: visible;
+}
+.colonne-gauche .poignee-redim.droite {
+  right: 0;
+}
+
+/* Bas de la barre : profil, état, actualiser, menu déroulant. */
+.colonne-gauche .profil-pied {
+  flex: none;
+  padding: 10px 0 0;
+}
+.colonne-gauche .profil-declencheur {
+  padding: 6px 10px 6px 6px;
+  border-radius: 25px;
+}
+.colonne-gauche .profil-declencheur:hover,
+.colonne-gauche .profil-declencheur[aria-expanded='true'] {
+  background: var(--mp-piste);
+}
+.colonne-gauche .avatar-profil {
+  width: 38px;
+  height: 38px;
+  padding: 4px;
+  background: var(--mp-rond);
+  border: 0;
+}
+.colonne-gauche .profil-nom {
+  font-size: 14.5px;
+}
+.colonne-gauche .profil-role {
+  font-size: 12.5px;
+}
+.colonne-gauche .statut-pont {
+  min-height: 40px;
+  padding: 6px 42px 4px 10px;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.colonne-gauche .bouton-actualiser {
+  align-self: flex-end;
+  margin: -38px 2px 6px;
+}
+.mp-theme :is(.menu-avatar, .menu-plus, .menu-partage, .mes-demandes-liste, .actu-menu, .presence-menu) {
+  padding: 7px;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  box-shadow: var(--relief);
+  animation: monpc-deplie var(--mp-t-moyen) var(--mp-e-sortie);
+}
+.mp-theme :is(.menu-avatar, .menu-plus) {
+  transform-origin: 0 100%;
+}
+.mp-theme .menu-avatar {
+  left: 0;
+  right: 0;
+}
+.mp-theme .menu-plus {
+  width: min(320px, calc(100vw - 40px));
+  max-height: min(60vh, 460px);
+  overflow-y: auto;
+}
+.mp-theme .menu-slash {
+  width: auto;
+}
+.mp-theme :is(.menu-entree, .menu-partage button, .mes-demande-ligne, .actu-menu button, .presence-menu-item) {
+  min-height: 38px;
+  padding: 7px 12px;
+  font-size: 14px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 11px;
+}
+.mp-theme :is(.menu-entree, .menu-partage button, .mes-demande-ligne, .actu-menu button, .presence-menu-item):is(:hover, :focus-visible, .actif, [aria-selected='true']) {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  transform: none;
+}
+.mp-theme .menu-entree.danger {
+  color: var(--mp-rouge);
+}
+.mp-theme .menu-entree.danger:hover {
+  color: var(--mp-rouge);
+  background: var(--mp-rouge-fond);
+}
+.mp-theme .menu-libelle {
+  flex: none;
+}
+.mp-theme .menu-libelle svg {
+  flex: none;
+}
+.mp-theme .menu-entree .valeur {
+  font-size: 13px;
+  text-align: right;
+}
+
+/* Barre repliée : ronds d'icônes, comme la petite barre de Mon PC. */
+.mp-theme > .colonne-gauche.rail {
+  width: auto;
+  padding: 10px 4px;
+  overflow: hidden auto;
+}
+.colonne-gauche.rail nav {
+  gap: 8px;
+  margin-top: 40px;
+}
+.colonne-gauche.rail .nav-item {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.colonne-gauche.rail .nav-item.actif {
+  background: none;
+}
+.colonne-gauche.rail .nav-icone {
+  padding: 11px;
+}
+.colonne-gauche.rail .bouton-replier-sidebar {
+  right: 50%;
+  transform: translateX(50%);
+}
+.mp-theme.sidebar-surcouche > .colonne-gauche {
+  inset: 0 auto 0 0;
+  width: min(290px, calc(100vw - 20px));
+  box-shadow: var(--relief);
+  animation: refonte-glisse var(--mp-t-moyen) var(--mp-e-sortie);
+}
+.mp-theme.sidebar-surcouche .poignee-redim {
+  display: none;
+}
+.voile-sidebar {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  padding: 0;
+  background: rgba(15, 22, 18, 0.35);
+  border: 0;
+  cursor: default;
+}
+@keyframes refonte-glisse {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
+/* ── Login, premier lancement ── */
+.ecran-login.mp-theme {
+  position: relative;
+  isolation: isolate;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden auto;
+  background: var(--mp-teinte);
+}
+.ecran-login .monpc-fond {
+  position: fixed;
+}
+.ecran-login .carte-login {
+  max-width: 420px;
+  margin: auto;
+  padding: clamp(22px, 6vh, 40px) clamp(18px, 6vw, 38px);
+  background: var(--mp-carte-verre);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 22px;
+  box-shadow: var(--relief);
+  backdrop-filter: blur(var(--mp-flou-verre));
+}
+.ecran-login .carte-login label {
+  font-size: 14px;
+}
+.ecran-login .carte-login input:not([type='checkbox']) {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord-fort);
+  border-radius: 14px;
+}
+.ecran-login .bouton-connexion {
+  min-height: 46px;
+  font-size: 15px;
+  border-radius: 23px;
+}
+.ecran-login .bouton-connexion:hover:not(:disabled) {
+  box-shadow: var(--mp-ombre-haut);
+}
+.ecran-login .sous-titre-login {
+  font-size: 14px;
+}
+.ecran-login .erreur-login {
+  font-size: 13.5px;
+  color: var(--mp-rouge) !important;
+}
+.mp-theme .chargement-rond {
+  border-color: var(--mp-piste);
+  border-top-color: var(--accent);
+}
+
+/* ── Accueil et chat ── */
+.mp-theme .accueil-salutation {
+  font-size: clamp(24px, 4vw, 34px);
+  font-weight: 700;
+}
+.mp-theme .grille-cartes {
+  width: 100%;
+  max-width: 700px;
+  gap: 14px;
+}
+.mp-theme .carte-raccourci {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 1px 13px;
+  align-items: center;
+  padding: 14px 16px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.mp-theme .carte-raccourci {
+  text-align: left;
+}
+.mp-theme .carte-raccourci .monpc-ico {
+  grid-row: 1 / span 2;
+}
+.mp-theme .carte-raccourci .carte-titre {
+  align-self: end;
+  font-size: 15px;
+}
+.mp-theme .carte-raccourci .carte-detail {
+  align-self: start;
+  font-size: 13px;
+}
+/* Le premier message ne passe pas sous le bouton « Mode compact ». */
+.mp-theme:not(.compact) .flux {
+  padding-top: 58px;
+}
+/* Tableau trop large : il défile, les mots et les nombres restent entiers. */
+.mp-theme .bloc-message :is(th, td) {
+  overflow-wrap: normal;
+}
+.mp-theme .bloc-message .nombre {
+  white-space: nowrap;
+}
+.mp-theme .bulle-utilisateur,
+[data-theme='sombre'].mp-theme .bulle-utilisateur {
+  max-width: min(78%, 620px);
+  color: var(--mp-texte);
+  background: var(--mp-pill-vert);
+  border-radius: 20px 20px 6px 20px;
+}
+.mp-theme .zone-chat.en-conversation {
+  --fond-page: color-mix(in srgb, var(--mp-teinte) 45%, var(--mp-carte));
+}
+.mp-theme .zone-chat > :is(.panneau, .page-actualites, .page-documents, .page-monpc) {
+  --fond-page: var(--mp-teinte);
+}
+.mp-theme .zone-chat.page-pleine-affichee {
+  background: var(--mp-teinte);
+}
+.mp-theme :is(.volet-autorisation, .suite-proposition, .proposition-tache, .bulle-systeme, .bandeau-crash) {
+  font-size: 14px;
+  background: var(--mp-carte);
+  border-radius: 16px;
+  box-shadow: var(--mp-ombre-haut);
+}
+.mp-theme :is(.suite-proposition, .bulle-systeme, .bandeau-crash) {
+  flex-wrap: wrap;
+}
+.mp-theme :is(.carte, .carte-document, .carte-modification, .fichier-message, .corpus-carte, .lecteur-media, .navigateur-direct) {
+  background: var(--mp-carte-verre);
+  border-color: var(--mp-bord);
+  border-radius: 14px;
+}
+.mp-theme :is(.piece-nom, .lecteur-nom, .etape-tail-ligne) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mp-theme :is(.bloc-meta, .appel-entete, .etapes-repliees) {
+  font-size: 13px;
+}
+.mp-theme .actions-reponse button {
+  border-radius: 50%;
+}
+.mp-theme .barre-saisie {
+  border: 1.5px solid var(--mp-contour);
+  transition: border-color var(--mp-t-court), box-shadow var(--mp-t-moyen);
+}
+.mp-theme .barre-saisie:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent), var(--barre-ombre);
+}
+.mp-theme .barre-saisie :is(.bouton-permission, .bouton-globe, .bouton-raisonnement) {
+  border-radius: 50%;
+}
+.mp-theme .champ-message-saisie {
+  font-size: 15px;
+}
+.mp-theme :is(.indicateur-mode, .mode-barre) {
+  font-size: 13px;
+}
+.mp-theme .mode-barre {
+  padding: 5px 12px;
+  border-radius: 15px;
+}
+.mp-theme .mode-barre[aria-pressed='true'] {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+/* Choix du modèle : la liste ouverte prend aussi l'habit (WebView2 à
+   jour) ; sinon la liste de Windows reste, avec les bonnes couleurs. */
+.mp-theme .barre-zone .select-modele {
+  max-width: min(260px, 100%);
+  font-size: 13.5px;
+  background-color: var(--mp-carte);
+  border-radius: 18px;
+}
+.mp-theme .select-modele :is(option, optgroup) {
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+}
+@supports (appearance: base-select) {
+  .mp-theme .select-modele,
+  .mp-theme .select-modele::picker(select) {
+    appearance: base-select;
+  }
+  .mp-theme .select-modele {
+    align-items: center;
+    padding-right: 12px;
+  }
+  .mp-theme .select-modele::picker-icon {
+    color: var(--mp-texte2);
+    transition: rotate var(--mp-t-moyen);
+  }
+  .mp-theme .select-modele:open::picker-icon {
+    rotate: 180deg;
+  }
+  .mp-theme .select-modele::picker(select) {
+    margin-block: 8px;
+    padding: 7px;
+    max-width: calc(100vw - 24px);
+    max-height: min(56vh, 420px);
+    color: var(--mp-texte);
+    background: var(--mp-carte);
+    border: 1.5px solid var(--mp-contour);
+    border-radius: 16px;
+    box-shadow: var(--relief);
+  }
+  .mp-theme .select-modele option {
+    min-height: 36px;
+    padding: 6px 12px;
+    font-size: 14px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background: none;
+    border-radius: 11px;
+  }
+  .mp-theme .select-modele option:is(:hover, :focus-visible, :checked) {
+    color: var(--mp-vert-texte);
+    background: var(--mp-pill-vert);
+  }
+}
+
+/* ── Pages Agenda et Mémoire ── */
+.panneau-corps {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.panneau.panneau-plein {
+  position: relative;
+  inset: auto;
+  flex-direction: row;
+  background: var(--mp-teinte);
+}
+.panneau.panneau-plein[hidden] {
+  display: none;
+}
+.panneau-plein > .panneau-corps {
+  position: relative;
+}
+.panneau-plein .panneau-entete {
+  gap: 12px;
+  padding: 20px 26px 4px;
+  border: 0;
+}
+.panneau-plein .panneau-entete h2 {
+  font-size: 23px;
+  line-height: 1.25;
+}
+.panneau-plein .contenu-panneau {
+  padding: 14px 26px 28px;
+  font-size: 14px;
+}
+.panneau-plein .doc-rail {
+  flex: 0 0 86px;
+  box-sizing: border-box;
+  background: var(--mp-carte);
+}
+.panneau-plein .doc-rail .doc-rail-nouveau i {
+  color: var(--accent-contraste);
+  background: var(--accent);
+}
+.panneau-plein .doc-rail .doc-rail-nouveau:hover i {
+  background: var(--accent-fonce);
+}
+.mp-theme .doc-rail b.monpc-retard {
+  color: #fff;
+  background: #b03a33;
+}
+.panneau-plein .contenu-panneau label {
+  font-size: 13.5px;
+}
+.panneau-plein .contenu-panneau > ul {
+  gap: 8px;
+}
+.panneau-plein :is(.contenu-panneau > ul > li, .notes-liste > li) {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 14px;
+  animation: monpc-entree var(--mp-t-long) var(--mp-e-sortie) backwards;
+  transition: border-color var(--mp-t-moyen), box-shadow var(--mp-t-moyen);
+}
+.panneau-plein :is(.contenu-panneau > ul > li, .notes-liste > li):hover {
+  border-color: var(--mp-vert);
+  box-shadow: var(--mp-ombre-haut);
+}
+.panneau-plein .notes-liste > li {
+  padding: 5px 8px;
+}
+.panneau-plein .notes-liste > li.active {
+  background: var(--mp-pill-vert);
+  border-color: var(--mp-vert);
+}
+.panneau-plein .notes-ligne {
+  font: inherit;
+  background: none;
+  border: 0;
+  outline: 0 !important;
+  cursor: pointer;
+}
+.panneau-plein .contenu-panneau li .item-texte {
+  flex: 1 1 200px;
+}
+.panneau-plein .contenu-panneau form {
+  gap: 9px;
+}
+.panneau-plein .contenu-panneau > form {
+  max-width: 820px;
+  padding: 16px 18px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.panneau-plein :is(.agenda-volet, .notes-editeur) {
+  padding: 16px 18px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-contour);
+  border-radius: 16px;
+  animation: monpc-entree var(--mp-t-long) var(--mp-e-sortie) backwards;
+}
+.panneau-plein .agenda-barre {
+  gap: 8px;
+}
+.panneau-plein .agenda-periode {
+  font-size: 16px;
+  font-weight: 700;
+}
+.panneau-plein .agenda-barre .bouton-panneau {
+  margin-left: auto;
+  color: var(--accent-contraste);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.agenda-nav {
+  display: inline-flex;
+  gap: 6px;
+}
+.panneau-plein .agenda-grille {
+  gap: 8px;
+}
+/* Semaine : les jours passent à la ligne plutôt que de couper les mots. */
+.panneau-plein .agenda-grille.vue-semaine {
+  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
+}
+.panneau-plein .agenda-grille.vue-semaine .agenda-jour {
+  min-height: 210px;
+}
+.panneau-plein .agenda-grille .agenda-element-bouton {
+  flex-basis: 100%;
+}
+.panneau-plein .agenda-corps .liste-afficher {
+  margin-bottom: 10px;
+}
+.panneau-plein .agenda-jour {
+  min-width: 0;
+  padding: 8px;
+  background: var(--mp-carte-verre);
+  border-color: var(--mp-bord);
+  border-radius: 14px;
+  transition: border-color var(--mp-t-moyen), box-shadow var(--mp-t-moyen);
+}
+.panneau-plein .agenda-jour:hover {
+  border-color: var(--mp-vert);
+  box-shadow: var(--mp-ombre-haut);
+}
+.panneau-plein .agenda-jour.aujourdhui {
+  background: color-mix(in srgb, var(--accent) 9%, var(--mp-carte));
+  border: 1.5px solid var(--accent);
+}
+.panneau-plein .agenda-jour-entete {
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-align: left;
+}
+.panneau-plein .aujourdhui .agenda-jour-entete {
+  color: var(--mp-vert-texte);
+}
+.panneau-plein .agenda-element {
+  flex-wrap: wrap;
+}
+.panneau-plein .agenda-element-bouton {
+  flex-grow: 1;
+  font: inherit;
+  font-size: 13px;
+  background: var(--mp-rond);
+  border: 0;
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.panneau-plein .agenda-element.en-retard .agenda-element-bouton {
+  background: var(--mp-rouge-fond);
+  border-left-color: var(--mp-rouge-arc);
+  outline: 0;
+}
+.panneau-plein .agenda-element :is(.bouton-oublier, .agenda-action-auto) {
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.panneau-plein .agenda-liste-ligne {
+  padding: 10px 14px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 14px;
+}
+.mp-theme .panneau-vide {
+  animation: none;
+}
+
+/* ── Actualités ── */
+.mp-theme .actu-colonne {
+  max-width: 880px;
+}
+.mp-theme .actu-titre-page {
+  font-size: 23px;
+}
+.mp-theme .actu-entete {
+  flex-wrap: wrap;
+}
+.mp-theme .actu-collant {
+  margin: 0 -10px;
+  padding: 8px 10px 10px;
+  background: color-mix(in srgb, var(--mp-teinte) 84%, transparent);
+  backdrop-filter: blur(var(--mp-flou-verre));
+  border-radius: 0 0 16px 16px;
+}
+.mp-theme .actu-onglet {
+  font-size: 14px;
+  padding: 7px 14px;
+}
+.mp-theme .actu-onglet:not(.actif):hover {
+  background: var(--mp-piste);
+}
+.mp-theme .actu-pastille {
+  font-size: 13px;
+  padding: 5px 12px;
+}
+.mp-theme .actu-fil {
+  gap: 12px;
+  padding-top: 10px;
+}
+.mp-theme .actu-article,
+.mp-theme .actu-article:first-child {
+  padding: 15px 16px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.mp-theme .actu-article:has(.actu-menu) {
+  z-index: 3;
+}
+.mp-theme .actu-titre {
+  display: block;
+  overflow: visible;
+  font-size: 16px;
+}
+.mp-theme .actu-logo-pastille {
+  color: var(--accent-contraste);
+  background: var(--accent);
+}
+.mp-theme .actu-actions,
+.mp-theme .actu-article-tete {
+  flex-wrap: wrap;
+}
+.mp-theme .actu-article-tete .actu-titre-ligne {
+  flex: 1 1 200px;
+}
+.mp-theme .actu-lecture-barre {
+  background: color-mix(in srgb, var(--mp-teinte) 84%, transparent);
+  backdrop-filter: blur(var(--mp-flou-verre));
+}
+.mp-theme .actu-lecture-colonne {
+  position: relative;
+  max-width: 720px;
+}
+.mp-theme .actu-annuler {
+  max-width: calc(100% - 24px);
+  white-space: normal;
+  border-radius: 16px;
+}
+.mp-theme .actu-param-source {
+  flex-wrap: wrap;
+  font-size: 13.5px;
+}
+
+/* ── Paramètres ── */
+.mp-theme .modale-carte {
+  background: var(--mp-teinte);
+}
+.mp-theme .modale-carte > .panneau-entete {
+  gap: 12px;
+  padding: 14px 20px;
+  background: var(--mp-carte);
+  border-bottom-color: var(--mp-trait);
+}
+.mp-theme .modale-carte > .panneau-entete h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: 20px;
+}
+.mp-theme .parametres-corps {
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+.mp-theme .parametres-nav {
+  gap: 3px;
+  margin: 10px 0 10px 10px;
+  padding: 10px 8px;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  scrollbar-width: thin;
+}
+.mp-theme .parametres-nav-item {
+  flex: none;
+  min-height: 38px;
+  padding: 7px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  border: 0;
+  border-radius: 19px;
+}
+.mp-theme .parametres-nav-item:hover {
+  background: var(--mp-piste);
+}
+.mp-theme .parametres-nav-item.actif {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+.mp-theme .parametres-contenu {
+  padding: 22px 26px 30px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.mp-theme .parametres-contenu > * {
+  max-width: 860px;
+}
+.mp-theme .parametres-contenu > section {
+  animation: monpc-entree var(--mp-t-long) var(--mp-e-sortie) backwards;
+}
+.mp-theme .parametres-contenu h3 {
+  font-size: 20px;
+}
+.mp-theme .parametres-contenu h4 {
+  font-size: 16px;
+}
+.mp-theme .parametres-note {
+  font-size: 13.5px;
+}
+.mp-theme .parametres-label {
+  font-size: 13.5px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--mp-texte);
+}
+.mp-theme .parametres-palettes {
+  gap: 13px;
+}
+.mp-theme .parametres-palette {
+  width: 34px;
+  height: 34px;
+}
+.mp-theme :is(.fournisseur-carte, .documents-site, .parametres-voix-item) {
+  background: var(--mp-carte-verre);
+  border-color: var(--mp-bord);
+  border-radius: 14px;
+}
+.mp-theme .parametres-voix-item {
+  font: inherit;
+  padding: 9px 14px;
+}
+.mp-theme .parametres-contenu table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* ── Toutes les tailles de fenêtre ── */
+:where(.mp-theme) :where(img, video):not(.doc-tableur *) {
+  max-width: 100%;
+}
+.mp-theme .documents-barre strong,
+.mp-theme .documents-carte-titre,
+.mp-theme .liste-miniature-titre {
+  overflow-wrap: anywhere;
+}
+.mp-theme .doc-recent-nom,
+.mp-theme .doc-recent-nom small {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.mp-theme .documents-carte .documents-actions-liste {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.mp-theme .documents-tableau-zone {
+  max-width: 100%;
+}
+@media (max-width: 1280px) {
+  .panneau-plein :is(.panneau-agenda, .panneau-notes).avec-volet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Le formulaire ouvert passe devant : on le voit sans défiler. */
+  .panneau-plein .avec-volet > :is(.agenda-volet, .notes-editeur) {
+    order: -1;
+  }
+}
+@media (max-width: 1160px) {
+  .doc-corps .documents-edition {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .doc-corps .documents-formulaire {
+    flex: none;
+    min-width: 0;
+    overflow: visible;
+    border-right: 0;
+  }
+  .doc-corps .documents-apercu {
+    flex: none;
+    min-width: 0;
+    height: 80vh;
+  }
+}
+@media (max-width: 760px) {
+  .mp-theme .parametres-corps {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .mp-theme .parametres-nav {
+    flex-flow: row wrap;
+    max-height: 32vh;
+    margin: 8px 8px 0;
+    padding: 6px;
+  }
+  .mp-theme .parametres-nav-item {
+    min-height: 32px;
+    padding: 4px 11px;
+    font-size: 13px;
+  }
+  .mp-theme .parametres-contenu {
+    padding: 16px 14px 24px;
+  }
+  .panneau-plein .panneau-entete {
+    padding: 14px 14px 2px;
+  }
+  .panneau-plein .contenu-panneau {
+    padding: 12px 14px 22px;
+  }
+  .mp-theme .actu-colonne {
+    padding: 0 14px 32px;
+  }
+  .mp-theme .bulle-utilisateur {
+    max-width: 90%;
+  }
+}
+/* Très étroit : la barre de la page passe en haut, en ronds seuls (le nom
+   reste lu par le lecteur d'écran et dans l'info-bulle). */
+@media (max-width: 620px) {
+  .documents-volet,
+  .panneau.panneau-plein {
+    flex-direction: column;
+  }
+  .mp-theme .documents-volet > .doc-rail,
+  .mp-theme .panneau-plein > .doc-rail {
+    flex: none;
+    flex-flow: row wrap;
+    justify-content: center;
+    gap: 4px;
+    margin: 8px 8px 0;
+    padding: 6px;
+  }
+  .mp-theme .doc-rail button {
+    width: 40px;
+    padding: 0;
+    font-size: 0;
+  }
+  .mp-theme .actu-article-tete .actu-titre-ligne {
+    flex-basis: 100%;
+  }
+  .mp-theme .actu-article-tete .actu-menu-points {
+    margin-left: auto;
+  }
+  .mp-theme .grille-cartes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mp-theme .fournisseur-nombres,
+  .mp-theme .schema-tuiles,
+  .mp-theme .carte-chiffres {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mp-theme .ligne-mode {
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 620px) {
+  .colonne-gauche .logo-colonne {
+    width: 110px;
+    margin-bottom: 8px;
+  }
+  .colonne-gauche:not(.rail) .nav-item {
+    min-height: 34px;
+  }
+  .colonne-gauche:not(.rail) .nav-icone {
+    padding: 4px;
+  }
+  .colonne-gauche .titre-section {
+    margin-top: 8px;
+  }
+  .colonne-gauche.rail .nav-item {
+    min-height: 38px;
+  }
+  .panneau-plein .doc-rail {
+    gap: 3px;
+    padding-top: 8px;
+  }
+}
+
+/* Réglage « sans effets » et fenêtre au repos. */
+[data-effets='non'] .mp-theme .monpc-fond i {
+  display: none;
+}

@@ -84,6 +84,8 @@ import type { ArticleActu, EtatActu } from './actualites'
 import { fusionnerRappels, heureRappel, lireRappels } from './rappels'
 import type { Rappel } from './rappels'
 import type { InfoContexte } from './components/panneaux/Contexte'
+import { Fond } from './components/panneaux/monpc-dessins'
+import { useEffetsMonPC } from './components/panneaux/monpc-effets'
 import './chat.css'
 import './menus.css'
 
@@ -145,7 +147,7 @@ function bornerZoom(n: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(n / 10) * 10))
 }
 // Fenêtre complète plus étroite que ça : barre latérale repliée d'office.
-const LARGEUR_ETROITE = 760
+const LARGEUR_ETROITE = 900
 
 // Lot 10 : fichiers lâchés sur la fenêtre (App.tsx tient l'unique abonnement
 // Wails) ; n change à chaque dépôt, même pour les mêmes chemins.
@@ -2459,6 +2461,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     window.addEventListener('resize', surRedim)
     return () => window.removeEventListener('resize', surRedim)
   }, [])
+  const contenuChatRef = useRef<HTMLDivElement | null>(null)
+  useEffetsMonPC(contenuChatRef, !pagePleine, enTour)
   const [sidebarSurcouche, setSidebarSurcouche] = useState(false)
   const sidebarCachee = etroit ? !sidebarSurcouche : sidebarRepliee
   const basculerSidebarAdaptee = useCallback(() => {
@@ -2523,7 +2527,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     const libelleMini =
       etatMini === 'accord' ? 'Attend ton accord' : etatMini === 'ecrit' ? 'En train d’écrire…' : 'Au repos'
     return (
-      <div className="ecran-mini" data-theme={parametres.theme} data-palette={parametres.palette}>
+      <div className="ecran-mini mp-theme" data-theme={parametres.theme} data-palette={parametres.palette}>
         {direct && (
           <div className="mini-direct">
             <NavigateurDirect direct={direct} compact questionEnAttente={autorisation !== null || suiteProposee || godmodeAttente} surMasquer={masquerDirect} />
@@ -2623,25 +2627,35 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   return (
     <div
-      className={`ecran-chat${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
+      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
-        gridTemplateColumns: etroit
-          ? '0px minmax(0, 1fr)'
-          : sidebarCachee && !compact
-            ? '52px minmax(0, 1fr)'
+        // Étroit : la barre repliée garde sa place, la barre ouverte passe
+        // par-dessus ; la page ne bouge pas et rien n'est recouvert.
+        gridTemplateColumns: etroit || (sidebarCachee && !compact)
+          ? '74px minmax(0, 1fr)'
           : `${largeurSidebar}px minmax(0, 1fr)`,
         ['--zoom-compact' as string]: String(zoom / 100),
       }}
     >
+      {etroit && sidebarSurcouche && !compact && (
+        <button type="button" className="voile-sidebar" aria-label="Fermer le menu"
+          onClick={() => setSidebarSurcouche(false)} />
+      )}
       {!sidebarCachee && (
         <Sidebar
           sessions={sessions}
           sessionActive={sessionActive}
           pageActive={pageMenu}
-          surPage={ouvrirPage}
-          surPanneau={ouvrirPanneauMenu}
+          surPage={(page) => {
+            setSidebarSurcouche(false)
+            ouvrirPage(page)
+          }}
+          surPanneau={(cible) => {
+            setSidebarSurcouche(false)
+            ouvrirPanneauMenu(cible)
+          }}
           retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
           surNouvelleSession={() => {
             // Lot 17-bis : « + » quitte une page pleine (Actualités,
@@ -2650,6 +2664,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             nouvelleSession()
           }}
           surOuvrirSession={(id) => {
+            setSidebarSurcouche(false)
             if (pagePleine) ouvrirVolet(null)
             ouvrirSession(id)
           }}
@@ -2691,9 +2706,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             Rien du chat n'apparaît. */}
         <div
           className={`chat-contenu${vide ? ' accueil-vide' : ''}${pagePleine ? ' chat-masque' : ''}`}
+          ref={contenuChatRef}
           inert={pagePleine}
           aria-hidden={pagePleine || undefined}
         >
+        <Fond />
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
             {pontEpuise ? (
@@ -3220,13 +3237,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             />
             ) : undefined}
             onglets={[
-              { cle: 'memoire', nom: 'Mémoire', contenu: (
+              { cle: 'memoire', icone: 'idee', nom: 'Mémoire', contenu: (
                 <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />
               ) },
-              { cle: 'contexte', nom: 'Contexte', contenu: (
+              { cle: 'contexte', icone: 'contexte', nom: 'Contexte', contenu: (
                 <Contexte info={contexte} surCompacter={compacter} />
               ) },
-              { cle: 'corpus', nom: 'Corpus', contenu: (
+              { cle: 'corpus', icone: 'corpus', nom: 'Corpus', contenu: (
             <Corpus
               dossier={parametres.corpus_dossier ?? ''}
               etat={corpus}
@@ -3281,9 +3298,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surOnglet={(cle) => ouvrirVolet(cle as OngletAgenda)}
             surFermer={() => ouvrirVolet(null)}
             pleine={!compact}
+            nouveau={{ nom: 'Rendez-vous', surClic: () => {
+              setDemandeAgenda({ cle: Date.now(), visite: { titre: '', type_rdv: 'autre' } })
+              ouvrirVolet('agenda')
+            } }}
             style={compact ? { width: largeurPanneau } : undefined}
             onglets={[
-              { cle: 'agenda', nom: 'Agenda', contenu: (
+              { cle: 'agenda', icone: 'semaine', nom: 'Agenda', contenu: (
               <Agenda
                 demandeExterne={demandeAgenda}
                 surOuvrirDocument={(type, donnees) => {
@@ -3296,7 +3317,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 }}
               />
             ) },
-              { cle: 'taches', nom: 'Tâches', contenu: (
+              { cle: 'taches', icone: 'faire', badge: taches.filter((t) => !t.fait).length, nom: 'Tâches', contenu: (
             <Taches
               taches={taches}
               resumeMatin={parametres.resume_matin !== false}
@@ -3310,7 +3331,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surLancerResume={() => app.LancerResumeMatin()}
             />
               ) },
-              { cle: 'rappels', nom: 'Rappels', contenu: (
+              { cle: 'rappels', icone: 'alertes', badge: nombreRetardAgenda(rappels), retard: true, nom: 'Rappels', contenu: (
             <Rappels
               rappels={rappels}
               raccourci={raccourci.valeur}
@@ -3329,7 +3350,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               }}
             />
               ) },
-              { cle: 'notes', nom: 'Notes', contenu: <Notes /> },
+              { cle: 'notes', icone: 'notes', nom: 'Notes', contenu: <Notes /> },
             ]}
           />
         )}

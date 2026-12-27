@@ -2211,7 +2211,7 @@ describe('sidebar : repliage (bouton discret)', () => {
 
     expect(document.querySelector('.colonne-gauche.rail')).not.toBeNull()
     const ecran = document.querySelector('.ecran-chat') as HTMLElement
-    expect(ecran.style.gridTemplateColumns).toContain('52px')
+    expect(ecran.style.gridTemplateColumns).toContain('74px')
     expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('1')
 
     const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
@@ -5609,7 +5609,7 @@ describe('lot 14m-bis : colonne Raisonnement', () => {
   })
 
   it('fenêtre étroite : pas d’ouverture auto, bouton après le tour', async () => {
-    await tourAvecRaisonnement(800)
+    await tourAvecRaisonnement(950)
     expect(screen.queryByRole('dialog', { name: 'Raisonnement' })).toBeNull()
     emettre('texte_delta', { texte: 'Réponse' })
     emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 2 },

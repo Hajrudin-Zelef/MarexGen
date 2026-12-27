@@ -4,7 +4,10 @@
 // « Nouvelle session » reste dans la colonne de gauche et /nouvelle,
 // « Compacter le contexte » dans le panneau Contexte et /compact, les
 // commandes / partout.
+import { Rond } from './panneaux/monpc-dessins'
+
 export interface RaccourciAccueil {
+  icone: string
   libelle: string
   detail: string
   texte: string
@@ -13,10 +16,10 @@ export interface RaccourciAccueil {
 // Lot 14h : 4 cartes de l'accueil (titre + une ligne d'explication) ; textes
 // insérés dans la barre sans envoyer.
 export const RACCOURCIS_ACCUEIL: RaccourciAccueil[] = [
-  { libelle: 'Chercher dans mes documents', detail: 'Trouver une réponse dans le corpus', texte: 'Cherche dans mes documents : ' },
-  { libelle: 'Comparer des produits', detail: 'Prix, caractéristiques, photos', texte: 'Compare ces produits : ' },
-  { libelle: 'État de mon PC', detail: 'Disque, mémoire, services', texte: "Quel est l'état de mon PC ?" },
-  { libelle: 'Naviguer vers…', detail: 'Ouvrir une page avec le navigateur', texte: 'Naviguer vers ' },
+  { icone: 'verif', libelle: 'Chercher dans mes documents', detail: 'Trouver une réponse dans le corpus', texte: 'Cherche dans mes documents : ' },
+  { icone: 'applis', libelle: 'Comparer des produits', detail: 'Prix, caractéristiques, photos', texte: 'Compare ces produits : ' },
+  { icone: 'tout', libelle: 'État de mon PC', detail: 'Disque, mémoire, services', texte: "Quel est l'état de mon PC ?" },
+  { icone: 'monde', libelle: 'Naviguer vers…', detail: 'Ouvrir une page avec le navigateur', texte: 'Naviguer vers ' },
 ]
 
 // « Bonjour » de 5 h à 18 h, sinon « Bonsoir » ; prénom vide = sans prénom.
@@ -39,10 +42,11 @@ export default function Accueil({ prenom, surRaccourci }: {
           <button
             key={raccourci.libelle}
             type="button"
-            className="carte-raccourci"
+            className="carte-raccourci monpc-lueur monpc-penche"
             aria-label={raccourci.libelle}
             onClick={() => surRaccourci(raccourci.texte)}
           >
+            <Rond nom={raccourci.icone} />
             <span className="carte-titre">{raccourci.libelle}</span>
             <span className="carte-detail">{raccourci.detail}</span>
           </button>

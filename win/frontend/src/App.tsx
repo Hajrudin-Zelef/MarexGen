@@ -12,7 +12,7 @@ import Chat from './Chat'
 import type { DepotFichiers, ModeFenetre } from './Chat'
 import { app, souscrire, surDepotFichiers } from './wails'
 import { AVIS_SANS_CHEMIN, suivreGlisser, type SuiviGlisser } from './depot'
-import { themeAmorce } from './parametres'
+import { paletteAmorce, themeAmorce } from './parametres'
 import { RondChargement } from './Chargement'
 import { avecDelai } from './delai'
 
@@ -158,7 +158,7 @@ export default function App() {
   if (!connecte) {
     if (sansCoffre === null) {
       return (
-        <div className="ecran-login" data-theme={themeAmorce()}>
+        <div className="ecran-login mp-theme" data-theme={themeAmorce()} data-palette={paletteAmorce()}>
           <div className="carte-login">
             <RondChargement texte="Chargement…" />
           </div>

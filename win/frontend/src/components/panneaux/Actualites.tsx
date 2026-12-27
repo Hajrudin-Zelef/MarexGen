@@ -27,6 +27,8 @@ import { LectureArticle, LiensDuJour } from './LectureActualites'
 import { ChoisirBlogs } from './BlogsActualites'
 import { BarrePages, ChoixAffichage, useListe } from '../Listes'
 import { formaterDateListe } from '../../listes'
+import { Fond } from './monpc-dessins'
+import { useEffetsMonPC } from './monpc-effets'
 import './actualites.css'
 
 // LogoSource : logo du site (coins arrondis) ou pastille ronde colorée
@@ -237,7 +239,7 @@ function Carte({ article, source, maintenant, resumeBloque, visible, miniature, 
     )
   }
   return (
-    <article ref={ref} className="actu-article">
+    <article ref={ref} className="actu-article monpc-lueur doc-anime">
       <span className="actu-logo-colonne">
         <LogoSource source={source} taille={32} />
       </span>
@@ -341,6 +343,8 @@ export default function Actualites({
   const [maintenant, setMaintenant] = useState(() => Date.now())
   const minuteurAnnuler = useRef<number | null>(null)
   const zone = useRef<HTMLDivElement | null>(null)
+  const page = useRef<HTMLDivElement | null>(null)
+  useEffetsMonPC(page, visible, etat.enCours)
   const titrePage = useRef<HTMLHeadingElement | null>(null)
   const boutonAnnuler = useRef<HTMLButtonElement | null>(null)
   const [vue, setVue] = useState<'liste' | 'lecture' | 'liens' | 'blogs'>('liste')
@@ -520,7 +524,8 @@ export default function Actualites({
   const rendus = etatListe.affiches
   const indexLu = articleLu ? articles.findIndex((a) => a.id === articleLu.id) : -1
   return (
-    <div className="actu-page">
+    <div className="actu-page" ref={page}>
+      <Fond />
       {vue === 'blogs' && (
         <ChoisirBlogs sources={etat.sources} surRetour={() => { setSousFiltre(null); setVue('liste') }} />
       )}

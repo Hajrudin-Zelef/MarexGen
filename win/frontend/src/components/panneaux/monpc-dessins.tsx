@@ -37,6 +37,9 @@ const CHEMINS: Record<string, string> = {
   tableur: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   modeles: 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z',
   signature: 'M4 16c3-8 6-10 6-6s-3 7-1 7 4-5 5-3 1 2 5 1M4 20h16',
+  notes: 'M5 3h14v12l-6 6H5zM13 21v-6h6M8.5 8h7M8.5 12h4',
+  contexte: 'M4 5h16M4 12h16M4 19h10',
+  corpus: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5',
   filtre: 'M4 6h16M7 12h10M10 18h4',
   monde: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17',
 }
