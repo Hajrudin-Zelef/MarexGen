@@ -249,6 +249,28 @@ func (a *App) ActualitesRetirerSource(id string) ResultatAjoutSource {
 	return ResultatAjoutSource{Etat: a.etatActualitesDTO()}
 }
 
+// ResultatImportBlogs : état après import d'une liste de sites.
+type ResultatImportBlogs struct {
+	Etat     actualites.Etat `json:"etat"`
+	Ajoutes  int             `json:"ajoutes"`
+	Presents int             `json:"presents"`
+	Erreur   string          `json:"erreur,omitempty"`
+}
+
+// ActualitesImporterBlogs : contenu d'un fichier OPML choisi à l'écran.
+func (a *App) ActualitesImporterBlogs(contenu string) ResultatImportBlogs {
+	if a.coffreVerrouille() {
+		return ResultatImportBlogs{Etat: a.etatActualitesDTO(), Erreur: "coffre verrouillé"}
+	}
+	ajoutes, presents, err := a.actualitesMoteur().ImporterOPML(contenu)
+	r := ResultatImportBlogs{Ajoutes: ajoutes, Presents: presents}
+	if err != nil {
+		r.Erreur = err.Error()
+	}
+	r.Etat = a.etatActualitesDTO()
+	return r
+}
+
 // ActualitesReinitialiserSources : « Remettre la liste d'origine ».
 func (a *App) ActualitesReinitialiserSources() actualites.Etat {
 	if !a.coffreVerrouille() {

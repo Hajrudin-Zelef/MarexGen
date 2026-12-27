@@ -731,3 +731,15 @@
 .actu-lecture-nav button:focus-visible, .actu-lecture-taille button:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px;
 }
+
+/* Choisir mes blogs */
+.actu-blogs-outils { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.actu-blogs-outils input {
+  font: inherit; font-size: 13px; flex: 1 1 220px; min-width: 0; color: var(--texte);
+  background: var(--surface-elevee); border: 1px solid var(--bordure);
+  border-radius: 7px; padding: 7px 10px;
+}
+.actu-blogs-groupe h2 { font-size: 14px; margin: 20px 0 4px; color: var(--texte); }
+.actu-blogs-groupe .actu-param-source {
+  font-size: 13px; padding: 7px 0; border-bottom: 1px solid var(--bordure-fine);
+}

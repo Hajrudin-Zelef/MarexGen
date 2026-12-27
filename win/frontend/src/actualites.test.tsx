@@ -12,6 +12,7 @@ vi.mock('./wails', () => ({
     ActualitesDefinirActif: vi.fn(async () => null),
     ActualitesSourceActif: vi.fn(async () => null),
     ActualitesAjouterSource: vi.fn(async () => ({ etat: null, erreur: 'flux injoignable' })),
+    ActualitesImporterBlogs: vi.fn(async () => ({ etat: null, ajoutes: 3, presents: 2 })),
     ActualitesRetirerSource: vi.fn(async () => ({ etat: null })),
     ActualitesReinitialiserSources: vi.fn(async () => null),
     ActualitesLire: vi.fn(async (id: string) => ({
@@ -352,6 +353,7 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     const tout = screen.getByRole('tab', { name: 'Tout' })
     tout.focus()
     fireEvent.keyDown(tout, { key: 'ArrowRight' })
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Blogs' }), { key: 'ArrowRight' })
     const tech = screen.getByRole('tab', { name: 'Tech' })
     expect(tech.getAttribute('aria-selected')).toBe('true')
     expect(document.activeElement).toBe(tech)
@@ -403,5 +405,47 @@ describe('lot 17 : Paramètres > Actualités', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Tester et ajouter' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('404'))
     expect(app.ActualitesAjouterSource).toHaveBeenCalledWith('https://exemple.fr/nouveau', 'tech')
+  })
+})
+
+describe('volet Blogs', () => {
+  const source = (id: string, nom: string, extra: Partial<SourceActu> = {}): SourceActu =>
+    ({ id, nom, url: `https://exemple.fr/${id}/feed`, sujet: 'blogs', actif: true, blog: true, ...extra }) as SourceActu
+
+  it('liste à part, choix des blogs et import', async () => {
+    const etat = {
+      actif: true, nouveautes: 0, enCours: false,
+      articles: [
+        article('billet', 'blogs', { sousSujet: 'tech', sourceId: 'b1' }),
+        article('partage', 'tech', { sourceId: 'b2' }),
+        article('nouvelle', 'tech', { sourceId: 's9' }),
+      ],
+      sources: [
+        source('b1', 'Blog Un', { sousSujet: 'tech' }),
+        source('b2', 'Blog Deux', { sujet: 'tech' }),
+        source('b3', 'Blog Trois', { sousSujet: 'sport', actif: false }),
+        source('s9', 'Site', { sujet: 'tech', blog: false }),
+      ],
+    } as EtatActu
+    render(
+      <Actualites etat={etat} nouvelles={0} resumeBloque={false} visible surAfficherNouvelles={vi.fn()}
+        surResumer={vi.fn()} surActualiser={vi.fn()} surOuvrirParametres={vi.fn()} />,
+    )
+    expect(screen.queryByText('Article billet')).toBeNull()
+    fireEvent.click(screen.getByRole('tab', { name: 'Blogs' }))
+    expect(screen.getByText('Article billet')).toBeTruthy()
+    expect(screen.getByText('Article partage')).toBeTruthy()
+    expect(screen.queryByText('Article nouvelle')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir mes blogs' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Blog Trois/ }))
+    expect(app.ActualitesSourceActif).toHaveBeenCalledWith('b3', true)
+    const fichier = new File(['<opml/>'], 'liste.opml')
+    Object.defineProperty(fichier, 'text', { value: async () => '<opml/>' })
+    fireEvent.change(screen.getByLabelText('Fichier de la liste de sites'), { target: { files: [fichier] } })
+    expect(await screen.findByText(/3 site\(s\) ajouté/)).toBeTruthy()
+    expect(app.ActualitesImporterBlogs).toHaveBeenCalledWith('<opml/>')
+    fireEvent.click(screen.getByRole('button', { name: '← Retour' }))
+    expect(screen.getByRole('tab', { name: 'Blogs' }).getAttribute('aria-selected')).toBe('true')
   })
 })

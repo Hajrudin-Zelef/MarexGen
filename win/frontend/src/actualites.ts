@@ -20,6 +20,7 @@ export interface ArticleActu {
 }
 
 export interface SourceActu {
+  blog?: boolean
   id: string
   nom: string
   url: string
@@ -104,6 +105,7 @@ export const ETAT_ACTU_VIDE: EtatActu = {
 // Onglets de l'écran, dans l'ordre du brief.
 export const ONGLETS: Array<{ id: string; nom: string }> = [
   { id: 'tout', nom: 'Tout' },
+  { id: 'blogs', nom: 'Blogs' },
   { id: 'tech', nom: 'Tech' },
   { id: 'sciences', nom: 'Sciences et R&D' },
   { id: 'sport', nom: 'Sport' },
@@ -139,6 +141,8 @@ export const LIBELLES_SUJET: Record<string, string> = {
   foot: 'Foot',
   basket: 'Basket',
   energies: 'Énergies',
+  blogs: 'Blogs',
+  general: 'Généraliste',
 }
 
 // Catégories proposées à l'ajout d'un flux (sujets + sous-sujets).
@@ -155,7 +159,34 @@ export const CATEGORIES_AJOUT: Array<{ id: string; nom: string }> = [
   { id: 'monde-eco', nom: 'Monde et économie' },
   { id: 'energies', nom: 'Monde et économie > Énergies' },
   { id: 'copieurs', nom: 'Copieurs et imprimantes' },
+  { id: 'blogs', nom: 'Blogs' },
 ]
+
+// Catégories de l'onglet « Blogs », dans l'ordre de l'écran.
+export const CATEGORIES_BLOGS = [
+  'tech', 'ia', 'sciences', 'sport', 'ci-afrique', 'monde-eco', 'general',
+]
+
+// categorieBlog : rangement d'une source ou d'un article dans « Blogs ».
+// Un blog aussi suivi dans les actualités (Korben) est rangé par sujet.
+export function categorieBlog(x: { sujet: string; sousSujet?: string }): string {
+  const c = x.sujet === 'blogs' ? (x.sousSujet ?? '') : x.sujet
+  return CATEGORIES_BLOGS.includes(c) ? c : 'general'
+}
+
+// filtrerBlogs : articles des blogs allumés, y compris ceux qu'une source
+// d'actualités a donnés en premier (« aussi sur »).
+export function filtrerBlogs(
+  articles: ArticleActu[], sources: SourceActu[], categorie: string | null,
+): ArticleActu[] {
+  const blogs = sources.filter((s) => s.blog && s.actif)
+  const ids = new Set(blogs.map((s) => s.id))
+  const noms = new Set(blogs.map((s) => s.nom))
+  return articles.filter(
+    (a) => (ids.has(a.sourceId) || (a.aussiSur ?? []).some((n) => noms.has(n)))
+      && (categorie === null || categorieBlog(a) === categorie),
+  )
+}
 
 // filtrerArticles : onglet + sous-filtre éventuel (articles déjà triés
 // du plus récent au plus ancien par Go).
@@ -164,7 +195,7 @@ export function filtrerArticles(
   onglet: string,
   sousFiltre: string | null,
 ): ArticleActu[] {
-  if (onglet === 'tout') return articles
+  if (onglet === 'tout') return articles.filter((a) => a.sujet !== 'blogs')
   return articles.filter(
     (a) => a.sujet === onglet && (sousFiltre === null || a.sousSujet === sousFiltre),
   )

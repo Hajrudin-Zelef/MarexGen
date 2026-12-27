@@ -314,6 +314,10 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   « Remettre la liste d'origine ». Coffre verrouillé : ni relevé, ni
   affichage. Aucune notification pour les nouvelles elles-mêmes ;
   seul le rappel du soir des liens à envoyer peut sonner.
+- **Blogs** : dans **Actualités**, onglet **Blogs**. Une liste à part, jamais
+  mêlée à « Tout ». **Choisir mes blogs** : un clic allume ou éteint un
+  site ; un site éteint n'est pas chargé. Tu peux ajouter l'adresse d'un
+  flux ou importer une liste (.opml) : ses sites arrivent éteints.
 - **Mon PC** : menu de gauche → **Mon PC** (juste sous Actualités) : une
   page pleine place du chat, comme Actualités, qui montre la santé de ton
   PC **en lecture seule** — MarexGen regarde et explique, il n'installe,

@@ -330,7 +330,9 @@ func (m *Moteur) fusionnerSourcesOrigine() {
 	parNom := map[string]int{}      // nom d'origine → indice
 	for i, o := range origines {
 		parID[o.ID] = i
-		parNom[o.Nom] = i
+		if _, pris := parNom[o.Nom]; !pris { // actualités avant catalogue
+			parNom[o.Nom] = i
+		}
 		for _, ancienne := range anciennesAdresses[o.URL] {
 			parAncienne[ancienne] = i
 		}
@@ -366,6 +368,11 @@ func (m *Moteur) fusionnerSourcesOrigine() {
 			}
 			i := origineDe(s)
 			switch {
+			case i >= 0 && s.Manuel && !prises[i] && origines[i].Sujet == SujetBlogs:
+				// Flux déjà ajouté à la main : son sujet et sa case
+				// restent, le catalogue ne le propose pas en double.
+				prises[i] = true
+				decisions[j] = -1
 			case i < 0:
 				decisions[j] = -1
 			case prises[i]:
@@ -409,6 +416,7 @@ func (m *Moteur) fusionnerSourcesOrigine() {
 			s.URL = origine.URL
 			s.Sujet = origine.Sujet
 			s.SousSujet = origine.SousSujet
+			s.Blog = origine.Blog
 			s.EN = origine.EN
 			s.Lecteur = origine.Lecteur
 			s.delai = origine.delai
@@ -802,7 +810,10 @@ func (m *Moteur) AjouterSource(ctx context.Context, adresse, categorie string) e
 	if parent := sujetDuSous(categorie); parent != "" {
 		sujet, sous = parent, categorie
 	}
-	if Libelles[sujet] == "" || (sous != "" && sujetDuSous(sous) != sujet) {
+	if sujet == SujetBlogs {
+		sous = CategorieGeneral
+	}
+	if Libelles[sujet] == "" || (sous != "" && sujet != SujetBlogs && sujetDuSous(sous) != sujet) {
 		return errors.New("sujet inconnu")
 	}
 	u, err := url.Parse(adresse)
@@ -826,6 +837,7 @@ func (m *Moteur) AjouterSource(ctx context.Context, adresse, categorie string) e
 	source := Source{
 		ID: id, Nom: nomDepuisHote(u.Hostname()), URL: adresse,
 		Sujet: sujet, SousSujet: sous, Manuel: true, Actif: true,
+		Blog: sujet == SujetBlogs,
 	}
 	articles, titreFlux, etag, modifie, err := m.releverFlux(ctx, source)
 	if err != nil {
@@ -1277,6 +1289,9 @@ func (m *Moteur) releverFlux(ctx context.Context, source Source) ([]articleBrut,
 
 // limiteRetention : 7 jours, 30 pour Sécurité/IA/Copieurs.
 func limiteRetention(sujet, sous string) time.Duration {
+	if sujet == SujetBlogs {
+		return retentionBlogs
+	}
 	if retentionLongue(sujet, sous) {
 		return 30 * 24 * time.Hour
 	}
@@ -1419,6 +1434,19 @@ func (m *Moteur) integrer(source Source, bruts []articleBrut) int {
 // complétée si la carte n'en avait pas.
 func (m *Moteur) fusionner(index int, source Source, brut articleBrut) {
 	article := &m.etat.Articles[index]
+	if article.Sujet == SujetBlogs && source.Sujet != SujetBlogs {
+		// Vu d'abord dans un blog du catalogue, puis dans une source
+		// d'actualités : il doit apparaître dans « Tout » aussi.
+		reste := []string{article.Source}
+		for _, nom := range article.AussiSur {
+			if nom != source.Nom && nom != article.Source {
+				reste = append(reste, nom)
+			}
+		}
+		article.AussiSur = reste
+		article.SourceID, article.Source = source.ID, source.Nom
+		article.Sujet, article.SousSujet, article.EN = source.Sujet, source.SousSujet, source.EN
+	}
 	if article.Source != source.Nom {
 		deja := false
 		for _, nom := range article.AussiSur {
@@ -1474,6 +1502,9 @@ func (m *Moteur) chercherTitreSemblable(source Source, brut articleBrut, parMot 
 		a := &m.etat.Articles[i]
 		if a.SourceID == source.ID {
 			continue // même source : adresse seulement
+		}
+		if (a.Sujet == SujetBlogs) != (source.Sujet == SujetBlogs) {
+			continue // blogs et actualités : deux listes à part
 		}
 		if a.Date.Sub(brut.date) > 72*time.Hour || brut.date.Sub(a.Date) > 72*time.Hour {
 			continue

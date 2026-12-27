@@ -68,7 +68,7 @@ export default function ParametresActualites() {
       .finally(() => setAjoutEnCours(false))
   }
 
-  const sujets = ONGLETS.filter((o) => o.id !== 'tout')
+  const sujets = ONGLETS.filter((o) => o.id !== 'tout' && o.id !== 'blogs')
 
   return (
     <section>
@@ -226,6 +226,10 @@ export default function ParametresActualites() {
           </div>
         )
       })}
+
+      <p className="parametres-note">
+        Les blogs se choisissent dans Actualités &gt; Blogs &gt; Choisir mes blogs.
+      </p>
 
       <div className="parametres-champ">
         <span className="parametres-label">Ajouter un flux</span>

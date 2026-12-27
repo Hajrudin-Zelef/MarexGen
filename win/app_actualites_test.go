@@ -43,7 +43,7 @@ func TestActualitesVerrouilleEtDTO(t *testing.T) {
 	_ = moteur
 	// État initial : 57 sources d'origine, interrupteur allumé.
 	etat = app.ActualitesEtat()
-	if etat.Verrouille || !etat.Actif || len(etat.Sources) != 57 {
+	if etat.Verrouille || !etat.Actif || len(etat.Sources) <= 57 {
 		t.Fatalf("état initial : actif=%v sources=%d", etat.Actif, len(etat.Sources))
 	}
 	for _, s := range etat.Sources {

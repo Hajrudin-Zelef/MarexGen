@@ -39,6 +39,9 @@ var Libelles = map[string]string{
 	SousFoot:      "Foot",
 	SousBasket:    "Basket",
 	SousEnergies:  "Énergies",
+
+	SujetBlogs:       "Blogs",
+	CategorieGeneral: "Généraliste",
 }
 
 // OrdreSujets : ordre des onglets (sans « Tout », ajouté par l'écran).
@@ -70,6 +73,7 @@ type Source struct {
 	Sujet     string `json:"sujet"`
 	SousSujet string `json:"sousSujet,omitempty"`
 	Manuel    bool   `json:"manuel,omitempty"`
+	Blog      bool   `json:"blog,omitempty"` // montrée dans l'onglet « Blogs »
 	Actif     bool   `json:"actif"`
 	EN        bool   `json:"en,omitempty"` // source en anglais (mention « EN »)
 	// Lecteur (lot 17-bis) : "" = flux RSS/Atom ; sinon lecteur spécial
@@ -166,10 +170,15 @@ var anciennesAdresses = map[string][]string{
 	},
 }
 
-// sourcesOrigine : les 57 sources des lots 17 et 17-bis (testées depuis
+// sourcesOrigine : actualités puis catalogue des blogs.
+func sourcesOrigine() []Source {
+	return append(sourcesActualites(), sourcesBlogs()...)
+}
+
+// sourcesActualites : les 57 sources des lots 17 et 17-bis (testées depuis
 // la Côte d'Ivoire le 25/12/2026). L'ordre est celui de l'écran des
 // paramètres.
-func sourcesOrigine() []Source {
+func sourcesActualites() []Source {
 	type entree struct {
 		nom, url, sujet, sous string
 		en                    bool
@@ -251,6 +260,7 @@ func sourcesOrigine() []Source {
 		source := Source{
 			ID: idSource(e.url), Nom: e.nom, URL: e.url,
 			Sujet: e.sujet, SousSujet: e.sous, Actif: true, EN: e.en,
+			Blog: blogsDejaSuivis[e.nom],
 		}
 		// Cas particuliers (lot 17-bis) : lecteurs spéciaux et délai
 		// allongé. Repérés par le nom, vérifiés par les tests.

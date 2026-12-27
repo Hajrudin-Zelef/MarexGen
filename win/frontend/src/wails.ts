@@ -314,6 +314,7 @@ interface AppWails {
   ActualitesAjouterSource(adresse: string, categorie: string): Promise<{ etat: EtatActu; erreur?: string }>
   ActualitesRetirerSource(id: string): Promise<{ etat: EtatActu; erreur?: string }>
   ActualitesReinitialiserSources(): Promise<EtatActu>
+  ActualitesImporterBlogs(contenu: string): Promise<{ etat: EtatActu; ajoutes: number; presents: number; erreur?: string }>
   ActualitesLire(id: string): Promise<ArticleLecture>
   ActualitesOuvrirNavigateur(id: string): Promise<void>
   ActualitesImageLecture(idArticle: string, idImage: string): Promise<ResultatFichier>
@@ -626,6 +627,7 @@ export const app: AppWails = {
   ActualitesAjouterSource: (adresse, categorie) => bindings().ActualitesAjouterSource(adresse, categorie),
   ActualitesRetirerSource: (id) => bindings().ActualitesRetirerSource(id),
   ActualitesReinitialiserSources: () => bindings().ActualitesReinitialiserSources(),
+  ActualitesImporterBlogs: (contenu) => bindings().ActualitesImporterBlogs(contenu),
   ActualitesLire: (id) => bindings().ActualitesLire(id),
   ActualitesOuvrirNavigateur: (id) => bindings().ActualitesOuvrirNavigateur(id),
   ActualitesImageLecture: (idArticle, idImage) => bindings().ActualitesImageLecture(idArticle, idImage),

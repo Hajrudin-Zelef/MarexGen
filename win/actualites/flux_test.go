@@ -160,7 +160,7 @@ func TestCleURLNormalisation(t *testing.T) {
 }
 
 func TestSourcesOrigine57(t *testing.T) {
-	sources := sourcesOrigine()
+	sources := sourcesActualites()
 	if len(sources) != 57 {
 		t.Fatalf("%d sources, veux 57", len(sources))
 	}

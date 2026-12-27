@@ -13,13 +13,18 @@ import { app } from '../../wails'
 import {
   ONGLETS,
   SOUS_FILTRES,
+  CATEGORIES_BLOGS,
+  LIBELLES_SUJET,
+  categorieBlog,
   filtrerArticles,
+  filtrerBlogs,
   heureMiseAJour,
   ilYA,
   ordonnerTout,
 } from '../../actualites'
 import type { ArticleActu, ArticleLecture, EtatActu, SourceActu } from '../../actualites'
 import { LectureArticle, LiensDuJour } from './LectureActualites'
+import { ChoisirBlogs } from './BlogsActualites'
 import { BarrePages, ChoixAffichage, useListe } from '../Listes'
 import { formaterDateListe } from '../../listes'
 import './actualites.css'
@@ -338,7 +343,7 @@ export default function Actualites({
   const zone = useRef<HTMLDivElement | null>(null)
   const titrePage = useRef<HTMLHeadingElement | null>(null)
   const boutonAnnuler = useRef<HTMLButtonElement | null>(null)
-  const [vue, setVue] = useState<'liste' | 'lecture' | 'liens'>('liste')
+  const [vue, setVue] = useState<'liste' | 'lecture' | 'liens' | 'blogs'>('liste')
   const [articleLu, setArticleLu] = useState<ArticleActu | null>(null)
   const [lecture, setLecture] = useState<ArticleLecture | null>(null)
   const [lectureEnCours, setLectureEnCours] = useState(false)
@@ -378,9 +383,18 @@ export default function Actualites({
     const visibles = etat.articles
       .filter((a) => !masques.has(a.id))
       .map((a) => (ouverts.has(a.id) ? { ...a, ouvert: true } : a))
+    if (onglet === 'blogs') return filtrerBlogs(visibles, etat.sources, sousFiltre)
     const filtres = filtrerArticles(visibles, onglet, sousFiltre)
     return onglet === 'tout' ? ordonnerTout(filtres) : filtres
-  }, [etat.articles, masques, ouverts, onglet, sousFiltre])
+  }, [etat.articles, etat.sources, masques, ouverts, onglet, sousFiltre])
+
+  // Sous-filtres des blogs : seulement les catégories qui en ont un allumé.
+  const sousFiltres = useMemo(() => {
+    if (onglet !== 'blogs') return SOUS_FILTRES[onglet] ?? []
+    const presentes = new Set(etat.sources.filter((s) => s.blog && s.actif).map(categorieBlog))
+    return CATEGORIES_BLOGS.filter((c) => presentes.has(c))
+      .map((id) => ({ id, nom: LIBELLES_SUJET[id] ?? id }))
+  }, [onglet, etat.sources])
 
   // Lot 18-2 G : pages (10/50/100/200) et affichage gardés par volet ;
   // onglet ou sous-filtre : retour à la page 1.
@@ -507,6 +521,9 @@ export default function Actualites({
   const indexLu = articleLu ? articles.findIndex((a) => a.id === articleLu.id) : -1
   return (
     <div className="actu-page">
+      {vue === 'blogs' && (
+        <ChoisirBlogs sources={etat.sources} surRetour={() => { setSousFiltre(null); setVue('liste') }} />
+      )}
       {vue === 'liens' && <LiensDuJour surRetour={() => setVue('liste')} />}
       {vue === 'lecture' && articleLu && (
         <LectureArticle
@@ -566,10 +583,15 @@ export default function Actualites({
                 etat={etatListe}
                 libelle="Affichage des actualités"
               />
+              {onglet === 'blogs' && (
+                <button type="button" className="actu-actualiser" onClick={() => setVue('blogs')}>
+                  Choisir mes blogs
+                </button>
+              )}
             </div>
-            {(SOUS_FILTRES[onglet] ?? []).length > 0 && (
+            {sousFiltres.length > 0 && (
               <div className="actu-sous-filtres" role="group" aria-label="Sous-sujets">
-                {(SOUS_FILTRES[onglet] ?? []).map((s) => (
+                {sousFiltres.map((s) => (
                   <button
                     key={s.id}
                     type="button"
@@ -605,7 +627,9 @@ export default function Actualites({
               <p className="panneau-vide">
                 {etat.enCours
                   ? 'Relevé des sources en cours…'
-                  : 'Aucun article pour le moment. Les nouvelles arrivent toutes seules, ou clique sur Actualiser.'}
+                  : onglet === 'blogs'
+                    ? 'Aucun billet pour le moment. Allume des sites avec « Choisir mes blogs ».'
+                    : 'Aucun article pour le moment. Les nouvelles arrivent toutes seules, ou clique sur Actualiser.'}
               </p>
             ) : etatListe.affichage === 'detail' ? (
               <div className="liste-detail-zone">

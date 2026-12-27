@@ -18,7 +18,7 @@ import (
 )
 
 func TestLot17bisSources57(t *testing.T) {
-	sources := sourcesOrigine()
+	sources := sourcesActualites()
 	if len(sources) != 57 {
 		t.Fatalf("%d sources, veux 57", len(sources))
 	}
@@ -270,7 +270,7 @@ func TestLot17bisMigrationEtat(t *testing.T) {
 	m := NouveauMoteur(dossier, nil)
 	m.maintenant = func() time.Time { return instantTest }
 	lu := m.Etat()
-	if len(lu.Sources) != 58 {
+	if len(lu.Sources) != 58+len(sourcesBlogs()) {
 		t.Fatalf("%d sources, veux 57 d'origine + 1 manuelle", len(lu.Sources))
 	}
 	parNom := map[string][]Source{}
@@ -352,7 +352,7 @@ func TestLot17bisMigrationDoublons(t *testing.T) {
 		DatesSansDate: map[string]dateSansDate{},
 	}
 	m.fusionnerSourcesOrigine()
-	if len(m.etat.Sources) != 57 {
+	if len(m.etat.Sources) != 57+len(sourcesBlogs()) {
 		t.Fatalf("%d sources, veux 57 (doublons retirés)", len(m.etat.Sources))
 	}
 	for _, s := range m.etat.Sources {
