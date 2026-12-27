@@ -74,6 +74,9 @@ export interface ReglagesDocuments {
     service: Record<string, string>
     responsable: Record<string, string>
     devis: { prefixe: string }
+    // Lot 18-5 A : préfixes des contrats (CMT / CLM par défaut).
+    contrat_maintenance?: { prefixe: string }
+    contrat_location?: { prefixe: string }
   }
   annee?: number
   prochain_numero?: string

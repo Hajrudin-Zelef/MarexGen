@@ -12,6 +12,7 @@
     python documents.py importer-theme <chemin>
     python documents.py exporter-theme
     python documents.py formulaire <type>     (champs du volet, depuis le modèle)
+    python documents.py valider <type>        (contrôles, erreurs structurées)
     python documents.py apercu-donnees <type> (HTML, données sur stdin, tolérant)
     python documents.py liste                 (documents créés, filtres sur stdin)
     python documents.py brouillon-ecrire|lire|supprimer, brouillons-lister
@@ -43,9 +44,19 @@ Les types de documents vivent dans le registre TYPES : ajouter un type
 (contrat, planning, relevé…) = une entrée du registre (champs, blocs,
 préparation des valeurs), sans toucher au moteur de rendu.
 
+Lot 18-5 A : contrat_maintenance, contrat_location, devis_contrat,
+planning (paysage, Excel), releve ; fiche d'intervention avec
+prochaine_visite/contrat facultatifs. Articles du contrat : blocs
+article/annexe du modèle (id stable, options.texte) ou données
+« articles » [{id, titre, texte}] ; {champ} repris des champs,
+{article:id}/{annexe:id} renvois recalculés. État etat_contrat
+(brouillon/valide/signe), avenant_de, erreurs [{champ, message}].
+
 Données (jamais dans le dépôt) : <données>/documents/{modeles,logos,
 brouillons,devis/AAAA,interventions/AAAA,rapports/AAAA,reunions/AAAA,
-visites/AAAA}. Le dépôt ne contient que les modèles neutres ci-dessous.
+visites/AAAA,contrats-maintenance/AAAA,contrats-location/AAAA,
+devis-contrats/AAAA,plannings/AAAA,releves/AAAA}. Le dépôt ne
+contient que les modèles neutres ci-dessous.
 """
 
 import argparse
@@ -86,6 +97,11 @@ POLICES = ("Arial", "Calibri", "Times New Roman", "Georgia")
 GENRES_BLOCS = (
     "entete", "titre", "informations", "encadre", "texte", "liste", "cases",
     "tableau", "totaux", "montant_lettres", "signatures", "pied",
+    # Lot 18-5 A : article/annexe = blocs du modèle d'un contrat
+    # ({id stable, titre, options.texte}, numérotés au rendu, renvois
+    # {article:id}/{annexe:id}) ; "articles" = liste dynamique des
+    # données, même rendu.
+    "article", "annexe", "articles",
 )
 FORMATS_COLONNE = ("texte", "nombre", "montant", "etat", "case", "numero")
 TAILLE_LOGO_MAX = 2 * 1024 * 1024
@@ -125,6 +141,13 @@ RESPONSABLE_DEFAUT = {
     "email": "E-mail du responsable",
 }
 DEVIS_DEFAUT = {"prefixe": "DEV"}
+# Lot 18-5 A : préfixes des contrats, réglables comme celui du devis.
+CONTRAT_MAINTENANCE_DEFAUT = {"prefixe": "CMT"}
+CONTRAT_LOCATION_DEFAUT = {"prefixe": "CLM"}
+# Groupes de réglages « préfixe seul » : clé -> défaut.
+_PREFIXES_DEFAUT = {"devis": DEVIS_DEFAUT,
+                    "contrat_maintenance": CONTRAT_MAINTENANCE_DEFAUT,
+                    "contrat_location": CONTRAT_LOCATION_DEFAUT}
 # Lot 18-1 B : éditeur de modèles. Logo réglable (taille = largeur
 # maximale en mm, place dans l'en-tête) ; défaut = rendu historique
 # (52 mm au plus, à gauche). Modèles nommés : 10 au plus par type.
@@ -146,9 +169,11 @@ def _eclaircir(couleur):
 class Erreur(Exception):
     """Erreur courte en français (jamais de traceback vers SAM)."""
 
-    def __init__(self, message, manquants=None):
+    def __init__(self, message, manquants=None, erreurs=None):
         super().__init__(message)
         self.manquants = manquants or []
+        # Erreurs structurées [{champ, message}] (lot 18-5 A).
+        self.erreurs = erreurs or []
 
 
 # ── dossiers de données ─────────────────────────────────────────────────────
@@ -455,20 +480,28 @@ def montant_en_lettres(n):
 
 def calculer_devis(lignes, tva_pct):
     """Totaux faits par le code : un total fourni par l'IA est ignoré.
-    Remise facultative par ligne : remise_pct (%) ou remise (francs)."""
+    Remise facultative par ligne : remise_pct (%) ou remise (francs).
+    Lot 18-5 A : une ligne de contrat peut porter « visites_par_an »
+    (ou « visites ») : total = visites × quantité × prix unitaire HT.
+    Sans ce champ, le calcul est exactement celui d'avant."""
     calculees = []
     total_ht = 0
     total_brut = 0
     for i, ligne in enumerate(lignes, 1):
         qte = _decimal(ligne.get("quantite", 1), f"quantité ligne {i}")
+        visites_brut = ligne.get("visites_par_an", ligne.get("visites"))
+        visites = _decimal(visites_brut, f"visites ligne {i}") \
+            if visites_brut not in (None, "") else decimal.Decimal(1)
         # Arrondi d'abord : le prix affiché × la quantité donne le total.
         pu = decimal.Decimal(arrondir_franc(_decimal(
             ligne.get("prix_unitaire"), f"prix unitaire ligne {i}")))
         if qte <= 0:
             raise Erreur(f"quantité ligne {i} : doit être positive")
+        if visites <= 0:
+            raise Erreur(f"visites ligne {i} : doit être positif")
         if pu < 0:
             raise Erreur(f"prix unitaire ligne {i} : doit être positif ou nul")
-        brut = qte * pu
+        brut = visites * qte * pu
         if ligne.get("remise_pct") not in (None, ""):
             pct = _decimal(ligne["remise_pct"], f"remise ligne {i}")
             if pct < 0 or pct > 100:
@@ -486,10 +519,14 @@ def calculer_devis(lignes, tva_pct):
         total = arrondir_franc(net)
         total_ht += total
         total_brut += arrondir_franc(brut)
-        calculees.append({**ligne, "quantite": float(qte)
-                          if qte != qte.to_integral_value() else int(qte),
-                          "prix_unitaire": arrondir_franc(pu),
-                          "total_ht": total})
+        calculee = {**ligne, "quantite": float(qte)
+                    if qte != qte.to_integral_value() else int(qte),
+                    "prix_unitaire": arrondir_franc(pu),
+                    "total_ht": total}
+        if visites_brut not in (None, ""):
+            calculee["visites_par_an"] = float(visites) \
+                if visites != visites.to_integral_value() else int(visites)
+        calculees.append(calculee)
     tva = _decimal(tva_pct, "taux de TVA")
     if tva < 0 or tva > 100:
         raise Erreur("taux de TVA : entre 0 et 100 %")
@@ -503,6 +540,56 @@ def calculer_devis(lignes, tva_pct):
         "montant_tva": montant_tva,
         "total_ttc": total_ht + montant_tva,
     }
+
+
+# ── lot 18-5 A : mois, durées en lettres, échéances ────────────────────────
+def ajouter_mois(jour, mois):
+    """Ajoute des mois (négatifs possibles), fin de mois respectée :
+    31 janvier + 1 mois = 28/29 février ; 29 février + 12 mois =
+    28 février l'année suivante."""
+    total = jour.year * 12 + (jour.month - 1) + int(mois)
+    annee, mois0 = divmod(total, 12)
+    dernier = calendar.monthrange(annee, mois0 + 1)[1]
+    return datetime.date(annee, mois0 + 1, min(jour.day, dernier))
+
+
+def fin_contrat(debut, duree_mois):
+    """Dernier jour du contrat : début + durée − 1 jour (12 mois à
+    partir du 1er janvier = jusqu'au 31 décembre)."""
+    return ajouter_mois(debut, int(duree_mois)) - datetime.timedelta(days=1)
+
+
+def preavis_limite(debut, duree_mois, preavis_mois):
+    """Date limite pour prévenir avant la fin : fin − préavis (mois)."""
+    return ajouter_mois(fin_contrat(debut, duree_mois), -int(preavis_mois))
+
+
+def duree_mois_texte(mois):
+    """« douze (12) mois » : lettres et chiffres du même champ."""
+    n = int(mois)
+    return f"{nombre_en_lettres(n)} ({n}) mois"
+
+
+def echeances(total_ttc, nombre, debut=None, intervalle_mois=None):
+    """Échéances d'un total TTC : parts égales, la dernière reçoit la
+    différence d'arrondi (somme toujours exacte). Dates facultatives :
+    première à `debut`, puis tous les `intervalle_mois` mois.
+    Rend [{numero, date (ISO ou ""), montant}]."""
+    nombre = int(nombre)
+    if nombre < 1:
+        raise Erreur("nombre d'échéances : 1 au moins")
+    total = int(total_ttc)
+    part = total // nombre
+    montants = [part] * (nombre - 1) + [total - part * (nombre - 1)]
+    resultat = []
+    for i, montant in enumerate(montants):
+        jour = ""
+        if debut is not None and intervalle_mois:
+            jour = ajouter_mois(debut, i * int(intervalle_mois)).isoformat()
+        elif debut is not None and i == 0:
+            jour = debut.isoformat()
+        resultat.append({"numero": i + 1, "date": jour, "montant": montant})
+    return resultat
 
 
 # ── validation champ par champ (thème, modèle, import) ──────────────────────
@@ -619,7 +706,7 @@ def valider_reglages(brut, html_interdit=False):
     if not isinstance(brut, dict):
         raise Erreur("réglages : objet attendu")
     inconnues = set(brut) - {"version", "theme", "societe", "service",
-                             "responsable", "devis", "logo"}
+                             "responsable", "logo"} - set(_PREFIXES_DEFAUT)
     if inconnues:
         raise Erreur(f"réglages : champ inconnu « {sorted(inconnues)[0]} »")
     if brut.get("version", VERSION_MODELE) != VERSION_MODELE:
@@ -634,7 +721,7 @@ def valider_reglages(brut, html_interdit=False):
         "responsable": _valider_groupe(brut.get("responsable") or {},
                                        RESPONSABLE_DEFAUT, "responsable",
                                        html_interdit),
-        "devis": dict(DEVIS_DEFAUT),
+        **{cle: dict(defaut) for cle, defaut in _PREFIXES_DEFAUT.items()},
         # Lot 18-1 B : absent des anciens theme.json/thèmes exportés,
         # le défaut (52 mm, gauche) redonne le rendu historique.
         "logo": valider_logo_reglage(brut.get("logo") or {}),
@@ -644,14 +731,18 @@ def valider_reglages(brut, html_interdit=False):
                  or "/" in logo or "\\" in logo
                  or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", logo)):
         raise Erreur("societe.logo : nom de fichier simple attendu")
-    devis = brut.get("devis") or {}
-    if not isinstance(devis, dict) or set(devis) - {"prefixe"}:
-        raise Erreur("devis : seul le préfixe est réglable ici")
-    if "prefixe" in devis:
-        prefixe = devis["prefixe"]
-        if not isinstance(prefixe, str) or not _RE_PREFIXE.match(prefixe):
-            raise Erreur("devis.prefixe : 6 lettres au plus")
-        reglages["devis"]["prefixe"] = prefixe.upper()
+    # Préfixes (devis, contrats) : absents des anciens réglages, les
+    # défauts DEV/CMT/CLM s'appliquent, rien ne casse.
+    for cle in _PREFIXES_DEFAUT:
+        groupe = brut.get(cle) or {}
+        if not isinstance(groupe, dict) or set(groupe) - {"prefixe"}:
+            raise Erreur(f"{cle} : seul le préfixe est réglable ici")
+        if "prefixe" in groupe:
+            prefixe = groupe["prefixe"]
+            if not isinstance(prefixe, str) \
+                    or not _RE_PREFIXE.match(prefixe):
+                raise Erreur(f"{cle}.prefixe : 6 lettres au plus")
+            reglages[cle]["prefixe"] = prefixe.upper()
     return reglages
 
 
@@ -1169,10 +1260,10 @@ def _preuve_appli():
         hashlib.sha256(cle.encode()).hexdigest(), attendue)
 
 
-def _accord_sam():
+def _accord_sam(nom="accord"):
     """Accord donné sur la carte (écrit par le pont) : il sert une seule
     fois, pour un seul document, dans les dix minutes."""
-    chemin = os.path.join(dossier_signature_cachet(), "accord")
+    chemin = os.path.join(dossier_signature_cachet(), nom)
     try:
         age = time.time() - os.stat(chemin).st_mtime
         os.unlink(chemin)
@@ -2003,30 +2094,54 @@ def modeles_logo_choisir(chemin_source):
                      "hauteur": resultat["hauteur"]}}
 
 
-# ── compteur de devis : jamais deux fois le même numéro ─────────────────────
+# ── compteurs de numéros : jamais deux fois le même numéro ─────────────────
+# Lot 18-5 A : le compteur historique (annees/versions à la racine du
+# fichier) reste celui des devis — et des devis de contrat. Les
+# contrats ont le leur sous « compteurs » : un numéro supprimé n'est
+# jamais réutilisé, quel que soit le type.
 def _chemin_compteur():
     return os.path.join(dossier_documents(), "modeles", "compteur-devis.json")
+
+
+def _lire_annees(brut):
+    annees = {}
+    for annee, info in (brut or {}).items():
+        pris = sorted({int(n) for n in info.get("pris", []) if int(n) >= 1})
+        annees[str(int(annee))] = {
+            "prochain": max(1, int(info.get("prochain", 1))), "pris": pris}
+    return annees
 
 
 def _lire_compteur_brut():
     chemin = _chemin_compteur()
     if not os.path.exists(chemin):
-        return {"version": VERSION_MODELE, "annees": {}, "versions": {}}
+        return {"version": VERSION_MODELE, "annees": {}, "versions": {},
+                "compteurs": {}}
     try:
         with open(chemin, encoding="utf-8") as f:
             brut = json.load(f)
-        annees = {}
-        for annee, info in (brut.get("annees") or {}).items():
-            pris = sorted({int(n) for n in info.get("pris", []) if int(n) >= 1})
-            annees[str(int(annee))] = {
-                "prochain": max(1, int(info.get("prochain", 1))), "pris": pris}
-        versions = {str(k): max(1, int(v))
-                    for k, v in (brut.get("versions") or {}).items()}
-        return {"version": VERSION_MODELE, "annees": annees,
-                "versions": versions}
+        compteurs = {}
+        for cle, info in (brut.get("compteurs") or {}).items():
+            compteurs[str(cle)] = {
+                "annees": _lire_annees(info.get("annees")),
+                "versions": {str(k): max(1, int(v)) for k, v in
+                             (info.get("versions") or {}).items()}}
+        return {"version": VERSION_MODELE,
+                "annees": _lire_annees(brut.get("annees")),
+                "versions": {str(k): max(1, int(v))
+                             for k, v in (brut.get("versions") or {}).items()},
+                "compteurs": compteurs}
     except Exception:
-        raise Erreur("compteur de devis illisible : aucun numéro donné "
+        raise Erreur("compteur de numéros illisible : aucun numéro donné "
                      "pour ne pas risquer un doublon")
+
+
+def _compteur_de(compteur, cle):
+    """Sous-compteur d'une clé (« devis » = racine historique)."""
+    if cle == "devis":
+        return compteur
+    return compteur["compteurs"].setdefault(
+        cle, {"annees": {}, "versions": {}})
 
 
 def _prochain_libre(info):
@@ -2037,22 +2152,27 @@ def _prochain_libre(info):
     return n
 
 
-def prochain_numero_devis(annee, prefixe):
-    """Prochain numéro (lecture seule, pour Paramètres)."""
+def prochain_numero(cle, annee, prefixe):
+    """Prochain numéro d'un compteur (lecture seule, pour Paramètres)."""
     compteur = _lire_compteur_brut()
-    info = compteur["annees"].get(str(annee), {"prochain": 1, "pris": []})
+    info = _compteur_de(compteur, cle)["annees"].get(
+        str(annee), {"prochain": 1, "pris": []})
     return f"{prefixe}{annee}-{_prochain_libre(info):03d}"
 
 
-def reserver_numero_devis(annee, prefixe):
+def prochain_numero_devis(annee, prefixe):
+    return prochain_numero("devis", annee, prefixe)
+
+
+def reserver_numero(cle, annee, prefixe):
     """Réserve et persiste le numéro AVANT de générer les fichiers, sous
     verrou : deux créations rapprochées ou un arrêt de l'appli ne donnent
     jamais deux fois le même numéro, et un numéro pris n'est jamais redonné
-    (même si le devis est ensuite supprimé)."""
+    (même si le document est ensuite supprimé)."""
     assurer_dossiers()
     with _VerrouFichier(_chemin_compteur()):
         compteur = _lire_compteur_brut()
-        info = compteur["annees"].setdefault(
+        info = _compteur_de(compteur, cle)["annees"].setdefault(
             str(annee), {"prochain": 1, "pris": []})
         n = _prochain_libre(info)
         info["pris"] = sorted(set(info["pris"]) | {n})
@@ -2061,32 +2181,44 @@ def reserver_numero_devis(annee, prefixe):
     return f"{prefixe}{annee}-{n:03d}"
 
 
-def reserver_version_devis(numero_base, version_connue):
-    """Version suivante d'un devis, réservée sous verrou : modifier deux
-    fois le même devis donne -V2 puis -V3, jamais deux -V2."""
+def reserver_numero_devis(annee, prefixe):
+    return reserver_numero("devis", annee, prefixe)
+
+
+def reserver_version(cle, numero_base, version_connue):
+    """Version suivante d'un document numéroté, réservée sous verrou :
+    modifier deux fois le même document donne -V2 puis -V3."""
     with _VerrouFichier(_chemin_compteur()):
         compteur = _lire_compteur_brut()
-        version = max(compteur["versions"].get(numero_base, 1),
-                      version_connue) + 1
-        compteur["versions"][numero_base] = version
+        versions = _compteur_de(compteur, cle)["versions"]
+        version = max(versions.get(numero_base, 1), version_connue) + 1
+        versions[numero_base] = version
         _ecrire_json_atomique(_chemin_compteur(), compteur)
     return version
 
 
-def regler_prochain_numero_devis(annee, numero):
+def reserver_version_devis(numero_base, version_connue):
+    return reserver_version("devis", numero_base, version_connue)
+
+
+def regler_prochain_numero(cle, annee, numero):
     """Reprendre une numérotation existante. Un numéro déjà pris est refusé."""
     if isinstance(numero, bool) or not isinstance(numero, int) or numero < 1:
         raise Erreur("prochain numéro : nombre positif attendu")
     assurer_dossiers()
     with _VerrouFichier(_chemin_compteur()):
         compteur = _lire_compteur_brut()
-        info = compteur["annees"].setdefault(
+        info = _compteur_de(compteur, cle)["annees"].setdefault(
             str(annee), {"prochain": 1, "pris": []})
         if numero in info["pris"]:
             raise Erreur(f"numéro {numero} déjà pris pour {annee}")
         info["prochain"] = numero
         _ecrire_json_atomique(_chemin_compteur(), compteur)
     return numero
+
+
+def regler_prochain_numero_devis(annee, numero):
+    return regler_prochain_numero("devis", annee, numero)
 
 
 # ── identifiants stables client / appareil ──────────────────────────────────
@@ -2098,7 +2230,10 @@ def _cle_registre(texte):
 
 def assigner_identifiants(donnees):
     """Un identifiant stable par client et par appareil, gardé dans les
-    données (servira à l'historique par machine)."""
+    données (servira à l'historique par machine). Lot 18-5 A : aussi
+    les sites et équipements d'un contrat/planning (registre, comme
+    les appareils), et un id sur chaque visite, échéance et compteur
+    (préparé pour le lot 18-5 B, sans affichage)."""
     chemin = os.path.join(dossier_documents(), "modeles",
                           "identifiants.json")
     assurer_dossiers()
@@ -2108,10 +2243,13 @@ def assigner_identifiants(donnees):
                 registre = json.load(f)
             clients = registre.setdefault("clients", {})
             appareils = registre.setdefault("appareils", {})
+            sites_reg = registre.setdefault("sites", {})
+            equipements_reg = registre.setdefault("equipements", {})
         except Exception:
             _mettre_de_cote(chemin)
-            clients, appareils = {}, {}
-            registre = {"clients": clients, "appareils": appareils}
+            clients, appareils, sites_reg, equipements_reg = {}, {}, {}, {}
+            registre = {"clients": clients, "appareils": appareils,
+                        "sites": sites_reg, "equipements": equipements_reg}
         client = donnees.get("client")
         if isinstance(client, dict) and client.get("nom"):
             if not client.get("id"):
@@ -2127,6 +2265,34 @@ def assigner_identifiants(donnees):
             if cle.strip("|"):
                 appareil["id"] = appareils.get(cle) or uuid.uuid4().hex
                 appareils[cle] = appareil["id"]
+        # Sites : « Agence A » vaut {"nom": "Agence A"} (contrats).
+        sites = donnees.get("sites")
+        if isinstance(sites, list):
+            donnees["sites"] = [
+                {"nom": site} if isinstance(site, str) else site
+                for site in sites]
+            for site in donnees["sites"]:
+                if not isinstance(site, dict) or site.get("id"):
+                    continue
+                cle = _cle_registre("|".join(
+                    str(site.get(k) or "") for k in ("nom", "ville", "zone")))
+                if cle.strip("|"):
+                    site["id"] = sites_reg.get(cle) or uuid.uuid4().hex
+                    sites_reg[cle] = site["id"]
+        for equipement in donnees.get("equipements") or []:
+            if not isinstance(equipement, dict) or equipement.get("id"):
+                continue
+            cle = _cle_registre("|".join(
+                str(equipement.get(k) or "") for k in
+                ("marque", "modele", "serie", "nom", "site")))
+            if cle.strip("|"):
+                equipement["id"] = equipements_reg.get(cle) \
+                    or uuid.uuid4().hex
+                equipements_reg[cle] = equipement["id"]
+        for cle_liste in ("visites", "echeances", "compteurs"):
+            for element in donnees.get(cle_liste) or []:
+                if isinstance(element, dict) and not element.get("id"):
+                    element["id"] = uuid.uuid4().hex
         _ecrire_json_atomique(chemin, registre)
     return donnees
 
@@ -2144,7 +2310,9 @@ def nettoyer_nom(texte):
 def nom_base_document(type_doc, prepare, numero=None, version=1):
     date_iso = prepare["date_doc"].isoformat() if prepare.get("date_doc") else ""
     client = nettoyer_nom(prepare.get("client_nom") or "")
-    if type_doc == "devis":
+    if type_doc == "devis" or numero:
+        # Tout document numéroté (devis, devis de contrat, contrats) :
+        # numéro d'abord, comme le devis d'avant.
         morceaux = [numero or "Devis", client, date_iso]
     elif type_doc == "intervention":
         morceaux = ["Intervention", client, date_iso]
@@ -2156,7 +2324,7 @@ def nom_base_document(type_doc, prepare, numero=None, version=1):
         morceaux = ["Rapport-visite", client, date_iso]
     else:
         morceaux = [nettoyer_nom(TYPES[type_doc]["nom"]), client, date_iso]
-    if version > 1 and type_doc != "devis":
+    if version > 1 and not numero:
         morceaux.append(f"V{version}")
     nom = "_".join(m for m in morceaux if m)
     if len(nom) > 120:                      # 120 caractères au plus
@@ -2186,7 +2354,38 @@ def normaliser_donnees(donnees):
     Modifie et rend le dict."""
     if isinstance(donnees, dict) and isinstance(donnees.get("client"), str):
         donnees["client"] = {"nom": donnees["client"].strip()}
+    if not isinstance(donnees, dict):
+        return donnees
+    # Lot 18-5 A : formes courtes de SAM ramenées aux colonnes du
+    # formulaire, sinon l'écran montre un tableau vide.
+    delais = donnees.get("delais")
+    if isinstance(delais, dict):
+        villes = _texte(delais.get("villes_proches"))
+        donnees["delais"] = [
+            {"lieu": "Abidjan", "delai": _texte(delais.get("abidjan"))},
+            {"lieu": "Villes proches" + (f" : {villes}" if villes else ""),
+             "delai": _texte(delais.get("proches"))},
+            {"lieu": "Autres villes", "delai": _texte(delais.get("autres"))}]
+    if isinstance(donnees.get("contacts_service"), list):
+        donnees["contacts"] = donnees.pop("contacts_service")
+    for site in donnees.get("sites") or [] \
+            if isinstance(donnees.get("sites"), list) else []:
+        if not isinstance(site, dict):
+            continue
+        if isinstance(site.get("mois"), dict):
+            for rang, valeur in site.pop("mois").items():
+                site[f"mois_{rang}"] = valeur
+        if isinstance(site.get("quantites"), dict):
+            site["quantites"] = ", ".join(
+                f"{k} {v}" for k, v in site["quantites"].items()
+                if v not in (None, ""))
     return donnees
+
+
+def _quantites_site(site):
+    """« Ordinateurs 7, Imprimantes 6 » → {"Ordinateurs": 7, …}."""
+    return {nom.strip(" :x×"): int(nombre) for nom, nombre in re.findall(
+        r"([^\d,;·]+?)\s*(\d+)", _texte((site or {}).get("quantites")))}
 
 
 def retirer_vides(donnees):
@@ -2351,6 +2550,10 @@ def _preparer_intervention(d, ctx):
         "demande_par": _texte(d.get("demande_par")),
         "date": date_fr(date_doc), "horaires": horaires,
         "technicien": _texte(d.get("technicien")),
+        "prochaine_visite": date_fr(_date_ou_none(
+            d["prochaine_visite"], "prochaine visite", ctx))
+            if d.get("prochaine_visite") else "",
+        "contrat": _texte(d.get("contrat")),
         "probleme": _texte(d.get("probleme")),
         "suggestions": _texte(d.get("suggestions")),
     }
@@ -2507,6 +2710,1685 @@ def _preparer_visite(d, ctx):
             "date_doc": date_doc, "client_nom": _client_nom(d)}
 
 
+# ── lot 18-5 A : contrats, devis de contrat, planning, relevé ──────────────
+# Articles communs écrits UNE fois ci-dessous ; chaque variante
+# d'équipement ajoute ses articles, ses colonnes, ses lignes
+# d'entretien et ses exclusions. Un contrat peut couvrir plusieurs
+# types (types_equipements) : aucun article commun en double.
+# Dans un texte d'article, {champ} est repris depuis les champs du
+# contrat (client, visites_par_an, duree, prix_ttc…) et
+# {article:identifiant} / {annexe:identifiant} sont les renvois :
+# numérotation et renvois sont recalculés à chaque rendu depuis les
+# identifiants stables des articles (données « articles » :
+# [{id, titre, texte}], modifiables/déplaçables/retirés par
+# l'utilisateur ; sans « articles », les articles ci-dessous sont
+# générés et gardés dans les données à la création).
+TYPES_EQUIPEMENTS = {
+    "onduleurs": {
+        "libelle": "onduleurs", "titre": "Contrat de maintenance d'onduleurs",
+        "objet": "l'entretien, le dépannage et l'assistance technique des "
+                 "onduleurs du Client, pour garder une alimentation "
+                 "électrique sûre et une autonomie suffisante",
+        "articles": ["arret_autonomie", "batteries"],
+        "colonnes": [("puissance", "Puissance", 14),
+                     ("batteries", "Batteries (date de pose)", 18)],
+        "entretien": [
+            "État général, bruits, alarmes et journal des événements",
+            "Raccordements, signaux et ventilation",
+            "Tensions d'entrée et de sortie, taux de charge",
+            "Batteries : état, date de pose et test d'autonomie "
+            "(avec l'accord écrit du Client)",
+            "Filtre et nettoyage, réglages et mises à jour, test final",
+        ],
+        "exclusions": ["batteries en fin de vie ou gonflées, sauf si elles "
+                       "sont comprises dans le prix"],
+    },
+    "scanners": {
+        "libelle": "scanners", "titre": "Contrat de maintenance de scanners",
+        "objet": "l'entretien, le dépannage et l'assistance technique des "
+                 "scanners du Client, pour garder une numérisation nette "
+                 "et sans bourrage",
+        "articles": ["documents_client"],
+        "colonnes": [("compteur", "Compteur", 14)],
+        "entretien": [
+            "Numérisation d'essai avant de commencer",
+            "Dépoussiérage, retrait des agrafes, trombones et morceaux "
+            "de papier",
+            "Vitres, rouleaux, circuit papier et capteurs",
+            "Compteur, usure des rouleaux, réglages et mises à jour",
+            "Numérisation finale avec l'utilisateur",
+        ],
+        "exclusions": ["documents abîmés par des agrafes ou trombones "
+                       "laissés dans les pages"],
+    },
+    "photocopieurs": {
+        "libelle": "photocopieurs",
+        "titre": "Contrat de maintenance de photocopieurs",
+        "objet": "l'entretien, le dépannage et l'assistance technique des "
+                 "photocopieurs du Client, pour les garder en bon état de "
+                 "fonctionnement",
+        "articles": [],
+        "colonnes": [("compteur", "Compteur", 14)],
+        "entretien": [
+            "Copie, impression et numérisation d'essai avant de commencer",
+            "Nettoyage général et dépoussiérage",
+            "Nettoyage du circuit papier et des tambours",
+            "Contrôle des rouleaux, des capteurs et des bacs",
+            "Réglage de la qualité d'image",
+            "Contrôle du réseau, du pilote et des mises à jour",
+            "Relevé des compteurs",
+            "Test de bon fonctionnement avec l'utilisateur",
+        ],
+        "exclusions": [],
+    },
+    "ordinateurs_imprimantes": {
+        "libelle": "ordinateurs et imprimantes",
+        "titre": "Contrat de maintenance informatique",
+        "objet": "l'entretien, le dépannage et l'assistance technique des "
+                 "ordinateurs et imprimantes du Client, pour les garder "
+                 "en bon état de fonctionnement",
+        "articles": ["donnees_sauvegardes", "acces_distance"],
+        "colonnes": [("utilisateur", "Utilisateur ou service", 18)],
+        "entretien": [
+            "Ordinateur : nettoyage, ventilation, disque et mémoire",
+            "Ordinateur : mises à jour, antivirus et sauvegarde vérifiée",
+            "Ordinateur : réseau, programmes au démarrage, test final",
+            "Imprimante : essai, nettoyage, circuit papier et capteurs",
+            "Imprimante : tambours, rouleaux, qualité d'image, compteurs",
+            "Imprimante : réseau, pilote et mises à jour, test final",
+        ],
+        "exclusions": ["logiciels métiers et licences, sauf accord écrit",
+                       "perte de données sans sauvegarde du Client"],
+    },
+    "videosurveillance": {
+        "libelle": "vidéosurveillance",
+        "titre": "Contrat de maintenance de vidéosurveillance",
+        "objet": "l'entretien, le dépannage et l'assistance technique du "
+                 "système de vidéosurveillance du Client, pour garder des "
+                 "images nettes et des enregistrements disponibles",
+        "articles": ["images_enregistrees", "mots_de_passe",
+                     "limite_service"],
+        "colonnes": [("emplacement", "Emplacement", 18)],
+        "entretien": [
+            "Image de chaque caméra, de jour et en vision de nuit",
+            "Nettoyage des objectifs et des dômes, angle et fixation",
+            "Câbles, connecteurs, alimentations et ports PoE",
+            "Enregistreur : ventilation, disques, date et heure, jours "
+            "enregistrés",
+            "Relecture d'un enregistrement par caméra, alertes et accès "
+            "à distance",
+            "Comptes et mises à jour testées, avec l'accord du Client, "
+            "puis test final",
+        ],
+        "exclusions": ["vandalisme, vol, caméra masquée ou déplacée par "
+                       "une autre personne",
+                       "panne d'internet ou du réseau qui ne dépend pas "
+                       "du Prestataire"],
+    },
+    "autre": {
+        "libelle": "autres équipements",
+        "titre": "Contrat de maintenance",
+        "objet": "l'entretien, le dépannage et l'assistance technique des "
+                 "équipements du Client, pour les garder en bon état de "
+                 "fonctionnement",
+        "articles": [],
+        "colonnes": [],
+        "entretien": [
+            "Essai avant de commencer et état général",
+            "Nettoyage et dépoussiérage",
+            "Réglages et mises à jour utiles",
+            "Test final avec l'utilisateur",
+        ],
+        "exclusions": [],
+    },
+}
+
+# Textes communs (maintenance et location partagent ce qui est commun).
+_ARTICLES = {
+    "objet": ("Objet",
+              "Le Prestataire assure {objet}."),
+    "equipements_sites": ("Équipements et sites",
+              "La liste des équipements et des sites est dans "
+              "{annexe:equipements}. Un ajout, un retrait ou un "
+              "changement de site se fait par avenant et peut modifier "
+              "le prix."),
+    "prestations": ("Prestations",
+              "Entretien préventif : {visites_par_an} visites par an, "
+              "selon le planning de {annexe:planning}. Le travail fait "
+              "à chaque visite est dans {annexe:service}.\n"
+              "Dépannage : aide par téléphone, puis intervention sur "
+              "place si le problème continue.\n"
+              "Conseil : aide au choix du matériel et formation des "
+              "utilisateurs."),
+    "horaires_delais": ("Horaires et délais",
+              "Les interventions ont lieu du lundi au vendredi, "
+              "{horaires}. Les deux parties peuvent convenir par écrit "
+              "d'un autre jour ou d'une autre heure.\n"
+              "Les délais d'arrivée sont dans {annexe:service}."),
+    "demande_suivi": ("Demande et suivi d'une intervention",
+              "Le Client fait sa demande par écrit. En urgence, il peut "
+              "téléphoner, puis il confirme par écrit. La demande donne "
+              "la date, l'heure, le site, l'équipement et le problème.\n"
+              "Les techniciens portent une tenue et un badge. Le Client "
+              "vérifie leur identité, puis leur donne accès à "
+              "l'équipement.\n"
+              "Chaque intervention donne lieu à une fiche avec les "
+              "heures, le travail fait et les pièces remplacées. Elle "
+              "est signée par le technicien et par le Client."),
+    "pieces_consommables": ("Pièces et consommables",
+              "La main-d'œuvre et les déplacements prévus au contrat "
+              "sont compris dans le prix.\n"
+              "Pièces de rechange : {pieces}.\n"
+              "Consommables et kits d'entretien : {consommables}."),
+    "arret_autonomie": ("Arrêt de l'onduleur et test d'autonomie",
+              "Le test d'autonomie peut couper la charge : il se fait "
+              "seulement avec l'accord écrit du Client, à un moment "
+              "convenu. Le résultat est noté sur la fiche "
+              "d'intervention."),
+    "batteries": ("Batteries",
+              "L'état et la date de pose des batteries sont relevés à "
+              "chaque visite. Des batteries en fin de vie sont signalées "
+              "par écrit ; leur remplacement se fait {pieces_batteries}."),
+    "documents_client": ("Documents du Client",
+              "Le Client retire les agrafes et trombones avant de "
+              "numériser. Le Prestataire ne lit pas le contenu des "
+              "documents et ne garde aucune copie."),
+    "donnees_sauvegardes": ("Données et sauvegardes",
+              "Le Client garde une sauvegarde à jour de ses données. "
+              "Avant un travail qui peut toucher aux données, le "
+              "Prestataire prévient le Client et attend son accord "
+              "écrit."),
+    "acces_distance": ("Accès et prise en main à distance",
+              "La prise en main à distance se fait seulement avec "
+              "l'accord du Client, pour le temps de l'intervention. "
+              "Les mots de passe restent la propriété du Client."),
+    "images_enregistrees": ("Images enregistrées",
+              "Le Client décide de l'usage des caméras et en reste "
+              "responsable. Le Prestataire regarde les images seulement "
+              "pour les réglages et les tests ; il ne copie et ne "
+              "transmet aucune image sans demande écrite du Client.\n"
+              "Durée de conservation demandée par le Client : "
+              "{conservation_jours} jours."),
+    "mots_de_passe": ("Mots de passe et accès à distance",
+              "Les mots de passe d'usine sont changés et les accès "
+              "administrateur remis au Client. L'accès à distance du "
+              "Prestataire est ouvert seulement avec l'accord du Client "
+              "et fermé à la fin du contrat."),
+    "limite_service": ("Limite du service",
+              "Le système aide à la surveillance, mais ne garantit pas "
+              "l'absence de vol ou d'incident. Le Prestataire ne "
+              "surveille pas les images en direct. Entre deux visites, "
+              "le Client vérifie régulièrement que les caméras "
+              "s'affichent et que l'enregistrement fonctionne."),
+    "non_couvert": ("Ce qui n'est pas couvert",
+              "Ces cas sont facturés à part, après un devis accepté :\n"
+              "• accident, foudre, incendie, dégât des eaux ou problème "
+              "électrique ;\n"
+              "• mauvaise utilisation, négligence, ou déplacement de "
+              "l'équipement sans accord ;\n"
+              "• réparation faite par une autre société ;\n"
+              "• fournitures non prévues par le fabricant ;{exclusions}\n"
+              "• équipement qui n'est pas dans {annexe:equipements}.\n"
+              "Tarif hors contrat : {tarif_hors_contrat} F CFA TTC par "
+              "heure, plus le déplacement."),
+    "panne_longue": ("Équipement en panne longue ou hors service",
+              "Le Prestataire fait un diagnostic et remet un rapport "
+              "qui explique la panne et les solutions.\n"
+              "Équipement de remplacement pendant la réparation : "
+              "{remplacement}. Il reste la propriété du Prestataire.\n"
+              "Le remplacement définitif est à la charge du Client, "
+              "après un devis accepté."),
+    "obligations_client": ("Obligations du Client",
+              "• Donner les informations utiles et l'accès aux "
+              "équipements. Un déplacement inutile, par manque d'accès, "
+              "peut être facturé.\n"
+              "• Utiliser les équipements selon les consignes du "
+              "fabricant, avec une prise de terre et loin de la "
+              "chaleur.\n"
+              "• Ne pas modifier les réglages, et signaler tout "
+              "problème sans attendre."),
+    "obligations_prestataire": ("Obligations du Prestataire",
+              "• Faire le travail dans les règles de l'art, avec un "
+              "personnel compétent.\n"
+              "• Respecter la loi et déclarer son personnel.\n"
+              "• Présenter le planning des visites et noter les "
+              "anomalies constatées."),
+    "prix": ("Prix",
+              "Le prix est de {prix_ttc} F CFA TTC {periode_prix} "
+              "({prix_lettres}). Le détail est dans {annexe:prix}.\n"
+              "Le prix peut être révisé chaque année, à la hausse ou à "
+              "la baisse, si les deux parties sont d'accord. La partie "
+              "qui le demande explique ses raisons. Sans accord, le "
+              "contrat prend fin sans indemnité."),
+    "paiement": ("Paiement",
+              "{paiement}\n"
+              "Les frais supplémentaires acceptés sont facturés à part."),
+    "duree_renouvellement": ("Durée et renouvellement",
+              "Le contrat dure {duree}. Il commence le {debut} et se "
+              "termine le {fin}.\n"
+              "Il se renouvelle ensuite chaque année, sans dépasser "
+              "{duree_max} au total.\n"
+              "Pour ne pas le renouveler, une partie prévient l'autre "
+              "{preavis} avant la fin (au plus tard le "
+              "{preavis_limite}), par lettre recommandée avec accusé de "
+              "réception ou par lettre remise contre signature."),
+    "resiliation": ("Résiliation",
+              "Une partie peut résilier le contrat si l'autre ne "
+              "respecte pas ses obligations, en cas de faute grave, ou "
+              "si une procédure collective est ouverte contre le "
+              "Prestataire.\n"
+              "La partie qui se plaint envoie d'abord une mise en "
+              "demeure qui explique les faits. La résiliation prend "
+              "effet quinze (15) jours après, sauf cas de force majeure "
+              "prouvé dans ce délai.\n"
+              "La résiliation se fait sans indemnité. Chaque partie "
+              "garde le droit de demander réparation."),
+    "force_majeure": ("Force majeure",
+              "Le Prestataire n'est pas responsable d'un retard ou d'un "
+              "empêchement dû à un cas de force majeure ou à un conflit "
+              "social. Une grève de son propre personnel ou le départ "
+              "d'un agent ne sont pas des cas de force majeure."),
+    "responsabilite": ("Responsabilité et assurance",
+              "Le Prestataire répond des dommages causés par son "
+              "personnel pendant les interventions, envers le Client et "
+              "envers les tiers. Une assurance de responsabilité civile, "
+              "souscrite auprès d'une compagnie solvable, couvre ces "
+              "dommages."),
+    "confidentialite": ("Confidentialité",
+              "Les documents et les informations échangés pendant le "
+              "contrat sont confidentiels. Le Prestataire ne les "
+              "communique à personne et fait respecter cette règle par "
+              "son personnel."),
+    "cession": ("Cession et sous-traitance",
+              "Le Prestataire ne peut transférer ses droits ou ses "
+              "obligations, en tout ou en partie, sans l'accord écrit "
+              "du Client."),
+    "modification": ("Modification",
+              "Toute modification du contrat se fait par un avenant "
+              "signé par les deux parties."),
+    "droit_litiges": ("Droit applicable et litiges",
+              "Le contrat suit le droit ivoirien. Les parties cherchent "
+              "d'abord un accord amiable. Sans accord, le litige est "
+              "porté devant le tribunal de commerce compétent."),
+    "documents_contrat": ("Documents du contrat",
+              "Les annexes font partie du contrat et ont la même valeur. "
+              "En cas de contradiction, {annexe:service} (niveau de "
+              "service) passe avant les autres articles.\n"
+              "Chaque partie choisit son siège comme adresse pour tout "
+              "ce qui concerne le contrat."),
+    # Location avec forfait de copies.
+    "objet_location": ("Objet",
+              "Le Prestataire loue au Client le photocopieur décrit "
+              "dans {annexe:equipements}, l'installe, l'entretient et "
+              "le dépanne pendant toute la durée du contrat."),
+    "livraison": ("Livraison et mise en service",
+              "Le prix comprend la livraison, l'installation, la "
+              "configuration, l'ajout des utilisateurs, la formation et "
+              "le test de bon fonctionnement.\n"
+              "Un procès-verbal de mise en service, signé par les deux "
+              "parties, donne la date et les compteurs de départ."),
+    "propriete": ("Propriété du matériel",
+              "Le photocopieur reste la propriété exclusive du "
+              "Prestataire. Le Client ne peut ni le vendre, ni le "
+              "prêter, ni le déplacer sans accord écrit.\n"
+              "À la fin du contrat, le Client rend le photocopieur avec "
+              "ses accessoires. L'usure normale est acceptée."),
+    "forfait_compteurs": ("Forfait de copies et compteurs",
+              "Le forfait est de {forfait_copies} copies par mois, tous "
+              "formats confondus, en noir et en couleur.\n"
+              "Les compteurs sont relevés chaque {frequence_releve} sur "
+              "une fiche signée par les deux parties.\n"
+              "Les copies au-delà du forfait sont facturées aux prix de "
+              "{annexe:prix}. Les copies non utilisées {report_copies}."),
+    "entretien_location": ("Entretien et dépannage",
+              "Entretien préventif : {visites_par_an} visites par an, "
+              "selon un planning accepté par les deux parties.\n"
+              "Dépannage : aide par téléphone, puis intervention sur "
+              "place dans les délais de {annexe:service}.\n"
+              "Les pièces, les toners, la main-d'œuvre et les "
+              "déplacements sont compris. Le papier {papier}."),
+    "horaires": ("Horaires",
+              "Les interventions ont lieu du lundi au vendredi, "
+              "{horaires}. Les deux parties peuvent convenir par écrit "
+              "d'un autre moment."),
+    "hors_service_location": ("Photocopieur hors service",
+              "Si le photocopieur ne peut plus être réparé, le "
+              "Prestataire le remplace par un modèle équivalent "
+              "{remplacement}, sans frais pour le Client."),
+    "obligations_client_location": ("Obligations du Client",
+              "• Donner les informations utiles et l'accès au "
+              "photocopieur.\n"
+              "• L'utiliser selon les consignes, avec une installation "
+              "électrique conforme et une prise de terre.\n"
+              "• Signaler sans attendre une panne, un vol ou un "
+              "dommage."),
+    "obligations_prestataire_location": ("Obligations du Prestataire",
+              "• Faire le travail dans les règles de l'art, avec un "
+              "personnel compétent.\n"
+              "• Respecter la loi et déclarer son personnel."),
+}
+_ARTICLES_MAINTENANCE = (
+    "objet", "equipements_sites", "prestations", "horaires_delais",
+    "demande_suivi", "pieces_consommables", "@specifiques", "non_couvert",
+    "panne_longue", "obligations_client", "obligations_prestataire",
+    "prix", "paiement", "duree_renouvellement", "resiliation",
+    "force_majeure", "responsabilite", "confidentialite", "cession",
+    "modification", "droit_litiges", "documents_contrat")
+_ARTICLES_LOCATION = (
+    "objet_location", "livraison", "propriete", "forfait_compteurs",
+    "entretien_location", "horaires", "demande_suivi",
+    "hors_service_location", "non_couvert",
+    "obligations_client_location", "obligations_prestataire_location",
+    "prix", "paiement", "duree_renouvellement", "resiliation",
+    "force_majeure", "responsabilite", "confidentialite", "cession",
+    "modification", "droit_litiges", "documents_contrat")
+ANNEXES_CONTRAT = {
+    "contrat_maintenance": (("equipements", "Équipements et sites"),
+                            ("service", "Niveau de service"),
+                            ("prix", "Prix"),
+                            ("planning", "Planning")),
+    "contrat_location": (("equipements", "Photocopieur"),
+                         ("service", "Niveau de service"),
+                         ("prix", "Prix")),
+}
+ETATS_CONTRAT = ("brouillon", "valide", "signe")
+
+
+def _types_equipements(d):
+    """types_equipements (liste) ou type_equipement (un seul), sans
+    doublon, ordre gardé. Inconnus rendus à part pour le signaler."""
+    bruts = d.get("types_equipements") or d.get("type_equipement") or []
+    if isinstance(bruts, str):
+        bruts = [b.strip() for b in re.split(r"[,;]", bruts) if b.strip()]
+    types, inconnus = [], []
+    for brut in bruts if isinstance(bruts, list) else []:
+        cle = _cle_registre(brut).replace(" ", "_")
+        cle = {"ordinateur_imprimante": "ordinateurs_imprimantes",
+               "ordinateurs_et_imprimantes": "ordinateurs_imprimantes",
+               "onduleur": "onduleurs", "scanner": "scanners",
+               "photocopieur": "photocopieurs", "copieur": "photocopieurs",
+               "copieurs": "photocopieurs",
+               "video": "videosurveillance"}.get(cle, cle)
+        if cle in TYPES_EQUIPEMENTS:
+            if cle not in types:
+                types.append(cle)
+        elif cle:
+            inconnus.append(str(brut))
+    return types, inconnus
+
+
+def _types_contrat(type_doc, d):
+    """Types du contrat ; une location porte toujours sur un photocopieur."""
+    if type_doc == "contrat_location":
+        return ["photocopieurs"]
+    return _types_equipements(d)[0]
+
+
+def _entier_champ(d, cle, defaut=None):
+    valeur = d.get(cle, defaut)
+    if valeur in (None, "") or isinstance(valeur, bool):
+        return None
+    try:
+        return int(_decimal(valeur, cle))
+    except Erreur:
+        return None
+
+
+def _articles_bruts(type_doc, d):
+    """Articles du contrat : ceux des données s'ils existent (ids
+    stables, ordre de l'utilisateur), sinon générés depuis la base
+    commune + les variantes (communs une seule fois)."""
+    fournis = [] if d.get("_articles_generes") else [
+        a for a in d.get("articles") or [] if isinstance(a, dict)]
+    if fournis:
+        articles = []
+        for i, a in enumerate(fournis, 1):
+            id_ = _texte(a.get("id")) or f"article-{i}"
+            articles.append({"id": id_, "titre": _texte(a.get("titre")),
+                             "texte": _texte(a.get("texte"))})
+        return articles
+    types = _types_contrat(type_doc, d)
+    if type_doc == "contrat_location":
+        ids = list(_ARTICLES_LOCATION)
+    else:
+        ids = []
+        for id_ in _ARTICLES_MAINTENANCE:
+            if id_ == "@specifiques":
+                for type_eq in types:
+                    for spec in TYPES_EQUIPEMENTS[type_eq]["articles"]:
+                        if spec not in ids:
+                            ids.append(spec)
+            elif id_ not in ids:
+                ids.append(id_)
+    exclusions = []
+    for type_eq in types:
+        for exclusion in TYPES_EQUIPEMENTS[type_eq]["exclusions"]:
+            if exclusion not in exclusions:
+                exclusions.append(exclusion)
+    articles = []
+    for id_ in ids:
+        titre, texte = _ARTICLES[id_]
+        if id_ == "non_couvert" and exclusions:
+            texte = texte.replace(
+                "{exclusions}",
+                "".join(f"\n• {e} ;" for e in exclusions))
+        else:
+            texte = texte.replace("{exclusions}", "")
+        articles.append({"id": id_, "titre": titre, "texte": texte})
+    return articles
+
+
+_CHOIX_TEXTES = {
+    "pieces": {"comprises": "comprises dans le prix",
+               "compris": "comprises dans le prix",
+               "sur_devis": "sur devis accepté par le Client",
+               "non_comprises": "sur devis accepté par le Client"},
+    "consommables": {"compris": "compris dans le prix",
+                     "comprises": "compris dans le prix",
+                     "sur_devis": "sur devis accepté par le Client",
+                     "non_compris": "sur devis accepté par le Client"},
+    "remplacement": {"oui": "oui, sous {delai_remplacement}",
+                     "non": "non",
+                     "accord": "selon accord séparé",
+                     "selon_accord": "selon accord séparé"},
+}
+
+
+def _choix_texte(d, cle, defaut=""):
+    valeur = _texte(d.get(cle))
+    if not valeur:
+        return defaut
+    return _CHOIX_TEXTES.get(cle, {}).get(
+        _cle_registre(valeur).replace(" ", "_"), valeur)
+
+
+_PAS_PAIEMENT = {"annuel": 12, "semestriel": 6, "trimestriel": 3,
+                 "mensuel": 1}
+_LIBELLES_PAIEMENT = {"annuel": "Une fois par an",
+                      "semestriel": "Deux fois par an",
+                      "trimestriel": "Chaque trimestre",
+                      "mensuel": "Chaque mois"}
+
+
+def _genre_paiement(d):
+    cle = _cle_registre(d.get("paiement") or "").replace(" ", "_")
+    cle = {"une_fois_par_an": "annuel", "deux_fois_par_an": "semestriel",
+           "en_echeances": "echeances"}.get(cle, cle)
+    if cle in _PAS_PAIEMENT or cle == "echeances":
+        return cle
+    return "echeances" if not cle and _entier_champ(
+        d, "nombre_echeances") else ""
+
+
+def _libelle_paiement(d):
+    genre = _genre_paiement(d)
+    if genre == "echeances":
+        nombre = _entier_champ(d, "nombre_echeances") or 1
+        return f"{nombre} échéance" + ("s" if nombre > 1 else "")
+    return _LIBELLES_PAIEMENT.get(genre) or _texte(d.get("paiement"))
+
+
+def _total_contrat(type_doc, d, calcule):
+    """Total dû sur toute la durée : le prix d'une maintenance est « par
+    an », celui d'une location couvre déjà toute la durée."""
+    duree = _entier_champ(d, "duree_mois") or 12
+    if type_doc == "contrat_maintenance" and duree > 12:
+        return arrondir_franc(
+            decimal.Decimal(calcule["total_ttc"]) * duree / 12)
+    return calcule["total_ttc"]
+
+
+def _plan_echeances(type_doc, d, calcule, debut):
+    """Échéances du contrat, aux mêmes moments que l'article Paiement :
+    annuel au début de l'année, le reste à la fin de chaque période.
+    Paiement écrit librement : aucune date inventée."""
+    genre = _genre_paiement(d)
+    if not calcule or not genre:
+        return []
+    duree = _entier_champ(d, "duree_mois") or 12
+    total = _total_contrat(type_doc, d, calcule)
+    if genre == "echeances":
+        nombre = max(1, _entier_champ(d, "nombre_echeances") or 1)
+        return echeances(total, nombre, debut=debut,
+                         intervalle_mois=max(1, duree // nombre))
+    pas = _PAS_PAIEMENT[genre]
+    plan = echeances(total, max(1, -(-duree // pas)))
+    for i, echeance in enumerate(plan):
+        if debut is not None:
+            echeance["date"] = (
+                ajouter_mois(debut, 12 * i) if genre == "annuel" else
+                fin_contrat(debut, min(duree, pas * (i + 1)))).isoformat()
+    return plan
+
+
+def _contexte_articles(type_doc, d, ctx, calcule, debut, fin, numero):
+    """Valeurs reprises dans les articles depuis les champs uniques.
+    Champ absent : crochet visible « [à compléter : …] », jamais une
+    valeur inventée ; la validation le bloque."""
+    types = _types_contrat(type_doc, d)
+    manquants = []
+
+    def champ(cle, valeur, libelle):
+        if valeur in (None, ""):
+            manquants.append({"champ": cle,
+                              "message": f"{libelle} manquant"})
+            return f"[à compléter : {libelle}]"
+        return str(valeur)
+
+    visites = _entier_champ(d, "visites_par_an")
+    duree = _entier_champ(d, "duree_mois")
+    duree_max = _entier_champ(d, "duree_max_mois")
+    preavis = _entier_champ(d, "preavis_mois")
+    horaires = d.get("horaires")
+    if isinstance(horaires, dict):
+        horaires = " et ".join(
+            f"de {_texte(horaires.get(k))}" for k in ("matin", "apres_midi")
+            if _texte(horaires.get(k)))
+    horaires = _texte(horaires)
+    if horaires and not horaires.startswith("de "):
+        horaires = "de " + horaires
+    nombre_ech = _entier_champ(d, "nombre_echeances")
+    total_ttc = calcule["total_ttc"] if calcule else None
+    genre_paiement = _genre_paiement(d)
+    if genre_paiement == "annuel":
+        paiement = ("Le prix est payé une fois par an, à la date "
+                    "d'effet du contrat."
+                    if type_doc == "contrat_maintenance"
+                    and (duree or 12) <= 12 else
+                    "Le prix est payé une fois par an, à la date d'effet "
+                    "du contrat puis à chaque date anniversaire.")
+    elif genre_paiement == "semestriel":
+        paiement = ("Le prix est payé en deux fois par an, à la fin de "
+                    "chaque semestre, après le rapport de visite.")
+    elif genre_paiement == "trimestriel":
+        paiement = "Le prix est payé à la fin de chaque trimestre."
+    elif genre_paiement == "mensuel":
+        paiement = "Le prix est payé à la fin de chaque mois."
+    elif genre_paiement == "echeances":
+        nombre_ech = nombre_ech or 1
+        if nombre_ech == 1:
+            paiement = "Le prix est payé en une fois, à la date d'effet."
+        elif duree == nombre_ech * 12:
+            paiement = (
+                f"Le prix est payé en {nombre_en_lettres(nombre_ech)} "
+                f"({nombre_ech}) échéances : la première à la date "
+                "d'effet, les suivantes dans les trente (30) jours "
+                "après chaque date anniversaire.")
+        else:
+            paiement = (
+                f"Le prix est payé en {nombre_en_lettres(nombre_ech)} "
+                f"({nombre_ech}) échéances, aux dates du tableau de "
+                "l'annexe « Prix ».")
+    else:
+        paiement = _texte(d.get("paiement"))
+    objet = ""
+    if types:
+        objet = TYPES_EQUIPEMENTS[types[0]]["objet"] if len(types) == 1 \
+            else ("l'entretien, le dépannage et l'assistance technique "
+                  "des équipements du Client (" + ", ".join(
+                      TYPES_EQUIPEMENTS[t]["libelle"] for t in types)
+                  + "), pour les garder en bon état de fonctionnement")
+    valeurs = {
+        "client": champ("client.nom", _client_nom(d), "nom du client"),
+        "reference": numero or "[à compléter : référence]",
+        "types_equipements": ", ".join(
+            TYPES_EQUIPEMENTS[t]["libelle"] for t in types)
+            or champ("types_equipements", "", "type d'équipement"),
+        "objet": objet or champ("types_equipements", "",
+                                "type d'équipement"),
+        "visites_par_an": champ("visites_par_an", visites,
+                                "visites par an"),
+        "horaires": champ("horaires", horaires, "horaires"),
+        "pieces": champ("pieces", _choix_texte(d, "pieces"),
+                        "pièces comprises ou sur devis"),
+        "pieces_batteries": _choix_texte(d, "pieces")
+            or "[à compléter : pièces comprises ou sur devis]",
+        "consommables": champ("consommables",
+                              _choix_texte(d, "consommables"),
+                              "consommables compris ou sur devis"),
+        "remplacement": champ(
+            "remplacement",
+            _choix_texte(d, "remplacement").replace(
+                "{delai_remplacement}",
+                _texte(d.get("delai_remplacement")) or "48 heures"),
+            "équipement de remplacement"),
+        "duree": champ("duree_mois",
+                       duree_mois_texte(duree) if duree else "",
+                       "durée du contrat"),
+        "duree_max": champ("duree_max_mois",
+                           duree_mois_texte(duree_max) if duree_max else "",
+                           "durée maximale"),
+        "preavis": champ("preavis_mois",
+                         duree_mois_texte(preavis) if preavis else "",
+                         "préavis"),
+        "debut": champ("debut", date_fr(debut), "date de début"),
+        "fin": date_fr(fin) or "[à compléter : date de fin]",
+        "preavis_limite": date_fr(
+            preavis_limite(debut, duree, preavis))
+            if debut and duree and preavis else
+            "[à compléter : date limite de préavis]",
+        "paiement": champ("paiement", paiement, "mode de paiement"),
+        "periode_prix": "par an" if type_doc == "contrat_maintenance"
+                        and (duree or 12) >= 12
+                        else f"pour {duree_mois_texte(duree)}" if duree
+                        else "pour la durée du contrat",
+        "prix_ht": formater_montant(calcule["total_ht"]) if calcule
+                   else "[à compléter : prix HT]",
+        "prix_ttc": formater_montant(total_ttc) if calcule
+                    else "[à compléter : prix TTC]",
+        "prix_lettres": montant_en_lettres(total_ttc) if calcule
+                        else "[à compléter : montant en lettres]",
+        "tarif_hors_contrat": champ(
+            "tarif_hors_contrat",
+            formater_montant(_entier_champ(d, "tarif_hors_contrat"))
+            if _entier_champ(d, "tarif_hors_contrat") is not None else "",
+            "tarif hors contrat"),
+        "forfait_copies": champ(
+            "forfait_copies_mois",
+            formater_montant(_entier_champ(d, "forfait_copies_mois"))
+            if _entier_champ(d, "forfait_copies_mois") is not None else "",
+            "forfait de copies par mois"),
+        "frequence_releve": _texte(d.get("frequence_releve")) or "mois",
+        "report_copies": "sont reportées au mois suivant"
+                         if d.get("report_copies") else "ne sont pas "
+                         "reportées",
+        "papier": "est compris" if d.get("papier_compris")
+                  else "n'est pas compris",
+        "exclusions": "".join(
+            f"\n• {e} ;" for t in types
+            for e in TYPES_EQUIPEMENTS[t]["exclusions"]),
+        "conservation_jours": champ(
+            "conservation_jours", _entier_champ(d, "conservation_jours"),
+            "durée de conservation des images (jours)"),
+    }
+    # Le champ conservation ne concerne que la vidéosurveillance.
+    if "videosurveillance" not in types:
+        manquants = [m for m in manquants
+                     if m["champ"] != "conservation_jours"]
+    if type_doc == "contrat_maintenance":
+        manquants = [m for m in manquants
+                     if m["champ"] != "forfait_copies_mois"]
+    else:  # location : ni pièces/consommables en choix, ni type requis
+        manquants = [m for m in manquants if m["champ"] not in
+                     ("pieces", "consommables", "types_equipements")]
+    return valeurs, manquants
+
+
+_RE_RENVOI = re.compile(r"\{(article|annexe):([a-z0-9_-]+)\}")
+
+
+def _texte_renvoi(m, rang):
+    """« l'annexe 2 » dans la phrase, « L'annexe 2 » en début de phrase ;
+    un « l' » déjà écrit devant le renvoi n'est pas doublé."""
+    avant = m.string[:m.start()]
+    mot = f"{m.group(1)} {rang}"
+    if avant.endswith(("l'", "l’", "L'", "L’")):
+        return mot
+    debut = not avant.strip() or re.search(r"(?:\n|[.!?•]\s*)$", avant)
+    return ("L'" if debut else "l'") + mot
+_RE_CHAMP_ARTICLE = re.compile(r"\{([a-z_]+)\}")
+
+
+def _resoudre_articles(type_doc, bruts, valeurs):
+    """Numérote les articles et résout renvois et champs. Rend
+    (articles affichés, problèmes de renvoi/champ)."""
+    rangs = {a["id"]: i for i, a in enumerate(bruts, 1)}
+    annexes = {id_: i for i, (id_, _t) in
+               enumerate(ANNEXES_CONTRAT.get(type_doc, ()), 1)}
+    problemes = []
+
+    def renvoi(m):
+        genre, id_ = m.group(1), m.group(2)
+        table = rangs if genre == "article" else annexes
+        if id_ in table:
+            return _texte_renvoi(m, table[id_])
+        problemes.append({
+            "champ": "articles",
+            "message": f"Renvoi vers {genre} « {id_} » retiré ou "
+                       "inconnu : corrige le renvoi ou remets l'article."})
+        return f"[{genre} introuvable : {id_}]"
+
+    def champ_article(m):
+        cle = m.group(1)
+        if cle in valeurs:
+            return valeurs[cle]
+        problemes.append({
+            "champ": "articles",
+            "message": f"Champ inconnu dans un article : {{{cle}}}."})
+        return m.group(0)
+
+    articles = []
+    for i, a in enumerate(bruts, 1):
+        texte = _RE_CHAMP_ARTICLE.sub(
+            champ_article, _RE_RENVOI.sub(renvoi, a["texte"]))
+        titre = _RE_CHAMP_ARTICLE.sub(
+            champ_article, _RE_RENVOI.sub(renvoi, a["titre"]))
+        articles.append({"id": a["id"],
+                         "titre": f"Article {i}. {titre}" if titre
+                                  else f"Article {i}.",
+                         "texte": texte})
+    return articles, problemes
+
+
+def _partie_texte(partie, defauts):
+    lignes = []
+    for cle in ("nom", "forme", "adresse", "rc", "compte", "telephone",
+                "email", "representant"):
+        valeur = _texte((partie or {}).get(cle)) or defauts.get(cle, "")
+        if valeur:
+            lignes.append(("Représenté par " + valeur)
+                          if cle == "representant" else valeur)
+    return "\n".join(lignes)
+
+
+def _equipements_lignes(d):
+    lignes = []
+    for i, e in enumerate(d.get("equipements") or [], 1):
+        if not isinstance(e, dict):
+            continue
+        type_eq = _texte(e.get("type"))
+        lignes.append({
+            "numero": i, "equipement": _appareil_nom(e),
+            "type": TYPES_EQUIPEMENTS.get(type_eq, {}).get(
+                "libelle", type_eq),
+            "serie": _texte(e.get("serie")), "site": _texte(e.get("site")),
+            "annee": _texte(e.get("annee")),
+            "puissance": _texte(e.get("puissance")),
+            "batteries": _texte(e.get("batteries")),
+            "compteur": _texte(e.get("compteur")),
+            "utilisateur": _texte(e.get("utilisateur")),
+            "emplacement": _texte(e.get("emplacement")),
+            "quantite": e.get("quantite", 1)})
+    return lignes
+
+
+def _lignes_prix(d, ctx):
+    """Lignes de prix calculées par calculer_devis (visites × quantité
+    × prix unitaire pour les contrats). Tolérant en aperçu/vierge."""
+    if ctx["vierge"]:
+        return None, [{"designation": "", "zone": "", "visites_par_an": "",
+                       "quantite": "", "prix_unitaire": "",
+                       "total_ht": ""} for _ in range(4)]
+    calcule = None
+    try:
+        calcule = calculer_devis(d.get("lignes") or [], d.get("tva_pct", 18))
+    except Erreur:
+        if not ctx.get("apercu"):
+            raise
+    brutes = calcule["lignes"] if calcule else [
+        {**l, "total_ht": ""} for l in d.get("lignes") or []
+        if isinstance(l, dict)]
+    lignes = []
+    for ligne in brutes:
+        designation = [(_texte(ligne.get("designation")), "gras")]
+        if _texte(ligne.get("detail")):
+            designation.append((_texte(ligne["detail"]), "gris"))
+        lignes.append({
+            "designation": designation, "zone": _texte(ligne.get("zone")),
+            "visites_par_an": ligne.get("visites_par_an",
+                                        ligne.get("visites", "")),
+            "quantite": ligne.get("quantite", ""),
+            "prix_unitaire": ligne.get("prix_unitaire", ""),
+            "total_ht": ligne.get("total_ht", "")})
+    return calcule, lignes
+
+
+def _preparer_contrat(type_doc, d, ctx):
+    vierge = ctx["vierge"]
+    date_doc = None if vierge else _date_ou_none(
+        d.get("debut") or d.get("date"), "date de début du contrat", ctx)
+    duree = _entier_champ(d, "duree_mois")
+    fin = fin_contrat(date_doc, duree) if date_doc and duree else None
+    calcule, lignes = _lignes_prix(d, ctx)
+    valeurs_art, manquants = _contexte_articles(
+        type_doc, d, ctx, calcule, date_doc, fin, ctx.get("numero"))
+    bruts = _articles_bruts(type_doc, {} if vierge else d)
+    articles, problemes_renvois = _resoudre_articles(
+        type_doc, bruts, valeurs_art)
+    types = _types_contrat(type_doc, d)
+    equipements = _equipements_lignes(d)
+    if vierge:
+        equipements = [{"numero": i, "equipement": "", "type": "",
+                        "serie": "", "site": "", "annee": "",
+                        "puissance": "", "batteries": "", "compteur": "",
+                        "utilisateur": "", "emplacement": "",
+                        "quantite": ""} for i in range(1, 6)]
+    sites = d.get("sites") or []
+    sites_texte = ", ".join(
+        _texte(s.get("nom") or s.get("ville")) if isinstance(s, dict)
+        else _texte(s) for s in sites if _texte(
+            s.get("nom") if isinstance(s, dict) else s))
+    if not sites_texte:
+        sites_texte = ", ".join(sorted({
+            e["site"] for e in equipements if e["site"]}))
+    quantite_eq = sum(_entier_champ(e, "quantite", 1) or 1
+                      for e in d.get("equipements") or []
+                      if isinstance(e, dict))
+    equipements_resume = ""
+    if quantite_eq:
+        equipements_resume = f"{quantite_eq} " + (
+            ", ".join(TYPES_EQUIPEMENTS[t]["libelle"] for t in types)
+            or "équipement(s)")
+    normaliser_donnees(d)
+    lignes_delais = [{"lieu": _texte(x.get("lieu")),
+                      "delai": _texte(x.get("delai"))}
+                     for x in d.get("delais") or [] if isinstance(x, dict)] \
+        or [{"lieu": lieu, "delai": ""} for lieu in
+            ("Abidjan", "Villes proches", "Autres villes")]
+    entretien = []
+    for type_eq in types or (["autre"] if vierge else []):
+        for travail in TYPES_EQUIPEMENTS[type_eq]["entretien"]:
+            entretien.append({
+                "numero": len(entretien) + 1,
+                "type": TYPES_EQUIPEMENTS[type_eq]["libelle"].capitalize(),
+                "travail": travail})
+    contacts = [{"niveau": _texte(c.get("niveau")),
+                 "quand": _texte(c.get("quand")),
+                 "contact": _texte(c.get("contact")),
+                 "telephone": _texte(c.get("telephone")
+                                     or c.get("email"))}
+                for c in d.get("contacts") or []
+                if isinstance(c, dict)]
+    # Échéances : fournies (contrôlées) ou calculées, somme exacte.
+    echeances_calculees = [] if vierge else _plan_echeances(
+        type_doc, d, calcule, date_doc)
+    echeances_affichees = []
+    fournies = [e for e in d.get("echeances") or []
+                if isinstance(e, dict) and not e.get("calculee")]
+    for i, e in enumerate(fournies or echeances_calculees, 1):
+        jour = None
+        if e.get("date"):
+            jour = _date_ou_none(e["date"], "date d'échéance", ctx)
+        echeances_affichees.append({
+            "numero": i, "date": date_fr(jour),
+            "montant": e.get("montant", "")})
+    visites = []
+    for v in d.get("visites") or []:
+        if not isinstance(v, dict):
+            continue
+        jour = _date_ou_none(v["date"], "date de visite", ctx) \
+            if v.get("date") else None
+        visites.append({"date": date_fr(jour) or _texte(v.get("periode")),
+                        "site": _texte(v.get("site")),
+                        "objet": _texte(v.get("objet"))})
+    reglages = ctx["reglages"]
+    client = d.get("client") if isinstance(d.get("client"), dict) else {}
+    prestataire = d.get("prestataire") \
+        if isinstance(d.get("prestataire"), dict) else {}
+    parties = [{
+        "client": _partie_texte(client, {}),
+        "prestataire": _partie_texte(prestataire, {
+            "nom": reglages["societe"]["nom"],
+            "adresse": reglages["societe"]["adresse"],
+            "rc": reglages["societe"]["rc"],
+            "compte": reglages["societe"]["compte"],
+            "telephone": reglages["societe"]["telephone"],
+            "email": reglages["service"]["email"],
+            "representant": reglages["responsable"]["nom"]}),
+    }]
+    equipement_loc = d.get("equipement") \
+        if isinstance(d.get("equipement"), dict) else {}
+    caracteristiques = [
+        {"caracteristique": libelle, "detail": _texte(
+            equipement_loc.get(cle))}
+        for cle, libelle in (
+            ("nom", "Marque et modèle"), ("serie", "N° de série"),
+            ("site", "Site"), ("fonctions", "Fonctions"),
+            ("formats", "Formats et couleur"), ("vitesse", "Vitesse"),
+            ("bacs", "Bacs papier"), ("accessoires", "Accessoires"),
+            ("compteurs_depart", "Compteurs au départ"))
+        if _texte(equipement_loc.get(cle)) or vierge]
+    prix_copies = []
+    brut_copies = d.get("prix_copies") or {}
+    if isinstance(brut_copies, dict):
+        for format_, prix in brut_copies.items():
+            if isinstance(prix, dict):
+                prix_copies.append({
+                    "format": _texte(format_),
+                    "noir": prix.get("noir", ""),
+                    "couleur": prix.get("couleur", "")})
+    elif isinstance(brut_copies, list):
+        prix_copies = [{"format": _texte(x.get("format")),
+                        "noir": x.get("noir", ""),
+                        "couleur": x.get("couleur", "")}
+                       for x in brut_copies if isinstance(x, dict)]
+    annexes = ANNEXES_CONTRAT[type_doc]
+    valeurs = {
+        "sous_titre": _texte(d.get("objet")) or (
+            "Entretien préventif, dépannage et assistance"
+            if type_doc == "contrat_maintenance" else
+            "Location de photocopieur avec forfait de copies"),
+        "reference": ctx.get("numero") or "",
+        "client": _client_nom(d),
+        "equipements_resume": equipements_resume,
+        "sites_resume": sites_texte,
+        "visites_info": (f"{valeurs_art['visites_par_an']} par an"
+                         if not vierge else ""),
+        "duree_info": duree_mois_texte(duree) if duree else "",
+        "prix_info": (f"{valeurs_art['prix_ttc']} F CFA TTC"
+                      if calcule else ""),
+        "paiement_info": _libelle_paiement(d),
+        "forfait_info": (f"{valeurs_art['forfait_copies']} copies par mois"
+                         if _entier_champ(d, "forfait_copies_mois")
+                         else ""),
+        "etat_info": {"brouillon": "Brouillon", "valide": "Validé",
+                      "signe": "Signé"}.get(
+                          _etat_contrat(d), ""),
+        "avenant_info": (f"Avenant au contrat {_texte(d.get('avenant_de'))}"
+                         if _texte(d.get("avenant_de")) else ""),
+        "fait_a": ("Fait en deux exemplaires originaux.\nÀ "
+                   + (_texte(d.get("lieu_signature")) or "Abidjan")
+                   + ", le " + (date_fr(_date_ou_none(
+                       d["date_signature"], "date de signature", ctx))
+                       if not vierge and d.get("date_signature")
+                       else "____ / ____ / ________")),
+    }
+    for i, (_id, titre) in enumerate(annexes, 1):
+        valeurs[f"annexe_{i}"] = f"Annexe {i}. {titre}"
+    validation = {"erreurs": [], "problemes": [], "avertissements": []}
+    if not vierge and not ctx.get("exemple"):
+        validation = valider_contrat(type_doc, d)
+    prepare = {
+        "valeurs": valeurs,
+        "listes": {"parties": parties, "articles": articles,
+                   "equipements": equipements, "delais": lignes_delais,
+                   "entretien": entretien, "contacts": contacts,
+                   "lignes": lignes, "echeances": echeances_affichees,
+                   "visites": visites,
+                   "caracteristiques": caracteristiques,
+                   "prix_copies": prix_copies},
+        "calcule": ({**calcule, "echeances": echeances_calculees,
+                     "debut": date_doc.isoformat() if date_doc else "",
+                     "fin": fin.isoformat() if fin else "",
+                     "preavis_limite": valeurs_art["preavis_limite"]}
+                    if calcule else None),
+        "date_doc": date_doc, "client_nom": _client_nom(d),
+        "validation": validation, "valeurs_articles": valeurs_art,
+        "problemes_renvois": problemes_renvois,
+        "champs_manquants": manquants,
+    }
+    return prepare
+
+
+def _preparer_contrat_maintenance(d, ctx):
+    return _preparer_contrat("contrat_maintenance", d, ctx)
+
+
+def _preparer_contrat_location(d, ctx):
+    return _preparer_contrat("contrat_location", d, ctx)
+
+
+def _preparer_devis_contrat(d, ctx):
+    """Devis de contrat : même moteur que le devis, lignes
+    visites × quantité × prix unitaire (calculer_devis)."""
+    prepare = _preparer_devis(d, ctx)
+    calcule, lignes = _lignes_prix(d, ctx)
+    prepare["listes"]["lignes"] = lignes
+    if calcule:
+        prepare["calcule"] = calcule
+    duree = _entier_champ(d, "duree_mois")
+    types, _ = _types_equipements(d)
+    prepare["valeurs"].update({
+        "duree_info": duree_mois_texte(duree) if duree else "",
+        "visites_info": (f"{_entier_champ(d, 'visites_par_an')} par an"
+                         if _entier_champ(d, "visites_par_an") else ""),
+        "types_info": ", ".join(TYPES_EQUIPEMENTS[t]["libelle"]
+                                for t in types),
+    })
+    compris = [_texte(x) for x in d.get("compris") or [] if _texte(x)]
+    sur_devis = [_texte(x) for x in d.get("sur_devis") or [] if _texte(x)]
+    if not compris and not ctx["vierge"]:
+        compris = ["Visites d'entretien préventif",
+                   "Dépannage et main-d'œuvre", "Mises à jour et réglages",
+                   "Déplacements prévus au contrat"]
+        if _choix_texte(d, "pieces").startswith("comprises"):
+            compris.append("Pièces de rechange")
+        if _choix_texte(d, "consommables").startswith("compris"):
+            compris.append("Consommables et kits d'entretien")
+    if not sur_devis and not ctx["vierge"]:
+        sur_devis = ["Interventions les jours fériés",
+                     "Équipements hors de la liste"]
+        if not _choix_texte(d, "pieces").startswith("comprises"):
+            sur_devis.insert(0, "Pièces de rechange")
+        if not _choix_texte(d, "consommables").startswith("compris"):
+            sur_devis.insert(1, "Consommables et kits d'entretien")
+    prepare["listes"]["compris"] = compris
+    prepare["listes"]["sur_devis"] = sur_devis
+    prepare["validation"] = {"erreurs": [], "problemes": [], "avertissements": []} \
+        if ctx["vierge"] or ctx.get("exemple") \
+        else valider_contrat("devis_contrat", d)
+    return prepare
+
+
+_MOIS_COURTS = ("Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil",
+                "Aoû", "Sep", "Oct", "Nov", "Déc")
+
+
+def _site_mois(site):
+    """12 cellules mois d'un site de planning : champ mois
+    {1: "3", 4: "4-5"} ou mois_1…mois_12, ou visites datées."""
+    cellules = [""] * 12
+    mois = site.get("mois") if isinstance(site.get("mois"), dict) else {}
+    for i in range(12):
+        valeur = mois.get(str(i + 1), mois.get(i + 1,
+                                               site.get(f"mois_{i + 1}")))
+        if valeur not in (None, ""):
+            cellules[i] = _texte(valeur)
+    for visite in site.get("visites") or []:
+        if not isinstance(visite, dict):
+            continue
+        jour = None
+        if visite.get("date"):
+            try:
+                jour = analyser_date(visite["date"], "date de visite")
+            except Erreur:
+                jour = None
+        if jour:
+            texte = str(jour.day)
+            rang = jour.month - 1
+        elif visite.get("mois"):
+            rang = int(visite["mois"]) - 1
+            texte = _texte(visite.get("jour") or visite.get("periode"))
+        else:
+            continue
+        if 0 <= rang < 12 and texte:
+            cellules[rang] = (cellules[rang] + ", " + texte).strip(", ") \
+                if cellules[rang] else texte
+    return cellules
+
+
+def _nombre_visites(cellules):
+    """« 4 » ou « 8-12 » = une visite ; « 3, 17 » = deux."""
+    return sum(len([m for m in re.split(r"[,;]", c) if m.strip()])
+               for c in cellules if c)
+
+
+def _preparer_planning(d, ctx):
+    vierge = ctx["vierge"]
+    annee = _entier_champ(d, "annee") or (
+        analyser_date(d["date"], "date").year if d.get("date")
+        and not vierge else datetime.date.today().year)
+    date_doc = datetime.date(annee, 1, 1)
+    normaliser_donnees(d)
+    lignes, total_visites, totaux_qte = [], 0, {}
+    for i, site in enumerate(d.get("sites") or [], 1):
+        if not isinstance(site, dict):
+            continue
+        cellules = _site_mois(site)
+        visites = _nombre_visites(cellules)
+        total_visites += visites
+        quantites = _quantites_site(site)
+        for cle, valeur in quantites.items():
+            totaux_qte[cle] = totaux_qte.get(cle, 0) + valeur
+        ligne = {"numero": i, "zone": _texte(site.get("zone")),
+                 "site": _texte(site.get("nom") or site.get("site")),
+                 "equipements": " · ".join(
+                     f"{cle}\u00a0{valeur}" for cle, valeur in quantites.items())
+                     or _texte(site.get("quantites")),
+                 "visites": visites}
+        for rang, cellule in enumerate(cellules, 1):
+            ligne[f"mois_{rang}"] = cellule
+        lignes.append(ligne)
+    if vierge:
+        lignes = [{"numero": i, "zone": "", "site": "", "equipements": "",
+                   "visites": "",
+                   **{f"mois_{r}": "" for r in range(1, 13)}}
+                  for i in range(1, 6)]
+    elif lignes:
+        total = {"numero": "", "zone": "", "site": "Total",
+                 "equipements": " · ".join(
+                     f"{cle}\u00a0{valeur}" for cle, valeur in totaux_qte.items()),
+                 "visites": total_visites}
+        for rang in range(1, 13):
+            total[f"mois_{rang}"] = ""
+        lignes.append(total)
+    notes = [{"travail": _texte(d.get("travail")) or (
+                  "Contrôle avant intervention, nettoyage complet, "
+                  "réglages, mises à jour, réponse aux problèmes "
+                  "signalés, test de bon fonctionnement."),
+              "bilan": _texte(d.get("bilan")),
+              "a_savoir": _texte(d.get("a_savoir")) or (
+                  "Les nombres sont les jours du mois. Une date peut "
+                  "changer, avec l'accord des deux parties.")}]
+    valeurs = {
+        "sous_titre": _texte(d.get("objet"))
+                      or f"Janvier à décembre {annee}",
+        "client": _client_nom(d), "contrat": _texte(d.get("contrat")),
+        "visites_info": (f"{_entier_champ(d, 'visites_par_an')} par an "
+                         "et par site"
+                         if _entier_champ(d, "visites_par_an") else ""),
+        "responsable": _texte(d.get("responsable"))
+                       or ctx["reglages"]["responsable"]["nom"],
+        "annee_info": str(annee),
+    }
+    return {"valeurs": valeurs,
+            "listes": {"sites": lignes, "notes": notes},
+            "calcule": {"annee": annee, "total_visites": total_visites,
+                        "quantites": totaux_qte},
+            "date_doc": date_doc, "client_nom": _client_nom(d),
+            "validation": {"erreurs": [], "problemes": [], "avertissements": []}
+            if vierge or ctx.get("exemple") else valider_planning(d),
+            "orientation": "paysage"}
+
+
+def _preparer_releve(d, ctx):
+    vierge = ctx["vierge"]
+    date_doc = None if vierge else _date_ou_none(
+        d.get("date") or d.get("date_releve"), "date du relevé", ctx)
+    compteurs, total_copies, problemes = [], 0, []
+    for c in d.get("compteurs") or []:
+        if not isinstance(c, dict):
+            continue
+        ancien = _entier_champ(c, "ancien")
+        nouveau = _entier_champ(c, "nouveau")
+        choix = _cle_registre(c.get("choix_compteur") or c.get("choix")
+                              or d.get("choix_compteur")
+                              or d.get("choix") or "").replace(" ", "_")
+        copies = ""
+        if ancien is not None and nouveau is not None:
+            if nouveau >= ancien:
+                copies = nouveau - ancien
+            elif choix in ("remplace", "compteur_remplace", "remis_a_zero",
+                           "remis_zero"):
+                # Compteur remplacé ou remis à zéro : les copies sont
+                # celles du nouveau compteur depuis zéro.
+                copies = nouveau
+            else:
+                problemes.append({
+                    "champ": f"compteurs.{len(compteurs)}.choix_compteur",
+                    "message": f"Compteur « {_texte(c.get('compteur'))} » : "
+                               "nouveau relevé plus petit que l'ancien. "
+                               "Choisis « Compteur remplacé » ou « Remis à "
+                               "zéro » (choix_compteur : remplace ou "
+                               "remis_a_zero)."})
+            total_copies += copies or 0
+        compteurs.append({"compteur": _texte(c.get("compteur")),
+                          "ancien": ancien if ancien is not None else "",
+                          "nouveau": nouveau if nouveau is not None else "",
+                          "copies": copies})
+    if vierge:
+        compteurs = [{"compteur": nom, "ancien": "", "nouveau": "",
+                      "copies": ""} for nom in
+                     ("Noir A4", "Couleur A4", "Noir A3", "Couleur A3")]
+    forfait = _entier_champ(d, "forfait_copies_mois",
+                            _entier_champ(d, "forfait"))
+    depassement = max(0, total_copies - forfait) \
+        if forfait is not None and compteurs and not vierge else ""
+    resume = [{"libelle": "Total des copies", "valeur": total_copies
+               if not vierge else ""}]
+    if forfait is not None or vierge:
+        resume.append({"libelle": "Forfait du mois",
+                       "valeur": forfait if forfait is not None else ""})
+        resume.append({"libelle": "Au-delà du forfait",
+                       "valeur": depassement})
+    equipement = d.get("equipement") \
+        if isinstance(d.get("equipement"), dict) else {}
+    valeurs = {
+        "sous_titre": _texte(d.get("objet")) or "Photocopieur en location",
+        "client": _client_nom(d), "date_releve": date_fr(date_doc),
+        "site": _texte(d.get("site")), "periode": _texte(d.get("periode")),
+        "contact": _contact_client(
+            d.get("client") if isinstance(d.get("client"), dict) else {}, d),
+        "contrat": _texte(d.get("contrat")),
+        "equipement_info": _appareil_nom(equipement)
+                           or _texte(d.get("equipement_nom")),
+        "serie": _texte(equipement.get("serie") or d.get("serie")),
+        "etat_info": _texte(d.get("etat_contrat") or d.get("etat")),
+        "observations": _texte(d.get("observations")),
+    }
+    etat = [{"etat": valeurs["etat_info"],
+             "detail": _texte(d.get("etat_detail"))}] \
+        if valeurs["etat_info"] or d.get("etat_detail") else []
+    return {"valeurs": valeurs,
+            "listes": {"compteurs": compteurs, "resume_releve": resume,
+                       "etat_releve": etat},
+            "calcule": {"total_copies": total_copies,
+                        "forfait": forfait, "depassement": depassement},
+            "date_doc": date_doc, "client_nom": _client_nom(d),
+            "validation": {"erreurs": problemes, "problemes": problemes, "avertissements": []}}
+
+
+# ── contrôles avant validation (lot 18-5 A §3) ─────────────────────────────
+def _problemes_crochets(donnees, chemin=""):
+    """Tout champ entre crochets restant, avec son chemin."""
+    problemes = []
+    if isinstance(donnees, dict):
+        for cle, valeur in donnees.items():
+            if cle in ("id", "_signature", "_cachet"):
+                continue
+            problemes += _problemes_crochets(
+                valeur, f"{chemin}.{cle}" if chemin else cle)
+    elif isinstance(donnees, list):
+        for i, valeur in enumerate(donnees):
+            problemes += _problemes_crochets(valeur, f"{chemin}.{i}")
+    elif isinstance(donnees, str) and re.search(r"\[[^\]]+\]", donnees):
+        problemes.append({
+            "champ": chemin,
+            "message": f"Champ entre crochets restant ({chemin}) : "
+                       f"« {donnees[:80]} »."})
+    return problemes
+
+
+def _feries_agenda():
+    """Jours fériés que l'utilisateur a notés dans l'agenda (« férié »
+    dans le titre) : dates exactes, et (mois, jour) s'ils reviennent
+    chaque année. Aucune liste de jours fériés dans le code."""
+    exacts, annuels = set(), set()
+    try:
+        import agenda as module_agenda
+        elements, _ = module_agenda._magasin_brut(dossier_donnees())
+        for element in elements:
+            if "ferie" not in _cle_registre(element.get("titre")):
+                continue
+            jour = datetime.date.fromisoformat(str(element["debut"])[:10])
+            if (element.get("repetition") or {}).get("frequence") == "annee":
+                annuels.add((jour.month, jour.day))
+            else:
+                exacts.add(jour)
+    except Exception:
+        return set(), set()          # simple avertissement : jamais bloquant
+    return exacts, annuels
+
+
+def _avertissements_visites(dates, jours_feries):
+    avertissements = []
+    feries, annuels = _feries_agenda()
+    for jour in jours_feries or []:
+        try:
+            feries.add(analyser_date(jour, "jour férié"))
+        except Erreur:
+            continue
+    for jour in dates:
+        if jour.weekday() == 6:
+            avertissements.append({
+                "champ": "visites",
+                "message": f"Visite un dimanche : {date_fr(jour)} "
+                           "(avertissement seulement)."})
+        if jour in feries or (jour.month, jour.day) in annuels:
+            avertissements.append({
+                "champ": "visites",
+                "message": f"Visite un jour férié noté : {date_fr(jour)} "
+                           "(avertissement seulement)."})
+    return avertissements
+
+
+def _dates_visites(d):
+    dates = []
+    for v in d.get("visites") or []:
+        if isinstance(v, dict) and v.get("date"):
+            try:
+                dates.append(analyser_date(v["date"], "date de visite"))
+            except Erreur:
+                continue
+    return dates
+
+
+def valider_contrat(type_doc, d):
+    """Contrôles du code avant de valider un contrat (ou un devis de
+    contrat) : rend {"problemes": [{champ, message}],
+    "avertissements": [...]}. Un problème bloque la validation ;
+    le brouillon s'enregistre toujours. Ne modifie rien."""
+    problemes, avertissements = [], []
+    d = normaliser_donnees(copy.deepcopy(d or {}))
+    problemes += _problemes_crochets(d)
+    types, inconnus = _types_equipements(d)
+    for inconnu in inconnus:
+        problemes.append({"champ": "types_equipements",
+                          "message": f"Type d'équipement inconnu : "
+                                     f"« {inconnu} » ({', '.join(TYPES_EQUIPEMENTS)})."})
+    etat = _etat_contrat(d)
+    if type_doc in ("contrat_maintenance", "contrat_location") \
+            and etat not in ETATS_CONTRAT:
+        problemes.append({"champ": "etat_contrat",
+                          "message": "État inconnu : brouillon, valide "
+                                     "ou signe."})
+    # Totaux : recalculés par calculer_devis, jamais crus sur parole.
+    calcule = None
+    lignes = [l for l in d.get("lignes") or [] if isinstance(l, dict)]
+    if lignes:
+        try:
+            calcule = calculer_devis(lignes, d.get("tva_pct", 18))
+        except Erreur as e:
+            problemes.append({"champ": "lignes", "message": str(e)})
+    if calcule:
+        for i, (brute, calculee) in enumerate(
+                zip(lignes, calcule["lignes"]), 1):
+            if brute.get("total_ht") not in (None, "") \
+                    and _entier_champ(brute, "total_ht") \
+                    != calculee["total_ht"]:
+                problemes.append({
+                    "champ": f"lignes.{i - 1}.total_ht",
+                    "message": f"Ligne {i} : total HT fourni "
+                               f"({brute['total_ht']}) différent du total "
+                               f"calculé ({calculee['total_ht']})."})
+        declares = (("total_ht_declare", calcule["total_ht"], "total HT"),
+                    ("montant_tva_declare", calcule["montant_tva"], "TVA"),
+                    ("prix_ttc_declare", calcule["total_ttc"], "total TTC"),
+                    ("prix_annuel_ttc", calcule["total_ttc"], "prix TTC"),
+                    ("prix_total_ttc", calcule["total_ttc"], "prix TTC"))
+        for cle, attendu, libelle in declares:
+            if d.get(cle) not in (None, "") \
+                    and _entier_champ(d, cle) != attendu:
+                problemes.append({
+                    "champ": cle,
+                    "message": f"Le {libelle} déclaré ({d[cle]}) ne "
+                               f"concorde pas avec le calcul ({attendu})."})
+        lettres = _texte(d.get("montant_lettres_declare"))
+        if lettres and _cle_registre(lettres) != _cle_registre(
+                montant_en_lettres(calcule["total_ttc"])):
+            problemes.append({
+                "champ": "montant_lettres_declare",
+                "message": "Le montant en lettres déclaré ne concorde "
+                           "pas avec le total TTC calculé : "
+                           + montant_en_lettres(calcule["total_ttc"])})
+        fournies = [e for e in d.get("echeances") or []
+                    if isinstance(e, dict) and not e.get("calculee")]
+        if fournies:
+            somme = sum(_entier_champ(e, "montant") or 0 for e in fournies)
+            attendu = _total_contrat(type_doc, d, calcule)
+            if somme != attendu:
+                problemes.append({
+                    "champ": "echeances",
+                    "message": f"Somme des échéances ({somme}) différente "
+                               f"du total TTC ({attendu}) : "
+                               "la dernière échéance reçoit la "
+                               "différence d'arrondi."})
+    if type_doc == "devis_contrat":
+        visites = _entier_champ(d, "visites_par_an")
+        for i, ligne in enumerate(lignes, 1):
+            lv = _entier_champ(ligne, "visites_par_an",
+                               _entier_champ(ligne, "visites"))
+            if visites and lv and lv != visites:
+                problemes.append({
+                    "champ": f"lignes.{i - 1}.visites_par_an",
+                    "message": f"Ligne {i} : {lv} visites par an, contre "
+                               f"{visites} dans le champ visites_par_an."})
+        return {"erreurs": problemes, "problemes": problemes,
+            "avertissements": avertissements}
+    # Contrats : champs essentiels (crochets visibles sinon).
+    debut = None
+    if d.get("debut") or d.get("date"):
+        try:
+            debut = analyser_date(d.get("debut") or d.get("date"), "début")
+        except Erreur as e:
+            problemes.append({"champ": "debut", "message": str(e)})
+    duree = _entier_champ(d, "duree_mois")
+    duree_max = _entier_champ(d, "duree_max_mois")
+    preavis = _entier_champ(d, "preavis_mois")
+    visites = _entier_champ(d, "visites_par_an")
+    fin = fin_contrat(debut, duree) if debut and duree else None
+    valeurs_art, manquants = _contexte_articles(
+        type_doc, d, {}, calcule, debut, fin, d.get("numero"))
+    for manquant in manquants:
+        if not any(p["champ"] == manquant["champ"] for p in problemes):
+            problemes.append(manquant)
+    if not lignes:
+        problemes.append({"champ": "lignes",
+                          "message": "Aucune ligne de prix (annexe prix)."})
+    if duree and duree_max and duree_max < duree:
+        problemes.append({"champ": "duree_max_mois",
+                          "message": "Durée maximale plus courte que la "
+                                     "durée du contrat."})
+    if duree and preavis and preavis > duree:
+        problemes.append({"champ": "preavis_mois",
+                          "message": "Préavis plus long que la durée du "
+                                     "contrat."})
+    if type_doc == "contrat_location" \
+            and _entier_champ(d, "forfait_copies_mois") is None:
+        problemes.append({"champ": "forfait_copies_mois",
+                          "message": "Forfait de copies par mois manquant."})
+    # Articles : ids uniques, renvois, visites écrites en toutes lettres
+    # chiffres dans un article modifié à la main.
+    bruts = _articles_bruts(type_doc, d)
+    ids = [a["id"] for a in bruts]
+    if len(set(ids)) != len(ids):
+        problemes.append({"champ": "articles",
+                          "message": "Deux articles portent le même "
+                                     "identifiant."})
+    _articles, problemes_renvois = _resoudre_articles(
+        type_doc, bruts, valeurs_art)
+    problemes += problemes_renvois
+    if visites:
+        for a in bruts:
+            for m in re.finditer(r"(\d+)\s*visites?\s+par an", a["texte"]):
+                if int(m.group(1)) != visites:
+                    problemes.append({
+                        "champ": "articles",
+                        "message": f"Article « {a['titre']} » : "
+                                   f"{m.group(1)} visites par an, contre "
+                                   f"{visites} dans le champ "
+                                   "visites_par_an."})
+        for i, ligne in enumerate(lignes, 1):
+            lv = _entier_champ(ligne, "visites_par_an",
+                               _entier_champ(ligne, "visites"))
+            if lv and lv != visites:
+                problemes.append({
+                    "champ": f"lignes.{i - 1}.visites_par_an",
+                    "message": f"Ligne de prix {i} : {lv} visites par "
+                               f"an, contre {visites} dans l'article "
+                               "des prestations."})
+    # Visites du planning joint : nombre par site, mois, durée.
+    visites_liste = [v for v in d.get("visites") or []
+                     if isinstance(v, dict)]
+    if visites and visites_liste:
+        par_site = {}
+        for v in visites_liste:
+            par_site[_texte(v.get("site"))] = \
+                par_site.get(_texte(v.get("site")), 0) + 1
+        annees = max(1, round((duree or 12) / 12))
+        for site, nombre in par_site.items():
+            # Planning de la première année seule, ou de toute la durée.
+            if nombre not in (visites, visites * annees):
+                problemes.append({
+                    "champ": "visites",
+                    "message": f"Planning : {nombre} visite(s) pour "
+                               f"« {site or 'site non nommé'} », contre "
+                               f"{visites * annees} attendues "
+                               f"({visites} par an)."})
+    if visites and not visites_liste \
+            and type_doc == "contrat_maintenance":
+        avertissements.append({
+            "champ": "visites",
+            "message": "Aucune date de visite dans le contrat : joins le "
+                       "document « Planning annuel »."})
+    for v in visites_liste:
+        if not v.get("date"):
+            continue
+        try:
+            jour = analyser_date(v["date"], "date de visite")
+        except Erreur as e:
+            problemes.append({"champ": "visites", "message": str(e)})
+            continue
+        if v.get("mois") and int(v["mois"]) != jour.month:
+            problemes.append({
+                "champ": "visites",
+                "message": f"Visite du {date_fr(jour)} rangée dans le "
+                           f"mois {v['mois']} du planning."})
+        if debut and fin and not debut <= jour <= fin:
+            problemes.append({
+                "champ": "visites",
+                "message": f"Visite du {date_fr(jour)} hors de la durée "
+                           f"du contrat ({date_fr(debut)} au "
+                           f"{date_fr(fin)})."})
+    avertissements += _avertissements_visites(
+        _dates_visites(d), d.get("jours_feries"))
+    # Quantités : équipements, lignes de prix typées, planning, déclaré.
+    equipements = [e for e in d.get("equipements") or []
+                   if isinstance(e, dict)]
+    qte_eq = sum(_entier_champ(e, "quantite", 1) or 1 for e in equipements)
+    declaree = _entier_champ(d, "quantite_equipements")
+    if declaree is not None and equipements and declaree != qte_eq:
+        problemes.append({
+            "champ": "quantite_equipements",
+            "message": f"Quantité déclarée ({declaree}) différente de la "
+                       f"liste des équipements ({qte_eq})."})
+    lignes_typees = [l for l in lignes if l.get("type_equipement")]
+    if lignes_typees and equipements:
+        qte_lignes = sum(_entier_champ(l, "quantite", 1) or 1
+                         for l in lignes_typees)
+        if qte_lignes != qte_eq:
+            problemes.append({
+                "champ": "lignes",
+                "message": f"Quantités des lignes de prix typées "
+                           f"({qte_lignes}) différentes de la liste des "
+                           f"équipements ({qte_eq})."})
+    sites = [s for s in d.get("sites") or [] if isinstance(s, dict)]
+    qte_planning = sum(sum(_quantites_site(s).values()) for s in sites)
+    if qte_planning and equipements and qte_planning != qte_eq:
+        problemes.append({
+            "champ": "sites",
+            "message": f"Quantités du planning ({qte_planning}) "
+                       f"différentes de la liste des équipements "
+                       f"({qte_eq})."})
+    return {"erreurs": problemes, "problemes": problemes,
+            "avertissements": avertissements}
+
+
+def valider_planning(d):
+    """Contrôles du planning annuel : visites par site, quantités,
+    dimanche/jour férié noté (avertissement seulement)."""
+    d = normaliser_donnees(copy.deepcopy(d or {}))
+    problemes = _problemes_crochets(d)
+    avertissements = []
+    visites = _entier_champ(d, "visites_par_an")
+    annee = _entier_champ(d, "annee") or datetime.date.today().year
+    for site in d.get("sites") or []:
+        if not isinstance(site, dict):
+            continue
+        cellules = _site_mois(site)
+        nombre = _nombre_visites(cellules)
+        if visites and nombre != visites:
+            problemes.append({
+                "champ": "sites",
+                "message": f"Site « {_texte(site.get('nom') or site.get('site'))} » : "
+                           f"{nombre} visite(s) dans l'année, contre "
+                           f"{visites} par an."})
+        dates = []
+        for rang, cellule in enumerate(cellules, 1):
+            for m in re.finditer(r"(?:^|[,;])\s*(\d{1,2})", cellule or ""):
+                try:
+                    dates.append(datetime.date(annee, rang,
+                                               int(m.group(1))))
+                except ValueError:
+                    problemes.append({
+                        "champ": "sites",
+                        "message": f"Site « {_texte(site.get('nom') or site.get('site'))} » : "
+                                   f"jour impossible en "
+                                   f"{_MOIS_COURTS[rang - 1]} "
+                                   f"« {cellule} »."})
+        avertissements += _avertissements_visites(
+            dates, d.get("jours_feries"))
+    return {"erreurs": problemes, "problemes": problemes,
+            "avertissements": avertissements}
+
+
+def _contrat_reserve(donnees, ancien, notes):
+    """SAM (sans la clé de l'écran) prépare des brouillons : valider ou
+    signer reste un clic de l'utilisateur, et un article ne change
+    qu'après sa carte d'accord."""
+    if _preuve_appli():
+        return
+    if donnees["etat_contrat"] != "brouillon":
+        donnees["etat_contrat"] = "brouillon"
+        notes.append("Contrat laissé en brouillon : c'est l'utilisateur "
+                     "qui le valide ou le signe, dans Documents.")
+    if donnees.get("articles") and \
+            donnees["articles"] != ancien.get("articles") \
+            and not _accord_sam("accord-articles"):
+        for cle in ("articles", "_articles_generes"):
+            donnees.pop(cle, None)
+            if ancien.get(cle):
+                donnees[cle] = copy.deepcopy(ancien[cle])
+        notes.append("Articles inchangés : l'accord de l'utilisateur "
+                     "manque pour les modifier.")
+
+
+def _etat_contrat(donnees):
+    etat = _cle_registre((donnees or {}).get("etat_contrat")
+                         or (donnees or {}).get("etat") or "")
+    return {"validee": "valide", "signee": "signe"}.get(etat, etat) \
+        or "brouillon"
+
+
+def _sans_ids(valeur):
+    """Copie sans ids ni champs calculés/enrichis, pour comparer un
+    contrat validé à sa version signée (seul l'état doit changer)."""
+    if isinstance(valeur, dict):
+        return {k: _sans_ids(v) for k, v in valeur.items()
+                if k not in ("id", "calculee", "etat_contrat", "etat",
+                             "valider", "fin", "preavis_limite",
+                             "_articles_generes", "echeances", "articles",
+                             "date_signature", "lieu_signature")}
+    if isinstance(valeur, list):
+        return [_sans_ids(v) for v in valeur]
+    return valeur
+
+def _enrichir_donnees(type_doc, d, prepare, modele):
+    """Données gardées pour le lot 18-5 B (sans affichage) : articles
+    générés, début/fin/préavis calculés, échéances et visites avec id
+    stable. Modifie et rend le dict (jamais un exemple ni un vierge)."""
+    if type_doc in ("contrat_maintenance", "contrat_location"):
+        if not d.get("articles") or d.get("_articles_generes"):
+            # Texte du modèle de l'utilisateur. Brouillon : il suit le
+            # modèle ; validé : il est figé avec le contrat.
+            d["articles"] = [
+                {"id": b["id"], "titre": b.get("titre", ""),
+                 "texte": (b.get("options") or {}).get("texte", "")}
+                for b in modele["blocs"]
+                if b.get("genre") == "article" and b.get("visible", True)]
+            d["_articles_generes"] = True
+        if d.get("etat_contrat") in ("valide", "signe"):
+            d.pop("_articles_generes", None)
+        calcule = prepare.get("calcule") or {}
+        if calcule.get("debut"):
+            d["debut"] = calcule["debut"]
+        if calcule.get("fin"):
+            d["fin"] = calcule["fin"]
+        duree = _entier_champ(d, "duree_mois")
+        preavis = _entier_champ(d, "preavis_mois")
+        if prepare.get("date_doc") and duree and preavis:
+            d["preavis_limite"] = preavis_limite(
+                prepare["date_doc"], duree, preavis).isoformat()
+        anciennes = [e for e in d.get("echeances") or []
+                     if isinstance(e, dict)]
+        if calcule.get("echeances") and (
+                not anciennes
+                or all(e.get("calculee") for e in anciennes)):
+            # Échéances calculées : régénérées si le total a changé
+            # (avenant), ids gardés par numéro.
+            ids = {e.get("numero"): e.get("id") for e in anciennes}
+            d["echeances"] = [
+                dict(e, id=ids.get(e["numero"]) or uuid.uuid4().hex,
+                     calculee=True) for e in calcule["echeances"]]
+        for e in d.get("echeances") or []:
+            if isinstance(e, dict) and not e.get("id"):
+                e["id"] = uuid.uuid4().hex
+    if type_doc == "planning" and not d.get("visites"):
+        annee = _entier_champ(d, "annee") or datetime.date.today().year
+        visites = []
+        for site in d.get("sites") or []:
+            if not isinstance(site, dict):
+                continue
+            for rang, cellule in enumerate(_site_mois(site), 1):
+                if not cellule:
+                    continue
+                m = re.match(r"\s*(\d{1,2})", cellule)
+                jour = ""
+                if m:
+                    try:
+                        jour = datetime.date(
+                            annee, rang, int(m.group(1))).isoformat()
+                    except ValueError:
+                        jour = ""
+                visites.append({
+                    "id": uuid.uuid4().hex,
+                    "site": _texte(site.get("nom") or site.get("site")),
+                    "site_id": site.get("id", ""), "mois": rang,
+                    "periode": cellule, "date": jour})
+        d["visites"] = visites
+    return d
+
+
 # ── registre des types de documents (extensible sans toucher au moteur) ─────
 def _bloc(id_, genre, **kw):
     return {"id": id_, "genre": genre, "visible": True, "largeur": "pleine",
@@ -2535,12 +4417,27 @@ def _signatures(id_, champs):
         {"libelle": libelle, "lignes": lignes} for libelle, lignes in champs])
 
 
+def _blocs_articles(ids):
+    """Blocs article du modèle par défaut : id stable, titre, texte
+    en options.texte (éditeur de modèles). Les articles spécifiques
+    d'une variante sont insérés au rendu selon types_equipements."""
+    return [_bloc(id_, "article", titre=_ARTICLES[id_][0],
+                  options={"texte": _ARTICLES[id_][1]})
+            for id_ in ids if id_ != "@specifiques"]
+
+
+def _bloc_annexe(id_, titre, texte):
+    return _bloc("annexe-" + id_, "annexe", titre=titre,
+                 options={"texte": texte})
+
+
 _ACTIONS = (("action", "Action à faire", 52), ("responsable", "Responsable", 26),
             ("pour_le", "Pour le", 22))
 
 TYPES = {
     "devis": {
         "nom": "Devis", "dossier": "devis", "preparer": _preparer_devis,
+        "numerotation": {"compteur": "devis", "reglage": "devis"},
         "blocs": _entete_titre_pied("Devis") + [
             _infos("informations", [
                 ("client", "Client"), ("numero", "Numéro"),
@@ -2659,6 +4556,10 @@ TYPES = {
             {"cle": "suggestions", "libelle": "Suggestions"},
             {"cle": "resultat", "libelle": "Résultat : etat, detail"},
             {"cle": "pieces", "libelle": "Pièces : nom, reference, quantite"},
+            {"cle": "prochaine_visite",
+             "libelle": "Prochaine visite (AAAA-MM-JJ, facultatif)"},
+            {"cle": "contrat",
+             "libelle": "Contrat (référence, facultatif)"},
         ],
         "exemple": {
             "client": {"nom": "Société Exemple"}, "site": "Agence exemple",
@@ -2913,6 +4814,610 @@ TYPES = {
             ],
         },
     },
+    "contrat_maintenance": {
+        "nom": "Contrat de maintenance", "dossier": "contrats-maintenance",
+        "preparer": _preparer_contrat_maintenance, "une_page": False,
+        "numerotation": {"compteur": "contrat_maintenance",
+                         "reglage": "contrat_maintenance"},
+        "blocs": _entete_titre_pied("Contrat de maintenance") + [
+            _infos("informations", [
+                ("reference", "Référence"), ("client", "Client"),
+                ("equipements_resume", "Équipements"),
+                ("sites_resume", "Sites"),
+                ("visites_info", "Visites"), ("duree_info", "Durée"),
+                ("prix_info", "Prix"), ("paiement_info", "Paiement"),
+                ("etat_info", "État"), ("avenant_info", "Avenant"),
+            ]),
+            _tableau("parties", "parties", [
+                ("client", "Le Client", 50),
+                ("prestataire", "Le Prestataire", 50)]),
+        ] + _blocs_articles(_ARTICLES_MAINTENANCE) + [
+            _bloc("fait-a", "texte", titre="Signature", source="fait_a"),
+            _signatures("signatures", [
+                ("Pour le Prestataire",
+                 ["Nom et fonction :",
+                  "« Lu et approuvé », signature et cachet :"]),
+                ("Pour le Client",
+                 ["Nom et fonction :",
+                  "« Lu et approuvé », signature et cachet :"]),
+            ]),
+            _bloc_annexe("equipements", "Équipements et sites",
+                         "Équipements couverts par le contrat."),
+            _tableau("equipements", "equipements", [
+                ("numero", "N°", 6, "centre", "nombre"),
+                ("equipement", "Équipement", 34),
+                ("serie", "N° de série", 20),
+                ("site", "Site", 24),
+                ("annee", "Année", 16, "centre")]),
+            _bloc_annexe("service", "Niveau de service",
+                         "Délais d'arrivée et travail fait à chaque "
+                         "visite."),
+            _tableau("delais", "delais", [
+                ("lieu", "Lieu", 55),
+                ("delai", "Arrivée sur place au plus tard", 45)]),
+            _tableau("entretien", "entretien", [
+                ("type", "Type", 26),
+                ("travail", "Travail fait à chaque visite", 74)]),
+            _tableau("contacts", "contacts", [
+                ("niveau", "Niveau", 22), ("quand", "Quand", 28),
+                ("contact", "Contact", 25),
+                ("telephone", "Téléphone et e-mail", 25)],
+                options={"cacher_si_vide": True}),
+            _bloc_annexe("prix", "Prix", "Détail du prix du contrat."),
+            _tableau("lignes", "lignes", [
+                ("zone", "Zone", 16), ("designation", "Désignation", 34),
+                ("visites_par_an", "Visites par an", 12, "centre",
+                 "nombre"),
+                ("quantite", "Qté", 8, "centre", "nombre"),
+                ("prix_unitaire", "Prix unitaire HT", 16, "droite",
+                 "montant"),
+                ("total_ht", "Total HT", 14, "droite", "montant")]),
+            _bloc("totaux", "totaux", largeur="demi", alignement="droite"),
+            _bloc("montant-lettres", "montant_lettres",
+                  titre="Montant en lettres"),
+            _tableau("echeances", "echeances", [
+                ("numero", "Échéance", 20, "centre", "nombre"),
+                ("date", "Date", 40),
+                ("montant", "Montant TTC", 40, "droite", "montant")],
+                options={"cacher_si_vide": True}),
+            _bloc_annexe("planning", "Planning",
+                         "Planning annuel des visites, accepté par les "
+                         "deux parties (document Planning joint si les "
+                         "dates ne sont pas ci-dessous)."),
+            _tableau("visites", "visites", [
+                ("date", "Date", 30), ("site", "Site", 35),
+                ("objet", "Objet", 35)],
+                options={"cacher_si_vide": True}),
+            _bloc("pied", "pied"),
+        ],
+        "champs": [
+            {"cle": "client.nom", "libelle": "Nom du client (repris partout)"},
+            {"cle": "client.forme", "libelle": "Client : forme juridique"},
+            {"cle": "client.adresse", "libelle": "Client : adresse du siège"},
+            {"cle": "client.rc", "libelle": "Client : registre de commerce"},
+            {"cle": "client.representant",
+             "libelle": "Client : représenté par (nom et fonction)"},
+            {"cle": "types_equipements",
+             "libelle": "Types d'équipements (liste : photocopieurs, onduleurs, "
+                        "scanners, ordinateurs_imprimantes, videosurveillance, autre)"},
+            {"cle": "equipements",
+             "libelle": "Équipements : nom ou marque+modele, type, serie, "
+                        "site, annee, puissance, batteries, compteur, "
+                        "utilisateur, emplacement, quantite"},
+            {"cle": "sites", "libelle": "Sites : nom, ville, zone, quantites"},
+            {"cle": "visites_par_an", "libelle": "Visites par an"},
+            {"cle": "horaires",
+             "libelle": "Horaires (ex. 8 h à 12 h 30 et 13 h 30 à 17 h)"},
+            {"cle": "delais",
+             "libelle": "Délais par zone : abidjan, villes_proches, "
+                        "proches, autres"},
+            {"cle": "pieces", "libelle": "Pièces de rechange", "genre": "choix",
+             "options": [{"valeur": "comprises",
+                          "libelle": "Comprises dans le prix"},
+                         {"valeur": "sur_devis",
+                          "libelle": "Sur devis accepté"}]},
+            {"cle": "consommables", "libelle": "Consommables", "genre": "choix",
+             "options": [{"valeur": "compris",
+                          "libelle": "Compris dans le prix"},
+                         {"valeur": "sur_devis",
+                          "libelle": "Sur devis accepté"}]},
+            {"cle": "remplacement", "libelle": "Équipement de remplacement",
+             "genre": "choix",
+             "options": [{"valeur": "oui", "libelle": "Oui"},
+                         {"valeur": "non", "libelle": "Non"},
+                         {"valeur": "accord",
+                          "libelle": "Selon accord séparé"}]},
+            {"cle": "delai_remplacement",
+             "libelle": "Délai de remplacement (ex. 48 heures)"},
+            {"cle": "duree_mois", "libelle": "Durée en mois"},
+            {"cle": "duree_max_mois", "libelle": "Durée maximale en mois"},
+            {"cle": "preavis_mois", "libelle": "Préavis en mois"},
+            {"cle": "debut", "libelle": "Date de début (AAAA-MM-JJ)"},
+            {"cle": "paiement", "libelle": "Paiement", "genre": "choix",
+             "options": [{"valeur": "annuel", "libelle": "Annuel"},
+                         {"valeur": "semestriel",
+                          "libelle": "Semestriel"},
+                         {"valeur": "trimestriel",
+                          "libelle": "Trimestriel"},
+                         {"valeur": "mensuel", "libelle": "Mensuel"},
+                         {"valeur": "echeances",
+                          "libelle": "En échéances"}]},
+            {"cle": "nombre_echeances", "libelle": "Nombre d'échéances"},
+            {"cle": "lignes",
+             "libelle": "Lignes de prix : zone, designation, "
+                        "type_equipement, visites_par_an, quantite, "
+                        "prix_unitaire"},
+            {"cle": "tva_pct", "libelle": "TVA en % (défaut 18)"},
+            {"cle": "tarif_hors_contrat",
+             "libelle": "Tarif hors contrat TTC par heure"},
+            {"cle": "conservation_jours",
+             "libelle": "Vidéosurveillance : jours de conservation"},
+            {"cle": "contacts",
+             "libelle": "Contacts : niveau, quand, contact, telephone"},
+            {"cle": "visites",
+             "libelle": "Visites du planning : date, site, mois, objet"},
+            {"cle": "jours_feries",
+             "libelle": "Jours fériés notés (dates, avertissement seul)"},
+            {"cle": "articles",
+             "libelle": "Articles : id, titre, texte ({champ}, "
+                        "{article:id}, {annexe:id})"},
+            {"cle": "etat_contrat", "libelle": "État du contrat",
+             "genre": "choix", "options": [
+                 {"valeur": "brouillon", "libelle": "Brouillon"},
+                 {"valeur": "valide", "libelle": "Validé"},
+                 {"valeur": "signe", "libelle": "Signé"}]},
+            {"cle": "avenant_de",
+             "libelle": "Avenant au contrat (référence d'origine)"},
+            {"cle": "objet", "libelle": "Objet (sous-titre)"},
+        ],
+        "exemple": {
+            "client": {"nom": "Société Exemple",
+                       "forme": "SARL au capital exemple",
+                       "adresse": "Adresse exemple",
+                       "rc": "RC exemple",
+                       "representant": "Mme Exemple, gérante"},
+            "types_equipements": ["ordinateurs_imprimantes"],
+            "equipements": [
+                {"nom": "Ordinateur de bureau (exemple)",
+                 "type": "ordinateurs_imprimantes", "serie": "EX-0001",
+                 "site": "Agence A", "annee": "2024",
+                 "utilisateur": "Accueil", "quantite": 10},
+                {"nom": "Imprimante (exemple)",
+                 "type": "ordinateurs_imprimantes", "serie": "EX-0002",
+                 "site": "Agence A", "annee": "2024",
+                 "utilisateur": "Accueil", "quantite": 2},
+            ],
+            "sites": [{"nom": "Agence A", "zone": "Abidjan"}],
+            "visites_par_an": 4,
+            "horaires": "8 h à 12 h 30 et 13 h 30 à 17 h",
+            "delais": {"abidjan": "2 heures", "proches": "4 heures",
+                       "autres": "24 heures"},
+            "pieces": "sur_devis", "consommables": "sur_devis",
+            "remplacement": "accord",
+            "duree_mois": 12, "duree_max_mois": 36, "preavis_mois": 3,
+            "debut": "2027-01-05", "date": "2027-01-05",
+            "paiement": "semestriel", "tva_pct": 18,
+            "tarif_hors_contrat": 50000,
+            "lignes": [
+                {"zone": "Abidjan", "designation": "Ordinateurs (exemple)",
+                 "type_equipement": "ordinateurs_imprimantes",
+                 "visites_par_an": 4, "quantite": 10,
+                 "prix_unitaire": 3000},
+                {"zone": "Abidjan", "designation": "Imprimantes (exemple)",
+                 "type_equipement": "ordinateurs_imprimantes",
+                 "visites_par_an": 4, "quantite": 2,
+                 "prix_unitaire": 2500},
+            ],
+            "contacts": [
+                {"niveau": "1. Accueil", "quand": "Jours ouvrés",
+                 "contact": "Service exemple",
+                 "telephone": "07 00 00 00 00"}],
+            "etat": "brouillon",
+        },
+    },
+    "contrat_location": {
+        "nom": "Contrat de location", "dossier": "contrats-location",
+        "preparer": _preparer_contrat_location, "une_page": False,
+        "numerotation": {"compteur": "contrat_location",
+                         "reglage": "contrat_location"},
+        "blocs": _entete_titre_pied("Contrat de location et de maintenance")
+        + [
+            _infos("informations", [
+                ("reference", "Référence"), ("client", "Client"),
+                ("forfait_info", "Forfait"), ("sites_resume", "Sites"),
+                ("visites_info", "Visites"), ("duree_info", "Durée"),
+                ("prix_info", "Prix total"), ("paiement_info", "Paiement"),
+                ("etat_info", "État"), ("avenant_info", "Avenant"),
+            ]),
+            _tableau("parties", "parties", [
+                ("client", "Le Client", 50),
+                ("prestataire", "Le Prestataire", 50)]),
+        ] + _blocs_articles(_ARTICLES_LOCATION) + [
+            _bloc("fait-a", "texte", titre="Signature", source="fait_a"),
+            _signatures("signatures", [
+                ("Pour le Prestataire",
+                 ["Nom et fonction :",
+                  "« Lu et approuvé », signature et cachet :"]),
+                ("Pour le Client",
+                 ["Nom et fonction :",
+                  "« Lu et approuvé », signature et cachet :"]),
+            ]),
+            _bloc_annexe("equipements", "Photocopieur",
+                         "Photocopieur loué au Client."),
+            _tableau("caracteristiques", "caracteristiques", [
+                ("caracteristique", "Caractéristique", 35),
+                ("detail", "Détail", 65)]),
+            _bloc_annexe("service", "Niveau de service",
+                         "Délais d'arrivée et travail fait à chaque "
+                         "visite."),
+            _tableau("delais", "delais", [
+                ("lieu", "Lieu", 55),
+                ("delai", "Arrivée sur place au plus tard", 45)]),
+            _tableau("entretien", "entretien", [
+                ("type", "Type", 26),
+                ("travail", "Travail fait à chaque visite", 74)]),
+            _tableau("contacts", "contacts", [
+                ("niveau", "Niveau", 22), ("quand", "Quand", 28),
+                ("contact", "Contact", 25),
+                ("telephone", "Téléphone et e-mail", 25)],
+                options={"cacher_si_vide": True}),
+            _bloc_annexe("prix", "Prix", "Détail du prix du contrat."),
+            _tableau("lignes", "lignes", [
+                ("designation", "Désignation", 46),
+                ("quantite", "Qté ou mois", 14, "centre", "nombre"),
+                ("prix_unitaire", "Prix unitaire HT", 20, "droite",
+                 "montant"),
+                ("total_ht", "Total HT", 20, "droite", "montant")]),
+            _bloc("totaux", "totaux", largeur="demi", alignement="droite"),
+            _bloc("montant-lettres", "montant_lettres",
+                  titre="Montant en lettres"),
+            _tableau("echeances", "echeances", [
+                ("numero", "Échéance", 20, "centre", "nombre"),
+                ("date", "Date", 40),
+                ("montant", "Montant TTC", 40, "droite", "montant")],
+                options={"cacher_si_vide": True}),
+            _tableau("prix-copies", "prix_copies", [
+                ("format", "Copie au-delà du forfait", 50),
+                ("noir", "Noir", 25, "droite", "montant"),
+                ("couleur", "Couleur", 25, "droite", "montant")],
+                options={"cacher_si_vide": True}),
+            _bloc("pied", "pied"),
+        ],
+        "champs": [
+            {"cle": "client.nom", "libelle": "Nom du client (repris partout)"},
+            {"cle": "client.forme", "libelle": "Client : forme juridique"},
+            {"cle": "client.adresse", "libelle": "Client : adresse du siège"},
+            {"cle": "client.rc", "libelle": "Client : registre de commerce"},
+            {"cle": "client.representant",
+             "libelle": "Client : représenté par (nom et fonction)"},
+            {"cle": "equipement.nom",
+             "libelle": "Photocopieur : marque et modèle"},
+            {"cle": "equipement.serie", "libelle": "N° de série"},
+            {"cle": "equipement.site", "libelle": "Site d'installation"},
+            {"cle": "equipement.fonctions", "libelle": "Fonctions"},
+            {"cle": "equipement.formats", "libelle": "Formats et couleur"},
+            {"cle": "equipement.vitesse", "libelle": "Vitesse"},
+            {"cle": "equipement.bacs", "libelle": "Bacs papier"},
+            {"cle": "equipement.accessoires", "libelle": "Accessoires"},
+            {"cle": "equipement.compteurs_depart",
+             "libelle": "Compteurs au départ"},
+            {"cle": "papier_compris", "genre": "case",
+             "libelle": "Papier compris"},
+            {"cle": "sites", "libelle": "Sites : nom, ville, zone"},
+            {"cle": "forfait_copies_mois",
+             "libelle": "Forfait de copies par mois"},
+            {"cle": "frequence_releve",
+             "libelle": "Relevé des compteurs (ex. mois)"},
+            {"cle": "report_copies", "genre": "case",
+             "libelle": "Copies non utilisées reportées"},
+            {"cle": "prix_copies",
+             "libelle": "Prix par copie au-delà : format, noir, couleur"},
+            {"cle": "visites_par_an", "libelle": "Visites par an"},
+            {"cle": "horaires",
+             "libelle": "Horaires (ex. 8 h à 12 h 30 et 13 h 30 à 17 h)"},
+            {"cle": "delais",
+             "libelle": "Délais par zone : abidjan, villes_proches, "
+                        "proches, autres"},
+            {"cle": "remplacement",
+             "libelle": "Remplacement si irréparable (ex. sous 48 heures)"},
+            {"cle": "duree_mois", "libelle": "Durée en mois"},
+            {"cle": "duree_max_mois", "libelle": "Durée maximale en mois"},
+            {"cle": "preavis_mois", "libelle": "Préavis en mois"},
+            {"cle": "debut", "libelle": "Date de début (AAAA-MM-JJ)"},
+            {"cle": "paiement", "libelle": "Paiement", "genre": "choix",
+             "options": [{"valeur": "annuel", "libelle": "Annuel"},
+                         {"valeur": "semestriel",
+                          "libelle": "Semestriel"},
+                         {"valeur": "echeances",
+                          "libelle": "En échéances"}]},
+            {"cle": "nombre_echeances", "libelle": "Nombre d'échéances"},
+            {"cle": "lignes",
+             "libelle": "Lignes de prix : designation, quantite (mois), "
+                        "prix_unitaire"},
+            {"cle": "tva_pct", "libelle": "TVA en % (défaut 18)"},
+            {"cle": "tarif_hors_contrat",
+             "libelle": "Tarif hors contrat TTC par heure"},
+            {"cle": "contacts",
+             "libelle": "Contacts : niveau, quand, contact, telephone"},
+            {"cle": "visites",
+             "libelle": "Visites du planning : date, site, mois, objet"},
+            {"cle": "jours_feries",
+             "libelle": "Jours fériés notés (dates, avertissement seul)"},
+            {"cle": "articles",
+             "libelle": "Articles : id, titre, texte ({champ}, "
+                        "{article:id}, {annexe:id})"},
+            {"cle": "etat_contrat", "libelle": "État du contrat",
+             "genre": "choix", "options": [
+                 {"valeur": "brouillon", "libelle": "Brouillon"},
+                 {"valeur": "valide", "libelle": "Validé"},
+                 {"valeur": "signe", "libelle": "Signé"}]},
+            {"cle": "avenant_de",
+             "libelle": "Avenant au contrat (référence d'origine)"},
+            {"cle": "objet", "libelle": "Objet (sous-titre)"},
+        ],
+        "exemple": {
+            "client": {"nom": "Société Exemple",
+                       "forme": "SARL au capital exemple",
+                       "adresse": "Adresse exemple",
+                       "rc": "RC exemple",
+                       "representant": "Mme Exemple, gérante"},
+            "equipement": {"nom": "Copieur A3 couleur (exemple)",
+                           "serie": "EX-0001", "site": "Agence A, accueil",
+                           "fonctions": "Impression, copie, numérisation",
+                           "formats": "A4 et A3, noir et couleur",
+                           "vitesse": "25 pages par minute",
+                           "bacs": "2 bacs", "accessoires": "Socle",
+                           "compteurs_depart": "Noir A4 : 0"},
+            "sites": [{"nom": "Agence A", "zone": "Abidjan"}],
+            "forfait_copies_mois": 2500, "frequence_releve": "mois",
+            "prix_copies": [{"format": "A4, par feuille", "noir": 20,
+                             "couleur": 40},
+                            {"format": "A3, par feuille", "noir": 100,
+                             "couleur": 200}],
+            "visites_par_an": 4,
+            "horaires": "8 h à 12 h 30 et 13 h 30 à 17 h",
+            "delais": {"abidjan": "2 heures", "proches": "4 heures",
+                       "autres": "24 heures"},
+            "remplacement": "sous 48 heures",
+            "duree_mois": 36, "duree_max_mois": 60, "preavis_mois": 3,
+            "debut": "2027-01-05", "date": "2027-01-05",
+            "paiement": "echeances", "nombre_echeances": 3,
+            "tva_pct": 18, "tarif_hors_contrat": 50000,
+            "lignes": [
+                {"designation": "Mise à disposition et installation "
+                                "(exemple)", "quantite": 1,
+                 "prix_unitaire": 100000},
+                {"designation": "Forfait mensuel de copies et "
+                                "d'entretien (exemple)", "quantite": 36,
+                 "prix_unitaire": 60000},
+            ],
+            "etat": "brouillon",
+        },
+    },
+    "devis_contrat": {
+        "nom": "Devis de contrat", "dossier": "devis-contrats",
+        "preparer": _preparer_devis_contrat,
+        "numerotation": {"compteur": "devis", "reglage": "devis"},
+        "blocs": _entete_titre_pied("Devis de contrat de maintenance") + [
+            _infos("informations", [
+                ("client", "Client"), ("numero", "Numéro"),
+                ("contact", "Contact"), ("date", "Date"),
+                ("duree_info", "Durée"),
+                ("valable_jusquau", "Valable jusqu'au"),
+                ("visites_info", "Visites"), ("types_info", "Équipements"),
+            ]),
+            _tableau("lignes", "lignes", [
+                ("zone", "Zone", 16), ("designation", "Équipement", 32),
+                ("visites_par_an", "Visites par an", 12, "centre",
+                 "nombre"),
+                ("quantite", "Qté", 8, "centre", "nombre"),
+                ("prix_unitaire", "Prix unitaire HT", 16, "droite",
+                 "montant"),
+                ("total_ht", "Total HT", 16, "droite", "montant"),
+            ], lignes_vierges=6),
+            _bloc("totaux", "totaux", largeur="demi", alignement="droite"),
+            _bloc("montant-lettres", "montant_lettres",
+                  titre="Montant en lettres"),
+            _bloc("compris", "liste", titre="Compris dans le prix",
+                  source="compris", largeur="demi"),
+            _bloc("sur-devis", "liste", titre="Sur devis séparé",
+                  source="sur_devis", largeur="demi"),
+            _signatures("signatures", [
+                ("{service|Votre service}", ["Nom, date et signature :"]),
+                ("Bon pour accord du client",
+                 ["Nom, date, cachet et signature :"]),
+            ]),
+            _bloc("pied", "pied"),
+        ],
+        "champs": [
+            {"cle": "client.nom", "libelle": "Nom du client",
+             "obligatoire": True},
+            {"cle": "client.contact", "libelle": "Contact du client"},
+            {"cle": "client.telephone", "libelle": "Téléphone du client"},
+            {"cle": "objet", "libelle": "Objet (sous-titre)"},
+            {"cle": "date", "libelle": "Date du devis (AAAA-MM-JJ)",
+             "obligatoire": True},
+            {"cle": "validite_jours", "libelle": "Validité en jours (défaut 15)"},
+            {"cle": "duree_mois", "libelle": "Durée du contrat en mois"},
+            {"cle": "visites_par_an", "libelle": "Visites par an"},
+            {"cle": "types_equipements",
+             "libelle": "Types d'équipements (liste)"},
+            {"cle": "pieces", "libelle": "Pièces : comprises ou sur_devis"},
+            {"cle": "consommables", "libelle": "Consommables", "genre": "choix",
+             "options": [{"valeur": "compris",
+                          "libelle": "Compris dans le prix"},
+                         {"valeur": "sur_devis",
+                          "libelle": "Sur devis accepté"}]},
+            {"cle": "tva_pct", "libelle": "TVA en % (défaut 18, 0 possible)"},
+            {"cle": "lignes",
+             "libelle": "Lignes : zone, designation, type_equipement, "
+                        "visites_par_an, quantite, prix_unitaire",
+             "obligatoire": True},
+            {"cle": "compris", "libelle": "Compris dans le prix (liste)"},
+            {"cle": "sur_devis", "libelle": "Sur devis séparé (liste)"},
+        ],
+        "exemple": {
+            "client": {"nom": "Société Exemple",
+                       "contact": "Mme Exemple, 07 00 00 00 00"},
+            "objet": "Entretien du parc informatique sur 12 mois (exemple)",
+            "date": "2027-01-05", "validite_jours": 15, "tva_pct": 18,
+            "duree_mois": 12, "visites_par_an": 3,
+            "types_equipements": ["ordinateurs_imprimantes"],
+            "pieces": "sur_devis", "consommables": "sur_devis",
+            "lignes": [
+                {"zone": "Abidjan", "designation": "Ordinateur de bureau",
+                 "type_equipement": "ordinateurs_imprimantes",
+                 "visites_par_an": 3, "quantite": 10,
+                 "prix_unitaire": 3000},
+                {"zone": "Abidjan", "designation": "Imprimante",
+                 "type_equipement": "ordinateurs_imprimantes",
+                 "visites_par_an": 3, "quantite": 4,
+                 "prix_unitaire": 2500},
+                {"zone": "Déplacements",
+                 "designation": "Frais logistiques",
+                 "visites_par_an": 3, "quantite": 1,
+                 "prix_unitaire": 50000},
+            ],
+        },
+    },
+    "planning": {
+        "nom": "Planning annuel", "dossier": "plannings",
+        "preparer": _preparer_planning, "orientation": "paysage",
+        "blocs": _entete_titre_pied("Planning annuel de maintenance") + [
+            _infos("informations", [
+                ("client", "Client"), ("contrat", "Contrat"),
+                ("visites_info", "Visites"),
+                ("responsable", "Responsable"),
+            ]),
+            _tableau("sites", "sites", [
+                ("numero", "N°", 4, "centre", "nombre"),
+                ("zone", "Zone", 9), ("site", "Site", 11),
+                ("equipements", "Équipements", 12),
+            ] + [(f"mois_{i}", _MOIS_COURTS[i - 1], 4.8, "centre")
+                 for i in range(1, 13)]
+            + [("visites", "Visites", 7, "centre", "nombre")],
+                lignes_vierges=5),
+            _tableau("notes", "notes", [
+                ("travail", "Travail fait à chaque visite", 40),
+                ("bilan", "Bilan de fin d'année", 30),
+                ("a_savoir", "À savoir", 30)]),
+            _signatures("signatures", [
+                ("{service|Votre service}", ["Nom, date et signature :"]),
+                ("Accord du client", ["Nom, date et signature :"]),
+            ]),
+            _bloc("pied", "pied"),
+        ],
+        "champs": [
+            {"cle": "client.nom", "libelle": "Nom du client",
+             "obligatoire": True},
+            {"cle": "contrat", "libelle": "Référence du contrat"},
+            {"cle": "annee", "libelle": "Année du planning"},
+            {"cle": "visites_par_an", "libelle": "Visites par an et par site"},
+            {"cle": "responsable", "libelle": "Responsable"},
+            {"cle": "sites",
+             "libelle": "Sites : zone, nom, quantites, mois "
+                        "{1: jour ou période, …} ou mois_1…mois_12",
+             "obligatoire": True},
+            {"cle": "travail", "libelle": "Travail fait à chaque visite"},
+            {"cle": "bilan", "libelle": "Bilan de fin d'année"},
+            {"cle": "a_savoir", "libelle": "À savoir"},
+            {"cle": "jours_feries",
+             "libelle": "Jours fériés notés (dates, avertissement seul)"},
+            {"cle": "objet", "libelle": "Objet (sous-titre)"},
+        ],
+        "exemple": {
+            "client": {"nom": "Société Exemple"}, "contrat": "CMT2027-001",
+            "annee": 2027, "visites_par_an": 3,
+            "responsable": "Responsable du service",
+            "sites": [
+                {"zone": "Abidjan", "nom": "Agence A",
+                 "quantites": {"Ordin.": 7, "Impr.": 6},
+                 "mois": {"1": "4", "5": "3", "9": "6"}},
+                {"zone": "Abidjan", "nom": "Siège",
+                 "quantites": {"Ordin.": 20, "Impr.": 8},
+                 "mois": {"1": "8-12", "5": "7-11", "9": "13-15"}},
+                {"zone": "Autres villes", "nom": "Agence B",
+                 "quantites": {"Ordin.": 5, "Impr.": 3},
+                 "mois": {"2": "9", "6": "7", "10": "11"}},
+            ],
+            "bilan": "Rapport bilan remis en décembre 2027 (exemple).",
+        },
+    },
+    "releve": {
+        "nom": "Relevé de compteur", "dossier": "releves",
+        "preparer": _preparer_releve,
+        "blocs": _entete_titre_pied("Relevé de compteur") + [
+            _infos("informations", [
+                ("client", "Client"), ("date_releve", "Date du relevé"),
+                ("site", "Site"), ("periode", "Période"),
+                ("contact", "Contact"), ("contrat", "Contrat"),
+                ("equipement_info", "Marque et modèle"),
+                ("serie", "N° de série"),
+            ]),
+            _tableau("compteurs", "compteurs", [
+                ("compteur", "Compteur", 34),
+                ("ancien", "Ancien relevé", 22, "droite", "nombre"),
+                ("nouveau", "Nouveau relevé", 22, "droite", "nombre"),
+                ("copies", "Copies faites", 22, "droite", "nombre")],
+                lignes_vierges=4),
+            _tableau("resume", "resume_releve", [
+                ("libelle", "Total", 60),
+                ("valeur", "Copies", 40, "droite", "nombre")]),
+            _tableau("etat", "etat_releve", [
+                ("etat", "État du photocopieur", 34, "gauche", "etat"),
+                ("detail", "Détail", 66)],
+                options={"cacher_si_vide": True}),
+            _bloc("observations", "texte", titre="Observations",
+                  source="observations",
+                  options={"cacher_si_vide": True}),
+            _signatures("signatures", [
+                ("Technicien", ["Nom :", "Signature :"]),
+                ("Client", ["Nom et qualité :", "Signature et cachet :"]),
+            ]),
+            _bloc("pied", "pied"),
+        ],
+        "champs": [
+            {"cle": "client.nom", "libelle": "Nom du client",
+             "obligatoire": True},
+            {"cle": "client.contact", "libelle": "Contact du client"},
+            {"cle": "site", "libelle": "Site"},
+            {"cle": "date", "libelle": "Date du relevé (AAAA-MM-JJ)",
+             "obligatoire": True},
+            {"cle": "periode", "libelle": "Période (ex. Janvier 2027)"},
+            {"cle": "contrat", "libelle": "Référence du contrat"},
+            {"cle": "equipement.nom",
+             "libelle": "Photocopieur : marque et modèle"},
+            {"cle": "equipement.serie", "libelle": "N° de série"},
+            {"cle": "compteurs",
+             "libelle": "Compteurs : compteur, ancien, nouveau, "
+                        "choix_compteur (remplace ou remis_a_zero "
+                        "si nouveau plus petit)",
+             "obligatoire": True},
+            {"cle": "forfait_copies_mois",
+             "libelle": "Forfait de copies du mois"},
+            {"cle": "etat", "libelle": "État du photocopieur"},
+            {"cle": "etat_detail", "libelle": "Détail de l'état"},
+            {"cle": "observations", "libelle": "Observations"},
+        ],
+        "exemple": {
+            "client": {"nom": "Société Exemple",
+                       "contact": "M. Exemple, 07 00 00 00 00"},
+            "site": "Agence A, accueil", "date": "2027-01-31",
+            "periode": "Janvier 2027", "contrat": "CLM2027-001",
+            "equipement": {"nom": "Copieur A3 couleur (exemple)",
+                           "serie": "EX-0001"},
+            "compteurs": [
+                {"compteur": "Noir A4", "ancien": 10000, "nouveau": 12100},
+                {"compteur": "Couleur A4", "ancien": 2000, "nouveau": 2400},
+                {"compteur": "Noir A3", "ancien": 300, "nouveau": 330},
+                {"compteur": "Couleur A3", "ancien": 80, "nouveau": 95},
+            ],
+            "forfait_copies_mois": 2500,
+            "etat": "Fonctionne", "etat_detail": "Aucune anomalie constatée.",
+            "observations": "Prévoir un toner noir pour le mois prochain. "
+                            "(exemple)",
+        },
+    },
 }
 
 
@@ -3038,6 +5543,29 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
     pour pouvoir les choisir et les remontrer."""
     reglages = ctx["reglages"]
     valeurs, listes = prepare["valeurs"], prepare["listes"]
+    # Numérotation des blocs article/annexe du modèle (renvois
+    # {article:id} / {annexe:id} résolus depuis les ids stables).
+    rangs_article, rangs_annexe = {}, {}
+    for b in modele["blocs"]:
+        if b["genre"] == "article" and b.get("visible", True):
+            rangs_article[b["id"]] = len(rangs_article) + 1
+        elif b["genre"] == "annexe" and b.get("visible", True):
+            cle = b["id"][len("annexe-"):] if b["id"].startswith(
+                "annexe-") else b["id"]
+            rangs_annexe[cle] = len(rangs_annexe) + 1
+    valeurs_articles = prepare.get("valeurs_articles") or {}
+
+    def substituer(texte):
+        def renvoi(m):
+            table = rangs_article if m.group(1) == "article" \
+                else rangs_annexe
+            if m.group(2) in table:
+                return _texte_renvoi(m, table[m.group(2)])
+            return f"[{m.group(1)} introuvable : {m.group(2)}]"
+        texte = _RE_RENVOI.sub(renvoi, texte or "")
+        return _RE_CHAMP_ARTICLE.sub(
+            lambda m: valeurs_articles.get(m.group(1), m.group(0)), texte)
+
     resolus = []
     pose_faite = False
     for bloc in modele["blocs"]:
@@ -3100,7 +5628,9 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
                 ligne for ligne in _texte(options.get("texte")).splitlines()
                 if ligne.strip()]
             if genre == "liste":
-                colonnes, entetes = [7, 93], ["N°", bloc.get("titre", "")]
+                colonnes = [13, 87] if bloc.get("largeur") == "demi" \
+                    else [7, 93]
+                entetes = ["N°", bloc.get("titre", "")]
             else:
                 colonnes = [7, 83, 10]
                 entetes = ["N°", bloc.get("titre", ""), "Fait"]
@@ -3140,6 +5670,35 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
             resolu["table"] = {
                 "colonnes": [c.get("largeur", 10) for c in champs],
                 "lignes": lignes}
+        elif genre == "article":
+            titre = substituer(bloc.get("titre", ""))
+            rang = rangs_article.get(bloc["id"], 0)
+            resolu["table"] = {"colonnes": [100], "lignes": [
+                {"cellules": [_cellule([
+                    (f"Article {rang}. {titre}" if titre
+                     else f"Article {rang}.", "titre-article"),
+                    (substituer(options.get("texte", "")), "")])]}]}
+        elif genre == "annexe":
+            cle = bloc["id"][len("annexe-"):] if bloc["id"].startswith(
+                "annexe-") else bloc["id"]
+            rang = rangs_annexe.get(cle, 0)
+            lignes = [{"cellules": [_cellule(
+                f"Annexe {rang}. {substituer(bloc.get('titre', ''))}",
+                fond="bandeau")], "entete": True}]
+            if _texte(options.get("texte")):
+                lignes.append({"cellules": [_cellule(
+                    substituer(options["texte"]))]})
+            resolu["table"] = {"colonnes": [100], "lignes": lignes}
+        elif genre == "articles":
+            # Un article = une ligne (titre + texte) : le titre n'est
+            # jamais seul en bas de page et la ligne n'est pas coupée
+            # (tr break-inside avoid / cantSplit Word).
+            lignes = [{"cellules": [_cellule(
+                [(a["titre"], "titre-article"), (a["texte"], "")])]}
+                for a in listes.get(source) or []]
+            if not lignes:
+                lignes = [{"cellules": [_cellule("")]}]
+            resolu["table"] = {"colonnes": [100], "lignes": lignes}
         elif genre == "totaux":
             calcule = prepare.get("calcule")
             lignes = []
@@ -3274,6 +5833,9 @@ def _segments_html(cellule):
             morceaux.append(f"<strong>{echappe}</strong>")
         elif style == "gris":
             morceaux.append(f'<span class="gris">{echappe}</span>')
+        elif style == "titre-article":
+            morceaux.append(
+                f'<span class="article-titre">{echappe}</span>')
         elif style == "libelle-signature":
             morceaux.append(f'<span class="signature-titre">{echappe}</span>')
         elif style == "etat":
@@ -3390,8 +5952,11 @@ def generer_html(modele, prepare, ctx, inclure_pied=True, compactage=0,
     taille = min(theme["taille"], 10) if compactage >= 3 else theme["taille"]
     espace_bloc = 1.5 if compactage >= 1 else 4
     padding_cellule = "0.6mm 1.2mm" if compactage >= 2 else "1.5mm 2mm"
+    orientation = ctx.get("orientation") or TYPES.get(
+        modele.get("type"), {}).get("orientation")
+    paysage = orientation == "paysage"
     css = f"""
-@page {{ size: A4; margin: {marges}mm; }}
+@page {{ size: A4{' landscape' if paysage else ''}; margin: {marges}mm; }}
 * {{ box-sizing: border-box; }}
 body {{ font-family: "{theme['police']}", Arial, sans-serif;
   font-size: {taille}pt; line-height: 1.35; color: {theme['couleur_texte']};
@@ -3440,6 +6005,7 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
 .etat {{ font-weight: 700; }}
 .case {{ color: {theme['couleur_principale']}; font-size: 12pt; }}
 .signature-titre {{ color: {theme['couleur_principale']}; font-weight: 700; }}
+.article-titre {{ color: {theme['couleur_principale']}; font-weight: 700; }}
 .bloc-table td.cellule-signatures {{ position: relative; overflow: visible; }}
 .zone-signature-cachet {{ position: relative; }}
 .img-signature-cachet {{ position: absolute; object-fit: contain; }}
@@ -3455,6 +6021,8 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
             classes = "bloc" + (" demi" if bloc["largeur"] == "demi" else "")
             if bloc["genre"] in ("totaux", "signatures", "montant_lettres"):
                 classes += " garder-ensemble"
+            if bloc["genre"] == "articles":
+                classes += " articles"
             if bloc["largeur"] == "demi" and len(rangee) == 1 \
                     and bloc["alignement"] == "droite":
                 classes += " droite-seul"
@@ -3485,9 +6053,11 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
             elif bloc["genre"] == "pied":
                 if not inclure_pied:
                     continue
+                pages = "Page … / …" if ctx.get("une_page") is False \
+                    else "Page 1 / 1"
                 contenu = (f'<div class="pied"><span>'
                            f'{html.escape(bloc["pied"])}</span>'
-                           f"<span>Page 1 / 1</span></div>")
+                           f"<span>{pages}</span></div>")
             elif bloc["genre"] == "signature-cachet":
                 contenu = (
                     f'<div class="zone-signature-cachet" '
@@ -3529,7 +6099,8 @@ def _hex(couleur):
 
 
 class _Docx:
-    def __init__(self, modele, reglages, compactage=0, images=None):
+    def __init__(self, modele, reglages, compactage=0, images=None,
+                 orientation=None):
         # Mêmes réglages que le PDF retenu (point 7) : 1 espaces,
         # 2 marges intérieures des tableaux, 3 texte à 10 pt minimum.
         self.compactage = compactage
@@ -3538,7 +6109,9 @@ class _Docx:
             if compactage >= 3 else self.theme["taille"]
         self.reglages = reglages
         self.marges_twips = int(self.theme["marges"] * 56.7)
-        self.largeur_contenu = 11906 - 2 * self.marges_twips
+        self.paysage = orientation == "paysage"
+        self.largeur_contenu = (16838 if self.paysage else 11906) \
+            - 2 * self.marges_twips
         self.logo_reglage = _logo_effectif(modele, reglages)
         self.logo_octets, self.logo_ext = lire_logo(
             reglages, self.logo_reglage["fichier"])
@@ -3643,6 +6216,10 @@ class _Docx:
                                       couleur=couleur_gras))
             elif style == "gris":
                 runs.append(self._run(texte, couleur="#66757d"))
+            elif style == "titre-article":
+                runs.append(self._run(
+                    texte, gras=True,
+                    couleur=self.theme["couleur_principale"]))
             elif style == "libelle-signature":
                 runs.append(self._run(
                     texte, gras=True,
@@ -3968,8 +6545,10 @@ class _Docx:
         sz = int(self.taille_texte * 2)
         section = (
             f'<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>'
-            f'<w:pgSz w:w="11906" w:h="16838"/>'
-            f'<w:pgMar w:top="{self.marges_twips}" '
+            + (f'<w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>'
+             if self.paysage else
+             f'<w:pgSz w:w="11906" w:h="16838"/>')
+            + f'<w:pgMar w:top="{self.marges_twips}" '
             f'w:bottom="{self.marges_twips}" w:left="{self.marges_twips}" '
             f'w:right="{self.marges_twips}" w:header="0" '
             f'w:footer="{max(200, self.marges_twips // 2)}" w:gutter="0"/>'
@@ -4100,12 +6679,14 @@ class _Docx:
 def generer_docx(modele, prepare, ctx, compactage=0):
     resolus = resoudre_blocs(modele, prepare, ctx)
     return _Docx(modele, ctx["reglages"], compactage,
-                 ctx.get("signature_cachet")).construire(
+                 ctx.get("signature_cachet"),
+                 orientation=ctx.get("orientation") or TYPES.get(
+                     modele.get("type"), {}).get("orientation")).construire(
         resolus, ctx.get("titre_doc") or "Document")
 
 
 # ── PDF : Chromium de Playwright via src/pdf.py (mêmes protections) ─────────
-def generer_pdf_document(page_html, sortie, marges_mm, pied):
+def generer_pdf_document(page_html, sortie, marges_mm, pied, paysage=False):
     script = os.path.join(RACINE, "pdf.py")
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
@@ -4115,7 +6696,8 @@ def generer_pdf_document(page_html, sortie, marges_mm, pied):
     try:
         res = subprocess.run(
             [sys.executable, script, "--html", "--marge", str(marges_mm),
-             f"--pied={pied}", sortie],
+             f"--pied={pied}"] + (["--paysage"] if paysage else [])
+            + [sortie],
             input=page_html.encode("utf-8"), capture_output=True,
             timeout=32, env=env, **kwargs)
     except subprocess.TimeoutExpired:
@@ -4163,9 +6745,12 @@ def _pdf_une_page(modele, prepare, ctx, reglages, dossier):
                                        suffix=".pdf", dir=dossier)
         os.close(fd)
         try:
-            generer_pdf_document(page_html, tmp_pdf,
-                                 modele["theme"]["marges"],
-                                 ligne_pied(reglages))
+            _paysage = (ctx.get("orientation") or TYPES.get(
+                modele.get("type"), {}).get("orientation")) == "paysage"
+            generer_pdf_document(
+                page_html, tmp_pdf, modele["theme"]["marges"],
+                ligne_pied(reglages),
+                **({"paysage": True} if _paysage else {}))
             with open(tmp_pdf, "rb") as f:
                 octets = f.read()
         finally:
@@ -4213,7 +6798,8 @@ def valider_donnees(type_doc, donnees):
         if valeur is None or (isinstance(valeur, str) and not valeur.strip()) \
                 or (isinstance(valeur, list) and not valeur):
             manquants.append(champ["libelle"])
-    if type_doc == "devis" and isinstance(donnees.get("lignes"), list):
+    if type_doc in ("devis", "devis_contrat") \
+            and isinstance(donnees.get("lignes"), list):
         for i, ligne in enumerate(donnees["lignes"], 1):
             if not isinstance(ligne, dict) \
                     or not _texte(ligne.get("designation")):
@@ -4295,6 +6881,7 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         avertissements += avert_modele
     info = TYPES[type_doc]
     version_doc, numero_base = 1, None
+    base_stocke, avenant = None, False
     lien_agenda = {}
     remplace = ""
     notes = []
@@ -4315,6 +6902,7 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         else:
             donnees.pop("_formats", None)
         base_ref = donnees.pop("_base", None) or donnees.pop("base", None)
+        saisie = donnees
         # Lot 18-4 B : document créé depuis une échéance de l'agenda —
         # le lien (élément + occurrence) est gardé à côté des données,
         # jamais imprimé ; l'échéance disparaît quand il existe.
@@ -4325,6 +6913,7 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                            "occurrence": occurrence}
         if base_ref:
             stocke = _charger_base(base_ref, type_doc)
+            base_stocke = stocke
             # Version d'avant : ne compte plus pour l'agenda ni le rapport.
             remplace = os.path.relpath(
                 os.path.realpath(str(base_ref)),
@@ -4355,6 +6944,50 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                 notes.append("Total fourni ignoré : recalculé par le code.")
         valider_donnees(type_doc, donnees)
         assigner_identifiants(donnees)
+        # Lot 18-5 A : un contrat validé/signé ne change plus ; une
+        # modification crée un avenant lié (avenant_de), nouveau
+        # numéro. Seul le passage validé -> signé, sans autre
+        # changement, reste une version du même contrat.
+        if type_doc in ("contrat_maintenance", "contrat_location"):
+            ancien = (base_stocke or {}).get("donnees") or {}
+            etat_base = _etat_contrat(ancien) if base_stocke else "brouillon"
+            demande = saisie.get("avenant_de")
+            avenant = etat_base != "brouillon" and bool(demande) \
+                and demande != ancien.get("avenant_de")
+            if avenant and not (saisie.get("etat_contrat")
+                                or saisie.get("etat")):
+                donnees["etat_contrat"] = "brouillon"
+            donnees["etat_contrat"] = _etat_contrat(donnees)
+            donnees.pop("etat", None)
+            # Articles changés : ce ne sont plus ceux du modèle.
+            if donnees.get("articles") != ancien.get("articles"):
+                donnees.pop("_articles_generes", None)
+            _contrat_reserve(donnees, ancien, notes)
+            if avenant:
+                # Document à part : le contrat d'origine reste en vigueur.
+                donnees["avenant_de"] = base_stocke.get("numero") or ""
+                donnees.pop("date_signature", None)
+                version_doc, numero_base, remplace = 1, None, ""
+                lien_agenda = {}
+            elif etat_base == "valide" \
+                    and donnees["etat_contrat"] == "signe" \
+                    and _sans_ids(donnees) == _sans_ids(ancien) \
+                    and donnees.get("articles") == ancien.get("articles"):
+                donnees = {**copy.deepcopy(ancien), **{
+                    cle: donnees[cle] for cle in
+                    ("etat_contrat", "date_signature", "lieu_signature")
+                    if donnees.get(cle)}}
+            elif etat_base != "brouillon":
+                raise Erreur(
+                    "Ce contrat est " + ("signé" if etat_base == "signe"
+                                         else "validé")
+                    + " : il ne change plus. Crée un avenant lié "
+                    "(avenant_de : référence du contrat).",
+                    erreurs=[{"champ": "avenant_de",
+                              "message": "Contrat validé ou signé : crée "
+                                         "un avenant pour le modifier."}])
+            elif donnees.get("avenant_de") is True:
+                donnees["avenant_de"] = ""
         if reglages["societe"]["nom"] == SOCIETE_DEFAUT["nom"]:
             avertissements.append(
                 "La société n'est pas renseignée (Paramètres > Documents).")
@@ -4366,19 +6999,51 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
              "cachet": "cachet" in images}
     ctx = {"reglages": reglages, "vierge": vierge, "exemple": exemple,
            "numero": None, "titre_doc": info["nom"],
+           "orientation": info.get("orientation"),
+           "une_page": info.get("une_page", True),
            "signature_cachet": images}
     modele = _adapter_titre(modele, type_doc, donnees)
     prepare = info["preparer"](donnees, ctx)
+    # Contrôles du code : bloquants seulement si le contrat est
+    # validé/signé ou si valider:true (brouillon toujours
+    # enregistrable, problèmes signalés en avertissements).
+    validation = prepare.get("validation") or {
+        "erreurs": [], "avertissements": []}
+    if type_doc in ("contrat_maintenance", "contrat_location") \
+            and not vierge and not exemple:
+        validation = {**validation, "erreurs":
+                      validation.get("erreurs", [])
+                      + _problemes_renvois_modele(modele)}
+    doit_valider = not vierge and not exemple and (
+        _texte(donnees.get("etat_contrat")) in ("valide", "signe")
+        or donnees.get("valider") is True or type_doc == "releve")
+    if doit_valider and validation.get("erreurs"):
+        raise Erreur(
+            "À corriger : " + " ".join(
+                e["message"] for e in validation["erreurs"]),
+            manquants=[e["champ"] for e in validation["erreurs"]],
+            erreurs=validation["erreurs"])
+    for avert in validation.get("avertissements", []):
+        avertissements.append(avert["message"])
+    if not doit_valider:
+        for erreur in validation.get("erreurs", []):
+            avertissements.append(
+                "À corriger avant validation : " + erreur["message"])
     numero = None
-    if type_doc == "devis" and not vierge:
+    numerotation = info.get("numerotation")
+    if numerotation and not vierge:
+        prefixe = reglages[numerotation["reglage"]]["prefixe"]
         if exemple:
-            numero = f"{reglages['devis']['prefixe']}2027-001"
-        elif numero_base:
-            version_doc = reserver_version_devis(numero_base, version_doc - 1)
+            numero = f"{prefixe}2027-001"
+        elif numero_base and not avenant:
+            version_doc = reserver_version(
+                numerotation["compteur"], numero_base, version_doc - 1)
             numero = f"{numero_base}-V{version_doc}"
         else:
-            numero = reserver_numero_devis(
-                prepare["date_doc"].year, reglages["devis"]["prefixe"])
+            annee_numero = prepare["date_doc"].year \
+                if prepare.get("date_doc") else datetime.date.today().year
+            numero = reserver_numero(numerotation["compteur"],
+                                     annee_numero, prefixe)
         ctx["numero"] = numero
         prepare = info["preparer"](donnees, ctx)
     annee = prepare["date_doc"].year if prepare.get("date_doc") \
@@ -4405,8 +7070,10 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
     inconnus = formats - {"word", "pdf", "excel"}
     if inconnus or not formats:
         raise Erreur("formats : word, pdf et/ou excel attendus")
-    if "excel" in formats and type_doc != "devis":
-        raise Erreur("Excel : seulement pour le devis (suivi : export à part)")
+    if "excel" in formats and type_doc not in (
+            "devis", "devis_contrat", "planning"):
+        raise Erreur("Excel : devis, devis de contrat et planning "
+                     "seulement (suivi : export à part)")
     extensions = ([".docx"] if "word" in formats else []) \
         + ([".pdf"] if "pdf" in formats else []) \
         + ([".xlsx"] if "excel" in formats else []) \
@@ -4427,8 +7094,26 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
     compactage, pdf_octets, pdf_erreur = 0, None, None
     if chemin_word or chemin_pdf:
         try:
-            compactage, pdf_octets = _pdf_une_page(
-                modele, prepare, ctx, reglages, dossier)
+            if info.get("une_page", True):
+                compactage, pdf_octets = _pdf_une_page(
+                    modele, prepare, ctx, reglages, dossier)
+            else:
+                # Contrat : plusieurs pages, texte jamais réduit pour
+                # gagner une page ; pied « Page x / y » du moteur PDF.
+                page_html = generer_html(modele, prepare, ctx,
+                                         inclure_pied=False, compactage=0)
+                fd, tmp_pdf = tempfile.mkstemp(
+                    prefix=".marexgen-doc-", suffix=".pdf", dir=dossier)
+                os.close(fd)
+                try:
+                    generer_pdf_document(page_html, tmp_pdf,
+                                         modele["theme"]["marges"],
+                                         ligne_pied(reglages))
+                    with open(tmp_pdf, "rb") as f:
+                        pdf_octets = f.read()
+                finally:
+                    if os.path.exists(tmp_pdf):
+                        os.unlink(tmp_pdf)
         except Erreur as e:
             pdf_erreur = str(e)
             if not chemin_pdf:
@@ -4440,8 +7125,12 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                          generer_docx(modele, prepare, ctx, compactage))
     if chemin_excel:
         _ecrire_atomique(chemin_excel,
+                         generer_excel_planning(donnees, prepare)
+                         if type_doc == "planning" else
                          generer_excel_devis(donnees, prepare, numero,
                                              images))
+    if not vierge and not exemple:
+        _enrichir_donnees(type_doc, donnees, prepare, modele)
     if chemin_json:
         _ecrire_json_atomique(chemin_json, {
             "version": VERSION_MODELE, "type": type_doc,
@@ -4462,6 +7151,10 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                          ("theme", "societe", "service", "responsable",
                           "logo")},
             "avertissements": avertissements,
+            "erreurs": validation.get("erreurs", [])
+                       if not doit_valider else [],
+            "etat_contrat": _texte(donnees.get("etat_contrat")) or None,
+            "avenant_de": _texte(donnees.get("avenant_de")) or None,
         })
     if chemin_pdf:
         if pdf_octets:
@@ -4483,6 +7176,11 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         "carte": ":::carte " + json.dumps(carte, ensure_ascii=False) + " :::",
         "avertissements": avertissements, "notes": notes,
         "signe": signe,
+        "erreurs": validation.get("erreurs", [])
+                   if not doit_valider else [],
+        "validation": validation,
+        "etat_contrat": _texte(donnees.get("etat_contrat")) or None,
+        "avenant_de": _texte(donnees.get("avenant_de")) or None,
     }
     if prepare.get("calcule"):
         resultat["calcule"] = {k: v for k, v in prepare["calcule"].items()
@@ -4516,12 +7214,16 @@ def apercu_html(type_doc):
     assurer_dossiers()
     reglages, _ = lire_reglages()
     modele, _ = lire_modele(type_doc, reglages)
+    numerotation = TYPES[type_doc].get("numerotation")
     ctx = {"reglages": reglages, "vierge": False, "exemple": True,
-           "numero": f"{reglages['devis']['prefixe']}2027-001"
-           if type_doc == "devis" else None,
+           "numero": f"{reglages[numerotation['reglage']]['prefixe']}"
+                     "2027-001" if numerotation else None,
+           "orientation": TYPES[type_doc].get("orientation"),
+           "une_page": TYPES[type_doc].get("une_page", True),
            "titre_doc": TYPES[type_doc]["nom"]}
-    prepare = TYPES[type_doc]["preparer"](
-        copy.deepcopy(TYPES[type_doc]["exemple"]), ctx)
+    exemple = copy.deepcopy(TYPES[type_doc]["exemple"])
+    modele = _adapter_titre(modele, type_doc, exemple)
+    prepare = TYPES[type_doc]["preparer"](exemple, ctx)
     return generer_html(modele, prepare, ctx, inclure_pied=True)
 
 
@@ -4573,13 +7275,24 @@ def _maintenant():
 # tableau ou information avec une nouvelle clé) y apparaît sans code en plus.
 _GENRES_CHAMP = {
     "date": "date", "semaine_debut": "date", "semaine_fin": "date",
+    "debut": "date", "prochaine_visite": "date",
     "heure_debut": "heure", "heure_fin": "heure",
     "validite_jours": "nombre", "tva_pct": "nombre",
+    "visites_par_an": "nombre", "duree_mois": "nombre",
+    "duree_max_mois": "nombre", "preavis_mois": "nombre",
+    "nombre_echeances": "nombre", "forfait_copies_mois": "nombre",
+    "tarif_hors_contrat": "nombre", "conservation_jours": "nombre",
+    "annee": "nombre",
     "probleme": "texte_long", "suggestions": "texte_long",
     "besoin": "texte_long", "conclusion": "texte_long",
     "objet": "texte_long", "decision_attendue": "texte_long",
+    "observations": "texte_long",
 }
-_LISTES_TEXTE = {"decisions", "constats", "a_faire"}
+_LISTES_TEXTE = {"decisions", "constats", "a_faire", "compris",
+                 "sur_devis", "jours_feries"}
+_OPTIONS_TYPES_EQUIPEMENTS = [
+    {"valeur": cle, "libelle": info["libelle"].capitalize()}
+    for cle, info in TYPES_EQUIPEMENTS.items()]
 # Colonnes du formulaire par tableau connu (le bloc donne libellés et
 # formats ; on ajoute les colonnes de saisie absentes du document imprimé,
 # ex. détail et remise du devis). Les clés inconnues d'une ligne (marque,
@@ -4593,9 +7306,43 @@ _COLONNES_SUPPLEMENTAIRES = {
         {"cle": "marque", "libelle": "Marque", "genre": "texte"},
         {"cle": "modele", "libelle": "Modèle", "genre": "texte"},
     ],
+    "equipements": [
+        {"cle": "type", "libelle": "Type", "genre": "choix",
+         "options": _OPTIONS_TYPES_EQUIPEMENTS},
+        {"cle": "quantite", "libelle": "Quantité", "genre": "nombre"},
+        {"cle": "puissance", "libelle": "Puissance", "genre": "texte"},
+        {"cle": "batteries", "libelle": "Batteries", "genre": "texte"},
+        {"cle": "compteur", "libelle": "Compteur", "genre": "texte"},
+        {"cle": "utilisateur", "libelle": "Utilisateur", "genre": "texte"},
+        {"cle": "emplacement", "libelle": "Emplacement", "genre": "texte"},
+    ],
+    "lignes": [
+        {"cle": "detail", "libelle": "Détail", "genre": "texte"},
+        {"cle": "type_equipement", "libelle": "Type d'équipement",
+         "genre": "choix", "options": _OPTIONS_TYPES_EQUIPEMENTS},
+        {"cle": "remise_pct", "libelle": "Remise %", "genre": "nombre"},
+    ],
+    "compteurs": [
+        {"cle": "choix_compteur", "libelle": "Si nouveau plus petit",
+         "genre": "choix",
+         "options": [{"valeur": "remplace",
+                      "libelle": "Compteur remplacé"},
+                     {"valeur": "remis_a_zero",
+                      "libelle": "Remis à zéro"}]},
+    ],
+    "sites": [
+        {"cle": "quantites", "libelle": "Quantités", "genre": "texte"},
+    ],
 }
+# Colonnes de tableau en choix/date (formulaire du volet).
+_COLONNES_CHOIX = {"type": _OPTIONS_TYPES_EQUIPEMENTS,
+                   "type_equipement": _OPTIONS_TYPES_EQUIPEMENTS}
+_COLONNES_DATE = {"date"}
 _CLES_TABLEAU_RENOMMEES = {"appareil": "nom"}
-_SOURCES_NON_SAISIES = {"resume", "resultat"}  # calculées ou champs simples
+_SOURCES_NON_SAISIES = {"resume", "resultat", "parties", "entretien",
+                        "resume_releve", "etat_releve", "notes",
+                        "articles", "echeances",
+                        "caracteristiques"}  # calculées ou champs simples
 
 
 def formulaire_document(type_doc):
@@ -4631,13 +7378,34 @@ def formulaire_document(type_doc):
                 champs.append({"cle": f"prochaine.{sous}", "libelle": lib,
                                "genre": genre, "obligatoire": False})
             vus.add(cle)
+        elif champ.get("genre"):
+            entree = {"cle": cle, "libelle": libelle,
+                      "genre": champ["genre"],
+                      "obligatoire": bool(champ.get("obligatoire"))}
+            if champ.get("options"):
+                entree["options"] = champ["options"]
+            champs.append(entree)
+            vus.add(cle)
         elif cle in ("lignes", "conditions", "appareils", "travaux",
-                     "pieces", "actions", "dossiers", "blocages"):
+                     "pieces", "actions", "dossiers", "blocages",
+                     "equipements", "sites", "compteurs", "articles",
+                     "contacts", "visites", "prix_copies",
+                     "equipement", "delais"):
             continue                    # tableaux : depuis les blocs
-        else:
-            genre = _GENRES_CHAMP.get(cle.rsplit(".", 1)[-1], "texte")
-            champs.append({"cle": cle, "libelle": libelle, "genre": genre,
+        elif cle == "types_equipements":
+            champs.append({"cle": cle, "libelle": "Types d'équipements",
+                           "genre": "choix", "multiple": True,
+                           "options": _OPTIONS_TYPES_EQUIPEMENTS,
                            "obligatoire": bool(champ.get("obligatoire"))})
+            vus.add(cle)
+        else:
+            genre = champ.get("genre") or _GENRES_CHAMP.get(
+                cle.rsplit(".", 1)[-1], "texte")
+            entree = {"cle": cle, "libelle": libelle, "genre": genre,
+                      "obligatoire": bool(champ.get("obligatoire"))}
+            if champ.get("options"):
+                entree["options"] = champ["options"]
+            champs.append(entree)
             vus.add(cle)
     tableaux = []
     for bloc in modele["blocs"]:
@@ -4651,11 +7419,16 @@ def formulaire_document(type_doc):
                 if not cle:
                     continue
                 fmt = c.get("format", "texte")
-                colonnes.append({
+                colonne = {
                     "cle": cle, "libelle": c["libelle"],
-                    "genre": "calcule" if cle == "total_ht"
+                    "genre": "calcule" if cle in ("total_ht", "copies")
+                    else "choix" if cle in _COLONNES_CHOIX
+                    else "date" if cle in _COLONNES_DATE
                     else "nombre" if fmt in ("nombre", "montant")
-                    else "texte"})
+                    else "texte"}
+                if cle in _COLONNES_CHOIX:
+                    colonne["options"] = _COLONNES_CHOIX[cle]
+                colonnes.append(colonne)
             for extra in _COLONNES_SUPPLEMENTAIRES.get(source, []):
                 if extra["cle"] not in {c["cle"] for c in colonnes}:
                     colonnes.append(dict(extra))
@@ -4664,7 +7437,16 @@ def formulaire_document(type_doc):
                 for ch in info["champs"])
             tableaux.append({"cle": source,
                              "libelle": bloc.get("titre") or {
-                                 "lignes": "Lignes du devis",
+                                 "lignes": "Lignes",
+                                 "equipements": "Équipements",
+                                 "sites": "Sites et visites",
+                                 "compteurs": "Compteurs",
+                                 "delais": "Délais par zone",
+                                 "contacts": "Contacts du service",
+                                 "echeances": "Échéances",
+                                 "visites": "Visites du planning",
+                                 "caracteristiques": "Photocopieur",
+                                 "prix_copies": "Prix au-delà du forfait",
                                  "conditions": "Conditions",
                                  "appareils": "Appareils",
                                  "pieces": "Pièces utilisées",
@@ -4691,7 +7473,8 @@ def formulaire_document(type_doc):
                                "libelle": bloc.get("titre") or source,
                                "genre": "liste", "obligatoire": False})
             vus.add(source)
-        elif genre in ("texte", "encadre") and source and source not in vus:
+        elif genre in ("texte", "encadre") and source \
+                and source not in vus and source != "fait_a":
             champs.append({"cle": source,
                            "libelle": bloc.get("titre") or source,
                            "genre": "texte_long", "obligatoire": False})
@@ -4707,7 +7490,13 @@ def formulaire_document(type_doc):
                         "contact", "adresse", "horaires", "redige_par",
                         "email_responsable", "service", "semaine", "site",
                         "demande_par", "technicien", "lieu", "presents",
-                        "absents", "personne", "equipe", "objet"):
+                        "absents", "personne", "equipe", "objet",
+                        "reference", "equipements_resume", "sites_resume",
+                        "visites_info", "duree_info", "prix_info",
+                        "paiement_info", "forfait_info", "etat_info",
+                        "avenant_info", "types_info", "contrat",
+                        "date_releve", "periode", "equipement_info",
+                        "serie", "annee_info", "fait_a"):
                     champs.append({"cle": cle, "libelle": c["libelle"],
                                    "genre": "texte", "obligatoire": False})
                     vus.add(cle)
@@ -4745,6 +7534,8 @@ def apercu_donnees(type_doc, donnees):
             numero = None
     ctx = {"reglages": reglages, "vierge": False, "exemple": False,
            "apercu": True, "numero": numero,
+           "orientation": TYPES[type_doc].get("orientation"),
+           "une_page": TYPES[type_doc].get("une_page", True),
            "titre_doc": TYPES[type_doc]["nom"],
            "signature_cachet": images}
     modele = _adapter_titre(modele, type_doc, donnees)
@@ -4762,7 +7553,7 @@ def apercu_donnees(type_doc, donnees):
         if valeur is None or (isinstance(valeur, str) and not valeur.strip()) \
                 or (isinstance(valeur, list) and not valeur):
             manquants.append(champ["cle"])
-    if type_doc == "devis":
+    if type_doc in ("devis", "devis_contrat"):
         # Toutes les lignes vides : montrer la première à remplir.
         lignes = donnees.get("lignes") or []
         if not lignes and saisies:
@@ -4775,8 +7566,17 @@ def apercu_donnees(type_doc, donnees):
             elif ligne.get("prix_unitaire") in (None, ""):
                 manquants.append(f"lignes.{i}.prix_unitaire")
     calcule = prepare.get("calcule")
+    validation = prepare.get("validation") or {
+        "erreurs": [], "avertissements": []}
+    if type_doc in ("contrat_maintenance", "contrat_location"):
+        validation = {**validation, "erreurs":
+                      validation.get("erreurs", [])
+                      + _problemes_renvois_modele(modele)}
     return {"html": generer_html(modele, prepare, ctx, inclure_pied=True),
             "manquants": manquants,
+            "erreurs": validation.get("erreurs", []),
+            "avertissements_detail": validation.get("avertissements", []),
+            "validation": validation,
             "calcule": {k: v for k, v in calcule.items() if k != "lignes"}
             if calcule and (type_doc != "devis" or donnees.get("lignes"))
             else None,
@@ -4835,6 +7635,7 @@ def brouillon_lire(brouillon_id):
     brouillon, avertissements = _lire_json_magasin(chemin, {}, "du brouillon")
     if not brouillon:
         raise Erreur("brouillon introuvable")
+    normaliser_donnees(brouillon.get("donnees"))
     return {"brouillon": brouillon, "avertissements": avertissements,
             "prix_a_verifier": prix_a_verifier(brouillon.get("donnees") or {})}
 
@@ -4935,7 +7736,10 @@ def liste_documents(filtres=None):
                            (".docx", ".pdf", ".xlsx")
                            if os.path.exists(racine + ext)}
                 date_doc = _texte(donnees.get("date")
-                                  or donnees.get("semaine_debut"))
+                                  or donnees.get("debut")
+                                  or donnees.get("semaine_debut")
+                                  or (str(donnees["annee"]) + "-01-01"
+                                      if donnees.get("annee") else ""))
                 titre = info["nom"]
                 if stocke.get("numero"):
                     titre += f" {stocke['numero']}"
@@ -4964,6 +7768,13 @@ def liste_documents(filtres=None):
                             (stocke.get("signe") or {}).get("cachet")),
                     },
                     "cree_le": stocke.get("cree_le") or "",
+                    "etat_contrat": _texte(
+                        donnees.get("etat_contrat")
+                        or donnees.get("etat")) or None,
+                    "avenant_de": _texte(donnees.get("avenant_de"))
+                                  or None,
+                    "erreurs": stocke.get("erreurs") or [],
+                    "avertissements": stocke.get("avertissements") or [],
                     "chemin_json": chemin_json,
                     "chemin_word": chemins.get(".docx", ""),
                     "chemin_pdf": chemins.get(".pdf", ""),
@@ -5011,6 +7822,11 @@ def document_ouvrir(chemin_json):
         donnees.pop(cle, None)   # nouvelle version/duplication : sans
     return {"type": stocke["type"], "donnees": donnees, "base": reel,
             "numero": stocke.get("numero") or "",
+            "etat_contrat": _texte(donnees.get("etat_contrat")
+                                   or donnees.get("etat")) or None,
+            "avenant_de": _texte(donnees.get("avenant_de")) or None,
+            "erreurs": stocke.get("erreurs") or [],
+            "avertissements": stocke.get("avertissements") or [],
             "signe": {"signature": False, "cachet": False},
             "prix_a_verifier": prix_a_verifier(donnees)}
 
@@ -5256,19 +8072,31 @@ def generer_excel_devis(donnees, prepare, numero, images=None):
     calcule = prepare.get("calcule") or {"lignes": [], "total_ht": 0,
                                          "tva_pct": 18, "montant_tva": 0,
                                          "total_ttc": 0}
+    # Devis de contrat : colonne Visites par an, formule
+    # visites × quantité × prix (sans elle, feuille inchangée).
+    avec_visites = any(l.get("visites_par_an") not in (None, "")
+                       for l in calcule["lignes"])
+    entetes = [{"v": "Désignation", "gras": True},
+               {"v": "Détail", "gras": True}]
+    if avec_visites:
+        entetes.append({"v": "Visites par an", "gras": True})
+    entetes += [{"v": "Quantité", "gras": True},
+                {"v": "Prix unitaire HT", "gras": True},
+                {"v": "Remise %", "gras": True},
+                {"v": "Total HT", "gras": True}]
     lignes = [
         [{"v": "Devis " + (numero or ""), "gras": True}],
         ["Client", _client_nom(donnees)],
         ["Date", _texte(donnees.get("date"))],
         ["Objet", _texte(donnees.get("objet"))],
         [],
-        [{"v": "Désignation", "gras": True},
-         {"v": "Détail", "gras": True},
-         {"v": "Quantité", "gras": True},
-         {"v": "Prix unitaire HT", "gras": True},
-         {"v": "Remise %", "gras": True},
-         {"v": "Total HT", "gras": True}],
+        entetes,
     ]
+    decalage = 1 if avec_visites else 0
+    col_qte = chr(ord("C") + decalage)
+    col_pu = chr(ord("D") + decalage)
+    col_remise = chr(ord("E") + decalage)
+    col_total = chr(ord("F") + decalage)
     premiere = len(lignes) + 1
     for i, ligne in enumerate(calcule["lignes"]):
         r = premiere + i
@@ -5277,33 +8105,43 @@ def generer_excel_devis(donnees, prepare, numero, images=None):
             remise_pct = float(_decimal(ligne["remise_pct"], "remise"))
         elif ligne.get("remise") not in (None, ""):
             remise = _decimal(ligne["remise"], "remise")
-        lignes.append([
-            _texte(ligne.get("designation")),
-            _texte(ligne.get("detail")),
+        base_formule = f"C{r}*{col_qte}{r}*{col_pu}{r}" \
+            if avec_visites else f"C{r}*D{r}"
+        cellules = [_texte(ligne.get("designation")),
+                    _texte(ligne.get("detail"))]
+        if avec_visites:
+            cellules.append({"v": ligne.get("visites_par_an", 1),
+                             "fmt": "nombre"})
+        cellules += [
             {"v": ligne["quantite"], "fmt": "nombre"},
             {"v": ligne["prix_unitaire"], "fmt": "montant"},
             {"v": remise_pct, "fmt": "nombre"},
             {"v": ligne["total_ht"], "fmt": "montant",
-             "f": f"ROUND(C{r}*D{r}-{remise},0)" if remise else
-                  f"ROUND(C{r}*D{r}*(1-E{r}/100),0)"},
-        ])
+             "f": f"ROUND({base_formule}-{remise},0)" if remise else
+                  f"ROUND({base_formule}*(1-{col_remise}{r}/100),0)"},
+        ]
+        lignes.append(cellules)
     derniere = premiere + len(calcule["lignes"]) - 1
     r_ht = derniere + 2
+    vides = [""] * (4 + decalage)
     lignes += [
         [],
-        ["", "", "", "", {"v": "Total HT", "gras": True},
-         {"v": calcule["total_ht"], "fmt": "montant", "gras": True,
-          "f": f"SUM(F{premiere}:F{derniere})"}],
-        ["", "", "", "",
-         {"v": f"TVA {formater_nombre(calcule['tva_pct'])} %", "gras": True},
-         {"v": calcule["montant_tva"], "fmt": "montant", "gras": True,
-          "f": f"ROUND(F{r_ht}*{calcule['tva_pct']}/100,0)"}],
-        ["", "", "", "", {"v": "Total TTC", "gras": True},
-         {"v": calcule["total_ttc"], "fmt": "montant", "gras": True,
-          "f": f"F{r_ht}+F{r_ht + 1}"}],
+        vides + [{"v": "Total HT", "gras": True},
+                 {"v": calcule["total_ht"], "fmt": "montant", "gras": True,
+                  "f": f"SUM({col_total}{premiere}:{col_total}{derniere})"}],
+        vides + [{"v": f"TVA {formater_nombre(calcule['tva_pct'])} %",
+                  "gras": True},
+                 {"v": calcule["montant_tva"], "fmt": "montant",
+                  "gras": True,
+                  "f": f"ROUND({col_total}{r_ht}"
+                       f"*{calcule['tva_pct']}/100,0)"}],
+        vides + [{"v": "Total TTC", "gras": True},
+                 {"v": calcule["total_ttc"], "fmt": "montant", "gras": True,
+                  "f": f"{col_total}{r_ht}+{col_total}{r_ht + 1}"}],
     ]
     feuille = {"nom": "Devis", "lignes": lignes,
-               "largeurs": [44, 34, 12, 18, 12, 18], "figer": 6}
+               "largeurs": [44, 34] + ([14] if avec_visites else [])
+               + [12, 18, 12, 18], "figer": 6}
     if images:
         # Posés sous les totaux, comme une image du Tableur (lot 18-2 E).
         poses, _ = _placement_signature_cachet(images, 180, 0)
@@ -5318,6 +8156,36 @@ def generer_excel_devis(donnees, prepare, numero, images=None):
             "hauteur": round(pose["hauteur_mm"] * 96 / 25.4),
             "plan": rang,
         } for rang, pose in enumerate(poses)]
+    return tableur_xlsx.ecrire_classeur([feuille])
+
+
+def generer_excel_planning(donnees, prepare):
+    """Planning annuel en Excel (tableur_xlsx existant), page paysage,
+    une ligne par site et 12 mois, comme le document."""
+    lignes = [
+        [{"v": "Planning annuel de maintenance", "gras": True}],
+        ["Client", _client_nom(donnees)],
+        ["Contrat", _texte(donnees.get("contrat"))],
+        ["Année", (prepare.get("calcule") or {}).get("annee", "")],
+        [],
+        [{"v": libelle, "gras": True} for libelle in
+         ("N°", "Zone", "Site", "Équipements") + _MOIS_COURTS
+         + ("Visites",)],
+    ]
+    for ligne in prepare["listes"].get("sites") or []:
+        lignes.append(
+            [ligne.get("numero", ""), ligne.get("zone", ""),
+             {"v": ligne.get("site", ""),
+              "gras": ligne.get("site") == "Total"},
+             ligne.get("equipements", "")]
+            + [ligne.get(f"mois_{i}", "") for i in range(1, 13)]
+            + [{"v": ligne.get("visites", ""), "fmt": "nombre"}])
+    feuille = {"nom": "Planning", "lignes": lignes,
+               "largeurs": [6, 16, 22, 24] + [8] * 12 + [10],
+               "figer": 6,
+               "page": {"orientation": "paysage", "format": "A4",
+                        "largeurPages": 1, "hauteurPages": 1,
+                        "numero": "complet"}}
     return tableur_xlsx.ecrire_classeur([feuille])
 
 
@@ -5860,15 +8728,152 @@ def _jour_ligne(jour):
 
 
 def _adapter_titre(modele, type_doc, donnees):
-    """Rapport demandé après une intervention : même modèle que le
-    rapport de visite, titre « Rapport d'intervention »."""
-    if type_doc != "visite" or donnees.get("nature") != "intervention":
+    """Adaptations du modèle selon les données, sans toucher au modèle
+    gardé : rapport d'intervention ; fiche avec prochaine visite /
+    contrat (sans eux, fiche exactement comme avant) ; contrat :
+    titre de la variante, colonnes d'équipements de la variante,
+    articles spécifiques insérés, ou articles des données à la place
+    des blocs article du modèle."""
+    donnees = donnees or {}
+    if type_doc == "visite" and donnees.get("nature") == "intervention":
+        modele = copy.deepcopy(modele)
+        for bloc in modele["blocs"]:
+            if bloc.get("genre") == "titre":
+                bloc["titre"] = "Rapport d'intervention"
+        return modele
+    if type_doc == "intervention" and (donnees.get("prochaine_visite")
+                                       or donnees.get("contrat")):
+        modele = copy.deepcopy(modele)
+        for bloc in modele["blocs"]:
+            if bloc.get("genre") == "informations":
+                cles = [c.get("cle") for c in bloc.get("champs") or []]
+                for cle, libelle in (("prochaine_visite",
+                                      "Prochaine visite"),
+                                     ("contrat", "Contrat")):
+                    if donnees.get(cle) and cle not in cles:
+                        bloc.setdefault("champs", []).append(
+                            {"cle": cle, "libelle": libelle})
+                break
+        return modele
+    if type_doc not in ("contrat_maintenance", "contrat_location"):
         return modele
     modele = copy.deepcopy(modele)
+    types = _types_contrat(type_doc, donnees)
     for bloc in modele["blocs"]:
-        if bloc.get("genre") == "titre":
-            bloc["titre"] = "Rapport d'intervention"
+        # Un seul type : numéro au lieu du même nom répété à chaque ligne.
+        if bloc.get("id") == "entretien" and len(types) == 1:
+            for c in bloc.get("champs") or []:
+                if c.get("cle") == "type":
+                    c.update(cle="numero", libelle="N°", largeur=8,
+                             alignement="centre", format="nombre")
+                elif c.get("cle") == "travail":
+                    c["largeur"] = 92
+        if bloc.get("id") == "annexe-planning" and donnees \
+                and not donnees.get("visites"):
+            bloc.setdefault("options", {})["texte"] = (
+                "Les dates des visites sont dans le document « Planning "
+                "annuel » joint au contrat et accepté par les deux parties.")
+    if type_doc == "contrat_maintenance" and len(types) == 1:
+        for bloc in modele["blocs"]:
+            if bloc.get("genre") == "titre" \
+                    and bloc.get("titre") == "Contrat de maintenance":
+                bloc["titre"] = TYPES_EQUIPEMENTS[types[0]]["titre"]
+    # Colonnes d'équipements de la variante (modèle par défaut seul).
+    for bloc in modele["blocs"]:
+        if bloc.get("id") == "equipements" \
+                and bloc.get("genre") == "tableau":
+            cles = [c.get("cle") for c in bloc.get("champs") or []]
+            if cles == ["numero", "equipement", "serie", "site", "annee"]:
+                champs = [{"cle": "numero", "libelle": "N°",
+                           "largeur": 6, "alignement": "centre",
+                           "format": "nombre"},
+                          {"cle": "equipement", "libelle": "Équipement",
+                           "largeur": 30, "alignement": "gauche",
+                           "format": "texte"},
+                          {"cle": "quantite", "libelle": "Qté",
+                           "largeur": 7, "alignement": "centre",
+                           "format": "nombre"}]
+                if len(types) > 1:
+                    champs.append({"cle": "type", "libelle": "Type",
+                                   "largeur": 16, "alignement": "gauche",
+                                   "format": "texte"})
+                champs += [
+                    {"cle": "serie", "libelle": "N° de série",
+                     "largeur": 16, "alignement": "gauche",
+                     "format": "texte"},
+                    {"cle": "site", "libelle": "Site", "largeur": 16,
+                     "alignement": "gauche", "format": "texte"}]
+                vus = {c["cle"] for c in champs}
+                for type_eq in types:
+                    for cle, libelle, largeur in \
+                            TYPES_EQUIPEMENTS[type_eq]["colonnes"]:
+                        if cle not in vus:
+                            champs.append({
+                                "cle": cle, "libelle": libelle,
+                                "largeur": largeur,
+                                "alignement": "gauche", "format": "texte"})
+                            vus.add(cle)
+                champs.append({"cle": "annee", "libelle": "Année",
+                               "largeur": 10, "alignement": "centre",
+                               "format": "texte"})
+                bloc["champs"] = champs
+    # Articles : ceux des données remplacent les blocs article du
+    # modèle ; sinon les spécifiques des variantes sont insérés après
+    # « pieces_consommables » (communs une seule fois, sans doublon).
+    fournis = [] if donnees.get("_articles_generes") else [
+        a for a in donnees.get("articles") or [] if isinstance(a, dict)]
+    if fournis:
+        blocs, pose = [], False
+        for bloc in modele["blocs"]:
+            if bloc.get("genre") == "article":
+                if not pose:
+                    blocs += [_bloc(
+                        _texte(a.get("id")) or f"article-{i}", "article",
+                        titre=_texte(a.get("titre")),
+                        options={"texte": _texte(a.get("texte"))})
+                        for i, a in enumerate(fournis, 1)]
+                    pose = True
+                continue
+            blocs.append(bloc)
+        modele["blocs"] = blocs
+    elif type_doc == "contrat_maintenance" and types:
+        presents = {b["id"] for b in modele["blocs"]
+                    if b.get("genre") == "article"}
+        specifiques = []
+        for type_eq in types:
+            for id_ in TYPES_EQUIPEMENTS[type_eq]["articles"]:
+                if id_ not in presents and id_ not in specifiques:
+                    specifiques.append(id_)
+        if specifiques:
+            blocs = []
+            for bloc in modele["blocs"]:
+                blocs.append(bloc)
+                if bloc.get("id") == "pieces_consommables":
+                    blocs += _blocs_articles(specifiques)
+            modele["blocs"] = blocs
     return modele
+
+
+def _problemes_renvois_modele(modele):
+    """Renvois {article:id}/{annexe:id} des blocs du modèle vers un
+    bloc retiré : signalés avec le champ articles."""
+    articles = {b["id"] for b in modele["blocs"]
+                if b.get("genre") == "article"}
+    annexes = {(b["id"][len("annexe-"):] if b["id"].startswith("annexe-")
+                else b["id"]) for b in modele["blocs"]
+               if b.get("genre") == "annexe"}
+    problemes = []
+    for bloc in modele["blocs"]:
+        texte = (bloc.get("options") or {}).get("texte", "")
+        for m in _RE_RENVOI.finditer(texte or ""):
+            table = articles if m.group(1) == "article" else annexes
+            if m.group(2) not in table:
+                problemes.append({
+                    "champ": "articles",
+                    "message": f"Renvoi vers {m.group(1)} « {m.group(2)} » "
+                               "retiré du modèle : corrige le renvoi ou "
+                               "remets le bloc."})
+    return problemes
 
 
 def _statut_fiche(donnees):
@@ -7107,6 +10112,10 @@ def reglages_lire():
     return {"reglages": reglages, "annee": annee,
             "prochain_numero": prochain_numero_devis(
                 annee, reglages["devis"]["prefixe"]),
+            "prochains_numeros": {
+                cle: prochain_numero(cle, annee,
+                                     reglages[cle]["prefixe"])
+                for cle in _PREFIXES_DEFAUT},
             "types": [{"type": t, "nom": i["nom"]} for t, i in TYPES.items()],
             "avertissements": avertissements}
 
@@ -7152,7 +10161,7 @@ def main(argv=None):
     sous = parseur.add_subparsers(dest="commande", required=True)
     sous.add_parser("types")
     for nom in ("champs", "creer", "vierge", "exemple", "apercu",
-                "formulaire", "apercu-donnees"):
+                "formulaire", "apercu-donnees", "valider"):
         p = sous.add_parser(nom)
         p.add_argument("type")
         if nom == "exemple":
@@ -7231,6 +10240,24 @@ def main(argv=None):
             sortie = exporter_theme()
         elif args.commande == "formulaire":
             sortie = formulaire_document(args.type)
+        elif args.commande == "valider":
+            # Contrôles du code sans rien créer : erreurs structurées
+            # [{champ, message}] + avertissements non bloquants.
+            if args.type not in TYPES:
+                raise Erreur(f"type inconnu : {args.type}")
+            donnees_val = _lire_stdin_json()
+            if args.type in ("contrat_maintenance", "contrat_location",
+                             "devis_contrat"):
+                sortie = valider_contrat(args.type, donnees_val)
+            elif args.type == "planning":
+                sortie = valider_planning(donnees_val)
+            elif args.type == "releve":
+                ctx_val = {"reglages": lire_reglages()[0], "vierge": False,
+                           "exemple": False, "apercu": True}
+                sortie = _preparer_releve(
+                    normaliser_donnees(donnees_val), ctx_val)["validation"]
+            else:
+                sortie = {"erreurs": [], "avertissements": []}
         elif args.commande == "apercu-donnees":
             sortie = apercu_donnees(args.type, _lire_stdin_json())
         elif args.commande == "liste":
@@ -7333,6 +10360,8 @@ def main(argv=None):
         erreur = {"erreur": str(e)}
         if e.manquants:
             erreur["manquants"] = e.manquants
+        if e.erreurs:
+            erreur["erreurs"] = e.erreurs
         print(json.dumps(erreur, ensure_ascii=False))
         return 1
     except Exception as e:

@@ -653,12 +653,25 @@ def fusionner(resultats):
     return [par_cle[cle] for cle in ordre]
 
 
+def suite_externe(question):
+    """Rien ici : si le corpus du serveur est configuré, la commande
+    exacte pour y chercher (l'agent n'a pas à la deviner)."""
+    if not os.environ.get("MAREXGEN_NWS_CLE"):
+        return ""
+    web = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web.py")
+    mots = question.replace('"', " ").strip()
+    return ("Ici, ce sont seulement les documents du PC. Avant de répondre, "
+            "cherche dans le corpus externe (les collectes, sur le serveur) : "
+            f'"{sys.executable}" "{web}" corpus "{mots}"')
+
+
 def formater(question, resultats):
     """Format compact (lot 11c) : « [1] nom — tiroir — page N » puis
     l'extrait nettoyé. Le chemin relatif complet reste dans le dict."""
     if not resultats:
-        return (f"Aucun passage trouvé dans le corpus pour « {question} ». "
-                "Dis-le à l'utilisateur au lieu d'inventer.")
+        rien = f"Aucun passage trouvé dans le corpus pour « {question} ». "
+        return rien + (suite_externe(question) or
+                       "Dis-le à l'utilisateur au lieu d'inventer.")
     blocs = [f"Résultats du corpus pour « {question} » ({len(resultats)}) :"]
     for i, r in enumerate(resultats, start=1):
         nom = r["fichier"].replace("\\", "/").rsplit("/", 1)[-1]

@@ -895,3 +895,37 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - Si tu ajoutes 3 fois le même rendez-vous au même rythme, SAM te
   propose une seule fois de le répéter. Si tu dis non, il ne te le
   reproposera plus pour ce titre.
+
+## Contrats, planning et relevé de compteur (lot 18-5 A)
+
+- Cinq nouveaux documents : **contrat de maintenance** (onduleurs,
+  scanners, ordinateurs et imprimantes, vidéosurveillance, autre —
+  plusieurs types possibles dans un même contrat), **contrat de
+  location** avec forfait de copies, **devis de contrat** (même
+  numérotation que les devis, total = visites × quantité × prix),
+  **planning annuel** en paysage (Word, PDF et Excel) et **relevé de
+  compteur** (copies = nouveau relevé − ancien relevé, forfait et
+  dépassement calculés). La fiche d'intervention peut porter la
+  **prochaine visite** et la référence du **contrat**.
+- Les préfixes des contrats (**CMT** et **CLM**) se règlent comme
+  celui du devis. Un numéro supprimé n'est jamais réutilisé.
+- Un contrat est en **brouillon** (toujours enregistrable), puis
+  **validé** ou **signé** : il ne change alors plus, une modification
+  crée un **avenant** lié. Avant de valider, l'appli bloque s'il reste
+  un champ entre crochets, si les totaux ou les échéances ne
+  concordent pas, ou si le nombre de visites diffère entre l'article,
+  le prix et le planning. Une visite un dimanche ou un jour férié que
+  tu as noté donne seulement un avertissement.
+- Les articles du contrat se modifient, se déplacent et se retirent
+  dans l'éditeur de modèles : la numérotation et les renvois
+  (« voir article 7 », « annexe 2 ») suivent tout seuls. SAM remplit
+  les champs, il ne change aucun article de lui-même.
+- Relevé plus petit que l'ancien : l'appli te demande de choisir
+  **compteur remplacé** ou **remis à zéro**.
+- SAM prépare les contrats en **brouillon** : valider, puis « Le client
+  a signé », c'est toi, dans Documents. Il ne change un article
+  qu'après ton accord sur sa carte.
+- Une visite un dimanche ou un jour noté « férié » dans l'Agenda donne
+  un avertissement, sans rien bloquer.
+- En mode **Chat**, SAM s'appuie aussi sur ton corpus externe (moteur
+  actif avec sa clé) pour les questions de fond.

@@ -199,7 +199,7 @@ def test_pose_html_pdf_memes_poses(donnees, monkeypatch, type_doc):
     enregistrer_les_deux()
     pages_html = []
 
-    def faux_pdf(page_html, sortie, *a):
+    def faux_pdf(page_html, sortie, *a, **kw):
         pages_html.append(page_html)
         Path(sortie).write_bytes(
             b"%PDF-1.4\n1 0 obj<</Type /Page>>endobj\n%%EOF")

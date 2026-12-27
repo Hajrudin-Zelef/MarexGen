@@ -16,11 +16,21 @@ import {
   demandeSamPourChamp,
   donneesNouvelles,
   ecrireChemin,
+  estContrat,
+  excelDisponible,
   formaterMontant,
+  LIBELLES_ETAT_CONTRAT,
   ligneVideTableau,
   lireChemin,
+  lireEtatContrat,
+  lireProblemes,
+  optionsChamp,
+  releveCompteur,
   totauxDevis,
+  TYPES_DOCUMENTS,
   type Donnees,
+  type EtatContrat,
+  type ProblemesValidation,
   type SchemaFormulaire,
 } from '../../documents'
 import IconeFichier, {
@@ -64,13 +74,9 @@ interface Props {
   surPropositionSamTraitee: () => void
 }
 
-const TYPES = [
-  ['devis', 'Devis'],
-  ['intervention', "Fiche d'intervention"],
-  ['rapport', 'Rapport hebdomadaire'],
-  ['reunion', 'Compte rendu de réunion'],
-  ['visite', 'Rapport de visite'],
-] as const
+// Lot 18-5 A : 10 types (contrats, devis de contrat, planning, relevé
+// en plus des 5 d'origine), même formulaire construit depuis le modèle.
+const TYPES = TYPES_DOCUMENTS
 
 function fichierDe(brut: any): Fichier | undefined {
   if (!brut?.id) return undefined
@@ -359,6 +365,13 @@ export default function Documents({
   const [casesSignature, setCasesSignature] = useState({ signature: false, cachet: false })
   const [signaturePresente, setSignaturePresente] = useState<{ signature: boolean; cachet: boolean } | null>(null)
   const [resultat, setResultat] = useState<any>(null)
+  // Lot 18-5 A : problèmes de validation du backend (bloquants avec
+  // clic vers le champ, avertissements non bloquants) et état du
+  // contrat à l'ouverture (validé/signé = lecture seule + avenant).
+  const [problemes, setProblemes] =
+    useState<ProblemesValidation>({ bloquants: [], avertissements: [] })
+  const [etatOuverture, setEtatOuverture] = useState<EtatContrat>('brouillon')
+  const [numeroOuverture, setNumeroOuverture] = useState('')
   const [propositionSuivi, setPropositionSuivi] = useState<any>(null)
   const [rechargerSuivi, setRechargerSuivi] = useState(0)
   const [cibleSam, setCibleSam] = useState<{ cle: string; libelle: string } | null>(null)
@@ -505,7 +518,12 @@ export default function Documents({
       ...(cases.signature ? { _signature: true } : {}),
       ...(cases.cachet ? { _cachet: true } : {}),
     })
-    if (r.html && numero === numeroApercu.current) setApercu(r.html)
+    if (numero !== numeroApercu.current) return
+    if (r.html) setApercu(r.html)
+    const lus = lireProblemes(r)
+    if (lus.avertissements.length) {
+      setProblemes((p) => ({ ...p, avertissements: lus.avertissements }))
+    }
   }, [])
 
   // Un enregistrement à la fois : deux envois croisés donnaient deux
@@ -566,6 +584,7 @@ export default function Documents({
     idBrouillon: string,
     version: number | null,
     prix: any[] = [],
+    avenant = false,
   ) => {
     setOccupe(true)
     const r = await app.DocumentsOutil('formulaire', { type })
@@ -593,6 +612,17 @@ export default function Documents({
         })
       }
     })
+    setProblemes({ bloquants: [], avertissements: [] })
+    // Verrouillé seulement si c'est le document créé qu'on ouvre : un
+    // brouillon ou un avenant en cours reste modifiable.
+    setEtatOuverture(
+      estContrat(type) && baseDoc && !idBrouillon
+        && !avenant
+        ? lireEtatContrat(d)
+        : 'brouillon',
+    )
+    setNumeroOuverture('')
+    setFormats((f) => ({ ...f, excel: type === 'planning' }))
     setSchema(r as SchemaFormulaire)
     setTypeDoc(type)
     setDonnees(d)
@@ -664,14 +694,20 @@ export default function Documents({
       return
     }
     // Modifier : nouvelle version (base). Dupliquer : copie sans numéro.
+    const d: Donnees = { ...(r.donnees ?? {}) }
+    if (dupliquer && estContrat(r.type)) {
+      d.etat_contrat = 'brouillon'
+      delete d.avenant_de
+    }
     await ouvrirEdition(
       r.type,
-      r.donnees ?? {},
+      d,
       dupliquer ? '' : r.base,
       '',
       null,
       r.prix_a_verifier ?? [],
     )
+    if (!dupliquer) setNumeroOuverture(String(r.numero ?? ''))
   }
 
   const imprimerVierge = async (type: string) => {
@@ -691,16 +727,29 @@ export default function Documents({
     [schema, donnees],
   )
   const totaux = useMemo(
-    () => (typeDoc === 'devis' ? totauxDevis(donnees) : null),
+    () =>
+      typeDoc === 'devis'
+        ? totauxDevis(donnees)
+        : typeDoc === 'devis_contrat'
+          ? totauxDevis(donnees, true)
+          : null,
     [typeDoc, donnees],
   )
+  // Lot 18-5 A : contrat validé ou signé ouvert depuis un document
+  // existant : lecture seule, la modification passe par un avenant.
+  const contratVerrouille =
+    estContrat(typeDoc) && etatOuverture !== 'brouillon'
+  const etatContrat = estContrat(typeDoc)
+    ? lireEtatContrat(donnees)
+    : 'brouillon'
+  const releve = typeDoc === 'releve' ? releveCompteur(donnees) : null
 
-  const generer = async () => {
-    if (!schema || manquants.length > 0) return
+  const generer = async (signer = false) => {
+    if (!schema || manquants.length > 0 || (contratVerrouille && !signer)) return
     const choisis = [
       ...(formats.word ? ['word'] : []),
       ...(formats.pdf ? ['pdf'] : []),
-      ...(formats.excel && typeDoc === 'devis' ? ['excel'] : []),
+      ...(formats.excel && excelDisponible(typeDoc) ? ['excel'] : []),
     ]
     if (choisis.length === 0) {
       setMessage('Choisis au moins un format (Word, PDF ou Excel).')
@@ -709,7 +758,9 @@ export default function Documents({
     setOccupe(true)
     window.clearTimeout(minuteurBrouillon.current)
     await enregistrerBrouillon()
-    const contenu = donneesRef.current
+    const contenu = signer
+      ? { ...donneesRef.current, etat_contrat: 'signe' }
+      : donneesRef.current
     const r = await app.DocumentsOutil('creer', {
       type: typeDoc,
       ...contenu,
@@ -720,14 +771,31 @@ export default function Documents({
     })
     setOccupe(false)
     signalerAgenda() // la « fiche à faire » disparaît tout de suite
-    if (r.erreur) {
-      setMessage(r.erreur)
+    // Validation backend : bloquants montrés avec clic vers le champ,
+    // saisie et brouillon gardés tels quels ; avertissements à part.
+    const lus = lireProblemes(r)
+    if (r.erreur || lus.bloquants.length > 0) {
+      setProblemes(lus)
+      setMessage(
+        'Le document n’est pas validé : corrige les points ci-dessous, ' +
+          'ton brouillon est gardé.',
+      )
       return
     }
-    setResultat(r)
+    setProblemes({ bloquants: [], avertissements: lus.avertissements })
+    setResultat({
+      ...r,
+      avertissements: lus.avertissements.map((a) => a.message),
+    })
     // Généré : les cases se décochent, le prochain document repart sans.
     setCasesSignature({ signature: false, cachet: false })
     setMessage('')
+    if (estContrat(typeDoc)) {
+      // Validé ou signé à l'instant : l'écran se verrouille tout de suite.
+      setEtatOuverture(lireEtatContrat(r))
+      setNumeroOuverture(String(r.numero ?? ''))
+      if (signer) setDonnees(contenu)
+    }
     if (r.suivi?.proposee) setPropositionSuivi(r.suivi.proposee)
     if (r.suivi?.ajoutee) setRechargerSuivi((n) => n + 1)
     // Le brouillon a donné un document : on le retire (avec accord
@@ -748,6 +816,22 @@ export default function Documents({
     setBrouillonId('')
     setVersionBrouillon(null)
     if (r.chemin_json) setBase(r.chemin_json)
+  }
+
+  // Lot 18-5 A : avenant d'un contrat validé/signé — copie en brouillon,
+  // liée au contrat d'origine (avenant_de), jamais une modification du
+  // contrat lui-même. Le backend garde le lien et le numéro d'origine.
+  const creerAvenant = async () => {
+    const copie: Donnees = JSON.parse(JSON.stringify(donneesRef.current))
+    copie.etat_contrat = 'brouillon'
+    // La base reste le contrat d'origine : le backend vérifie le lien et
+    // donne un nouveau numéro.
+    copie.avenant_de = numeroOuverture
+    await ouvrirEdition(typeDoc, copie, base, '', null, [], true)
+    setMessage(
+      'Avenant en brouillon, lié au contrat d’origine : le contrat ' +
+        'validé ou signé ne change pas.',
+    )
   }
 
   const chercherProduits = async (mots: string, cible: number | null) => {
@@ -826,11 +910,12 @@ export default function Documents({
   }
 
   const allerAuChamp = (cle: string) => {
-    const champ = document.querySelector<HTMLElement>(
-      `[data-champ="${cle}"]`,
-    )
+    // Un problème de tableau (« visites ») mène à sa première case.
+    const champ =
+      document.querySelector<HTMLElement>(`[data-champ="${cle}"]`) ??
+      document.querySelector<HTMLElement>(`[data-champ^="${cle}."]`)
     champ?.focus()
-    champ?.scrollIntoView({ block: 'center' })
+    champ?.scrollIntoView?.({ block: 'center' })
   }
 
   const champFormulaire = (champ: SchemaFormulaire['champs'][number]) => {
@@ -871,7 +956,60 @@ export default function Documents({
             </button>
           )}
         </span>
-        {champ.genre === 'texte_long' ? (
+        {champ.genre === 'choix' && champ.multiple ? (
+          <span
+            className="documents-choix-multiple"
+            role="group"
+            aria-label={champ.libelle}
+          >
+            {optionsChamp(champ.options).map((o, i) => {
+              const choisis = Array.isArray(valeur)
+                ? valeur.map(String)
+                : String(valeur ?? '').split(/[,;]/).map((v) => v.trim()).filter(Boolean)
+              return (
+                <label key={o.valeur}>
+                  <input
+                    id={i === 0 ? `champ-${champ.cle}` : undefined}
+                    data-champ={i === 0 ? champ.cle : undefined}
+                    type="checkbox"
+                    checked={choisis.includes(o.valeur)}
+                    onChange={(e) =>
+                      changer(
+                        e.target.checked
+                          ? [...choisis, o.valeur]
+                          : choisis.filter((v) => v !== o.valeur),
+                      )
+                    }
+                  />{' '}
+                  {o.libelle}
+                </label>
+              )
+            })}
+          </span>
+        ) : champ.genre === 'choix' ? (
+          <select
+            id={`champ-${champ.cle}`}
+            data-champ={champ.cle}
+            className={manquant ? 'manquant' : ''}
+            value={String(valeur ?? '')}
+            onChange={(e) => changer(e.target.value)}
+          >
+            <option value="">— Choisir —</option>
+            {optionsChamp(champ.options).map((o) => (
+              <option key={o.valeur} value={o.valeur}>
+                {o.libelle}
+              </option>
+            ))}
+          </select>
+        ) : champ.genre === 'case' ? (
+          <input
+            id={`champ-${champ.cle}`}
+            data-champ={champ.cle}
+            type="checkbox"
+            checked={Boolean(valeur)}
+            onChange={(e) => changer(e.target.checked)}
+          />
+        ) : champ.genre === 'texte_long' ? (
           <textarea
             id={`champ-${champ.cle}`}
             data-champ={champ.cle}
@@ -956,11 +1094,33 @@ export default function Documents({
                     <td key={colonne.cle}>
                       {colonne.genre === 'calcule' ? (
                         <span className="documents-total-ligne">
-                          {totaux?.lignes[i] !== null &&
+                          {releve
+                            ? releve.lignes[i] === null || releve.lignes[i] === undefined
+                              ? '—'
+                              : formaterMontant(releve.lignes[i] as number)
+                            : totaux?.lignes[i] !== null &&
                           totaux?.lignes[i] !== undefined
                             ? formaterMontant(totaux.lignes[i] as number)
                             : '—'}
                         </span>
+                      ) : colonne.genre === 'choix' ? (
+                        <select
+                          data-champ={`${tableau.cle}.${i}.${colonne.cle}`}
+                          aria-label={`${colonne.libelle} ligne ${i + 1}`}
+                          value={String(ligne?.[colonne.cle] ?? '')}
+                          onChange={(e) => {
+                            const copie = [...lignes]
+                            copie[i] = { ...copie[i], [colonne.cle]: e.target.value }
+                            changerLignes(copie)
+                          }}
+                        >
+                          <option value="">—</option>
+                          {optionsChamp(colonne.options).map((o) => (
+                            <option key={o.valeur} value={o.valeur}>
+                              {o.libelle}
+                            </option>
+                          ))}
+                        </select>
                       ) : colonne.genre === 'case' ? (
                         <input
                           type="checkbox"
@@ -976,7 +1136,13 @@ export default function Documents({
                         <input
                           data-champ={`${tableau.cle}.${i}.${colonne.cle}`}
                           aria-label={`${colonne.libelle} ligne ${i + 1}`}
-                          type={colonne.genre === 'nombre' ? 'number' : 'text'}
+                          type={
+                            colonne.genre === 'nombre'
+                              ? 'number'
+                              : colonne.genre === 'date'
+                                ? 'date'
+                                : 'text'
+                          }
                           value={String(ligne?.[colonne.cle] ?? '')}
                           onChange={(e) => {
                             const copie = [...lignes]
@@ -1156,6 +1322,14 @@ export default function Documents({
             : 'Cachet'}
       </span>
     )
+  // Lot 18-5 A : état du contrat dans la liste, si le backend le donne.
+  const marqueEtatContrat = (doc: any) =>
+    estContrat(String(doc.type ?? '')) &&
+    (doc.etat_contrat ?? doc.etat) ? (
+      <span className="documents-marque-signe">
+        {LIBELLES_ETAT_CONTRAT[lireEtatContrat(doc)]}
+      </span>
+    ) : null
   const actionsDocument = (doc: any) => (
     <span className="documents-actions documents-actions-liste">
       {boutonsFichier(doc.fichiers, true)}
@@ -1464,9 +1638,9 @@ export default function Documents({
               {message}
             </p>
           )}
-          {(liste?.avertissements ?? []).map((a: string) => (
-            <p key={a} className="documents-alerte" role="alert">
-              {a}
+          {lireProblemes(liste).avertissements.map((a) => (
+            <p key={a.message} className="documents-alerte" role="alert">
+              {a.message}
             </p>
           ))}
           {brouillons.length > 0 && (
@@ -1547,7 +1721,7 @@ export default function Documents({
                       <td>
                         {doc.titre}
                         {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}{' '}
-                        {marqueSigne(doc)}
+                        {marqueSigne(doc)} {marqueEtatContrat(doc)}
                       </td>
                       <td>{doc.nom_type}</td>
                       <td>{doc.client || '—'}</td>
@@ -1571,7 +1745,7 @@ export default function Documents({
                       {formaterDateDocument(doc.date)}
                       {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
                     </small>{' '}
-                    {marqueSigne(doc)}
+                    {marqueSigne(doc)} {marqueEtatContrat(doc)}
                   </span>
                   <span className="liste-miniature-actions">{actionsDocument(doc)}</span>
                 </li>
@@ -1592,7 +1766,7 @@ export default function Documents({
                       {formaterDateDocument(doc.date)}
                       {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
                     </small>{' '}
-                    {marqueSigne(doc)}
+                    {marqueSigne(doc)} {marqueEtatContrat(doc)}
                   </span>
                   {actionsDocument(doc)}
                 </li>
@@ -1736,13 +1910,138 @@ export default function Documents({
                 ))}
               </p>
             )}
-            <datalist id="documents-clients">
-              {clients.map((c) => (
-                <option key={c.id ?? c.nom} value={c.nom} />
-              ))}
-            </datalist>
-            {schema.champs.map(champFormulaire)}
-            {schema.tableaux.map(tableauFormulaire)}
+            {problemes.bloquants.length > 0 && (
+              <div className="documents-proposition" role="alert">
+                <p>
+                  <strong>À corriger avant de valider :</strong>
+                </p>
+                <ul>
+                  {problemes.bloquants.map((pr, i) => (
+                    <li key={`${pr.champ ?? ''}-${i}`}>
+                      {pr.champ ? (
+                        <button
+                          type="button"
+                          className="documents-lien"
+                          onClick={() => allerAuChamp(pr.champ as string)}
+                        >
+                          {pr.message}
+                        </button>
+                      ) : (
+                        pr.message
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {problemes.avertissements.length > 0 && (
+              <div className="documents-proposition" role="note">
+                <p>
+                  <strong>Avertissements</strong> (ils ne bloquent rien) :
+                </p>
+                <ul>
+                  {problemes.avertissements.map((pr, i) => (
+                    <li key={`${pr.champ ?? ''}-${i}`}>
+                      {pr.champ ? (
+                        <button
+                          type="button"
+                          className="documents-lien"
+                          onClick={() => allerAuChamp(pr.champ as string)}
+                        >
+                          {pr.message}
+                        </button>
+                      ) : (
+                        pr.message
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {estContrat(typeDoc) && (
+              <div className="documents-proposition" role="note">
+                <p>
+                  <strong>État du contrat : </strong>
+                  {contratVerrouille ? (
+                    <>
+                      {LIBELLES_ETAT_CONTRAT[etatOuverture]} — il ne change
+                      plus. Pour modifier, crée un avenant lié à ce contrat.
+                    </>
+                  ) : (
+                    <label>
+                      <select
+                        aria-label="État du contrat"
+                        data-champ="etat_contrat"
+                        value={etatContrat}
+                        onChange={(e) =>
+                          setDonnees((d) => ({
+                            ...d,
+                            etat_contrat: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="brouillon">Brouillon</option>
+                        <option value="valide">Validé</option>
+                        <option value="signe">Signé</option>
+                      </select>{' '}
+                      Validé ou signé, le contrat ne changera plus : une
+                      modification créera un avenant.
+                    </label>
+                  )}
+                </p>
+                {donnees.avenant_de ? (
+                  <p className="documents-note">
+                    Avenant lié au contrat {String(donnees.avenant_de)}.
+                  </p>
+                ) : null}
+                {etatOuverture === 'valide' && (
+                  <button
+                    type="button"
+                    className="documents-bouton"
+                    disabled={occupe}
+                    onClick={() => void generer(true)}
+                  >
+                    Le client a signé
+                  </button>
+                )}{' '}
+                {contratVerrouille && (
+                  <button
+                    type="button"
+                    className="documents-bouton principal"
+                    disabled={occupe}
+                    onClick={() => void creerAvenant()}
+                  >
+                    Créer un avenant
+                  </button>
+                )}
+              </div>
+            )}
+            {releve && (
+              <div className="documents-proposition" role="note">
+                <p>
+                  Total des copies : <strong>{formaterMontant(releve.copies)}</strong>
+                </p>
+                {releve.aChoisir.map((i) => (
+                  <p key={i} role="alert">
+                    Ligne {i + 1} : le nouveau relevé est plus petit que
+                    l’ancien. Choisis « Compteur remplacé » ou « Remis à zéro »
+                    dans la colonne « Si nouveau plus petit ».
+                  </p>
+                ))}
+              </div>
+            )}
+            <fieldset
+              className="documents-sans-cadre"
+              disabled={contratVerrouille}
+            >
+              {schema.champs
+                .filter(
+                  // Montrés au-dessus, avec l'état du contrat.
+                  (c) => c.cle !== 'etat_contrat' && c.cle !== 'avenant_de',
+                )
+                .map(champFormulaire)}
+              {schema.tableaux.map(tableauFormulaire)}
+            </fieldset>
 
             {typeDoc === 'devis' && (
               <fieldset className="documents-tableau">
@@ -1957,7 +2256,7 @@ export default function Documents({
                 />{' '}
                 PDF
               </label>
-              {typeDoc === 'devis' && (
+              {excelDisponible(typeDoc) && (
                 <label>
                   <input
                     type="checkbox"
@@ -1970,7 +2269,7 @@ export default function Documents({
               <button
                 type="button"
                 className="documents-bouton principal"
-                disabled={occupe || manquants.length > 0}
+                disabled={occupe || manquants.length > 0 || contratVerrouille}
                 onClick={() => void generer()}
               >
                 Générer

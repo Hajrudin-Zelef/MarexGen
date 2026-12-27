@@ -43,8 +43,12 @@ import {
   choisirCompactage,
   deplacerBloc,
   deplacerBlocPas,
+  estContrat,
+  nouvelIdArticle,
   nouvelIdBloc,
+  numeroArticle,
   renommerCaseSignature,
+  renvoisCasses,
   POLICES_EDITEUR,
   THEME_DEFAUT_EDITEUR,
   totauxCaches,
@@ -81,15 +85,22 @@ interface Rect {
   hauteur: number
 }
 
+// Lot 18-5 A : + contrats, devis de contrat, planning, relevé.
 const TYPES_CONNUS: Array<[string, string]> = [
   ['devis', 'Devis'],
   ['intervention', "Fiche d'intervention"],
   ['rapport', 'Rapport hebdomadaire'],
   ['reunion', 'Compte rendu de réunion'],
   ['visite', 'Rapport de visite'],
+  ['contrat_maintenance', 'Contrat de maintenance'],
+  ['contrat_location', 'Contrat de location'],
+  ['devis_contrat', 'Devis de contrat'],
+  ['planning', 'Planning annuel'],
+  ['releve', 'Relevé de compteur'],
 ]
 
 const GENRES_AJOUTABLES: Array<[string, string]> = [
+  ['article', 'Article du contrat'],
   ['texte', 'Texte'],
   ['encadre', 'Encadré'],
   ['liste', 'Liste'],
@@ -101,6 +112,7 @@ const NOMS_GENRES: Record<string, string> = {
   encadre: 'Encadré', texte: 'Texte', liste: 'Liste', cases: 'Cases à cocher',
   tableau: 'Tableau', totaux: 'Totaux', montant_lettres: 'Montant en lettres',
   signatures: 'Signatures', pied: 'Pied de page',
+  article: 'Article du contrat', annexe: 'Annexe',
 }
 const GENRES_NON_DUPLICABLES = ['entete', 'pied', 'totaux', 'montant_lettres', 'signatures']
 
@@ -233,7 +245,17 @@ export function extraireCandidat(
   const entree = etat?.types?.[type]
   const modele =
     entree?.modeles?.find((m: any) => m.id === id) ?? entree?.modeles?.[0]
-  if (!modele) return null
+  // Type absent du candidat (nouveau type pas encore côté backend) :
+  // modèle vide éditable, créé à l'injection, validé par le backend.
+  if (!modele) {
+    const themeGlobal = analyserTheme(etat?.theme, THEME_DEFAUT_EDITEUR)
+    return {
+      blocs: [],
+      theme: themeGlobal,
+      seulementCeModele: false,
+      logo: analyserLogo(etat?.logo),
+    }
+  }
   const themeGlobal = analyserTheme(etat.theme, THEME_DEFAUT_EDITEUR)
   return {
     blocs: analyserBlocs(modele.blocs),
@@ -253,10 +275,15 @@ export function injecterCandidat(
   interne: CandidatModele,
 ): any {
   const copie = JSON.parse(JSON.stringify(etat))
-  const modele = copie.types?.[type]?.modeles?.find(
-    (m: any) => m.id === id,
-  )
-  if (!modele) return etat
+  copie.types = copie.types ?? {}
+  copie.types[type] = copie.types[type] ?? { utilise: id, modeles: [] }
+  copie.types[type].modeles = copie.types[type].modeles ?? []
+  let modele = copie.types[type].modeles.find((m: any) => m.id === id)
+  if (!modele) {
+    modele = { id, nom: 'Modèle principal', blocs: [] }
+    copie.types[type].modeles.push(modele)
+    copie.types[type].utilise = copie.types[type].utilise ?? id
+  }
   modele.blocs = interne.blocs
   const logo = {
     fichier: interne.logo.nom ?? '',
@@ -449,6 +476,11 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
   const alerteTotaux = candidat
     ? totauxCaches(typeChoisi, candidat.blocs)
     : false
+  // Lot 18-5 A : renvois vers un article/annexe retiré, signalés.
+  const renvois = useMemo(
+    () => (candidat ? renvoisCasses(candidat.blocs) : []),
+    [candidat],
+  )
   // Champs re-ajoutables : ceux du modèle + ceux de l'original du type.
   const catalogue = useMemo(() => {
     const cat: Record<string, ChampBloc[]> = {}
@@ -1021,15 +1053,22 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
       choisirBloc(retire.id)
       return
     }
-    const id = nouvelIdBloc(candidat.blocs, genreAjout)
+    const genre =
+      genreAjout === 'article' && !estContrat(typeChoisi)
+        ? 'texte'
+        : genreAjout
+    const article = genre === 'article'
+    const id = article
+      ? nouvelIdArticle(candidat.blocs)
+      : nouvelIdBloc(candidat.blocs, genre)
     const nouveau: BlocModele = {
       id,
-      genre: genreAjout,
-      titre: 'Nouveau bloc',
+      genre,
+      titre: article ? 'Nouvel article' : 'Nouveau bloc',
       visible: true,
       largeur: 'pleine',
       alignement: 'gauche',
-      ...(genreAjout === 'informations'
+      ...(genre === 'informations'
         ? {
           champs: [{ cle: 'information', libelle: 'Information' }],
           options: { texte: '' },
@@ -1039,7 +1078,11 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
     modifier((c) => {
       const { max } = bornesInsertion(c.blocs)
       const blocs = [...c.blocs]
-      blocs.splice(max, 0, nouveau)
+      // Un article se pose avant les signatures, jamais après.
+      const signatures = blocs.findIndex((b) => b.genre === 'signatures')
+      const rang =
+        article && signatures >= 0 ? Math.min(max, signatures) : max
+      blocs.splice(rang, 0, nouveau)
       return { ...c, blocs }
     })
     choisirBloc(id)
@@ -1353,6 +1396,13 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
           ni le total HT, ni la TVA, ni le total TTC sur le document.
         </p>
       )}
+      {renvois.map((r) => (
+        <p className="em-alerte" role="alert" key={`${r.blocId}-${r.cible}`}>
+          Renvoi cassé dans « {r.titre} » : l’article ou l’annexe visé
+          ({r.cible}) a été retiré. Remets-le ou corrige le renvoi avant
+          de valider.
+        </p>
+      ))}
 
       <div className={`em-grille${panneauReplie ? ' replie' : ''}`}>
         {/* ── gauche : les 5 types et leurs modèles ── */}
@@ -1722,7 +1772,29 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
 
             {onglet === 'bloc' && bloc && (
               <div className="em-reglages">
-                <h4>{bloc.titre || NOMS_GENRES[bloc.genre] || bloc.genre}</h4>
+                <h4>
+                  {bloc.genre === 'article' &&
+                  numeroArticle(candidat.blocs, bloc.id)
+                    ? `Article ${numeroArticle(candidat.blocs, bloc.id)} — `
+                    : ''}
+                  {bloc.titre || NOMS_GENRES[bloc.genre] || bloc.genre}
+                </h4>
+                {bloc.genre === 'article' && (
+                  <p className="em-note">
+                    Identifiant stable : {bloc.id}. La numérotation et les
+                    renvois suivent tout seuls quand tu déplaces ou retires
+                    un article ; écris {'{article:'}
+                    {bloc.id}
+                    {'}'} dans un autre article pour renvoyer ici.
+                  </p>
+                )}
+                {renvois
+                  .filter((r) => r.blocId === bloc.id)
+                  .map((r) => (
+                    <p className="em-alerte" role="alert" key={r.cible}>
+                      Renvoi vers un article retiré : {r.cible}.
+                    </p>
+                  ))}
                 {blocFixe(bloc) && (
                   <p className="em-note">
                     {bloc.genre === 'entete'
@@ -1749,15 +1821,18 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
                     />
                   </label>
                 )}
-                {['texte', 'encadre', 'liste', 'cases', 'informations'].includes(
-                  bloc.genre,
-                ) &&
+                {[
+                  'texte', 'encadre', 'liste', 'cases', 'informations',
+                  'article', 'annexe',
+                ].includes(bloc.genre) &&
                   bloc.options?.texte !== undefined && (
                     <label className="em-champ">
-                      Texte du bloc
+                      {bloc.genre === 'article'
+                        ? "Texte de l'article"
+                        : 'Texte du bloc'}
                       <textarea
-                        rows={4}
-                        maxLength={2000}
+                        rows={bloc.genre === 'article' ? 8 : 4}
+                        maxLength={bloc.genre === 'article' ? 20000 : 2000}
                         value={String(bloc.options?.texte ?? '')}
                         placeholder={
                           bloc.genre === 'liste' || bloc.genre === 'cases'
@@ -2223,9 +2298,16 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
                       className={`em-bloc-nom${b.id === blocChoisi ? ' actif' : ''}${b.visible ? '' : ' cache'}`}
                       onClick={() => choisirBloc(b.id)}
                     >
+                      {b.genre === 'article' &&
+                      numeroArticle(candidat.blocs, b.id)
+                        ? `Article ${numeroArticle(candidat.blocs, b.id)} — `
+                        : ''}
                       {b.titre || NOMS_GENRES[b.genre] || b.genre}
                       {b.largeur === 'demi' ? ' · demi' : ''}
                       {!b.visible ? ' · caché' : ''}
+                      {renvois.some((r) => r.blocId === b.id)
+                        ? ' · renvoi cassé'
+                        : ''}
                     </button>
                     <button
                       type="button"
@@ -2244,10 +2326,17 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
                 <label>
                   Ajouter un bloc
                   <select
-                    value={genreAjout}
+                    value={
+                      genreAjout === 'article' && !estContrat(typeChoisi)
+                        ? 'texte'
+                        : genreAjout
+                    }
                     onChange={(e) => setGenreAjout(e.target.value)}
                   >
-                    {GENRES_AJOUTABLES.map(([genre, libelle]) => (
+                    {GENRES_AJOUTABLES.filter(
+                      ([genre]) =>
+                        genre !== 'article' || estContrat(typeChoisi),
+                    ).map(([genre, libelle]) => (
                       <option key={genre} value={genre}>
                         {libelle}
                       </option>

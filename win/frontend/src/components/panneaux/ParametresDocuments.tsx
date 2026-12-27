@@ -37,6 +37,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [service, setService] = useState<Record<string, string>>({})
   const [responsable, setResponsable] = useState<Record<string, string>>({})
   const [prefixe, setPrefixe] = useState('DEV')
+  // Lot 18-5 A : préfixes des contrats, à côté de celui du devis.
+  const [prefixeCmt, setPrefixeCmt] = useState('CMT')
+  const [prefixeClm, setPrefixeClm] = useState('CLM')
   const [prochain, setProchain] = useState('')
   const [typeVierge, setTypeVierge] = useState('devis')
   const [message, setMessage] = useState('')
@@ -83,6 +86,16 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       setService({ ...r.reglages.service })
       setResponsable({ ...r.reglages.responsable })
       setPrefixe(r.reglages.devis?.prefixe ?? 'DEV')
+      setPrefixeCmt(
+        r.reglages.contrat_maintenance?.prefixe ??
+          (r.reglages as any).contrats?.maintenance?.prefixe ??
+          'CMT',
+      )
+      setPrefixeClm(
+        r.reglages.contrat_location?.prefixe ??
+          (r.reglages as any).contrats?.location?.prefixe ??
+          'CLM',
+      )
     }
     if (r.prochain_numero) {
       const m = /-(\d+)$/.exec(r.prochain_numero)
@@ -129,6 +142,14 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         service,
         responsable,
         devis: { prefixe },
+        contrat_maintenance: {
+          ...(etat.reglages.contrat_maintenance ?? {}),
+          prefixe: prefixeCmt,
+        },
+        contrat_location: {
+          ...(etat.reglages.contrat_location ?? {}),
+          prefixe: prefixeClm,
+        },
       },
       prochain_numero: prochain === '' ? undefined : Number(prochain),
       annee: etat.annee,
@@ -437,7 +458,22 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         <strong>{etat.prochain_numero ?? '—'}</strong>. Le compteur repart à
         001 chaque année ; un numéro déjà utilisé n'est jamais redonné.
       </p>
-      {champ('Préfixe (6 lettres au plus)', prefixe, setPrefixe)}
+      {champ('Préfixe du devis (6 lettres au plus)', prefixe, setPrefixe)}
+      {champ(
+        'Préfixe du contrat de maintenance (6 lettres au plus)',
+        prefixeCmt,
+        setPrefixeCmt,
+      )}
+      {champ(
+        'Préfixe du contrat de location (6 lettres au plus)',
+        prefixeClm,
+        setPrefixeClm,
+      )}
+      <p className="parametres-note">
+        Exemples : {prefixeCmt || 'CMT'}2027-001 pour un contrat de
+        maintenance, {prefixeClm || 'CLM'}2027-001 pour un contrat de
+        location. Un numéro supprimé n’est jamais réutilisé.
+      </p>
       <div className="parametres-champ">
         <label className="parametres-label">
           Prochain compteur (pour reprendre une numérotation)

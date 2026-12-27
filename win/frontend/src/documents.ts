@@ -8,17 +8,69 @@
 
 export type Donnees = Record<string, any>
 
+// Lot 18-5 A : les 10 types du volet (5 d'origine + contrats, devis de
+// contrat, planning, relevé). Le formulaire reste construit depuis le
+// modèle backend : seuls le nom, l'Excel et l'état contrat sont ici.
+export const TYPES_DOCUMENTS: Array<[string, string]> = [
+  ['devis', 'Devis'],
+  ['intervention', "Fiche d'intervention"],
+  ['rapport', 'Rapport hebdomadaire'],
+  ['reunion', 'Compte rendu de réunion'],
+  ['visite', 'Rapport de visite'],
+  ['contrat_maintenance', 'Contrat de maintenance'],
+  ['contrat_location', 'Contrat de location'],
+  ['devis_contrat', 'Devis de contrat'],
+  ['planning', 'Planning annuel'],
+  ['releve', 'Relevé de compteur'],
+]
+
+export function estContrat(type: string): boolean {
+  return type === 'contrat_maintenance' || type === 'contrat_location'
+}
+
+// Excel en plus de Word/PDF : devis, devis de contrat et planning.
+export function excelDisponible(type: string): boolean {
+  return type === 'devis' || type === 'devis_contrat' || type === 'planning'
+}
+
+export interface OptionChamp {
+  valeur: string
+  libelle: string
+}
+
+// Options d'un champ « choix » : chaînes ou { valeur, libelle }.
+export function optionsChamp(brut: any): OptionChamp[] {
+  if (!Array.isArray(brut)) return []
+  return brut
+    .map((o) =>
+      typeof o === 'string'
+        ? { valeur: o, libelle: o }
+        : o && typeof o === 'object'
+          ? {
+              valeur: String(o.valeur ?? o.cle ?? o.id ?? ''),
+              libelle: String(o.libelle ?? o.nom ?? o.valeur ?? ''),
+            }
+          : null,
+    )
+    .filter((o): o is OptionChamp => Boolean(o && o.valeur))
+}
+
 export interface ChampFormulaire {
   cle: string
   libelle: string
-  genre: 'texte' | 'texte_long' | 'date' | 'heure' | 'nombre' | 'liste'
+  genre:
+    | 'texte' | 'texte_long' | 'date' | 'heure' | 'nombre' | 'liste'
+    | 'choix' | 'case'
   obligatoire: boolean
+  options?: any
+  multiple?: boolean
 }
 
 export interface ColonneFormulaire {
   cle: string
   libelle: string
-  genre: 'texte' | 'nombre' | 'case' | 'calcule'
+  genre: 'texte' | 'nombre' | 'case' | 'calcule' | 'date' | 'choix'
+  options?: any
 }
 
 export interface TableauFormulaire {
@@ -81,7 +133,12 @@ export interface TotauxDevis {
 
 // Mêmes règles que calculer_devis (Python) : prix arrondi au franc
 // d'abord, remise % ou francs, total de ligne arrondi, TVA sur le total.
-export function totauxDevis(donnees: Donnees): TotauxDevis {
+// Devis de contrat (18-5 A) : total de ligne = visites par an × quantité
+// × prix unitaire HT (avecVisites).
+export function totauxDevis(
+  donnees: Donnees,
+  avecVisites = false,
+): TotauxDevis {
   const lignesBrutes: any[] = Array.isArray(donnees.lignes)
     ? donnees.lignes
     : []
@@ -90,13 +147,16 @@ export function totauxDevis(donnees: Donnees): TotauxDevis {
   let complet = lignesBrutes.length > 0
   const lignes = lignesBrutes.map((ligne) => {
     const qte = nombre(ligne?.quantite) ?? 1
+    const visites = avecVisites
+      ? (nombre(ligne?.visites_par_an ?? ligne?.visites) ?? 1)
+      : 1
     const puBrut = nombre(ligne?.prix_unitaire)
-    if (puBrut === null || qte <= 0) {
+    if (puBrut === null || qte <= 0 || visites <= 0) {
       complet = false
       return null
     }
     const pu = arrondirFranc(puBrut)
-    const brut = qte * pu
+    const brut = visites * qte * pu
     let net = brut
     const remisePct = nombre(ligne?.remise_pct)
     const remise = nombre(ligne?.remise)
@@ -159,7 +219,9 @@ export function champsManquants(
           String(v ?? '').trim() !== '',
       ),
     )
-    const detaillees = schema.type === 'devis' && tableau.cle === 'lignes'
+    const detaillees =
+      (schema.type === 'devis' || schema.type === 'devis_contrat') &&
+      tableau.cle === 'lignes'
     if (
       tableau.obligatoire &&
       remplies.length === 0 &&
@@ -503,4 +565,200 @@ export function totauxCaches(type: string, blocs: BlocModele[]): boolean {
   if (type !== 'devis') return false
   const totaux = blocs.find((b) => b.genre === 'totaux')
   return !totaux || !totaux.visible
+}
+
+// ── Lot 18-5 A : problèmes de validation renvoyés par le backend ────────────
+// Formes acceptées : { erreurs|problemes|validations: [{ champ|cle,
+// message|texte, bloquant|niveau }] , avertissements: [texte|{...}],
+// erreur: texte }. Un problème bloquant empêche de valider (le brouillon
+// reste gardé) ; un avertissement ne bloque rien.
+export interface ProblemeValidation {
+  champ?: string
+  message: string
+}
+
+export interface ProblemesValidation {
+  bloquants: ProblemeValidation[]
+  avertissements: ProblemeValidation[]
+}
+
+function problemeDe(brut: any): ProblemeValidation | null {
+  if (typeof brut === 'string') {
+    return brut.trim() ? { message: brut.trim() } : null
+  }
+  if (!brut || typeof brut !== 'object') return null
+  const message = String(brut.message ?? brut.texte ?? brut.erreur ?? '').trim()
+  if (!message) return null
+  const champ = brut.champ ?? brut.cle ?? brut.champ_cle
+  return {
+    message,
+    ...(typeof champ === 'string' && champ ? { champ } : {}),
+  }
+}
+
+function estBloquant(brut: any): boolean {
+  if (!brut || typeof brut !== 'object') return true
+  if (brut.bloquant === false || brut.avertissement === true) return false
+  const niveau = String(brut.niveau ?? brut.gravite ?? '').toLowerCase()
+  return niveau !== 'avertissement' && niveau !== 'alerte' && niveau !== 'info'
+}
+
+export function lireProblemes(reponse: any): ProblemesValidation {
+  const bloquants: ProblemeValidation[] = []
+  const avertissements: ProblemeValidation[] = []
+  const listes = [reponse?.erreurs, reponse?.problemes, reponse?.validations]
+  for (const liste of listes) {
+    if (!Array.isArray(liste)) continue
+    for (const brut of liste) {
+      const p = problemeDe(brut)
+      if (!p) continue
+      ;(estBloquant(brut) ? bloquants : avertissements).push(p)
+    }
+  }
+  if (Array.isArray(reponse?.avertissements)) {
+    for (const brut of reponse.avertissements) {
+      const p = problemeDe(brut)
+      if (p) avertissements.push(p)
+    }
+  }
+  // Texte simple, seulement s'il n'y a pas déjà le détail structuré.
+  if (!bloquants.length && typeof reponse?.erreur === 'string' && reponse.erreur.trim()) {
+    bloquants.push({ message: reponse.erreur.trim() })
+  }
+  const uniques = (l: ProblemeValidation[]) =>
+    l.filter(
+      (p, i) =>
+        l.findIndex((q) => q.message === p.message && q.champ === p.champ) === i,
+    )
+  return { bloquants: uniques(bloquants), avertissements: uniques(avertissements) }
+}
+
+// ── Lot 18-5 A : état d'un contrat (Brouillon / Validé / Signé) ─────────────
+export type EtatContrat = 'brouillon' | 'valide' | 'signe'
+
+export const LIBELLES_ETAT_CONTRAT: Record<EtatContrat, string> = {
+  brouillon: 'Brouillon',
+  valide: 'Validé',
+  signe: 'Signé',
+}
+
+// Lit l'état où qu'il soit : donnees.etat_contrat / etat, doc de liste,
+// résultat de génération. Inconnu ou absent : brouillon.
+export function lireEtatContrat(source: any): EtatContrat {
+  const brut = String(
+    source?.etat_contrat ?? source?.etat ?? source?.donnees?.etat_contrat ??
+      source?.donnees?.etat ?? '',
+  )
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+  if (brut.startsWith('valid')) return 'valide'
+  if (brut.startsWith('sign')) return 'signe'
+  return 'brouillon'
+}
+
+// ── Lot 18-5 A : relevé de compteur ─────────────────────────────────────────
+// Même calcul que le backend : nouveau − ancien ; compteur remplacé ou
+// remis à zéro : le nouveau relevé seul ; plus petit sans choix : à choisir.
+export interface ReleveCompteur {
+  lignes: Array<number | null>
+  copies: number
+  aChoisir: number[]
+}
+
+export function releveCompteur(donnees: Donnees): ReleveCompteur {
+  const compteurs: any[] = Array.isArray(donnees.compteurs) ? donnees.compteurs : []
+  const aChoisir: number[] = []
+  const lignes = compteurs.map((c, i) => {
+    const ancien = nombre(c?.ancien)
+    const nouveau = nombre(c?.nouveau)
+    if (ancien === null || nouveau === null) return null
+    if (nouveau >= ancien) return nouveau - ancien
+    if (c?.choix_compteur) return nouveau
+    aChoisir.push(i)
+    return null
+  })
+  return {
+    lignes,
+    copies: lignes.reduce<number>((total, l) => total + (l ?? 0), 0),
+    aChoisir,
+  }
+}
+
+// ── Lot 18-5 A : articles de contrat dans l'éditeur de modèles ──────────────
+// Un article est un bloc genre « article » à identifiant stable (id du
+// bloc, jamais renommé par l'écran). La numérotation suit l'ordre des
+// articles visibles ; les renvois écrits {article:<id>} ou
+// {annexe:<id>} (ou listés dans options.renvois) vers un article retiré
+// sont signalés. Le backend renumérote le texte imprimé.
+export function numeroArticle(
+  blocs: BlocModele[],
+  id: string,
+): number | null {
+  let numero = 0
+  for (const b of blocs) {
+    if (b.genre !== 'article' || !b.visible) continue
+    numero += 1
+    if (b.id === id) return numero
+  }
+  return null
+}
+
+export function nouvelIdArticle(blocs: BlocModele[]): string {
+  const ids = new Set(blocs.map((b) => b.id))
+  let max = 0
+  for (const id of ids) {
+    const m = /^article-(\d+)$/.exec(id)
+    if (m) max = Math.max(max, Number(m[1]))
+  }
+  let n = max + 1
+  while (ids.has(`article-${n}`)) n += 1
+  return `article-${n}`
+}
+
+const MOTIF_RENVOI = /\{(article|annexe|renvoi):([A-Za-z0-9_-]+)\}/g
+
+export interface RenvoiCasse {
+  blocId: string
+  titre: string
+  cible: string
+}
+
+export function renvoisCasses(blocs: BlocModele[]): RenvoiCasse[] {
+  const ids = new Set(blocs.filter((b) => b.visible !== false).map((b) => b.id))
+  const casses: RenvoiCasse[] = []
+  for (const b of blocs) {
+    const cibles = new Set<string>()
+    const textes = [
+      b.titre ?? '',
+      typeof b.options?.texte === 'string' ? b.options.texte : '',
+    ]
+    for (const texte of textes) {
+      for (const m of texte.matchAll(MOTIF_RENVOI)) {
+        const cible = m[2] as string
+        // Le bloc de {annexe:prix} s'appelle « annexe-prix ».
+        cibles.add(
+          m[1] === 'annexe' && ids.has(`annexe-${cible}`)
+            ? `annexe-${cible}`
+            : cible,
+        )
+      }
+    }
+    const renvois = b.options?.renvois
+    if (Array.isArray(renvois)) {
+      for (const r of renvois) {
+        const cible =
+          typeof r === 'string'
+            ? r
+            : String(r?.cible ?? r?.cible_id ?? r?.article_id ?? r?.id ?? '')
+        if (cible) cibles.add(cible)
+      }
+    }
+    for (const cible of cibles) {
+      if (!ids.has(cible)) {
+        casses.push({ blocId: b.id, titre: b.titre || b.genre, cible })
+      }
+    }
+  }
+  return casses
 }

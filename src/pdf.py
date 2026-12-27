@@ -203,6 +203,8 @@ def main(argv=None):
                          help="stdin = HTML déjà construit (documents.py)")
     parseur.add_argument("--marge", type=float, default=15)
     parseur.add_argument("--pied", default="")
+    parseur.add_argument("--paysage", action="store_true",
+                         help="page A4 paysage (planning annuel)")
     try:
         args = parseur.parse_args(argv)
     except SystemExit:
@@ -223,7 +225,7 @@ def main(argv=None):
         contenu = sys.stdin.buffer.read().decode("utf-8", errors="replace")
         if args.html:
             generer_pdf_html(contenu, sortie, marges_mm=args.marge,
-                             pied=args.pied)
+                             pied=args.pied, paysage=args.paysage)
         else:
             generer_pdf(contenu, sortie)
         return 0

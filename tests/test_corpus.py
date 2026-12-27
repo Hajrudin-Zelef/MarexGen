@@ -342,3 +342,12 @@ def test_l11c_formater_compact():
     assert "[1] manuel.pdf — technique — page 3" in texte
     assert "Le bourrage papier" in texte
     assert "technique/manuel.pdf" not in texte
+
+
+def test_rien_trouve_donne_la_commande_du_corpus_externe(monkeypatch):
+    import corpus as module
+    monkeypatch.delenv("MAREXGEN_NWS_CLE", raising=False)
+    assert "Dis-le" in module.formater("ANSSI", [])
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "cle-exemple")
+    texte = module.formater("ANSSI", [])
+    assert 'web.py" corpus "ANSSI"' in texte and "cle-exemple" not in texte

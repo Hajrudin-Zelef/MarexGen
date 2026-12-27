@@ -651,3 +651,9 @@
   flex-shrink: 1;
   min-height: 0;
 }
+
+/* Lot 18-5 A : formulaire verrouillé (contrat validé/signé), sans cadre. */
+.documents-sans-cadre { border: 0; margin: 0; padding: 0; min-width: 0; }
+.documents-sans-cadre:disabled { opacity: .75; }
+
+.documents-choix-multiple { display: flex; flex-wrap: wrap; gap: 4px 14px; }

@@ -959,6 +959,10 @@ _RE_SUPPRESSION_LISTE = re.compile(
     r"|\b(?:document_supprimer|brouillon_supprimer|suivi_supprimer"
     r"|client_supprimer|commande_supprimer"
     r"|commande_brouillon_supprimer)\s*\()")
+# Lot 18-5 A : changer un article de contrat. Carte d'accord à chaque
+# fois ; documents.py garde l'ancien texte si la preuve manque.
+RAISON_ARTICLES = "changement d'un article de contrat"
+_RE_ARTICLES_CONTRAT = re.compile(r"""["']articles["']\s*(?::|\]\s*=)""")
 _RE_SIGNATURE_DOCUMENT = re.compile(
     r"""["']_(?:signature|cachet)["']|(?<!\w)_(?:signature|cachet)\s*[:=]""")
 RAISON_INCONNUE = "commande impossible à analyser"
@@ -1799,6 +1803,11 @@ def analyser_action_sensible(code, langage=""):
             if _RE_SIGNATURE_DOCUMENT.search(ligne):
                 return RAISON_SIGNATURE, ligne.strip()[:200]
         return RAISON_SIGNATURE, code.strip().splitlines()[0]
+    if "contrat" in code and _RE_ARTICLES_CONTRAT.search(code):
+        for ligne in code.splitlines():
+            if _RE_ARTICLES_CONTRAT.search(ligne):
+                return RAISON_ARTICLES, ligne.strip()[:200]
+        return RAISON_ARTICLES, code.strip().splitlines()[0]
     # Lot 18-2 G : une suppression dans les listes ouvre toujours la
     # carte d'accord, Godmode compris.
     if _RE_SUPPRESSION_LISTE.search(code) or _RE_ANNULATION_FICHIER.search(code):

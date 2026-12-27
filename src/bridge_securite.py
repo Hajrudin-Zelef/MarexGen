@@ -146,7 +146,7 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      # et la preuve d'accord de suppression ne se fabrique
                      # pas : seul le pont l'écrit après la carte.
                      "document-miniature", "document_miniature",
-                     "accord-suppression",
+                     "accord-suppression", "accord-articles",
                      # Lot 18-3 A : même règle pour la preuve d'accord
                      # de modification d'un fichier (carte Modifier).
                      "accord-modification", "propositions-fichiers",

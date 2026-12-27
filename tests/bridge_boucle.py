@@ -1462,6 +1462,45 @@ def test_18_2_documents_indisponible_mode_chat(pont):
     assert "produits-chercher" not in systeme
 
 
+def test_mode_chat_corpus_externe_cherche_par_le_pont(pont, monkeypatch):
+    """Mode Chat : le pont cherche lui-même et donne les extraits ; pas
+    pour un salut, ni en mode Agent ; serveur muet = réponse sans corpus."""
+    import web
+    demandes = []
+
+    def chercher(route, question, n, frais, echeance=None):
+        demandes.append((route, question))
+        if "muet" in question:
+            raise OSError("injoignable")
+        return ([{"titre": "Guide exemple", "domaine": "exemple.org",
+                  "extrait": "Extrait du corpus.", "url": ""}], "", "", None)
+    monkeypatch.setattr(web, "_chercher_une", chercher)
+    monkeypatch.setenv("MAREXGEN_NWS_CLE", "cle-nws-test-1234")
+    p = pont()
+    authentifier(p, 1)
+    tours = 0
+
+    def demander(texte):
+        nonlocal tours
+        avant = len(p.evenements())
+        p.push({"name": "send", "id": 100 + tours, "texte": texte})
+        p.nom("tour_fin", depuis=avant)
+        tours += 1
+        return p.interpreter().system_message
+    question = "Comment protéger un réseau contre les rançongiciels ?"
+    assert "CE QUE TU SAIS" not in demander(question) and not demandes
+    p.push({"name": "settings_set", "id": 10, "cle": "mode_agent",
+            "valeur": "chat"})
+    assert p.reponse(10)["name"] == "ok"
+    systeme = demander(question)
+    assert "Guide exemple (exemple.org) : Extrait du corpus." in systeme
+    assert demandes == [("corpus", question)]
+    assert "DEUX CORPUS" not in systeme and "NWS" not in systeme
+    assert "CE QUE TU SAIS" not in demander("bonjour Sam merci beaucoup")
+    assert len(demandes) == 1
+    assert "CE QUE TU SAIS" not in demander("serveur muet pendant la question")
+
+
 def test_18_2_consigne_documents_produits_suivi(pont):
     p = pont()
     authentifier(p, 1)

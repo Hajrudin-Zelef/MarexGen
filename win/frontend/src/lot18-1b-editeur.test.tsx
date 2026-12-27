@@ -219,7 +219,7 @@ describe('logique pure', () => {
       candidat: candidatComplet(),
       types: NOMS_TYPES,
     })
-    expect(liste).toHaveLength(5)
+    expect(liste).toHaveLength(10) // lot 18-5 A : +5 types
     expect(liste[0]?.nom).toBe('Devis')
     expect(liste[0]?.modeles[0]).toMatchObject({
       id: 'principal',
@@ -236,7 +236,7 @@ describe('logique pure', () => {
 })
 
 describe('éditeur', () => {
-  it('5 types à gauche, page A4 isolée, zones de blocs, signature retirée', async () => {
+  it('10 types à gauche (18-5 A), page A4 isolée, zones de blocs, signature retirée', async () => {
     await monter()
     const nomsTypes = [...document.querySelectorAll('.em-type-nom')].map(
       (el) => el.textContent,
@@ -247,6 +247,11 @@ describe('éditeur', () => {
       'Rapport hebdomadaire',
       'Compte rendu de réunion',
       'Rapport de visite',
+      'Contrat de maintenance',
+      'Contrat de location',
+      'Devis de contrat',
+      'Planning annuel',
+      'Relevé de compteur',
     ])
     expect(screen.getByText('Devis bleu')).toBeTruthy()
     expect(screen.getByText('utilisé')).toBeTruthy()
