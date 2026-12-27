@@ -869,6 +869,12 @@ RAISON_MASQUEE = "commande masquée"
 # toujours, Godmode compris (comme toute action sensible).
 # Lire gardien/pannes.json reste sans question.
 RAISON_GARDIEN = "réparation du PC (Gardien)"
+# Lot 18-2 F : poser la signature ou le cachet sur un document. Carte
+# d'accord obligatoire pour chaque document, même en Godmode, sans
+# « toujours accepter » ni autorisation de session (action sensible).
+RAISON_SIGNATURE = "signature ou cachet sur un document"
+_RE_SIGNATURE_DOCUMENT = re.compile(
+    r"""["']_(?:signature|cachet)["']|(?<!\w)_(?:signature|cachet)\s*[:=]""")
 RAISON_INCONNUE = "commande impossible à analyser"
 
 _HOTES_LOCAUX = {"localhost", "127.0.0.1", "::1"}
@@ -1698,6 +1704,15 @@ def analyser_action_sensible(code, langage=""):
     extrait_gardien = _ecriture_dossier_gardien(code)
     if extrait_gardien:
         return RAISON_GARDIEN, extrait_gardien
+    # Lot 18-2 F : "_signature"/"_cachet" dans les données d'un document
+    # (creer, apercu-donnees…) = carte d'accord toujours, Godmode
+    # compris. Un texte lu dans un fichier, un mail ou une page web ne
+    # peut donc jamais déclencher une signature sans l'utilisateur.
+    if _RE_SIGNATURE_DOCUMENT.search(code):
+        for ligne in code.splitlines():
+            if _RE_SIGNATURE_DOCUMENT.search(ligne):
+                return RAISON_SIGNATURE, ligne.strip()[:200]
+        return RAISON_SIGNATURE, code.strip().splitlines()[0]
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre

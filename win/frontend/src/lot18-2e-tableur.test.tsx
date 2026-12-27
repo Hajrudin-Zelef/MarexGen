@@ -15,6 +15,7 @@ import { ICONES_SAM } from './components/panneaux/TableurPanneaux'
 vi.mock('./wails', () => ({
   app: {
     TableurOutil: vi.fn(), TableurOuvrirPC: vi.fn(), IconeFichier: vi.fn(),
+    DocumentsOutil: vi.fn(),
     Authentifier: vi.fn(),
   },
 }))
@@ -244,6 +245,51 @@ describe('à l’écran', () => {
     expect((screen.getByLabelText('Barre de formule') as HTMLInputElement)
       .value).toBe('=SOMME(B1:B3')
     expect(case_('A1').textContent).not.toContain('SOMME')
+  })
+  it('Insertion Signature et Cachet posés comme images (lot 18-2 F)', async () => {
+    const info = {
+      present: true, abime: false, largeur_mm: 45,
+      largeur_px: 400, hauteur_px: 120,
+      image: 'data:image/png;base64,iVBORw0KGgo=',
+    }
+    vi.mocked(app.DocumentsOutil).mockResolvedValue(
+      { signature: info, cachet: info })
+    rendre()
+    onglet('Insertion')
+    bouton('Signature')
+    await waitFor(() =>
+      expect(document.querySelector('.tableur-dessin img')).toBeTruthy())
+    expect(screen.getByText(/Signature posée/)).toBeTruthy()
+    bouton('Cachet')
+    await waitFor(() =>
+      expect(document.querySelectorAll('.tableur-dessin img')).toHaveLength(2))
+    expect(screen.getByText(/Cachet posé/)).toBeTruthy()
+  })
+  it('Insertion Signature sans signature enregistrée : message clair', async () => {
+    const absent = {
+      present: false, abime: false, largeur_mm: 45,
+      largeur_px: 0, hauteur_px: 0, image: '',
+    }
+    vi.mocked(app.DocumentsOutil).mockResolvedValue(
+      { signature: absent, cachet: absent })
+    rendre()
+    onglet('Insertion')
+    bouton('Signature')
+    expect(await screen.findByText(/Aucune signature enregistrée/)).toBeTruthy()
+    expect(document.querySelector('.tableur-dessin')).toBeNull()
+  })
+  it('Insertion Signature pendant une formule : saisie intacte', async () => {
+    rendre()
+    fireEvent.mouseDown(case_('A1')); fireEvent.mouseUp(case_('A1'))
+    const barre = screen.getByLabelText('Barre de formule')
+    fireEvent.change(barre, { target: { value: '=SOMME(B1:B3' } })
+    fireEvent.focus(barre)
+    onglet('Insertion')
+    bouton('Signature')
+    expect(await screen.findByText(/Termine d’abord la saisie/)).toBeTruthy()
+    expect((screen.getByLabelText('Barre de formule') as HTMLInputElement)
+      .value).toBe('=SOMME(B1:B3')
+    expect(document.querySelector('.tableur-dessin')).toBeNull()
   })
   it('mise à l’échelle et numéros dans Mise en page', () => {
     rendre()

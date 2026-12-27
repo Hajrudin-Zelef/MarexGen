@@ -20,6 +20,8 @@
     python documents.py produits-chercher, produit-ligne
     python documents.py suivi-lire|ecrire|supprimer|proposer|accepter
     python documents.py suivi-exporter, suivi-importer-apercu|accepter
+    python documents.py signature-cachet-lire|enregistrer|supprimer|largeur
+        (page Signature et cachet de l'appli seulement, jamais SAM)
 
 Un modèle est un JSON versionné : thème, société/service/responsable et une
 liste ordonnée de BLOCS génériques (en-tête, titre, informations, encadré,
@@ -38,10 +40,12 @@ visites/AAAA}. Le dépôt ne contient que les modèles neutres ci-dessous.
 
 import argparse
 import base64
+import binascii
 import copy
 import datetime
 import decimal
 import hashlib
+import hmac
 import html
 import json
 import os
@@ -57,6 +61,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import zipfile
+import zlib
 
 RACINE = os.path.dirname(os.path.abspath(__file__))
 if RACINE not in sys.path:
@@ -74,6 +79,12 @@ FORMATS_COLONNE = ("texte", "nombre", "montant", "etat", "case", "numero")
 TAILLE_LOGO_MAX = 2 * 1024 * 1024
 DIMENSION_LOGO_MAX = 4000
 TAILLE_THEME_MAX = 5 * 1024 * 1024
+# Lot 18-2 F : signature et cachet (une image chacun, dans les données).
+TAILLE_SIGNATURE_MAX = 2 * 1024 * 1024
+DIMENSION_SIGNATURE_MAX = 2000
+PIXELS_SIGNATURE_MAX = 2_000_000
+LARGEUR_SIGNATURE_MM = (20, 90)          # bornes du réglage, en mm
+LARGEUR_SIGNATURE_DEFAUT = {"signature": 45, "cachet": 50}
 
 THEME_DEFAUT = {
     "couleur_principale": "#0e5a78",
@@ -138,7 +149,7 @@ def assurer_dossiers(annee=None):
     """Crée l'arborescence documents/ si elle manque. Ne déplace, ne
     renomme et ne supprime jamais rien d'existant."""
     base = dossier_documents()
-    for sous in ("modeles", "logos", "brouillons"):
+    for sous in ("modeles", "logos", "brouillons", "signature-cachet"):
         os.makedirs(os.path.join(base, sous), exist_ok=True)
     for info in TYPES.values():
         os.makedirs(os.path.join(base, info["dossier"]), exist_ok=True)
@@ -790,6 +801,380 @@ def lire_logo(reglages):
         return octets, ext
     except (OSError, Erreur):
         return None, None
+
+
+# ── signature et cachet (lot 18-2 F) ─────────────────────────────────────────
+# Une signature et un cachet au plus, dans data/documents/signature-cachet/
+# (jamais dans le dépôt, un export de thème/modèles, un journal ou un
+# message à une IA : rien ici ne les journalise ni ne les renvoie à SAM —
+# les commandes signature-cachet-* sont interdites au code de SAM par
+# bridge_securite, et signer un document exige sa carte d'accord).
+# L'import (photo/scan PNG ou JPEG) est recadré et réécrit en PNG par la
+# toile du volet, comme la réécriture des photos du Tableur : photo
+# redressée (orientation de l'appareil), fond blanc rendu transparent,
+# données cachées (lieu, appareil) perdues. Ici, le contenu est revérifié
+# et le PNG est réécrit propre : seuls IHDR, IDAT et IEND subsistent.
+def dossier_signature_cachet():
+    return os.path.join(dossier_documents(), "signature-cachet")
+
+
+def _chemin_signature_cachet(genre):
+    if genre not in ("signature", "cachet"):
+        raise Erreur("signature ou cachet attendu")
+    return os.path.join(dossier_signature_cachet(), genre + ".png")
+
+
+def _libelle_signature(genre):
+    return "la signature" if genre == "signature" else "le cachet"
+
+
+def _morceau_png(genre_morceau, donnees):
+    return (struct.pack(">I", len(donnees)) + genre_morceau + donnees
+            + struct.pack(">I", binascii.crc32(genre_morceau + donnees)
+                          & 0xFFFFFFFF))
+
+
+def analyser_png_propre(octets, genre="signature"):
+    """Vrai PNG, taille et dimensions limitées, réécrit propre.
+
+    Rend (largeur, hauteur, octets_propres). Tout le reste est refusé
+    avec un message clair : faux PNG (texte renommé), fichier abîmé
+    (CRC, données illisibles), trop grand, image vide ou entièrement
+    transparente. Les morceaux annexes (texte, lieu, appareil, heure…)
+    sont jetés : le PNG gardé ne contient que l'image."""
+    libelle = _libelle_signature(genre)
+    if len(octets) > TAILLE_SIGNATURE_MAX:
+        raise Erreur(f"{libelle} : image trop grande (2 Mo au plus)")
+    if octets.startswith(b"\xff\xd8"):
+        raise Erreur(f"{libelle} : photo JPEG à importer depuis la page "
+                     "« Signature et cachet » (elle y est réécrite en PNG "
+                     "propre, sans ses données cachées)")
+    if not octets.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise Erreur(f"{libelle} refusé : PNG ou JPEG seulement, et le "
+                     "contenu doit être une vraie image")
+    morceaux, position = [], 8
+    while position + 8 <= len(octets):
+        longueur = struct.unpack(">I", octets[position:position + 4])[0]
+        genre_morceau = octets[position + 4:position + 8]
+        fin = position + 8 + longueur
+        if fin + 4 > len(octets):
+            raise Erreur(f"{libelle} : image abîmée (fichier incomplet)")
+        donnees = octets[position + 8:fin]
+        crc = struct.unpack(">I", octets[fin:fin + 4])[0]
+        if binascii.crc32(genre_morceau + donnees) & 0xFFFFFFFF != crc:
+            raise Erreur(f"{libelle} : image abîmée (contrôle en échec)")
+        morceaux.append((genre_morceau, donnees))
+        position = fin + 4
+        if genre_morceau == b"IEND":
+            break
+    genres = [g for g, _ in morceaux]
+    if not morceaux or genres[0] != b"IHDR" or genres[-1] != b"IEND" \
+            or b"IDAT" not in genres:
+        raise Erreur(f"{libelle} : image abîmée (PNG incomplet)")
+    entete = morceaux[0][1]
+    if len(entete) != 13:
+        raise Erreur(f"{libelle} : image abîmée (en-tête illisible)")
+    largeur, hauteur = struct.unpack(">II", entete[:8])
+    profondeur, type_couleur, compression, filtre, entrelace = entete[8:13]
+    octets_pixel = {2: 3, 6: 4}.get(type_couleur)
+    if profondeur != 8 or octets_pixel is None or compression or filtre \
+            or entrelace:
+        raise Erreur(f"{libelle} : format d'image non pris en charge, "
+                     "réimporte-la depuis la page « Signature et cachet »")
+    if not (4 <= largeur <= DIMENSION_SIGNATURE_MAX
+            and 4 <= hauteur <= DIMENSION_SIGNATURE_MAX
+            and largeur * hauteur <= PIXELS_SIGNATURE_MAX):
+        raise Erreur(f"{libelle} : image trop grande "
+                     f"({DIMENSION_SIGNATURE_MAX} px au plus)")
+    attendu = hauteur * (1 + largeur * octets_pixel)
+    decompresseur = zlib.decompressobj()
+    try:
+        brut = decompresseur.decompress(
+            b"".join(d for g, d in morceaux if g == b"IDAT"), attendu + 1)
+    except zlib.error:
+        raise Erreur(f"{libelle} : image abîmée (données illisibles)")
+    if len(brut) != attendu or not decompresseur.eof \
+            or decompresseur.unused_data:
+        raise Erreur(f"{libelle} : image abîmée (données incomplètes)")
+    pas = 1 + largeur * octets_pixel
+    visible = False
+    for rang in range(hauteur):
+        ligne = brut[rang * pas:(rang + 1) * pas]
+        if ligne[0] > 4:
+            raise Erreur(f"{libelle} : image abîmée (lignes illisibles)")
+        if type_couleur == 6 and max(ligne[4::4], default=0) > 10:
+            visible = True
+        elif type_couleur == 2 and min(ligne[1:], default=255) < 245:
+            visible = True
+    if not visible:
+        raise Erreur(f"{libelle} : image vide (rien de visible dedans)")
+    propre = (b"\x89PNG\r\n\x1a\n" + _morceau_png(b"IHDR", entete)
+              + _morceau_png(b"IDAT", zlib.compress(brut, 6))
+              + _morceau_png(b"IEND", b""))
+    if len(propre) > TAILLE_SIGNATURE_MAX:
+        raise Erreur(f"{libelle} : image trop grande (2 Mo au plus)")
+    return largeur, hauteur, propre
+
+
+def _reglages_signature_cachet():
+    chemin = os.path.join(dossier_signature_cachet(), "reglages.json")
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            brut = json.load(f)
+    except Exception:
+        return {}
+    return brut if isinstance(brut, dict) else {}
+
+
+def _ecrire_reglages_signature_cachet(reglages):
+    assurer_dossiers()
+    _ecrire_json_atomique(
+        os.path.join(dossier_signature_cachet(), "reglages.json"),
+        {"version": 1, **{g: reglages[g] for g in ("signature", "cachet")
+                          if isinstance(reglages.get(g), dict)}})
+
+
+def _largeur_mm_signature(genre, valeur=None):
+    if valeur is None:
+        valeur = (_reglages_signature_cachet().get(genre) or {}).get(
+            "largeur_mm")
+    try:
+        largeur = float(str(valeur).replace(",", "."))
+    except (TypeError, ValueError):
+        largeur = LARGEUR_SIGNATURE_DEFAUT[genre]
+    basse, haute = LARGEUR_SIGNATURE_MM
+    return max(basse, min(haute, largeur))
+
+
+# Petit cache de lecture (aperçu pendant la saisie) : chemin + date + taille.
+_cache_signature = {}
+
+
+def _lire_image_signature(genre):
+    """(octets, largeur_px, hauteur_px) ou None si absent/abîmé.
+
+    Ne lève jamais : un fichier supprimé ou abîmé à la main donne un
+    document sans signature, avec un message (voir creer_document)."""
+    chemin = _chemin_signature_cachet(genre)
+    try:
+        etat = os.stat(chemin)
+    except OSError:
+        return None
+    cle = (chemin, etat.st_mtime_ns, etat.st_size)
+    if cle in _cache_signature:
+        return _cache_signature[cle]
+    try:
+        with open(chemin, "rb") as f:
+            octets = f.read(TAILLE_SIGNATURE_MAX + 1)
+        largeur, hauteur, propre = analyser_png_propre(octets, genre)
+        resultat = (propre, largeur, hauteur)
+    except (OSError, Erreur):
+        resultat = None
+    _cache_signature.clear()
+    _cache_signature[cle] = resultat
+    return resultat
+
+
+def signature_cachet_lire():
+    """État pour la page Signature et cachet (et l'insertion Tableur).
+
+    L'image revient en data: pour l'affichage dans l'appli seulement."""
+    _reserve_appli()
+    assurer_dossiers()
+    sortie = {}
+    for genre in ("signature", "cachet"):
+        image = _lire_image_signature(genre)
+        present = os.path.exists(_chemin_signature_cachet(genre))
+        sortie[genre] = {
+            "present": bool(image),
+            "abime": present and not image,
+            "largeur_mm": _largeur_mm_signature(genre),
+            "largeur_px": image[1] if image else 0,
+            "hauteur_px": image[2] if image else 0,
+            "image": ("data:image/png;base64,"
+                      + base64.b64encode(image[0]).decode()) if image else "",
+        }
+    sortie["largeur_min_mm"], sortie["largeur_max_mm"] = \
+        LARGEUR_SIGNATURE_MM
+    return sortie
+
+
+def signature_cachet_enregistrer(brut):
+    """Enregistre (ou remplace, avec confirmation) la signature ou le
+    cachet. L'image arrive en PNG propre de la toile du volet ; elle est
+    revérifiée et réécrite ici, écriture atomique dans les données."""
+    _reserve_appli()
+    brut = brut or {}
+    genre = brut.get("genre")
+    chemin = _chemin_signature_cachet(genre)
+    if os.path.exists(chemin) and not brut.get("confirme_remplacer"):
+        raise Erreur(f"{_libelle_signature(genre)} existe déjà : "
+                     "confirme le remplacement")
+    image = brut.get("image") or ""
+    if isinstance(image, str) and image.startswith("data:"):
+        entete, _, image = image.partition(",")
+        if entete.lower() not in ("data:image/png;base64",
+                                  "data:image/jpeg;base64"):
+            raise Erreur(f"{_libelle_signature(genre)} refusé : "
+                         "PNG ou JPEG seulement")
+    try:
+        octets = base64.b64decode(image, validate=True)
+    except Exception:
+        raise Erreur(f"{_libelle_signature(genre)} : image illisible")
+    _, _, propre = analyser_png_propre(octets, genre)
+    assurer_dossiers()
+    _ecrire_atomique(chemin, propre)
+    reglages = _reglages_signature_cachet()
+    reglages[genre] = {"largeur_mm": _largeur_mm_signature(
+        genre, brut.get("largeur_mm"))}
+    _ecrire_reglages_signature_cachet(reglages)
+    return signature_cachet_lire()
+
+
+def signature_cachet_supprimer(brut):
+    _reserve_appli()
+    brut = brut or {}
+    genre = brut.get("genre")
+    chemin = _chemin_signature_cachet(genre)
+    if not brut.get("confirme"):
+        raise Erreur(f"suppression de {_libelle_signature(genre)} : "
+                     "accord demandé")
+    try:
+        os.unlink(chemin)
+    except OSError:
+        raise Erreur(f"{_libelle_signature(genre)} : déjà absent")
+    reglages = _reglages_signature_cachet()
+    reglages.pop(genre, None)
+    _ecrire_reglages_signature_cachet(reglages)
+    return signature_cachet_lire()
+
+
+def signature_cachet_largeur(brut):
+    _reserve_appli()
+    brut = brut or {}
+    genre = brut.get("genre")
+    _chemin_signature_cachet(genre)
+    if not _lire_image_signature(genre):
+        raise Erreur(f"{_libelle_signature(genre)} : aucune image "
+                     "enregistrée")
+    reglages = _reglages_signature_cachet()
+    reglages[genre] = {"largeur_mm": _largeur_mm_signature(
+        genre, brut.get("largeur_mm"))}
+    _ecrire_reglages_signature_cachet(reglages)
+    return signature_cachet_lire()
+
+
+def _preuve_appli():
+    """Vrai si l'appel vient de l'écran de MarexGen : l'app Go passe une clé
+    tirée au démarrage, dont seule l'empreinte est sur le disque. Le code de
+    SAM ne reçoit jamais cette clé."""
+    cle = os.environ.get("MAREXGEN_CLE_APPLI") or ""
+    try:
+        with open(os.path.join(dossier_signature_cachet(), "appli.sha256"),
+                  encoding="ascii") as f:
+            attendue = f.read(64)
+    except (OSError, UnicodeError):
+        return False
+    return bool(cle) and hmac.compare_digest(
+        hashlib.sha256(cle.encode()).hexdigest(), attendue)
+
+
+def _accord_sam():
+    """Accord donné sur la carte (écrit par le pont) : il sert une seule
+    fois, pour un seul document, dans les dix minutes."""
+    chemin = os.path.join(dossier_signature_cachet(), "accord")
+    try:
+        age = time.time() - os.stat(chemin).st_mtime
+        os.unlink(chemin)
+    except OSError:
+        return False
+    return -5 <= age <= 600
+
+
+def _reserve_appli():
+    if not _preuve_appli():
+        raise Erreur("réservé à la page « Signature et cachet » de MarexGen")
+
+
+def _images_demandees(signature, cachet, apercu=False):
+    """Images à poser, et avertissements si une demandée manque.
+
+    Demandée mais absente, abîmée ou supprimée : le document se génère
+    sans elle, et le dit — jamais d'échec, jamais de pose en silence."""
+    images, avertissements = {}, []
+    # L'aperçu rend les images dans sa réponse : jamais pour SAM.
+    if (signature or cachet) and not _preuve_appli() \
+            and (apercu or not _accord_sam()):
+        return {}, ["Signature ou cachet non posé : l'accord de "
+                    "l'utilisateur manque pour ce document."]
+    for genre, demande in (("signature", signature), ("cachet", cachet)):
+        if not demande:
+            continue
+        image = _lire_image_signature(genre)
+        if not image:
+            avertissements.append(
+                ("Signature demandée mais introuvable ou abîmée"
+                   if genre == "signature"
+                   else "Cachet demandé mais introuvable ou abîmé")
+                + f" : document généré sans {_libelle_signature(genre)}. "
+                "Vérifie la page « Signature et cachet ».")
+            continue
+        octets, largeur_px, hauteur_px = image
+        images[genre] = {
+            "octets": octets, "largeur_px": largeur_px,
+            "hauteur_px": hauteur_px,
+            "largeur_mm": _largeur_mm_signature(genre),
+        }
+    return images, avertissements
+
+
+def _placement_signature_cachet(images, largeur_zone_mm, haut_texte_mm,
+                                a_droite=False):
+    """Poses (x, y, largeur, hauteur en mm, relatifs à la zone).
+
+    Signature devant, cachet derrière : le cachet peut toucher la
+    signature (léger recouvrement) sans la cacher ni cacher un texte —
+    les images sont sous les lignes de texte, fond transparent.
+    Hauteur bornée pour garder le document sur une page quand il y
+    tenait ; la largeur réglée est gardée tant que la hauteur le permet."""
+    poses = {}
+    for genre, hauteur_max in (("signature", 22.0), ("cachet", 30.0)):
+        image = images.get(genre)
+        if not image:
+            continue
+        largeur = float(image["largeur_mm"])
+        hauteur = largeur * image["hauteur_px"] / image["largeur_px"]
+        if hauteur > hauteur_max:
+            largeur *= hauteur_max / hauteur
+            hauteur = hauteur_max
+        poses[genre] = {"genre": genre, "largeur_mm": round(largeur, 2),
+                        "hauteur_mm": round(hauteur, 2)}
+    if not poses:
+        return [], haut_texte_mm
+    recouvrement = 8.0
+    if len(poses) == 2:
+        groupe = (poses["signature"]["largeur_mm"]
+                  + poses["cachet"]["largeur_mm"] - recouvrement)
+        x = largeur_zone_mm - groupe if a_droite else 1.0
+        x = max(0.0, min(x, max(0.0, largeur_zone_mm - groupe)))
+        poses["signature"]["x_mm"] = round(x, 2)
+        poses["cachet"]["x_mm"] = round(
+            min(x + poses["signature"]["largeur_mm"] - recouvrement,
+                max(0.0, largeur_zone_mm
+                    - poses["cachet"]["largeur_mm"])), 2)
+    else:
+        pose = next(iter(poses.values()))
+        pose["x_mm"] = round(
+            max(0.0, largeur_zone_mm - pose["largeur_mm"])
+            if a_droite else 1.0, 2)
+    bas = haut_texte_mm
+    for genre, decalage in (("cachet", 1.0), ("signature", 2.0)):
+        if genre in poses:
+            poses[genre]["y_mm"] = round(haut_texte_mm + decalage, 2)
+            bas = max(bas, poses[genre]["y_mm"]
+                      + poses[genre]["hauteur_mm"])
+    ordre = [poses[g] for g in ("cachet", "signature") if g in poses]
+    return ordre, bas
 
 
 # ── réglages et modèles stockés dans les données ────────────────────────────
@@ -1863,11 +2248,26 @@ def _cellule_valeur(valeur, champ):
     return _cellule(_texte(valeur), align=align)
 
 
+_RE_CASE_AUTRE = re.compile(
+    r"client|bon pour accord|direction|vu par|destinataire|ma[iî]tre d.ouvrage"
+    r"|re[cç]u par|r[eé]ceptionn", re.IGNORECASE)
+
+
+def _notre_case(champs):
+    """Rang de la case où signer : la première qui n'est pas celle du client
+    ou d'un autre, quel que soit l'ordre du modèle ; None s'il n'y en a pas."""
+    return next((i for i, champ in enumerate(champs)
+                 if not _RE_CASE_AUTRE.search(" ".join(
+                     [str(champ.get("libelle") or "")]
+                     + [str(x) for x in champ.get("lignes") or []]))), None)
+
+
 def resoudre_blocs(modele, prepare, ctx):
     """Structure commune : le HTML et le Word lisent exactement ceci."""
     reglages = ctx["reglages"]
     valeurs, listes = prepare["valeurs"], prepare["listes"]
     resolus = []
+    pose_faite = False
     for bloc in modele["blocs"]:
         if not bloc.get("visible", True):
             continue
@@ -2022,12 +2422,40 @@ def resoudre_blocs(modele, prepare, ctx):
                 if i:
                     colonnes.append(2.2)
                 colonnes.append(largeur_cadre)
+            hauteur_mm = 29
+            images = ctx.get("signature_cachet") or {}
+            notre_case = _notre_case(champs)
+            if images and notre_case is not None:
+                contenu_mm = 210 - 2 * modele["theme"]["marges"]
+                zone_mm = contenu_mm * largeur_cadre / 100 - 4
+                case = cellules[2 * notre_case]      # une case d'écart entre deux
+                lignes_texte = len(case["segments"])
+                haut_texte = 2.0 + lignes_texte * 4.6
+                poses, bas = _placement_signature_cachet(
+                    images, zone_mm, haut_texte)
+                case["images"] = poses
+                pose_faite = True
+                hauteur_mm = max(29, round(bas + 2, 2))
             resolu["table"] = {
                 "colonnes": colonnes,
-                "lignes": [{"cellules": cellules, "hauteur_mm": 29,
+                "lignes": [{"cellules": cellules,
+                            "hauteur_mm": hauteur_mm,
                             "sans_coupure": True}],
                 "signatures": True}
         resolus.append(resolu)
+    images = ctx.get("signature_cachet") or {}
+    if images and not pose_faite:
+        # Modèle sans case à nous : bas à droite du contenu, dans un
+        # espace réservé (rien n'est recouvert), avant le pied.
+        contenu_mm = 210 - 2 * modele["theme"]["marges"]
+        poses, bas = _placement_signature_cachet(
+            images, contenu_mm, 0, a_droite=True)
+        bloc = {"id": "signature-cachet", "genre": "signature-cachet",
+                "largeur": "pleine", "alignement": "droite", "titre": "",
+                "images": poses, "hauteur_mm": round(bas + 2, 2)}
+        rang = next((i for i, b in enumerate(resolus)
+                     if b["genre"] == "pied"), len(resolus))
+        resolus.insert(rang, bloc)
     return resolus
 
 
@@ -2072,7 +2500,26 @@ def _segments_html(cellule):
     return joint if joint else "&nbsp;"
 
 
-def _table_html(bloc):
+def _images_html(poses, images):
+    """Signature/cachet posés en mm (mêmes poses que le Word)."""
+    morceaux = []
+    for pose in poses or []:
+        image = (images or {}).get(pose["genre"])
+        if not image:
+            continue
+        morceaux.append(
+            f'<img class="img-signature-cachet" '
+            f'data-genre="{pose["genre"]}" '
+            f'alt="{"Signature" if pose["genre"] == "signature" else "Cachet"}" '
+            f'style="left:{pose["x_mm"]}mm;top:{pose["y_mm"]}mm;'
+            f'width:{pose["largeur_mm"]}mm;height:{pose["hauteur_mm"]}mm;'
+            f'z-index:{2 if pose["genre"] == "signature" else 1}" '
+            f'src="data:image/png;base64,'
+            + base64.b64encode(image["octets"]).decode() + '">')
+    return "".join(morceaux)
+
+
+def _table_html(bloc, images=None):
     table = bloc["table"]
     total = sum(table["colonnes"]) or 100
     cols = "".join(f'<col style="width:{c / total * 100:.2f}%">'
@@ -2089,10 +2536,13 @@ def _table_html(bloc):
                 classes.append("fond-" + cellule["fond"])
             if cellule["align"] != "gauche":
                 classes.append("al-" + cellule["align"])
+            if cellule.get("images"):
+                classes.append("cellule-signatures")
             attributs = f' class="{" ".join(classes)}"' if classes else ""
             if cellule["span"] > 1:
                 attributs += f' colspan="{cellule["span"]}"'
-            contenu = _segments_html(cellule)
+            contenu = _segments_html(cellule) \
+                + _images_html(cellule.get("images"), images)
             if cellule.get("numero") is not None:
                 contenu = str(cellule["numero"])
             cellules.append(f"<{balise}{attributs}>{contenu}</{balise}>")
@@ -2171,6 +2621,9 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
 .etat {{ font-weight: 700; }}
 .case {{ color: {theme['couleur_principale']}; font-size: 12pt; }}
 .signature-titre {{ color: {theme['couleur_principale']}; font-weight: 700; }}
+.bloc-table td.cellule-signatures {{ position: relative; overflow: visible; }}
+.zone-signature-cachet {{ position: relative; }}
+.img-signature-cachet {{ position: absolute; object-fit: contain; }}
 .pied {{ border-top: 0.6pt solid {theme['couleur_vive']}; padding-top: 2mm;
   display: flex; justify-content: space-between; color: #66757d;
   font-size: 8.5pt; }}
@@ -2208,8 +2661,15 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
                 contenu = (f'<div class="pied"><span>'
                            f'{html.escape(bloc["pied"])}</span>'
                            f"<span>Page 1 / 1</span></div>")
+            elif bloc["genre"] == "signature-cachet":
+                contenu = (
+                    f'<div class="zone-signature-cachet" '
+                    f'style="height:{bloc["hauteur_mm"]}mm">'
+                    + _images_html(bloc.get("images"),
+                                   ctx.get("signature_cachet"))
+                    + "</div>")
             else:
-                contenu = _table_html(bloc)
+                contenu = _table_html(bloc, ctx.get("signature_cachet"))
             rendus.append(f'<div class="{classes}" '
                           f'data-bloc="{html.escape(bloc["id"], quote=True)}">'
                           f"{contenu}</div>")
@@ -2237,7 +2697,7 @@ def _hex(couleur):
 
 
 class _Docx:
-    def __init__(self, modele, reglages, compactage=0):
+    def __init__(self, modele, reglages, compactage=0, images=None):
         # Mêmes réglages que le PDF retenu (point 7) : 1 espaces,
         # 2 marges intérieures des tableaux, 3 texte à 10 pt minimum.
         self.compactage = compactage
@@ -2248,8 +2708,55 @@ class _Docx:
         self.marges_twips = int(self.theme["marges"] * 56.7)
         self.largeur_contenu = 11906 - 2 * self.marges_twips
         self.logo_octets, self.logo_ext = lire_logo(reglages)
+        # Lot 18-2 F : signature/cachet à poser (mêmes poses que le PDF).
+        self.images = images or {}
         self.numerotations = 0
         self.corps = []
+
+    def _image_ancree(self, pose, x_mm, y_mm):
+        """Image flottante ancrée au paragraphe courant : x depuis la
+        marge, y depuis le paragraphe. Cachet derrière (behindDoc),
+        signature devant ; aucune hauteur ajoutée au texte."""
+        genre = pose["genre"]
+        cx = int(pose["largeur_mm"] * 36000)
+        cy = int(pose["hauteur_mm"] * 36000)
+        derriere = 1 if genre == "cachet" else 0
+        rang = 1 if genre == "cachet" else 2
+        nom = "Signature" if genre == "signature" else "Cachet"
+        rid = "rIdSignature" if genre == "signature" else "rIdCachet"
+        return (
+            '<w:r><w:drawing>'
+            f'<wp:anchor distT="0" distB="0" distL="0" distR="0" '
+            f'simplePos="0" relativeHeight="{rang}" '
+            f'behindDoc="{derriere}" locked="0" layoutInCell="1" '
+            f'allowOverlap="1" '
+            f'xmlns:wp="http://schemas.openxmlformats.org/'
+            f'drawingml/2006/wordprocessingDrawing">'
+            '<wp:simplePos x="0" y="0"/>'
+            f'<wp:positionH relativeFrom="margin">'
+            f'<wp:posOffset>{int(x_mm * 36000)}</wp:posOffset>'
+            f'</wp:positionH>'
+            f'<wp:positionV relativeFrom="paragraph">'
+            f'<wp:posOffset>{int(y_mm * 36000)}</wp:posOffset>'
+            f'</wp:positionV>'
+            f'<wp:extent cx="{cx}" cy="{cy}"/>'
+            '<wp:effectExtent l="0" t="0" r="0" b="0"/>'
+            '<wp:wrapNone/>'
+            f'<wp:docPr id="{10 + rang}" name="{nom}"/>'
+            '<a:graphic xmlns:a="http://schemas.openxmlformats.org/'
+            'drawingml/2006/main"><a:graphicData uri="http://schemas.'
+            'openxmlformats.org/drawingml/2006/picture">'
+            '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/'
+            'drawingml/2006/picture"><pic:nvPicPr>'
+            f'<pic:cNvPr id="{10 + rang}" name="{genre}"/>'
+            '<pic:cNvPicPr/></pic:nvPicPr>'
+            f'<pic:blipFill><a:blip r:embed="{rid}"/>'
+            '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            f'<pic:spPr><a:xfrm><a:off x="0" y="0"/>'
+            f'<a:ext cx="{cx}" cy="{cy}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"/></pic:spPr></pic:pic>'
+            '</a:graphicData></a:graphic></wp:anchor>'
+            '</w:drawing></w:r>')
 
     def _run(self, texte, gras=False, couleur=None, taille=None, italique=False):
         police = _x(self.theme["police"])
@@ -2398,8 +2905,12 @@ class _Docx:
                     paragraphe = self._paragraphe(
                         [self._run(str(cellule["numero"]))], align="center")
                 else:
+                    ancres = [self._image_ancree(
+                        pose, pose["x_mm"], max(0.0, pose["y_mm"] - 1.0))
+                        for pose in cellule.get("images") or []
+                        if pose["genre"] in self.images]
                     paragraphe = self._paragraphe(
-                        self._runs_cellule(cellule), align=align,
+                        ancres + self._runs_cellule(cellule), align=align,
                         garder_suivant=bloc["genre"] in (
                             "totaux", "montant_lettres")
                         and rang < len(table["lignes"]) - 1)
@@ -2496,6 +3007,16 @@ class _Docx:
             return "".join(morceaux)
         if bloc["genre"] == "pied":
             return ""           # pied de page Word (footer), avec numéros
+        if bloc["genre"] == "signature-cachet":
+            # Espace réservé en bas à droite : paragraphe de la hauteur
+            # des images, ancres aux mêmes poses que le PDF.
+            ancres = [self._image_ancree(pose, pose["x_mm"], pose["y_mm"])
+                      for pose in bloc.get("images") or []
+                      if pose["genre"] in self.images]
+            hauteur = int(bloc["hauteur_mm"] * 56.7)
+            return (f'<w:p><w:pPr><w:spacing w:before="0" w:after="0" '
+                    f'w:line="{hauteur}" w:lineRule="exact"/></w:pPr>'
+                    f'{"".join(ancres)}</w:p>')
         return self._table(bloc, largeur_dxa)
 
     def construire(self, resolus, titre_doc):
@@ -2621,6 +3142,13 @@ class _Docx:
             rels_doc.append(('rIdLogo', f'media/logo.{self.logo_ext}',
                              'http://schemas.openxmlformats.org/officeDocument/'
                              '2006/relationships/image'))
+        for genre, rid in (("signature", "rIdSignature"),
+                           ("cachet", "rIdCachet")):
+            if genre in self.images:
+                rels_doc.append(
+                    (rid, f'media/{genre}.png',
+                     'http://schemas.openxmlformats.org/officeDocument/'
+                     '2006/relationships/image'))
         rels_xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                     '<Relationships xmlns="http://schemas.openxmlformats.org/'
                     'package/2006/relationships">'
@@ -2637,6 +3165,8 @@ class _Docx:
             types_contenu.append(
                 (self.logo_ext, 'image/png' if self.logo_ext == 'png'
                  else 'image/jpeg'))
+        if self.images and all(e != 'png' for e, _ in types_contenu):
+            types_contenu.append(('png', 'image/png'))
         content_types = (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/'
@@ -2689,12 +3219,17 @@ class _Docx:
             if self.logo_octets:
                 z.writestr(f"word/media/logo.{self.logo_ext}",
                            self.logo_octets)
+            for genre in ("signature", "cachet"):
+                if genre in self.images:
+                    z.writestr(f"word/media/{genre}.png",
+                               self.images[genre]["octets"])
         return tampon.getvalue()
 
 
 def generer_docx(modele, prepare, ctx, compactage=0):
     resolus = resoudre_blocs(modele, prepare, ctx)
-    return _Docx(modele, ctx["reglages"], compactage).construire(
+    return _Docx(modele, ctx["reglages"], compactage,
+                 ctx.get("signature_cachet")).construire(
         resolus, ctx.get("titre_doc") or "Document")
 
 
@@ -2858,9 +3393,15 @@ def _nom_libre(dossier, base, extensions):
 
 
 def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
-                   dossier_sortie=None, avec_json=True, formats=None):
+                   dossier_sortie=None, avec_json=True, formats=None,
+                   signature=False, cachet=False):
     """formats : sous-ensemble de {"word", "pdf", "excel"} (excel : devis
-    seulement). Défaut : Word + PDF, comme au lot 18-1."""
+    seulement). Défaut : Word + PDF, comme au lot 18-1.
+    signature/cachet (lot 18-2 F) : posés seulement si demandés pour CE
+    document (case cochée, ou "_signature"/"_cachet": true dans les
+    données — pour SAM, la carte d'accord est exigée avant, voir
+    bridge_autorisations). Jamais sur un vierge ni un exemple, jamais
+    repris d'une version précédente."""
     if type_doc not in TYPES:
         raise Erreur(f"type inconnu : {type_doc} "
                      f"({', '.join(TYPES)})")
@@ -2877,6 +3418,12 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         donnees = copy.deepcopy(info["exemple"])
     else:
         donnees = normaliser_donnees(copy.deepcopy(donnees or {}))
+        # Demandées pour ce document seulement, jamais stockées dans
+        # les données (une nouvelle version repart sans, par défaut).
+        demande_signature = donnees.pop("_signature", None) is True
+        demande_cachet = donnees.pop("_cachet", None) is True
+        signature = bool(signature) or demande_signature
+        cachet = bool(cachet) or demande_cachet
         if formats is None and donnees.get("_formats"):
             formats = donnees.pop("_formats")
         else:
@@ -2898,7 +3445,9 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
             if numero_base:
                 numero_base = re.sub(r"-V\d+$", "", str(numero_base))
         for cle in list(donnees):
-            if cle in _CLES_INTERDITES:
+            if cle in ("_signature", "_cachet"):
+                donnees.pop(cle)      # jamais repris d'une autre version
+            elif cle in _CLES_INTERDITES:
                 donnees.pop(cle)
                 notes.append("Signature/cachet non remplis par SAM.")
             elif cle in _CLES_TOTAUX_IA:
@@ -2909,8 +3458,15 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         if reglages["societe"]["nom"] == SOCIETE_DEFAUT["nom"]:
             avertissements.append(
                 "La société n'est pas renseignée (Paramètres > Documents).")
+    if vierge or exemple:
+        signature = cachet = False
+    images, avert_images = _images_demandees(signature, cachet)
+    avertissements += avert_images
+    signe = {"signature": "signature" in images,
+             "cachet": "cachet" in images}
     ctx = {"reglages": reglages, "vierge": vierge, "exemple": exemple,
-           "numero": None, "titre_doc": info["nom"]}
+           "numero": None, "titre_doc": info["nom"],
+           "signature_cachet": images}
     prepare = info["preparer"](donnees, ctx)
     numero = None
     if type_doc == "devis" and not vierge:
@@ -2983,7 +3539,8 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                          generer_docx(modele, prepare, ctx, compactage))
     if chemin_excel:
         _ecrire_atomique(chemin_excel,
-                         generer_excel_devis(donnees, prepare, numero))
+                         generer_excel_devis(donnees, prepare, numero,
+                                             images))
     if chemin_json:
         _ecrire_json_atomique(chemin_json, {
             "version": VERSION_MODELE, "type": type_doc,
@@ -2991,6 +3548,9 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
             "version_doc": version_doc,
             "cree_le": datetime.datetime.now().isoformat(timespec="seconds"),
             "exemple": exemple, "vierge": vierge,
+            # Marque « signé » pour la liste ; jamais dans les données,
+            # donc jamais reprise par une nouvelle version/duplication.
+            "signe": signe,
             "donnees": donnees, "calcule": prepare.get("calcule"),
             "reglages": {k: reglages[k] for k in
                          ("theme", "societe", "service", "responsable")},
@@ -3015,6 +3575,7 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
         "chemin_json": chemin_json, "dossier": dossier,
         "carte": ":::carte " + json.dumps(carte, ensure_ascii=False) + " :::",
         "avertissements": avertissements, "notes": notes,
+        "signe": signe,
     }
     if prepare.get("calcule"):
         resultat["calcule"] = {k: v for k, v in prepare["calcule"].items()
@@ -3261,6 +3822,12 @@ def apercu_donnees(type_doc, donnees):
     saisies = bool(donnees.get("lignes"))
     donnees = retirer_vides(normaliser_donnees(copy.deepcopy(donnees)))
     donnees.pop("_formats", None)
+    # Aperçu signé seulement si la case est cochée pour ce document.
+    demande_signature = donnees.pop("_signature", None) is True
+    demande_cachet = donnees.pop("_cachet", None) is True
+    images, avert_images = _images_demandees(
+        demande_signature, demande_cachet, apercu=True)
+    avertissements += avert_images
     base_ref = donnees.pop("_base", None) or donnees.pop("base", None)
     numero = None
     if base_ref:
@@ -3271,7 +3838,8 @@ def apercu_donnees(type_doc, donnees):
             numero = None
     ctx = {"reglages": reglages, "vierge": False, "exemple": False,
            "apercu": True, "numero": numero,
-           "titre_doc": TYPES[type_doc]["nom"]}
+           "titre_doc": TYPES[type_doc]["nom"],
+           "signature_cachet": images}
     prepare = TYPES[type_doc]["preparer"](donnees, ctx)
     # Champs ajoutés dans l'éditeur : valeur scalaire reprise telle quelle.
     for cle, valeur in donnees.items():
@@ -3336,10 +3904,15 @@ def brouillon_ecrire(brut):
                 and not brut.get("ecraser"):
             return {"conflit": True, "brouillon": actuel,
                     "avertissements": avertissements}
+        donnees_brouillon = normaliser_donnees(
+            copy.deepcopy(brut.get("donnees") or {}))
+        # Jamais de signature dans un brouillon : la case se recoche
+        # pour chaque document, au moment de générer.
+        for cle in ("_signature", "_cachet", "signature", "cachet"):
+            donnees_brouillon.pop(cle, None)
         brouillon = {
             "id": brouillon_id, "type": brut["type"],
-            "donnees": normaliser_donnees(
-                copy.deepcopy(brut.get("donnees") or {})),
+            "donnees": donnees_brouillon,
             "base": brut.get("base") or "",
             "version": int(actuel.get("version") or 0) + 1,
             "cree_le": actuel.get("cree_le") or _maintenant(),
@@ -3467,6 +4040,12 @@ def liste_documents(filtres=None):
                     "annee": int(annee) if annee.isdigit() else None,
                     "numero": stocke.get("numero") or "",
                     "version_doc": stocke.get("version_doc") or 1,
+                    "signe": {
+                        "signature": bool(
+                            (stocke.get("signe") or {}).get("signature")),
+                        "cachet": bool(
+                            (stocke.get("signe") or {}).get("cachet")),
+                    },
                     "cree_le": stocke.get("cree_le") or "",
                     "chemin_json": chemin_json,
                     "chemin_word": chemins.get(".docx", ""),
@@ -3511,8 +4090,11 @@ def document_ouvrir(chemin_json):
     if stocke.get("type") not in TYPES or stocke.get("exemple"):
         raise Erreur("document introuvable dans les documents")
     donnees = normaliser_donnees(copy.deepcopy(stocke.get("donnees") or {}))
+    for cle in ("_signature", "_cachet", "signature", "cachet"):
+        donnees.pop(cle, None)   # nouvelle version/duplication : sans
     return {"type": stocke["type"], "donnees": donnees, "base": reel,
             "numero": stocke.get("numero") or "",
+            "signe": {"signature": False, "cachet": False},
             "prix_a_verifier": prix_a_verifier(donnees)}
 
 
@@ -3599,7 +4181,7 @@ def memoriser_client(donnees):
 
 
 # ── Excel du devis (formules vivantes) ──────────────────────────────────────
-def generer_excel_devis(donnees, prepare, numero):
+def generer_excel_devis(donnees, prepare, numero, images=None):
     calcule = prepare.get("calcule") or {"lignes": [], "total_ht": 0,
                                          "tva_pct": 18, "montant_tva": 0,
                                          "total_ttc": 0}
@@ -3649,9 +4231,23 @@ def generer_excel_devis(donnees, prepare, numero):
          {"v": calcule["total_ttc"], "fmt": "montant", "gras": True,
           "f": f"F{r_ht}+F{r_ht + 1}"}],
     ]
-    return tableur_xlsx.ecrire_classeur([{
-        "nom": "Devis", "lignes": lignes,
-        "largeurs": [44, 34, 12, 18, 12, 18], "figer": 6}])
+    feuille = {"nom": "Devis", "lignes": lignes,
+               "largeurs": [44, 34, 12, 18, 12, 18], "figer": 6}
+    if images:
+        # Posés sous les totaux, comme une image du Tableur (lot 18-2 E).
+        poses, _ = _placement_signature_cachet(images, 180, 0)
+        feuille["dessins"] = [{
+            "id": f"signature-cachet-{pose['genre']}", "type": "image",
+            "image": "data:image/png;base64," + base64.b64encode(
+                images[pose["genre"]]["octets"]).decode(),
+            "formatImage": "png", "colonne": 1, "ligne": r_ht + 4,
+            "dx": round(pose["x_mm"] * 96 / 25.4),
+            "dy": round(pose["y_mm"] * 96 / 25.4),
+            "largeur": round(pose["largeur_mm"] * 96 / 25.4),
+            "hauteur": round(pose["hauteur_mm"] * 96 / 25.4),
+            "plan": rang,
+        } for rang, pose in enumerate(poses)]
+    return tableur_xlsx.ecrire_classeur([feuille])
 
 
 # ── suivi annuel (data/suivi/) ──────────────────────────────────────────────
@@ -4802,10 +5398,11 @@ def _lire_stdin_json_optionnel():
         raise Erreur("données JSON illisibles sur l'entrée standard")
 
 
-def _lire_stdin_json():
-    brut = sys.stdin.buffer.read(2 * 1024 * 1024 + 1)
-    if len(brut) > 2 * 1024 * 1024:
-        raise Erreur("données trop grandes (2 Mo au plus)")
+def _lire_stdin_json(maxi=2 * 1024 * 1024):
+    brut = sys.stdin.buffer.read(maxi + 1)
+    if len(brut) > maxi:
+        raise Erreur(f"données trop grandes ({maxi // (1024 * 1024)} Mo "
+                     "au plus)")
     try:
         return json.loads(brut.decode("utf-8"))
     except Exception:
@@ -4831,7 +5428,12 @@ def main(argv=None):
                 "produits-chercher", "produit-ligne", "suivi-lire",
                 "suivi-ecrire", "suivi-supprimer", "suivi-reglage",
                 "suivi-exporter", "suivi-importer-accepter",
-                "document-ouvrir"):
+                "document-ouvrir",
+                # Lot 18-2 F : page Signature et cachet (appli seulement,
+                # interdites au code de SAM par bridge_securite).
+                "signature-cachet-lire", "signature-cachet-enregistrer",
+                "signature-cachet-supprimer",
+                "signature-cachet-largeur"):
         sous.add_parser(nom)
     for nom in ("logo", "importer-theme", "brouillon-lire",
                 "suivi-importer-apercu"):
@@ -4917,6 +5519,15 @@ def main(argv=None):
             sortie = suivi_importer_apercu(args.chemin)
         elif args.commande == "suivi-importer-accepter":
             sortie = suivi_importer_accepter(_lire_stdin_json())
+        elif args.commande == "signature-cachet-lire":
+            sortie = signature_cachet_lire()
+        elif args.commande == "signature-cachet-enregistrer":
+            sortie = signature_cachet_enregistrer(
+                _lire_stdin_json(4 * 1024 * 1024))
+        elif args.commande == "signature-cachet-supprimer":
+            sortie = signature_cachet_supprimer(_lire_stdin_json())
+        elif args.commande == "signature-cachet-largeur":
+            sortie = signature_cachet_largeur(_lire_stdin_json())
         print(json.dumps(sortie, ensure_ascii=False))
         return 0
     except Erreur as e:

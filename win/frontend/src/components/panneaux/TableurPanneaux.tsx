@@ -20,6 +20,8 @@ const TRACES: Record<string, string> = {
   // Lot 18-2 E : bulle de discussion avec une petite case de tableau dedans.
   sam: 'M4 4.5h16v11H11l-4.5 4v-4H4z M8 8h8v4.5H8z M12 8v4.5 M8 10.250h8',
   image: 'M4 5h16v14H4z M8.500 10a1.800 1.800 0 1 0 0-.001 M4 17l5-5 3.500 3.500L16 12l4 4',
+  signature: 'M3 17c3-7 5-9 6-5 .700 2.800-1 5-3 5 4 0 6-8 8-8 1.500 0 1 3 3 3h4 M3 21h18',
+  cachet: 'M9 21h6 M12 21v-4 M7 17h10a2 2 0 0 0 2-2v-1H5v1a2 2 0 0 0 2 2z M12 14V8 M9.500 8a2.500 2.500 0 1 1 5 0',
   forme: 'M4 8h11v11H4z M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
   saut: 'M6 3h12v18H6z M6 12h12 M9 7.500h6 M9 16.500h6',
   numero: 'M6 3h12v18H6z M10 17.500h4 M12 14.500v6 M10.500 16l1.500-1.500',
@@ -54,7 +56,7 @@ export const ICONES_SAM = [
 const TONS: Record<string, string> = {
   vert: 'enregistrer csv nouveau somme maths tri triAZ triZA lignePlus colPlus figer cent zone',
   bleu: 'ouvrir pc devis imprimer recherche chercher zoom amont aval orientation taille marges titres ajuster separer date remplacer saut numero echelle',
-  orange: 'filtre recent liste note doublons remise texte image', rouge: 'pdf ligneMoins colMoins filtreNon noteMoins alerte effacer',
+  orange: 'filtre recent liste note doublons remise texte image cachet', rouge: 'pdf ligneMoins colMoins filtreNon noteMoins alerte effacer',
   violet: 'sam fonction logique formules cadenas forme premierPlan arrierePlan',
 }
 const TON = Object.fromEntries(Object.entries(TONS).flatMap(([t, noms]) => noms.split(' ').map((n) => [n, t])))

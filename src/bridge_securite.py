@@ -131,7 +131,16 @@ def verifier_mot_de_passe(mot_de_passe, enregistre):
 
 FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env",
                      "marexgen_nws_cle", "secrets/nws.cle", "secrets\\nws.cle",
-                     "secrets/", "secrets\\", "marexgen_cle_", "printenv", "get-childitem env:")
+                     "secrets/", "secrets\\", "marexgen_cle_", "printenv", "get-childitem env:",
+                     # Lot 18-2 F : SAM ne lit, n'envoie et ne modifie
+                     # jamais les images de signature et de cachet (dossier
+                     # des données et commandes de la page dédiée). Signer
+                     # un document passe par "_signature"/"_cachet" dans
+                     # documents.py creer, avec carte d'accord obligatoire
+                     # (bridge_autorisations), sans toucher aux images.
+                     "signature-cachet", "signature.png", "cachet.png",
+                     "media/signature", "media\\signature",
+                     "media/cachet", "media\\cachet")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 

@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -19,7 +22,7 @@ import (
 // jamais de chemin : logo et thème passent par le sélecteur Windows.
 
 var dossiersDocuments = []string{
-	"modeles", "logos", "brouillons",
+	"modeles", "logos", "brouillons", "signature-cachet",
 	"devis", "interventions", "rapports", "reunions", "visites",
 }
 
@@ -40,6 +43,31 @@ func (a *App) assurerDossiersDocuments() {
 	}
 	// Lot 18-2 : suivi annuel dans data/suivi/ (à côté de documents/).
 	_ = os.MkdirAll(filepath.Join(a.dossierApp, "suivi", "exports"), 0o755)
+}
+
+// clePourDocuments : clé tirée au premier appel, passée au seul documents.py
+// lancé par l'écran. Le disque n'a que son empreinte : le code de SAM ne peut
+// ni signer ni lire la signature en se faisant passer pour l'appli.
+func (a *App) clePourDocuments() string {
+	a.cleDocumentsOnce.Do(func() {
+		if a.dossierApp == "" {
+			return
+		}
+		alea := make([]byte, 32)
+		if _, err := rand.Read(alea); err != nil {
+			return
+		}
+		cle := hex.EncodeToString(alea)
+		empreinte := sha256.Sum256([]byte(cle))
+		dossier := filepath.Join(a.dossierApp, "documents", "signature-cachet")
+		if os.MkdirAll(dossier, 0o755) != nil {
+			return
+		}
+		if os.WriteFile(filepath.Join(dossier, "appli.sha256"), []byte(hex.EncodeToString(empreinte[:])), 0o600) == nil {
+			a.cleDocuments = cle
+		}
+	})
+	return a.cleDocuments
 }
 
 // executerDocuments lance src/documents.py (UTF-8, une ligne JSON sur
@@ -65,6 +93,9 @@ func (a *App) executerDocuments(stdin []byte, args ...string) (map[string]any, e
 		env = append(env, "MAREXGEN_APP="+a.dossierApp)
 	} else {
 		env = append(env, a.envMedia...)
+	}
+	if cle := a.clePourDocuments(); cle != "" {
+		env = append(env, "MAREXGEN_CLE_APPLI="+cle)
 	}
 	cmd.Env = env
 	cmd.Dir = a.dirMedia
@@ -198,6 +229,12 @@ var commandesDocuments = map[string]bool{
 	"suivi-lire": true, "suivi-ecrire": true,
 	"suivi-supprimer": true, "suivi-reglage": true,
 	"suivi-exporter": true, "suivi-importer-accepter": true,
+	// Lot 18-2 F : page Signature et cachet (appli seulement ; ces
+	// commandes sont interdites au code de SAM, voir bridge_securite).
+	"signature-cachet-lire":        true,
+	"signature-cachet-enregistrer": true,
+	"signature-cachet-supprimer":   true,
+	"signature-cachet-largeur":     true,
 }
 
 // DocumentsOutil relaie une sous-commande documents.py (données JSON sur

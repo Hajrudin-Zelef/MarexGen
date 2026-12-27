@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -82,5 +84,45 @@ func TestCarteDocumentExtraite(t *testing.T) {
 	if len(chemins) != 2 || chemins[0] != `C:\data\devis.pdf` ||
 		chemins[1] != `C:\data\devis.docx` {
 		t.Fatalf("chemins inattendus : %v", chemins)
+	}
+}
+
+// Lot 18-2 F : dossier signature-cachet créé au démarrage, commandes
+// de la page relayées, commande inconnue toujours refusée.
+func TestDocumentsSignatureCachet(t *testing.T) {
+	app := &App{dossierApp: t.TempDir()}
+	app.assurerDossiersDocuments()
+	chemin := filepath.Join(app.dossierApp, "documents", "signature-cachet")
+	if st, err := os.Stat(chemin); err != nil || !st.IsDir() {
+		t.Fatalf("dossier signature-cachet manquant : %s", chemin)
+	}
+	var appels []string
+	app.executerDocumentsFn = func(stdin []byte, args ...string) (map[string]any, error) {
+		appels = append(appels, args[0])
+		return map[string]any{"ok": true}, nil
+	}
+	for _, commande := range []string{
+		"signature-cachet-lire", "signature-cachet-enregistrer",
+		"signature-cachet-supprimer", "signature-cachet-largeur",
+	} {
+		if rep := app.DocumentsOutil(commande, map[string]any{}); rep["ok"] != true {
+			t.Fatalf("commande %s refusée : %v", commande, rep)
+		}
+	}
+	if len(appels) != 4 {
+		t.Fatalf("appels inattendus : %v", appels)
+	}
+	if rep := app.DocumentsOutil("signature-cachet-inconnue", nil); rep["erreur"] == nil {
+		t.Fatalf("commande inconnue acceptée : %v", rep)
+	}
+}
+
+func TestCleDocumentsEmpreinteSeuleSurDisque(t *testing.T) {
+	app := &App{dossierApp: t.TempDir()}
+	cle := app.clePourDocuments()
+	brut, err := os.ReadFile(filepath.Join(app.dossierApp, "documents", "signature-cachet", "appli.sha256"))
+	somme := sha256.Sum256([]byte(cle))
+	if err != nil || len(cle) != 64 || string(brut) != hex.EncodeToString(somme[:]) || app.clePourDocuments() != cle {
+		t.Fatalf("clé %d caractères, disque %q, %v", len(cle), brut, err)
 	}
 }

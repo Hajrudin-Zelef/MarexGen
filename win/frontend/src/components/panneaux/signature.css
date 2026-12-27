@@ -1,0 +1,253 @@
+/* Lot 18-2 F : page Signature et cachet. Sobre, clair et sombre via
+   les variables du thème, petite fenêtre (1280 × 640), clavier. */
+
+.signature-page {
+  color: var(--texte);
+  font-size: 12.5px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.signature-page h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+
+.signature-volets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
+  gap: 14px;
+  align-items: start;
+  margin-top: 10px;
+}
+
+.signature-volet {
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 0;
+}
+
+.signature-volet h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.signature-aide {
+  color: var(--texte-secondaire);
+  margin: 6px 0;
+  line-height: 1.45;
+}
+
+.signature-note {
+  color: var(--texte-secondaire);
+  margin: 6px 0;
+}
+
+.signature-erreur {
+  color: var(--erreur, #d1242f);
+  margin: 6px 0;
+}
+
+/* Aperçu sur fond blanc, comme sur le document, damier léger pour
+   voir la transparence. */
+.signature-apercu {
+  background:
+    repeating-conic-gradient(#f2f2f4 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  overflow: hidden;
+}
+
+.signature-apercu img,
+.signature-apercu canvas {
+  max-width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+}
+
+.signature-largeur {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.signature-largeur input {
+  width: 72px;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 5px 8px;
+}
+
+.signature-zone {
+  border-top: 1px solid var(--bordure-fine);
+  margin-top: 12px;
+  padding-top: 4px;
+}
+
+.signature-toile {
+  width: 100%;
+  aspect-ratio: 880 / 280;
+  background: #ffffff;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  touch-action: none;
+  cursor: crosshair;
+  display: block;
+}
+
+.signature-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0;
+}
+
+.signature-bouton {
+  font: inherit;
+  font-size: 12px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 5px 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.signature-bouton:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.signature-bouton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.signature-bouton.actif {
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.signature-bouton.principal {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contraste, #fff);
+  font-weight: 700;
+}
+
+.signature-bouton.danger {
+  color: var(--erreur, #d1242f);
+}
+
+.signature-couleurs {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.signature-pastille {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--bordure);
+  display: inline-block;
+}
+
+.signature-import-image {
+  position: relative;
+  background: #ffffff;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  overflow: hidden;
+  line-height: 0;
+  /* Le conteneur épouse l'image affichée : les pourcentages du cadre
+     de recadrage correspondent exactement à l'image, même très haute. */
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.signature-import-image > img {
+  max-width: 100%;
+  max-height: 340px;
+  display: block;
+  user-select: none;
+}
+
+.signature-cadre {
+  position: absolute;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(10, 16, 28, 0.35);
+  cursor: move;
+  touch-action: none;
+  box-sizing: border-box;
+}
+
+.signature-cadre:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.signature-cadre-coin {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #ffffff;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.signature-curseur {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 10px 0;
+}
+
+.signature-curseur input[type='range'] {
+  flex: 1;
+  min-width: 140px;
+}
+
+/* Dans les Réglages, la page tient dans la section Documents. */
+.documents-parametres .signature-page {
+  padding: 0;
+  overflow: visible;
+}
+
+/* Cases signature/cachet du formulaire Documents. */
+.documents-signature-cases {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.documents-marque-signe {
+  color: var(--texte-secondaire);
+  font-size: 11.5px;
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  padding: 1px 7px;
+  margin-left: 6px;
+  white-space: nowrap;
+}

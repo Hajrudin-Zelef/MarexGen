@@ -636,6 +636,36 @@ export default function Tableur({
     setDessinSel(dessin.id)
     setMessage('Image posée. Glisse-la, redimensionne-la par le coin, Suppr pour l’enlever.')
   }
+  // Lot 18-2 F : Insertion > Signature / Cachet, posés comme une image
+  // du patch E (déplacer, redimensionner, Suppr, annulation, feuille
+  // protégée). Un clic pendant une formule ne la perturbe pas : on
+  // demande de la terminer d'abord, comme pour un dessin choisi.
+  const insererSignatureCachet = async (genre: 'signature' | 'cachet') => {
+    if (verrouillee()) return
+    if (editionRef.current) {
+      return setMessage('Termine d’abord la saisie en cours, puis insère ' +
+        (genre === 'signature' ? 'la signature.' : 'le cachet.'))
+    }
+    const r = await app.DocumentsOutil('signature-cachet-lire', {})
+    const info = r?.[genre]
+    if (r.erreur || !info?.present || !info.image) {
+      return setMessage(genre === 'signature'
+        ? 'Aucune signature enregistrée : crée-la dans Documents > Signature et cachet.'
+        : 'Aucun cachet enregistré : crée-le dans Documents > Signature et cachet.')
+    }
+    const largeur = Math.round((Number(info.largeur_mm) || 45) * 96 / 25.4)
+    const ratio = info.largeur_px > 0 ? info.hauteur_px / info.largeur_px : 0.4
+    const dessin: Dessin = {
+      id: nouvelIdDessin(), type: 'image', image: info.image, formatImage: 'png',
+      colonne: sel.c, ligne: sel.l, dx: 6, dy: 6,
+      largeur, hauteur: Math.max(10, Math.round(largeur * ratio)),
+      plan: (feuille.dessins ?? []).length,
+    }
+    majFeuille((f) => ({ ...f, dessins: [...(f.dessins ?? []), dessin] }))
+    setDessinSel(dessin.id)
+    setMessage((genre === 'signature' ? 'Signature posée' : 'Cachet posé') +
+      '. Glisse-le, redimensionne-le par le coin, Suppr pour l’enlever.')
+  }
   // Position libre (px surface) → ancrage case + décalage, pour que le
   // dessin suive ses lignes et colonnes.
   const ancrerDessin = (x: number, y: number): Pick<Dessin, 'colonne' | 'ligne' | 'dx' | 'dy'> => {
@@ -1690,8 +1720,10 @@ export default function Tableur({
           { libelle: 'Colonne vers la gauche', icone: 'gaucheF', aide: 'Échanger avec la colonne de gauche', clic: () => deplacerAxe('colonne', -1) },
           { libelle: 'Colonne vers la droite', icone: 'droiteF', aide: 'Échanger avec la colonne de droite', clic: () => deplacerAxe('colonne', 1) },
         ])}</div> },
-      { nom: 'Dessins', largeur: 230, largeurCompacte: 160, contenu: <div className="ruban-ligne">
+      { nom: 'Dessins', largeur: 430, largeurCompacte: 260, contenu: <div className="ruban-ligne">
         {Grand({ libelle: 'Image', icone: 'image', aide: 'Poser une image PNG ou JPEG de ton PC (5 Mo au plus) dans la case choisie', clic: () => { if (!verrouillee()) fichierImageRef.current?.click() } })}
+        {Grand({ libelle: 'Signature', icone: 'signature', aide: 'Poser ta signature enregistrée dans la case choisie, comme une image', clic: () => void insererSignatureCachet('signature') })}
+        {Grand({ libelle: 'Cachet', icone: 'cachet', aide: 'Poser le cachet enregistré dans la case choisie, comme une image', clic: () => void insererSignatureCachet('cachet') })}
         <Deroulant libelle="Formes" classe="ruban-grand" bouton={grandMenu('forme', 'Formes')} aide="Poser une forme dans la case choisie">
           {(fermer) => [
             ...(formesRecentes.length ? [{ famille: 'Récemment utilisées', formes: formesRecentes.map((id) => formeDe(id)) }] : []), ...GALERIE,

@@ -741,6 +741,14 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   non gérés (graphiques, tableaux croisés), une copie est proposée. **Fermer**
   demande s'il faut sauvegarder ; **Supprimer** met le fichier dans la
   corbeille de Windows. Un classeur fermé ne revient pas au démarrage.
+- **Signature et cachet** (**Documents > Signature et cachet**, ou Réglages) :
+  dessine ta signature ou importe une photo, importe ton cachet, règle leur
+  largeur. Avant de générer un document, coche **Ajouter ma signature** ou
+  **Ajouter le cachet** : les cases sont toujours décochées au départ. Ils se
+  posent dans ta case, jamais dans celle du client. Une nouvelle version ou
+  une copie n'est plus signée. SAM demande ton accord pour chaque document,
+  même en Godmode. C'est une image de signature, pas une signature
+  électronique certifiée.
 - **Tableur** (**Documents > Tableur**) : un vrai tableur sans Microsoft Excel.
   En haut, un **ruban** comme dans les logiciels de bureau : onglets
   Fichier, Accueil, Insertion, Formules, Données, Affichage, boutons

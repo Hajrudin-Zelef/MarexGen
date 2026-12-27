@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import { app, type ReglagesDocuments } from '../../wails'
 import type { Fichier } from '../../pieces'
+import SignatureCachet from './SignatureCachet'
 
 interface Props {
   surLireDocument?: (f: Fichier) => void
@@ -33,6 +34,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [occupe, setOccupe] = useState(false)
   const [sites, setSites] = useState<Array<Record<string, string>>>([])
   const [messageSites, setMessageSites] = useState('')
+  const [signatureOuverte, setSignatureOuverte] = useState(false)
 
   const appliquer = (r: ReglagesDocuments) => {
     setEtat(r)
@@ -236,6 +238,23 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
           Importer un thème…
         </button>
       </div>
+
+      <h4>Signature et cachet</h4>
+      <p className="parametres-note">
+        Ta signature et le cachet, posés seulement si tu coches la case
+        avant de générer un document. La même page est dans Documents.
+      </p>
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-expanded={signatureOuverte}
+          onClick={() => setSignatureOuverte((o) => !o)}
+        >
+          {signatureOuverte ? 'Fermer Signature et cachet' : 'Ouvrir Signature et cachet'}
+        </button>
+      </div>
+      {signatureOuverte && <SignatureCachet />}
 
       <h4>Nos sites</h4>
       <p className="parametres-note">

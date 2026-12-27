@@ -33,6 +33,7 @@ import { ONGLETS_DOCUMENTS, ecrireOnglet, lireOnglet } from '../../navigation'
 import type { OngletDocuments } from '../../navigation'
 import Suivi from './Suivi'
 import Tableur from './Tableur'
+import SignatureCachet from './SignatureCachet'
 import './documents.css'
 
 interface Props {
@@ -189,7 +190,26 @@ export default function Documents({
     if (nouveau === 'tableur') setTableurMonte(true)
   }
   const [demandeTableur, setDemandeTableur] = useState(false)
-  const [vue, setVue] = useState<'liste' | 'edition'>('liste')
+  const [vue, setVue] = useState<'liste' | 'edition' | 'signature'>('liste')
+  // Retour de la page Signature : on revient où on était (la saisie en
+  // cours n'est pas perdue) et on relit la présence signature/cachet.
+  const [vueAvantSignature, setVueAvantSignature] =
+    useState<'liste' | 'edition'>('liste')
+  const ouvrirSignature = () => {
+    setVueAvantSignature(vue === 'edition' ? 'edition' : 'liste')
+    setVue('signature')
+  }
+  const fermerSignature = () => {
+    setVue(vueAvantSignature)
+    void app.DocumentsOutil('signature-cachet-lire', {}).then((etat) => {
+      if (!etat.erreur) {
+        setSignaturePresente({
+          signature: Boolean(etat.signature?.present),
+          cachet: Boolean(etat.cachet?.present),
+        })
+      }
+    })
+  }
   const [message, setMessage] = useState('')
   const [occupe, setOccupe] = useState(false)
   // Liste
@@ -210,6 +230,10 @@ export default function Documents({
   const [apercu, setApercu] = useState('')
   const [clients, setClients] = useState<any[]>([])
   const [formats, setFormats] = useState({ word: true, pdf: true, excel: false })
+  // Lot 18-2 F : cases signature/cachet, décochées à chaque nouveau
+  // document (nouveau, brouillon repris, nouvelle version, duplication).
+  const [casesSignature, setCasesSignature] = useState({ signature: false, cachet: false })
+  const [signaturePresente, setSignaturePresente] = useState<{ signature: boolean; cachet: boolean } | null>(null)
   const [resultat, setResultat] = useState<any>(null)
   const [propositionSuivi, setPropositionSuivi] = useState<any>(null)
   const [rechargerSuivi, setRechargerSuivi] = useState(0)
@@ -259,12 +283,14 @@ export default function Documents({
   const donneesEnregistrees = useRef<Donnees | null>(null)
   const fileBrouillon = useRef<Promise<void>>(Promise.resolve())
 
-  const majApercu = useCallback(async (type: string, d: Donnees, baseDoc: string) => {
+  const majApercu = useCallback(async (type: string, d: Donnees, baseDoc: string, cases = { signature: false, cachet: false }) => {
     const numero = ++numeroApercu.current
     const r = await app.DocumentsOutil('apercu-donnees', {
       type,
       ...d,
       ...(baseDoc ? { _base: baseDoc } : {}),
+      ...(cases.signature ? { _signature: true } : {}),
+      ...(cases.cachet ? { _cachet: true } : {}),
     })
     if (r.html && numero === numeroApercu.current) setApercu(r.html)
   }, [])
@@ -312,13 +338,13 @@ export default function Documents({
     if (vue !== 'edition' || !typeDoc) return
     window.clearTimeout(minuteurApercu.current)
     minuteurApercu.current = window.setTimeout(() => {
-      void majApercu(typeDoc, donneesRef.current, editionRef.current.base)
+      void majApercu(typeDoc, donneesRef.current, editionRef.current.base, casesSignature)
     }, 350)
     window.clearTimeout(minuteurBrouillon.current)
     minuteurBrouillon.current = window.setTimeout(() => {
       void enregistrerBrouillon()
     }, 900)
-  }, [donnees, vue, typeDoc, majApercu, enregistrerBrouillon])
+  }, [donnees, vue, typeDoc, majApercu, enregistrerBrouillon, casesSignature])
 
   const ouvrirEdition = async (
     type: string,
@@ -345,6 +371,15 @@ export default function Documents({
       brouillonId: idBrouillon,
       versionBrouillon: version,
     }
+    setCasesSignature({ signature: false, cachet: false })
+    void app.DocumentsOutil('signature-cachet-lire', {}).then((etat) => {
+      if (!etat.erreur) {
+        setSignaturePresente({
+          signature: Boolean(etat.signature?.present),
+          cachet: Boolean(etat.cachet?.present),
+        })
+      }
+    })
     setSchema(r as SchemaFormulaire)
     setTypeDoc(type)
     setDonnees(d)
@@ -446,6 +481,8 @@ export default function Documents({
       type: typeDoc,
       ...contenu,
       ...(base ? { _base: base } : {}),
+      ...(casesSignature.signature ? { _signature: true } : {}),
+      ...(casesSignature.cachet ? { _cachet: true } : {}),
       _formats: choisis,
     })
     setOccupe(false)
@@ -454,6 +491,8 @@ export default function Documents({
       return
     }
     setResultat(r)
+    // Généré : les cases se décochent, le prochain document repart sans.
+    setCasesSignature({ signature: false, cachet: false })
     setMessage('')
     if (r.suivi?.proposee) setPropositionSuivi(r.suivi.proposee)
     if (r.suivi?.ajoutee) setRechargerSuivi((n) => n + 1)
@@ -894,7 +933,32 @@ export default function Documents({
             Tableur
           </button>
         </div>
+        <button
+          type="button"
+          className="documents-bouton"
+          aria-pressed={vue === 'signature'}
+          onClick={() => {
+            changerOnglet('documents')
+            if (vue === 'signature') fermerSignature()
+            else ouvrirSignature()
+          }}
+        >
+          Signature et cachet
+        </button>
       </div>
+
+      {onglet === 'documents' && vue === 'signature' && (
+        <div className="documents-liste">
+          <button
+            type="button"
+            className="documents-bouton"
+            onClick={fermerSignature}
+          >
+            {vueAvantSignature === 'edition' ? '← Retour au document' : '← Liste'}
+          </button>
+          <SignatureCachet />
+        </div>
+      )}
 
       {suiviMonte && (
         <div className="documents-onglet-contenu" hidden={onglet !== 'suivi'}>
@@ -1046,6 +1110,24 @@ export default function Documents({
                     {formaterDateDocument(doc.date)}
                     {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
                   </small>
+                  {(doc.signe?.signature || doc.signe?.cachet) && (
+                    <span
+                      className="documents-marque-signe"
+                      title={
+                        doc.signe.signature && doc.signe.cachet
+                          ? 'Document signé, avec cachet'
+                          : doc.signe.signature
+                            ? 'Document signé'
+                            : 'Document avec cachet'
+                      }
+                    >
+                      {doc.signe.signature && doc.signe.cachet
+                        ? 'Signé · cachet'
+                        : doc.signe.signature
+                          ? 'Signé'
+                          : 'Cachet'}
+                    </span>
+                  )}
                 </span>
                 <span className="documents-actions documents-actions-liste">
                   {boutonsFichier(doc.fichiers, true)}
@@ -1302,6 +1384,44 @@ export default function Documents({
               </fieldset>
             )}
 
+            <div className="documents-generer documents-signature-cases">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={casesSignature.signature}
+                  disabled={signaturePresente !== null && !signaturePresente.signature}
+                  onChange={(e) =>
+                    setCasesSignature((c) => ({ ...c, signature: e.target.checked }))
+                  }
+                />{' '}
+                Ajouter ma signature
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={casesSignature.cachet}
+                  disabled={signaturePresente !== null && !signaturePresente.cachet}
+                  onChange={(e) =>
+                    setCasesSignature((c) => ({ ...c, cachet: e.target.checked }))
+                  }
+                />{' '}
+                Ajouter le cachet
+              </label>
+              {signaturePresente !== null &&
+                (!signaturePresente.signature || !signaturePresente.cachet) && (
+                  <button
+                    type="button"
+                    className="documents-lien"
+                    onClick={ouvrirSignature}
+                  >
+                    {!signaturePresente.signature && !signaturePresente.cachet
+                      ? 'Aucune signature ni cachet enregistré : les créer'
+                      : !signaturePresente.signature
+                        ? 'Aucune signature enregistrée : la créer'
+                        : 'Aucun cachet enregistré : le créer'}
+                  </button>
+                )}
+            </div>
             <div className="documents-generer">
               <label>
                 <input
