@@ -4,10 +4,31 @@
 export type Valeur = number | string | boolean | null
 export interface Bord { s: 'fin' | 'epais' | 'double'; c?: string }
 export interface Bordures { g?: Bord; d?: Bord; h?: Bord; b?: Bord }
-export interface PageFeuille { orientation?: 'portrait' | 'paysage'; format?: 'A4' | 'A3'; marges?: 'normales' | 'etroites' | 'larges'; ajuster?: 'aucun' | 'largeur' | 'page'; quadrillage?: boolean; titres?: boolean; centrer?: boolean; zone?: string }
+export interface PiedRiche { oddHeader?: string; oddFooter?: string; evenHeader?: string; evenFooter?: string; firstHeader?: string; firstFooter?: string }
+export interface PageFeuille {
+  orientation?: 'portrait' | 'paysage'; format?: 'A4' | 'A3'; marges?: 'normales' | 'etroites' | 'larges'
+  /* ancien réglage (avant lot 18-2 E), repris par normaliserPage */
+  ajuster?: 'aucun' | 'largeur' | 'page'
+  /* Mise à l'échelle : 0 = Automatique, sinon nombre de pages visé */
+  largeurPages?: number; hauteurPages?: number; echelle?: number /* % 10..200, si Auto/Auto */
+  sautsLignes?: number[] /* saut avant ces lignes */; sautsColonnes?: number[] /* saut avant ces colonnes */
+  numero?: 'aucun' | 'simple' | 'complet'; numeroPosition?: 'gauche' | 'centre' | 'droite'
+  /* en-tête/pied Excel plus riche que nos choix : conservé tel quel
+     tant que le réglage Numéro de page n'est pas changé */
+  piedRiche?: PiedRiche
+  quadrillage?: boolean; titres?: boolean; centrer?: boolean; zone?: string
+}
+export type FormeDessin = 'ligne' | 'fleche' | 'fleche-double' | 'rectangle' | 'rectangle-arrondi' | 'ellipse' | 'triangle' | 'losange' | 'fleche-droite' | 'fleche-gauche' | 'fleche-haut' | 'fleche-bas' | 'zone-texte' | 'bulle'
+export interface Dessin {
+  id: string; type: 'image' | 'forme'; forme?: FormeDessin
+  image?: string /* data: PNG/JPEG vérifié à l'insertion */; formatImage?: 'png' | 'jpeg'
+  colonne: number; ligne: number; dx: number; dy: number /* décalage px dans la case d'ancrage */
+  largeur: number; hauteur: number /* px écran à zoom 1 */
+  fond?: string; trait?: string; epaisseur?: number; texte?: string; plan?: number
+}
 export interface StyleCellule { gras?: boolean; italique?: boolean; couleur?: string; fond?: string; bordure?: boolean /*ancien : cadre fin complet*/; bordures?: Bordures; police?: string; taille?: number /*points*/; souligne?: boolean; barre?: boolean; vertical?: 'haut' | 'milieu' | 'bas'; alignement?: 'gauche' | 'centre' | 'droite'; retourLigne?: boolean; format?: 'general' | 'nombre' | 'montant' | 'pourcentage' | 'date' | 'texte' }
 export interface Cellule { v?: Valeur; f?: string /*formule sans =, séparateur ; affichage FR*/; f_excel?: string /*formule Excel d'origine, conservée telle quelle*/; erreur?: string; style?: StyleCellule; note?: string }
-export interface Feuille { nom: string; cellules: Record<string, Cellule> /*clé "A1"*/; largeurs?: Record<number, number>; hauteurs?: Record<number, number>; figerLigne?: boolean; figerColonne?: boolean; fusions?: string[] /*"A1:B2"*/; filtre?: boolean; filtres?: Record<number, string[]> /*colonne → valeurs gardées*/; listes?: Array<{ plage: string; valeurs: string[] }>; page?: PageFeuille; protegee?: boolean; quadrillage?: boolean }
+export interface Feuille { nom: string; cellules: Record<string, Cellule> /*clé "A1"*/; largeurs?: Record<number, number>; hauteurs?: Record<number, number>; figerLigne?: boolean; figerColonne?: boolean; fusions?: string[] /*"A1:B2"*/; filtre?: boolean; filtres?: Record<number, string[]> /*colonne → valeurs gardées*/; listes?: Array<{ plage: string; valeurs: string[] }>; page?: PageFeuille; protegee?: boolean; quadrillage?: boolean; dessins?: Dessin[]; dessinsInconnus?: string[] /* dessins Excel non affichables : signalés avant enregistrement */ }
 export interface Classeur { feuilles: Feuille[]; feuilleActive: number }
 export interface ResultatCellule { valeur: Valeur; erreur?: string /*#DIV/0! etc*/; explication?: string; avertissement?: string }
 
@@ -1760,9 +1781,17 @@ export function echangerAxe(
         cellules[cle] = copie
       }
       if (feuille !== active) return { ...feuille, cellules }
+      // Lot 18-2 E : sauts de page et dessins suivent la ligne/colonne échangée.
+      const page = feuille.page && {
+        ...feuille.page,
+        ...(axe === 'ligne'
+          ? { sautsLignes: feuille.page.sautsLignes?.map(place).sort((x, y) => x - y) }
+          : { sautsColonnes: feuille.page.sautsColonnes?.map(place).sort((x, y) => x - y) }),
+      }
+      const dessins = feuille.dessins?.map((d) => (axe === 'ligne' ? { ...d, ligne: place(d.ligne) } : { ...d, colonne: place(d.colonne) }))
       return axe === 'ligne'
-        ? { ...feuille, cellules, hauteurs: echangerCles(feuille.hauteurs) }
-        : { ...feuille, cellules, largeurs: echangerCles(feuille.largeurs), filtres: undefined }
+        ? { ...feuille, cellules, page, dessins, hauteurs: echangerCles(feuille.hauteurs) }
+        : { ...feuille, cellules, page, dessins, largeurs: echangerCles(feuille.largeurs), filtres: undefined }
     }),
   }
 }

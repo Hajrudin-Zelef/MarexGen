@@ -119,6 +119,15 @@
   border-radius: 6px;
   padding: 5px 8px;
 }
+/* Un long message ne doit jamais écraser la formule. */
+.tableur-formule .tableur-erreur,
+.tableur-formule .tableur-avertissement {
+  flex: 0 1 auto;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tableur-ref {
   font-weight: 700;
   min-width: 44px;
@@ -494,11 +503,11 @@
 .ruban{background:linear-gradient(var(--fond),var(--surface));box-shadow:0 2px 5px rgba(0,0,0,.07)}
 .ruban-onglets{overflow-x:auto;scrollbar-width:none;background:var(--surface)}
 .ruban-onglets button.actif{background:var(--fond);border-radius:7px 7px 0 0}
-.ruban-svg.ton-vert{color:#1f8a4c}.ruban-svg.ton-bleu{color:#2368c4}.ruban-svg.ton-orange{color:#c26a12}
-.ruban-svg.ton-rouge{color:#c03a31}.ruban-svg.ton-violet{color:#7a48b8}
-[data-theme='sombre'] .ruban-svg.ton-vert{color:#62c98d}[data-theme='sombre'] .ruban-svg.ton-bleu{color:#7db0f5}
-[data-theme='sombre'] .ruban-svg.ton-orange{color:#eda858}[data-theme='sombre'] .ruban-svg.ton-rouge{color:#f28a82}
-[data-theme='sombre'] .ruban-svg.ton-violet{color:#bd98ee}
+.ruban-svg.ton-vert{color:#3d7a52}.ruban-svg.ton-bleu{color:#3a6396}.ruban-svg.ton-orange{color:#a86a2e}
+.ruban-svg.ton-rouge{color:#a84a44}.ruban-svg.ton-violet{color:#6f5a96}
+[data-theme='sombre'] .ruban-svg.ton-vert{color:#7fb08f}[data-theme='sombre'] .ruban-svg.ton-bleu{color:#8aa8cc}
+[data-theme='sombre'] .ruban-svg.ton-orange{color:#c99a63}[data-theme='sombre'] .ruban-svg.ton-rouge{color:#c98a84}
+[data-theme='sombre'] .ruban-svg.ton-violet{color:#a793c4}
 .ruban-grand .ruban-svg{filter:drop-shadow(0 1px 1px rgba(0,0,0,.16))}
 .ruban-deroulant{position:relative;display:inline-flex}
 .ruban-menu{position:fixed;z-index:95;min-width:200px;max-width:330px;overflow:auto;padding:5px;background:var(--surface-elevee,var(--fond));color:var(--texte);border:1px solid var(--bordure);border-radius:9px;box-shadow:0 10px 28px rgba(0,0,0,.24);font-size:13px;font-weight:400;text-align:left;white-space:normal;cursor:default}
@@ -528,7 +537,7 @@
 
 .tableur-corps{flex:1;min-height:0;display:flex}
 .tableur-corps .tableur-grille{min-width:0}
-.tableur-cellule.repere{background:color-mix(in srgb,#2368c4 20%,var(--fond));box-shadow:inset 0 0 0 1.5px #2368c4}
+.tableur-cellule.repere{background:color-mix(in srgb,#46648c 20%,var(--fond));box-shadow:inset 0 0 0 1.5px #46648c}
 .tableur-cellule.avec-note::after{content:'';position:absolute;top:0;right:0;border:4px solid;border-color:#c03a31 #c03a31 transparent transparent}
 .tableur-fleche{position:absolute;right:1px;bottom:1px;display:inline-flex}
 .tableur-bouton-fleche{display:inline-grid;place-items:center;width:19px;height:19px;padding:0;background:var(--surface);color:var(--texte);border:1px solid var(--bordure);border-radius:4px;cursor:pointer}
@@ -590,3 +599,36 @@
   .tableur-colonne-sam{position:absolute;inset:0 0 0 auto;width:min(300px,100%);z-index:46;box-sizing:border-box}
   .tableur-impression{grid-template-columns:1fr;grid-template-rows:auto minmax(180px,1fr);overflow:auto}
 }
+
+/* Lot 18-2 E : limites de page, sauts, dessins, échelle — couleurs sobres. */
+.tableur-limite-page{position:absolute;pointer-events:none;z-index:1;opacity:.55}
+.tableur-limite-page.verticale{border-left:1.5px dashed #7d8aa0;width:0}
+.tableur-limite-page.horizontale{border-top:1.5px dashed #7d8aa0;height:0}
+[data-theme='sombre'] .tableur-limite-page{opacity:.7}
+.tableur-etiquette-page{position:absolute;pointer-events:none;z-index:1;font-size:10px;color:var(--texte-secondaire);opacity:.9;background:color-mix(in srgb,var(--fond) 85%,transparent);padding:0 3px;border-radius:3px}
+.tableur-saut-page{position:absolute;pointer-events:none;z-index:1;background:#b0563f;opacity:.85}
+.tableur-saut-page.verticale{width:2px}
+.tableur-saut-page.horizontale{height:2px}
+[data-theme='sombre'] .tableur-saut-page{background:#c07a63}
+.tableur-dessin{position:absolute;z-index:1;cursor:move;user-select:none}
+.tableur-dessin img{width:100%;height:100%;display:block;pointer-events:none}
+.tableur-dessin>span{display:block;width:100%;height:100%;pointer-events:none}
+.tableur-dessin.choisi{outline:1.5px solid #46648c;outline-offset:1px}
+[data-theme='sombre'] .tableur-dessin.choisi{outline-color:#8aa8cc}
+.tableur-dessin-poignee{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--fond);border:1.5px solid #46648c;border-radius:3px;cursor:nwse-resize;pointer-events:auto}
+.forme-apercu{display:inline-block;width:36px;height:22px;flex:none}
+.ruban-choix-icone:has(.forme-apercu){width:38px}
+.forme-apercu svg{display:block}
+.reglages-echelle{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.reglages-echelle label{display:grid;gap:3px;font-size:11px;color:var(--texte-secondaire)}
+.reglages-echelle select,.reglages-echelle input{background:var(--fond);color:var(--texte);border:1px solid var(--bordure-fine);border-radius:6px;padding:4px 6px;font-size:12px}
+.reglages-echelle input{width:58px}
+.reglages-echelle input:disabled{opacity:.55}
+.echelle-valeur{display:inline-flex;gap:3px;align-items:center;font-size:12px;color:var(--texte)}
+.impression-reglages .reglages-echelle label{font-size:12px}
+.dessin-reglages input[type=color]{width:38px;height:26px;padding:0;border:1px solid var(--bordure-fine);background:transparent;cursor:pointer}
+.dessin-reglages select,.dessin-reglages input:not([type=color]){background:var(--fond);color:var(--texte);border:1px solid var(--bordure-fine);border-radius:6px;padding:4px 6px;font-size:12px;max-width:150px}
+.tableur-depasse{display:inline-flex;gap:8px;align-items:center;font-size:12px;color:var(--texte)}
+.tableur-depasse button{background:color-mix(in srgb,#46648c 14%,var(--surface));border-color:#46648c;font-weight:600}
+.ruban-compact .reglages-echelle{gap:4px}
+.ruban-compact .reglages-echelle select{max-width:92px}

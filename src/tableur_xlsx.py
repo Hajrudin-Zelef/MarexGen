@@ -70,10 +70,12 @@ partagées (t="shared") : seule la cellule maîtresse rend sa formule,
 les autres rendent leur dernière valeur ; bordures lues en tout-ou-rien.
 """
 
+import base64
 import datetime
 import html
 import io
 import re
+import struct
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -375,6 +377,290 @@ def _plage(texte):
             c2, r2)
 
 
+# ── lot 18-2 E : échelle, sauts, numéros, images et formes ─────────────────
+NS_XDR = ("http://schemas.openxmlformats.org/drawingml/2006/"
+          "spreadsheetDrawing")
+NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main"
+EMU_PAR_PX = 9525
+TAILLE_IMAGE_MAX = 5 * 1024 * 1024
+_FORMES_PRESET = {
+    "rectangle": "rect", "rectangle-arrondi": "roundRect",
+    "ellipse": "ellipse", "triangle": "triangle", "losange": "diamond",
+    "fleche-droite": "rightArrow", "fleche-gauche": "leftArrow",
+    "fleche-haut": "upArrow", "fleche-bas": "downArrow",
+    "zone-texte": "rect", "bulle": "wedgeRoundRectCallout",
+}
+_PRESET_FORMES = {v: k for k, v in _FORMES_PRESET.items()
+                  if k != "zone-texte"}
+_PRESET_FORMES["wedgeRectCallout"] = "bulle"
+# Couleurs de thème Office approchées (lecture de formes Excel).
+_COULEURS_THEME = ["FFFFFF", "000000", "EEECE1", "1F497D", "4F81BD",
+                   "C0504D", "9BBB59", "8064A2", "4BACC6", "F79646"]
+
+
+def _page_normalisee(page):
+    """Réglages de page, anciens (ajuster) et nouveaux (lot 18-2 E)."""
+    page = page if isinstance(page, dict) else {}
+    ancien = not any(cle in page for cle in
+                     ("largeurPages", "hauteurPages", "echelle"))
+
+    def pages(cle, defaut):
+        try:
+            return min(20, max(0, int(page.get(cle, defaut))))
+        except (TypeError, ValueError):
+            return defaut
+
+    def sauts(cle):
+        valeurs = page.get(cle) or []
+        return sorted({int(n) for n in valeurs
+                       if str(n).lstrip("-").isdigit() and int(n) >= 2}) \
+            if isinstance(valeurs, list) else []
+
+    try:
+        echelle = min(200, max(10, int(round(float(page.get("echelle")
+                                                     or 100)))))
+    except (TypeError, ValueError):
+        echelle = 100
+    return {
+        "orientation": "paysage" if page.get("orientation") == "paysage"
+                       else "portrait",
+        "format": "A3" if page.get("format") == "A3" else "A4",
+        "marges": page.get("marges") if page.get("marges") in _MARGES_POUCES
+                  else "normales",
+        "largeurPages": pages("largeurPages",
+                              1 if ancien and page.get("ajuster") != "aucun"
+                              else 0),
+        "hauteurPages": pages("hauteurPages",
+                              1 if ancien and page.get("ajuster") == "page"
+                              else 0),
+        "echelle": echelle,
+        "sautsLignes": sauts("sautsLignes"),
+        "sautsColonnes": sauts("sautsColonnes"),
+        "numero": page.get("numero") if page.get("numero") in
+                  ("simple", "complet") else "aucun",
+        "numeroPosition": page.get("numeroPosition")
+                          if page.get("numeroPosition") in
+                          ("gauche", "droite") else "centre",
+        "piedRiche": page.get("piedRiche")
+                     if isinstance(page.get("piedRiche"), dict) else None,
+        "centrer": bool(page.get("centrer")),
+        "quadrillage": bool(page.get("quadrillage")),
+    }
+
+
+def _entete_pied_xml(page):
+    """headerFooter : numéro simple, ou en-tête/pied riche conservé tel quel."""
+    riche = page.get("piedRiche")
+    if riche:
+        morceaux, attrs = [], ""
+        if riche.get("firstHeader") or riche.get("firstFooter"):
+            attrs += ' differentFirst="1"'
+        if riche.get("evenHeader") or riche.get("evenFooter"):
+            attrs += ' differentOddEven="1"'
+        for cle in ("oddHeader", "oddFooter", "evenHeader", "evenFooter",
+                    "firstHeader", "firstFooter"):
+            if riche.get(cle):
+                morceaux.append(f"<{cle}>{_x(riche[cle])}</{cle}>")
+        return (f"<headerFooter{attrs}>{''.join(morceaux)}</headerFooter>"
+                if morceaux else "")
+    if page["numero"] == "aucun":
+        return ""
+    position = {"gauche": "&L", "centre": "&C", "droite": "&R"}[
+        page["numeroPosition"]]
+    texte = "&P" if page["numero"] == "simple" else "Page &P / &N"
+    return (f"<headerFooter><oddFooter>{_x(position + texte)}"
+            "</oddFooter></headerFooter>")
+
+
+def _sauts_xml(page):
+    """rowBreaks puis colBreaks (ordre du schéma). L'id Excel est la
+    ligne/colonne AVANT le saut : saut avant la ligne 10 → id 9."""
+    morceaux = []
+    for balise, valeurs, maxi in (("rowBreaks", page["sautsLignes"], 16383),
+                                  ("colBreaks", page["sautsColonnes"],
+                                   1048575)):
+        if valeurs:
+            brks = "".join(f'<brk id="{n - 1}" max="{maxi}" man="1"/>'
+                           for n in valeurs)
+            morceaux.append(f'<{balise} count="{len(valeurs)}" '
+                            f'manualBreakCount="{len(valeurs)}">'
+                            f"{brks}</{balise}>")
+    return "".join(morceaux)
+
+
+def _analyser_image(octets):
+    """(extension, largeur, hauteur) ou None — contenu réel, comme
+    analyser_logo de documents.py. PNG/JPEG seulement."""
+    if len(octets) > TAILLE_IMAGE_MAX:
+        return None
+    if octets.startswith(b"\x89PNG\r\n\x1a\n") and len(octets) >= 24 \
+            and octets[12:16] == b"IHDR":
+        largeur, hauteur = struct.unpack(">II", octets[16:24])
+        ext = "png"
+    elif octets.startswith(b"\xff\xd8"):
+        largeur = hauteur = None
+        i = 2
+        while i + 9 < len(octets):
+            if octets[i] != 0xFF:
+                break
+            if octets[i + 1] in (0xC0, 0xC1, 0xC2):
+                hauteur, largeur = struct.unpack(">HH", octets[i + 5:i + 9])
+                break
+            longueur = struct.unpack(">H", octets[i + 2:i + 4])[0]
+            if longueur < 2:
+                break
+            i += 2 + longueur
+        if not largeur:
+            return None
+        ext = "jpg"
+    else:
+        return None
+    if not (1 <= largeur <= 20000 and 1 <= hauteur <= 20000):
+        return None
+    return ext, largeur, hauteur
+
+
+def _remplissage_xml(couleur):
+    argb = _couleur(couleur)
+    if not argb:
+        return "<a:noFill/>"
+    return (f'<a:solidFill><a:srgbClr val="{argb[2:]}"/></a:solidFill>')
+
+
+def _trait_xml(dessin, pointes=False):
+    argb = _couleur(dessin.get("trait")) or "FF46648C"
+    try:
+        epaisseur = min(8.0, max(0.5, float(dessin.get("epaisseur") or 1.5)))
+    except (TypeError, ValueError):
+        epaisseur = 1.5
+    pointes_xml = ""
+    if pointes:
+        forme = dessin.get("forme")
+        # Ordre imposé par le format : headEnd avant tailEnd.
+        if forme == "fleche-double":
+            pointes_xml += '<a:headEnd type="triangle"/>'
+        if forme in ("fleche", "fleche-double"):
+            pointes_xml += '<a:tailEnd type="triangle"/>'
+    return (f'<a:ln w="{int(epaisseur * EMU_PAR_PX)}"><a:solidFill>'
+            f'<a:srgbClr val="{argb[2:]}"/></a:solidFill>'
+            f"{pointes_xml}</a:ln>")
+
+
+def _texte_forme_xml(texte):
+    paragraphes = "".join(
+        '<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="fr-FR"/>'
+        f"<a:t>{_x(ligne)}</a:t></a:r></a:p>"
+        for ligne in str(texte).split("\n")[:12])
+    return ('<xdr:txBody><a:bodyPr wrap="square" anchor="ctr">'
+            "<a:normAutofit/></a:bodyPr><a:lstStyle/>"
+            f"{paragraphes}</xdr:txBody>")
+
+
+def _dessin_xml(dessin, numero, medias, relations_dessin):
+    """Un ancrage DrawingML. medias/relations_dessin sont complétés
+    pour les images (fichier média + relation du dessin)."""
+    try:
+        colonne = max(1, int(dessin.get("colonne") or 1))
+        ligne = max(1, int(dessin.get("ligne") or 1))
+        dx = max(0.0, float(dessin.get("dx") or 0))
+        dy = float(dessin.get("dy") or 0)
+        largeur = min(4000.0, max(8.0, float(dessin.get("largeur") or 100)))
+        hauteur = min(4000.0, max(8.0, float(dessin.get("hauteur") or 60)))
+    except (TypeError, ValueError):
+        raise ErreurXlsx("dessin illisible (position ou taille)")
+    if dessin.get("forme") in ("ligne", "fleche", "fleche-double"):
+        # Trait horizontal au milieu de son cadre : avec une hauteur, Excel
+        # le dessinerait en diagonale.
+        dy, hauteur = dy + hauteur / 2, 0
+    dy = max(0.0, dy)
+    cx, cy = int(largeur * EMU_PAR_PX), int(hauteur * EMU_PAR_PX)
+    ancre = (f"<xdr:from><xdr:col>{colonne - 1}</xdr:col>"
+             f"<xdr:colOff>{int(dx * EMU_PAR_PX)}</xdr:colOff>"
+             f"<xdr:row>{ligne - 1}</xdr:row>"
+             f"<xdr:rowOff>{int(dy * EMU_PAR_PX)}</xdr:rowOff></xdr:from>"
+             f'<xdr:ext cx="{cx}" cy="{cy}"/>')
+    xfrm = (f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/>'
+            "</a:xfrm>")
+    identifiant = numero + 1
+    if dessin.get("type") == "image":
+        image = str(dessin.get("image") or "")
+        m = re.fullmatch(r"data:image/(png|jpeg);base64,([A-Za-z0-9+/=]+)",
+                         image)
+        if not m:
+            raise ErreurXlsx("image illisible : PNG ou JPEG seulement")
+        try:
+            octets = base64.b64decode(m.group(2), validate=True)
+        except Exception:
+            raise ErreurXlsx("image illisible (données abîmées)")
+        info = _analyser_image(octets)
+        if info is None:
+            raise ErreurXlsx("image refusée : vrai PNG ou JPEG, 5 Mo au plus")
+        ext = info[0]
+        nom_media = f"xl/media/image{len(medias) + 1}.{ext}"
+        medias[nom_media] = octets
+        rid = f"rId{len(relations_dessin) + 1}"
+        relations_dessin.append(
+            (rid, f"{NS_R}/image", f"../media/{nom_media.rsplit('/', 1)[1]}"))
+        corps = (
+            f"<xdr:pic><xdr:nvPicPr>"
+            f'<xdr:cNvPr id="{identifiant}" name="Image {numero}"/>'
+            '<xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr>'
+            "</xdr:nvPicPr>"
+            f'<xdr:blipFill><a:blip r:embed="{rid}"/>'
+            "<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
+            f"<xdr:spPr>{xfrm}"
+            '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
+            "</xdr:spPr></xdr:pic>")
+    elif dessin.get("type") == "forme" and dessin.get("forme") in (
+            *_FORMES_PRESET, "ligne", "fleche", "fleche-double"):
+        forme = dessin["forme"]
+        if forme in ("ligne", "fleche", "fleche-double"):
+            corps = (
+                f"<xdr:cxnSp><xdr:nvCxnSpPr>"
+                f'<xdr:cNvPr id="{identifiant}" name="Trait {numero}"/>'
+                "<xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>"
+                f"<xdr:spPr>{xfrm}"
+                '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'
+                f"{_trait_xml(dessin, pointes=True)}</xdr:spPr></xdr:cxnSp>")
+        else:
+            txbox = ' txBox="1"' if forme == "zone-texte" else ""
+            texte = _texte_forme_xml(dessin["texte"]) \
+                if str(dessin.get("texte") or "").strip() else ""
+            corps = (
+                f"<xdr:sp><xdr:nvSpPr>"
+                f'<xdr:cNvPr id="{identifiant}" name="Forme {numero}"/>'
+                f"<xdr:cNvSpPr{txbox}/></xdr:nvSpPr>"
+                f"<xdr:spPr>{xfrm}"
+                f'<a:prstGeom prst="{_FORMES_PRESET[forme]}">'
+                "<a:avLst/></a:prstGeom>"
+                f"{_remplissage_xml(dessin.get('fond'))}"
+                f"{_trait_xml(dessin)}</xdr:spPr>{texte}</xdr:sp>")
+    else:
+        raise ErreurXlsx("dessin inconnu : image ou forme de la liste")
+    return (f'<xdr:oneCellAnchor>{ancre}{corps}'
+            "<xdr:clientData/></xdr:oneCellAnchor>")
+
+
+def _dessins_xml(feuille, medias):
+    """→ (xml du dessin ou "", relations du dessin)."""
+    dessins = feuille.get("dessins") or []
+    if not isinstance(dessins, list):
+        raise ErreurXlsx("dessins illisibles")
+    if len(dessins) > 500:
+        raise ErreurXlsx("trop de dessins sur une feuille (500 au plus)")
+    if not dessins:
+        return "", []
+    relations = []
+    ancrages = "".join(
+        _dessin_xml(d, i + 1, medias, relations)
+        for i, d in enumerate(sorted(
+            dessins, key=lambda d: (d.get("plan") or 0)
+            if isinstance(d, dict) else 0)))
+    xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+           f'<xdr:wsDr xmlns:xdr="{NS_XDR}" xmlns:a="{NS_A}" '
+           f'xmlns:r="{NS_R}">{ancrages}</xdr:wsDr>')
+    return xml, relations
+
 def ecrire_classeur(feuilles):
     """feuilles : [feuille, …] (format en tête du module) → octets .xlsx."""
     if not feuilles:
@@ -391,6 +677,7 @@ def ecrire_classeur(feuilles):
 
     styles = _Styles()
     feuilles_xml, notes_feuilles = [], []
+    dessins_feuilles, relations_feuilles, medias = [], [], {}
     for feuille in feuilles:
         cellules = _cellules_feuille(feuille)
         hauteurs = {}
@@ -518,9 +805,11 @@ def ecrire_classeur(feuilles):
                          f'{_colonne_lettres(max_colonne)}{max_ligne}"/>')
         page = feuille.get("page") if isinstance(feuille.get("page"), dict) \
             else {}
-        ajuster = page.get("ajuster", "largeur") if page else "aucun"
+        page_norm = _page_normalisee(page) if page else None
+        ajuste_pages = bool(page_norm and (page_norm["largeurPages"]
+                                           or page_norm["hauteurPages"]))
         proprietes = ('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'
-                      if ajuster in ("largeur", "page") else "")
+                      if ajuste_pages else "")
         protection = '<sheetProtection sheet="1"/>' \
             if feuille.get("protegee") else ""
         listes = []
@@ -540,26 +829,53 @@ def ecrire_classeur(feuilles):
                        f"{''.join(listes)}</dataValidations>"
                        if listes else "")
         impression = ""
-        if page:
-            options = (' horizontalCentered="1"' if page.get("centrer") else "") \
-                + (' gridLines="1"' if page.get("quadrillage") else "")
+        if page_norm:
+            options = (' horizontalCentered="1"'
+                       if page_norm["centrer"] else "") \
+                + (' gridLines="1"' if page_norm["quadrillage"] else "")
             if options:
                 impression += f"<printOptions{options}/>"
-            m = _MARGES_POUCES.get(page.get("marges"),
-                                   _MARGES_POUCES["normales"])
+            m = _MARGES_POUCES[page_norm["marges"]]
             impression += (f'<pageMargins left="{m}" right="{m}" top="{m}" '
                            f'bottom="{m}" header="0.3" footer="0.3"/>')
+            # Ordre du schéma : printOptions, pageMargins, pageSetup,
+            # headerFooter, rowBreaks, colBreaks, puis drawing.
+            if ajuste_pages:
+                taille = (f' fitToWidth="{page_norm["largeurPages"]}"'
+                          f' fitToHeight="{page_norm["hauteurPages"]}"')
+            elif page_norm["echelle"] != 100:
+                taille = f' scale="{page_norm["echelle"]}"'
+            else:
+                taille = ""
             impression += (
-                f'<pageSetup paperSize="{8 if page.get("format") == "A3" else 9}"'
-                + (f' fitToWidth="1" fitToHeight="{1 if ajuster == "page" else 0}"'
-                   if ajuster in ("largeur", "page") else "")
-                + ' orientation="' + ("landscape" if page.get("orientation")
-                                      == "paysage" else "portrait") + '"/>')
+                f'<pageSetup paperSize="'
+                f'{8 if page_norm["format"] == "A3" else 9}"{taille}'
+                ' orientation="' + ("landscape"
+                                    if page_norm["orientation"] == "paysage"
+                                    else "portrait") + '"/>')
+            impression += _entete_pied_xml(page_norm)
+            impression += _sauts_xml(page_norm)
         notes = {position: str(cellule["note"]) for position, cellule
                  in sorted(cellules.items(), key=lambda x: (x[0][1], x[0][0]))
                  if cellule.get("note")}
         notes_feuilles.append(notes)
-        dessin = '<legacyDrawing r:id="rId1"/>' if notes else ""
+        dessin_xml, relations_dessin = _dessins_xml(feuille, medias)
+        dessins_feuilles.append((dessin_xml, relations_dessin))
+        relations = []
+        if notes:
+            relations += [("rId1", f"{NS_R}/vmlDrawing",
+                           f"../drawings/vmlDrawing{len(feuilles_xml) + 1}.vml"),
+                          ("rId2", f"{NS_R}/comments",
+                           f"../comments{len(feuilles_xml) + 1}.xml")]
+        dessin = ""
+        if dessin_xml:
+            rid = f"rId{len(relations) + 1}"
+            relations.append((rid, f"{NS_R}/drawing",
+                              f"../drawings/drawing{len(feuilles_xml) + 1}.xml"))
+            dessin = f'<drawing r:id="{rid}"/>'
+        if notes:
+            dessin += '<legacyDrawing r:id="rId1"/>'
+        relations_feuilles.append(relations)
         feuilles_xml.append(
             f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             f'<worksheet xmlns="{NS}" xmlns:r="{NS_R}">'
@@ -637,6 +953,14 @@ def ecrire_classeur(feuilles):
         + ('<Default Extension="vml" ContentType="application/vnd.'
            'openxmlformats-officedocument.vmlDrawing"/>'
            if any(notes_feuilles) else "")
+        + ('<Default Extension="png" ContentType="image/png"/>'
+           if any(n.endswith(".png") for n in medias) else "")
+        + ('<Default Extension="jpg" ContentType="image/jpeg"/>'
+           if any(n.endswith(".jpg") for n in medias) else "")
+        + "".join(
+            f'<Override PartName="/xl/drawings/drawing{i}.xml" ContentType='
+            '"application/vnd.openxmlformats-officedocument.drawing+xml"/>'
+            for i, (xml_d, _r) in enumerate(dessins_feuilles, 1) if xml_d)
         + "".join(
             f'<Override PartName="/xl/comments{i}.xml" ContentType='
             '"application/vnd.openxmlformats-officedocument.spreadsheetml.'
@@ -671,25 +995,46 @@ def ecrire_classeur(feuilles):
         z.writestr("xl/styles.xml", styles.xml())
         if chaines:
             z.writestr("xl/sharedStrings.xml", shared)
+        for nom_media, octets in medias.items():
+            z.writestr(nom_media, octets)
         for i, xml in enumerate(feuilles_xml, 1):
             z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
+            if relations_feuilles[i - 1]:
+                paquet = ("http://schemas.openxmlformats.org/package/2006/"
+                          "relationships")
+                z.writestr(
+                    f"xl/worksheets/_rels/sheet{i}.xml.rels",
+                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+                    f'<Relationships xmlns="{paquet}">'
+                    + "".join(f'<Relationship Id="{rid}" Type="{genre}" '
+                              f'Target="{cible}"/>'
+                              for rid, genre, cible
+                              in relations_feuilles[i - 1])
+                    + "</Relationships>")
+            dessin_xml, relations_dessin = dessins_feuilles[i - 1]
+            if dessin_xml:
+                z.writestr(f"xl/drawings/drawing{i}.xml", dessin_xml)
+                if relations_dessin:
+                    paquet = ("http://schemas.openxmlformats.org/package/"
+                              "2006/relationships")
+                    z.writestr(
+                        f"xl/drawings/_rels/drawing{i}.xml.rels",
+                        '<?xml version="1.0" encoding="UTF-8" '
+                        'standalone="yes"?>\n'
+                        f'<Relationships xmlns="{paquet}">'
+                        + "".join(f'<Relationship Id="{rid}" Type="{genre}" '
+                                  f'Target="{cible}"/>'
+                                  for rid, genre, cible in relations_dessin)
+                        + "</Relationships>")
             if notes_feuilles[i - 1]:
                 _ecrire_notes(z, i, notes_feuilles[i - 1])
     return tampon.getvalue()
 
 
 def _ecrire_notes(z, i, notes):
-    """Commentaires Excel : le texte, sa petite fenêtre (VML, imposée par
-    le format) et les relations de la feuille."""
-    paquet = "http://schemas.openxmlformats.org/package/2006/relationships"
-    z.writestr(
-        f"xl/worksheets/_rels/sheet{i}.xml.rels",
-        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-        f'<Relationships xmlns="{paquet}">'
-        f'<Relationship Id="rId1" Type="{NS_R}/vmlDrawing" '
-        f'Target="../drawings/vmlDrawing{i}.vml"/>'
-        f'<Relationship Id="rId2" Type="{NS_R}/comments" '
-        f'Target="../comments{i}.xml"/></Relationships>')
+    """Commentaires Excel : le texte et sa petite fenêtre (VML, imposée
+    par le format). Les relations de la feuille sont écrites par
+    ecrire_classeur (commentaires + dessin partagent le même fichier)."""
     z.writestr(
         f"xl/comments{i}.xml",
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
@@ -747,9 +1092,6 @@ _NON_GARDES = (
                         "les valeurs affichées sont reprises."),
     ("xl/pivotCache/", "Tableaux croisés dynamiques non gardés : seules "
                        "les valeurs affichées sont reprises."),
-    ("xl/media/", "Images non gardées : elles ne seront pas dans la copie."),
-    ("xl/drawings/", "Images et formes non gardées : elles ne seront pas "
-                     "dans la copie."),
     ("xl/embeddings/", "Objets incorporés non gardés : ils ne seront pas "
                        "dans la copie."),
     ("xl/externalLinks/", "Liens vers d'autres classeurs non gardés : "
@@ -1048,6 +1390,7 @@ def lire_classeur_complet(octets):
         if filtre is not None and filtre.get("ref"):
             resultat["filtre"] = filtre.get("ref")
         _lire_page(racine, resultat)
+        _lire_dessins(chemin, lire, resultat)
         for ref, texte in _lire_notes(chemin, lire).items():
             cellules.setdefault(ref, {"v": None})["note"] = texte
         if cellules:
@@ -1057,8 +1400,258 @@ def lire_classeur_complet(octets):
     return {"feuilles": feuilles, "avertissements": avertissements}
 
 
+def _relations(chemin, lire):
+    """Relations d'une partie : [(id, type, cible résolue)]."""
+    dossier, _, fichier = chemin.rpartition("/")
+    brut = lire(f"{dossier}/_rels/{fichier}.rels")
+    if brut is None:
+        return []
+    resultat = []
+    for rel in _xml_protege(brut, "relations"):
+        cible = rel.get("Target") or ""
+        if cible.startswith("/"):
+            resolue = cible.lstrip("/")
+        else:
+            parties = []
+            for morceau in f"{dossier}/{cible}".split("/"):
+                if morceau == "..":
+                    if parties:
+                        parties.pop()
+                elif morceau not in ("", "."):
+                    parties.append(morceau)
+            resolue = "/".join(parties)
+        resultat.append((rel.get("Id"), rel.get("Type") or "", resolue))
+    return resultat
+
+
+def _couleur_lue(element):
+    """a:solidFill → « #RRGGBB » ou None (noFill / absent)."""
+    if element is None:
+        return None
+    if element.find(f"{{{NS_A}}}noFill") is not None:
+        return None
+    remplissage = element.find(f"{{{NS_A}}}solidFill")
+    if remplissage is None:
+        return None
+    srgb = remplissage.find(f"{{{NS_A}}}srgbClr")
+    if srgb is not None and re.fullmatch(r"[0-9A-Fa-f]{6}",
+                                         srgb.get("val") or ""):
+        return "#" + srgb.get("val").upper()
+    theme = remplissage.find(f"{{{NS_A}}}schemeClr")
+    if theme is not None:
+        return _couleur_theme(theme.get("val"))
+    return None
+
+
+def _couleur_theme(nom):
+    noms = {"lt1": 0, "bg1": 0, "dk1": 1, "tx1": 1, "lt2": 2, "bg2": 2,
+            "dk2": 3, "tx2": 3, **{f"accent{i}": 3 + i for i in range(1, 7)}}
+    return "#" + _COULEURS_THEME[noms[nom]] if nom in noms else None
+
+
+def _couleur_style(corps, reference):
+    """Couleur venue du style rapide d'Excel (xdr:style), utilisée quand la
+    forme ne porte pas la sienne : c'est le cas d'une forme juste posée."""
+    ref = corps.find(f"{{{NS_XDR}}}style/{{{NS_A}}}{reference}")
+    if ref is None or ref.get("idx") in (None, "0"):
+        return None
+    couleur = ref.find(f"{{{NS_A}}}schemeClr")
+    return _couleur_theme(couleur.get("val")) if couleur is not None else None
+
+
+def _lire_dessins(chemin, lire, resultat):
+    """Images et formes connues → resultat["dessins"] ; le reste est
+    nommé dans resultat["dessins_inconnus"] (signalé avant tout
+    enregistrement, jamais perdu en silence)."""
+    relations = _relations(chemin, lire)
+    cible_dessin = next((c for _i, t, c in relations
+                         if t.endswith("/drawing")), None)
+    if not cible_dessin:
+        return
+    brut = lire(cible_dessin)
+    if brut is None:
+        resultat["dessins_inconnus"] = ["dessin Excel introuvable"]
+        return
+    racine = _xml_protege(brut, "dessin")
+    medias = {rid: cible for rid, _t, cible
+              in _relations(cible_dessin, lire)}
+    largeurs = resultat.get("largeurs") or {}
+    hauteurs = resultat.get("hauteurs") or {}
+
+    def largeur_col(c):
+        unites = largeurs.get(_colonne_lettres(c))
+        return unites * 7 + 5 if unites else 112
+
+    def hauteur_ligne(l):
+        points = hauteurs.get(l)
+        return points * 4 / 3 if points else 24
+
+    def position(ancre):
+        depuis = ancre.find(f"{{{NS_XDR}}}from")
+        if depuis is None:
+            return None
+        def nombre(balise):
+            el = depuis.find(f"{{{NS_XDR}}}{balise}")
+            try:
+                return int(el.text)
+            except (AttributeError, TypeError, ValueError):
+                return 0
+        colonne, ligne = nombre("col") + 1, nombre("row") + 1
+        dx = round(nombre("colOff") / EMU_PAR_PX)
+        dy = round(nombre("rowOff") / EMU_PAR_PX)
+        ext = ancre.find(f"{{{NS_XDR}}}ext")
+        if ext is not None:
+            largeur = round(int(ext.get("cx") or 0) / EMU_PAR_PX)
+            hauteur = round(int(ext.get("cy") or 0) / EMU_PAR_PX)
+        else:
+            vers = ancre.find(f"{{{NS_XDR}}}to")
+            if vers is None:
+                return None
+            def nombre_vers(balise):
+                el = vers.find(f"{{{NS_XDR}}}{balise}")
+                try:
+                    return int(el.text)
+                except (AttributeError, TypeError, ValueError):
+                    return 0
+            col2, ligne2 = nombre_vers("col") + 1, nombre_vers("row") + 1
+            largeur = round(sum(largeur_col(c)
+                                for c in range(colonne, col2))
+                            + nombre_vers("colOff") / EMU_PAR_PX - dx)
+            hauteur = round(sum(hauteur_ligne(l)
+                                for l in range(ligne, ligne2))
+                            + nombre_vers("rowOff") / EMU_PAR_PX - dy)
+        return {"colonne": colonne, "ligne": ligne, "dx": dx, "dy": dy,
+                "largeur": max(8, largeur), "hauteur": max(8, hauteur)}
+
+    dessins, inconnus = [], []
+    for ancre in racine:
+        genre_ancre = ancre.tag.rpartition("}")[2]
+        if genre_ancre not in ("oneCellAnchor", "twoCellAnchor"):
+            inconnus.append("dessin Excel ancré à la page, non affichable")
+            continue
+        pos = position(ancre)
+        xfrm = ancre.find(f".//{{{NS_XDR}}}spPr/{{{NS_A}}}xfrm")
+        taille = xfrm.find(f"{{{NS_A}}}ext") if xfrm is not None else None
+        # Taille réelle écrite par Excel : nos colonnes par défaut sont plus
+        # larges que les siennes, une photo serait étirée.
+        if pos and taille is not None \
+                and ancre.tag.endswith("twoCellAnchor"):
+            pos["largeur"] = max(8, round(int(taille.get("cx") or 0)
+                                          / EMU_PAR_PX))
+            pos["hauteur"] = max(8, round(int(taille.get("cy") or 0)
+                                          / EMU_PAR_PX))
+        tourne = xfrm is not None and (
+            xfrm.get("rot") not in (None, "0")
+            or "1" in (xfrm.get("flipH"), xfrm.get("flipV")))
+        corps = next((e for e in ancre
+                      if e.tag.rpartition("}")[2] not in
+                      ("from", "to", "ext", "clientData")), None)
+        if pos is None or corps is None:
+            inconnus.append("dessin Excel illisible")
+            continue
+        genre = corps.tag.rpartition("}")[2]
+        base = {"id": f"dessin-{len(dessins) + len(inconnus) + 1}",
+                "plan": len(dessins), **pos}
+        if genre == "pic":
+            coupe = corps.find(f".//{{{NS_A}}}srcRect")
+            if tourne or (coupe is not None and any(
+                    v not in ("0", "") for v in coupe.attrib.values())):
+                inconnus.append("image Excel rognée ou tournée, "
+                                "non affichable")
+                continue
+            blip = corps.find(f".//{{{NS_A}}}blip")
+            rid = blip.get(f"{{{NS_R}}}embed") if blip is not None else None
+            octets = lire(medias[rid]) if rid in medias else None
+            info = _analyser_image(octets) if octets else None
+            if info is None:
+                inconnus.append(
+                    "image Excel non affichable (PNG ou JPEG, 5 Mo au plus)")
+                continue
+            dessins.append({**base, "type": "image",
+                            "formatImage": "png" if info[0] == "png"
+                                           else "jpeg",
+                            "image": f"data:image/"
+                                     f"{'png' if info[0] == 'png' else 'jpeg'}"
+                                     ";base64,"
+                                     + base64.b64encode(octets).decode()})
+        elif genre in ("sp", "cxnSp"):
+            prst_el = corps.find(f".//{{{NS_A}}}prstGeom")
+            prst = prst_el.get("prst") if prst_el is not None else None
+            sp_pr = corps.find(f"{{{NS_XDR}}}spPr")
+            trait_el = sp_pr.find(f"{{{NS_A}}}ln") if sp_pr is not None \
+                else None
+            trait = _couleur_lue(trait_el) if trait_el is not None else None
+            trait = trait or _couleur_style(corps, "lnRef")
+            try:
+                epaisseur = round(int(trait_el.get("w")) / EMU_PAR_PX, 1) \
+                    if trait_el is not None and trait_el.get("w") else 1.5
+            except ValueError:
+                epaisseur = 1.5
+            commun = {"type": "forme", "trait": trait or "#46648C",
+                      "epaisseur": min(8.0, max(0.5, epaisseur))}
+            if genre == "cxnSp" or prst == "line":
+                def pointe(nom):
+                    el = trait_el.find(f"{{{NS_A}}}{nom}") \
+                        if trait_el is not None else None
+                    return el is not None and el.get("type") not in (
+                        None, "none")
+                tete, queue = pointe("headEnd"), pointe("tailEnd")
+                cadre = ancre.find(f"{{{NS_XDR}}}ext")
+                cy = int((cadre if cadre is not None else taille).get("cy")
+                         or 0) if cadre is not None or taille is not None \
+                    else 0
+                if prst not in ("line", "straightConnector1") or tourne \
+                        or cy > 3 * EMU_PAR_PX or (tete and not queue):
+                    inconnus.append("trait Excel incliné, coudé ou retourné, "
+                                    "non affichable")
+                    continue
+                forme = "fleche-double" if tete and queue else \
+                    "fleche" if queue else "ligne"
+                # Cadre de 28 px autour du trait, comme à l'insertion.
+                dessins.append({**base, **commun, "forme": forme,
+                                "hauteur": 28, "dy": pos["dy"] - 14})
+            elif tourne:
+                inconnus.append("forme Excel tournée, non affichable")
+            elif prst in _PRESET_FORMES or prst == "rect":
+                nv = corps.find(f"{{{NS_XDR}}}nvSpPr/{{{NS_XDR}}}cNvSpPr")
+                forme = "zone-texte" if prst == "rect" and nv is not None \
+                    and nv.get("txBox") in ("1", "true") \
+                    else _PRESET_FORMES.get(prst, "rectangle")
+                fond = _couleur_lue(sp_pr)
+                if fond is None and sp_pr.find(f"{{{NS_A}}}noFill") is None:
+                    fond = _couleur_style(corps, "fillRef")
+                texte = "\n".join(
+                    "".join(t.text or "" for t in p.iter(f"{{{NS_A}}}t"))
+                    for p in corps.iter(f"{{{NS_A}}}p")).strip()
+                dessin = {**base, **commun, "forme": forme}
+                if fond:
+                    dessin["fond"] = fond
+                if texte:
+                    dessin["texte"] = texte[:2000]
+                dessins.append(dessin)
+            else:
+                inconnus.append(
+                    f"forme Excel « {prst or 'inconnue'} » non affichable")
+        elif genre == "graphicFrame":
+            inconnus.append("graphique ou tableau dans un dessin Excel, "
+                            "non affichable")
+        elif genre == "grpSp":
+            inconnus.append("groupe de formes Excel non affichable")
+        else:
+            inconnus.append(f"dessin Excel « {genre} » non affichable")
+    if dessins:
+        resultat["dessins"] = dessins
+    if inconnus:
+        resultat["dessins_inconnus"] = inconnus
+
 def _lire_page(racine, resultat):
-    """Mise en page, protection, quadrillage et listes de choix."""
+    """Mise en page, protection, quadrillage et listes de choix.
+
+    Échelle/nombre de pages, sauts manuels et numéros (lot 18-2 E) ;
+    un en-tête/pied plus riche que nos choix est conservé tel quel
+    (piedRiche) tant que le réglage n'est pas changé. Les réglages
+    simples d'avant ce lot ressortent sous leur ancien nom (ajuster),
+    pour qu'un ancien classeur s'ouvre sans changement."""
     vue = racine.find(f"{{{NS}}}sheetViews/{{{NS}}}sheetView")
     if vue is not None and vue.get("showGridLines") in ("0", "false"):
         resultat["quadrillage"] = False
@@ -1070,11 +1663,55 @@ def _lire_page(racine, resultat):
         page = {"orientation": "paysage" if reglage.get("orientation")
                 == "landscape" else "portrait",
                 "format": "A3" if reglage.get("paperSize") == "8" else "A4",
-                "marges": "normales", "ajuster": "aucun", "titres": False}
+                "marges": "normales", "titres": False}
         ajuste = racine.find(f"{{{NS}}}sheetPr/{{{NS}}}pageSetUpPr")
-        if ajuste is not None and ajuste.get("fitToPage") in ("1", "true"):
-            page["ajuster"] = "largeur" if reglage.get("fitToHeight") == "0" \
-                else "page"
+        fit = ajuste is not None and ajuste.get("fitToPage") in ("1", "true")
+
+        def entier(nom, defaut=0):
+            try:
+                return int(reglage.get(nom))
+            except (TypeError, ValueError):
+                return defaut
+
+        # Excel n'écrit pas ces valeurs quand elles valent 1.
+        largeur_pages = min(20, entier("fitToWidth", 1)) if fit else 0
+        hauteur_pages = min(20, entier("fitToHeight", 1)) if fit else 0
+        echelle = entier("scale") if not fit else 100
+        if not 10 <= echelle <= 200:
+            echelle = 100
+        sauts = {}
+        for balise, cle in (("rowBreaks", "sautsLignes"),
+                            ("colBreaks", "sautsColonnes")):
+            bloc = racine.find(f"{{{NS}}}{balise}")
+            valeurs = []
+            if bloc is not None:
+                for brk in bloc.findall(f"{{{NS}}}brk"):
+                    if brk.get("man") in ("1", "true"):
+                        try:
+                            valeurs.append(int(brk.get("id")) + 1)
+                        except (TypeError, ValueError):
+                            pass
+            if valeurs:
+                sauts[cle] = sorted(set(valeurs))
+        numero, position, pied_riche = "aucun", "centre", None
+        entete = racine.find(f"{{{NS}}}headerFooter")
+        if entete is not None:
+            textes = {}
+            for cle in ("oddHeader", "oddFooter", "evenHeader",
+                        "evenFooter", "firstHeader", "firstFooter"):
+                el = entete.find(f"{{{NS}}}{cle}")
+                if el is not None and (el.text or "").strip():
+                    textes[cle] = el.text
+            simple = re.fullmatch(r"&([LCR])(&P|Page &P / &N)",
+                                  textes.get("oddFooter", ""))
+            if simple and len(textes) == 1 and not (
+                    entete.get("differentFirst") in ("1", "true")
+                    or entete.get("differentOddEven") in ("1", "true")):
+                numero = "simple" if simple.group(2) == "&P" else "complet"
+                position = {"L": "gauche", "C": "centre",
+                            "R": "droite"}[simple.group(1)]
+            elif textes:
+                pied_riche = textes
         marges = racine.find(f"{{{NS}}}pageMargins")
         try:
             gauche = float(marges.get("left")) if marges is not None else 0.7
@@ -1086,6 +1723,22 @@ def _lire_page(racine, resultat):
         if options is not None:
             page["centrer"] = options.get("horizontalCentered") in ("1", "true")
             page["quadrillage"] = options.get("gridLines") in ("1", "true")
+        ancien = not sauts and numero == "aucun" and not pied_riche and (
+            (largeur_pages, hauteur_pages, echelle) in
+            ((0, 0, 100), (1, 0, 100), (1, 1, 100)))
+        if ancien:
+            page["ajuster"] = {(0, 0): "aucun", (1, 0): "largeur",
+                               (1, 1): "page"}[(largeur_pages,
+                                                 hauteur_pages)]
+        else:
+            page.update({"largeurPages": largeur_pages,
+                         "hauteurPages": hauteur_pages,
+                         "echelle": echelle, **sauts})
+            if numero != "aucun":
+                page["numero"] = numero
+                page["numeroPosition"] = position
+            if pied_riche:
+                page["piedRiche"] = pied_riche
         resultat["page"] = page
     listes = []
     for regle in racine.iter(f"{{{NS}}}dataValidation"):

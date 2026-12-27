@@ -6,7 +6,7 @@ import Tableur from './components/panneaux/Tableur'
 import { app } from './wails'
 import { calculer, type Classeur, type Feuille } from './tableur'
 import {
-  appliquerBordure, casesDependantes, casesUtilisees, formuleAssistee, insererRetirer, lignesEnDouble,
+  appliquerBordure, calculRapide, calculSurMontant, casesDependantes, fermerParentheses, casesUtilisees, formuleAssistee, insererRetirer, lignesEnDouble,
   lignesFiltrees, pageImpression, PALETTE, separerColonne, textePlage, TOUTES_FONCTIONS, verifier,
 } from './tableurOutils'
 
@@ -46,6 +46,36 @@ describe('outils purs', () => {
     }), 'ligne', 2, -1)
     const f = c.feuilles[0]!
     expect([f.cellules.A4!.f, f.listes![0]!.plage, f.page!.zone, f.fusions, f.hauteurs]).toEqual(['A2*2', 'B2:B3', 'A1:C4', ['C3:D3'], { 4: 30 }])
+  })
+  it('calcul en un clic : jamais la case elle-même', () => {
+    const essai = (cellules: Feuille['cellules'], ...q: [number, number, number?, number?]) => {
+      const c = cl(cellules), x = calculRapide(c.feuilles[0]!, calculer(c), p(...q), 'SOMME')
+      return x && ('erreur' in x ? 'refus' : x.formules.map((y) => `${String.fromCharCode(64 + y.c)}${y.l}=${y.f}`).join(' '))
+    }
+    const col = { A1: { v: 5000 }, A2: { v: 11000 }, A3: { v: 5000 } }
+    expect(essai(col, 1, 4)).toBe('A4=SOMME(A1:A3)')
+    expect(essai(col, 1, 2)).toBe('A4=SOMME(A1:A3)')
+    expect(essai(col, 1, 1, 1, 3)).toBe('A4=SOMME(A1:A3)')
+    expect(essai(col, 1, 1, 1, 4)).toBe('A4=SOMME(A1:A3)')
+    expect(essai({ ...col, B2: { f: 'SOMME(B2)' } }, 2, 2)).toBe('B2=SOMME(A2)')
+    expect(essai(col, 3, 1)).toBeNull()
+    expect(essai({ ...col, A4: { v: 'Note' } }, 1, 1, 1, 3)).toBe('refus')
+    expect(essai({ A1: { v: 1 }, B1: { v: 2 } }, 1, 1, 2, 1)).toBe('C1=SOMME(A1:B1)')
+    expect(essai({ A1: { v: 1 }, B1: { v: 2 }, A2: { v: 3 }, B2: { v: 4 } }, 1, 1, 2, 2)).toBe('A3=SOMME(A1:A2) B3=SOMME(B1:B2)')
+  })
+  it('TVA et remise : montant choisi, au-dessus ou à gauche', () => {
+    const c = cl({ A1: { v: 5000 }, C5: { v: 'x' } }), f = c.feuilles[0]!, res = calculer(c)
+    const tva = (col: number, l: number) => calculSurMontant(f, res, col, l, (r) => `${r}*18%`)
+    expect(tva(1, 1)).toEqual({ formules: [{ c: 1, l: 2, f: 'A1*18%' }] })
+    expect(tva(1, 2)).toEqual({ formules: [{ c: 1, l: 2, f: 'A1*18%' }] })
+    expect(tva(2, 1)).toEqual({ formules: [{ c: 2, l: 1, f: 'A1*18%' }] })
+    expect(tva(4, 1)).toHaveProperty('erreur')
+    expect(tva(3, 5)).toHaveProperty('erreur')
+  })
+  it('parenthèses refermées', () => {
+    expect(fermerParentheses('=SOMME(A1:A3')).toBe('=SOMME(A1:A3)')
+    expect(fermerParentheses('=SI(A1="(";1;2)')).toBe('=SI(A1="(";1;2)')
+    expect(fermerParentheses('note (a')).toBe('note (a')
   })
   it('repères, doublons, filtre et séparation', () => {
     const c = cl({ A1: { v: 'Nom' }, A2: { v: 'Ali' }, A3: { v: 'ali ' }, A4: { v: 'Eva' }, B1: { f: 'SOMME(C1:C3)' }, D1: { v: 'Yao;0748' } }, { filtre: true, filtres: { 1: ['Eva'] } })
@@ -142,6 +172,30 @@ describe('à l’écran', () => {
     expect(screen.getByLabelText('Résultat de la formule').textContent).toBe('42')
     bouton('Mettre dans A3')
     expect(case_('A3').textContent).toBe('42')
+  })
+  it('formule écrite en cliquant et en glissant sur les cases', () => {
+    rendre()
+    ecrire('A1', '5000'); ecrire('A2', '11000')
+    fireEvent.mouseDown(case_('C1')); fireEvent.mouseUp(case_('C1'))
+    const barre = screen.getByLabelText('Barre de formule') as HTMLInputElement
+    barre.focus()
+    fireEvent.change(barre, { target: { value: '=' } })
+    fireEvent.mouseDown(case_('A1')); fireEvent.mouseUp(case_('A1'))
+    expect(barre.value).toBe('=A1')
+    fireEvent.change(barre, { target: { value: '=A1+SOMME(' } })
+    fireEvent.mouseDown(case_('A1')); fireEvent.mouseEnter(case_('A2'), { buttons: 1 }); fireEvent.mouseUp(case_('A2'))
+    expect(barre.value).toBe('=A1+SOMME(A1:A2')
+    fireEvent.keyDown(barre, { key: 'Enter' })
+    expect(case_('C1').textContent).toBe('21000')
+  })
+  it('Somme automatique : le résultat s’écrit tout de suite', () => {
+    rendre()
+    ecrire('A1', '5000'); ecrire('A2', '11000'); ecrire('A3', '5000')
+    fireEvent.mouseDown(case_('A4')); fireEvent.mouseUp(case_('A4'))
+    bouton('Somme automatique')
+    expect(case_('A4').textContent).toBe('21000')
+    bouton('TVA')
+    expect(case_('A5').textContent).toBe('3780')
   })
   it('feuille protégée : rien ne change, et on dit pourquoi', () => {
     rendre()

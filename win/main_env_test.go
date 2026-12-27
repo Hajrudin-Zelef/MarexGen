@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -59,5 +60,34 @@ func TestDossierDonneesApp(t *testing.T) {
 	got := dossierDonneesApp("depot", "")
 	if !filepath.IsAbs(got) || filepath.Base(got) != "data" || filepath.Base(filepath.Dir(got)) != "depot" {
 		t.Errorf("dev : %q, voulu <abs>/depot/data", got)
+	}
+}
+
+// Lot 18-2 E : la fenêtre naît dans la couleur du dernier thème choisi.
+func TestThemeEnregistre(t *testing.T) {
+	dossier := t.TempDir()
+	if theme := themeEnregistre(dossier); theme != "clair" {
+		t.Fatalf("sans fichier : %q, clair attendu", theme)
+	}
+	ecrire := func(contenu string) {
+		if err := os.WriteFile(filepath.Join(dossier, "parametres.json"),
+			[]byte(contenu), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ecrire(`{"theme":"sombre"}`)
+	if theme := themeEnregistre(dossier); theme != "sombre" {
+		t.Fatalf("sombre enregistré : %q", theme)
+	}
+	ecrire(`{"theme":"clair"}`)
+	if theme := themeEnregistre(dossier); theme != "clair" {
+		t.Fatalf("clair enregistré : %q", theme)
+	}
+	ecrire(`pas du json`)
+	if theme := themeEnregistre(dossier); theme != "clair" {
+		t.Fatalf("fichier illisible : %q, clair attendu", theme)
+	}
+	if fondFenetre("sombre").R != 11 || fondFenetre("clair").R != 255 {
+		t.Fatal("couleurs de fond de fenêtre inattendues")
 	}
 }

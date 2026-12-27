@@ -200,7 +200,9 @@ def test_xlsx_avertissements_non_gardes():
         z.writestr("xl/externalLinks/externalLink1.xml", "<link/>")
     lu = tableur_xlsx.lire_classeur_complet(tampon.getvalue())
     texte = " ".join(lu["avertissements"])
-    for attendu in ("Graphiques", "Images", "Macros",
+    # Lot 18-2 E : les images/formes référencées par un dessin sont
+    # reprises ; un média orphelin (non affiché dans Excel) ne prévient pas.
+    for attendu in ("Graphiques", "Macros",
                     "Tableaux croisés", "Liens"):
         assert attendu in texte
     assert lu["feuilles"][0]["lignes"] == [["A", 1]]
@@ -560,3 +562,198 @@ def test_aller_retour_excel_bordures_police_page_notes():
     a1 = f["cellules"]["A1"]
     assert a1["note"] == "À <voir>" and a1["style"] == style
     assert f["cellules"]["B1"]["style"] == {"bordure": True}
+
+
+# ── lot 18-2 E : échelle, sauts, numéros, images et formes ─────────────────
+_PNG_1PX = ("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+            "Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=")
+
+
+def _classeur_dessins():
+    return {"feuilles": [{
+        "nom": "F",
+        "cellules": {"A1": {"v": "Article"}, "A2": {"v": 3}},
+        "page": {"orientation": "paysage", "format": "A3",
+                 "marges": "etroites", "largeurPages": 2, "hauteurPages": 3,
+                 "sautsLignes": [10, 25], "sautsColonnes": [4],
+                 "numero": "complet", "numeroPosition": "droite",
+                 "titres": True},
+        "dessins": [
+            {"id": "a", "type": "image",
+             "image": f"data:image/png;base64,{_PNG_1PX}",
+             "formatImage": "png", "colonne": 2, "ligne": 2, "dx": 4,
+             "dy": 6, "largeur": 120, "hauteur": 80, "plan": 0},
+            {"id": "b", "type": "forme", "forme": "rectangle-arrondi",
+             "colonne": 3, "ligne": 4, "dx": 0, "dy": 0, "largeur": 170,
+             "hauteur": 100, "fond": "#DBE2EC", "trait": "#46648C",
+             "epaisseur": 2.5, "texte": "Bonjour", "plan": 1},
+            {"id": "c", "type": "forme", "forme": "fleche-double",
+             "colonne": 1, "ligne": 6, "dx": 0, "dy": 0, "largeur": 180,
+             "hauteur": 28, "trait": "#46648C", "epaisseur": 1.5,
+             "plan": 2},
+        ]}]}
+
+
+def test_aller_retour_excel_echelle_sauts_numeros_dessins():
+    import tableur_service as ts
+    import tableur_xlsx
+    classeur = _classeur_dessins()
+    octets = tableur_xlsx.ecrire_classeur(
+        ts.classeur_json_vers_feuilles(classeur))
+    with zipfile.ZipFile(io.BytesIO(octets)) as z:
+        noms = z.namelist()
+        feuille = z.read("xl/worksheets/sheet1.xml").decode()
+        dessin = z.read("xl/drawings/drawing1.xml").decode()
+        types = z.read("[Content_Types].xml").decode()
+    assert "xl/media/image1.png" in noms
+    assert 'fitToWidth="2" fitToHeight="3"' in feuille
+    assert 'fitToPage="1"' in feuille
+    assert "&amp;RPage &amp;P / &amp;N" in feuille
+    assert '<brk id="9" max="16383" man="1"/>' in feuille
+    assert '<brk id="24" max="16383" man="1"/>' in feuille
+    assert '<brk id="3" max="1048575" man="1"/>' in feuille
+    ordre = [feuille.index(b) for b in (
+        "<pageSetup", "<headerFooter", "<rowBreaks", "<colBreaks",
+        "<drawing")]
+    assert ordre == sorted(ordre)
+    assert 'prst="roundRect"' in dessin and "Bonjour" in dessin
+    assert "headEnd" in dessin and "tailEnd" in dessin
+    assert "image/png" in types and "drawing+xml" in types
+    lu = tableur_xlsx.lire_classeur_complet(octets)
+    assert lu["avertissements"] == []
+    f = ts.feuilles_vers_classeur_json(lu["feuilles"])["feuilles"][0]
+    assert f["page"]["largeurPages"] == 2
+    assert f["page"]["hauteurPages"] == 3
+    assert f["page"]["sautsLignes"] == [10, 25]
+    assert f["page"]["sautsColonnes"] == [4]
+    assert f["page"]["numero"] == "complet"
+    assert f["page"]["numeroPosition"] == "droite"
+    assert [d["type"] for d in f["dessins"]] == ["image", "forme", "forme"]
+    assert f["dessins"][0]["image"].endswith(_PNG_1PX)
+    assert f["dessins"][0]["colonne"] == 2
+    assert f["dessins"][1]["forme"] == "rectangle-arrondi"
+    assert f["dessins"][1]["texte"] == "Bonjour"
+    assert f["dessins"][1]["fond"] == "#DBE2EC"
+    assert f["dessins"][2]["forme"] == "fleche-double"
+
+
+def test_excel_echelle_libre_et_pied_riche_conserve():
+    import tableur_service as ts
+    import tableur_xlsx
+    classeur = {"feuilles": [{"nom": "F", "cellules": {"A1": {"v": 1}},
+        "page": {"largeurPages": 0, "hauteurPages": 0, "echelle": 80,
+                 "piedRiche": {"oddHeader": "&CConfidentiel",
+                               "oddFooter": "&L&P / &N &D"}}}]}
+    octets = tableur_xlsx.ecrire_classeur(
+        ts.classeur_json_vers_feuilles(classeur))
+    with zipfile.ZipFile(io.BytesIO(octets)) as z:
+        feuille = z.read("xl/worksheets/sheet1.xml").decode()
+    assert 'scale="80"' in feuille and "fitToPage" not in feuille
+    assert "Confidentiel" in feuille
+    lu = tableur_xlsx.lire_classeur_complet(octets)
+    f = ts.feuilles_vers_classeur_json(lu["feuilles"])["feuilles"][0]
+    assert f["page"]["echelle"] == 80
+    assert f["page"]["piedRiche"]["oddHeader"] == "&CConfidentiel"
+    # Réglage de numéro changé (piedRiche retiré côté écran) : le pied
+    # riche ne revient pas.
+    f["page"] = {**f["page"], "numero": "simple"}
+    del f["page"]["piedRiche"]
+    octets2 = tableur_xlsx.ecrire_classeur(
+        ts.classeur_json_vers_feuilles({"feuilles": [f]}))
+    with zipfile.ZipFile(io.BytesIO(octets2)) as z:
+        assert "Confidentiel" not in z.read(
+            "xl/worksheets/sheet1.xml").decode()
+
+
+def test_dessin_inconnu_signale_et_enregistrement_garde(donnees):
+    import tableur_service as ts
+    import tableur_xlsx
+    octets = tableur_xlsx.ecrire_classeur(
+        ts.classeur_json_vers_feuilles(_classeur_dessins()))
+    # Forme Excel inconnue de la liste : étoile.
+    tampon = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(octets)) as source, \
+            zipfile.ZipFile(tampon, "w") as z:
+        for nom in source.namelist():
+            contenu = source.read(nom)
+            if nom == "xl/drawings/drawing1.xml":
+                contenu = contenu.replace(b'prst="roundRect"',
+                                          b'prst="star5"')
+            z.writestr(nom, contenu)
+    lu = tableur_xlsx.lire_classeur_complet(tampon.getvalue())
+    f = ts.feuilles_vers_classeur_json(lu["feuilles"])["feuilles"][0]
+    assert f["dessinsInconnus"]
+    assert "star5" in f["dessinsInconnus"][0]
+    with pytest.raises(ts.Erreur, match="Dessins non affichables"):
+        ts.commande_enregistrer({"nom": "Copie", "annee": 2027,
+                                 "classeur": {"feuilles": [f]}})
+    rep = ts.commande_enregistrer(
+        {"nom": "Copie", "annee": 2027, "classeur": {"feuilles": [f]},
+         "confirmerDessinsInconnus": True})
+    assert Path(rep["chemin_absolu"]).is_file()
+
+
+def test_pdf_tableur_sans_pied_ajoute_a3_paysage(donnees, monkeypatch):
+    import pdf
+    import tableur_service as ts
+    appels = {}
+
+    def faux_generer(page, sortie, marges, pied, **kw):
+        appels.update(marges=marges, pied=pied, **kw)
+        Path(sortie).write_bytes(b"%PDF-faux")
+    monkeypatch.setattr(pdf, "generer_pdf_html", faux_generer)
+    rep = ts.commande_exporter_pdf({
+        "classeur": _classeur_dessins(), "nom": "Apercu", "annee": 2027,
+        "html": "<!doctype html><html><body>Page 1 / 2</body></html>",
+        "marge": 8, "format": "A3", "orientation": "paysage"})
+    assert Path(rep["chemin_absolu"]).is_file()
+    assert appels == {"marges": 8, "pied": False, "format_papier": "A3",
+                      "paysage": True}
+
+
+def test_dessins_excel_conformes_et_fidelite():
+    """Ordre et attributs du format (sinon Excel « répare » le fichier),
+    trait droit, réglages par défaut d'Excel, couleurs du style rapide."""
+    dessins = [{"type": "forme", "forme": "fleche-double", "colonne": 2,
+                "ligne": 3, "dx": 0, "dy": 4, "largeur": 180, "hauteur": 28}]
+    octets = tableur_xlsx.ecrire_classeur(
+        [{"nom": "F", "cellules": {"A1": {"v": 1}}, "dessins": dessins,
+          "page": {"largeurPages": 1, "hauteurPages": 1}}])
+    z = zipfile.ZipFile(io.BytesIO(octets))
+    xml = z.read("xl/drawings/drawing1.xml").decode()
+    assert xml.index("headEnd") < xml.index("tailEnd")
+    assert "editAs" not in xml and 'cy="0"' in xml
+    lu = tableur_xlsx.lire_classeur_complet(octets)["feuilles"][0]
+    d = lu["dessins"][0]
+    assert (d["forme"], d["hauteur"], d["dy"], d["ligne"]) == \
+        ("fleche-double", 28, 4, 3)
+
+    forme = ('<xdr:twoCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0'
+             '</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff>'
+             '</xdr:from><xdr:to><xdr:col>2</xdr:col><xdr:colOff>0'
+             '</xdr:colOff><xdr:row>4</xdr:row><xdr:rowOff>0</xdr:rowOff>'
+             '</xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="2" name="R"/>'
+             '<xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm%s><a:off x="0" '
+             'y="0"/><a:ext cx="1219200" cy="762000"/></a:xfrm>'
+             '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr>'
+             '<xdr:style><a:lnRef idx="2"><a:schemeClr val="accent1"/>'
+             '</a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/>'
+             '</a:fillRef></xdr:style></xdr:sp><xdr:clientData/>'
+             '</xdr:twoCellAnchor>')
+    debut = xml[:xml.index("<xdr:oneCellAnchor")]
+    sortie = io.BytesIO()
+    with zipfile.ZipFile(sortie, "w") as z2:
+        for nom in z.namelist():
+            contenu = z.read(nom)
+            if nom == "xl/drawings/drawing1.xml":
+                contenu = (debut + forme % "" + forme % ' rot="5400000"'
+                           + "</xdr:wsDr>").encode()
+            elif nom == "xl/worksheets/sheet1.xml":
+                contenu = contenu.replace(
+                    b' fitToWidth="1" fitToHeight="1"', b"")
+            z2.writestr(nom, contenu)
+    lu = tableur_xlsx.lire_classeur_complet(sortie.getvalue())["feuilles"][0]
+    assert lu["page"]["ajuster"] == "page"
+    assert [(x["fond"], x["largeur"], x["hauteur"]) for x in lu["dessins"]] \
+        == [("#4F81BD", 128, 80)]
+    assert len(lu["dessins_inconnus"]) == 1

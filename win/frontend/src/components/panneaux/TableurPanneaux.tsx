@@ -1,7 +1,7 @@
 // Lot 18-2 D : menus du ruban, assistant de fonction, impression et colonne
 // SAM du Tableur. Composants de module (jamais recréés à chaque rendu).
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { MARGES_MM, PALETTE, PAGE_DEFAUT, TOUTES_FONCTIONS, type Fonction, type Probleme } from '../../tableurOutils'
+import { MARGES_MM, normaliserPage, PALETTE, TOUTES_FONCTIONS, type Fonction, type Probleme } from '../../tableurOutils'
 import type { PageFeuille } from '../../tableur'
 
 const TRACES: Record<string, string> = {
@@ -16,7 +16,15 @@ const TRACES: Record<string, string> = {
   vhaut: 'M4 4h16 M12 20V8 M8 12l4-4 4 4', vmilieu: 'M4 12h16 M12 3v5 M9.500 6l2.500 2.500L14.500 6 M12 21v-5 M9.500 18l2.500-2.500 2.500 2.500',
   vbas: 'M4 20h16 M12 4v12 M8 12l4 4 4-4', retour: 'M4 6h13v6H8 M11 9l-3 3 3 3 M4 19h16', fusion: 'M4 5h16v14H4z M7 12h10 M9.500 9.500 7 12l2.500 2.500 M14.500 9.500 17 12l-2.500 2.500',
   nombre: 'M7 4v16 M17 4v16 M4 9h16 M4 15h16', somme: 'M18 5H7l6 7-6 7h11', remise: 'M4 4h7l9 9-7 7-9-9z M8 8h.01',
-  devis: 'M6 2h9l5 5v15H6z M9 12h7 M9 16h5', sam: 'M12 3l1.800 5.200L19 10l-5.200 1.800L12 17l-1.800-5.200L5 10l5.200-1.800z M19 16l.8 2.200L22 19l-2.200.8L19 22l-.8-2.200L16 19l2.200-.8z',
+  devis: 'M6 2h9l5 5v15H6z M9 12h7 M9 16h5',
+  // Lot 18-2 E : bulle de discussion avec une petite case de tableau dedans.
+  sam: 'M4 4.5h16v11H11l-4.5 4v-4H4z M8 8h8v4.5H8z M12 8v4.5 M8 10.250h8',
+  image: 'M4 5h16v14H4z M8.500 10a1.800 1.800 0 1 0 0-.001 M4 17l5-5 3.500 3.500L16 12l4 4',
+  forme: 'M4 8h11v11H4z M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10',
+  saut: 'M6 3h12v18H6z M6 12h12 M9 7.500h6 M9 16.500h6',
+  numero: 'M6 3h12v18H6z M10 17.500h4 M12 14.500v6 M10.500 16l1.500-1.500',
+  echelle: 'M4 9V4h5 M20 15v5h-5 M4 4l6 6 M20 20l-6-6',
+  premierPlan: 'M8 8h12v12H8z M4 16V4h12', arrierePlan: 'M4 4h12v12H4z M8 20h12V8',
   lignePlus: 'M4 5h16v5H4z M12 13v8 M8 17h8', ligneMoins: 'M4 5h16v5H4z M8 17h8', colPlus: 'M4 4h5v16H4z M16 8v8 M12 12h8', colMoins: 'M4 4h5v16H4z M12 12h8',
   monter: 'M12 19V5 M5 12l7-7 7 7', descendre: 'M12 5v14 M5 12l7 7 7-7', gaucheF: 'M19 12H5 M12 19l-7-7 7-7', droiteF: 'M5 12h14 M12 5l7 7-7 7',
   fonction: 'M18 4c-3 0-4 2-5 5l-3 9c-1 2-2 3-4 3 M6 10h8', recent: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16 M12 8v4l3 2',
@@ -33,13 +41,20 @@ const TRACES: Record<string, string> = {
   orientation: 'M4 8h10v13H4z M8 4h12v9h-6', taille: 'M6 3h12v18H6z M9 7h6 M9 11h6', zone: 'M4 4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 8h8v8H8z',
   titres: 'M4 4h16v5H4z M4 13h16 M4 17h16 M4 21h16', ajuster: 'M5 4v16 M19 4v16 M8 12h8 M10 9.500 7.500 12l2.500 2.500 M14 9.500l2.500 2.500-2.500 2.500', plus: 'M12 5v14 M5 12h14', croix: 'M6 6l12 12 M18 6 6 18', chevron: 'm6 9 6 6 6-6',
 }
+// Trois dessins proposés pour SAM (lot 18-2 E) : le premier est celui du
+// patch, les deux autres servent à la capture de choix.
+export const ICONES_SAM = [
+  TRACES.sam!,
+  'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z M8 8.500h8 M8 12h8 M12 8.500V12',
+  'M4 5h13v10H9l-5 4z M7.500 8.500h7v5h-7z M11 8.500v5 M7.500 11h7 M19 8h1.500M19 12h1.500',
+]
 // Une couleur par famille d'actions, comme un ruban classique : on repère la
 // bonne icône avant de lire son nom.
 const TONS: Record<string, string> = {
   vert: 'enregistrer csv nouveau somme maths tri triAZ triZA lignePlus colPlus figer cent zone',
-  bleu: 'ouvrir pc devis imprimer recherche chercher zoom amont aval orientation taille marges titres ajuster separer date remplacer',
-  orange: 'filtre recent liste note doublons remise texte', rouge: 'pdf ligneMoins colMoins filtreNon noteMoins alerte effacer',
-  violet: 'sam fonction logique formules cadenas',
+  bleu: 'ouvrir pc devis imprimer recherche chercher zoom amont aval orientation taille marges titres ajuster separer date remplacer saut numero echelle',
+  orange: 'filtre recent liste note doublons remise texte image', rouge: 'pdf ligneMoins colMoins filtreNon noteMoins alerte effacer',
+  violet: 'sam fonction logique formules cadenas forme premierPlan arrierePlan',
 }
 const TON = Object.fromEntries(Object.entries(TONS).flatMap(([t, noms]) => noms.split(' ').map((n) => [n, t])))
 export function Icone({ nom, taille = 22 }: { nom: string; taille?: number }) {
@@ -191,13 +206,68 @@ export function AssistantFonction({ etat, surEtat, resultat, formule, cible, sur
   )
 }
 
+// Mise à l'échelle (lot 18-2 E) : mêmes réglages dans le ruban et dans la
+// fenêtre Imprimer. L'échelle libre n'est active qu'en Automatique/Automatique.
+export function ReglagesEchelle({ page, echelleCalculee, surPage }: {
+  page: PageFeuille; echelleCalculee: number; surPage: (p: PageFeuille) => void
+}) {
+  const o = normaliserPage(page)
+  const libre = o.largeurPages === 0 && o.hauteurPages === 0
+  const regler = (partiel: Partial<PageFeuille>) => surPage({
+    ...page, largeurPages: o.largeurPages, hauteurPages: o.hauteurPages, echelle: o.echelle,
+    ...partiel, ajuster: undefined,
+  })
+  const choixPages = (titre: string, cle: 'largeurPages' | 'hauteurPages') => (
+    <label>{titre}
+      <select aria-label={titre} value={o[cle]} onChange={(e) => regler({ [cle]: Number(e.target.value) })}>
+        <option value={0}>Automatique</option>
+        {[1, 2, 3, ...(o[cle] > 3 ? [o[cle]] : [])].map((n) =>
+          <option key={n} value={n}>{n} page{n > 1 ? 's' : ''}</option>)}
+      </select></label>
+  )
+  return (
+    <div className="reglages-echelle">
+      {choixPages('Largeur', 'largeurPages')}
+      {choixPages('Hauteur', 'hauteurPages')}
+      <label>Échelle
+        <span className="echelle-valeur">
+          <input type="number" aria-label="Échelle en pourcentage" min={10} max={200} step={5}
+            disabled={!libre}
+            value={libre ? o.echelle : Math.round(echelleCalculee * 100)}
+            onChange={(e) => regler({ echelle: Math.min(200, Math.max(10, Number(e.target.value) || 100)) })} /> %
+        </span></label>
+    </div>
+  )
+}
+export function ReglagesNumero({ page, surPage }: { page: PageFeuille; surPage: (p: PageFeuille) => void }) {
+  const o = normaliserPage(page)
+  const regler = (partiel: Partial<PageFeuille>) => surPage({
+    ...page, numero: o.numero, numeroPosition: o.numeroPosition, ...partiel,
+    piedRiche: undefined, ajuster: undefined,
+  })
+  return (
+    <div className="reglages-echelle">
+      <label>Numéro de page
+        <select aria-label="Numéro de page" value={o.numero}
+          onChange={(e) => regler({ numero: e.target.value as PageFeuille['numero'] })}>
+          <option value="aucun">Aucun</option><option value="simple">1</option><option value="complet">Page 1 / 3</option>
+        </select></label>
+      <label>Position du numéro
+        <select aria-label="Position du numéro" value={o.numeroPosition} disabled={o.numero === 'aucun'}
+          onChange={(e) => regler({ numeroPosition: e.target.value as PageFeuille['numeroPosition'] })}>
+          <option value="gauche">En bas à gauche</option><option value="centre">En bas au centre</option><option value="droite">En bas à droite</option>
+        </select></label>
+    </div>
+  )
+}
+
 export function FenetreImpression({ nom, page, apercu, surPage, zoneSelection, surPdf, surFermer }: {
   nom: string; page: PageFeuille; apercu: (selection: boolean) => { html: string; echelle: number; vide: boolean }
   surPage: (p: PageFeuille) => void; zoneSelection: string; surPdf: (html: string, marge: number) => void; surFermer: () => void
 }) {
   const [selection, setSelection] = useState(false)
   const cadre = useRef<HTMLIFrameElement>(null)
-  const o = { ...PAGE_DEFAUT, ...page }
+  const o = normaliserPage(page)
   const rendu = apercu(selection)
   const liste = <K extends keyof PageFeuille>(titre: string, cle: K, options: Array<[NonNullable<PageFeuille[K]>, string]>) => (
     <label>{titre}
@@ -228,12 +298,13 @@ export function FenetreImpression({ nom, page, apercu, surPage, zoneSelection, s
           {liste('Orientation', 'orientation', [['portrait', 'Portrait'], ['paysage', 'Paysage']])}
           {liste('Papier', 'format', [['A4', 'A4, 21 × 29,7 cm'], ['A3', 'A3, 29,7 × 42 cm']])}
           {liste('Marges', 'marges', [['normales', 'Normales'], ['etroites', 'Étroites'], ['larges', 'Larges']])}
-          {liste('Taille', 'ajuster', [['largeur', 'Toutes les colonnes sur une page'], ['page', 'Tout sur une seule page'], ['aucun', 'Taille réelle']])}
+          <ReglagesEchelle page={page} echelleCalculee={rendu.echelle} surPage={surPage} />
+          <ReglagesNumero page={page} surPage={surPage} />
           {case_('Répéter la 1re ligne sur chaque page', 'titres')}
           {case_('Imprimer le quadrillage', 'quadrillage')}
           {case_('Centrer sur la page', 'centrer')}
           {rendu.vide && <p role="alert">Il n’y a rien à imprimer ici.</p>}
-          {!rendu.vide && rendu.echelle < 0.5 && <p role="alert">Le texte sera très petit ({Math.round(rendu.echelle * 100)} %). Essaie Paysage ou A3.</p>}
+          {!rendu.vide && rendu.echelle < 0.4 && <p role="alert">Échelle {Math.round(rendu.echelle * 100)} % : le texte sera difficile à lire. Essaie Paysage ou A3.</p>}
           <footer>
             <button type="button" disabled={rendu.vide} onClick={() => surPdf(rendu.html, MARGES_MM[o.marges])}>Enregistrer en PDF</button>
             <button type="button" onClick={surFermer}>Fermer</button>

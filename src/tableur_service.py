@@ -385,7 +385,7 @@ def _largeurs_xlsx_vers_json(largeurs):
 
 
 # Lot 18-2 D : réglages de feuille repris tels quels dans les deux sens.
-_REGLAGES_FEUILLE = ("page", "listes", "protegee", "quadrillage")
+_REGLAGES_FEUILLE = ("page", "listes", "protegee", "quadrillage", "dessins")
 
 
 def classeur_json_vers_feuilles(classeur):
@@ -408,6 +408,8 @@ def classeur_json_vers_feuilles(classeur):
             "filtre": bool(feuille.get("filtre")),
             **{cle: feuille[cle] for cle in _REGLAGES_FEUILLE
                if feuille.get(cle) is not None},
+            **({"dessins_inconnus": feuille["dessinsInconnus"]}
+               if feuille.get("dessinsInconnus") else {}),
         })
     return feuilles
 
@@ -467,6 +469,8 @@ def feuilles_vers_classeur_json(feuilles):
             "filtre": bool(feuille.get("filtre")),
             **{cle: feuille[cle] for cle in _REGLAGES_FEUILLE
                if feuille.get(cle) is not None},
+            **({"dessinsInconnus": feuille["dessins_inconnus"]}
+               if feuille.get("dessins_inconnus") else {}),
         })
     return {"feuilles": resultat, "feuilleActive": 0}
 
@@ -643,8 +647,12 @@ def commande_ouvrir(brut):
     if extension != ".xlsx":
         raise Erreur("fichier .xlsx ou .csv attendu")
     lu = _lire_xlsx(chemin)
+    inconnus = [f"{f.get('nom')} : {x} — il sera signalé avant tout "
+                "enregistrement, jamais perdu en silence."
+                for f in lu["feuilles"]
+                for x in f.get("dessins_inconnus") or []]
     return {"classeur": feuilles_vers_classeur_json(lu["feuilles"]),
-            "avertissements": lu["avertissements"]
+            "avertissements": lu["avertissements"] + inconnus
             + _avertissements_plages_entieres(lu["feuilles"]),
             "copie": copie,
             "nom": os.path.basename(chemin),
@@ -733,6 +741,12 @@ def commande_csv_lire(brut):
 def commande_enregistrer(brut):
     brut = brut or {}
     feuilles = classeur_json_vers_feuilles(brut.get("classeur") or {})
+    inconnus = [f"{f.get('nom')} : {x}" for f in feuilles
+                for x in f.get("dessins_inconnus") or []]
+    if inconnus and not brut.get("confirmerDessinsInconnus"):
+        raise Erreur("Dessins non affichables qui ne seraient pas dans "
+                     "le fichier : " + " ; ".join(inconnus)
+                     + ". Confirme pour enregistrer sans eux.")
     nom, chemin, relatif = _cible_enregistrement(brut, ".xlsx")
     try:
         octets = tableur_xlsx.ecrire_classeur(feuilles)
@@ -868,10 +882,13 @@ def commande_exporter_pdf(brut):
         marge = brut.get("marge")
         if isinstance(page, str) and page.startswith("<!doctype html>"):
             module_pdf.generer_pdf_html(
-                page, tmp, marge if marge in (8, 15, 25) else 15, None)
+                page, tmp, marge if marge in (8, 15, 25) else 15, False,
+                format_papier=brut.get("format")
+                if brut.get("format") in ("A4", "A3") else "A4",
+                paysage=brut.get("orientation") == "paysage")
         else:
             module_pdf.generer_pdf_html(_html_classeur(classeur), tmp, 12,
-                                        None)
+                                        False)
         _remplacer(tmp, chemin)
     except module_pdf.ErreurPDF as e:
         raise Erreur(str(e))

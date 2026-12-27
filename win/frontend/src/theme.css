@@ -525,21 +525,21 @@ h3 {
   letter-spacing: -0.01em;
 }
 
-/* ── écran de connexion (sombre) ── */
+/* ── écran de connexion : suit le dernier thème choisi (lot 18-2 E) ── */
 .ecran-login {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  background: var(--fond-sombre);
-  color: var(--texte-sombre);
+  background: var(--fond);
+  color: var(--texte);
   padding: 16px;
 }
 
 .carte-login {
   width: 100%;
   max-width: 380px;
-  background: var(--carte-sombre);
-  border: 1px solid var(--bordure-sombre);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
   border-radius: 12px;
   padding: 40px 36px 36px;
   text-align: center;
@@ -559,7 +559,7 @@ h3 {
 
 .sous-titre-login {
   margin: 4px 0 28px;
-  color: var(--texte-sombre-secondaire);
+  color: var(--texte-secondaire);
   font-size: 13px;
 }
 
@@ -577,9 +577,9 @@ h3 {
 
 .carte-login input {
   font: inherit;
-  color: var(--texte-sombre);
-  background: var(--champ-sombre);
-  border: 1px solid var(--bordure-sombre);
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
   border-radius: 8px;
   padding: 10px 12px;
   outline: none;
@@ -591,7 +591,7 @@ h3 {
 
 .erreur-login {
   margin: 10px 0 0;
-  color: #f0883e;
+  color: #a84a44;
   font-size: 12px;
 }
 
@@ -618,3 +618,24 @@ h3 {
 }
 
 /* ── chat : styles dans chat.css (Task 10), importé par Chat.tsx ── */
+
+.ecran-login[data-theme='sombre'] .erreur-login { color: #c98a84; }
+.carte-login input:disabled { opacity: 0.55; }
+
+/* Lot 18-2 E : rond de chargement (couleur sobre atténuée). */
+.chargement {
+  display: flex; align-items: center; justify-content: center;
+  gap: 10px; margin: 14px 0 0; font-size: 13px;
+  color: var(--texte-secondaire);
+}
+.chargement-rond {
+  width: 18px; height: 18px; border-radius: 50%; flex: none;
+  border: 2.5px solid var(--bordure);
+  border-top-color: #46648c;
+  animation: chargement-tourne 0.9s linear infinite;
+}
+[data-theme='sombre'] .chargement-rond { border-top-color: #8aa8cc; }
+@keyframes chargement-tourne { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .chargement-rond { animation: none; }
+}

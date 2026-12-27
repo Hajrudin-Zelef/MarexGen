@@ -6,6 +6,10 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { app } from './wails'
 import logo from './assets/logo-marexgen.png'
+import logoSombre from './assets/logo-marexgen-sombre.png'
+import { themeAmorce } from './parametres'
+import { RondChargement } from './Chargement'
+import { avecDelai } from './delai'
 
 interface PremierLancementProps {
   onReussite: () => void
@@ -43,16 +47,16 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
     }
     setEnCours(true)
     try {
-      const rep = await app.CreerCoffre(motDePasse, motDePasseApp, {
+      const rep = await avecDelai(app.CreerCoffre(motDePasse, motDePasseApp, {
         openrouter_api_key: openrouter.trim(),
         deepseek_api_key: deepseek.trim(),
         opencode_go_api_key: opencodeGo.trim(),
-      })
+      }))
       if (rep?.nom !== 'ok') {
         setErreur(rep?.message?.trim() || 'Création refusée.')
         return
       }
-      const auth = await app.Authentifier(motDePasse)
+      const auth = await avecDelai(app.Authentifier(motDePasse))
       if (auth?.nom === 'auth_ok') {
         onReussite()
       } else {
@@ -65,10 +69,12 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
     }
   }
 
+  const theme = themeAmorce()
   return (
-    <div className="ecran-login" data-theme="sombre">
+    <div className="ecran-login" data-theme={theme}>
       <div className="carte-login">
-        <img src={logo} alt="Logo MarexGen" className="logo-login" />
+        <img src={theme === 'sombre' ? logoSombre : logo}
+             alt="Logo MarexGen" className="logo-login" />
         <h1>MarexGen</h1>
         <p className="sous-titre-login">Agent IA personnel — premier lancement</p>
         <p className="sous-titre-login">Crée ton coffre : il gardera tes clés chiffrées sur ta machine.</p>
@@ -81,6 +87,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             autoFocus
             value={motDePasse}
             onChange={(e) => setMotDePasse(e.target.value)}
+            disabled={enCours}
           />
           <label htmlFor="champ-mdp-confirmation">Confirmer le mot de passe</label>
           <input
@@ -89,6 +96,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             autoComplete="new-password"
             value={confirmation}
             onChange={(e) => setConfirmation(e.target.value)}
+            disabled={enCours}
           />
           <label htmlFor="champ-mdp-app">Mot de passe de l’application</label>
           <input
@@ -97,6 +105,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             autoComplete="new-password"
             value={motDePasseApp}
             onChange={(e) => setMotDePasseApp(e.target.value)}
+            disabled={enCours}
           />
           <label htmlFor="champ-cle-openrouter">Clé OpenRouter</label>
           <input
@@ -106,6 +115,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             placeholder="sk-or-v1-… (optionnel)"
             value={openrouter}
             onChange={(e) => setOpenrouter(e.target.value)}
+            disabled={enCours}
           />
           <label htmlFor="champ-cle-deepseek">Clé DeepSeek (directe)</label>
           <input
@@ -115,6 +125,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             placeholder="sk-… (optionnel)"
             value={deepseek}
             onChange={(e) => setDeepseek(e.target.value)}
+            disabled={enCours}
           />
           <label htmlFor="champ-cle-opencode">Clé OpenCode Go</label>
           <input
@@ -124,7 +135,9 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             placeholder="(optionnel)"
             value={opencodeGo}
             onChange={(e) => setOpencodeGo(e.target.value)}
+            disabled={enCours}
           />
+          {enCours && <RondChargement texte="Veuillez patienter…" />}
           {erreur && (
             <p className="erreur-login" role="alert">
               {erreur}

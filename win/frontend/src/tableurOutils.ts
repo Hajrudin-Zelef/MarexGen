@@ -4,7 +4,7 @@
 import {
   ajusterFormuleInsertion, analyserRef, analyserSaisie, colonneLettres, formaterValeur,
   referencesFormule, refTexte,
-  type Bord, type Bordures, type Cellule, type Classeur, type Feuille, type PageFeuille,
+  type Bord, type Bordures, type Cellule, type Classeur, type Dessin, type Feuille, type FormeDessin, type PageFeuille,
   type ResultatCellule, type StyleCellule,
 } from './tableur'
 
@@ -231,11 +231,26 @@ export function insererRetirer(
       }
       if (f !== active) return { ...f, cellules }
       const zone = f.page?.zone ? plage(f.page.zone) : null
+      // Lot 18-2 E : un saut « avant la ligne N » suit la ligne N ; si cette
+      // ligne est retirée, le saut passe avant la suivante (jamais avant 2).
+      // Un dessin suit sa case d'ancrage ; ancre retirée = dessin retiré
+      // (Annuler le fait revenir, comme les cellules).
+      const sauts = (liste?: number[]): number[] | undefined => liste && [...new Set(liste.flatMap((n) => {
+        const s = quantite < 0 && n >= position && n < position - quantite ? position : suivre(n)
+        return s === null || s < 2 ? [] : [s]
+      }))].sort((a, b) => a - b)
       return {
         ...f, cellules,
         fusions: f.fusions?.map(plage).filter((p): p is string => !!p),
         listes: f.listes?.flatMap((x) => { const p = plage(x.plage); return p ? [{ ...x, plage: p }] : [] }),
-        page: f.page && { ...f.page, zone: zone ?? undefined },
+        dessins: f.dessins?.flatMap((d) => {
+          const n = suivre(axe === 'ligne' ? d.ligne : d.colonne)
+          return n === null ? [] : [{ ...d, ...(axe === 'ligne' ? { ligne: n } : { colonne: n }) }]
+        }),
+        page: f.page && {
+          ...f.page, zone: zone ?? undefined,
+          ...(axe === 'ligne' ? { sautsLignes: sauts(f.page.sautsLignes) } : { sautsColonnes: sauts(f.page.sautsColonnes) }),
+        },
         ...(axe === 'ligne' ? { hauteurs: cles(f.hauteurs) } : { largeurs: cles(f.largeurs), filtres: cles(f.filtres) }),
       }
     }),
@@ -317,43 +332,319 @@ export function verifier(classeur: Classeur, res: Map<string, ResultatCellule>):
   return trouves
 }
 
-// ── impression : même page pour l'aperçu, l'imprimante et le PDF ────────────
-export const PAGE_DEFAUT: Required<Omit<PageFeuille, 'zone'>> = {
+// ── pages : UNE seule source pour l'écran, l'aperçu, l'impression, le PDF ──
+// decouperPages décide de l'échelle et des colonnes/lignes de chaque page.
+// Tout le reste (repères à l'écran, HTML d'impression) ne fait que le dessiner.
+
+export interface PageNormalisee {
+  orientation: 'portrait' | 'paysage'; format: 'A4' | 'A3'; marges: 'normales' | 'etroites' | 'larges'
+  largeurPages: number; hauteurPages: number; echelle: number
+  sautsLignes: number[]; sautsColonnes: number[]
+  numero: 'aucun' | 'simple' | 'complet'; numeroPosition: 'gauche' | 'centre' | 'droite'
+  quadrillage: boolean; titres: boolean; centrer: boolean; zone?: string
+  piedRiche?: PageFeuille['piedRiche']
+}
+const nombrePages = (v: unknown): number => {
+  const n = Math.round(Number(v) || 0)
+  return Math.min(20, Math.max(0, n))
+}
+const sautsPropres = (v?: number[]): number[] =>
+  [...new Set((v ?? []).map((n) => Math.round(Number(n))).filter((n) => n >= 2))].sort((a, b) => a - b)
+/** Reprend les anciens réglages : ajuster largeur → 1 page de large,
+ *  page → 1 × 1, aucun → Automatique à 100 %. Sans réglage du tout :
+ *  comme avant, toutes les colonnes sur une page. */
+export function normaliserPage(page: PageFeuille = {}): PageNormalisee {
+  const ancien = page.largeurPages === undefined && page.hauteurPages === undefined && page.echelle === undefined
+  return {
+    orientation: page.orientation === 'paysage' ? 'paysage' : 'portrait',
+    format: page.format === 'A3' ? 'A3' : 'A4',
+    marges: page.marges === 'etroites' || page.marges === 'larges' ? page.marges : 'normales',
+    largeurPages: page.largeurPages !== undefined ? nombrePages(page.largeurPages)
+      : ancien && page.ajuster !== 'aucun' ? 1 : 0,
+    hauteurPages: page.hauteurPages !== undefined ? nombrePages(page.hauteurPages)
+      : ancien && page.ajuster === 'page' ? 1 : 0,
+    echelle: Math.min(200, Math.max(10, Math.round(Number(page.echelle) || 100))),
+    sautsLignes: sautsPropres(page.sautsLignes),
+    sautsColonnes: sautsPropres(page.sautsColonnes),
+    numero: page.numero === 'simple' || page.numero === 'complet' ? page.numero : 'aucun',
+    numeroPosition: page.numeroPosition === 'gauche' || page.numeroPosition === 'droite' ? page.numeroPosition : 'centre',
+    quadrillage: !!page.quadrillage, titres: page.titres ?? true, centrer: !!page.centrer,
+    zone: page.zone, piedRiche: page.piedRiche,
+  }
+}
+export const PAGE_DEFAUT: PageFeuille = {
   orientation: 'portrait', format: 'A4', marges: 'normales', ajuster: 'largeur', quadrillage: false, titres: true, centrer: false,
 }
 export const MARGES_MM = { normales: 15, etroites: 8, larges: 25 }
 const FORMATS = { A4: [210, 297], A3: [297, 420] } as const
+export const HAUTEUR_LIGNE_PAGE = 24
+const PLACE_NUMERO = 20 /* px réservés en bas de page pour le numéro */
 const esc = (t: string): string =>
   t.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-export function pageImpression(
-  f: Feuille, res: Map<string, ResultatCellule>, page: PageFeuille, largeurDefaut: number, visibles?: Set<number>, zoneForcee?: Plage,
-): { html: string; echelle: number; vide: boolean } {
-  const o = { ...PAGE_DEFAUT, ...page }
-  const b = bornes(f)
-  const zone = zoneForcee ?? (o.zone ? lirePlage(o.zone) : null) ?? { c1: 1, l1: 1, c2: b.maxCol, l2: b.maxLigne }
-  const [court, long] = FORMATS[o.format]
-  const largeurMm = o.orientation === 'paysage' ? long : court, hauteurMm = o.orientation === 'paysage' ? court : long
-  const marge = MARGES_MM[o.marges], px = 96 / 25.4
-  const utileL = (largeurMm - 2 * marge) * px, utileH = (hauteurMm - 2 * marge - 8) * px
-  const cols = Array.from({ length: Math.max(0, zone.c2 - zone.c1 + 1) }, (_, i) => zone.c1 + i)
-  const lignes = Array.from({ length: Math.max(0, zone.l2 - zone.l1 + 1) }, (_, i) => zone.l1 + i).filter((l) => !visibles || visibles.has(l))
-  const large = (c: number) => f.largeurs?.[c] ?? largeurDefaut
-  const total = cols.reduce((s, c) => s + large(c), 0)
-  let echelle = 1
-  if (total && o.ajuster !== 'aucun') echelle = Math.min(1, utileL / total)
-  if (o.ajuster === 'page') echelle = Math.min(echelle, utileH / Math.max(1, lignes.length * 26))
-  // Sans ajustement, les colonnes qui dépassent passent sur la page suivante.
-  const paquets: number[][] = [[]]
-  let cumul = 0
-  for (const c of cols) {
-    if (o.ajuster === 'aucun' && cumul && cumul + large(c) > utileL) { paquets.push([]); cumul = 0 }
-    paquets.at(-1)!.push(c); cumul += large(c)
+
+export interface PageDecoupee { numero: number; colonnes: number[]; lignes: number[]; colonnePage: number; lignePage: number }
+export interface Decoupage {
+  echelle: number; pages: PageDecoupee[]; colonnesPages: number[][]; lignesPages: number[][]
+  zone: Plage; repete: boolean; largeurMm: number; hauteurMm: number; margeMm: number
+  hauteurDe: (ligne: number) => number
+  utileLargeur: number; utileHauteur: number; depasseLargeur: boolean; vide: boolean; page: PageNormalisee
+}
+export interface OptionsDecoupage {
+  largeurDefaut?: number; visibles?: Set<number>; zoneForcee?: Plage; hauteurs?: Map<number, number>
+}
+
+/** Range des colonnes (ou lignes) en pages. Une fusion qui tient sur une
+ *  page n'est jamais coupée : elle passe entière à la page suivante.
+ *  Un élément plus grand qu'une page prend sa page, sans boucle. */
+function paqueter(
+  items: number[], taille: (n: number) => number, capacite: (page: number) => number,
+  echelle: number, sauts: Set<number>, fusions: Array<[number, number]>, ignorerSauts: boolean,
+): number[][] {
+  const pages: number[][] = []
+  let courant: number[] = [], cumul = 0
+  const somme = (liste: number[]) => liste.reduce((s, n) => s + taille(n) * echelle, 0)
+  items.forEach((item, i) => {
+    if (!ignorerSauts && sauts.has(item) && courant.length) { pages.push(courant); courant = []; cumul = 0 }
+    const t = taille(item) * echelle
+    if (courant.length && cumul + t > capacite(pages.length) + 0.01) {
+      const fusion = fusions.find(([a, b]) => a < i && b >= i && a > i - courant.length)
+      const totalFusion = fusion ? somme(items.slice(fusion[0], fusion[1] + 1)) : Infinity
+      if (fusion && totalFusion <= capacite(pages.length + 1) + 0.01) {
+        const deplaces = courant.splice(fusion[0] - (i - courant.length))
+        pages.push(courant); courant = deplaces; cumul = somme(courant)
+      } else { pages.push(courant); courant = []; cumul = 0 }
+    }
+    courant.push(item); cumul += t
+  })
+  if (courant.length) pages.push(courant)
+  return pages
+}
+
+// Imprimé, un texte plus large que sa case passe à la ligne : la ligne grandit.
+// Le découpage doit le savoir, sinon le bas de la page serait coupé.
+const largeurCar = (c: string): number =>
+  /[MWmw@%]/.test(c) ? 0.92 : /[A-Z0-9ÀÂÇÉÈÊËÎÏÔÙÛÜ+=<>~#€]/.test(c) ? 0.7 : /[\sfijlrtI.,;:!'’|()[\]/-]/.test(c) ? 0.36 : 0.57
+function hauteurTexte(texte: string, largeur: number, s?: StyleCellule): number {
+  const px = (s?.taille ?? 10) * (4 / 3), place = Math.max(1, largeur - 14)
+  const facteur = px * (s?.gras ? 1.1 : 1) * (s?.police && !/^(Arial|Calibri|Cambria|Times New Roman)$/.test(s.police) ? 1.15 : 1)
+  let lignes = 0
+  for (const ligne of texte.split('\n')) {
+    lignes++
+    let x = 0
+    for (const mot of ligne.split(/(?<=\s)/)) {
+      const w = [...mot].reduce((t, c) => t + largeurCar(c), 0) * facteur
+      if (x && x + w > place) { lignes++; x = 0 }
+      if (w > place) { lignes += Math.ceil(w / place) - 1; x = w % place } else x += w
+    }
   }
+  return Math.ceil(lignes * px * 1.25 + 5)
+}
+
+export function decouperPages(
+  f: Feuille, resultats: Map<string, ResultatCellule>, pageBrute: PageFeuille = {}, options: OptionsDecoupage = {},
+): Decoupage {
+  const page = normaliserPage(pageBrute)
+  const largeurDefaut = options.largeurDefaut ?? 112
+  const b = bornes(f)
+  let maxCol = b.maxCol, maxLigne = b.maxLigne
+  for (const d of f.dessins ?? []) { maxCol = Math.max(maxCol, d.colonne); maxLigne = Math.max(maxLigne, d.ligne) }
+  const zone = options.zoneForcee ?? (page.zone ? lirePlage(page.zone) : null)
+    ?? { c1: 1, l1: 1, c2: maxCol, l2: maxLigne }
+  const [court, long] = FORMATS[page.format]
+  const largeurMm = page.orientation === 'paysage' ? long : court
+  const hauteurMm = page.orientation === 'paysage' ? court : long
+  const margeMm = MARGES_MM[page.marges], px = 96 / 25.4
+  const utileLargeur = (largeurMm - 2 * margeMm) * px
+  const utileHauteur = (hauteurMm - 2 * margeMm) * px - (page.numero !== 'aucun' ? PLACE_NUMERO : 0) - 3 /* arrondis et traits */
+  const colonnes = Array.from({ length: Math.max(0, zone.c2 - zone.c1 + 1) }, (_, i) => zone.c1 + i)
+  const lignes = Array.from({ length: Math.max(0, zone.l2 - zone.l1 + 1) }, (_, i) => zone.l1 + i)
+    .filter((l) => !options.visibles || options.visibles.has(l))
+  const large = (c: number) => f.largeurs?.[c] ?? largeurDefaut
   const fusions = (f.fusions ?? []).map(lirePlage).filter((p): p is Plage => !!p)
-  const cellule = (c: number, l: number, paquet: number[]): string => {
+  const base = (l: number) => options.hauteurs?.get(l)
+    ?? (f.hauteurs?.[l] ? Math.max(8, f.hauteurs[l]! * (4 / 3)) : HAUTEUR_LIGNE_PAGE)
+  const besoins = new Map<number, number>()
+  for (const [ref, cellule] of Object.entries(f.cellules)) {
+    const r = analyserRef(ref)
+    if (!r || r.col < zone.c1 || r.col > zone.c2 || r.ligne < zone.l1 || r.ligne > zone.l2) continue
+    const texte = formaterValeur(resultats.get(`${f.nom}!${ref}`) ?? { valeur: cellule.v ?? null }, cellule.style)
+    if (!texte) continue
+    const p = fusions.find((x) => dansPlage(x, r.col, r.ligne))
+    if (p && (r.col !== p.c1 || r.ligne !== p.l1)) continue
+    let largeur = 0
+    for (let c = p ? p.c1 : r.col; c <= (p ? Math.min(p.c2, zone.c2) : r.col); c++) largeur += large(c)
+    const besoin = hauteurTexte(texte, largeur, cellule.style)
+    let autres = 0
+    for (let l = r.ligne; p && l < p.l2; l++) autres += base(l)
+    const cible = p ? p.l2 : r.ligne
+    if (besoin - autres > (besoins.get(cible) ?? base(cible))) besoins.set(cible, besoin - autres)
+  }
+  const haut = (l: number) => besoins.get(l) ?? base(l)
+  const repete = page.titres && lignes[0] === 1 && lignes.length > 1
+    && !fusions.some((p) => p.l1 === 1 && p.l2 > 1)
+  const totalL = colonnes.reduce((s, c) => s + large(c), 0)
+  const totalH = lignes.reduce((s, l) => s + haut(l), 0)
+  // Échelle : libre si Auto/Auto, sinon calculée — elle réduit, jamais n'agrandit.
+  let echelle = page.echelle / 100
+  if (page.largeurPages || page.hauteurPages) {
+    const candidates: number[] = []
+    if (page.largeurPages && totalL) candidates.push((utileLargeur * page.largeurPages) / totalL)
+    if (page.hauteurPages && totalH) {
+      const place = utileHauteur * page.hauteurPages
+        - (repete ? (page.hauteurPages - 1) * haut(1) : 0)
+      candidates.push(place / totalH)
+    }
+    echelle = Math.min(1, ...candidates)
+  }
+  echelle = Math.max(0.01, echelle)
+  const indicesFusion = (items: number[], debut: (p: Plage) => number, fin: (p: Plage) => number): Array<[number, number]> =>
+    fusions.flatMap((p) => {
+      const a = items.findIndex((n) => n >= debut(p)), b2 = items.findLastIndex((n) => n <= fin(p))
+      return a >= 0 && b2 > a ? [[a, b2] as [number, number]] : []
+    })
+  // Règle simple, écrite dans l'aide des boutons : quand un axe est réglé
+  // en nombre de pages, les sauts manuels de cet axe sont ignorés.
+  const fusionsC = indicesFusion(colonnes, (p) => p.c1, (p) => p.c2), fusionsL = indicesFusion(lignes, (p) => p.l1, (p) => p.l2)
+  const rangerC = () => paqueter(colonnes, large, () => utileLargeur, echelle, new Set(page.sautsColonnes), fusionsC, page.largeurPages > 0)
+  const rangerL = () => paqueter(lignes, haut, (i) => utileHauteur - (i > 0 && repete ? haut(1) * echelle : 0), echelle,
+    new Set(page.sautsLignes), fusionsL, page.hauteurPages > 0)
+  let colonnesPages = rangerC(), lignesPages = rangerL()
+  // Une colonne ou une ligne ne se coupe pas : la place perdue en fin de page
+  // peut créer une page de trop. On réduit jusqu'au nombre demandé.
+  while (echelle > 0.02 && ((page.largeurPages && colonnesPages.length > page.largeurPages)
+    || (page.hauteurPages && lignesPages.length > page.hauteurPages))) {
+    echelle *= 0.98
+    colonnesPages = rangerC(); lignesPages = rangerL()
+  }
+  const pages: PageDecoupee[] = []
+  // Ordre Excel par défaut : en descendant, puis la colonne de pages suivante.
+  colonnesPages.forEach((cols, colonnePage) => lignesPages.forEach((lgs, lignePage) =>
+    pages.push({ numero: pages.length + 1, colonnes: cols, lignes: lgs, colonnePage, lignePage })))
+  return {
+    echelle, pages, colonnesPages, lignesPages, zone, repete, hauteurDe: haut, largeurMm, hauteurMm, margeMm,
+    utileLargeur, utileHauteur, depasseLargeur: colonnesPages.length > 1,
+    vide: !colonnes.length || !lignes.length, page,
+  }
+}
+/** Première colonne et première ligne après le bord de la dernière page :
+ *  le repère A4 reste visible même quand le tableau tient sur une page. */
+export function bordsPage(
+  f: Feuille, d: Decoupage, nbColonnes: number, lignesVisibles: number[], largeurDefaut = 112,
+): { colonne: number | null; ligne: number | null } {
+  const suite = (items: number[], taille: (n: number) => number, place: number): number | null => {
+    let cumul = 0
+    for (const n of items) { cumul += taille(n) * d.echelle; if (cumul > place + 0.01) return n }
+    return null
+  }
+  const c1 = d.colonnesPages.at(-1)?.[0] ?? 1, l1 = d.lignesPages.at(-1)?.[0] ?? 1
+  const repris = d.repete && d.lignesPages.length > 1 ? d.hauteurDe(1) * d.echelle : 0
+  return {
+    colonne: suite(Array.from({ length: Math.max(0, nbColonnes - c1 + 1) }, (_, i) => c1 + i), (c) => f.largeurs?.[c] ?? largeurDefaut, d.utileLargeur),
+    ligne: suite(lignesVisibles.filter((l) => l >= l1), d.hauteurDe, d.utileHauteur - repris),
+  }
+}
+export const texteNumeroPage = (page: PageNormalisee, numero: number, total: number): string =>
+  page.numero === 'simple' ? String(numero) : page.numero === 'complet' ? `Page ${numero} / ${total}` : ''
+
+// ── images : contenu réel vérifié, comme analyser_logo de documents.py ─────
+export function analyserImage(octets: Uint8Array): { format: 'png' | 'jpeg'; largeur: number; hauteur: number } | null {
+  let format: 'png' | 'jpeg', largeur = 0, hauteur = 0
+  if (octets.length >= 24 && octets[0] === 0x89 && octets[1] === 0x50 && octets[2] === 0x4e && octets[3] === 0x47
+    && String.fromCharCode(...octets.slice(12, 16)) === 'IHDR') {
+    format = 'png'
+    largeur = new DataView(octets.buffer, octets.byteOffset).getUint32(16)
+    hauteur = new DataView(octets.buffer, octets.byteOffset).getUint32(20)
+  } else if (octets.length >= 4 && octets[0] === 0xff && octets[1] === 0xd8) {
+    format = 'jpeg'
+    let i = 2
+    while (i + 9 < octets.length) {
+      if (octets[i] !== 0xff) break
+      const marqueur = octets[i + 1]!
+      if (marqueur === 0xc0 || marqueur === 0xc1 || marqueur === 0xc2) {
+        hauteur = (octets[i + 5]! << 8) | octets[i + 6]!
+        largeur = (octets[i + 7]! << 8) | octets[i + 8]!
+        break
+      }
+      const longueur = (octets[i + 2]! << 8) | octets[i + 3]!
+      if (longueur < 2) break
+      i += 2 + longueur
+    }
+  } else return null
+  return largeur >= 1 && hauteur >= 1 && largeur <= 20000 && hauteur <= 20000
+    ? { format, largeur, hauteur } : null
+}
+
+// ── formes : un seul dessin SVG, à l'écran comme à l'impression ────────────
+export const FORMES: Array<{ famille: string; formes: Array<[FormeDessin, string]> }> = [
+  { famille: 'Traits', formes: [['ligne', 'Ligne'], ['fleche', 'Flèche'], ['fleche-double', 'Flèche double']] },
+  { famille: 'Formes', formes: [['rectangle', 'Rectangle'], ['rectangle-arrondi', 'Rectangle arrondi'], ['ellipse', 'Ellipse'], ['triangle', 'Triangle'], ['losange', 'Losange']] },
+  { famille: 'Flèches pleines', formes: [['fleche-droite', 'Flèche droite'], ['fleche-gauche', 'Flèche gauche'], ['fleche-haut', 'Flèche haut'], ['fleche-bas', 'Flèche bas']] },
+  { famille: 'Texte', formes: [['zone-texte', 'Zone de texte'], ['bulle', 'Bulle']] },
+]
+export const FORMES_FERMEES: FormeDessin[] = [
+  'rectangle', 'rectangle-arrondi', 'ellipse', 'triangle', 'losange',
+  'fleche-droite', 'fleche-gauche', 'fleche-haut', 'fleche-bas', 'zone-texte', 'bulle',
+]
+const luminance = (hex: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+export function svgForme(d: Dessin): string {
+  const w = Math.max(8, d.largeur), h = Math.max(8, d.hauteur)
+  const fond = teinte(d.fond) ?? 'none'
+  const trait = teinte(d.trait) ?? '#46648c'
+  const e = Math.min(8, Math.max(0.5, d.epaisseur ?? 1.5))
+  const p = e / 2 + 1, W = w - 2 * p, H = h - 2 * p
+  const commun = `fill="${fond}" stroke="${trait}" stroke-width="${e}" stroke-linejoin="round"`
+  const pointe = (x: number, y: number, sens: 1 | -1) =>
+    `<polygon points="${x},${y} ${x - sens * 12},${y - 5} ${x - sens * 12},${y + 5}" fill="${trait}"/>`
+  let corps = ''
+  switch (d.forme) {
+    case 'ligne': corps = `<line x1="${p}" y1="${h / 2}" x2="${w - p}" y2="${h / 2}" stroke="${trait}" stroke-width="${e}" stroke-linecap="round"/>`; break
+    case 'fleche': corps = `<line x1="${p}" y1="${h / 2}" x2="${w - p - 8}" y2="${h / 2}" stroke="${trait}" stroke-width="${e}" stroke-linecap="round"/>${pointe(w - p, h / 2, 1)}`; break
+    case 'fleche-double': corps = `<line x1="${p + 8}" y1="${h / 2}" x2="${w - p - 8}" y2="${h / 2}" stroke="${trait}" stroke-width="${e}" stroke-linecap="round"/>${pointe(w - p, h / 2, 1)}${pointe(p, h / 2, -1)}`; break
+    case 'rectangle': corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" ${commun}/>`; break
+    case 'rectangle-arrondi': corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" rx="${Math.min(14, H / 3)}" ${commun}/>`; break
+    case 'ellipse': corps = `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${W / 2}" ry="${H / 2}" ${commun}/>`; break
+    case 'triangle': corps = `<polygon points="${w / 2},${p} ${w - p},${h - p} ${p},${h - p}" ${commun}/>`; break
+    case 'losange': corps = `<polygon points="${w / 2},${p} ${w - p},${h / 2} ${w / 2},${h - p} ${p},${h / 2}" ${commun}/>`; break
+    case 'fleche-droite': corps = `<polygon points="${p},${h * 0.32} ${w * 0.58},${h * 0.32} ${w * 0.58},${p} ${w - p},${h / 2} ${w * 0.58},${h - p} ${w * 0.58},${h * 0.68} ${p},${h * 0.68}" ${commun}/>`; break
+    case 'fleche-gauche': corps = `<polygon points="${w - p},${h * 0.32} ${w * 0.42},${h * 0.32} ${w * 0.42},${p} ${p},${h / 2} ${w * 0.42},${h - p} ${w * 0.42},${h * 0.68} ${w - p},${h * 0.68}" ${commun}/>`; break
+    case 'fleche-haut': corps = `<polygon points="${w * 0.32},${h - p} ${w * 0.32},${h * 0.42} ${p},${h * 0.42} ${w / 2},${p} ${w - p},${h * 0.42} ${w * 0.68},${h * 0.42} ${w * 0.68},${h - p}" ${commun}/>`; break
+    case 'fleche-bas': corps = `<polygon points="${w * 0.32},${p} ${w * 0.32},${h * 0.58} ${p},${h * 0.58} ${w / 2},${h - p} ${w - p},${h * 0.58} ${w * 0.68},${h * 0.58} ${w * 0.68},${p}" ${commun}/>`; break
+    case 'zone-texte': corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" fill="${fond === 'none' ? '#ffffff' : fond}" stroke="${trait}" stroke-width="${e}" stroke-dasharray="4 3"/>`; break
+    case 'bulle': {
+      const bas = h - Math.min(18, h * 0.28)
+      corps = `<path d="M ${p + 12} ${p} H ${w - p - 12} Q ${w - p} ${p} ${w - p} ${p + 12} V ${bas - 12} Q ${w - p} ${bas} ${w - p - 12} ${bas} H ${w * 0.42} L ${w * 0.3} ${h - p} L ${w * 0.3} ${bas} H ${p + 12} Q ${p} ${bas} ${p} ${bas - 12} V ${p + 12} Q ${p} ${p} ${p + 12} ${p} Z" ${commun}/>`
+      break
+    }
+    default: corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" ${commun}/>`
+  }
+  let texte = ''
+  if (d.texte?.trim() && d.forme && FORMES_FERMEES.includes(d.forme)) {
+    const lignesTexte = d.texte.split('\n').slice(0, 12)
+    const couleur = fond !== 'none' && luminance(fond) < 0.45 ? '#ffffff' : '#17181c'
+    const y0 = h / 2 - ((lignesTexte.length - 1) * 16) / 2 + 4.5
+    texte = `<text x="${w / 2}" y="${y0}" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="${couleur}">`
+      + lignesTexte.map((l, i) => `<tspan x="${w / 2}" dy="${i ? 16 : 0}">${esc(l)}</tspan>`).join('') + '</text>'
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">${corps}${texte}</svg>`
+}
+
+// ── impression : le HTML dessine exactement le découpage ───────────────────
+export function pageImpression(
+  f: Feuille, res: Map<string, ResultatCellule>, pageBrute: PageFeuille, largeurDefaut: number,
+  visibles?: Set<number>, zoneForcee?: Plage, hauteurs?: Map<number, number>,
+): { html: string; echelle: number; vide: boolean; decoupage: Decoupage } {
+  const d = decouperPages(f, res, pageBrute, { largeurDefaut, visibles, zoneForcee, hauteurs })
+  const o = d.page
+  const large = (c: number) => f.largeurs?.[c] ?? largeurDefaut
+  const haut = d.hauteurDe
+  const fusions = (f.fusions ?? []).map(lirePlage).filter((p): p is Plage => !!p)
+  const cellule = (c: number, l: number, paquet: number[], lignesPage: number[]): string => {
     const p = fusions.find((x) => dansPlage(x, c, l))
     const debutC = p ? Math.max(p.c1, paquet[0]!) : c
-    const lignesP = p ? lignes.filter((x) => x >= p.l1 && x <= p.l2) : []
+    const lignesP = p ? lignesPage.filter((x) => x >= p.l1 && x <= p.l2) : []
     if (p && (c !== debutC || l !== lignesP[0])) return ''
     const source = p ? refTexte(p.c1, p.l1) : refTexte(c, l)
     const s = f.cellules[source]?.style, r = res.get(`${f.nom}!${source}`)
@@ -378,23 +669,129 @@ export function pageImpression(
     const span = (cs > 1 ? ` colspan="${cs}"` : '') + (lignesP.length > 1 ? ` rowspan="${lignesP.length}"` : '')
     return `<td${span} style="${esc(css.join(';'))}">${esc(formaterValeur(r ?? { valeur: null }, s))}</td>`
   }
-  // Un titre fusionné sur plusieurs lignes ne peut pas être répété seul.
-  const repete = o.titres && lignes[0] === 1 && lignes.length > 1 && !fusions.some((p) => p.l1 === 1 && p.l2 > 1)
-  const tables = paquets.filter((p) => p.length).map((paquet) => {
-    const rang = (l: number) => `<tr>${paquet.map((c) => cellule(c, l, paquet)).join('')}</tr>`
-    const corps = repete ? lignes.slice(1) : lignes
-    return `<table style="width:${paquet.reduce((s, c) => s + large(c), 0)}px"><colgroup>${paquet.map((c) => `<col style="width:${large(c)}px">`).join('')}</colgroup>`
-      + (repete ? `<thead>${rang(1)}</thead>` : '') + `<tbody>${corps.map(rang).join('')}</tbody></table>`
+  const dessinsTries = [...(f.dessins ?? [])].sort((a, b2) => (a.plan ?? 0) - (b2.plan ?? 0))
+  const sections = d.pages.map((pg) => {
+    const rang = (l: number) => `<tr style="height:${haut(l)}px">${pg.colonnes.map((c) => cellule(c, l, pg.colonnes, pg.lignes)).join('')}</tr>`
+    const corps = d.repete && pg.lignePage === 0 ? pg.lignes.slice(1) : pg.lignes
+    const table = `<table style="width:${pg.colonnes.reduce((s, c) => s + large(c), 0)}px"><colgroup>${pg.colonnes.map((c) => `<col style="width:${large(c)}px">`).join('')}</colgroup>`
+      + (d.repete ? `<thead>${rang(1)}</thead>` : '') + `<tbody>${corps.map(rang).join('')}</tbody></table>`
+    const decalageCentre = o.centrer
+      ? Math.max(0, (d.utileLargeur - pg.colonnes.reduce((s, c) => s + large(c), 0) * d.echelle) / 2) : 0
+    const dessins = dessinsTries.flatMap((dessin) => {
+      if (!pg.colonnes.includes(dessin.colonne) || !pg.lignes.includes(dessin.ligne)) return []
+      const x = decalageCentre + (pg.colonnes.filter((c) => c < dessin.colonne).reduce((s, c) => s + large(c), 0) + dessin.dx) * d.echelle
+      const y = ((d.repete && pg.lignePage > 0 ? haut(1) : 0)
+        + pg.lignes.filter((l) => l < dessin.ligne).reduce((s, l) => s + haut(l), 0) + dessin.dy) * d.echelle
+      const style = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${(dessin.largeur * d.echelle).toFixed(1)}px;height:${(dessin.hauteur * d.echelle).toFixed(1)}px`
+      if (dessin.type === 'image') {
+        return dessin.image && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(dessin.image)
+          ? [`<img alt="" src="${dessin.image}" style="${style}">`] : []
+      }
+      return [`<div style="${style}">${svgForme(dessin)}</div>`]
+    }).join('')
+    const numero = texteNumeroPage(o, pg.numero, d.pages.length)
+    return `<section class="page" data-page="${pg.numero}"><div class="feuille">`
+      + `<div class="contenu" style="zoom:${d.echelle.toFixed(4)};${o.centrer ? 'margin:0 auto;width:fit-content' : ''}">${table}</div>`
+      + dessins
+      + (numero ? `<div class="numero" style="text-align:${o.numeroPosition === 'gauche' ? 'left' : o.numeroPosition === 'droite' ? 'right' : 'center'}">${esc(numero)}</div>` : '')
+      + '</div></section>'
   })
   const html = '<!doctype html><html lang="fr"><head><meta charset="utf-8">'
-    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'">'
-    + `<title>${esc(f.nom)}</title><style>@page{size:${o.format} ${o.orientation === 'paysage' ? 'landscape' : 'portrait'};margin:${marge}mm}`
+    + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">'
+    + `<title>${esc(f.nom)}</title><style>@page{size:${o.format} ${o.orientation === 'paysage' ? 'landscape' : 'portrait'};margin:${d.margeMm}mm}`
     + 'body{margin:0;font:10pt/1.25 Arial,sans-serif;color:#000;-webkit-print-color-adjust:exact;print-color-adjust:exact}'
-    + `table{border-collapse:collapse;table-layout:fixed;zoom:${echelle.toFixed(4)};${o.centrer ? 'margin:0 auto' : ''}}`
-    + `td{padding:2px 6px;height:22px;overflow-wrap:anywhere;white-space:pre-wrap;${o.quadrillage ? 'border:1px solid #c4c9ce' : ''}}`
-    + 'tr{break-inside:avoid}table+table{break-before:page}'
-    + `@media screen{html{background:#d5d9de;zoom:.6}body{background:#fff;width:${largeurMm}mm;min-height:${hauteurMm}mm;padding:${marge}mm;margin:16px auto;box-sizing:border-box}}`
-    + `</style></head><body>${tables.join('')}</body></html>`
-  return { html, echelle, vide: !cols.length || !lignes.length }
+    + 'table{border-collapse:collapse;table-layout:fixed}'
+    + `td{padding:1px 6px;box-sizing:border-box;overflow-wrap:anywhere;white-space:pre-wrap;${o.quadrillage ? 'border:1px solid #c4c9ce' : ''}}`
+    + 'tr{break-inside:avoid}'
+    // Hauteur minimale, jamais fixe : un texte plus long que prévu n'est pas coupé.
+    + `.feuille{position:relative;min-height:calc(${d.hauteurMm - 2 * d.margeMm}mm - 1px)}`
+    + '.numero{position:absolute;left:0;right:0;bottom:0;font-size:9pt;color:#444}'
+    + `@media print{.page{break-after:page}.page:last-child{break-after:auto}}`
+    + `@media screen{html{background:#d5d9de;zoom:.6}.page{background:#fff;width:${d.largeurMm}mm;min-height:${d.hauteurMm}mm;padding:${d.margeMm}mm;margin:16px auto;box-sizing:border-box;box-shadow:0 2px 10px rgba(0,0,0,.25)}}`
+    + `</style></head><body>${sections.join('')}</body></html>`
+  return { html, echelle: d.echelle, vide: d.vide, decoupage: d }
 }
 export { colonneLettres }
+
+// ── calcul en un clic : jamais une case qui se compte elle-même ──────────
+type Resultats = Map<string, ResultatCellule>
+export type CalculRapide = { erreur: string } | { formules: Array<{ c: number; l: number; f: string }> }
+const lecteur = (f: Feuille, res: Resultats) => {
+  const cellule = (c: number, l: number) => f.cellules[refTexte(c, l)]
+  return {
+    cellule,
+    nombre: (c: number, l: number): boolean =>
+      c >= 1 && l >= 1 && typeof res.get(`${f.nom}!${refTexte(c, l)}`)?.valeur === 'number',
+    vide: (c: number, l: number): boolean => {
+      const x = cellule(c, l)
+      return !x || (!x.f && !x.f_excel && !x.erreur && (x.v ?? '') === '')
+    },
+  }
+}
+const occupee = (c: number, l: number) => ({ erreur: `La case ${refTexte(c, l)} est déjà remplie : choisis une case vide pour le résultat.` })
+
+/** Somme, moyenne… de la sélection, sinon des nombres au-dessus, sinon à
+ *  gauche. null : aucun nombre trouvé, à l'utilisateur de montrer les cases. */
+export function calculRapide(f: Feuille, res: Resultats, p: Plage, fonction: string): CalculRapide | null {
+  const { cellule, nombre, vide } = lecteur(f, res)
+  const formule = (q: Plage) => `${fonction}(${textePlage(q)})`
+  if (p.c1 !== p.c2 || p.l1 !== p.l2) {
+    // Une seule ligne : résultat à droite. Sinon un résultat sous chaque colonne.
+    const enLigne = p.l1 === p.l2
+    const series = enLigne ? [p] : Array.from({ length: p.c2 - p.c1 + 1 }, (_, i) => ({ ...p, c1: p.c1 + i, c2: p.c1 + i }))
+    const utiles = series.filter((q) => {
+      for (let l = q.l1; l <= q.l2; l++) for (let c = q.c1; c <= q.c2; c++) if (nombre(c, l)) return true
+      return false
+    })
+    if (!utiles.length) return { erreur: 'Aucun nombre dans les cases choisies.' }
+    // Dernière case vide partout : elle attend le résultat, comme dans Excel.
+    const place = utiles.every((q) => vide(q.c2, q.l2)) ? 0 : 1
+    const formules = []
+    for (const q of utiles) {
+      const c = q.c2 + (enLigne ? place : 0), l = q.l2 + (enLigne ? 0 : place)
+      if (!vide(c, l)) return occupee(c, l)
+      formules.push({ c, l, f: formule(enLigne ? { ...q, c2: c - 1 } : { ...q, l2: l - 1 }) })
+    }
+    return { formules }
+  }
+  const c = p.c1
+  let l = p.l1
+  const refaire = /^(SOMME|MOYENNE|NB|MAX|MIN)\([^()]*\)$/i.test(cellule(c, l)?.f ?? '')
+  if (!vide(c, l) && !refaire) {
+    if (!nombre(c, l)) return occupee(c, l)
+    // Posé sur un nombre : on ne l'efface pas, le résultat va sous la série.
+    while (nombre(c, l)) l++
+    if (!vide(c, l)) return occupee(c, l)
+  }
+  let haut = l
+  while (nombre(c, haut - 1)) haut--
+  if (haut < l) return { formules: [{ c, l, f: formule({ c1: c, c2: c, l1: haut, l2: l - 1 }) }] }
+  let gauche = c
+  while (nombre(gauche - 1, l)) gauche--
+  return gauche < c ? { formules: [{ c, l, f: formule({ c1: gauche, c2: c - 1, l1: l, l2: l }) }] } : null
+}
+
+/** TVA ou remise sur un montant : la case choisie, sinon au-dessus, sinon à gauche. */
+export function calculSurMontant(
+  f: Feuille, res: Resultats, c: number, l: number, formule: (ref: string) => string,
+): CalculRapide {
+  const { nombre, vide } = lecteur(f, res)
+  if (nombre(c, l)) {
+    const cible = [{ c, l: l + 1 }, { c: c + 1, l }].find((x) => vide(x.c, x.l))
+    return cible ? { formules: [{ ...cible, f: formule(refTexte(c, l)) }] } : occupee(c, l + 1)
+  }
+  if (!vide(c, l)) return occupee(c, l)
+  const base = [{ c, l: l - 1 }, { c: c - 1, l }].find((x) => nombre(x.c, x.l))
+  return base
+    ? { formules: [{ c, l, f: formule(refTexte(base.c, base.l)) }] }
+    : { erreur: 'Aucun montant au-dessus ni à gauche. Choisis d’abord la case du montant.' }
+}
+
+/** Parenthèses oubliées à la fin d'une formule, refermées comme dans Excel. */
+export function fermerParentheses(texte: string): string {
+  if (!texte.startsWith('=')) return texte
+  const sansTextes = texte.replace(/"[^"]*"/g, '')
+  if (sansTextes.includes('"')) return texte
+  const manque = sansTextes.split('(').length - sansTextes.split(')').length
+  return manque > 0 ? texte + ')'.repeat(manque) : texte
+}

@@ -7,6 +7,7 @@ import { useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { SessionInfo } from '../wails'
 import logo from '../assets/logo-marexgen.png'
+import logoSombre from '../assets/logo-marexgen-sombre.png'
 import type { Panneau } from '../Chat'
 import type { PageMenu } from '../navigation'
 import AvatarMenu from './AvatarMenu'
@@ -213,7 +214,8 @@ export default function Sidebar({
       >
         «
       </button>
-      <img src={logo} alt="Logo MarexGen" className="logo-colonne" />
+      <img src={logo} alt="Logo MarexGen" className="logo-colonne logo-clair" />
+      <img src={logoSombre} alt="" aria-hidden="true" className="logo-colonne logo-sombre" />
       <nav>
         <button
           type="button"

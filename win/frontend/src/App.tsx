@@ -12,6 +12,9 @@ import Chat from './Chat'
 import type { DepotFichiers, ModeFenetre } from './Chat'
 import { app, souscrire, surDepotFichiers } from './wails'
 import { AVIS_SANS_CHEMIN, suivreGlisser, type SuiviGlisser } from './depot'
+import { themeAmorce } from './parametres'
+import { RondChargement } from './Chargement'
+import { avecDelai } from './delai'
 
 const CLE_CONNECTE = 'marexgen:connecte'
 
@@ -119,8 +122,7 @@ export default function App() {
   useEffect(() => {
     if (!reprise) return
     let vivant = true
-    app
-      .SessionRetenue()
+    avecDelai(app.SessionRetenue())
       .then((ok) => {
         if (vivant && ok) {
           setConnecte(true)
@@ -141,8 +143,7 @@ export default function App() {
     // Rejet (pont injoignable) → Login, dont l'erreur inline est prévue.
     if (reprise || connecte) return
     let vivant = true
-    app
-      .CoffreExiste()
+    avecDelai(app.CoffreExiste())
       .then((existe) => {
         if (vivant) setSansCoffre(!existe)
       })
@@ -157,9 +158,9 @@ export default function App() {
   if (!connecte) {
     if (sansCoffre === null) {
       return (
-        <div className="ecran-login" data-theme="sombre">
+        <div className="ecran-login" data-theme={themeAmorce()}>
           <div className="carte-login">
-            <p className="sous-titre-login">Chargement…</p>
+            <RondChargement texte="Chargement…" />
           </div>
         </div>
       )

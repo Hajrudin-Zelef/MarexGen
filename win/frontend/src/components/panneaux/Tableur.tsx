@@ -24,17 +24,21 @@ import {
   versTSV,
   type Cellule,
   type Classeur,
+  type Dessin,
   type Feuille,
+  type FormeDessin,
   type StyleCellule,
 } from '../../tableur'
 import {
-  appliquerBordure, bornes, casesDependantes, casesUtilisees, CATALOGUE, CHOIX_BORDURES, cotes, cssBord,
-  dansPlage as estDansPlage, formuleAssistee, insererRetirer, lignesEnDouble, lignesFiltrees, listeDe, pageImpression,
-  MARGES_MM, POLICES, separerColonne, TAILLES, textePlage, TOUTES_FONCTIONS, valeursColonne, verifier,
-  type Plage, type Probleme,
+  analyserImage, appliquerBordure, bordsPage, bornes, calculRapide, calculSurMontant, casesDependantes, casesUtilisees,
+  CATALOGUE, CHOIX_BORDURES, cotes, cssBord, dansPlage as estDansPlage, decouperPages, fermerParentheses, FORMES,
+  FORMES_FERMEES, formuleAssistee, insererRetirer, lignesEnDouble, lignesFiltrees, listeDe, normaliserPage, pageImpression,
+  MARGES_MM, POLICES, separerColonne, svgForme, TAILLES, textePlage, TOUTES_FONCTIONS, valeursColonne, verifier,
+  type CalculRapide, type Plage, type Probleme,
 } from '../../tableurOutils'
 import {
-  AssistantFonction, Choix, ColonneSam, Deroulant, FenetreImpression, Icone, IconeBordure, PaletteCouleurs, PanneauVerification,
+  AssistantFonction, Choix, ColonneSam, Deroulant, FenetreImpression, Icone, IconeBordure, PaletteCouleurs,
+  PanneauVerification, ReglagesEchelle,
   type EtatFonction, type EtatSam,
 } from './TableurPanneaux'
 import IconeFichier from '../IconeFichier'
@@ -63,7 +67,12 @@ const LARGEUR_ENTETE = 46
 const ID_BROUILLON = 'volet-tableur'
 
 function cloner<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T
+  // Les textes sont partagés, pas recopiés : 100 annulations avec des images
+  // ne remplissent pas la mémoire.
+  if (Array.isArray(v)) return v.map(cloner) as T
+  if (v && typeof v === 'object')
+    return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([c, x]) => [c, cloner(x)])) as T
+  return v
 }
 
 function lireListe(cle: string, defaut: string[]): string[] {
@@ -201,11 +210,48 @@ export default function Tableur({
   const remplissage = useRef<Pos | null>(null)
   const selectionGlissee = useRef(false)
   const editionRef = useRef<{ pos: Pos; texte: string } | null>(null)
+  // Formule en cours : cliquer ou glisser sur des cases y écrit leur nom.
+  const pointage = useRef<{ avant: string; apres: string; ancre: Pos; champ: HTMLInputElement | null } | null>(null)
   const majEdition = (e: { pos: Pos; texte: string } | null) => {
+    pointage.current = null
     editionRef.current = e
     setEdition(e)
   }
+  const pointer = (cible: Pos) => {
+    const p = pointage.current, e = editionRef.current
+    if (!p || !e) return
+    const ref = textePlage({
+      c1: Math.min(p.ancre.c, cible.c), c2: Math.max(p.ancre.c, cible.c),
+      l1: Math.min(p.ancre.l, cible.l), l2: Math.max(p.ancre.l, cible.l),
+    })
+    majEdition({ pos: e.pos, texte: p.avant + ref + p.apres })
+    pointage.current = p
+    // Le curseur reste juste après le nom de la case, pour continuer à taper.
+    const place = p.avant.length + ref.length
+    requestAnimationFrame(() => { if (p.champ?.isConnected) p.champ.setSelectionRange(place, place) })
+  }
+  /** Vrai si le clic sur la case sert à la formule en cours. */
+  const commencerPointage = (pos: Pos): boolean => {
+    const e = editionRef.current
+    if (!e?.texte.startsWith('=')) return false
+    const actif = document.activeElement
+    const champ = actif instanceof HTMLInputElement && actif.value === e.texte ? actif : null
+    const place = champ?.selectionStart ?? e.texte.length
+    const p = pointage.current ?? { avant: e.texte.slice(0, place), apres: e.texte.slice(place), champ }
+    if (!pointage.current && !/[=+\-*/^&(;:<>]\s*$/.test(p.avant)) return false
+    pointage.current = { ...p, ancre: pos }
+    pointer(pos)
+    return true
+  }
   const [cibleRemplissage, setCibleRemplissage] = useState<Pos | null>(null)
+  // Lot 18-2 E : limites de page (cochées par défaut), dessin sélectionné.
+  const [limitesPage, setLimitesPage] = useState(() => {
+    try { return localStorage.getItem('marexgen:tableur-limites') !== '0' } catch { return true }
+  })
+  const [dessinSel, setDessinSel] = useState<string | null>(null)
+  const [dessinApercu, setDessinApercu] = useState<Dessin | null>(null)
+  const [texteDessin, setTexteDessin] = useState('')
+  const fichierImageRef = useRef<HTMLInputElement>(null)
 
   const feuille = classeur.feuilles[classeur.feuilleActive] ?? classeur.feuilles[0]!
   const resultats = useMemo(() => calculer(classeur), [classeur])
@@ -256,6 +302,21 @@ export default function Tableur({
     return pos
   }, [lignesVisibles, hauteursAuto, zoom])
   const rangLigne = useMemo(() => new Map(lignesVisibles.map((l, i) => [l, i])), [lignesVisibles])
+  // Découpage en pages : recalculé quand la feuille change, jamais au
+  // défilement (defil n'est pas une dépendance) — même fonction que
+  // l'aperçu, l'impression et le PDF.
+  const decoupage = useMemo(
+    () => decouperPages(feuille, resultats, feuille.page ?? {}, {
+      largeurDefaut: LARGEUR_DEFAUT, visibles: new Set(lignesVisibles), hauteurs: hauteursAuto,
+    }),
+    [feuille, resultats, lignesVisibles, hauteursAuto],
+  )
+  const bords = useMemo(
+    () => bordsPage(feuille, decoupage, nbColonnes, lignesVisibles, LARGEUR_DEFAUT),
+    [feuille, decoupage, nbColonnes, lignesVisibles],
+  )
+  const dessinChoisi = (feuille.dessins ?? []).find((d) => d.id === dessinSel) ?? null
+  useEffect(() => { setTexteDessin(dessinChoisi?.texte ?? '') }, [dessinSel]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const plage = {
     c1: Math.min(ancre.c, sel.c),
@@ -415,7 +476,8 @@ export default function Tableur({
   const validerEdition = (deplacer?: Pos) => {
     // Entrée puis blur ne doivent valider qu'une fois (historique propre).
     if (!editionRef.current) return
-    const { pos, texte } = editionRef.current
+    const { pos } = editionRef.current
+    const texte = fermerParentheses(editionRef.current.texte)
     editionRef.current = null
     const permis = listeDe(feuille, pos.c, pos.l)
     if (permis && texte.trim() && !texte.startsWith('=') && !permis.includes(texte.trim())) {
@@ -453,8 +515,145 @@ export default function Tableur({
     })
   }
 
+  // ── dessins (images et formes, lot 18-2 E) ───────────────────────────
+  const majDessin = (id: string, partiel: Partial<Dessin>) =>
+    majFeuille((f) => ({ ...f, dessins: (f.dessins ?? []).map((d) => (d.id === id ? { ...d, ...partiel } : d)) }))
+  const supprimerDessin = (id: string) => {
+    majFeuille((f) => ({ ...f, dessins: (f.dessins ?? []).filter((d) => d.id !== id) }))
+    setDessinSel(null)
+  }
+  const planDessin = (id: string, sens: 1 | -1) => majFeuille((f) => {
+    const dessins = [...(f.dessins ?? [])].sort((a, b) => (a.plan ?? 0) - (b.plan ?? 0))
+    const i = dessins.findIndex((d) => d.id === id)
+    const j = i + sens
+    if (i < 0 || j < 0 || j >= dessins.length) return f
+    ;[dessins[i], dessins[j]] = [dessins[j]!, dessins[i]!]
+    return { ...f, dessins: dessins.map((d, k) => ({ ...d, plan: k })) }
+  })
+  const nouvelIdDessin = () => `d${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
+  const insererForme = (forme: FormeDessin) => {
+    if (verrouillee()) return
+    const trait = forme === 'ligne' || forme === 'fleche' || forme === 'fleche-double'
+    const dessin: Dessin = {
+      id: nouvelIdDessin(), type: 'forme', forme, colonne: sel.c, ligne: sel.l, dx: 6, dy: 6,
+      largeur: trait ? 180 : 170, hauteur: trait ? 28 : forme.startsWith('fleche-') && (forme === 'fleche-haut' || forme === 'fleche-bas') ? 130 : 100,
+      fond: trait ? undefined : '#dbe2ec', trait: '#46648c', epaisseur: 1.5,
+      plan: (feuille.dessins ?? []).length,
+    }
+    majFeuille((f) => ({ ...f, dessins: [...(f.dessins ?? []), dessin] }))
+    setDessinSel(dessin.id)
+  }
+  const insererImage = async (fichier: File) => {
+    if (verrouillee()) return
+    if (fichier.size > 5 * 1024 * 1024) return setMessage('Image trop grande : 5 Mo au plus.')
+    const octets = new Uint8Array(await fichier.arrayBuffer())
+    const info = analyserImage(octets)
+    if (!info) return setMessage('Image refusée : PNG ou JPEG seulement (pas de SVG ni d’adresse web), et le contenu doit être une vraie image.')
+    // Grande photo réduite, et toute photo JPEG réécrite : elle est posée dans
+    // le bon sens (téléphone tourné) et sans ses données cachées (lieu, appareil).
+    let image = ''
+    let taille = { largeur: info.largeur, hauteur: info.hauteur }
+    const maxDim = 1200
+    if (info.format === 'jpeg' || Math.max(info.largeur, info.hauteur) > maxDim) {
+      const url = URL.createObjectURL(fichier)
+      try {
+        const img = new Image()
+        await new Promise<void>((ok, ko) => { img.onload = () => ok(); img.onerror = () => ko(new Error('image')); img.src = url })
+        // Taille une fois la photo redressée, pas celle écrite dans le fichier.
+        const ratio = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight))
+        const toile = document.createElement('canvas')
+        toile.width = Math.max(1, Math.round(img.naturalWidth * ratio)); toile.height = Math.max(1, Math.round(img.naturalHeight * ratio))
+        toile.getContext('2d')!.drawImage(img, 0, 0, toile.width, toile.height)
+        image = toile.toDataURL(info.format === 'jpeg' ? 'image/jpeg' : 'image/png', 0.85)
+        taille = { largeur: toile.width, hauteur: toile.height }
+      } catch {
+        return setMessage('Image illisible : le fichier est abîmé.')
+      } finally { URL.revokeObjectURL(url) }
+    }
+    if (!image) {
+      let binaire = ''
+      octets.forEach((o) => { binaire += String.fromCharCode(o) })
+      image = `data:image/${info.format};base64,${btoa(binaire)}`
+    }
+    const ratio = taille.hauteur / taille.largeur
+    const largeur = Math.min(360, Math.max(80, taille.largeur))
+    const dessin: Dessin = {
+      id: nouvelIdDessin(), type: 'image', image, formatImage: info.format,
+      colonne: sel.c, ligne: sel.l, dx: 6, dy: 6, largeur, hauteur: Math.round(largeur * ratio),
+      plan: (feuille.dessins ?? []).length,
+    }
+    majFeuille((f) => ({ ...f, dessins: [...(f.dessins ?? []), dessin] }))
+    setDessinSel(dessin.id)
+    setMessage('Image posée. Glisse-la, redimensionne-la par le coin, Suppr pour l’enlever.')
+  }
+  // Position libre (px surface) → ancrage case + décalage, pour que le
+  // dessin suive ses lignes et colonnes.
+  const ancrerDessin = (x: number, y: number): Pick<Dessin, 'colonne' | 'ligne' | 'dx' | 'dy'> => {
+    const gx = Math.max(0, x - LARGEUR_ENTETE), gy = Math.max(0, y - hauteur)
+    let c = 1
+    while (c < nbColonnes && positionsCol[c]! <= gx) c++
+    let rang = 0
+    while (rang < lignesVisibles.length - 1 && positionsLigne[rang + 1]! <= gy) rang++
+    return {
+      colonne: c, ligne: lignesVisibles[rang] ?? 1,
+      dx: Math.round((gx - positionsCol[c - 1]!) / zoom), dy: Math.round((gy - positionsLigne[rang]!) / zoom),
+    }
+  }
+  const glisserDessin = (e: React.MouseEvent, dessin: Dessin, mode: 'deplacer' | 'redimensionner') => {
+    e.stopPropagation()
+    e.preventDefault()
+    // Formule en cours de saisie : le clic sur un dessin ne doit ni la
+    // valider, ni l'annuler, ni voler le focus (précaution lot 18-2 E).
+    if (edition) return
+    setDessinSel(dessin.id)
+    grilleRef.current?.focus()
+    if (feuille.protegee) { verrouillee(); return }
+    const departX = e.clientX, departY = e.clientY
+    const ratio = dessin.hauteur / Math.max(1, dessin.largeur)
+    let apercu = dessin
+    const bouger = (ev: MouseEvent) => {
+      const dcx = (ev.clientX - departX) / zoom, dcy = (ev.clientY - departY) / zoom
+      if (mode === 'deplacer') {
+        const x = LARGEUR_ENTETE + positionsCol[dessin.colonne - 1]! + (dessin.dx + dcx) * zoom
+        const rang = rangLigne.get(dessin.ligne) ?? 0
+        const y = hauteur + positionsLigne[rang]! + (dessin.dy + dcy) * zoom
+        apercu = { ...dessin, ...ancrerDessin(x, y) }
+      } else {
+        const largeur = Math.max(24, Math.round(dessin.largeur + dcx))
+        apercu = { ...dessin, largeur, hauteur: Math.max(16, Math.round(largeur * ratio)) }
+      }
+      setDessinApercu(apercu)
+    }
+    const finir = () => {
+      window.removeEventListener('mousemove', bouger)
+      window.removeEventListener('mouseup', finir)
+      setDessinApercu(null)
+      if (JSON.stringify(apercu) !== JSON.stringify(dessin)) majDessin(dessin.id, apercu)
+    }
+    window.addEventListener('mousemove', bouger)
+    window.addEventListener('mouseup', finir)
+  }
+
   const surTouche = (e: React.KeyboardEvent) => {
     if (edition) return
+    // Dessin sélectionné : flèches déplacent, Suppr enlève, Échap désélectionne.
+    if (dessinChoisi && !(e.ctrlKey || e.metaKey)) {
+      const pas = e.shiftKey ? 10 : 1
+      const deplacements: Record<string, [number, number]> = {
+        ArrowLeft: [-pas, 0], ArrowRight: [pas, 0], ArrowUp: [0, -pas], ArrowDown: [0, pas],
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') { supprimerDessin(dessinChoisi.id); e.preventDefault(); return }
+      if (e.key === 'Escape') { setDessinSel(null); e.preventDefault(); return }
+      const dep = deplacements[e.key]
+      if (dep) {
+        const rang = rangLigne.get(dessinChoisi.ligne) ?? 0
+        const x = LARGEUR_ENTETE + positionsCol[dessinChoisi.colonne - 1]! + (dessinChoisi.dx + dep[0]) * zoom
+        const y = hauteur + positionsLigne[rang]! + (dessinChoisi.dy + dep[1]) * zoom
+        majDessin(dessinChoisi.id, ancrerDessin(x, y))
+        e.preventDefault()
+        return
+      }
+    }
     const bouger = (dc: number, dl: number, etendre = false) => {
       const cible = {
         c: Math.max(1, Math.min(nbColonnes, sel.c + dc)),
@@ -548,20 +747,31 @@ export default function Tableur({
     setAncre(ciblePos)
   }
 
-  const sommeAutomatique = (fonction = 'SOMME') => {
-    // Plage contiguë de nombres au-dessus, sinon la sélection.
-    let debut = sel.l - 1
-    while (debut >= 1) {
-      const r = resultats.get(`${feuille.nom}!${refTexte(sel.c, debut)}`)
-      if (typeof r?.valeur !== 'number') break
-      debut--
-    }
-    const formule =
-      debut < sel.l - 1
-        ? `=${fonction}(${refTexte(sel.c, debut + 1)}:${refTexte(sel.c, sel.l - 1)})`
-        : `=${fonction}(${refTexte(plage.c1, plage.l1)}:${refTexte(plage.c2, plage.l2)})`
-    majEdition({ pos: sel, texte: formule })
+  const ecrireCalcul = (calcul: CalculRapide) => {
+    if (verrouillee()) return
+    if ('erreur' in calcul) { setMessage(calcul.erreur); return }
+    majFeuille((f) => {
+      for (const { c, l, f: formule } of calcul.formules) {
+        const ref = refTexte(c, l), avant = f.cellules[ref]
+        f.cellules[ref] = { f: formule, ...(avant?.style && { style: avant.style }), ...(avant?.note && { note: avant.note }) }
+      }
+      return f
+    })
+    majEdition(null)
+    const { c, l } = calcul.formules[0]!
+    setSel({ c, l })
+    setAncre({ c, l })
+    setMessage(calcul.formules.map((x) => `${refTexte(x.c, x.l)} = ${x.f}`).slice(0, 4).join(', ') + '.')
   }
+  const sommeAutomatique = (fonction = 'SOMME') => {
+    const calcul = calculRapide(feuille, resultats, plage, fonction)
+    if (calcul) { ecrireCalcul(calcul); return }
+    if (verrouillee()) return
+    majEdition({ pos: sel, texte: `=${fonction}(` })
+    setMessage('Clique ou glisse sur les cases à calculer, puis appuie sur Entrée.')
+  }
+  const calculerSurMontant = (formule: (ref: string) => string) =>
+    ecrireCalcul(calculSurMontant(feuille, resultats, sel.c, sel.l, formule))
 
   // ── fichiers ─────────────────────────────────────────────────────────
   const classeurPourFichier = (): Classeur => {
@@ -579,18 +789,31 @@ export default function Tableur({
     return copie
   }
   const enregistrer = async (format: 'xlsx' | 'csv' | 'pdf', pageForcee?: { html: string; marge: number }) => {
+    // Dessin Excel non affichable : signalé AVANT l'enregistrement, jamais
+    // perdu en silence.
+    const inconnus = classeur.feuilles.flatMap((f) => (f.dessinsInconnus ?? []).map((x) => `${f.nom} : ${x}`))
+    let confirmerDessinsInconnus = false
+    if (format === 'xlsx' && inconnus.length) {
+      if (!window.confirm(`Ce classeur contient des dessins que MarexGen ne sait pas afficher :\n${inconnus.join('\n')}\nIls ne seront pas dans le fichier enregistré. Continuer quand même ?`)) return
+      confirmerDessinsInconnus = true
+    }
     setOccupe(true)
     const commande =
       format === 'xlsx' ? 'enregistrer' : format === 'csv' ? 'csv-ecrire' : 'exporter-pdf'
-    // PDF : la page de l'aperçu d'impression, donc le même rendu.
+    // PDF : la page de l'aperçu d'impression, donc le même découpage,
+    // avec le même papier et la même orientation.
+    const pageNorm = normaliserPage(feuille.page ?? {})
     const pdf = format === 'pdf'
-      ? { html: apercuImpression(false).html, marge: MARGES_MM[feuille.page?.marges ?? 'normales'], ...pageForcee }
+      ? {
+          html: apercuImpression(false).html, marge: MARGES_MM[pageNorm.marges],
+          format: pageNorm.format, orientation: pageNorm.orientation, ...pageForcee,
+        }
       : {}
-    let r = await app.TableurOutil(commande, { nom, classeur: classeurPourFichier(), ...pdf })
+    let r = await app.TableurOutil(commande, { nom, classeur: classeurPourFichier(), confirmerDessinsInconnus, ...pdf })
     if (r.erreur && /existe|écraser/i.test(String(r.erreur))) {
       if (window.confirm(`${r.erreur}\nÉcraser le fichier existant ?`))
         r = await app.TableurOutil(commande, {
-          nom, classeur: classeurPourFichier(), ...pdf, ecraser: true,
+          nom, classeur: classeurPourFichier(), confirmerDessinsInconnus, ...pdf, ecraser: true,
         })
     }
     setOccupe(false)
@@ -864,14 +1087,19 @@ export default function Tableur({
         }
         onMouseDown={(e) => {
           if (remplissage.current) return
+          setDessinSel(null)
           const pos = { c, l }
+          const e0 = editionRef.current
+          if (e0?.pos.c === c && e0.pos.l === l) return // clic dans la case en cours de saisie
+          if (commencerPointage(pos)) { e.preventDefault(); return }
           setSel(pos)
           if (!e.shiftKey) setAncre(pos)
           selectionGlissee.current = true
           grilleRef.current?.focus()
         }}
-        onMouseEnter={() => {
+        onMouseEnter={(e) => {
           if (remplissage.current) setCibleRemplissage({ c, l })
+          else if (pointage.current && e.buttons === 1) pointer({ c, l })
           else if (selectionGlissee.current) setSel({ c, l })
         }}
         onDoubleClick={() => majEdition({ pos: { c, l }, texte: texteCellule({ c, l }) })}
@@ -879,7 +1107,8 @@ export default function Tableur({
         {edition && edition.pos.c === c && edition.pos.l === l ? (
           <input
             aria-label={`Éditer ${ref}`}
-            autoFocus
+            // Saisie dans la barre de formule : elle garde le clavier.
+            autoFocus={document.activeElement?.getAttribute('aria-label') !== 'Barre de formule'}
             value={edition.texte}
             onChange={(e) => majEdition({ pos: edition.pos, texte: e.target.value })}
             onKeyDown={(e) => {
@@ -1021,9 +1250,24 @@ export default function Tableur({
     setReperes(liste)
     setMessage(liste.length ? `${liste.length} repère(s) affiché(s) : ${liste.slice(0, 8).map(textePlage).join(', ')}.` : rien)
   }
-  const reglerPage = (page: NonNullable<Feuille['page']>) => majFeuille((f) => ({ ...f, page }), true)
+  const reglerPage = (page: NonNullable<Feuille['page']>) => majFeuille((f) => ({ ...f, page }))
+  // Un saut n'a de sens que sur un axe en Automatique : on y passe, à l'échelle
+  // actuelle, au lieu de poser un saut qui ne ferait rien.
+  const ajouterSaut = (axe: 'ligne' | 'colonne') => {
+    if (verrouillee()) return
+    const o = decoupage.page, cle = axe === 'ligne' ? 'sautsLignes' : 'sautsColonnes', n = axe === 'ligne' ? sel.l : sel.c
+    const bloque = axe === 'ligne' ? o.hauteurPages > 0 : o.largeurPages > 0
+    const autre = axe === 'ligne' ? o.largeurPages : o.hauteurPages
+    reglerPage({
+      ...feuille.page, ajuster: undefined, largeurPages: o.largeurPages, hauteurPages: o.hauteurPages, echelle: o.echelle,
+      ...(bloque && (axe === 'ligne' ? { hauteurPages: 0 } : { largeurPages: 0 })),
+      ...(bloque && !autre && { echelle: Math.max(10, Math.floor(decoupage.echelle * 100)) }),
+      [cle]: [...new Set([...(feuille.page?.[cle] ?? []), n])].sort((a, b) => a - b),
+    })
+    if (bloque) setMessage(`${axe === 'ligne' ? 'Hauteur' : 'Largeur'} passe en Automatique pour que le saut s’applique.`)
+  }
   const apercuImpression = (selection: boolean) =>
-    pageImpression(feuille, resultats, feuille.page ?? {}, LARGEUR_DEFAUT, new Set(lignesVisibles), selection ? plage : undefined)
+    pageImpression(feuille, resultats, feuille.page ?? {}, LARGEUR_DEFAUT, new Set(lignesVisibles), selection ? plage : undefined, hauteursAuto)
   const allerCase = (nomFeuille: string, ref: string) => {
     const i = classeur.feuilles.findIndex((f) => f.nom === nomFeuille)
     const r = analyserRef(ref)
@@ -1215,13 +1459,13 @@ export default function Tableur({
             aria-pressed={st?.format === 'pourcentage'} onClick={() => styler({ format: 'pourcentage' })}>%</button>
         </div></div> },
       { nom: 'Calcul', largeur: 253, largeurCompacte: 153, contenu: <div className="ruban-ligne">
-        {Grand({ libelle: 'Somme automatique', icone: 'somme', aide: 'Additionner les nombres juste au-dessus de la case', clic: () => sommeAutomatique() })}
+        {Grand({ libelle: 'Somme automatique', icone: 'somme', aide: 'Additionner les cases choisies, sinon les nombres au-dessus ou à gauche', clic: () => sommeAutomatique() })}
         <div className="ruban-pile">
           <span className="ruban-ligne ruban-tva-ligne">
-            <button type="button" className="ruban-petit ruban-tva" title="Calculer la TVA sur le montant juste au-dessus" aria-label="TVA"
-              onClick={() => majEdition({ pos: sel, texte: `=${refTexte(sel.c, Math.max(1, sel.l - 1))}*${String(tvaPct).replace('.', ',')}%` })}>TVA</button>
+            <button type="button" className="ruban-petit ruban-tva" title="Calculer la TVA du montant choisi, sinon de celui au-dessus ou à gauche" aria-label="TVA"
+              onClick={() => calculerSurMontant((ref) => `${ref}*${String(tvaPct).replace('.', ',')}%`)}>TVA</button>
             <label className="ruban-taux" title="Taux de TVA en pourcentage">Taux <input type="number" aria-label="Taux de TVA en pourcentage" value={tvaPct} min={0} onChange={(e) => setTvaPct(Number(e.target.value) || 0)} /> %</label></span>
-          {Petit({ libelle: 'Remise', icone: 'remise', aide: 'Enlever un pourcentage au montant juste au-dessus', clic: () => { const pct = window.prompt('Remise en pourcentage ?', '10'); if (pct !== null) majEdition({ pos: sel, texte: `=${refTexte(sel.c, Math.max(1, sel.l - 1))}*(1-${String(Number(pct.replace(',', '.')) || 0).replace('.', ',')}%)` }) } })}
+          {Petit({ libelle: 'Remise', icone: 'remise', aide: 'Enlever un pourcentage au montant choisi, sinon à celui au-dessus ou à gauche', clic: () => { const pct = window.prompt('Remise en pourcentage ?', '10'); if (pct !== null) calculerSurMontant((ref) => `${ref}*(1-${String(Number(pct.replace(',', '.')) || 0).replace('.', ',')}%)`) } })}
         </div></div> },
       { nom: 'Devis', largeur: 98, largeurCompacte: 53, contenu: Grand({ libelle: 'Créer un devis', icone: 'devis', aide: 'Transformer les lignes choisies en devis', clic: () => setDevisOuvert(true) }) },
       { nom: 'SAM', largeur: 98, largeurCompacte: 53, contenu: Grand({ libelle: 'Demander à SAM', icone: 'sam', aide: 'Ouvrir la colonne d’aide : SAM voit la case choisie', clic: () => setColonneSam((o) => !o), actif: colonneSam }) },
@@ -1241,6 +1485,50 @@ export default function Tableur({
           { libelle: 'Colonne vers la gauche', icone: 'gaucheF', aide: 'Échanger avec la colonne de gauche', clic: () => deplacerAxe('colonne', -1) },
           { libelle: 'Colonne vers la droite', icone: 'droiteF', aide: 'Échanger avec la colonne de droite', clic: () => deplacerAxe('colonne', 1) },
         ])}</div> },
+      { nom: 'Dessins', largeur: 230, largeurCompacte: 160, contenu: <div className="ruban-ligne">
+        {Grand({ libelle: 'Image', icone: 'image', aide: 'Poser une image PNG ou JPEG de ton PC (5 Mo au plus) dans la case choisie', clic: () => { if (!verrouillee()) fichierImageRef.current?.click() } })}
+        <Deroulant libelle="Formes" classe="ruban-grand" bouton={grandMenu('forme', 'Formes')} aide="Poser une forme dans la case choisie">
+          {(fermer) => FORMES.map((famille) => (
+            <div key={famille.famille}>
+              <span className="palette-titre">{famille.famille}</span>
+              {famille.formes.map(([id, libelle]) => (
+                <Choix key={id} libelle={libelle}
+                  icone={<span className="forme-apercu" dangerouslySetInnerHTML={{ __html: svgForme({ id: 'x', type: 'forme', forme: id, colonne: 1, ligne: 1, dx: 0, dy: 0, largeur: 36, hauteur: 22, fond: '#dbe2ec', trait: '#46648c', epaisseur: 1.5 }) }} />}
+                  clic={() => { fermer(); insererForme(id) }} />
+              ))}
+            </div>
+          ))}
+        </Deroulant></div> },
+      ...(dessinChoisi ? [{
+        nom: dessinChoisi.type === 'image' ? 'Image choisie' : 'Forme choisie', largeur: 430, largeurCompacte: 220,
+        contenu: <div className="ruban-ligne dessin-reglages">
+          {dessinChoisi.type === 'forme' && <>
+            <Deroulant libelle="Fond de la forme" bouton={petitMenu('forme', 'Fond')} aide="Couleur de fond, ou aucun fond">
+              {(fermer) => <PaletteCouleurs aucun="Aucun fond" choisir={(c) => { fermer(); majDessin(dessinChoisi.id, { fond: c }) }} />}
+            </Deroulant>
+            <label className="ruban-choix">Trait
+              <input type="color" aria-label="Couleur du trait de la forme" value={dessinChoisi.trait ?? '#46648c'}
+                onChange={(e) => majDessin(dessinChoisi.id, { trait: e.target.value })} /></label>
+            <label className="ruban-choix">Épaisseur
+              <select aria-label="Épaisseur du trait" value={dessinChoisi.epaisseur ?? 1.5}
+                onChange={(e) => majDessin(dessinChoisi.id, { epaisseur: Number(e.target.value) })}>
+                {[1, 1.5, 2.5, 4].map((n) => <option key={n} value={n}>{String(n).replace('.', ',')}</option>)}
+              </select></label>
+            {dessinChoisi.forme && FORMES_FERMEES.includes(dessinChoisi.forme) && (
+              <label className="ruban-choix">Texte dans la forme
+                <input aria-label="Texte dans la forme" value={texteDessin} placeholder="Écris ici…"
+                  onChange={(e) => setTexteDessin(e.target.value)}
+                  onBlur={() => { if (texteDessin !== (dessinChoisi.texte ?? '')) majDessin(dessinChoisi.id, { texte: texteDessin }) }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} /></label>
+            )}
+          </>}
+          <div className="ruban-pile">
+            {Petit({ libelle: 'Premier plan', icone: 'premierPlan', aide: 'Mettre devant les autres dessins', clic: () => planDessin(dessinChoisi.id, 1) })}
+            {Petit({ libelle: 'Arrière-plan', icone: 'arrierePlan', aide: 'Mettre derrière les autres dessins', clic: () => planDessin(dessinChoisi.id, -1) })}
+          </div>
+          {Petit({ libelle: 'Supprimer le dessin', icone: 'effacer', aide: 'Enlever le dessin choisi (Annuler le fait revenir)', clic: () => supprimerDessin(dessinChoisi.id) })}
+        </div>,
+      }] : []),
     ],
     'Mise en page': [
       { nom: 'Page', largeur: 262, largeurCompacte: 160, contenu: <div className="ruban-ligne">
@@ -1256,10 +1544,45 @@ export default function Tableur({
         </Deroulant>
         {Case('Répéter la 1re ligne', page.titres ?? true, () => reglerPage({ ...page, titres: !(page.titres ?? true) }))}
         {Case('Quadrillage imprimé', !!page.quadrillage, () => reglerPage({ ...page, quadrillage: !page.quadrillage }))}</div> },
-      { nom: 'Mise à l’échelle', largeur: 226, largeurCompacte: 140, contenu: <label className="ruban-choix">Largeur du tableau
-        <select aria-label="Ajuster à la page" value={page.ajuster ?? 'largeur'} onChange={(e) => reglerPage({ ...page, ajuster: e.target.value as 'largeur' })}>
-          <option value="largeur">Toutes les colonnes sur une page</option><option value="page">Tout sur une seule page</option><option value="aucun">Taille réelle</option>
-        </select></label> },
+      { nom: 'Mise à l’échelle', largeur: 340, largeurCompacte: 230, contenu:
+        <ReglagesEchelle page={page} echelleCalculee={decoupage.echelle} surPage={reglerPage} /> },
+      { nom: 'Sauts et numéros', largeur: 210, largeurCompacte: 120, contenu: <div className="ruban-ligne">
+        <Deroulant libelle="Sauts de page" classe="ruban-grand" bouton={grandMenu('saut', 'Sauts de page')}
+          aide="Forcer une nouvelle page. Règle simple : quand Largeur ou Hauteur est réglé en nombre de pages, les sauts manuels de cet axe sont ignorés.">
+          {(fermer) => <>
+            <Choix libelle="Insérer avant la ligne" aide={`Nouvelle page avant la ligne ${sel.l}`} clic={() => { fermer(); if (sel.l >= 2) ajouterSaut('ligne'); else setMessage('Un saut se met avant une ligne à partir de la 2e.') }} />
+            <Choix libelle="Insérer avant la colonne" aide={`Nouvelle page avant la colonne ${colonneLettres(sel.c)}`} clic={() => { fermer(); if (sel.c >= 2) ajouterSaut('colonne'); else setMessage('Un saut se met avant une colonne à partir de la B.') }} />
+            <Choix libelle="Supprimer le saut" aide="Enlève le saut avant la ligne ou la colonne choisie" clic={() => {
+              fermer()
+              const lignes = (page.sautsLignes ?? []).filter((n) => n !== sel.l)
+              const colonnes = (page.sautsColonnes ?? []).filter((n) => n !== sel.c)
+              if (lignes.length === (page.sautsLignes ?? []).length && colonnes.length === (page.sautsColonnes ?? []).length)
+                setMessage('Aucun saut avant cette ligne ni cette colonne.')
+              else reglerPage({ ...page, sautsLignes: lignes, sautsColonnes: colonnes })
+            }} />
+            <Choix libelle="Tout supprimer" aide="Enlève tous les sauts manuels de la feuille" clic={() => { fermer(); reglerPage({ ...page, sautsLignes: [], sautsColonnes: [] }) }} />
+            <p className="ruban-menu-vide">Avec un nombre de pages en Largeur ou Hauteur, les sauts de cet axe sont ignorés.</p>
+          </>}
+        </Deroulant>
+        <Deroulant libelle="Numéro de page" classe="ruban-grand" bouton={grandMenu('numero', 'Numéro de page')}
+          aide="Numéro en bas de chaque page imprimée">
+          {(fermer) => {
+            const o = normaliserPage(page)
+            const reglerNumero = (partiel: Partial<NonNullable<Feuille['page']>>) =>
+              reglerPage({ ...page, numero: o.numero, numeroPosition: o.numeroPosition, ...partiel, piedRiche: undefined, ajuster: undefined })
+            return <>
+              <span className="palette-titre">Forme</span>
+              {([['aucun', 'Aucun'], ['simple', '1'], ['complet', 'Page 1 / 3']] as const).map(([v, t]) => (
+                <Choix key={v} libelle={t} actif={o.numero === v} clic={() => { fermer(); reglerNumero({ numero: v }) }} />
+              ))}
+              <span className="palette-titre">Position</span>
+              {([['gauche', 'En bas à gauche'], ['centre', 'En bas au centre'], ['droite', 'En bas à droite']] as const).map(([v, t]) => (
+                <Choix key={v} libelle={t} actif={o.numeroPosition === v} clic={() => { fermer(); reglerNumero({ numeroPosition: v }) }} />
+              ))}
+              {page.piedRiche && <p className="ruban-menu-vide">En-tête/pied Excel conservé tel quel tant que ce réglage ne change pas.</p>}
+            </>
+          }}
+        </Deroulant></div> },
       { nom: 'Impression', largeur: 104, largeurCompacte: 53, contenu: Grand({ libelle: 'Aperçu et imprimer', icone: 'imprimer', aide: 'Voir la page puis imprimer', clic: () => setFenetre('imprimer') }) },
     ],
     Formules: [
@@ -1335,6 +1658,12 @@ export default function Tableur({
           {Case('Barre de formule', barreFormule, () => setBarreFormule((b) => !b))}</div>
         <div className="ruban-pile">
           {Case('Formules', voirFormules, () => setVoirFormules((v) => !v))}
+          {Case('Limites de page', limitesPage, () => {
+            setLimitesPage((v) => {
+              try { localStorage.setItem('marexgen:tableur-limites', v ? '0' : '1') } catch { /* stockage indisponible */ }
+              return !v
+            })
+          })}
           {Case('Colonne SAM', colonneSam, () => setColonneSam((o) => !o))}</div></div> },
       { nom: 'Zoom', largeur: 286, largeurCompacte: 180, contenu: <div className="ruban-ligne">
         <label className="ruban-choix">Taille d’affichage
@@ -1446,6 +1775,9 @@ export default function Tableur({
   return (
     <div className={`tableur${plein ? ' plein' : ''}`}>
       {ruban}
+      <input ref={fichierImageRef} type="file" accept=".png,.jpg,.jpeg,image/png,image/jpeg" hidden
+        aria-label="Choisir une image PNG ou JPEG"
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void insererImage(f) }} />
       {barreFormule && <div className="tableur-formule">
         <span className="tableur-ref" aria-label="Cellule sélectionnée">{refSel}</span>
         <span aria-hidden="true">fx</span>
@@ -1461,7 +1793,7 @@ export default function Tableur({
           placeholder="Valeur ou =SOMME(A1:A9)"
         />
         {resultatSel?.erreur && (
-          <span className="tableur-erreur" role="alert">
+          <span className="tableur-erreur" role="alert" title={resultatSel.explication}>
             {resultatSel.erreur} — {resultatSel.explication}
           </span>
         )}
@@ -1813,6 +2145,71 @@ export default function Tableur({
                 )}
               </div>
             ))}
+          {/* Limites de page (pointillés) et sauts manuels (trait plein
+              coloré) : positions du même découpage que l'impression. */}
+          {limitesPage && !decoupage.vide && decoupage.colonnesPages.slice(1).map((cols) => (
+            <div key={`limite-c${cols[0]}`} className="tableur-limite-page verticale" aria-hidden="true"
+              style={{ left: LARGEUR_ENTETE + positionsCol[cols[0]! - 1]!, top: hauteur, height: positionsLigne[lignesVisibles.length]! }} />
+          ))}
+          {limitesPage && !decoupage.vide && decoupage.lignesPages.slice(1).map((lgs) => {
+            const rang = rangLigne.get(lgs[0]!)
+            return rang === undefined ? null : (
+              <div key={`limite-l${lgs[0]}`} className="tableur-limite-page horizontale" aria-hidden="true"
+                style={{ top: hauteur + positionsLigne[rang]!, left: LARGEUR_ENTETE, width: positionsCol[nbColonnes]! }} />
+            )
+          })}
+          {/* Bord de la dernière page : visible même si tout tient sur une page. */}
+          {limitesPage && bords.colonne !== null && (
+            <div className="tableur-limite-page verticale" data-bord="droite" aria-hidden="true"
+              style={{ left: LARGEUR_ENTETE + positionsCol[bords.colonne - 1]!, top: hauteur, height: positionsLigne[lignesVisibles.length]! }} />
+          )}
+          {limitesPage && bords.ligne !== null && (
+            <div className="tableur-limite-page horizontale" data-bord="bas" aria-hidden="true"
+              style={{ top: hauteur + positionsLigne[rangLigne.get(bords.ligne)!]!, left: LARGEUR_ENTETE, width: positionsCol[nbColonnes]! }} />
+          )}
+          {limitesPage && decoupage.pages.map((pg) => {
+            const rang = rangLigne.get(pg.lignes[0]!)
+            if (rang === undefined) return null
+            const x = LARGEUR_ENTETE + positionsCol[pg.colonnes[0]! - 1]!
+            const y = hauteur + positionsLigne[rang]!
+            if (defil.w > 0 && (x < defil.x - 80 || x > defil.x + defil.w || y < defil.y - 40 || y > defil.y + defil.h)) return null
+            return <div key={`page${pg.numero}`} className="tableur-etiquette-page" aria-hidden="true" style={{ left: x + 4, top: y + 2 }}>Page {pg.numero}</div>
+          })}
+          {decoupage.page.hauteurPages === 0 && decoupage.page.sautsLignes.map((l) => {
+            const rang = rangLigne.get(l)
+            return rang === undefined ? null : (
+              <div key={`saut-l${l}`} className="tableur-saut-page horizontale" aria-hidden="true"
+                style={{ top: hauteur + positionsLigne[rang]! - 1, left: LARGEUR_ENTETE, width: positionsCol[nbColonnes]! }} />
+            )
+          })}
+          {decoupage.page.largeurPages === 0 && decoupage.page.sautsColonnes.map((c) => (
+            <div key={`saut-c${c}`} className="tableur-saut-page verticale" aria-hidden="true"
+              style={{ left: LARGEUR_ENTETE + positionsCol[c - 1]! - 1, top: hauteur, height: positionsLigne[lignesVisibles.length]! }} />
+          ))}
+          {/* Images et formes posées, ancrées à leur case. */}
+          {[...(feuille.dessins ?? [])].sort((a, b) => (a.plan ?? 0) - (b.plan ?? 0)).map((brut) => {
+            const dessin = dessinApercu?.id === brut.id ? dessinApercu : brut
+            const rang = rangLigne.get(dessin.ligne)
+            if (rang === undefined) return null
+            const x = LARGEUR_ENTETE + positionsCol[dessin.colonne - 1]! + dessin.dx * zoom
+            const y = hauteur + positionsLigne[rang]! + dessin.dy * zoom
+            if (x + dessin.largeur * zoom < defil.x - 100 || x > defil.x + defil.w + 100
+              || y + dessin.hauteur * zoom < defil.y - 100 || y > defil.y + defil.h + 100) return null
+            const choisi = dessinSel === dessin.id
+            return (
+              <div key={dessin.id} role="button" tabIndex={-1}
+                aria-label={dessin.type === 'image' ? 'Image posée' : `Forme ${dessin.forme ?? ''}`}
+                className={`tableur-dessin${choisi ? ' choisi' : ''}`}
+                style={{ left: x, top: y, width: dessin.largeur * zoom, height: dessin.hauteur * zoom }}
+                onMouseDown={(e) => glisserDessin(e, brut, 'deplacer')}>
+                {dessin.type === 'image'
+                  ? <img alt="" src={dessin.image} draggable={false} />
+                  : <span dangerouslySetInnerHTML={{ __html: svgForme(dessin) }} />}
+                {choisi && <span className="tableur-dessin-poignee" aria-hidden="true"
+                  onMouseDown={(e) => glisserDessin(e, brut, 'redimensionner')} />}
+              </div>
+            )
+          })}
           <div
             className="tableur-poignee"
             title="Poignée de recopie : tirer pour recopier"
@@ -1915,6 +2312,15 @@ export default function Tableur({
         >
           + Feuille
         </button>
+        {decoupage.depasseLargeur && (
+          <span className="tableur-depasse" role="status">
+            Le tableau dépasse la page
+            <button type="button" onClick={() => reglerPage({
+              ...page, largeurPages: 1, hauteurPages: decoupage.page.hauteurPages,
+              echelle: decoupage.page.echelle, ajuster: undefined,
+            })}>Ajuster à la page</button>
+          </span>
+        )}
         <span className="tableur-bas-droite">
           {statsSelection && <span className="tableur-stats" aria-label="Résumé de la sélection">Somme : {fmtNombre(statsSelection.somme)} · Moyenne : {fmtNombre(statsSelection.moyenne)} · Nombre : {statsSelection.nombre}</span>}
           <label className="tableur-zoom-bas">Zoom

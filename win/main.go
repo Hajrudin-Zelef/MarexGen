@@ -15,6 +15,7 @@ package main
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -67,6 +68,31 @@ func dossierDonneesApp(travailDir, donneesPortables string) string {
 		dossier = absolu
 	}
 	return dossier
+}
+
+// themeEnregistre : dernier thème choisi, lu dans parametres.json
+// (réglage non secret) pour peindre la fenêtre dans la bonne couleur
+// dès l'ouverture — pas d'éclair blanc en sombre ni noir en clair
+// (lot 18-2 E). Fichier absent/illisible → clair, le défaut du pont.
+func themeEnregistre(dossierApp string) string {
+	brut, err := os.ReadFile(filepath.Join(dossierApp, "parametres.json"))
+	if err != nil {
+		return "clair"
+	}
+	var reglages struct {
+		Theme string `json:"theme"`
+	}
+	if json.Unmarshal(brut, &reglages) == nil && reglages.Theme == "sombre" {
+		return "sombre"
+	}
+	return "clair"
+}
+
+func fondFenetre(theme string) *options.RGBA {
+	if theme == "sombre" {
+		return options.NewRGB(11, 11, 15)
+	}
+	return options.NewRGB(255, 255, 255)
 }
 
 func main() {
@@ -122,22 +148,17 @@ func main() {
 	if dossierLog == "" {
 		dossierLog = travailDir
 	}
-	logPont, errLog := bridge.OuvrirLogPont(dossierLog)
-	if errLog != nil {
-		log.Printf("pont.log inaccessible (%v) : stderr du pont sur la console", errLog)
-	} else {
-		pont.DefinirStderr(logPont)
-		defer logPont.Close()
-	}
+	// Lot 18-2 E : l'ouverture de pont.log (rotation du fichier) est
+	// différée à OnStartup, juste avant le démarrage du pont — la
+	// fenêtre s'affiche d'abord, avec le rond « Chargement… ».
+	var logPont *os.File
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
 	app.pythonMedia, app.scriptMedia = commandeMedia(cmdPython)
 	app.dirMedia = travailDir
 	app.envMedia = []string{"MAREXGEN_APP=" + dossierApp}
-	if logPont != nil {
-		app.direct.DefinirJournal(func(ligne string) { _, _ = fmt.Fprintln(logPont, ligne) })
-	}
+
 	app.fenetre.definirCache(cache) // --cache : caché dès le départ
 	app.surTour = func(enCours bool) {
 		if enCours {
@@ -251,31 +272,35 @@ func main() {
 	// affichées (elles parlent du PC, pas de la conversation).
 	stopSysteme := make(chan struct{})
 	var stopSystemeOnce sync.Once
-	if source := systeme.NouvelleSource(); source != nil {
-		collecteur := systeme.NouveauCollecteur(source, filepath.Join(dossierApp, "systeme"),
-			func(titre, corps string) { app.notifieur.Notifier(titre, corps) })
-		// Lot 16A : « Mon PC » sur le même collecteur. Coffre
-		// verrouillé = pas de relevé ; fin de relevé signalée à
-		// l'écran (« monpc:maj », niveau seul).
-		collecteur.Deverrouille = func() bool { return !app.coffreVerrouille() }
-		collecteur.Emettre = relais.Emit
-		collecteur.NotifierCible = func(titre, corps, cible string) {
-			if app.notifieur == nil {
-				return
+	// Lot 18-2 E : collecte système + Gardien démarrés dans OnStartup,
+	// après l'affichage de la fenêtre (ils ne la servent pas).
+	demarrerCollecte := func() {
+		if source := systeme.NouvelleSource(); source != nil {
+			collecteur := systeme.NouveauCollecteur(source, filepath.Join(dossierApp, "systeme"),
+				func(titre, corps string) { app.notifieur.Notifier(titre, corps) })
+			// Lot 16A : « Mon PC » sur le même collecteur. Coffre
+			// verrouillé = pas de relevé ; fin de relevé signalée à
+			// l'écran (« monpc:maj », niveau seul).
+			collecteur.Deverrouille = func() bool { return !app.coffreVerrouille() }
+			collecteur.Emettre = relais.Emit
+			collecteur.NotifierCible = func(titre, corps, cible string) {
+				if app.notifieur == nil {
+					return
+				}
+				if n, ok := app.notifieur.(interface{ NotifierCible(string, string, string) }); ok {
+					n.NotifierCible(titre, corps, cible)
+				} else {
+					app.notifieur.Notifier(titre, corps)
+				}
 			}
-			if n, ok := app.notifieur.(interface{ NotifierCible(string, string, string) }); ok {
-				n.NotifierCible(titre, corps, cible)
-			} else {
-				app.notifieur.Notifier(titre, corps)
-			}
+			app.monPCMu.Lock()
+			app.collecteurSysteme = collecteur
+			app.monPCMu.Unlock()
+			collecteur.Demarrer(stopSysteme)
+			// Lot 16E : surveillance légère du Gardien (2 min, Go pur),
+			// même canal d'arrêt que la collecte système.
+			app.demarrerGardien(stopSysteme)
 		}
-		app.monPCMu.Lock()
-		app.collecteurSysteme = collecteur
-		app.monPCMu.Unlock()
-		collecteur.Demarrer(stopSysteme)
-		// Lot 16E : surveillance légère du Gardien (2 min, Go pur),
-		// même canal d'arrêt que la collecte système.
-		app.demarrerGardien(stopSysteme)
 	}
 	// Lot 14n : « Parler à SAM » — cachée : petite barre mini sans voler
 	// le focus autant que Wails le permet ; ouverte : taille gardée.
@@ -324,9 +349,9 @@ func main() {
 		Title:  "MarexGen",
 		Width:  1200,
 		Height: 800,
-		// Fond sombre (spec §4.1 : écran de connexion sur fond noir) — le
-		// frontend Task 8 pose ses propres couleurs, ici on évite le flash blanc.
-		BackgroundColour: options.NewRGB(11, 11, 15),
+		// Fond selon le dernier thème choisi (lot 18-2 E) : la fenêtre
+		// naît dans la couleur de l'écran de connexion, sans éclair.
+		BackgroundColour: fondFenetre(themeEnregistre(dossierApp)),
 		AssetServer:      &assetserver.Options{Assets: assets, Handler: app.fichierHandler()},
 		Bind:             []interface{}{app},
 		// Icône de notification : fermer la fenêtre la cache (l'app vit
@@ -353,13 +378,23 @@ func main() {
 				app.marquerFichiersChoisis(chemins)
 			})
 			go app.direct.NettoyerAuDemarrage() // lot 14c : mxlive-* restants
-			surveillant.Demarrer()              // lance le pont, le relance en cas de crash
-			app.Demarrer()                      // relais des événements pont → frontend
+			if fichierLog, errLog := bridge.OuvrirLogPont(dossierLog); errLog != nil {
+				log.Printf("pont.log inaccessible (%v) : stderr du pont sur la console", errLog)
+			} else {
+				logPont = fichierLog
+				pont.DefinirStderr(logPont)
+				app.direct.DefinirJournal(func(ligne string) {
+					_, _ = fmt.Fprintln(logPont, ligne)
+				})
+			}
+			surveillant.Demarrer() // lance le pont, le relance en cas de crash
+			app.Demarrer()         // relais des événements pont → frontend
 			app.demarrerRaccourci()
 			app.demarrerActualites()          // lot 17 : relevé au déverrouillage puis 10/30 min
 			app.demarrerPlansPC(stopSysteme)  // lot 16d : plans PC tenus par l'app
 			app.demarrerPresence(stopSysteme) // lot 16C : présence de SAM
 			app.rappels.demarrer(stopSysteme)
+			demarrerCollecte()
 			go app.surveillerInactivite(stopSysteme)
 			demarrerTray(actionsTray{
 				afficher:  afficher,
@@ -390,6 +425,9 @@ func main() {
 			app.sauverFenetre() // si on quitte en mode compact
 			app.Fermer()        // termine le relais (contrat de fermeture Evenements())
 			surveillant.Arreter()
+			if logPont != nil {
+				_ = logPont.Close()
+			}
 		},
 	})
 	if err != nil {

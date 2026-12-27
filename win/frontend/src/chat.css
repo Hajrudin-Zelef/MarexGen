@@ -3230,3 +3230,8 @@
   padding: 6px 16px;
   border-top: 1px solid #2c2c35;
 }
+
+/* Lot 18-2 E : logo lisible en sombre dans la colonne gauche. */
+.logo-sombre { display: none; }
+[data-theme='sombre'] .logo-clair { display: none; }
+[data-theme='sombre'] .logo-sombre { display: block; }

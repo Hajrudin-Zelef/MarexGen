@@ -7,6 +7,10 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { app } from './wails'
 import logo from './assets/logo-marexgen.png'
+import logoSombre from './assets/logo-marexgen-sombre.png'
+import { themeAmorce } from './parametres'
+import { RondChargement } from './Chargement'
+import { avecDelai } from './delai'
 
 interface LoginProps {
   onReussite: () => void
@@ -23,7 +27,7 @@ export default function Login({ onReussite }: LoginProps) {
     setErreur(null)
     setEnCours(true)
     try {
-      const rep = await app.Authentifier(motDePasse)
+      const rep = await avecDelai(app.Authentifier(motDePasse))
       if (rep?.nom === 'auth_ok') {
         onReussite()
       } else {
@@ -36,10 +40,12 @@ export default function Login({ onReussite }: LoginProps) {
     }
   }
 
+  const theme = themeAmorce()
   return (
-    <div className="ecran-login" data-theme="sombre">
+    <div className="ecran-login" data-theme={theme}>
       <div className="carte-login">
-        <img src={logo} alt="Logo MarexGen" className="logo-login" />
+        <img src={theme === 'sombre' ? logoSombre : logo}
+             alt="Logo MarexGen" className="logo-login" />
         <h1>MarexGen</h1>
         <p className="sous-titre-login">Agent IA personnel</p>
         <form onSubmit={soumettre}>
@@ -50,8 +56,10 @@ export default function Login({ onReussite }: LoginProps) {
             autoComplete="current-password"
             autoFocus
             value={motDePasse}
+            disabled={enCours}
             onChange={(e) => setMotDePasse(e.target.value)}
           />
+          {enCours && <RondChargement texte="Veuillez patienter…" />}
           {erreur && (
             <p className="erreur-login" role="alert">
               {erreur}

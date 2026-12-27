@@ -76,7 +76,8 @@ def generer_pdf(markdown, sortie):
     generer_pdf_html(markdown_vers_html(markdown), sortie)
 
 
-def generer_pdf_html(page_html, sortie, marges_mm=16, pied=None):
+def generer_pdf_html(page_html, sortie, marges_mm=16, pied=None,
+                     format_papier="A4", paysage=False):
     """Lot 18-1 : PDF depuis un HTML déjà construit (documents.py), avec
     exactement les mêmes protections : aucun réseau, JavaScript coupé,
     30 s au plus, Chromium toujours refermé. `pied` : texte de pied de
@@ -126,7 +127,13 @@ def generer_pdf_html(page_html, sortie, marges_mm=16, pied=None):
                              timeout=max(1000, int(min(8.0, restant()) * 1000)))
             if restant() <= 2:
                 raise ErreurPDF("délai dépassé")
-            if pied is None:
+            if pied is False:
+                pied_template = None
+                marges = {"top": f"{marges_mm}mm",
+                          "bottom": f"{marges_mm}mm",
+                          "left": f"{marges_mm}mm",
+                          "right": f"{marges_mm}mm"}
+            elif pied is None:
                 pied_template = (
                     '<div style="width:100%;text-align:center;font-size:9px;'
                     'color:#666;font-family:Arial,sans-serif;">'
@@ -155,11 +162,16 @@ def generer_pdf_html(page_html, sortie, marges_mm=16, pied=None):
                           "left": f"{marges_mm}mm",
                           "right": f"{marges_mm}mm"}
             page.pdf(
-                path=sortie, format="A4", print_background=True,
-                display_header_footer=True,
+                path=sortie,
+                format=format_papier if format_papier in ("A4", "A3")
+                else "A4",
+                landscape=bool(paysage),
+                print_background=True,
+                display_header_footer=pied_template is not None,
                 header_template="<span></span>",
-                footer_template=pied_template,
+                footer_template=pied_template or "<span></span>",
                 margin=marges,
+                prefer_css_page_size=pied is False,
             )
     except ErreurPDF:
         raise
