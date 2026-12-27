@@ -1233,6 +1233,9 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "page_sans_fenetre": True,
         "relais_modele": "relais",
         "modele_documents": "",
+            "office_fichier_ouvert": "demander",
+            "filee_dossier": "",
+            "filee_confirme": "",
         "fournisseurs": fournisseurs_defaut(),
     }
 

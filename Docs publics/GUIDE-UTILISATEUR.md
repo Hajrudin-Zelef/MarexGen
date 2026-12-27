@@ -816,3 +816,21 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   Les anciens `.doc`, `.xls`, `.ppt` demandent Microsoft Office et
   ressortent en `.docx`, `.xlsx`, `.pptx`. Dans **Réglages > Documents**,
   le bouton **Vérifier** dit si Microsoft Office est trouvé sur ton PC.
+- **Modifier un fichier ouvert, devant toi** : si ton fichier est déjà
+  ouvert dans Word, Excel ou PowerPoint, SAM peut le modifier là, sous
+  tes yeux (« montre-moi »). Il te montre d'abord les changements et
+  attend ton accord, comme toujours. Une sauvegarde est gardée avant,
+  les changements se font un par un (bouton **Arrêter** si tu veux
+  stopper), et SAM n'enregistre jamais à ta place : à la fin, clique
+  **Enregistrer** si ça te convient, ou **Annuler** pour tout remettre.
+  Dans Excel, les anciens Ctrl+Z du classeur sont perdus, mais le
+  bouton **Annuler** remet les cellules touchées. Le choix par défaut
+  (te demander, modifier devant toi, ou faire une copie) se règle dans
+  **Réglages > Documents**.
+- **Convertir avec Filee** : « convertis ce PDF en Word », « mets ces
+  photos en un seul PDF », « convertis ces fichiers en JPG ». SAM
+  utilise Filee s'il est sur ton PC : vérifie-le et confirme-le une
+  première fois dans **Réglages > Documents** (bouton **Choisir le
+  dossier** si besoin). Le nouveau fichier arrive dans le dossier de
+  MarexGen, ton fichier d'origine ne bouge pas. PDF vers Word : la
+  mise en page peut changer, relis le résultat.

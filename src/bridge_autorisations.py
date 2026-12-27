@@ -143,7 +143,12 @@ def _verdict_tableur(texte):
 # office lisent (proposer n'écrit rien) ; modifier et annuler écrivent.
 _RE_OFFICE_PY = re.compile(r"(?<![\w-])fichiers_office\.py\b", re.IGNORECASE)
 _RE_OFFICE_SHELL = re.compile(r"""(?<![\w-])fichiers_office\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
-_OFFICE_LECTURE = {"inspecter", "lire", "proposer", "office"}
+# Lot 18-3 B : convertir (Filee) crée un nouveau fichier dans
+# data/fichiers, original intact : pas de carte, comme une lecture.
+# annuler-visible / enregistrer-visible restent des écritures (et le
+# backend exige en plus le clic dans l'appli, clé Go).
+_OFFICE_LECTURE = {"inspecter", "lire", "proposer", "office", "filee",
+                   "convertir"}
 
 
 def _verdict_office(texte):

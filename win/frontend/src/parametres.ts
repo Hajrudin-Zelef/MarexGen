@@ -37,6 +37,10 @@ export interface Parametres {
   relais_modele?: ModeRelaisModele // modèle choisi en échec : relais (défaut) ou arrêt
   modele_documents?: string // lot 15 : « fournisseur/modèle », prêt pour le lot 18, sans effet
   fournisseurs?: Record<string, FournisseurReglage> // par id (voir FOURNISSEURS_INFO)
+  // Lot 18-3 B : fichier ouvert dans Office + Filee (Réglages > Documents).
+  office_fichier_ouvert?: 'demander' | 'visible' | 'copie'
+  filee_dossier?: string
+  filee_confirme?: string
 }
 
 // Lot 15 : « Si le modèle choisi échoue » — un autre modèle prend le

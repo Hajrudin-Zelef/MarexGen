@@ -243,6 +243,10 @@ export interface CarteModifierFichierInfo {
   remplacerOriginal: boolean
   changements: Array<{ avant: string; apres: string }>
   note: string
+  // Lot 18-3 B : modification directe du fichier ouvert, et choix copie
+  // proposé à côté quand le réglage est « Me demander ».
+  visible: boolean
+  choixCopie: { proposition: string; hash: string } | null
 }
 
 // Carte {"type":"modifier-fichier",…} : avant/après, Modifier / Annuler.
@@ -269,6 +273,16 @@ export function carteModifierFichierDe(source: string): CarteModifierFichierInfo
       avant: typeof c.avant === 'string' ? c.avant : '',
       apres: typeof c.apres === 'string' ? c.apres : '',
     }))
+  const choixBrut =
+    parse.choix_copie && typeof parse.choix_copie === 'object'
+      ? (parse.choix_copie as Record<string, unknown>)
+      : null
+  const choixProposition =
+    choixBrut && typeof choixBrut.proposition === 'string'
+      ? choixBrut.proposition
+      : ''
+  const choixHash =
+    choixBrut && typeof choixBrut.hash === 'string' ? choixBrut.hash : ''
   return {
     proposition,
     hash: /^[0-9a-f]{64}$/.test(hash) ? hash : '',
@@ -277,6 +291,66 @@ export function carteModifierFichierDe(source: string): CarteModifierFichierInfo
     remplacerOriginal: parse.remplacer_original === true,
     changements,
     note: typeof parse.note === 'string' ? parse.note : '',
+    visible: parse.visible === true,
+    choixCopie:
+      /^[0-9a-f]{16}$/.test(choixProposition) &&
+      /^[0-9a-f]{64}$/.test(choixHash)
+        ? { proposition: choixProposition, hash: choixHash }
+        : null,
+  }
+}
+
+// Lot 18-3 B : carte de fin du mode Visible. Enregistrer / Annuler sont
+// des clics de l'utilisateur, jamais un geste de SAM.
+export interface CarteFichierVisibleModifieInfo {
+  proposition: string
+  nom: string
+  phrase: string
+  faits: number
+  total: number
+}
+
+export function carteFichierVisibleModifieDe(
+  source: string,
+): CarteFichierVisibleModifieInfo | null {
+  let parse: Record<string, unknown> | null = null
+  try {
+    const d: unknown = JSON.parse(source)
+    if (d && typeof d === 'object' && !Array.isArray(d))
+      parse = d as Record<string, unknown>
+  } catch {
+    parse = null
+  }
+  if (!parse || parse.type !== 'fichier-visible-modifie') return null
+  const proposition =
+    typeof parse.proposition === 'string' ? parse.proposition : ''
+  if (!/^[0-9a-f]{16}$/.test(proposition)) return null
+  return {
+    proposition,
+    nom: typeof parse.nom === 'string' ? parse.nom : 'ce fichier',
+    phrase: typeof parse.phrase === 'string' ? parse.phrase : '',
+    faits: typeof parse.faits === 'number' ? parse.faits : 0,
+    total: typeof parse.total === 'number' ? parse.total : 0,
+  }
+}
+
+// Lot 18-3 B : « Montre-moi » sur un fichier fermé : bouton Ouvrir.
+export interface CarteOuvrirFichierInfo {
+  chemin: string
+  nom: string
+  phrase: string
+}
+
+export function carteOuvrirFichierDe(
+  source: string,
+): CarteOuvrirFichierInfo | null {
+  if (!/"type"\s*:\s*"ouvrir-fichier"/.test(source)) return null
+  const chemin = champCarte(source, 'chemin')
+  if (!chemin) return null
+  return {
+    chemin,
+    nom: champCarte(source, 'nom') || nomDeChemin(chemin),
+    phrase: champCarte(source, 'phrase'),
   }
 }
 

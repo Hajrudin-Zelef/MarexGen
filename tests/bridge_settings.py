@@ -134,6 +134,9 @@ def test_valeurs_valides_conservees():
         "page_sans_fenetre": True,
         "relais_modele": "relais",
         "modele_documents": "",
+            "office_fichier_ouvert": "demander",
+            "filee_dossier": "",
+            "filee_confirme": "",
         "fournisseurs": fournisseurs_defaut(),
     }
 

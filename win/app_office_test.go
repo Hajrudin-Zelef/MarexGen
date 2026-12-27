@@ -79,3 +79,83 @@ func TestOfficePropositionLueDansLesDonnees(t *testing.T) {
 		t.Fatal("chemin accepté")
 	}
 }
+
+// Lot 18-3 B : Arrêter/Enregistrer/Annuler/Ouvrir/Filee, clics seulement.
+func TestOfficeArreterVisible(t *testing.T) {
+	app := &App{dossierApp: t.TempDir()}
+	if rep := app.OfficeArreterVisible("0123456789abcdef"); rep["ok"] != true {
+		t.Fatalf("arrêt refusé : %v", rep)
+	}
+	chemin := filepath.Join(app.dossierApp, "documents",
+		"arret-visible-0123456789abcdef.flag")
+	if _, err := os.Stat(chemin); err != nil {
+		t.Fatal("drapeau d'arrêt absent")
+	}
+	if rep := app.OfficeArreterVisible("../evil"); rep["erreur"] == nil {
+		t.Fatal("proposition illisible acceptée")
+	}
+	// Un nouvel accord efface l'ancien arrêt (nouvelle intention).
+	_ = app.OfficeAccord("0123456789abcdef", strings.Repeat("a", 64))
+	if _, err := os.Stat(chemin); !os.IsNotExist(err) {
+		t.Fatal("ancien arrêt non effacé par le nouvel accord")
+	}
+}
+
+func TestOfficeVisibleActionRelaie(t *testing.T) {
+	app := &App{dossierApp: t.TempDir()}
+	var commande string
+	app.executerOfficeCommandeFn = func(c string, stdin []byte) (map[string]any, error) {
+		commande = c
+		return map[string]any{"ok": true}, nil
+	}
+	if rep := app.OfficeVisibleAction("enregistrer", "0123456789abcdef"); rep["ok"] != true {
+		t.Fatalf("enregistrer refusé : %v", rep)
+	}
+	if commande != "enregistrer-visible" {
+		t.Fatalf("commande relayée : %s", commande)
+	}
+	if rep := app.OfficeVisibleAction("effacer", "0123456789abcdef"); rep["erreur"] == nil {
+		t.Fatal("action inconnue acceptée")
+	}
+	if rep := app.FileeVerifier(); rep["ok"] != true || commande != "filee" {
+		t.Fatalf("filee non relayé : %v %s", rep, commande)
+	}
+}
+
+func TestOfficeOuvrirExtensions(t *testing.T) {
+	app := &App{dossierApp: t.TempDir()}
+	var ouvert string
+	app.ouvrirAvecFichier = func(chemin string) error { ouvert = chemin; return nil }
+	chemin := filepath.Join(t.TempDir(), "contrat.docx")
+	_ = os.WriteFile(chemin, []byte("x"), 0o600)
+	if rep := app.OfficeOuvrir(chemin); rep["ok"] != true || ouvert != chemin {
+		t.Fatalf("ouverture refusée : %v", rep)
+	}
+	exe := filepath.Join(t.TempDir(), "programme.exe")
+	_ = os.WriteFile(exe, []byte("x"), 0o600)
+	if rep := app.OfficeOuvrir(exe); rep["erreur"] == nil {
+		t.Fatal("exécutable ouvert")
+	}
+	if rep := app.OfficeOuvrir(chemin + ".docx"); rep["erreur"] == nil {
+		t.Fatal("fichier absent ouvert")
+	}
+}
+
+func TestParametresOfficeFilee(t *testing.T) {
+	p := parametresDepuis(map[string]any{
+		"office_fichier_ouvert": "visible",
+		"filee_dossier":         `C:\Filee`,
+		"filee_confirme":        `C:\Filee\filee.exe`,
+	})
+	if p.OfficeFichierOuvert != "visible" || p.FileeDossier == "" ||
+		p.FileeConfirme == "" {
+		t.Fatalf("paramètres 18-3 B perdus : %+v", p)
+	}
+	if parametresDefaut().OfficeFichierOuvert != "demander" {
+		t.Fatal("défaut fichier ouvert != demander")
+	}
+	p = parametresDepuis(map[string]any{"office_fichier_ouvert": "nimporte"})
+	if p.OfficeFichierOuvert != "demander" {
+		t.Fatal("valeur inconnue acceptée")
+	}
+}

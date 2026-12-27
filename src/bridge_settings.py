@@ -54,6 +54,9 @@ CLES = (
     "page_sans_fenetre",
     "relais_modele",
     "modele_documents",
+    "office_fichier_ouvert",
+    "filee_dossier",
+    "filee_confirme",
     "fournisseurs",
 )
 
@@ -188,6 +191,11 @@ def parametres_defaut() -> dict:
         "page_sans_fenetre": True,  # lot 14d : lire les pages sans fenêtre (page.py)
         "relais_modele": "relais",  # lot 15 : relais automatique ou arrêt
         "modele_documents": "",     # lot 15 : modèle documents (lot 18)
+        # Lot 18-3 B : fichier ouvert dans Office (demander par défaut),
+        # dossier Filee choisi et chemin Filee confirmé une première fois.
+        "office_fichier_ouvert": "demander",
+        "filee_dossier": "",
+        "filee_confirme": "",
         "fournisseurs": bridge_fournisseurs.fournisseurs_defaut(),
     }
 
@@ -282,6 +290,9 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "page_sans_fenetre": brut.get("page_sans_fenetre") if isinstance(brut.get("page_sans_fenetre"), bool) else defauts["page_sans_fenetre"],
         "relais_modele": _choix(brut.get("relais_modele"), RELAIS_MODES, defauts["relais_modele"]),
         "modele_documents": (_texte(brut.get("modele_documents")) or "").strip()[:200],
+        "office_fichier_ouvert": _choix(brut.get("office_fichier_ouvert"), ("demander", "visible", "copie"), defauts["office_fichier_ouvert"]),
+        "filee_dossier": (_texte(brut.get("filee_dossier")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
+        "filee_confirme": (_texte(brut.get("filee_confirme")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
         "fournisseurs": bridge_fournisseurs.valider_fournisseurs(brut.get("fournisseurs")),
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),

@@ -8,7 +8,9 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   carteFichierModifieDe,
+  carteFichierVisibleModifieDe,
   carteModifierFichierDe,
+  carteOuvrirFichierDe,
   type Fichier,
 } from '../pieces'
 import { app } from '../wails'
@@ -38,6 +40,7 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
   const [etat, setEtat] = useState<'attente' | 'envoye' | 'annule' | 'erreur'>(
     'attente',
   )
+  const [arretDemande, setArretDemande] = useState(false)
   const envoye = useRef(false)
   if (!recue) return null
   if (!garde || garde.erreur)
@@ -51,10 +54,13 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
   const carte = carteModifierFichierDe(JSON.stringify(garde))
   if (!carte?.hash) return null
 
-  const modifier = async () => {
+  const modifier = async (
+    proposition: string = carte.proposition,
+    hash: string = carte.hash,
+  ) => {
     if (envoye.current) return
     envoye.current = true
-    const reponse = await app.OfficeAccord(carte.proposition, carte.hash)
+    const reponse = await app.OfficeAccord(proposition, hash)
     if (reponse.erreur) {
       envoye.current = false
       setEtat('erreur')
@@ -62,7 +68,7 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
     }
     setEtat('envoye')
     surChoix?.(
-      `Modifier le fichier « ${carte.nom} » (proposition ${carte.proposition}).`,
+      `Modifier le fichier « ${carte.nom} » (proposition ${proposition}).`,
     )
   }
 
@@ -104,7 +110,7 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
           Attention : l'original sera remplacé (une sauvegarde sera gardée).
         </p>
       )}
-      {carte.note && !carte.remplacerOriginal && (
+      {carte.note && (!carte.remplacerOriginal || carte.visible) && (
         <p className="carte-modification-note">{carte.note}</p>
       )}
       {etat === 'attente' || etat === 'erreur' ? (
@@ -114,8 +120,22 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
             className="fichier-action carte-modification-principal"
             onClick={() => void modifier()}
           >
-            Modifier
+            {carte.choixCopie ? 'Modifier devant moi' : 'Modifier'}
           </button>
+          {carte.choixCopie && (
+            <button
+              type="button"
+              className="fichier-action"
+              onClick={() =>
+                void modifier(
+                  carte.choixCopie!.proposition,
+                  carte.choixCopie!.hash,
+                )
+              }
+            >
+              Faire une copie
+            </button>
+          )}
           <button
             type="button"
             className="fichier-action"
@@ -125,6 +145,28 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
           </button>
           {etat === 'erreur' && (
             <span role="alert">Accord impossible à noter, réessaie.</span>
+          )}
+        </div>
+      ) : etat === 'envoye' && carte.visible ? (
+        <div>
+          <p className="carte-modification-note" role="status">
+            {arretDemande
+              ? 'Arrêt demandé : je m\u2019arrête entre deux changements.'
+              : 'D\u2019accord, je modifie devant toi…'}
+          </p>
+          {!arretDemande && (
+            <div className="carte-document-actions">
+              <button
+                type="button"
+                className="fichier-action"
+                onClick={() => {
+                  setArretDemande(true)
+                  void app.OfficeArreterVisible(carte.proposition)
+                }}
+              >
+                Arrêter
+              </button>
+            </div>
           )}
         </div>
       ) : (
@@ -203,6 +245,90 @@ export function CarteFichierModifie({
         >
           <IconeFichier extension="dossier" taille={14} /> Ouvrir le dossier
         </button>
+      </div>
+    </div>
+  )
+}
+
+
+// Lot 18-3 B : fin du mode Visible. SAM n'a rien enregistré ; Enregistrer
+// et Annuler sont les clics de l'utilisateur.
+export function CarteFichierVisibleModifie({ source }: { source: string }) {
+  const carte = carteFichierVisibleModifieDe(source)
+  const [etat, setEtat] = useState<'attente' | 'occupe' | 'fait' | 'erreur'>(
+    'attente',
+  )
+  const [message, setMessage] = useState('')
+  if (!carte) return null
+  const agir = async (action: 'enregistrer' | 'annuler') => {
+    setEtat('occupe')
+    const reponse = await app.OfficeVisibleAction(action, carte.proposition)
+    if (reponse.erreur) {
+      setEtat('erreur')
+      setMessage(String(reponse.erreur))
+      return
+    }
+    setEtat('fait')
+    setMessage(String(reponse.phrase ?? 'Fait.'))
+  }
+  return (
+    <div className="carte-modification" role="group" aria-label="Fichier modifié devant toi">
+      <div className="carte-modification-titre">
+        <span className="piece-nom">{carte.nom}</span>
+      </div>
+      <p className="carte-modification-note">{carte.phrase}</p>
+      {etat === 'fait' ? (
+        <p className="carte-modification-note" role="status">{message}</p>
+      ) : (
+        <div className="carte-document-actions">
+          <button
+            type="button"
+            className="fichier-action carte-modification-principal"
+            disabled={etat === 'occupe'}
+            onClick={() => void agir('enregistrer')}
+          >
+            Enregistrer
+          </button>
+          <button
+            type="button"
+            className="fichier-action"
+            disabled={etat === 'occupe'}
+            onClick={() => void agir('annuler')}
+          >
+            Annuler
+          </button>
+          {etat === 'erreur' && <span role="alert">{message}</span>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// Lot 18-3 B : « Montre-moi » sur un fichier fermé.
+export function CarteOuvrirFichier({ source }: { source: string }) {
+  const carte = carteOuvrirFichierDe(source)
+  const [message, setMessage] = useState('')
+  if (!carte) return null
+  return (
+    <div className="carte-modification" role="group" aria-label="Ouvrir le fichier">
+      <p className="carte-modification-note">{carte.phrase}</p>
+      <div className="carte-document-actions">
+        <button
+          type="button"
+          className="fichier-action carte-modification-principal"
+          onClick={() => {
+            void app.OfficeOuvrir(carte.chemin).then((r) => {
+              setMessage(
+                r.erreur
+                  ? String(r.erreur)
+                  : 'Ouvert : redemande-moi de le modifier devant toi.',
+              )
+            })
+          }}
+        >
+          Ouvrir
+        </button>
+        {message && <span role="status">{message}</span>}
       </div>
     </div>
   )

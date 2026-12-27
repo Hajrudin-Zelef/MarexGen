@@ -1,4 +1,4 @@
-"""Lot 18-3 A : SAM lit et modifie Word, Excel, PowerPoint, PDF et textes.
+"""Lots 18-3 A/B : SAM lit et modifie Word, Excel, PowerPoint, PDF et textes.
 
 Un seul contrat pour tous les formats :
 inspecter -> proposer -> copier -> modifier -> vérifier -> rendre.
@@ -9,6 +9,15 @@ inspecter -> proposer -> copier -> modifier -> vérifier -> rendre.
     python fichiers_office.py modifier   (JSON sur stdin, carte d'accord)
     python fichiers_office.py annuler    (JSON sur stdin, corbeille)
     python fichiers_office.py office     (Microsoft Office trouvé ?)
+    python fichiers_office.py convertir  (JSON sur stdin, Filee)
+    python fichiers_office.py filee      (Filee trouvé ?)
+    python fichiers_office.py annuler-visible / enregistrer-visible
+        (JSON {proposition} ; clic appli seulement, clé Go)
+
+Lot 18-3 B : fichier déjà ouvert dans Office = mode Visible (devant
+l'utilisateur, jamais fermé, jamais enregistré sans son clic
+Enregistrer, Annuler sur la carte de fin) selon Réglages > Documents ;
+conversion Filee (nouveau fichier, original intact, rien téléchargé).
 
 Demande JSON : {"fichier": chemin, "remplacer_original": false,
 "actions": [{"type": "remplacer_texte", "avant": "2026", "apres": "2027"}]}.
@@ -175,7 +184,7 @@ def _chemin_sur(brut):
         raise Erreur(str(e)) from e
 
 
-def _lire_octets(chemin, pour_modifier=False):
+def _lire_octets(chemin, pour_modifier=False, ignorer_ouvert=False):
     chemin = _chemin_sur(chemin)
     try:
         st = os.stat(chemin)
@@ -198,7 +207,7 @@ def _lire_octets(chemin, pour_modifier=False):
         # lettres selon la longueur du nom.
         ouvert = any(os.path.exists(os.path.join(dossier, "~$" + nom[n:]))
                      for n in range(3) if nom[n:])
-        if ouvert:
+        if ouvert and not ignorer_ouvert:
             raise Erreur("fichier ouvert ailleurs : ferme-le dans son "
                          "logiciel, puis redemande-moi.")
     try:
@@ -2783,6 +2792,1805 @@ MOTEURS = {
 }
 
 
+_SCRIPT_VISIBLE = r"""
+$ErrorActionPreference = 'Stop'
+$demande = Get-Content -LiteralPath $args[0] -Raw -Encoding UTF8 | ConvertFrom-Json
+$progids = @{word='Word.Application'; excel='Excel.Application'; powerpoint='PowerPoint.Application'}
+$invariant = [System.Globalization.CultureInfo]::InvariantCulture
+
+function Ecrire-Resultat($objet) {
+  $json = $objet | ConvertTo-Json -Depth 12 -Compress
+  [System.IO.File]::WriteAllText($demande.fichier_resultat, $json,
+    [System.Text.Encoding]::UTF8)
+}
+function Est-Occupe($erreur) {
+  $e = $erreur.Exception
+  while ($e -ne $null) {
+    # RPC_E_CALL_REJECTED, RPC_E_SERVERCALL_RETRYLATER, VBA_E_IGNORE (Excel
+    # en cours de saisie) : codes sans rapport avec la langue de Windows.
+    if (@(-2147418111, -2147417846, -2146777998) -contains $e.HResult) { return $true }
+    $e = $e.InnerException
+  }
+  return $false
+}
+function Trouver-Document {
+  # Branchement sur la fenetre de l'utilisateur seulement : aucune
+  # instance creee, rien ferme, aucun reglage touche.
+  try {
+    $app = [System.Runtime.InteropServices.Marshal]::GetActiveObject(
+      $progids[$demande.application])
+  } catch { return @{etat='absent'} }
+  $cible = [System.IO.Path]::GetFullPath([string]$demande.chemin)
+  $nomCible = [System.IO.Path]::GetFileName($cible)
+  $collection = $null
+  try {
+    if ($demande.application -eq 'word') { $collection = $app.Documents }
+    elseif ($demande.application -eq 'excel') { $collection = $app.Workbooks }
+    else { $collection = $app.Presentations }
+    foreach ($doc in $collection) {
+      $complet = ''
+      try { $complet = [string]$doc.FullName } catch { continue }
+      if ($complet -match '^https?://') {
+        if ([System.IO.Path]::GetFileName(
+            ($complet -split '\?')[0]) -eq $nomCible) {
+          return @{etat='https'}
+        }
+        continue
+      }
+      if ($complet -and [string]::Equals(
+          [System.IO.Path]::GetFullPath($complet), $cible,
+          [System.StringComparison]::OrdinalIgnoreCase)) {
+        return @{etat='trouve'; app=$app; doc=$doc; chemin_office=$complet}
+      }
+    }
+  } catch {
+    if (Est-Occupe $_) { return @{etat='occupe'} }
+    return @{etat='introuvable'}
+  }
+  return @{etat='introuvable'}
+}
+function Lire-Word($doc) {
+  # Le texte suffit pour remplacer ; paragraphes et tableaux sont lents a
+  # lire un par un, donc seulement si l'action en a besoin.
+  $texte = [string]$doc.Content.Text
+  $paragraphes = New-Object System.Collections.ArrayList
+  $tableaux = New-Object System.Collections.ArrayList
+  if ($demande.detail) {
+    if ($doc.Paragraphs.Count -gt 5000) { return $null }
+    foreach ($p in $doc.Paragraphs) {
+      $plage = $p.Range
+      if ($plage.Information(12)) { continue }
+      $niveau = 0
+      $plan = [int]$p.OutlineLevel
+      if ($plan -ge 1 -and $plan -le 6) { $niveau = $plan }
+      [void]$paragraphes.Add(@{
+        texte=([string]$plage.Text).TrimEnd("`r", "`a"); niveau=$niveau})
+    }
+    foreach ($tbl in $doc.Tables) {
+      # Par cellule : Rows echoue des qu'un tableau a des cases fusionnees.
+      $lignes = New-Object System.Collections.ArrayList
+      $rang = 0; $courante = $null
+      foreach ($cellule in $tbl.Range.Cells) {
+        if ($cellule.RowIndex -ne $rang) {
+          $rang = $cellule.RowIndex
+          $courante = New-Object System.Collections.ArrayList
+          [void]$lignes.Add($courante)
+        }
+        [void]$courante.Add(([string]$cellule.Range.Text).TrimEnd("`r", "`a"))
+      }
+      [void]$tableaux.Add($lignes)
+    }
+  }
+  return @{paragraphes=$paragraphes; tableaux=$tableaux; texte=$texte}
+}
+function Lire-Excel($doc) {
+  # Feuille lue d'un bloc (une case a la fois prendrait des minutes).
+  # Une ligne par case : rang, colonne, genre, valeur, formule.
+  $feuilles = New-Object System.Collections.ArrayList
+  $fs = [string][char]31; $rs = [string][char]30
+  $total = 0
+  foreach ($feuille in $doc.Worksheets) {
+    $zone = $feuille.UsedRange
+    $l0 = [int]$zone.Row; $c0 = [int]$zone.Column
+    $nl = [int]$zone.Rows.Count; $nc = [int]$zone.Columns.Count
+    $total += [double]$nl * $nc
+    if ($total -gt 200000) { return $null }
+    $valeurs = $zone.Value2; $formules = $zone.Formula
+    $seule = ($nl -eq 1 -and $nc -eq 1)
+    $sortie = New-Object System.Text.StringBuilder
+    for ($i = 1; $i -le $nl; $i++) {
+      for ($j = 1; $j -le $nc; $j++) {
+        if ($seule) { $v = $valeurs; $f = $formules }
+        else { $v = $valeurs[$i, $j]; $f = $formules[$i, $j] }
+        $estFormule = ($f -is [string] -and $f.StartsWith('='))
+        if ($v -eq $null -and -not $estFormule) { continue }
+        if ($v -is [double]) { $genre = 'nombre'; $t = $v.ToString('R', $invariant) }
+        elseif ($v -is [bool]) { $genre = 'booleen'; $t = [string]$v }
+        elseif ($v -is [int]) { $genre = 'erreur'; $t = [string]$v }
+        else { $genre = 'texte'; $t = [string]$v }
+        if ($estFormule) { $genre = 'formule' } else { $f = '' }
+        [void]$sortie.Append([string]($l0 + $i - 1) + $fs + ($c0 + $j - 1) + $fs + $genre + $fs + $t + $fs + $f + $rs)
+      }
+    }
+    [void]$feuilles.Add(@{nom=[string]$feuille.Name;
+      visible=([int]$feuille.Visible -eq -1);
+      protegee=[bool]$feuille.ProtectContents; donnees=$sortie.ToString()})
+  }
+  return @{feuilles=$feuilles}
+}
+function Photo-Cellule($cellule) {
+  # Etat exact juste avant de toucher la case, pour Annuler.
+  $v = $cellule.Value2; $f = ''
+  if ($cellule.HasFormula) { $f = [string]$cellule.Formula }
+  $genre = 'texte'; $t = [string]$v
+  if ($v -eq $null) { $genre = 'vide' }
+  elseif ($v -is [double]) { $genre = 'nombre'; $t = $v.ToString('R', $invariant) }
+  elseif ($v -is [bool]) { $genre = 'booleen' }
+  $motif = [int]$cellule.Interior.Pattern; $fond = $null
+  if ($motif -ne -4142) { $fond = [int]$cellule.Interior.Color }
+  return @{genre=$genre; valeur=$t; formule=$f;
+    format=[string]$cellule.NumberFormat; gras=[bool]$cellule.Font.Bold;
+    italique=[bool]$cellule.Font.Italic; couleur=[int]$cellule.Font.Color;
+    fond=$fond; motif=$motif; taille=[double]$cellule.Font.Size;
+    prefixe=[string]$cellule.PrefixCharacter}
+}
+function Lire-Ppt($doc) {
+  $diapos = @()
+  foreach ($diapo in $doc.Slides) {
+    $textes = @()
+    foreach ($forme in $diapo.Shapes) {
+      try {
+        if ($forme.HasTextFrame -and $forme.TextFrame.HasText) {
+          $textes += [string]$forme.TextFrame.TextRange.Text
+        }
+      } catch { }
+    }
+    $note = ''
+    try {
+      foreach ($forme in $diapo.NotesPage.Shapes) {
+        try {
+          if ($forme.HasTextFrame -and
+              $forme.PlaceholderFormat.Type -eq 2) {
+            $note = [string]$forme.TextFrame.TextRange.Text
+          }
+        } catch { }
+      }
+    } catch { }
+    $diapos += @{textes=$textes; note=$note}
+    if ($diapos.Count -gt 500) { return $null }
+  }
+  return @{diapos=$diapos}
+}
+function Lire-Document($trouve) {
+  $doc = $trouve.doc; $app = $trouve.app
+  $lectureSeule = $false; $protege = $false; $enregistre = $true
+  if ($demande.application -eq 'word') {
+    $lectureSeule = [bool]$doc.ReadOnly
+    try { $protege = ([int]$doc.ProtectionType -ne -1) } catch { }
+    $enregistre = [bool]$doc.Saved
+    $contenu = Lire-Word $doc
+  } elseif ($demande.application -eq 'excel') {
+    if (-not $app.Ready) { return @{etat='occupe'} }
+    $lectureSeule = [bool]$doc.ReadOnly
+    try { $protege = [bool]$doc.ProtectStructure } catch { }
+    $enregistre = [bool]$doc.Saved
+    $contenu = Lire-Excel $doc
+  } else {
+    $lectureSeule = ([int]$doc.ReadOnly -eq -1)
+    $enregistre = ([int]$doc.Saved -eq -1)
+    $contenu = Lire-Ppt $doc
+  }
+  if ($contenu -eq $null) { return @{etat='trop_grand'} }
+  return @{etat='trouve'; chemin_office=$trouve.chemin_office;
+           lecture_seule=$lectureSeule; protege=$protege;
+           enregistre=$enregistre; contenu=$contenu}
+}
+function Voir-Word($doc, $plage) {
+  try { $doc.ActiveWindow.ScrollIntoView($plage) } catch { }
+}
+function Poser-Texte($cellule, $texte) {
+  # Sans l'apostrophe, Excel changerait << 0123 >>, une date ou << =a >>.
+  if ($texte -match '^\s*[-+=@.,\d]' -or $texte -match '^(true|false|vrai|faux)$') {
+    $cellule.Value2 = "'" + $texte
+  } else { $cellule.Value2 = $texte }
+}
+function Poser-Cellule($cellule, $etape) {
+  if ($etape.formule) { $cellule.Formula = [string]$etape.formule }
+  elseif ($etape.genre -eq 'nombre') {
+    $cellule.Value2 = [double]::Parse([string]$etape.valeur, $invariant)
+  } elseif ($etape.genre -eq 'booleen') {
+    $cellule.Value2 = ([string]$etape.valeur -eq 'True')
+  } else { Poser-Texte $cellule ([string]$etape.valeur) }
+}
+function Restaurer-Cellule($cellule, $avant) {
+  if ($avant.formule) { $cellule.Formula = [string]$avant.formule }
+  elseif ($avant.genre -eq 'vide' -or $avant.valeur -eq '') {
+    $cellule.ClearContents()
+  } elseif ($avant.genre -eq 'nombre' -or $avant.genre -eq 'date') {
+    $cellule.Value2 = [double]::Parse([string]$avant.valeur, $invariant)
+  } elseif ($avant.genre -eq 'booleen') {
+    $cellule.Value2 = ($avant.valeur -eq 'True')
+  } elseif ($avant.prefixe) {
+    $cellule.Value2 = [string]$avant.prefixe + [string]$avant.valeur
+  } else { Poser-Texte $cellule ([string]$avant.valeur) }
+  if ($avant.format) { $cellule.NumberFormat = [string]$avant.format }
+  $cellule.Font.Bold = [bool]$avant.gras
+  $cellule.Font.Italic = [bool]$avant.italique
+  if ($avant.couleur -ne $null) {
+    $cellule.Font.Color = [int]$avant.couleur }
+  if ($avant.taille -ne $null) {
+    $cellule.Font.Size = [double]$avant.taille }
+  if ($avant.fond -ne $null) {
+    $cellule.Interior.Pattern = 1
+    $cellule.Interior.Color = [int]$avant.fond
+  } elseif ($avant.motif -ne $null) {
+    $cellule.Interior.Pattern = [int]$avant.motif
+  }
+}
+function Couleur-Rgb($hexa) {
+  $r = [Convert]::ToInt32($hexa.Substring(0, 2), 16)
+  $g = [Convert]::ToInt32($hexa.Substring(2, 2), 16)
+  $b = [Convert]::ToInt32($hexa.Substring(4, 2), 16)
+  return $r + ($g * 256) + ($b * 65536)
+}
+function Faire-Etape($app, $doc, $etape, $etat) {
+  $genre = [string]$etape.type
+  if ($genre -eq 'word_remplacer') {
+    $quoi = [string]$etape.avant + [char]31 + [string]$etape.apres
+    if ($etat.quoi -cne $quoi) { $etat.curseur = 0; $etat.quoi = $quoi }
+    $plage = $doc.Range([int]$etat.curseur, $doc.Content.End)
+    $cherche = $plage.Find
+    $cherche.ClearFormatting()
+    $cherche.Text = ([string]$etape.avant).Replace('^', '^^')
+    $cherche.MatchCase = $true
+    $cherche.MatchWholeWord = $false
+    $cherche.MatchWildcards = $false
+    $cherche.Forward = $true
+    $cherche.Wrap = 0
+    if (-not $cherche.Execute()) { throw 'INTROUVABLE' }
+    # Un remplacement mal place serait pire que rien.
+    if ([string]$plage.Text -cne [string]$etape.avant) { throw 'INTROUVABLE' }
+    $plage.Text = [string]$etape.apres
+    $etat.curseur = $plage.End
+    Voir-Word $doc $plage
+  } elseif ($genre -eq 'word_ajouter') {
+    $etat.curseur = 0
+    if ($etape.position) {
+      $compteur = 0; $cible = $null
+      foreach ($p in $doc.Paragraphs) {
+        if ($p.Range.Information(12)) { continue }
+        $compteur++
+        if ($compteur -eq [int]$etape.position) { $cible = $p; break }
+      }
+      if ($cible -eq $null) { throw 'INTROUVABLE' }
+      $plage = $doc.Range($cible.Range.Start, $cible.Range.Start)
+      $plage.InsertBefore([string]$etape.texte + "`r")
+      $nouveau = $doc.Range($plage.Start, $plage.Start)
+    } else {
+      $fin = $doc.Content.End - 1
+      $plage = $doc.Range($fin, $fin)
+      $plage.InsertBefore("`r" + [string]$etape.texte)
+      $nouveau = $doc.Range($fin + 1, $fin + 1)
+    }
+    if ([int]$etape.niveau -gt 0) {
+      $nouveau.Paragraphs.Item(1).Style =
+        $doc.Styles.Item(-1 - [int]$etape.niveau)
+    }
+    Voir-Word $doc $nouveau
+  } elseif ($genre -eq 'word_modifier_paragraphe') {
+    $etat.curseur = 0
+    $compteur = 0; $cible = $null
+    foreach ($p in $doc.Paragraphs) {
+      if ($p.Range.Information(12)) { continue }
+      $compteur++
+      if ($compteur -eq [int]$etape.index) { $cible = $p; break }
+    }
+    if ($cible -eq $null) { throw 'INTROUVABLE' }
+    $plage = $cible.Range
+    $plage.End = $plage.End - 1
+    $plage.Text = [string]$etape.texte
+    if ($etape.niveau) {
+      $cible.Style = $doc.Styles.Item(-1 - [int]$etape.niveau)
+    }
+    Voir-Word $doc $cible.Range
+  } elseif ($genre -eq 'word_ajouter_ligne_tableau') {
+    $etat.curseur = 0
+    $tbl = $doc.Tables.Item([int]$etape.tableau)
+    $ligne = $tbl.Rows.Add()
+    for ($j = 0; $j -lt $etape.cellules.Count; $j++) {
+      $cellule = $ligne.Cells.Item($j + 1)
+      $plage = $cellule.Range
+      $plage.End = $plage.End - 1
+      $plage.Text = [string]$etape.cellules[$j]
+    }
+    Voir-Word $doc $ligne.Range
+  } elseif ($genre -eq 'word_modifier_ligne_tableau') {
+    $etat.curseur = 0
+    $tbl = $doc.Tables.Item([int]$etape.tableau)
+    $j = 0
+    foreach ($cellule in $tbl.Range.Cells) {
+      if ($cellule.RowIndex -ne [int]$etape.ligne) { continue }
+      if ($j -ge $etape.cellules.Count) { break }
+      $plage = $cellule.Range
+      $plage.End = $plage.End - 1
+      $plage.Text = [string]$etape.cellules[$j]
+      $j++
+    }
+    if ($j -eq 0) { throw 'INTROUVABLE' }
+    Voir-Word $doc $plage
+  } elseif ($genre -like 'excel_*') {
+    $feuille = $doc.Worksheets.Item([string]$etape.feuille)
+    try {
+      if ($app.ActiveSheet.Name -ne $feuille.Name) {
+        $feuille.Activate() }
+    } catch { }
+    if ($genre -eq 'excel_cellule') {
+      $cellule = $feuille.Range([string]$etape.cellule)
+      $etat.photo = Photo-Cellule $cellule
+      Poser-Cellule $cellule $etape
+      if ($demande.montrer) { try { [void]$cellule.Select() } catch { } }
+    } elseif ($genre -eq 'excel_restaurer_cellule') {
+      $cellule = $feuille.Range([string]$etape.cellule)
+      Restaurer-Cellule $cellule $etape.avant
+      try { $cellule.Select() } catch { }
+    } elseif ($genre -eq 'excel_ajouter_ligne') {
+      if ($etape.insertion) {
+        for ($i = 0; $i -lt [int]$etape.nombre_insertion; $i++) {
+          [void]$feuille.Rows.Item([int]$etape.ligne).Insert()
+        }
+      }
+      for ($j = 0; $j -lt $etape.valeurs.Count; $j++) {
+        $cellule = $feuille.Cells.Item([int]$etape.ligne, $j + 1)
+        Poser-Cellule $cellule $etape.valeurs[$j]
+      }
+      try {
+        $feuille.Cells.Item([int]$etape.ligne, 1).Select() } catch { }
+    } elseif ($genre -eq 'excel_retirer_ligne') {
+      if ($etape.insertion) {
+        for ($i = 0; $i -lt [int]$etape.nombre_insertion; $i++) {
+          [void]$feuille.Rows.Item([int]$etape.ligne).Delete()
+        }
+      } else {
+        for ($j = 0; $j -lt $etape.valeurs.Count; $j++) {
+          $feuille.Cells.Item([int]$etape.ligne, $j + 1
+            ).ClearContents()
+        }
+      }
+    } elseif ($genre -eq 'excel_mise_en_forme') {
+      $plage = $feuille.Range([string]$etape.plage)
+      $etat.photo = @{}
+      foreach ($c in $plage.Cells) {
+        $etat.photo[[string]$c.Address($false, $false)] = Photo-Cellule $c
+      }
+      if ($etape.gras -ne $null) {
+        $plage.Font.Bold = [bool]$etape.gras }
+      if ($etape.italique -ne $null) {
+        $plage.Font.Italic = [bool]$etape.italique }
+      if ($etape.couleur) {
+        $plage.Font.Color = Couleur-Rgb ([string]$etape.couleur) }
+      if ($etape.taille) {
+        $plage.Font.Size = [double]$etape.taille }
+      if ($etape.fond) {
+        $plage.Interior.Pattern = 1
+        $plage.Interior.Color = Couleur-Rgb ([string]$etape.fond)
+      }
+      try { $plage.Select() } catch { }
+    } elseif ($genre -eq 'excel_restaurer_forme') {
+      foreach ($ref in $etape.avant.PSObject.Properties.Name) {
+        Restaurer-Cellule ($feuille.Range($ref)) $etape.avant.$ref
+      }
+    }
+  } elseif ($genre -eq 'ppt_remplacer') {
+    $diapo = $doc.Slides.Item([int]$etape.diapo)
+    try { $app.ActiveWindow.View.GotoSlide([int]$etape.diapo) } catch { }
+    $fait = $false
+    $cle = 'ppt' + [string]$etape.diapo + [char]31 + [string]$etape.avant + [char]31 + [string]$etape.apres
+    $departForme = 0; $departPos = 0
+    if ($etat.ContainsKey($cle)) {
+      $departForme = [int]$etat[$cle][0]; $departPos = [int]$etat[$cle][1]
+    }
+    $indexForme = -1
+    foreach ($forme in $diapo.Shapes) {
+      $indexForme++
+      if ($fait -or $indexForme -lt $departForme) { continue }
+      try {
+        if ($forme.HasTextFrame -and $forme.TextFrame.HasText) {
+          $texte = $forme.TextFrame.TextRange
+          $apres = 0
+          if ($indexForme -eq $departForme) { $apres = $departPos }
+          $remplace = $texte.Replace([string]$etape.avant,
+            [string]$etape.apres, $apres, -1, 0)
+          if ($remplace -ne $null) {
+            $fait = $true
+            $etat[$cle] = @($indexForme,
+              ($remplace.Start + $remplace.Length - 1))
+            $etat.photo = @{forme=($indexForme + 1); debut=$remplace.Start}
+          }
+        }
+      } catch { }
+    }
+    if (-not $fait) { throw 'INTROUVABLE' }
+  } elseif ($genre -eq 'ppt_restaurer') {
+    $forme = $doc.Slides.Item([int]$etape.diapo).Shapes.Item([int]$etape.forme)
+    $longueur = ([string]$etape.apres).Length
+    if ($longueur -eq 0) {
+      [void]$forme.TextFrame.TextRange.Characters([int]$etape.debut, 0).InsertBefore([string]$etape.avant)
+    } else {
+      $bout = $forme.TextFrame.TextRange.Characters([int]$etape.debut, $longueur)
+      if ([string]$bout.Text -cne [string]$etape.apres) { throw 'INTROUVABLE' }
+      $bout.Text = [string]$etape.avant
+    }
+  } elseif ($genre -eq 'ppt_note') {
+    $diapo = $doc.Slides.Item([int]$etape.diapo)
+    try { $app.ActiveWindow.View.GotoSlide([int]$etape.diapo) } catch { }
+    $fait = $false
+    foreach ($forme in $diapo.NotesPage.Shapes) {
+      try {
+        if ($forme.HasTextFrame -and
+            $forme.PlaceholderFormat.Type -eq 2) {
+          $forme.TextFrame.TextRange.Text = [string]$etape.texte
+          $fait = $true
+        }
+      } catch { }
+    }
+    if (-not $fait) { throw 'INTROUVABLE' }
+  } else { throw 'ETAPE_INCONNUE' }
+}
+try {
+  $trouve = Trouver-Document
+  if ($trouve.etat -ne 'trouve') { Ecrire-Resultat $trouve; exit }
+  $app = $trouve.app; $doc = $trouve.doc
+  if ($demande.operation -eq 'lire') {
+    Ecrire-Resultat (Lire-Document $trouve); exit
+  }
+  if ($demande.operation -eq 'enregistrer') {
+    # Seulement sur le clic Enregistrer de l'utilisateur : Save, jamais
+    # enregistrer sous un autre fichier.
+    $doc.Save()
+    Ecrire-Resultat @{etat='fait'}; exit
+  }
+  if ($demande.operation -eq 'annuler_word') {
+    # Tout tient dans une seule annulation de Word. On compare apres : si
+    # ce n'etait pas la notre (mise en forme faite depuis), on la remet.
+    [void]$doc.Undo(1)
+    if ([string]$doc.Content.Text -cne [string]$demande.texte_avant) {
+      [void]$doc.Redo(1)
+      Ecrire-Resultat @{etat='autre'}; exit
+    }
+    Ecrire-Resultat @{etat='fait'}; exit
+  }
+  # modifier : sauvegarde d'abord (Excel/PowerPoint), aucun changement
+  # si elle echoue. Word : sauvegarde faite par Python avant l'appel.
+  if ($demande.sauvegarde) {
+    try { $doc.SaveCopyAs([string]$demande.sauvegarde) }
+    catch {
+      Ecrire-Resultat @{etat='sauvegarde_echec'}; exit
+    }
+  }
+  $record = $null
+  if ($demande.application -eq 'word') {
+    try {
+      $record = $app.UndoRecord
+      $record.StartCustomRecord('MarexGen')
+    } catch { $record = $null }
+  } elseif ($demande.application -eq 'powerpoint') {
+    try { $app.StartNewUndoEntry() } catch { }
+  }
+  $etat = @{curseur=0; quoi=''; photo=$null}
+  $photos = New-Object System.Collections.ArrayList
+  $faits = 0; $arrete = $false; $panne = ''
+  $montre = [System.Diagnostics.Stopwatch]::StartNew()
+  try {
+    foreach ($etape in $demande.etapes) {
+      if ($demande.fichier_arret -and
+          [System.IO.File]::Exists([string]$demande.fichier_arret)) {
+        $arrete = $true; break
+      }
+      # S'arreter soi-meme avant le delai : la carte Annuler existe toujours.
+      if ($montre.Elapsed.TotalSeconds -gt 90) {
+        $arrete = $true; $panne = 'trop long'; break
+      }
+      $etat.photo = $null
+      try { Faire-Etape $app $doc $etape $etat | Out-Null }
+      catch {
+        if ($faits -eq 0 -and $etat.photo -eq $null) { throw }
+        # Deja des changements : le dire et permettre d'annuler, ne pas
+        # finir en erreur sans carte.
+        if ($etat.photo -ne $null) { [void]$photos.Add($etat.photo); $faits++ }
+        $arrete = $true; $panne = [string]$_.Exception.Message; break
+      }
+      [void]$photos.Add($etat.photo)
+      $faits++
+      if ([int]$demande.pause_ms -gt 0 -and
+          $faits -lt $demande.etapes.Count) {
+        Start-Sleep -Milliseconds ([int]$demande.pause_ms)
+      }
+    }
+  } finally {
+    if ($record -ne $null) {
+      try { $record.EndCustomRecord() } catch { }
+    }
+  }
+  Ecrire-Resultat @{etat=$(if ($arrete) { 'arrete' } else { 'fait' });
+                    faits=$faits; total=$demande.etapes.Count; photos=$photos;
+                    panne=$panne; annulation=($record -ne $null)}
+} catch {
+  if (Est-Occupe $_) { Ecrire-Resultat @{etat='occupe'} }
+  else {
+    Ecrire-Resultat @{etat='erreur';
+                      erreur=[string]$_.Exception.Message}
+  }
+}
+"""
+
+
+# ── Lot 18-3 B : mode Visible (fichier ouvert dans Office) ──────────────────
+# On se branche sur la fenêtre de l'utilisateur (GetActiveObject), document
+# par son chemin complet exact. Jamais d'instance créée, jamais Quit, jamais
+# Close, jamais Visible/DisplayAlerts/réglages touchés, jamais d'enregistrement
+# sans le clic « Enregistrer » de la carte de fin. Données par fichier JSON,
+# script PowerShell en ASCII.
+_executeur_visible = None     # injectable par les tests (faux Office)
+_executeur_filee = None       # injectable par les tests (faux Filee)
+_pause_visible = 0.15         # entre deux changements (200 ms au plus)
+
+
+def _reglages_office():
+    """Réglages > Documents lus dans parametres.json (défauts sûrs)."""
+    brut = {}
+    try:
+        with open(os.path.join(dossier_donnees(), "parametres.json"),
+                  encoding="utf-8") as f:
+            brut = json.load(f)
+    except (OSError, ValueError):
+        brut = {}
+    if not isinstance(brut, dict):
+        brut = {}
+    choix = brut.get("office_fichier_ouvert")
+    return {
+        "office_fichier_ouvert": choix if choix in ("demander", "visible",
+                                                    "copie") else "demander",
+        "filee_dossier": str(brut.get("filee_dossier") or ""),
+        "filee_confirme": str(brut.get("filee_confirme") or ""),
+    }
+
+
+def _fichier_ouvert_verrou(chemin):
+    """Fichier d'appui ~$ posé par Office quand le fichier est ouvert."""
+    dossier, nom = os.path.split(chemin)
+    return any(os.path.exists(os.path.join(dossier, "~$" + nom[n:]))
+               for n in range(3) if nom[n:])
+
+
+def _application_de(format_):
+    return {"word": "word", "excel": "excel",
+            "powerpoint": "powerpoint"}.get(format_)
+
+
+_MESSAGES_VISIBLE = {
+    "absent": "le fichier n'est pas ouvert dans {app}",
+    "introuvable": ("je ne trouve pas ton fichier ouvert dans {app} "
+                    "(plusieurs fenêtres, ou {app} lancé en "
+                    "administrateur) : clique dans sa fenêtre, puis "
+                    "redemande-moi"),
+    "occupe": ("{app} est occupé (boîte de dialogue ouverte, ou cellule "
+               "en cours de saisie) : termine ce que tu fais dans {app}, "
+               "puis redemande-moi"),
+    "protege": ("le document est protégé dans {app} : je ne le modifie "
+                "pas en direct ; retire la protection toi-même si tu "
+                "veux, puis redemande-moi"),
+    "lecture_seule": ("le fichier est ouvert en lecture seule dans "
+                      "{app} : rouvre-le en écriture, puis redemande-moi"),
+    "https": ("ton fichier ouvert vient de OneDrive ou SharePoint "
+              "(adresse https) : je ne le modifie pas en direct"),
+    "coupe": ("ton fichier est ouvert, mais {app} ne me laisse pas m'y "
+              "brancher ({app} lancé en administrateur, ou fichier en "
+              "mode protégé : clique « Activer la modification »)"),
+    "trop_grand": "le document ouvert est trop grand pour le mode direct",
+}
+
+
+def _raison_visible(etat, application):
+    modele = _MESSAGES_VISIBLE.get(etat, "{app} ne répond pas")
+    return modele.format(app=_APPS_OFFICE.get(application, "Office"))
+
+
+def _visible_appeler(demande_ps):
+    """Un appel au script Visible ; un nouvel essai automatique au plus
+    quand Office est occupé. Rend le dict résultat du script."""
+    for essai in range(2):
+        resultat = _visible_executer(demande_ps)
+        if not isinstance(resultat, dict):
+            raise Erreur("Microsoft Office n'a pas répondu : ton fichier "
+                         "n'a pas bougé")
+        if resultat.get("etat") != "occupe" or essai == 1:
+            return resultat
+        time.sleep(0.5)
+    return resultat  # pragma: no cover
+
+
+def _visible_executer(demande_ps):
+    if _executeur_visible is not None:
+        return _executeur_visible(demande_ps)
+    if os.name != "nt":
+        return {"etat": "absent"}
+    dossier = os.path.join(dossier_donnees(), "fichiers-office-tmp")
+    os.makedirs(dossier, exist_ok=True)
+    fd, fichier_json = tempfile.mkstemp(prefix="visible-", suffix=".json",
+                                        dir=dossier)
+    fd2, fichier_script = tempfile.mkstemp(prefix="visible-", suffix=".ps1",
+                                           dir=dossier)
+    demande_ps = dict(demande_ps)
+    demande_ps["fichier_resultat"] = fichier_json + ".resultat"
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(demande_ps, f, ensure_ascii=False)
+        with os.fdopen(fd2, "w", encoding="ascii") as f:
+            f.write(_SCRIPT_VISIBLE)
+        powershell = shutil.which("powershell.exe") or "powershell.exe"
+        delai = 180 if demande_ps.get("operation") == "modifier" else 60
+        try:
+            subprocess.run(
+                [powershell, "-NoProfile", "-NonInteractive",
+                 "-ExecutionPolicy", "Bypass", "-File", fichier_script,
+                 fichier_json],
+                capture_output=True, timeout=delai,
+                creationflags=CREATE_NO_WINDOW)
+        except subprocess.TimeoutExpired:
+            # Jamais fermer la fenêtre de l'utilisateur, même en délai
+            # dépassé : on abandonne notre script, pas son Office.
+            raise Erreur("Microsoft Office n'a pas répondu : je n'ai "
+                         "rien fermé, vérifie ta fenêtre puis "
+                         "redemande-moi")
+        except OSError:
+            return {"etat": "absent"}
+        try:
+            # utf-8-sig : PowerShell (.NET) écrit une marque au début.
+            with open(demande_ps["fichier_resultat"],
+                      encoding="utf-8-sig") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            # Pas « occupé » : un nouvel essai pourrait tout faire deux fois.
+            return {"etat": "muet"}
+    finally:
+        for chemin in (fichier_json, fichier_script,
+                       demande_ps["fichier_resultat"]):
+            try:
+                os.unlink(chemin)
+            except OSError:
+                pass
+
+
+def _empreinte_contenu(contenu, chemin_office):
+    if isinstance(contenu.get("feuilles"), list):
+        contenu = {**contenu, "feuilles": [
+            {k: v for k, v in f.items() if k != "_index"}
+            for f in contenu["feuilles"]]}
+    canonique = json.dumps({"chemin": chemin_office, "contenu": contenu},
+                           ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(canonique.encode("utf-8")).hexdigest()
+
+
+def _contenu_excel(contenu):
+    """Feuilles lues d'un bloc -> cases {ref, genre, valeur, formule}."""
+    for feuille in contenu.get("feuilles") or []:
+        if "donnees" not in feuille:
+            continue
+        cellules = []
+        for ligne in (feuille.pop("donnees") or "").split("\x1e"):
+            if ligne:
+                rang, colonne, genre, valeur, formule = \
+                    ligne.split("\x1f", 4)
+                cellules.append({
+                    "ref": f"{_col_lettres(int(colonne))}{rang}",
+                    "genre": genre, "valeur": valeur, "formule": formule})
+        feuille["cellules"] = cellules
+    return contenu
+
+
+def _detail_word(actions):
+    """Paragraphes et tableaux (lents à lire) utiles à ces actions ?"""
+    return any(a.get("type") != "remplacer_texte" for a in actions)
+
+
+def _lire_visible(application, chemin, detail=False):
+    """Contenu tel qu'à l'écran (non-enregistrés compris), ou état clair."""
+    resultat = _visible_appeler({"operation": "lire", "detail": detail,
+                                 "application": application,
+                                 "chemin": chemin})
+    if application == "excel" and isinstance(resultat.get("contenu"), dict):
+        _contenu_excel(resultat["contenu"])
+    if resultat.get("etat") == "trouve":
+        chemin_office = str(resultat.get("chemin_office") or "")
+        # Le chemin rendu par Office passe les mêmes contrôles que les
+        # autres : protégé, réseau, flux… refusés.
+        if chemin_office.lower().startswith(("http://", "https://")):
+            return {"etat": "https"}
+        try:
+            fichiers.verifier_chemin_brut(chemin_office)
+            if fichiers.est_protege(chemin_office):
+                return {"etat": "protege"}
+        except fichiers.Erreur:
+            return {"etat": "introuvable"}
+        if os.path.normcase(os.path.abspath(chemin_office)) != \
+                os.path.normcase(os.path.abspath(chemin)):
+            return {"etat": "introuvable"}
+    return resultat
+
+
+
+# ── Plan Visible : actions -> changements un par un (pur, testable) ─────────
+class _PasVisible(Exception):
+    """Action hors mode Visible : mode copie, ou le dire."""
+
+
+def _plan_word(contenu, actions):
+    paragraphes = contenu.get("paragraphes") or []
+    tableaux = contenu.get("tableaux") or []
+    etapes, changements = [], []
+    for action in actions:
+        genre = action.get("type")
+        if genre == "remplacer_texte":
+            avant, apres = _avant_apres(action)
+            if len(avant) > 255 or re.search(r"[\r\n]", avant):
+                raise _PasVisible(genre)    # limite de la recherche de Word
+            total = str(contenu.get("texte") or "").count(avant)
+            if not total:
+                raise Erreur(f"texte introuvable à l'écran : "
+                             f"« {_court(avant, 60)} »")
+            for _ in range(total):
+                etapes.append({"type": "word_remplacer", "avant": avant,
+                               "apres": apres})
+                changements.append({"avant": avant, "apres": apres})
+        elif genre in ("ajouter_paragraphe", "ajouter_titre"):
+            texte = _texte_action(action)
+            niveau = int(action.get("niveau")
+                         or (1 if genre == "ajouter_titre" else 0))
+            if not 0 <= niveau <= 6:
+                raise Erreur("niveau de titre entre 1 et 6")
+            etape = {"type": "word_ajouter", "texte": texte,
+                     "niveau": niveau}
+            if isinstance(action.get("position"), int):
+                etape["position"] = action["position"]
+            etapes.append(etape)
+            changements.append({"avant": "", "apres": _court(texte)})
+        elif genre in ("modifier_paragraphe", "modifier_titre"):
+            texte = _texte_action(action)
+            titres = genre == "modifier_titre"
+            candidats = [(i, p) for i, p in enumerate(paragraphes)
+                         if not titres or p.get("niveau")]
+            avant_texte = action.get("avant")
+            choisi = None
+            if avant_texte:
+                for i, p in candidats:
+                    if avant_texte in p.get("texte", ""):
+                        choisi = (i, p)
+                        break
+                if choisi is None:
+                    raise Erreur("texte introuvable à l'écran : "
+                                 f"« {_court(avant_texte, 60)} »")
+            else:
+                index = action.get("index") or action.get("paragraphe") \
+                    or action.get("titre")
+                if not isinstance(index, int) \
+                        or not 1 <= index <= len(candidats):
+                    raise Erreur("indique quel paragraphe modifier "
+                                 "(index ou texte avant)")
+                choisi = candidats[index - 1]
+            i, p = choisi
+            etape = {"type": "word_modifier_paragraphe", "index": i + 1,
+                     "avant": p.get("texte", ""), "texte": texte}
+            if genre == "modifier_titre" and action.get("niveau"):
+                etape["niveau"] = int(action["niveau"])
+            etapes.append(etape)
+            changements.append({"avant": _court(p.get("texte", "")),
+                                "apres": _court(texte)})
+        elif genre in ("ajouter_ligne_tableau", "modifier_ligne_tableau"):
+            numero = int(action.get("tableau") or 1)
+            if not 1 <= numero <= len(tableaux):
+                raise Erreur("tableau introuvable dans le document ouvert")
+            cellules = action.get("cellules")
+            if not isinstance(cellules, list) or not cellules:
+                raise Erreur("indique les cellules de la ligne (liste)")
+            cellules = [str(c) for c in cellules]
+            lignes = tableaux[numero - 1]
+            colonnes = len(lignes[0]) if lignes else len(cellules)
+            if len(cellules) > colonnes:
+                raise Erreur(f"cette ligne a {colonnes} colonne(s), "
+                             f"pas {len(cellules)}")
+            if genre == "ajouter_ligne_tableau":
+                etapes.append({"type": "word_ajouter_ligne_tableau",
+                               "tableau": numero, "cellules": cellules})
+                changements.append({"avant": "",
+                                    "apres": " | ".join(cellules)})
+            else:
+                numero_ligne = int(action.get("ligne") or 0)
+                if not 1 <= numero_ligne <= len(lignes):
+                    raise Erreur("ligne de tableau introuvable")
+                avant = lignes[numero_ligne - 1]
+                etapes.append({"type": "word_modifier_ligne_tableau",
+                               "tableau": numero, "ligne": numero_ligne,
+                               "avant": avant, "cellules": cellules})
+                changements.append({"avant": _court(" | ".join(avant)),
+                                    "apres": " | ".join(cellules)})
+        else:
+            raise _PasVisible(genre)
+    return etapes, changements
+
+
+def _cellule_snapshot(feuille, ref):
+    if "_index" not in feuille:
+        feuille["_index"] = {str(c.get("ref", "")).upper(): c
+                             for c in feuille.get("cellules") or []}
+    if ref.upper() in feuille["_index"]:
+        return feuille["_index"][ref.upper()]
+    return {"ref": ref.upper(), "genre": "vide", "valeur": "",
+            "formule": "", "format": "General", "gras": False,
+            "italique": False, "couleur": None, "fond": None,
+            "motif": None, "taille": None}
+
+
+def _feuille_snapshot(contenu, action):
+    feuilles = contenu.get("feuilles") or []
+    nom = action.get("feuille")
+    if nom:
+        for feuille in feuilles:
+            if feuille.get("nom", "").lower() == str(nom).lower():
+                return feuille
+        raise Erreur(f"feuille introuvable à l'écran : {nom}")
+    for feuille in feuilles:
+        if feuille.get("visible", True):
+            return feuille
+    raise Erreur("aucune feuille visible dans le classeur ouvert")
+
+
+def _avant_cellule(cellule):
+    return {cle: cellule.get(cle) for cle in
+            ("genre", "valeur", "formule", "format", "gras", "italique",
+             "couleur", "fond", "motif", "taille")}
+
+
+def _genre_valeur(valeur):
+    if isinstance(valeur, bool):
+        return "booleen"
+    return "nombre" if isinstance(valeur, (int, float)) else "texte"
+
+
+def _valeur_typee(valeur):
+    """Texte + genre : PowerShell lit 1.5 comme un « decimal » et l'aurait
+    écrit en texte ; les formules françaises passent en anglais."""
+    if isinstance(valeur, str) and valeur.startswith("="):
+        return {"formule": _excel_poser_valeur(
+            ET.Element(X + "c"), valeur, formule=True)}
+    return {"genre": _genre_valeur(valeur),
+            "valeur": "" if valeur is None else str(valeur)}
+
+
+def _plan_excel(contenu, actions):
+    etapes, changements = [], []
+    for action in actions:
+        genre = action.get("type")
+        if genre == "remplacer_texte":
+            avant, apres = _avant_apres(action)
+            if action.get("feuille"):
+                feuilles = [_feuille_snapshot(contenu, action)]
+            else:
+                feuilles = [f for f in contenu.get("feuilles") or []
+                            if f.get("visible", True)]
+            total, protegees = 0, []
+            for feuille in feuilles:
+                if feuille.get("protegee"):
+                    protegees.append(feuille.get("nom", ""))
+                    continue
+                for cellule in feuille.get("cellules") or []:
+                    genre_c = cellule.get("genre")
+                    valeur = str(cellule.get("valeur") or "")
+                    if cellule.get("formule") or genre_c in ("booleen",
+                                                             "erreur",
+                                                             "vide"):
+                        continue
+                    if genre_c == "texte":
+                        n = valeur.count(avant)
+                        if not n:
+                            continue
+                        nouvelle = valeur.replace(avant, apres)
+                        nouveau_genre = "texte"
+                    elif genre_c in ("nombre", "date"):
+                        # Même règle que la copie : nombre ou date touché
+                        # seulement s'il vaut exactement le texte cherché,
+                        # et seulement vers un nombre.
+                        if valeur != avant:
+                            continue
+                        try:
+                            float(apres)
+                        except ValueError:
+                            continue
+                        n, nouvelle, nouveau_genre = 1, apres, "nombre"
+                    else:
+                        continue
+                    etapes.append({
+                        "type": "excel_cellule",
+                        "feuille": feuille.get("nom", ""),
+                        "cellule": cellule.get("ref", ""),
+                        "avant": _avant_cellule(cellule),
+                        "valeur": nouvelle, "genre": nouveau_genre})
+                    changements.extend({"avant": avant, "apres": apres}
+                                       for _ in range(n))
+                    total += n
+            if not total:
+                raise Erreur(f"texte introuvable à l'écran : "
+                             f"« {_court(avant, 60)} »"
+                             + (" (feuilles protégées non lues : "
+                                + ", ".join(protegees) + ")"
+                                if protegees else ""))
+        elif genre == "modifier_cellule":
+            feuille = _feuille_snapshot(contenu, action)
+            if feuille.get("protegee"):
+                raise Erreur(f"feuille « {feuille.get('nom')} » protégée "
+                             ": je ne la modifie pas")
+            colonne, numero = _ref_cellule(action.get("cellule"))
+            ref = f"{_col_lettres(colonne)}{numero}"
+            cellule = _cellule_snapshot(feuille, ref)
+            formule = action.get("formule") or (
+                action.get("valeur")
+                if str(action.get("valeur") or "").startswith("=")
+                else None)
+            etape = {"type": "excel_cellule",
+                     "feuille": feuille.get("nom", ""), "cellule": ref,
+                     "avant": _avant_cellule(cellule)}
+            if formule:
+                etape["formule"] = _excel_poser_valeur(
+                    ET.Element(X + "c"), formule, formule=True)
+                apres = etape["formule"]
+            elif "valeur" in action:
+                valeur = action["valeur"]
+                etape["valeur"] = "" if valeur is None else str(valeur)
+                etape["genre"] = _genre_valeur(valeur)
+                apres = str(valeur)
+            else:
+                raise Erreur("indique la nouvelle valeur de la cellule")
+            etapes.append(etape)
+            avant_affiche = cellule.get("formule") or cellule.get("valeur") \
+                or ""
+            changements.append({
+                "avant": f"{feuille.get('nom')}!{ref} = "
+                         f"{_court(avant_affiche, 60)}",
+                "apres": f"{feuille.get('nom')}!{ref} = {_court(apres, 60)}"})
+        elif genre == "ajouter_lignes":
+            feuille = _feuille_snapshot(contenu, action)
+            if feuille.get("protegee"):
+                raise Erreur(f"feuille « {feuille.get('nom')} » protégée "
+                             ": je ne la modifie pas")
+            lignes = action.get("lignes")
+            if not isinstance(lignes, list) or not lignes:
+                raise Erreur("indique les lignes à ajouter (liste de listes)")
+            derniere = 0
+            for cellule in feuille.get("cellules") or []:
+                if cellule.get("genre") != "vide" \
+                        and str(cellule.get("valeur") or "") != "":
+                    try:
+                        derniere = max(derniere,
+                                       _ref_cellule(cellule.get("ref"))[1])
+                    except Erreur:
+                        pass
+            apres_ligne = action.get("apres")
+            debut = int(apres_ligne) + 1 if apres_ligne else derniere + 1
+            insertion = debut <= derniere
+            for i, valeurs in enumerate(lignes):
+                etapes.append({
+                    "type": "excel_ajouter_ligne",
+                    "feuille": feuille.get("nom", ""),
+                    "ligne": debut + i, "valeurs": [_valeur_typee(v) for v in valeurs],
+                    "insertion": insertion and i == 0,
+                    "nombre_insertion": len(lignes) if i == 0 else 0})
+            changements.append({
+                "avant": "", "apres": f"{len(lignes)} ligne(s) dans "
+                f"{feuille.get('nom')} à partir de la ligne {debut}"})
+        elif genre == "mise_en_forme":
+            feuille = _feuille_snapshot(contenu, action)
+            if feuille.get("protegee"):
+                raise Erreur(f"feuille « {feuille.get('nom')} » protégée "
+                             ": je ne la modifie pas")
+            plage = action.get("plage") or action.get("cellule")
+            if not plage:
+                raise Erreur("indique la cellule ou la plage à mettre "
+                             "en forme")
+            if ":" in str(plage):
+                debut_ref, fin_ref = str(plage).split(":", 1)
+                c1, l1 = _ref_cellule(debut_ref)
+                c2, l2 = _ref_cellule(fin_ref)
+            else:
+                c1, l1 = _ref_cellule(plage)
+                c2, l2 = c1, l1
+            if (c2 - c1 + 1) * (l2 - l1 + 1) > 500:
+                raise _PasVisible(genre)    # trop lent en direct : copie
+            for cle in ("couleur", "fond"):
+                if action.get(cle):
+                    couleur = str(action[cle]).lstrip("#").upper()
+                    if not re.fullmatch(r"[0-9A-F]{6}", couleur):
+                        raise Erreur("couleur illisible (exemple : FF0000)")
+            avant = {}
+            for numero in range(l1, l2 + 1):
+                for colonne in range(c1, c2 + 1):
+                    ref = f"{_col_lettres(colonne)}{numero}"
+                    avant[ref] = _avant_cellule(
+                        _cellule_snapshot(feuille, ref))
+            etapes.append({
+                "type": "excel_mise_en_forme",
+                "feuille": feuille.get("nom", ""),
+                "plage": f"{_col_lettres(c1)}{l1}:{_col_lettres(c2)}{l2}",
+                "avant": avant,
+                "gras": action.get("gras"), "italique": action.get("italique"),
+                "couleur": (str(action["couleur"]).lstrip("#").upper()
+                            if action.get("couleur") else None),
+                "fond": (str(action["fond"]).lstrip("#").upper()
+                         if action.get("fond") else None),
+                "taille": action.get("taille")})
+            changements.append({
+                "avant": f"{feuille.get('nom')}!{_col_lettres(c1)}{l1}:"
+                         f"{_col_lettres(c2)}{l2}",
+                "apres": f"{feuille.get('nom')}!{_col_lettres(c1)}{l1}:"
+                         f"{_col_lettres(c2)}{l2} mise en forme"})
+        else:
+            raise _PasVisible(genre)
+    return etapes, changements
+
+
+def _plan_ppt(contenu, actions):
+    diapos = contenu.get("diapos") or []
+    etapes, changements = [], []
+    for action in actions:
+        genre = action.get("type")
+        if genre in ("remplacer_texte", "modifier_texte"):
+            avant, apres = _avant_apres(action)
+            numeros = range(1, len(diapos) + 1)
+            if action.get("diapo") or action.get("diapositive"):
+                numeros = [_ppt_numero(action, len(diapos))]
+            total = 0
+            for numero in numeros:
+                for texte in diapos[numero - 1].get("textes") or []:
+                    n = texte.count(avant)
+                    for _ in range(n):
+                        etapes.append({"type": "ppt_remplacer",
+                                       "diapo": numero, "avant": avant,
+                                       "apres": apres})
+                        changements.append({"avant": avant, "apres": apres})
+                    total += n
+            if not total:
+                raise Erreur(f"texte introuvable à l'écran : "
+                             f"« {_court(avant, 60)} »")
+        elif genre == "modifier_note":
+            numero = _ppt_numero(action, len(diapos))
+            texte = _texte_action(action)
+            avant = diapos[numero - 1].get("note", "")
+            etapes.append({"type": "ppt_note", "diapo": numero,
+                           "avant": avant, "texte": texte})
+            changements.append({
+                "avant": f"note diapo {numero} : {_court(avant, 60)}",
+                "apres": f"note diapo {numero} : {_court(texte, 60)}"})
+        else:
+            raise _PasVisible(genre)
+    return etapes, changements
+
+
+def _plan_visible(format_, contenu, actions):
+    if format_ == "word":
+        return _plan_word(contenu, actions)
+    if format_ == "excel":
+        return _plan_excel(contenu, actions)
+    if format_ == "powerpoint":
+        return _plan_ppt(contenu, actions)
+    raise _PasVisible(format_)
+
+
+def _plan_inverse(etapes):
+    """Annuler = commandes inverses, jamais un Ctrl+Z à l'aveugle qui
+    déferait aussi le travail de l'utilisateur fait entre-temps."""
+    inverses = []
+    for etape in reversed(etapes):
+        genre = etape.get("type")
+        if genre == "excel_cellule":
+            inverses.append({"type": "excel_restaurer_cellule",
+                             "feuille": etape["feuille"],
+                             "cellule": etape["cellule"],
+                             "avant": etape["avant"]})
+        elif genre == "excel_ajouter_ligne":
+            inverses.append({"type": "excel_retirer_ligne",
+                             "feuille": etape["feuille"],
+                             "ligne": etape["ligne"],
+                             "valeurs": etape["valeurs"],
+                             "insertion": etape.get("insertion", False),
+                             "nombre_insertion":
+                                 etape.get("nombre_insertion", 0)})
+        elif genre == "excel_mise_en_forme":
+            inverses.append({"type": "excel_restaurer_forme",
+                             "feuille": etape["feuille"],
+                             "plage": etape["plage"],
+                             "avant": etape["avant"]})
+        elif genre == "ppt_remplacer":
+            # À sa place exacte : chercher « 2027 » pourrait changer un
+            # 2027 qui était déjà là.
+            inverses.append({"type": "ppt_restaurer",
+                             "diapo": etape["diapo"],
+                             "forme": etape.get("forme"),
+                             "debut": etape.get("debut"),
+                             "avant": etape["avant"],
+                             "apres": etape["apres"]})
+        elif genre == "ppt_note":
+            inverses.append({"type": "ppt_note", "diapo": etape["diapo"],
+                             "avant": etape["texte"],
+                             "texte": etape["avant"]})
+    return inverses
+
+
+
+def _carte_courte(proposition, nom):
+    courte = {"type": "modifier-fichier", "proposition": proposition,
+              "nom": nom}
+    return ":::carte " + json.dumps(courte, ensure_ascii=False) + " :::"
+
+
+def _proposer_visible(demande, format_, lecture, choix_copie=None):
+    """Carte Visible : même carte, ligne claire, empreinte du contenu
+    à l'écran gardée (changé entre carte et clic = refus)."""
+    application = _application_de(format_)
+    contenu = lecture.get("contenu") or {}
+    etapes, changements = _plan_visible(format_, contenu,
+                                        demande["actions"])
+    if not changements:
+        raise Erreur("aucun changement à faire")
+    chemin_office = str(lecture.get("chemin_office") or demande["fichier"])
+    empreinte = _empreinte_contenu(contenu, chemin_office)
+    demande_propre = {k: v for k, v in demande.items()
+                      if not k.startswith("_")}
+    demande_propre["mode"] = "visible"
+    hash_ = _hash_proposition(demande_propre, changements, empreinte)
+    proposition = hash_[:16]
+    nom = os.path.basename(demande["fichier"])
+    notes = ["Ton fichier ouvert sera modifié directement.",
+             "Je n'enregistrerai pas : tu cliqueras Enregistrer si ça "
+             "te convient, ou Annuler pour tout remettre."]
+    if format_ == "excel":
+        notes.append("Attention : les anciens Ctrl+Z de ce classeur "
+                     "seront perdus (Excel les efface quand un autre "
+                     "programme écrit) ; le bouton Annuler de la carte "
+                     "de fin remettra les cellules touchées.")
+    if format_ == "word" and any(a.get("type") == "remplacer_texte"
+                                 for a in demande["actions"]):
+        notes.append("En-têtes et pieds de page ne sont pas touchés en "
+                     "direct.")
+    if not lecture.get("enregistre", True):
+        notes.append("Tes changements pas encore enregistrés sont "
+                     "compris, et une sauvegarde sera gardée avant.")
+    carte = {
+        "type": "modifier-fichier", "proposition": proposition,
+        "hash": hash_, "nom": nom, "total": len(changements),
+        "remplacer_original": False, "visible": True,
+        "changements": [{"avant": _court(c["avant"], 80),
+                         "apres": _court(c["apres"], 80)}
+                        for c in changements[:20]],
+        "note": " ".join(notes)}
+    if choix_copie:
+        carte["choix_copie"] = choix_copie
+    _nettoyer_temporaires()
+    _garder_proposition(proposition, {
+        "carte": carte, "hash": hash_, "empreinte": empreinte,
+        "demande": demande_propre,
+        "visible": {"application": application, "format": format_,
+                    "chemin_office": chemin_office, "etapes": etapes,
+                    "changements": changements}})
+    return {"proposition": proposition, "hash": hash_,
+            "empreinte": empreinte, "nom": nom,
+            "total": len(changements),
+            "changements": carte["changements"],
+            "remplacer_original": False, "note": carte["note"],
+            "moteur": "visible", "mode": "visible",
+            "carte": _carte_courte(proposition, nom)}
+
+
+def _chemin_sauvegarde_visible(chemin):
+    dossier = os.path.join(dossier_donnees(), "sauvegardes")
+    os.makedirs(dossier, exist_ok=True)
+    tige, ext = os.path.splitext(os.path.basename(chemin))
+    horodatage = time.strftime("%Y%m%d-%H%M%S")
+    n = 1
+    while True:
+        suffixe = "" if n == 1 else f"-{n}"
+        candidat = os.path.join(
+            dossier, f"{tige}-{horodatage}{suffixe}{ext}")
+        if not os.path.exists(candidat):
+            return _chemin_sur(candidat)
+        n += 1
+
+
+def _sauvegarde_word(chemin, lecture):
+    """Word n'a pas de SaveCopyAs sûr : copie du disque, et texte de
+    l'écran à côté si des changements ne sont pas enregistrés.
+    Échec = on ne modifie pas."""
+    cible = _chemin_sauvegarde_visible(chemin)
+    try:
+        with open(chemin, "rb") as source:
+            octets = source.read()
+        fd = os.open(cible, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(octets)
+        if not lecture.get("enregistre", True):
+            texte = (lecture.get("contenu") or {}).get("texte", "")
+            with open(cible + ".texte-ecran.txt", "w",
+                      encoding="utf-8") as f:
+                f.write(texte)
+    except OSError as e:
+        raise Erreur("sauvegarde impossible "
+                     f"({_raison_refus(e)}) : je ne modifie rien")
+    return cible
+
+
+def _fichier_arret(proposition):
+    return os.path.join(dossier_donnees(), "documents",
+                        f"arret-visible-{proposition}.flag")
+
+
+def _chemin_fin_visible(proposition):
+    if not re.fullmatch(r"[0-9a-f]{16}", str(proposition or "")):
+        raise Erreur("proposition illisible")
+    return os.path.join(dossier_donnees(), "documents",
+                        f"visible-fin-{proposition}.json")
+
+
+def _modifier_visible(brut, demande):
+    proposition = str(brut.get("proposition")
+                      or demande.get("proposition") or "")
+    hash_attendu = str(brut.get("hash") or demande.get("hash") or "")
+    empreinte_attendue = str(brut.get("empreinte")
+                             or demande.get("empreinte") or "")
+    visible = demande.get("_visible") or {}
+    if not proposition or not hash_attendu or not visible:
+        raise Erreur("proposition manquante : propose d'abord les "
+                     "changements, puis demande l'accord sur la carte")
+    changements = visible.get("changements") or []
+    demande_propre = {k: v for k, v in demande.items()
+                      if not k.startswith("_")
+                      and k not in ("proposition", "hash", "empreinte")}
+    hash_ = _hash_proposition(demande_propre, changements,
+                              empreinte_attendue)
+    if not hmac.compare_digest(hash_, hash_attendu):
+        raise Erreur("la proposition a changé : je ne modifie rien, "
+                     "propose à nouveau les changements")
+    if not _preuve_accord(proposition, hash_):
+        raise Erreur("accord manquant : la carte « Modifier ce fichier ? » "
+                     "doit être acceptée avant de modifier, même en "
+                     "Godmode. Rien n'est écrit.")
+    application = visible["application"]
+    format_ = visible["format"]
+    chemin = demande["fichier"]
+    detail = format_ == "word" and _detail_word(demande["actions"])
+    lecture = _lire_visible(application, chemin, detail)
+    if lecture.get("etat") != "trouve":
+        raise Erreur(_raison_visible(lecture.get("etat", ""),
+                                     application)
+                     + " : je ne modifie rien")
+    if lecture.get("lecture_seule"):
+        raise Erreur(_raison_visible("lecture_seule", application)
+                     + " : je ne modifie rien")
+    if lecture.get("protege"):
+        raise Erreur(_raison_visible("protege", application)
+                     + " : je ne modifie rien")
+    empreinte = _empreinte_contenu(lecture.get("contenu") or {},
+                                   str(lecture.get("chemin_office")
+                                       or chemin))
+    if empreinte != empreinte_attendue:
+        # Changé entre la carte et le clic : refus, nouvelle proposition.
+        nouvelle = _proposer_visible(demande_propre, format_, lecture)
+        return {"refus": True,
+                "phrase": "Tu as changé le document depuis la carte : "
+                          "je n'ai rien écrit. Voici la nouvelle "
+                          "proposition, à accepter si elle te convient.",
+                "proposition": nouvelle["proposition"],
+                "note": nouvelle["note"], "carte": nouvelle["carte"]}
+    etapes = visible.get("etapes") or []
+    sauvegarde = None
+    demande_ps = {"operation": "modifier", "application": application,
+                  "chemin": chemin, "etapes": etapes,
+                  "pause_ms": int(_pause_visible * 1000)
+                  if len(etapes) <= 20 else 0,
+                  "montrer": len(etapes) <= 200,
+                  "fichier_arret": _fichier_arret(proposition)}
+    if format_ == "word":
+        sauvegarde = _sauvegarde_word(chemin, lecture)
+    else:
+        sauvegarde = _chemin_sauvegarde_visible(chemin)
+        demande_ps["sauvegarde"] = sauvegarde
+    resultat = _visible_appeler(demande_ps)
+    etat = resultat.get("etat")
+    if etat == "sauvegarde_echec":
+        raise Erreur("sauvegarde impossible : je n'ai rien modifié")
+    if etat not in ("fait", "arrete"):
+        raise Erreur(_raison_visible(etat or "occupe", application)
+                     + " : vérifie ta fenêtre, une sauvegarde est "
+                     "gardée dans le dossier de MarexGen")
+    faits = int(resultat.get("faits") or 0)
+    total = len(etapes)
+    # État exact lu juste avant chaque changement, pour Annuler.
+    for etape, photo in zip(etapes, resultat.get("photos") or []):
+        if not isinstance(photo, dict):
+            continue
+        if etape["type"] == "ppt_remplacer":
+            etape.update(photo)
+        else:
+            etape["avant"] = photo
+    # Vérification : relire l'écran, empreinte d'après pour Annuler.
+    empreinte_apres = None
+    try:
+        apres_lecture = _lire_visible(application, chemin, detail)
+        if apres_lecture.get("etat") == "trouve":
+            empreinte_apres = _empreinte_contenu(
+                apres_lecture.get("contenu") or {},
+                str(apres_lecture.get("chemin_office") or chemin))
+    except Erreur:
+        pass
+    fin = {"application": application, "format": format_,
+           "chemin": chemin, "etapes": etapes[:faits],
+           "faits": faits, "total": total, "sauvegarde": sauvegarde,
+           "empreinte_apres": empreinte_apres, "annule": False,
+           "detail": detail,
+           "annulation": bool(resultat.get("annulation")),
+           "texte_avant": (lecture.get("contenu") or {}).get("texte", ""),
+           "enregistre": False}
+    chemin_fin = _chemin_fin_visible(proposition)
+    os.makedirs(os.path.dirname(chemin_fin), exist_ok=True)
+    Moteur().enregistrer(chemin_fin, json.dumps(
+        fin, ensure_ascii=False).encode("utf-8"))
+    try:
+        os.unlink(_fichier_arret(proposition))
+    except OSError:
+        pass
+    nom = os.path.basename(chemin)
+    if etat == "arrete":
+        phrase = (f"Arrêté : {faits} changement(s) sur {total} fait(s) "
+                  f"dans {nom}. Rien n'est enregistré : Enregistrer ou "
+                  "Annuler, à toi de choisir.")
+        if resultat.get("panne") == "trop long":
+            phrase += " C'était trop long pour tout faire en direct."
+        elif resultat.get("panne"):
+            phrase += " Office a refusé la suite."
+    else:
+        phrase = (f"C'est fait dans {nom} ({faits} changement(s)), "
+                  "devant toi. Rien n'est enregistré : Enregistrer ou "
+                  "Annuler, à toi de choisir.")
+    carte_fin = {"type": "fichier-visible-modifie",
+                 "proposition": proposition, "nom": nom,
+                 "phrase": phrase, "faits": faits, "total": total}
+    return {"chemin": chemin, "phrase": phrase, "changements": faits,
+            "total": total, "mode": "visible", "sauvegarde": sauvegarde,
+            "carte": ":::carte " + json.dumps(carte_fin,
+                                              ensure_ascii=False) + " :::"}
+
+
+def _lire_fin_visible(proposition):
+    try:
+        with open(_chemin_fin_visible(proposition), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        raise Erreur("rien à annuler ou enregistrer : proposition "
+                     "introuvable ou trop ancienne")
+
+
+def _zone_changee(fin, lecture):
+    """Vrai si l'utilisateur a changé la même zone depuis nos changements
+    (alors Annuler refuse plutôt que d'écraser son travail). Seules des
+    cases Excel précises se remettent à côté d'autres changements ; pour le
+    reste (texte, lignes ajoutées), le document doit être resté tel quel."""
+    contenu = lecture.get("contenu") or {}
+    empreinte = _empreinte_contenu(
+        contenu, str(lecture.get("chemin_office") or fin["chemin"]))
+    if fin.get("empreinte_apres") and empreinte == fin["empreinte_apres"]:
+        return False
+    etapes = fin.get("etapes") or []
+    if fin["format"] != "excel" or any(
+            e.get("type") not in ("excel_cellule", "excel_mise_en_forme")
+            for e in etapes):
+        return True
+    attendus = {}
+    for etape in etapes:                # la dernière écriture compte
+        if etape["type"] == "excel_cellule":
+            attendus[(etape["feuille"], etape["cellule"])] = \
+                etape.get("formule") or str(etape.get("valeur", ""))
+    for (nom, ref), attendu in attendus.items():
+        feuille = next((f for f in contenu.get("feuilles") or []
+                        if f.get("nom") == nom), None)
+        if feuille is None:
+            return True
+        cellule = _cellule_snapshot(feuille, ref)
+        actuel = cellule.get("formule") or str(cellule.get("valeur") or "")
+        if actuel != attendu:
+            try:
+                if float(actuel) == float(attendu):     # 150 et 150.0
+                    continue
+            except ValueError:
+                pass
+            return True
+    return False
+
+
+def _action_visible(brut, action):
+    """Enregistrer / Annuler de la carte de fin : clic de l'utilisateur
+    dans l'appli seulement (clé Go), jamais SAM tout seul."""
+    if not suppression._preuve_appli(dossier_donnees()):
+        raise Erreur("ce bouton ne marche que depuis l'appli, après ton "
+                     "clic")
+    proposition = str((brut or {}).get("proposition") or "")
+    fin = _lire_fin_visible(proposition)
+    if fin.get("annule"):
+        raise Erreur("déjà annulé : ton fichier est comme avant")
+    application, chemin = fin["application"], fin["chemin"]
+    lecture = _lire_visible(application, chemin, bool(fin.get("detail")))
+    if lecture.get("etat") != "trouve":
+        raise Erreur(_raison_visible(lecture.get("etat", ""), application))
+    if action == "enregistrer":
+        if lecture.get("lecture_seule"):
+            raise Erreur(_raison_visible("lecture_seule", application))
+        resultat = _visible_appeler({"operation": "enregistrer",
+                                     "application": application,
+                                     "chemin": chemin})
+        if resultat.get("etat") != "fait":
+            raise Erreur(_raison_visible(resultat.get("etat", "occupe"),
+                                         application)
+                         + " : rien n'a été enregistré par moi")
+        fin["enregistre"] = True
+        Moteur().enregistrer(_chemin_fin_visible(proposition), json.dumps(
+            fin, ensure_ascii=False).encode("utf-8"))
+        return {"ok": True,
+                "phrase": f"Enregistré : {os.path.basename(chemin)} est "
+                          "à jour sur le disque."}
+    # annuler
+    if _zone_changee(fin, lecture):
+        raise Erreur("tu as changé la même zone depuis : je n'annule "
+                     "pas par-dessus ton travail. Une sauvegarde "
+                     "d'avant est gardée dans le dossier de MarexGen.")
+    if fin["format"] == "word":
+        resultat = {"etat": "autre"}
+        if fin.get("annulation"):
+            resultat = _visible_appeler({
+                "operation": "annuler_word", "application": application,
+                "chemin": chemin, "texte_avant": fin["texte_avant"]})
+        if resultat.get("etat") == "autre":
+            raise Erreur("tu as fait autre chose dans Word depuis : fais "
+                         "Ctrl+Z dans Word jusqu'à retrouver ton texte. "
+                         "Une sauvegarde d'avant est gardée.")
+        if resultat.get("etat") != "fait":
+            raise Erreur(_raison_visible(resultat.get("etat", "occupe"),
+                                         application))
+        return _fin_annulee(fin, proposition)
+    inverses = _plan_inverse(fin.get("etapes") or [])
+    demande_ps = {"operation": "modifier", "application": application,
+                  "chemin": chemin, "etapes": inverses, "pause_ms": 0,
+                  "fichier_arret": ""}
+    demande_ps["sauvegarde"] = _chemin_sauvegarde_visible(chemin)
+    resultat = _visible_appeler(demande_ps)
+    if resultat.get("etat") == "sauvegarde_echec":
+        raise Erreur("sauvegarde impossible : je n'ai rien annulé")
+    if resultat.get("etat") != "fait":
+        raise Erreur(_raison_visible(resultat.get("etat", "occupe"),
+                                     application))
+    return _fin_annulee(fin, proposition)
+
+
+def _fin_annulee(fin, proposition):
+    fin["annule"] = True
+    Moteur().enregistrer(_chemin_fin_visible(proposition), json.dumps(
+        fin, ensure_ascii=False).encode("utf-8"))
+    return {"ok": True,
+            "phrase": "Annulé : ton fichier ouvert est revenu comme "
+                      "avant mes changements. Rien n'a été enregistré "
+                      "par moi."}
+
+
+
+# ── Lot 18-3 B : convertir avec Filee (jamais téléchargé ici) ───────────────
+# Options vérifiées sur https://filee.sh/cli/ le 2026-12-27 :
+#   filee convert <fichiers...> --to <format> -o <dossier> --json
+#   [--overwrite/--skip] ; codes 0 ok, 1 échecs, 2 mauvais arguments,
+#   3 rien à convertir ; JSON {converted, skipped, failed,
+#   files[{source, state, outputs, error}]} ; filee version ;
+#   portable = filee-cli.exe dans le dossier ou cli/ dans le PATH.
+# Jamais watch, jamais --move-originals, original jamais touché.
+LIEN_FILEE = "https://filee.sh/cli/"
+# Windows : .exe seulement. Un .cmd passerait par l'interpréteur, où un nom
+# de fichier avec « & » deviendrait une commande.
+_NOMS_FILEE = ("filee.exe", "filee-cli.exe") if os.name == "nt" \
+    else ("filee.exe", "filee-cli.exe", "filee", "filee-cli")
+
+
+def _trouver_filee():
+    dossier = _reglages_office()["filee_dossier"].strip()
+    if dossier:
+        for candidat in [os.path.join(dossier, nom) for nom in _NOMS_FILEE] \
+                + [os.path.join(dossier, "cli", nom) for nom in _NOMS_FILEE]:
+            if os.path.isfile(candidat):
+                return candidat
+        return None
+    for nom in _NOMS_FILEE:
+        trouve = shutil.which(nom)
+        if trouve:
+            return trouve
+    return None
+
+
+def _version_filee(exe):
+    try:
+        resultat = subprocess.run([exe, "version"], capture_output=True,
+                                  text=True, encoding="utf-8",
+                                  errors="replace", timeout=10,
+                                  stdin=subprocess.DEVNULL,
+                                  creationflags=CREATE_NO_WINDOW
+                                  if os.name == "nt" else 0)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    lignes = (resultat.stdout or resultat.stderr or "").strip().splitlines()
+    return lignes[0].strip()[:80] if lignes else ""
+
+
+def filee_etat():
+    exe = _trouver_filee()
+    if not exe:
+        return {"trouve": False, "chemin": "", "version": "",
+                "confirme": False, "lien": LIEN_FILEE,
+                "phrase": "Filee : absent. Je ne télécharge rien ; "
+                          f"tu peux l'installer depuis {LIEN_FILEE} "
+                          "puis choisir son dossier ici."}
+    version = _version_filee(exe)
+    confirme = _reglages_office()["filee_confirme"] == exe
+    return {"trouve": True, "chemin": exe, "version": version,
+            "confirme": confirme, "lien": LIEN_FILEE,
+            "phrase": f"Filee : trouvé ({exe}"
+                      + (f", {version}" if version else "") + ")"
+                      + ("" if confirme else
+                         " — confirme-le une première fois pour que "
+                         "je l'utilise")}
+
+
+def _tuer_arbre(pid):
+    """Ferme notre seul processus Filee et ses enfants."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"],
+                           capture_output=True, timeout=10,
+                           creationflags=CREATE_NO_WINDOW)
+        else:
+            os.killpg(os.getpgid(int(pid)), 9)
+    except Exception:
+        try:
+            os.kill(int(pid), 9)
+        except Exception:
+            pass
+
+
+def _executer_filee(args, delai):
+    """Arguments séparés, sans shell. Délai dépassé : notre processus et
+    ses enfants sont fermés, rien d'autre."""
+    if _executeur_filee is not None:
+        return _executeur_filee(args, delai)
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = CREATE_NO_WINDOW
+    else:
+        kwargs["start_new_session"] = True
+    processus = subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+        errors="replace", **kwargs)
+    try:
+        sortie, erreurs = processus.communicate(timeout=delai)
+    except subprocess.TimeoutExpired:
+        _tuer_arbre(processus.pid)
+        try:
+            processus.communicate(timeout=10)
+        except Exception:
+            pass
+        raise Erreur("conversion trop longue, je l'ai arrêtée : ton "
+                     "fichier d'origine n'a pas bougé")
+    return processus.returncode, sortie or "", erreurs or ""
+
+
+def _publier_converti(chemin_sortie, format_):
+    """Range dans data/fichiers, jamais par-dessus : _2, _3…"""
+    dossier = os.path.join(dossier_donnees(), "fichiers")
+    os.makedirs(dossier, exist_ok=True)
+    tige = os.path.splitext(os.path.basename(chemin_sortie))[0]
+    ext = os.path.splitext(chemin_sortie)[1].lstrip(".") or format_
+    n = 1
+    while True:
+        suffixe = "" if n == 1 else f"_{n}"
+        candidat = _chemin_sur(os.path.join(
+            dossier, f"{tige}{suffixe}.{ext}"))
+        try:
+            fd = os.open(candidat, os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                         0o644)
+            break
+        except FileExistsError:
+            n += 1
+    try:
+        with open(chemin_sortie, "rb") as source, \
+                os.fdopen(fd, "wb") as cible:
+            shutil.copyfileobj(source, cible)
+    except OSError as e:
+        try:
+            os.unlink(candidat)
+        except OSError:
+            pass
+        raise Erreur("impossible de ranger le fichier converti "
+                     f"({_raison_refus(e)})")
+    return candidat
+
+
+def _un_seul_pdf(sorties, dossier, attendus):
+    """« Mets ces photos en un seul PDF » : Filee en fait un par photo."""
+    import pypdf
+    if len(sorties) < attendus:
+        raise Erreur("une des conversions a échoué : je ne te rends pas un "
+                     "PDF incomplet, tes fichiers n'ont pas bougé")
+    ecrivain = pypdf.PdfWriter()
+    for produit in sorties:
+        reel = os.path.realpath(produit)
+        if os.path.dirname(reel) != os.path.realpath(dossier):
+            raise Erreur("sortie de Filee inattendue : rien n'est gardé")
+        with open(reel, "rb") as f:
+            for page in _pdf_lecteur(f.read()).pages:
+                ecrivain.add_page(page)
+    tige = os.path.splitext(os.path.basename(sorties[0]))[0]
+    sous = os.path.join(dossier, "ensemble")
+    os.makedirs(sous, exist_ok=True)
+    cible = os.path.join(sous, f"{tige}_ensemble.pdf")
+    with open(cible, "wb") as f:
+        ecrivain.write(f)
+    return cible
+
+
+def convertir(brut):
+    """« Convertis ce PDF en Word » : nouveau fichier, original intact,
+    donc pas de carte d'accord. Au-delà de 20 fichiers : demander."""
+    brut = brut if isinstance(brut, dict) else {}
+    fichiers_bruts = brut.get("fichiers") or (
+        [brut["fichier"]] if brut.get("fichier") else [])
+    format_ = str(brut.get("format") or "").strip().lower().lstrip(".")
+    if not fichiers_bruts or not isinstance(fichiers_bruts, list):
+        raise Erreur("indique le ou les fichiers à convertir")
+    if not re.fullmatch(r"[a-z0-9]{1,10}", format_):
+        raise Erreur("indique le format voulu (exemple : docx, pdf, jpg)")
+    if len(fichiers_bruts) > 20 and not brut.get("confirme"):
+        return {"demande_confirmation": True, "total": len(fichiers_bruts),
+                "phrase": f"{len(fichiers_bruts)} fichiers à convertir "
+                          f"en .{format_} : tu confirmes ?"}
+    chemins = []
+    for brut_chemin in fichiers_bruts:
+        if str(brut_chemin).lower().startswith(("http://", "https://")):
+            raise Erreur("ce fichier est sur OneDrive ou SharePoint "
+                         "(adresse https) : enregistre-le sur ton PC, "
+                         "puis redemande-moi")
+        chemin = _chemin_sur(brut_chemin)
+        if not os.path.isfile(chemin):
+            raise Erreur("fichier introuvable : "
+                         + os.path.basename(chemin))
+        chemins.append(chemin)
+    # Word -> PDF et documents MarexGen : ce qui existe est gardé
+    # (carte d'accord comprise), Filee pour le reste.
+    if format_ == "pdf" and len(chemins) == 1 \
+            and _extension(chemins[0]) in EXT_WORD:
+        proposition = proposer({"fichier": chemins[0],
+                                "actions": [{"type": "exporter_pdf"}]})
+        proposition["phrase"] = ("Je garde l'enregistrement PDF depuis "
+                                 "Word qui existe déjà : accepte la "
+                                 "carte si elle te convient.")
+        return proposition
+    etat = filee_etat()
+    if not etat["trouve"]:
+        raise Erreur(etat["phrase"])
+    if not etat["confirme"]:
+        raise Erreur(f"Filee trouvé ({etat['chemin']}"
+                     + (f", {etat['version']}" if etat["version"] else "")
+                     + ") : confirme-le une première fois dans "
+                     "Réglages > Documents, puis redemande-moi. Je ne "
+                     "lance rien sans ton accord.")
+    notes = []
+    if format_ in ("docx", "doc") and any(
+            _extension(c) == "pdf" for c in chemins):
+        notes.append("PDF vers Word : la mise en page peut changer, "
+                     "relis le résultat.")
+    taille = sum(os.path.getsize(c) for c in chemins)
+    delai = min(1800, 120 + int(taille / (10 * 1024 * 1024)) * 30
+                + len(chemins) * 10)
+    dossier_travail = os.path.join(dossier_donnees(),
+                                   "fichiers-office-tmp")
+    os.makedirs(dossier_travail, exist_ok=True)
+    sortie = tempfile.mkdtemp(prefix="filee-", dir=dossier_travail)
+    try:
+        args = [etat["chemin"], "convert", *chemins, "--to", format_,
+                "-o", sortie, "--json"]     # même nom : Filee numérote
+        code, texte_sortie, erreurs = _executer_filee(args, delai)
+        rapport = {}
+        for essai in [texte_sortie or ""] \
+                + (texte_sortie or "").strip().splitlines()[::-1]:
+            try:
+                rapport = json.loads(essai.lstrip("\ufeff"))
+            except ValueError:
+                continue
+            if isinstance(rapport, dict):
+                break
+            rapport = {}
+        messages = " ".join(
+            [erreurs or ""]
+            + [str(f.get("error") or "") for f in rapport.get("files") or []
+               if isinstance(f, dict)]).lower()
+        for moteur in ("ffmpeg", "libreoffice"):
+            if moteur in messages:
+                nom = "FFmpeg" if moteur == "ffmpeg" else "LibreOffice"
+                raise Erreur(f"cette conversion demande {nom} en plus, "
+                             "absent ou introuvable : je m'arrête, je "
+                             "ne télécharge rien. Installe-le toi-même "
+                             "si tu veux, puis redemande-moi.")
+        if code == 2:
+            raise Erreur("Filee refuse ces arguments (format peut-être "
+                         "non pris en charge) : rien n'est converti, "
+                         "ton fichier n'a pas bougé")
+        if code == 3:
+            raise Erreur("Filee n'a rien à convertir (déjà dans ce "
+                         "format ?) : ton fichier n'a pas bougé")
+        sorties = []
+        for entree in rapport.get("files") or []:
+            if not isinstance(entree, dict):
+                continue
+            for produit in entree.get("outputs") or []:
+                sorties.append(str(produit))
+        if not sorties:
+            # Repli : ce que Filee a réellement écrit dans le dossier
+            # de travail contrôlé.
+            sorties = [os.path.join(sortie, nom)
+                       for nom in sorted(os.listdir(sortie))]
+        equivalents = {format_, {"jpg": "jpeg", "jpeg": "jpg",
+                                 "tif": "tiff", "tiff": "tif"}.get(
+                                     format_, format_)}
+        ranges, refuses = [], []
+        if brut.get("un_seul") and format_ == "pdf" and len(sorties) > 1:
+            sorties = [_un_seul_pdf(sorties, sortie, len(chemins))]
+        for produit in sorties:
+            try:
+                fichiers.verifier_chemin_brut(produit)
+                reel = os.path.realpath(produit)
+                if os.path.commonpath([reel, os.path.realpath(sortie)]) \
+                        != os.path.realpath(sortie):
+                    refuses.append(produit)
+                    continue
+                if not os.path.isfile(reel) or os.path.getsize(reel) == 0:
+                    refuses.append(produit)
+                    continue
+                if _extension(reel) not in equivalents:
+                    refuses.append(produit)
+                    continue
+                ranges.append(_publier_converti(reel, format_))
+            except (fichiers.Erreur, OSError, ValueError):
+                refuses.append(produit)
+        if not ranges:
+            raise Erreur("Filee n'a rien produit de valable (sortie "
+                         "absente, vide ou mauvais format) : ton "
+                         "fichier d'origine n'a pas bougé")
+        echecs = int(rapport.get("failed") or 0)
+        phrase = (f"Converti en .{format_} : "
+                  + ", ".join(os.path.basename(c) for c in ranges)
+                  + ". Ton fichier d'origine n'a pas bougé.")
+        if echecs or code == 1:
+            phrase += (f" Attention : {echecs or 'des'} conversion(s) "
+                       "en échec, les autres sont là.")
+        if notes:
+            phrase += " " + " ".join(notes)
+        cartes = [":::carte " + json.dumps(
+            {"type": "fichier", "chemin": chemin}, ensure_ascii=False)
+            + " :::" for chemin in ranges[:10]]
+        return {"chemins": ranges, "phrase": phrase, "notes": notes,
+                "cartes": cartes, "carte": cartes[0] if cartes else ""}
+    finally:
+        shutil.rmtree(sortie, ignore_errors=True)
+
+
 # ── Service : inspecter -> proposer -> copier -> modifier -> vérifier ──────
 def _convertir_ancien(chemin, octets):
     """Ancien format lu par Office (temporaire, rien n'est gardé)."""
@@ -2878,10 +4686,11 @@ def _choisir_moteur(demande, format_, octets):
     return MOTEURS[format_]
 
 
-def _preparer(demande, executer=True):
+def _preparer(demande, executer=True, ignorer_ouvert=False):
     """Inspecte, choisit le moteur, essaie la modification en mémoire
     (proposer n'écrit rien ; modifier réutilise exactement ce résultat)."""
-    chemin, octets = _lire_octets(demande["fichier"], pour_modifier=True)
+    chemin, octets = _lire_octets(demande["fichier"], pour_modifier=True,
+                                  ignorer_ouvert=ignorer_ouvert)
     format_ = _format(chemin)
     demande["fichier"] = chemin
     demande["_ext_sortie"] = _ext_sortie(demande, format_)
@@ -2971,14 +4780,102 @@ def _relire_proposition(brut):
             raise Erreur("proposition introuvable ou trop ancienne : "
                          "propose à nouveau les changements")
         return {**garde["demande"], "proposition": brut["proposition"],
-                "hash": garde["hash"], "empreinte": garde["empreinte"]}
+                "hash": garde["hash"], "empreinte": garde["empreinte"],
+                "_visible": garde.get("visible")}
     return brut
 
 
-def proposer(brut):
-    """Les changements en français simple, avant/après. N'écrit rien."""
+def proposer(brut, _note_prefixe="", _ignorer_ouvert=False):
+    """Les changements en français simple, avant/après. N'écrit rien.
+
+    Lot 18-3 B : fichier déjà ouvert dans Word/Excel/PowerPoint ->
+    mode Visible selon Réglages > Documents (demander / devant moi /
+    copie), carte d'accord obligatoire dans tous les cas."""
     demande = _valider_demande(brut)
-    preparation = _preparer(demande, executer=False)
+    if str(demande["fichier"]).lower().startswith(("http://", "https://")):
+        raise Erreur("ce fichier est sur OneDrive ou SharePoint "
+                     "(adresse https) : enregistre-le sur ton PC, puis "
+                     "redemande-moi ; je te proposerai une copie")
+    format_ = _format(demande["fichier"])
+    mode_demande = demande.get("mode") if demande.get("mode") in (
+        "visible", "copie") else None
+    montre_moi = bool(demande.get("montre_moi"))
+    if format_ in ("word", "excel", "powerpoint") \
+            and not demande.get("remplacer_original"):
+        # « Montre-moi » explicite prime sur le réglage, sauf mode copie
+        # demandé dans la même demande.
+        choix = mode_demande or ("visible" if montre_moi else
+                                 _reglages_office()["office_fichier_ouvert"])
+        ouvert = _fichier_ouvert_verrou(demande["fichier"])
+        if choix != "copie" and (ouvert or montre_moi
+                                 or mode_demande == "visible"):
+            application = _application_de(format_)
+            lecture = _lire_visible(
+                application, demande["fichier"],
+                format_ == "word" and _detail_word(demande["actions"]))
+            etat = lecture.get("etat")
+            if etat in ("absent", "introuvable") and ouvert:
+                etat = "coupe"
+            if etat == "trouve" and not lecture.get("lecture_seule") \
+                    and not lecture.get("protege"):
+                try:
+                    if choix == "demander" and not mode_demande \
+                            and not montre_moi:
+                        try:
+                            copie = proposer(
+                                {**demande, "mode": "copie"},
+                                _ignorer_ouvert=True)
+                        except Erreur:
+                            # Texte tapé mais pas encore enregistré : absent
+                            # du disque, seul le direct peut le changer.
+                            return _proposer_visible(demande, format_,
+                                                     lecture)
+                        visible = _proposer_visible(
+                            demande, format_, lecture,
+                            choix_copie={
+                                "proposition": copie["proposition"],
+                                "hash": copie["hash"]})
+                        visible["choix_copie"] = {
+                            "proposition": copie["proposition"]}
+                        return visible
+                    return _proposer_visible(demande, format_, lecture)
+                except _PasVisible:
+                    return proposer(
+                        {**demande, "mode": "copie"},
+                        _note_prefixe="Cette action se fait en copie, "
+                        "pas en direct dans ta fenêtre. ",
+                        _ignorer_ouvert=True)
+            if etat in ("absent", "introuvable") and not ouvert \
+                    and (montre_moi or mode_demande == "visible"):
+                nom = os.path.basename(demande["fichier"])
+                carte = {"type": "ouvrir-fichier",
+                         "chemin": demande["fichier"], "nom": nom,
+                         "phrase": f"{nom} n'est pas ouvert : ouvre-le, "
+                         "puis redemande-moi de le modifier devant toi."}
+                return {"ouvrir": True, "nom": nom,
+                        "phrase": carte["phrase"],
+                        "carte": ":::carte " + json.dumps(
+                            carte, ensure_ascii=False) + " :::"}
+            if etat != "absent" or ouvert:
+                raison = _raison_visible(
+                    "lecture_seule" if lecture.get("lecture_seule")
+                    else "protege" if lecture.get("protege") else etat,
+                    application)
+                return proposer(
+                    {**demande, "mode": "copie"},
+                    _note_prefixe=raison.capitalize()
+                    + " ; je te propose une copie (tes changements pas "
+                    "encore enregistrés n'y seront pas). ",
+                    _ignorer_ouvert=True)
+        elif choix == "copie" and ouvert:
+            _ignorer_ouvert = True
+            demande["mode"] = "copie"
+            if not _note_prefixe:
+                _note_prefixe = ("Ton fichier est ouvert : la copie "
+                                 "part du fichier du disque, sans tes "
+                                 "changements pas encore enregistrés. ")
+    preparation = _preparer(demande, executer=False,
+                            ignorer_ouvert=_ignorer_ouvert)
     changements = preparation["changements"]
     if not changements:
         raise Erreur("aucun changement à faire")
@@ -2986,7 +4883,7 @@ def proposer(brut):
     hash_ = _hash_proposition(demande, changements, empreinte)
     proposition = hash_[:16]
     nom = os.path.basename(demande["fichier"])
-    notes = []
+    notes = [_note_prefixe] if _note_prefixe else []
     if demande["_ext_sortie"] != _extension(demande["fichier"]):
         notes.append("Le résultat sortira en ."
                      + demande["_ext_sortie"] + ".")
@@ -3185,6 +5082,9 @@ def modifier(brut):
     """Applique exactement ce qui a été proposé, après la carte d'accord."""
     brut = _relire_proposition(brut)
     demande = _valider_demande(brut)
+    if demande.get("mode") == "visible" or brut.get("_visible"):
+        demande["_visible"] = brut.get("_visible")
+        return _modifier_visible(brut, demande)
     proposition = brut.get("proposition") or demande.get("proposition")
     hash_attendu = brut.get("hash") or demande.get("hash")
     empreinte_attendue = brut.get("empreinte") or demande.get("empreinte")
@@ -3192,7 +5092,8 @@ def modifier(brut):
         raise Erreur("proposition manquante : propose d'abord les "
                      "changements, puis demande l'accord sur la carte")
     _nettoyer_temporaires()
-    preparation = _preparer(demande)
+    preparation = _preparer(
+        demande, ignorer_ouvert=demande.get("mode") == "copie")
     if preparation["empreinte"] != empreinte_attendue:
         raise Erreur("le fichier a changé depuis la proposition : je ne "
                      "modifie rien, propose à nouveau les changements")
@@ -3302,7 +5203,8 @@ def main(argv=None):
     p_lire = sous.add_parser("lire")
     p_lire.add_argument("chemin")
     p_lire.add_argument("--debut", type=int, default=0)
-    for nom in ("proposer", "modifier", "annuler", "office"):
+    for nom in ("proposer", "modifier", "annuler", "office", "filee",
+                "convertir", "annuler-visible", "enregistrer-visible"):
         sous.add_parser(nom)
     try:
         args = parseur.parse_args(argv)
@@ -3315,10 +5217,16 @@ def main(argv=None):
             print(lire(args.chemin, args.debut), end="")
         elif args.commande == "office":
             print(json.dumps(office(), ensure_ascii=False))
+        elif args.commande == "filee":
+            print(json.dumps(filee_etat(), ensure_ascii=False))
         else:
             brut = json.loads(sys.stdin.buffer.read().decode("utf-8"))
             fonction = {"proposer": proposer, "modifier": modifier,
-                        "annuler": annuler}[args.commande]
+                        "annuler": annuler, "convertir": convertir,
+                        "annuler-visible": lambda b: _action_visible(
+                            b, "annuler"),
+                        "enregistrer-visible": lambda b: _action_visible(
+                            b, "enregistrer")}[args.commande]
             rendu = fonction(brut)
             if args.commande == "proposer":
                 rendu = {k: v for k, v in rendu.items()

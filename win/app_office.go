@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"marexgen/win/fichiers"
 )
 
 // Lot 18-3 A : fichiers Word, Excel, PowerPoint, PDF et textes modifiés
@@ -106,10 +108,143 @@ func (a *App) OfficeAccord(proposition string, hash string) map[string]any {
 		return map[string]any{"erreur": "accord impossible à noter"}
 	}
 	brut, _ := json.Marshal(map[string]any{"hash": hash})
+	_ = os.Remove(filepath.Join(dossier,
+		"arret-visible-"+proposition+".flag"))
 	chemin := filepath.Join(dossier,
 		"accord-modification-"+proposition+".json")
 	if err := os.WriteFile(chemin, brut, 0o600); err != nil {
 		return map[string]any{"erreur": "accord impossible à noter"}
+	}
+	return map[string]any{"ok": true}
+}
+
+// ── Lot 18-3 B : mode Visible et Filee ──────────────────────────────────────
+// Go ne fait que relayer les clics de l'utilisateur : Arrêter (drapeau lu
+// par le script Visible entre deux changements), Enregistrer / Annuler de
+// la carte de fin (clé de l'appli, le backend refuse SAM seul), Ouvrir un
+// fichier fermé (« Montre-moi »), et l'état Filee des Réglages. Aucun
+// chemin libre pour modifier : seulement le numéro de proposition.
+
+// executerOfficeCommande relaie fichiers_office.py <commande> (JSON stdin).
+func (a *App) executerOfficeCommande(commande string, stdin []byte,
+	delai time.Duration) map[string]any {
+	if a.executerOfficeCommandeFn != nil {
+		rep, _ := a.executerOfficeCommandeFn(commande, stdin)
+		return rep
+	}
+	python := a.pythonMedia
+	if python == "" {
+		python = "python"
+	}
+	script := filepath.Join("src", "fichiers_office.py")
+	if a.scriptMedia != "" {
+		script = filepath.Join(filepath.Dir(a.scriptMedia),
+			"fichiers_office.py")
+	}
+	ctx, annuler := context.WithTimeout(context.Background(), delai)
+	defer annuler()
+	cmd := exec.CommandContext(ctx, python, script, commande)
+	env := append(os.Environ(), "PYTHONIOENCODING=utf-8")
+	if a.dossierApp != "" {
+		env = append(env, "MAREXGEN_APP="+a.dossierApp)
+	}
+	if cle := a.clePourDocuments(); cle != "" {
+		env = append(env, "MAREXGEN_CLE_APPLI="+cle)
+	}
+	cmd.Env = env
+	cmd.Dir = a.dirMedia
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	sansConsole(cmd)
+	var sortie bytes.Buffer
+	cmd.Stdout = &sortie
+	_ = cmd.Run()
+	var rep map[string]any
+	ligne := strings.TrimSpace(sortie.String())
+	if i := strings.LastIndexByte(ligne, '\n'); i >= 0 {
+		ligne = ligne[i+1:]
+	}
+	if ligne != "" {
+		_ = json.Unmarshal([]byte(ligne), &rep)
+	}
+	if rep == nil {
+		return map[string]any{"erreur": "vérification impossible"}
+	}
+	return rep
+}
+
+// FileeVerifier relaie « fichiers_office.py filee » (Réglages > Documents).
+func (a *App) FileeVerifier() map[string]any {
+	return a.executerOfficeCommande("filee", nil, 15*time.Second)
+}
+
+// FileeChoisirDossier ouvre le sélecteur de dossier Windows ; le frontend
+// enregistre ensuite le chemin dans les paramètres (filee_dossier).
+func (a *App) FileeChoisirDossier() Resultat {
+	if a.dialogueDossier == nil {
+		return Resultat{Erreur: "sélecteur de dossier indisponible"}
+	}
+	chemin, err := a.dialogueDossier()
+	if err != nil {
+		return Resultat{Erreur: err.Error()}
+	}
+	return Resultat{Valeur: chemin}
+}
+
+// OfficeArreterVisible note l'arrêt demandé : le script Visible le lit
+// entre deux changements et dit combien sont faits. Rien n'est fermé.
+func (a *App) OfficeArreterVisible(proposition string) map[string]any {
+	if a.dossierApp == "" || !rePropositionOffice.MatchString(proposition) {
+		return map[string]any{"erreur": "proposition illisible"}
+	}
+	dossier := filepath.Join(a.dossierApp, "documents")
+	if err := os.MkdirAll(dossier, 0o755); err != nil {
+		return map[string]any{"erreur": "arrêt impossible à noter"}
+	}
+	chemin := filepath.Join(dossier, "arret-visible-"+proposition+".flag")
+	if err := os.WriteFile(chemin, []byte("1"), 0o600); err != nil {
+		return map[string]any{"erreur": "arrêt impossible à noter"}
+	}
+	return map[string]any{"ok": true}
+}
+
+// OfficeVisibleAction : Enregistrer ou Annuler de la carte de fin, sur le
+// seul clic de l'utilisateur. Le backend exige la clé de l'appli.
+func (a *App) OfficeVisibleAction(action string,
+	proposition string) map[string]any {
+	if action != "enregistrer" && action != "annuler" {
+		return map[string]any{"erreur": "action inconnue"}
+	}
+	if !rePropositionOffice.MatchString(proposition) {
+		return map[string]any{"erreur": "proposition illisible"}
+	}
+	stdin, _ := json.Marshal(map[string]any{"proposition": proposition})
+	return a.executerOfficeCommande(action+"-visible", stdin,
+		120*time.Second)
+}
+
+// OfficeOuvrir : bouton Ouvrir de la carte « Montre-moi » (fichier fermé).
+// Extensions Office seulement, fichier existant, sur clic utilisateur.
+func (a *App) OfficeOuvrir(chemin string) map[string]any {
+	ext := strings.ToLower(filepath.Ext(chemin))
+	switch ext {
+	case ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",
+		".doc", ".xls", ".ppt":
+	default:
+		return map[string]any{"erreur": "je n'ouvre que les fichiers " +
+			"Word, Excel et PowerPoint"}
+	}
+	info, err := os.Stat(chemin)
+	if err != nil || info.IsDir() {
+		return map[string]any{"erreur": "fichier introuvable"}
+	}
+	fn := a.ouvrirAvecFichier
+	if fn == nil {
+		fn = fichiers.OuvrirAvecPlateforme
+	}
+	if err := fn(chemin); err != nil {
+		return map[string]any{"erreur": err.Error()}
 	}
 	return map[string]any{"ok": true}
 }

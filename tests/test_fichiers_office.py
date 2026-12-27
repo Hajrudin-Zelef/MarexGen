@@ -414,9 +414,11 @@ def test_refus_ouvert_lecture_seule_protege_abime_piege(tmp_path, donnees):
     fichier = tmp_path / "contrat.docx"
     fichier.write_bytes(docx_bytes())
     (tmp_path / "~$ntrat.docx").write_bytes(b"verrou")
-    with pytest.raises(fo.Erreur, match="ouvert ailleurs"):
-        fo.proposer({"fichier": str(fichier), "actions": [
-            {"type": "remplacer_texte", "avant": "2026", "apres": "2027"}]})
+    # Lot 18-3 B : ouvert ne refuse plus ; sans Office joignable ici,
+    # une copie est proposée avec la raison (mode Visible sinon).
+    proposition = fo.proposer({"fichier": str(fichier), "actions": [
+        {"type": "remplacer_texte", "avant": "2026", "apres": "2027"}]})
+    assert "copie" in proposition["note"]
     (tmp_path / "~$ntrat.docx").unlink()
     fichier.chmod(0o444)
     try:

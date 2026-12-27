@@ -47,6 +47,11 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   // Lot 18-3 A : Microsoft Office, cherché seulement au clic Vérifier.
   const [office, setOffice] = useState<string | null>(null)
   const [officeOccupe, setOfficeOccupe] = useState(false)
+  // Lot 18-3 B : fichier ouvert (demander / devant moi / copie) et Filee.
+  const [fichierOuvert, setFichierOuvert] = useState('demander')
+  const [filee, setFilee] = useState<Record<string, any> | null>(null)
+  const [fileeOccupe, setFileeOccupe] = useState(false)
+  const [messageFilee, setMessageFilee] = useState('')
   const [modelesOuvert, setModelesOuvert] = useState(false)
   // Lot 18-2 G : liste des clients (proposés à la saisie des documents).
   const [clients, setClients] = useState<any[]>([])
@@ -97,6 +102,17 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     void app.DocumentsOutil('clients-lister', {}).then((r) => {
       if (vivant && Array.isArray(r.clients)) setClients(r.clients)
     })
+    void app.ParametresLire?.()
+      .then((r) => {
+        if (vivant && r?.office_fichier_ouvert)
+          setFichierOuvert(r.office_fichier_ouvert)
+      })
+      .catch(() => undefined)
+    void app.FileeVerifier?.()
+      .then((r) => {
+        if (vivant) setFilee(r)
+      })
+      .catch(() => undefined)
     return () => {
       vivant = false
     }
@@ -285,6 +301,96 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         >
           Vérifier
         </button>
+      </div>
+
+      <div className="parametres-champ">
+        <label className="parametres-label">
+          Quand un fichier est ouvert{' '}
+          <select
+            aria-label="Quand un fichier est ouvert"
+            value={fichierOuvert}
+            onChange={(e) => {
+              setFichierOuvert(e.target.value)
+              void app.ParametresEcrire(
+                'office_fichier_ouvert',
+                e.target.value,
+              )
+            }}
+          >
+            <option value="demander">Me demander</option>
+            <option value="visible">Le modifier devant moi</option>
+            <option value="copie">Faire une copie</option>
+          </select>
+        </label>
+        <p className="parametres-note">
+          Dans tous les cas, SAM te montre les changements et attend ton
+          accord avant de modifier. Il n'enregistre jamais sans ton clic.
+        </p>
+      </div>
+
+      <h4>Filee</h4>
+      <div className="parametres-champ">
+        <p className="parametres-note" role="status">
+          {filee
+            ? String(filee.phrase ?? filee.erreur ?? 'Filee : absent')
+            : 'Filee : à vérifier'}
+        </p>
+        <div className="documents-site-actions">
+          <button
+            type="button"
+            className="parametres-bascule"
+            disabled={fileeOccupe}
+            onClick={() => {
+              setFileeOccupe(true)
+              void app.FileeVerifier().then((r) => {
+                setFileeOccupe(false)
+                setFilee(r)
+              })
+            }}
+          >
+            Vérifier
+          </button>
+          <button
+            type="button"
+            className="parametres-bascule"
+            disabled={fileeOccupe}
+            onClick={() => {
+              void app.FileeChoisirDossier().then(async (r) => {
+                if (r.erreur) {
+                  setMessageFilee(r.erreur)
+                  return
+                }
+                if (!r.valeur) return
+                await app.ParametresEcrire('filee_dossier', r.valeur)
+                await app.ParametresEcrire('filee_confirme', '')
+                setFilee(await app.FileeVerifier())
+                setMessageFilee('Dossier enregistré. Confirme Filee ci-dessous pour que SAM l\u2019utilise.')
+              })
+            }}
+          >
+            Choisir le dossier
+          </button>
+          {filee?.trouve && !filee?.confirme && (
+            <button
+              type="button"
+              className="parametres-bascule"
+              disabled={fileeOccupe}
+              onClick={() => {
+                void app
+                  .ParametresEcrire('filee_confirme', String(filee.chemin))
+                  .then(async () => {
+                    setFilee(await app.FileeVerifier())
+                    setMessageFilee('Filee confirmé : SAM peut convertir avec lui.')
+                  })
+              }}
+            >
+              Confirmer Filee
+            </button>
+          )}
+        </div>
+        {messageFilee && (
+          <p className="parametres-note" role="status">{messageFilee}</p>
+        )}
       </div>
 
       <h4>Société</h4>

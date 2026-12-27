@@ -321,6 +321,13 @@ interface AppWails {
   OfficeVerifier(): Promise<Record<string, any>>
   OfficeProposition(proposition: string): Promise<Record<string, any>>
   OfficeAccord(proposition: string, hash: string): Promise<Record<string, any>>
+  // Lot 18-3 B : mode Visible (Arrêter, Enregistrer/Annuler sur clic),
+  // carte Ouvrir (« Montre-moi ») et état Filee des Réglages.
+  OfficeArreterVisible(proposition: string): Promise<Record<string, any>>
+  OfficeVisibleAction(action: string, proposition: string): Promise<Record<string, any>>
+  OfficeOuvrir(chemin: string): Promise<Record<string, any>>
+  FileeVerifier(): Promise<Record<string, any>>
+  FileeChoisirDossier(): Promise<{ valeur?: string; erreur?: string }>
   // Lot 18-1 B : éditeur de modèles (sélecteurs Windows, aucun chemin
   // venu du frontend ; le reste passe par DocumentsOutil modeles-*).
   DocumentsChoisirLogoModele(): Promise<Record<string, any>>
@@ -809,6 +816,41 @@ export const app: AppWails = {
       return (await bindings().OfficeAccord(proposition, hash)) ?? { erreur: 'Accord impossible à noter.' }
     } catch {
       return { erreur: "Accord impossible hors de l'application de bureau." }
+    }
+  },
+  OfficeArreterVisible: async (proposition) => {
+    try {
+      return (await bindings().OfficeArreterVisible(proposition)) ?? { erreur: 'Arrêt impossible.' }
+    } catch {
+      return { erreur: "Arrêt impossible hors de l'application de bureau." }
+    }
+  },
+  OfficeVisibleAction: async (action, proposition) => {
+    try {
+      return (await bindings().OfficeVisibleAction(action, proposition)) ?? { erreur: 'Action impossible.' }
+    } catch {
+      return { erreur: "Action impossible hors de l'application de bureau." }
+    }
+  },
+  OfficeOuvrir: async (chemin) => {
+    try {
+      return (await bindings().OfficeOuvrir(chemin)) ?? { erreur: 'Ouverture impossible.' }
+    } catch {
+      return { erreur: "Ouverture impossible hors de l'application de bureau." }
+    }
+  },
+  FileeVerifier: async () => {
+    try {
+      return (await bindings().FileeVerifier()) ?? { erreur: 'Vérification impossible.' }
+    } catch {
+      return { erreur: "Vérification impossible hors de l'application de bureau." }
+    }
+  },
+  FileeChoisirDossier: async () => {
+    try {
+      return (await bindings().FileeChoisirDossier()) ?? {}
+    } catch {
+      return { erreur: "Choix du dossier impossible hors de l'application de bureau." }
     }
   },
   DocumentsImporterSuivi: async () => {

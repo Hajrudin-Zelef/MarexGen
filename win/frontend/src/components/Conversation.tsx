@@ -16,11 +16,11 @@ import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/re
 import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
 import { masquerPropositionDocument } from '../documents'
 import { extraireChoix, masquerChoix } from '../choix'
-import { carteDocumentDe, carteFichierDe, carteFichierEnAttente, carteFichierModifieDe, carteModifierFichierDe, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { carteDocumentDe, carteFichierDe, carteFichierEnAttente, carteFichierModifieDe, carteFichierVisibleModifieDe, carteModifierFichierDe, carteOuvrirFichierDe, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
 import { estMedia } from '../media'
 import CarteFichier from './CarteFichier'
 import CarteDocument from './CarteDocument'
-import { CarteFichierModifie, CarteModifierFichier } from './CarteModification'
+import { CarteFichierModifie, CarteFichierVisibleModifie, CarteModifierFichier, CarteOuvrirFichier } from './CarteModification'
 import CarteYoutube from './CarteYoutube'
 import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
@@ -284,6 +284,10 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
               source={segment.contenu}
               surChoix={surChoix}
             />
+          ) : carteFichierVisibleModifieDe(segment.contenu) ? (
+            <CarteFichierVisibleModifie key={i} source={segment.contenu} />
+          ) : carteOuvrirFichierDe(segment.contenu) ? (
+            <CarteOuvrirFichier key={i} source={segment.contenu} />
           ) : carteFichierModifieDe(segment.contenu) ? (
             <CarteFichierModifie
               key={i}

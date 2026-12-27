@@ -164,16 +164,17 @@ type App struct {
 	vlcDispoValeur  bool
 	dialogueDossier func() (string, error) // lot 11 : dossier du corpus
 	// Lot 18-1 : documents professionnels (app_documents.go).
-	dialogueDocument       func(titre string) (string, error)
-	originauxTableur       sync.Map // identifiant → fichier Excel du PC ouvert
-	cleDocumentsOnce       sync.Once
-	cleDocuments           string // voir clePourDocuments
-	executerDocumentsFn    func(stdin []byte, args ...string) (map[string]any, error)
-	executerTableurFn      func(stdin []byte, args ...string) (map[string]any, error) // lot 18-2 B
-	executerOfficeFn       func() (map[string]any, error)                             // lot 18-3 A
-	ouvrirExplorateur      func(string) error                                         // lot 11b : injectable (tests)
-	ouvrirLien             func(string)                                               // lot 11c : navigateur par défaut (injectable)
-	ouvrirParametresVocaux func(string) error                                         // lot 14l : ms-settings:speech (injectable)
+	dialogueDocument         func(titre string) (string, error)
+	originauxTableur         sync.Map // identifiant → fichier Excel du PC ouvert
+	cleDocumentsOnce         sync.Once
+	cleDocuments             string // voir clePourDocuments
+	executerDocumentsFn      func(stdin []byte, args ...string) (map[string]any, error)
+	executerTableurFn        func(stdin []byte, args ...string) (map[string]any, error) // lot 18-2 B
+	executerOfficeFn         func() (map[string]any, error)                             // lot 18-3 A
+	executerOfficeCommandeFn func(string, []byte) (map[string]any, error)               // lot 18-3 B
+	ouvrirExplorateur        func(string) error                                         // lot 11b : injectable (tests)
+	ouvrirLien               func(string)                                               // lot 11c : navigateur par défaut (injectable)
+	ouvrirParametresVocaux   func(string) error                                         // lot 14l : ms-settings:speech (injectable)
 
 	// Lot 12 : raccourci global et rappels.
 	raccourci             RaccourciGlobal
@@ -271,6 +272,10 @@ type Parametres struct {
 	VoixContinuer     bool            `json:"voix_continuer"`
 	MetaOuverte       bool            `json:"meta_ouverte"`
 	Raisonnement      map[string]bool `json:"raisonnement"`
+	// Lot 18-3 B : fichier ouvert dans Office + Filee (Réglages > Documents).
+	OfficeFichierOuvert string `json:"office_fichier_ouvert"`
+	FileeDossier        string `json:"filee_dossier"`
+	FileeConfirme       string `json:"filee_confirme"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -280,7 +285,7 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
-		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{},
+		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
 	}
 }
 
@@ -1123,6 +1128,16 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["meta_ouverte"].(bool); ok {
 		p.MetaOuverte = v
+	}
+	if v, ok := d["office_fichier_ouvert"].(string); ok &&
+		(v == "demander" || v == "visible" || v == "copie") {
+		p.OfficeFichierOuvert = v
+	}
+	if v, ok := d["filee_dossier"].(string); ok {
+		p.FileeDossier = v
+	}
+	if v, ok := d["filee_confirme"].(string); ok {
+		p.FileeConfirme = v
 	}
 	if brut, ok := d["raisonnement"].(map[string]any); ok {
 		m := map[string]bool{}
