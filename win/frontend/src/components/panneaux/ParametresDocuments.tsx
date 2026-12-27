@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { app, type ReglagesDocuments } from '../../wails'
 import type { Fichier } from '../../pieces'
 import SignatureCachet from './SignatureCachet'
+import EditeurModeles from './EditeurModeles'
 import {
   BarrePages,
   BoutonCorbeille,
@@ -43,6 +44,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [sites, setSites] = useState<Array<Record<string, string>>>([])
   const [messageSites, setMessageSites] = useState('')
   const [signatureOuverte, setSignatureOuverte] = useState(false)
+  const [modelesOuvert, setModelesOuvert] = useState(false)
   // Lot 18-2 G : liste des clients (proposés à la saisie des documents).
   const [clients, setClients] = useState<any[]>([])
   const [rechercheClients, setRechercheClients] = useState('')
@@ -209,6 +211,16 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     )
   }
 
+  // Lot 18-1 B : l'éditeur de modèles prend toute la place du volet.
+  if (modelesOuvert) {
+    return (
+      <EditeurModeles
+        surFermer={() => setModelesOuvert(false)}
+        surLireDocument={surLireDocument}
+      />
+    )
+  }
+
   return (
     <section className="documents-parametres">
       {suppression && (
@@ -232,8 +244,19 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         réunion et rapport de visite. La société, le service et le
         responsable sont saisis une fois et servent aux 5 modèles. Un champ
         vide disparaît du document, sans trou ni séparateur. L'éditeur de
-        modèles sur page A4 arrive ensuite.
+        modèles sur page A4 se règle avec le bouton Modèles.
       </p>
+      <div className="parametres-champ">
+        <span className="parametres-label">Modèles de documents</span>
+        <p className="parametres-note">
+          Présentation des 5 modèles directement sur la page A4 : blocs,
+          couleurs, police, marges et logo. Rien n’est appliqué avant
+          « Valider ».
+        </p>
+        <button type="button" className="parametres-bascule" onClick={() => setModelesOuvert(true)}>
+          Modèles
+        </button>
+      </div>
       {(etat.avertissements ?? []).map((a) => (
         <p className="parametres-note" role="alert" key={a}>
           {a}
@@ -454,6 +477,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         <ChoixAffichage
           affichage={etatClients.affichage}
           surChoix={etatClients.setAffichage}
+          etat={etatClients}
           libelle="Affichage des clients"
         />
       </div>

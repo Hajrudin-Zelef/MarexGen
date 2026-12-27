@@ -126,3 +126,61 @@ func TestCleDocumentsEmpreinteSeuleSurDisque(t *testing.T) {
 		t.Fatalf("clé %d caractères, disque %q, %v", len(cle), brut, err)
 	}
 }
+
+// Lot 18-1 B : commandes de l'éditeur de modèles relayées, import /
+// export / logo candidat par les sélecteurs Windows seulement.
+func TestDocumentsModelesEditeur(t *testing.T) {
+	app := &App{dossierApp: t.TempDir()}
+	var appels [][]string
+	app.executerDocumentsFn = func(stdin []byte, args ...string) (map[string]any, error) {
+		appels = append(appels, args)
+		return map[string]any{"ok": true}, nil
+	}
+	for _, commande := range []string{
+		"modeles-lire", "modeles-apercu", "modeles-essai",
+		"modeles-brouillon-ecrire", "modeles-brouillon-abandonner",
+		"modeles-valider", "modeles-dupliquer", "modeles-renommer",
+		"modeles-utiliser", "modeles-retablir", "modeles-supprimer",
+		"modeles-exporter",
+	} {
+		if rep := app.DocumentsOutil(commande, map[string]any{}); rep["ok"] != true {
+			t.Fatalf("commande %s refusée : %v", commande, rep)
+		}
+	}
+	// Chemin venu du frontend : jamais relayé.
+	for _, commande := range []string{
+		"modeles-importer", "modeles-logo-choisir", "modeles-inconnue",
+	} {
+		if rep := app.DocumentsOutil(commande, map[string]any{}); rep["erreur"] == nil {
+			t.Fatalf("commande %s acceptée sans sélecteur : %v", commande, rep)
+		}
+	}
+	app.dialogueDocument = func(titre string) (string, error) {
+		return filepath.Join(t.TempDir(), "choix.json"), nil
+	}
+	if rep := app.DocumentsImporterModeles(); rep["ok"] != true {
+		t.Fatalf("import modèles refusé : %v", rep)
+	}
+	if rep := app.DocumentsChoisirLogoModele(); rep["ok"] != true {
+		t.Fatalf("logo candidat refusé : %v", rep)
+	}
+	cible := filepath.Join(t.TempDir(), "modeles-documents.json")
+	app.dialogueEnregistrement = func(nom string) (string, error) {
+		if nom != "modeles-documents.json" {
+			t.Fatalf("nom d'export inattendu : %s", nom)
+		}
+		return cible, nil
+	}
+	if rep := app.DocumentsExporterModeles(); rep["exporte"] != true {
+		t.Fatalf("export modèles refusé : %v", rep)
+	}
+	if brut, err := os.ReadFile(cible); err != nil || len(brut) == 0 {
+		t.Fatalf("fichier d'export absent : %v", err)
+	}
+	dernieres := appels[len(appels)-3:]
+	if dernieres[0][0] != "modeles-importer" ||
+		dernieres[1][0] != "modeles-logo-choisir" ||
+		dernieres[2][0] != "modeles-exporter" {
+		t.Fatalf("appels sélecteurs inattendus : %v", dernieres)
+	}
+}

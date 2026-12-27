@@ -89,8 +89,7 @@ export default function Rappels({
       ) : (
         <p className="taches-compte">{aVenir.length === 0 ? 'Aucun rappel à venir.' : `${aVenir.length} à venir`}</p>
       )}
-      {/* Peu d'éléments : pas de barre inutile. */}
-      {(rappels.length > 10 || etatListe.affichage !== 'liste') && (
+      {/* Barre du haut toujours visible, même liste courte (lot 18-1 B §4). */}
       <div className="documents-filtres">
         <input
           type="search"
@@ -102,10 +101,10 @@ export default function Rappels({
         <ChoixAffichage
           affichage={etatListe.affichage}
           surChoix={etatListe.setAffichage}
+          etat={etatListe}
           libelle="Affichage des rappels"
         />
       </div>
-      )}
       {rappels.length > 0 && etatListe.total === 0 && (
         <p className="panneau-vide">Aucun rappel pour cette recherche.</p>
       )}

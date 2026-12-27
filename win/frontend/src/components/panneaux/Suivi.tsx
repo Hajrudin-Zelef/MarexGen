@@ -290,6 +290,7 @@ export default function Suivi({
           <ChoixAffichage
             affichage={etatListe.affichage}
             surChoix={etatListe.setAffichage}
+            etat={etatListe}
             libelle="Affichage du suivi"
           />
         </div>

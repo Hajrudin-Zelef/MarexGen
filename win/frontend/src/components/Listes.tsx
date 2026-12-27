@@ -1,6 +1,10 @@
 // Lot 18-2 G : composant commun des listes longues — choix
 // d'affichage (Détail / Liste / Miniatures) dans la barre des filtres,
 // pages (10/50/100/200, 50 au départ), icône corbeille au bout de
+// Lot 18-1 B §4 : le menu « Afficher : 10, 50, 100, 200 » est en haut
+// de chaque liste, à côté de Détail / Liste / Miniatures, toujours
+// visible même pour une liste courte ; en bas, « 1 à 50 sur 132 » et
+// les flèches seulement, au-delà de 10 lignes.
 // chaque ligne et même question « Supprimer ? Oui / Non » partout
 // (composant Question de TableurPanneaux, « Non » par défaut).
 // Chaque volet garde ses choix (localStorage, par clé de liste).
@@ -76,12 +80,11 @@ export function useListe<T>(
   )
   const setParPage = useCallback(
     (parPage: number) => {
-      // Garder le premier élément visible dans la nouvelle page.
-      const debut = paginer(items.length, page, choix.parPage).debut
+      // Lot 18-1 B §4 : changer le nombre affiché ramène à la page 1.
       majChoix({ ...choix, parPage })
-      setPage(debut === 0 ? 1 : Math.floor((debut - 1) / parPage) + 1)
+      setPage(1)
     },
-    [choix, items.length, majChoix, page],
+    [choix, majChoix],
   )
 
   const affichage: AffichageListe =
@@ -116,39 +119,75 @@ const LIBELLES: Array<[AffichageListe, string]> = [
   ['miniatures', 'Miniatures'],
 ]
 
-// Choix d'affichage, dans la barre des filtres de chaque liste.
-// Miniatures seulement là où une image existe ou se fait sans ralentir.
+// Menu « Afficher : 10, 50, 100, 200 » (lot 18-1 B §4), en haut de
+// chaque liste, toujours visible même avec 10 lignes ou moins. Sur le
+// parPage de useListe : choix gardé pour chaque volet, retour page 1.
+export function MenuAfficher<T>({
+  etat,
+  libelle = 'Affichage de la liste',
+}: {
+  etat: EtatListe<T>
+  libelle?: string
+}) {
+  return (
+    <label className="liste-afficher">
+      Afficher :{' '}
+      <select
+        aria-label={`Éléments par page — ${libelle.replace(/^Affichage /, '')}`}
+        value={etat.parPage}
+        onChange={(e) => etat.setParPage(Number(e.target.value))}
+      >
+        {PAR_PAGE_CHOIX.map((n) => (
+          <option key={n} value={n}>
+            {n}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+// Choix d'affichage, dans la barre des filtres de chaque liste, avec le
+// menu « Afficher » juste à côté. Miniatures seulement là où une image
+// existe ou se fait sans ralentir.
 export function ChoixAffichage({
   affichage,
   miniatures = false,
   surChoix,
+  etat,
   libelle = 'Affichage de la liste',
 }: {
   affichage: AffichageListe
   miniatures?: boolean
   surChoix: (a: AffichageListe) => void
+  etat: EtatListe<unknown>
   libelle?: string
 }) {
   return (
-    <span className="liste-affichage" role="group" aria-label={libelle}>
-      {LIBELLES.filter(([cle]) => cle !== 'miniatures' || miniatures).map(
-        ([cle, nom]) => (
-          <button
-            key={cle}
-            type="button"
-            aria-pressed={affichage === cle}
-            className={affichage === cle ? 'actif' : ''}
-            onClick={() => surChoix(cle)}
-          >
-            {nom}
-          </button>
-        ),
-      )}
-    </span>
+    <>
+      <span className="liste-affichage" role="group" aria-label={libelle}>
+        {LIBELLES.filter(([cle]) => cle !== 'miniatures' || miniatures).map(
+          ([cle, nom]) => (
+            <button
+              key={cle}
+              type="button"
+              aria-pressed={affichage === cle}
+              className={affichage === cle ? 'actif' : ''}
+              onClick={() => surChoix(cle)}
+            >
+              {nom}
+            </button>
+          ),
+        )}
+      </span>
+      <MenuAfficher etat={etat} libelle={libelle} />
+    </>
   )
 }
 
-// Barre des pages : rien quand la liste a 10 éléments ou moins.
+// Barre des pages du bas : « 1 à 50 sur 132 » et les flèches, rien
+// quand la liste a 10 éléments ou moins. Le menu du nombre affiché
+// est en haut (MenuAfficher), pas répété ici.
 export function BarrePages<T>({
   etat,
   libelle = 'Pages de la liste',
@@ -188,20 +227,6 @@ export function BarrePages<T>({
   )
   return (
     <div ref={barre} className="liste-pages" role="navigation" aria-label={libelle}>
-      <label>
-        Par page{' '}
-        <select
-          aria-label="Éléments par page"
-          value={etat.parPage}
-          onChange={(e) => etat.setParPage(Number(e.target.value))}
-        >
-          {PAR_PAGE_CHOIX.map((n) => (
-            <option key={n} value={n}>
-              {n}
-            </option>
-          ))}
-        </select>
-      </label>
       <span role="status">
         {`${etat.debut} à ${etat.fin} sur ${etat.total}`}
       </span>

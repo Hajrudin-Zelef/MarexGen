@@ -169,7 +169,7 @@ describe('Documents créés : pages, affichage, suppression', () => {
     expect(screen.getByText('151 à 200 sur 200')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Première page' }))
     expect(screen.getByText('1 à 50 sur 200')).toBeTruthy()
-    fireEvent.change(screen.getByLabelText('Éléments par page'), {
+    fireEvent.change(screen.getByLabelText('Éléments par page — des documents créés'), {
       target: { value: '10' },
     })
     expect(screen.getByText('1 à 10 sur 200')).toBeTruthy()
@@ -193,17 +193,23 @@ describe('Documents créés : pages, affichage, suppression', () => {
       .toHaveLength(50)
   })
 
-  it('liste vide et ≤ 10 : pas de barre des pages', async () => {
+  it('liste vide et ≤ 10 : menu Afficher en haut, pas de barre du bas', async () => {
+    // Lot 18-1 B §4 : le menu est toujours visible en haut ; en bas,
+    // « 1 à 50 sur 132 » et les flèches seulement au-delà de 10 lignes.
     brancherDocuments(0)
     rendreDocuments()
     expect(await screen.findByText('Aucun document pour ces filtres.'))
       .toBeTruthy()
-    expect(screen.queryByLabelText('Éléments par page')).toBeNull()
+    expect(screen.getByLabelText('Éléments par page — des documents créés'))
+      .toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Page suivante' })).toBeNull()
     cleanup()
     brancherDocuments(10)
     rendreDocuments()
     expect(await screen.findByText(/DEV2027-010/)).toBeTruthy()
-    expect(screen.queryByLabelText('Éléments par page')).toBeNull()
+    expect(screen.getByLabelText('Éléments par page — des documents créés'))
+      .toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Page suivante' })).toBeNull()
   })
 
   it('Détail : colonnes nom, type, client, date, taille', async () => {

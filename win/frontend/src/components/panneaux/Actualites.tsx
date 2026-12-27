@@ -504,6 +504,7 @@ export default function Actualites({
                 affichage={etatListe.affichage}
                 miniatures
                 surChoix={etatListe.setAffichage}
+                etat={etatListe}
                 libelle="Affichage des actualités"
               />
             </div>

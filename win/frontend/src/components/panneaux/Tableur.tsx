@@ -2109,6 +2109,7 @@ export default function Tableur({
             <ChoixAffichage
               affichage={etatClasseurs.affichage}
               surChoix={etatClasseurs.setAffichage}
+              etat={etatClasseurs}
               libelle="Affichage des classeurs"
             />
           </div>

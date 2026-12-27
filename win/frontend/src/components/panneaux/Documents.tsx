@@ -43,6 +43,7 @@ import type { OngletDocuments } from '../../navigation'
 import Suivi from './Suivi'
 import Tableur from './Tableur'
 import SignatureCachet from './SignatureCachet'
+import EditeurModeles from './EditeurModeles'
 import './documents.css'
 
 interface Props {
@@ -288,7 +289,7 @@ export default function Documents({
     if (nouveau === 'tableur') setTableurMonte(true)
   }
   const [demandeTableur, setDemandeTableur] = useState(false)
-  const [vue, setVue] = useState<'liste' | 'edition' | 'signature'>('liste')
+  const [vue, setVue] = useState<'liste' | 'edition' | 'signature' | 'modeles'>('liste')
   // Retour de la page Signature : on revient où on était (la saisie en
   // cours n'est pas perdue) et on relit la présence signature/cachet.
   const [vueAvantSignature, setVueAvantSignature] =
@@ -296,6 +297,13 @@ export default function Documents({
   const ouvrirSignature = () => {
     setVueAvantSignature(vue === 'edition' ? 'edition' : 'liste')
     setVue('signature')
+  }
+  // Lot 18-1 B : éditeur de modèles A4, toute la place du volet.
+  const [vueAvantModeles, setVueAvantModeles] =
+    useState<'liste' | 'edition'>('liste')
+  const ouvrirModeles = () => {
+    if (vue === 'liste' || vue === 'edition') setVueAvantModeles(vue)
+    setVue('modeles')
   }
   const fermerSignature = () => {
     setVue(vueAvantSignature)
@@ -1267,6 +1275,18 @@ export default function Documents({
         >
           Signature et cachet
         </button>
+        <button
+          type="button"
+          className="documents-bouton"
+          aria-pressed={vue === 'modeles'}
+          onClick={() => {
+            changerOnglet('documents')
+            if (vue === 'modeles') setVue(vueAvantModeles)
+            else ouvrirModeles()
+          }}
+        >
+          Modèles
+        </button>
       </div>
 
       {onglet === 'documents' && vue === 'signature' && (
@@ -1280,6 +1300,13 @@ export default function Documents({
           </button>
           <SignatureCachet />
         </div>
+      )}
+
+      {onglet === 'documents' && vue === 'modeles' && (
+        <EditeurModeles
+          surFermer={() => setVue(vueAvantModeles)}
+          surLireDocument={surLireDocument}
+        />
       )}
 
       {suiviMonte && (
@@ -1382,6 +1409,7 @@ export default function Documents({
               affichage={etatDocs.affichage}
               miniatures
               surChoix={etatDocs.setAffichage}
+              etat={etatDocs}
               libelle="Affichage des documents créés"
             />
           </div>
@@ -1402,6 +1430,7 @@ export default function Documents({
                 <ChoixAffichage
                   affichage={etatBrouillons.affichage}
                   surChoix={etatBrouillons.setAffichage}
+                  etat={etatBrouillons}
                   libelle="Affichage des brouillons"
                 />
               </div>
@@ -1711,6 +1740,7 @@ export default function Documents({
                         affichage={etatProduits.affichage}
                         miniatures={produitsAvecPhoto}
                         surChoix={etatProduits.setAffichage}
+                        etat={etatProduits}
                         libelle="Affichage des produits"
                       />
                     </div>

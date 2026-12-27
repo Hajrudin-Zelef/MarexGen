@@ -24,6 +24,12 @@
     python documents.py suivi-exporter, suivi-importer-apercu|accepter
     python documents.py signature-cachet-lire|enregistrer|supprimer|largeur
         (page Signature et cachet de l'appli seulement, jamais SAM)
+    python documents.py modeles-lire|apercu|essai|brouillon-ecrire|
+        brouillon-abandonner|valider|dupliquer|renommer|utiliser|
+        retablir|supprimer|exporter   (JSON sur stdin, éditeur de
+        modèles de l'appli seulement, jamais SAM)
+    python documents.py modeles-importer|modeles-logo-choisir <chemin>
+        (sélecteur Windows de l'appli seulement, jamais SAM)
 
 Un modèle est un JSON versionné : thème, société/service/responsable et une
 liste ordonnée de BLOCS génériques (en-tête, titre, informations, encadré,
@@ -116,6 +122,13 @@ RESPONSABLE_DEFAUT = {
     "email": "E-mail du responsable",
 }
 DEVIS_DEFAUT = {"prefixe": "DEV"}
+# Lot 18-1 B : éditeur de modèles. Logo réglable (taille = largeur
+# maximale en mm, place dans l'en-tête) ; défaut = rendu historique
+# (52 mm au plus, à gauche). Modèles nommés : 10 au plus par type.
+LOGO_DEFAUT = {"taille_mm": 52, "position": "gauche"}
+LOGO_TAILLE_MM = (20, 80)
+POSITIONS_LOGO = ("gauche", "centre", "droite")
+MODELES_PAR_TYPE_MAX = 10
 
 
 def _eclaircir(couleur):
@@ -546,6 +559,42 @@ def valider_theme(brut, partiel=False):
     return theme
 
 
+def valider_logo_reglage(brut, partiel=False, avec_fichier=False):
+    """Réglage du logo : taille (largeur max, mm) et place dans
+    l'en-tête ; avec_fichier ajoute le nom du fichier image (global
+    ou « seulement ce modèle »). Partiel : seuls les champs donnés."""
+    if not isinstance(brut, dict):
+        raise Erreur("logo : objet attendu")
+    autorisees = {"taille_mm", "position"} | ({"fichier"} if avec_fichier
+                                              else set())
+    inconnues = set(brut) - autorisees
+    if inconnues:
+        raise Erreur(f"logo : champ inconnu « {sorted(inconnues)[0]} »")
+    logo = {} if partiel else dict(LOGO_DEFAUT)
+    if avec_fichier and not partiel:
+        logo["fichier"] = ""
+    if "taille_mm" in brut:
+        taille = brut["taille_mm"]
+        if isinstance(taille, bool) or not isinstance(taille, (int, float)) \
+                or not LOGO_TAILLE_MM[0] <= taille <= LOGO_TAILLE_MM[1]:
+            raise Erreur(f"logo.taille_mm : entre {LOGO_TAILLE_MM[0]} et "
+                         f"{LOGO_TAILLE_MM[1]} mm")
+        logo["taille_mm"] = float(taille)
+    if "position" in brut:
+        if brut["position"] not in POSITIONS_LOGO:
+            raise Erreur("logo.position : gauche, centre ou droite")
+        logo["position"] = brut["position"]
+    if "fichier" in brut:
+        fichier = brut["fichier"]
+        if not isinstance(fichier, str) or (fichier and (
+                fichier != os.path.basename(fichier) or ".." in fichier
+                or "/" in fichier or "\\" in fichier
+                or not re.fullmatch(r"[A-Za-z0-9._-]{1,80}", fichier))):
+            raise Erreur("logo.fichier : nom de fichier simple attendu")
+        logo["fichier"] = fichier
+    return logo
+
+
 def _valider_groupe(brut, defaut, nom, html_interdit=False):
     if not isinstance(brut, dict):
         raise Erreur(f"{nom} : objet attendu")
@@ -567,7 +616,7 @@ def valider_reglages(brut, html_interdit=False):
     if not isinstance(brut, dict):
         raise Erreur("réglages : objet attendu")
     inconnues = set(brut) - {"version", "theme", "societe", "service",
-                             "responsable", "devis"}
+                             "responsable", "devis", "logo"}
     if inconnues:
         raise Erreur(f"réglages : champ inconnu « {sorted(inconnues)[0]} »")
     if brut.get("version", VERSION_MODELE) != VERSION_MODELE:
@@ -583,6 +632,9 @@ def valider_reglages(brut, html_interdit=False):
                                        RESPONSABLE_DEFAUT, "responsable",
                                        html_interdit),
         "devis": dict(DEVIS_DEFAUT),
+        # Lot 18-1 B : absent des anciens theme.json/thèmes exportés,
+        # le défaut (52 mm, gauche) redonne le rendu historique.
+        "logo": valider_logo_reglage(brut.get("logo") or {}),
     }
     logo = reglages["societe"]["logo"]
     if logo and (logo != os.path.basename(logo) or ".." in logo
@@ -666,6 +718,8 @@ def valider_blocs(brut):
                                                  "bloc.id", 60),
                 "genre": genre, "visible": True, "largeur": "pleine",
                 "alignement": "gauche"}
+        if bloc["id"] == "signature-cachet":
+            raise Erreur("bloc.id « signature-cachet » réservé")
         if bloc["id"] in ids:
             raise Erreur(f"bloc.id en double : « {bloc['id']} »")
         ids.add(bloc["id"])
@@ -710,6 +764,12 @@ def valider_blocs(brut):
                     propres[cle] = valeur
                 elif isinstance(valeur, (int, float)) and abs(valeur) <= 10000:
                     propres[cle] = valeur
+                elif isinstance(valeur, str) and cle == "texte":
+                    # Contenu libre d'un bloc ajouté dans l'éditeur :
+                    # texte simple, échappé au rendu, jamais du HTML.
+                    if "<" in valeur or ">" in valeur:
+                        raise Erreur("options.texte : HTML interdit")
+                    propres[cle] = _texte_valide(valeur, "options.texte", 2000)
                 elif isinstance(valeur, str):
                     propres[cle] = _texte_sans_html_ni_chemin(
                         valeur, f"options.{cle}", 200)
@@ -727,7 +787,7 @@ def valider_blocs(brut):
 def valider_modele(brut, type_doc):
     if not isinstance(brut, dict):
         raise Erreur("modèle : objet attendu")
-    if set(brut) - {"version", "type", "theme", "blocs"}:
+    if set(brut) - {"version", "type", "theme", "blocs", "logo"}:
         raise Erreur("modèle : champ inconnu")
     if brut.get("version", VERSION_MODELE) != VERSION_MODELE:
         raise Erreur("modèle : version non prise en charge")
@@ -737,6 +797,10 @@ def valider_modele(brut, type_doc):
               "blocs": valider_blocs(brut.get("blocs"))}
     if "theme" in brut:
         modele["theme"] = valider_theme(brut["theme"], partiel=True)
+    if "logo" in brut:
+        # « Seulement ce modèle » : champs partiels du logo.
+        modele["logo"] = valider_logo_reglage(
+            brut["logo"], partiel=True, avec_fichier=True)
     return modele
 
 
@@ -776,7 +840,11 @@ def analyser_logo(octets):
     return ext, largeur, hauteur
 
 
-def enregistrer_logo(chemin_source):
+def _copier_logo(chemin_source):
+    """Vérifie et copie un logo dans les données (nom par empreinte,
+    jamais d'écrasement). Ne touche à aucun réglage : l'appelant
+    décide si le logo devient global tout de suite (Paramètres) ou
+    seulement à la validation de l'éditeur (candidat)."""
     if ".." in re.split(r"[\\/]", str(chemin_source)):
         raise Erreur("chemin refusé (..)")
     if re.match(r"^[a-z]+://", str(chemin_source), re.IGNORECASE):
@@ -792,16 +860,24 @@ def enregistrer_logo(chemin_source):
     cible = os.path.join(dossier_documents(), "logos", nom)
     if not os.path.exists(cible):
         _ecrire_atomique(cible, octets)
-    reglages, _ = lire_reglages()
-    reglages["societe"]["logo"] = nom
-    ecrire_reglages(reglages)
     return {"logo": nom, "largeur": largeur, "hauteur": hauteur}
 
 
-def lire_logo(reglages):
-    """(octets, extension) du logo réglé, ou (None, None). Un logo abîmé ou
-    absent retombe sur le placeholder, sans casser le document."""
-    nom = (reglages.get("societe") or {}).get("logo") or ""
+def enregistrer_logo(chemin_source):
+    resultat = _copier_logo(chemin_source)
+    reglages, _ = lire_reglages()
+    reglages["societe"]["logo"] = resultat["logo"]
+    ecrire_reglages(reglages)
+    return resultat
+
+
+def lire_logo(reglages, fichier=None):
+    """(octets, extension) du logo réglé (ou du fichier demandé, lot
+    18-1 B : logo « seulement ce modèle »), ou (None, None). Un logo
+    abîmé ou absent retombe sur le placeholder, sans casser le
+    document."""
+    nom = fichier if fichier is not None else \
+        (reglages.get("societe") or {}).get("logo") or ""
     if not nom or nom != os.path.basename(nom):
         return None, None
     chemin = os.path.join(dossier_documents(), "logos", nom)
@@ -1102,9 +1178,9 @@ def _accord_sam():
     return -5 <= age <= 600
 
 
-def _reserve_appli():
+def _reserve_appli(quoi="la page « Signature et cachet »"):
     if not _preuve_appli():
-        raise Erreur("réservé à la page « Signature et cachet » de MarexGen")
+        raise Erreur(f"réservé à {quoi} de MarexGen")
 
 
 def _images_demandees(signature, cachet, apercu=False):
@@ -1223,29 +1299,705 @@ def ecrire_reglages(reglages):
     _ecrire_json_atomique(chemin_reglages(), propres)
 
 
+# ── lot 18-1 B : modèles nommés, candidat de l'éditeur, brouillon ───────────
+# Stockage (dans les données, jamais dans le dépôt) :
+#   modeles/modeles.json        registre : par type, modèles nommés
+#                               (10 au plus) et celui qui est utilisé
+#   modeles/<type>.json         ancien format, toujours lu s'il n'y a
+#                               pas de registre, et réécrit en miroir du
+#                               modèle utilisé à chaque validation
+#   modeles/theme.json          réglages globaux (thème, logo, société…)
+#   modeles/brouillon-editeur.json  candidat non validé de l'éditeur
+# Un « candidat » est l'état complet de l'éditeur : thème et logo
+# globaux + les 5 types. Rien n'est appliqué avant modeles-valider.
+# Portée : theme/logo d'un modèle nommé = « seulement ce modèle »
+# (champs partiels) ; absent = le global s'applique, et un champ égal
+# au global est élagué pour que le modèle suive les futurs globaux.
+# Toutes les commandes modeles-* sont réservées à l'appli
+# (_reserve_appli, même preuve que signature-cachet) et interdites au
+# code de SAM par bridge_securite, Godmode compris.
+
+def _chemin_registre_modeles():
+    return os.path.join(dossier_documents(), "modeles", "modeles.json")
+
+
+def _chemin_brouillon_editeur():
+    return os.path.join(dossier_documents(), "modeles",
+                        "brouillon-editeur.json")
+
+
+def _chemin_modele_ancien(type_doc):
+    return os.path.join(dossier_documents(), "modeles", type_doc + ".json")
+
+
+def _modele_original(type_doc):
+    return {"id": "principal", "nom": "Modèle principal",
+            "blocs": copy.deepcopy(TYPES[type_doc]["blocs"])}
+
+
+def _valider_modele_nomme(brut, type_doc):
+    if not isinstance(brut, dict):
+        raise Erreur(f"modèle {type_doc} : objet attendu")
+    inconnues = set(brut) - {"id", "nom", "blocs", "theme", "logo"}
+    if inconnues:
+        raise Erreur(f"modèle {type_doc} : champ inconnu "
+                     f"« {sorted(inconnues)[0]} »")
+    id_ = brut.get("id") or "principal"
+    if not isinstance(id_, str) or not re.fullmatch(
+            r"[a-z0-9][a-z0-9-]{0,39}", id_):
+        raise Erreur(f"modèle {type_doc}.id : lettres minuscules, "
+                     "chiffres et tirets (40 au plus)")
+    nom = _texte_sans_html_ni_chemin(
+        brut.get("nom") or "Modèle principal", f"modèle {type_doc}.nom", 60)
+    if not nom:
+        raise Erreur(f"modèle {type_doc}.nom : nom manquant")
+    # Pas de règle de position ici : un ancien modèle (en-tête ou
+    # pied déplacé avant ce lot) doit toujours s'ouvrir ; l'écran
+    # empêche de les déplacer, l'aperçu signale le cas.
+    modele = {"id": id_, "nom": nom,
+              "blocs": valider_blocs(brut.get("blocs"))}
+    if brut.get("theme"):
+        modele["theme"] = valider_theme(brut["theme"], partiel=True)
+    if brut.get("logo"):
+        modele["logo"] = valider_logo_reglage(
+            brut["logo"], partiel=True, avec_fichier=True)
+    return modele
+
+
+def _valider_entree_type(brut, type_doc):
+    """{utilise, modeles:[…]} d'un type : 1 à 10 modèles nommés, ids
+    et noms uniques, un seul utilisé."""
+    if not isinstance(brut, dict):
+        raise Erreur(f"modeles.{type_doc} : objet attendu")
+    inconnues = set(brut) - {"utilise", "modeles"}
+    if inconnues:
+        raise Erreur(f"modeles.{type_doc} : champ inconnu "
+                     f"« {sorted(inconnues)[0]} »")
+    bruts = brut.get("modeles")
+    if not isinstance(bruts, list) or not 1 <= len(bruts) \
+            <= MODELES_PAR_TYPE_MAX:
+        raise Erreur(f"modeles.{type_doc} : de 1 à "
+                     f"{MODELES_PAR_TYPE_MAX} modèles attendus")
+    modeles = [_valider_modele_nomme(m, type_doc) for m in bruts]
+    ids = [m["id"] for m in modeles]
+    if len(set(ids)) != len(ids):
+        raise Erreur(f"modeles.{type_doc} : id de modèle en double")
+    noms = [m["nom"].casefold() for m in modeles]
+    if len(set(noms)) != len(noms):
+        raise Erreur(f"modeles.{type_doc} : deux modèles portent le "
+                     "même nom")
+    utilise = brut.get("utilise") or ids[0]
+    if utilise not in ids:
+        raise Erreur(f"modeles.{type_doc}.utilise : modèle inconnu")
+    return {"utilise": utilise, "modeles": modeles}
+
+
+def _valider_types_modeles(brut, complet=False):
+    if not isinstance(brut, dict):
+        raise Erreur("candidat.types : objet attendu")
+    inconnus = set(brut) - set(TYPES)
+    if inconnus:
+        raise Erreur(f"candidat.types : type inconnu "
+                     f"« {sorted(inconnus)[0]} »")
+    if complet and set(brut) != set(TYPES):
+        manquants = [t for t in TYPES if t not in brut]
+        raise Erreur("candidat.types : types manquants "
+                     + ", ".join(manquants))
+    if not brut:
+        raise Erreur("candidat.types : aucun type")
+    return {t: _valider_entree_type(brut[t], t) for t in TYPES if t in brut}
+
+
+def _lire_registre_modeles():
+    """(types ou None, avertissements, abîmé). Lecture seule : un
+    registre abîmé n'est mis de côté qu'à la prochaine écriture
+    validée, jamais pendant une lecture ou une création."""
+    chemin = _chemin_registre_modeles()
+    if not os.path.exists(chemin):
+        return None, [], False
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            brut = json.load(f)
+        if not isinstance(brut, dict) or set(brut) - {"version", "types"} \
+                or brut.get("version", VERSION_MODELE) != VERSION_MODELE:
+            raise Erreur("registre : structure inconnue")
+        return _valider_types_modeles(brut.get("types")), [], False
+    except Exception:
+        return None, ["Le fichier des modèles est abîmé : les modèles "
+                      "d'origine sont utilisés. Il sera mis de côté à "
+                      "la prochaine validation."], True
+
+
+def _lire_modele_ancien(type_doc):
+    """Ancien modeles/<type>.json : (modèle validé ou None,
+    avertissements, abîmé)."""
+    chemin = _chemin_modele_ancien(type_doc)
+    if not os.path.exists(chemin):
+        return None, [], False
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            return valider_modele(json.load(f), type_doc), [], False
+    except Exception:
+        return None, [f"Le modèle « {TYPES[type_doc]['nom']} » est "
+                      "abîmé : le modèle d'origine est utilisé."], True
+
+
+def _entree_appliquee(type_doc, registre):
+    """Entrée {utilise, modeles} appliquée d'un type : registre, sinon
+    ancien fichier (devenu le modèle principal), sinon l'original."""
+    if registre and type_doc in registre:
+        return copy.deepcopy(registre[type_doc]), []
+    ancien, avertissements, _abime = _lire_modele_ancien(type_doc)
+    if ancien is not None:
+        modele = {"id": "principal", "nom": "Modèle principal",
+                  "blocs": ancien["blocs"]}
+        if ancien.get("theme"):
+            modele["theme"] = ancien["theme"]
+        if ancien.get("logo"):
+            modele["logo"] = ancien["logo"]
+        return {"utilise": "principal", "modeles": [modele]}, avertissements
+    return {"utilise": "principal",
+            "modeles": [_modele_original(type_doc)]}, avertissements
+
+
+def _elaguer_surcharges(candidat):
+    """Retire des modèles les champs theme/logo égaux au global :
+    ils suivront les prochains changements globaux."""
+    for entree in candidat["types"].values():
+        for modele in entree["modeles"]:
+            for cle, global_ in (("theme", candidat["theme"]),
+                                 ("logo", candidat["logo"])):
+                if modele.get(cle):
+                    reste = {k: v for k, v in modele[cle].items()
+                             if global_.get(k) != v}
+                    if reste:
+                        modele[cle] = reste
+                    else:
+                        modele.pop(cle, None)
+    return candidat
+
+
+def _etat_applique():
+    """(candidat appliqué complet, reglages, avertissements)."""
+    reglages, avertissements = lire_reglages()
+    registre, avert_registre, _abime = _lire_registre_modeles()
+    avertissements += avert_registre
+    types = {}
+    for type_doc in TYPES:
+        types[type_doc], avert = _entree_appliquee(type_doc, registre)
+        avertissements += avert
+    candidat = {
+        "version": VERSION_MODELE,
+        "theme": dict(reglages["theme"]),
+        "logo": {"fichier": reglages["societe"]["logo"],
+                 "taille_mm": reglages["logo"]["taille_mm"],
+                 "position": reglages["logo"]["position"]},
+        "types": types,
+    }
+    return _elaguer_surcharges(candidat), reglages, avertissements
+
+
+def _modele_choisi(candidat, type_doc, id_=None):
+    if type_doc not in TYPES:
+        raise Erreur(f"type inconnu : {type_doc}")
+    entree = candidat["types"].get(type_doc)
+    if entree is None:
+        raise Erreur(f"candidat.types : type « {type_doc} » manquant")
+    voulu = id_ or entree["utilise"]
+    for modele in entree["modeles"]:
+        if modele["id"] == voulu:
+            return modele
+    raise Erreur(f"modèle inconnu pour {type_doc} : « {voulu} »")
+
+
+def _modele_effectif(type_doc, modele, reglages, theme_global,
+                     logo_global):
+    """Modèle prêt pour le moteur : thème et logo effectifs (global
+    + surcharge « seulement ce modèle »)."""
+    theme = dict(theme_global)
+    theme.update(modele.get("theme") or {})
+    logo = dict(logo_global)
+    logo.update(modele.get("logo") or {})
+    return {"version": VERSION_MODELE, "type": type_doc,
+            "id": modele["id"], "nom": modele["nom"],
+            "theme": theme, "logo": logo,
+            "societe": reglages["societe"], "service": reglages["service"],
+            "responsable": reglages["responsable"],
+            "blocs": copy.deepcopy(modele["blocs"])}
+
+
 def lire_modele(type_doc, reglages):
-    """Modèle effectif : blocs d'origine du registre, remplacés par le
-    modèle stocké s'il existe et est valide. Abîmé : original + avertissement."""
-    info = TYPES[type_doc]
-    modele = {"version": VERSION_MODELE, "type": type_doc,
-              "theme": dict(reglages["theme"]),
-              "societe": reglages["societe"], "service": reglages["service"],
-              "responsable": reglages["responsable"],
-              "blocs": copy.deepcopy(info["blocs"])}
-    chemin = os.path.join(dossier_documents(), "modeles", type_doc + ".json")
+    """Modèle effectif utilisé pour ce type (formulaire, SAM,
+    création, vierge, nouvelle version : toujours celui-ci).
+    Registre des modèles nommés, sinon ancien modeles/<type>.json,
+    sinon l'original. Abîmé : original + avertissement."""
+    candidat, _reglages, avertissements = _etat_applique()
+    # Les avertissements des autres types ne concernent pas celui-ci,
+    # sauf le registre commun et le thème.
+    avertissements = [a for a in avertissements
+                      if "modèles est abîmé" in a or "thème est abîmé" in a
+                      or f"« {TYPES[type_doc]['nom']} »" in a]
+    modele = _modele_choisi(candidat, type_doc)
+    # Thème/logo globaux relus depuis les réglages fournis (l'appelant
+    # vient de les lire), surcharges du modèle par-dessus.
+    theme_global = dict(reglages["theme"])
+    logo_global = {"fichier": reglages["societe"]["logo"],
+                   "taille_mm": reglages["logo"]["taille_mm"],
+                   "position": reglages["logo"]["position"]}
+    return _modele_effectif(type_doc, modele, reglages, theme_global,
+                            logo_global), avertissements
+
+
+def _candidat_valide(brut, complet=False):
+    """Valide un candidat champ par champ et le normalise. Formes
+    acceptées : candidat complet/partiel {theme?, logo?, types:{…}}
+    ou léger {type, modele:{…}, theme?, logo?} (aperçu/essai).
+    Theme/logo absents ou partiels : complétés par le global appliqué."""
+    if not isinstance(brut, dict):
+        raise Erreur("candidat : objet attendu")
+    if isinstance(brut.get("candidat"), dict) and "types" not in brut \
+            and "modele" not in brut:
+        brut = brut["candidat"]
+    inconnues = set(brut) - {"version", "theme", "logo", "types",
+                             "type", "modele"}
+    if inconnues:
+        raise Erreur(f"candidat : champ inconnu "
+                     f"« {sorted(inconnues)[0]} »")
+    if brut.get("version", VERSION_MODELE) != VERSION_MODELE:
+        raise Erreur("candidat : version non prise en charge")
+    applique, _reglages, _avert = _etat_applique()
+    theme = dict(applique["theme"])
+    if brut.get("theme") is not None:
+        theme.update(valider_theme(brut["theme"], partiel=True))
+    logo = dict(applique["logo"])
+    if brut.get("logo") is not None:
+        logo.update(valider_logo_reglage(
+            brut["logo"], partiel=True, avec_fichier=True))
+    if "modele" in brut:
+        type_doc = brut.get("type")
+        if type_doc not in TYPES:
+            raise Erreur("candidat.type : type inconnu")
+        modele = _valider_modele_nomme(brut["modele"], type_doc)
+        types = {type_doc: {"utilise": modele["id"], "modeles": [modele]}}
+    else:
+        types = _valider_types_modeles(brut.get("types"), complet=complet)
+    candidat = {"version": VERSION_MODELE, "theme": theme, "logo": logo,
+                "types": types}
+    return _elaguer_surcharges(candidat)
+
+
+def _contraste(couleur_a, couleur_b):
+    def luminance(couleur):
+        canaux = [int(couleur[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        canaux = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+                  for c in canaux]
+        return 0.2126 * canaux[0] + 0.7152 * canaux[1] + 0.0722 * canaux[2]
+    la, lb = luminance(couleur_a), luminance(couleur_b)
+    haut, bas = max(la, lb), min(la, lb)
+    return (haut + 0.05) / (bas + 0.05)
+
+
+def _avertissements_theme(theme):
+    """Couleur illisible : signalée, jamais bloquée."""
     avertissements = []
-    if os.path.exists(chemin):
-        try:
-            with open(chemin, encoding="utf-8") as f:
-                stocke = valider_modele(json.load(f), type_doc)
-            modele["blocs"] = stocke["blocs"]
-            if stocke.get("theme"):
-                modele["theme"].update(stocke["theme"])
-        except Exception:
+    if _contraste(theme["couleur_texte"], "#ffffff") < 4.5:
+        avertissements.append(
+            "Couleur du texte peu lisible sur fond blanc (signalée, "
+            "pas bloquée).")
+    if _contraste(theme["couleur_texte"], theme["fond_encadre"]) < 4.5:
+        avertissements.append(
+            "Couleur du texte peu lisible sur le fond des encadrés "
+            "(signalée, pas bloquée).")
+    if _contraste(theme["couleur_principale"], "#ffffff") < 3:
+        avertissements.append(
+            "Couleur principale peu lisible sur fond blanc (signalée, "
+            "pas bloquée).")
+    return avertissements
+
+
+def _avertissements_modele(type_doc, modele, theme_effectif):
+    avertissements = _avertissements_theme(theme_effectif)
+    genres = [b["genre"] for b in modele["blocs"]]
+    if "entete" in genres and genres.index("entete") != 0:
+        avertissements.append(
+            "L'en-tête n'est pas en haut de la page (ancien modèle).")
+    if "pied" in genres and genres.index("pied") != len(genres) - 1:
+        avertissements.append(
+            "Le pied de page n'est pas en bas de la page (ancien "
+            "modèle).")
+    if type_doc == "devis":
+        totaux = [b for b in modele["blocs"] if b["genre"] == "totaux"]
+        if not totaux or not any(b.get("visible", True) for b in totaux):
             avertissements.append(
-                f"Le modèle « {info['nom']} » est abîmé : le modèle "
-                "d'origine est utilisé.")
-    return modele, avertissements
+                "Attention : les totaux du devis sont cachés, le client "
+                "ne verra pas le montant à payer.")
+    return avertissements
+
+
+def _avertissements_candidat(candidat):
+    avertissements = _avertissements_theme(candidat["theme"])
+    if "devis" in candidat["types"]:
+        modele = _modele_choisi(candidat, "devis")
+        theme = dict(candidat["theme"])
+        theme.update(modele.get("theme") or {})
+        for avert in _avertissements_modele("devis", modele, theme):
+            if avert not in avertissements:
+                avertissements.append(avert)
+    return avertissements
+
+
+def _reglages_candidat(candidat, base):
+    """Réglages globaux du candidat par-dessus une base (société,
+    service, responsable, préfixe préservés)."""
+    reglages = copy.deepcopy(base)
+    reglages["theme"] = dict(candidat["theme"])
+    reglages["logo"] = {"taille_mm": candidat["logo"]["taille_mm"],
+                        "position": candidat["logo"]["position"]}
+    reglages["societe"]["logo"] = candidat["logo"]["fichier"]
+    return valider_reglages(reglages)
+
+
+def _ecrire_etat_applique(candidat, reglages_base=None):
+    """Applique un candidat complet : miroirs anciens formats,
+    registre, réglages globaux — chaque fichier en écriture atomique,
+    sous verrou. Un fichier abîmé rencontré est mis de côté (jamais
+    écrasé) avant d'être remplacé. Tout est validé avant d'écrire."""
+    if set(candidat["types"]) != set(TYPES):
+        raise Erreur("candidat.types : types manquants")
+    assurer_dossiers()
+    with _VerrouFichier(_chemin_registre_modeles()):
+        base = reglages_base or lire_reglages()[0]
+        reglages = _reglages_candidat(candidat, base)
+        origines = {t: _valider_entree_type(
+            {"utilise": "principal", "modeles": [_modele_original(t)]}, t)
+            for t in TYPES}
+        _types, _avert, registre_abime = _lire_registre_modeles()
+        if registre_abime:
+            _mettre_de_cote(_chemin_registre_modeles())
+        for type_doc in TYPES:
+            _ancien, _avert, ancien_abime = _lire_modele_ancien(type_doc)
+            if ancien_abime:
+                _mettre_de_cote(_chemin_modele_ancien(type_doc))
+            # Type resté d'origine : rien n'est figé, il suivra les
+            # prochaines améliorations du modèle d'origine.
+            if candidat["types"][type_doc] == origines[type_doc] \
+                    and not os.path.exists(_chemin_modele_ancien(type_doc)):
+                continue
+            modele = _modele_choisi(candidat, type_doc)
+            miroir = {"version": VERSION_MODELE, "type": type_doc,
+                      "blocs": modele["blocs"]}
+            if modele.get("theme"):
+                miroir["theme"] = modele["theme"]
+            if modele.get("logo"):
+                miroir["logo"] = modele["logo"]
+            _ecrire_json_atomique(_chemin_modele_ancien(type_doc), miroir)
+        changes = {t: e for t, e in candidat["types"].items()
+                   if e != origines[t]
+                   or t in (_types or {})
+                   or os.path.exists(_chemin_modele_ancien(t))}
+        if changes:
+            _ecrire_json_atomique(_chemin_registre_modeles(), {
+                "version": VERSION_MODELE, "types": changes})
+        ecrire_reglages(reglages)
+
+
+def _lire_brouillon_editeur():
+    """(brouillon {candidat, maj_le} ou None, avertissements)."""
+    chemin = _chemin_brouillon_editeur()
+    if not os.path.exists(chemin):
+        return None, []
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            brut = json.load(f)
+        if not isinstance(brut, dict) or set(brut) - {
+                "version", "maj_le", "candidat"}:
+            raise Erreur("brouillon : structure inconnue")
+        candidat = _candidat_valide(brut.get("candidat"), complet=True)
+        return {"candidat": candidat,
+                "maj_le": str(brut.get("maj_le") or "")}, []
+    except Exception:
+        return None, ["Le brouillon de l'éditeur de modèles est abîmé : "
+                      "il n'est pas repris (il sera mis de côté au "
+                      "prochain brouillon)."]
+
+
+def _supprimer_brouillon_editeur():
+    try:
+        os.unlink(_chemin_brouillon_editeur())
+    except OSError:
+        pass
+
+
+def _etat_editeur():
+    candidat, _reglages, avertissements = _etat_applique()
+    brouillon, avert_brouillon = _lire_brouillon_editeur()
+    avertissements = list(dict.fromkeys(
+        avertissements + avert_brouillon
+        + _avertissements_candidat(candidat)))
+    return {
+        "candidat": candidat, "applique": candidat,
+        "brouillon": brouillon,
+        "types": [{"type": t, "nom": i["nom"]} for t, i in TYPES.items()],
+        "genres_blocs": list(GENRES_BLOCS),
+        "originaux": {t: copy.deepcopy(i["blocs"])
+                      for t, i in TYPES.items()},
+        "limites": {"modeles_par_type": MODELES_PAR_TYPE_MAX,
+                    "logo_taille_mm": list(LOGO_TAILLE_MM),
+                    "positions_logo": list(POSITIONS_LOGO),
+                    "polices": list(POLICES)},
+        "avertissements": avertissements,
+    }
+
+
+def modeles_lire():
+    """État de l'éditeur : candidat appliqué, brouillon éventuel à
+    reprendre, originaux, limites, avertissements."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    return _etat_editeur()
+
+
+def _charge_candidat(brut, complet=False):
+    """Candidat d'une charge {candidat:{…}} ou candidat direct ;
+    sans candidat, l'état appliqué (base des transformations)."""
+    brut = brut or {}
+    if not isinstance(brut, dict):
+        raise Erreur("charge : objet attendu")
+    if isinstance(brut.get("candidat"), dict):
+        return _candidat_valide(brut["candidat"], complet=complet)
+    if "types" in brut or "modele" in brut:
+        return _candidat_valide(brut, complet=complet)
+    candidat, _reglages, _avert = _etat_applique()
+    return candidat
+
+
+def modeles_apercu(brut):
+    """Aperçu HTML rapide du modèle candidat (données d'exemple,
+    aucun PDF lancé, jamais de signature ni de cachet). Chaque bloc
+    visible porte data-bloc ; les blocs cachés ou vides avec
+    l'exemple portent un repère data-cache utilisable par l'écran,
+    absent du PDF et du Word."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    brut = brut or {}
+    type_doc = brut.get("type")
+    if type_doc not in TYPES:
+        raise Erreur(f"type inconnu : {type_doc}")
+    candidat = _charge_candidat(brut)
+    modele_nomme = _modele_choisi(candidat, type_doc, brut.get("id"))
+    _applique, reglages, _avert = _etat_applique()
+    reglages = _reglages_candidat(candidat, reglages)
+    modele = _modele_effectif(type_doc, modele_nomme, reglages,
+                              candidat["theme"], candidat["logo"])
+    ctx = {"reglages": reglages, "vierge": False, "exemple": True,
+           "numero": f"{reglages['devis']['prefixe']}2027-001"
+           if type_doc == "devis" else None,
+           "titre_doc": TYPES[type_doc]["nom"],
+           "signature_cachet": {}}
+    prepare = TYPES[type_doc]["preparer"](
+        copy.deepcopy(TYPES[type_doc]["exemple"]), ctx)
+    html_apercu = generer_html(modele, prepare, ctx, inclure_pied=True,
+                               reperes_caches=True)
+    rendus = set(re.findall(r'data-bloc="([^"]+)"', html_apercu))
+    blocs = [{"id": b["id"], "genre": b["genre"],
+              "titre": b.get("titre", ""),
+              "visible": bool(b.get("visible", True)),
+              "cache": b["id"] not in rendus
+              or f'data-bloc="{b["id"]}" data-cache="1"' in html_apercu}
+             for b in modele_nomme["blocs"]]
+    return {"type": type_doc, "id": modele_nomme["id"],
+            "html": html_apercu, "blocs": blocs,
+            "avertissements": _avertissements_modele(
+                type_doc, modele_nomme, modele["theme"])}
+
+
+def modeles_essai(brut):
+    """Essai Word + PDF du modèle candidat avec les données
+    d'exemple : rien n'est validé, aucun numéro réel n'est réservé
+    (numéro d'exemple), jamais de signature ni de cachet."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    brut = brut or {}
+    type_doc = brut.get("type")
+    if type_doc not in TYPES:
+        raise Erreur(f"type inconnu : {type_doc}")
+    if brut.get("format") not in (None, "word", "pdf"):
+        raise Erreur("format : word ou pdf attendu")
+    candidat = _charge_candidat(brut)
+    modele_nomme = _modele_choisi(candidat, type_doc, brut.get("id"))
+    _applique, reglages, _avert = _etat_applique()
+    reglages = _reglages_candidat(candidat, reglages)
+    modele = _modele_effectif(type_doc, modele_nomme, reglages,
+                              candidat["theme"], candidat["logo"])
+    # Word et PDF toujours produits (même mise en page vérifiée),
+    # quel que soit le bouton d'essai cliqué.
+    resultat = creer_document(type_doc, exemple=True, avec_json=False,
+                              formats=("word", "pdf"),
+                              _modele=modele, _reglages=reglages)
+    resultat["essai"] = True
+    resultat["format"] = brut.get("format")
+    resultat["id"] = modele_nomme["id"]
+    for avert in _avertissements_modele(type_doc, modele_nomme,
+                                        modele["theme"]):
+        if avert not in resultat["avertissements"]:
+            resultat["avertissements"].append(avert)
+    return resultat
+
+
+def modeles_brouillon_ecrire(brut):
+    """Garde le candidat complet comme brouillon persistant (fermer
+    l'appli ne perd rien). L'état appliqué ne bouge pas ; un
+    candidat invalide ne modifie rien, brouillon précédent compris."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    candidat = _charge_candidat(brut, complet=True)
+    chemin = _chemin_brouillon_editeur()
+    with _VerrouFichier(chemin):
+        _ancien, avertissements = _lire_brouillon_editeur()
+        if avertissements:
+            _mettre_de_cote(chemin)
+        maj_le = datetime.datetime.now().isoformat(timespec="seconds")
+        _ecrire_json_atomique(chemin, {
+            "version": VERSION_MODELE, "maj_le": maj_le,
+            "candidat": candidat})
+    return {"brouillon": {"candidat": candidat, "maj_le": maj_le},
+            "avertissements": _avertissements_candidat(candidat)}
+
+
+def modeles_brouillon_abandonner(brut=None):
+    """Abandonne le brouillon (confirmation à l'écran) et rend
+    l'état de l'éditeur, brouillon absent."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    _supprimer_brouillon_editeur()
+    return _etat_editeur()
+
+
+def modeles_valider(brut):
+    """Valider seulement applique : candidat complet -> état
+    appliqué (registre, miroirs, thème/logo globaux), brouillon
+    effacé. Invalide : rien n'est modifié."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    candidat = _charge_candidat(brut, complet=True)
+    _ecrire_etat_applique(candidat)
+    _supprimer_brouillon_editeur()
+    return _etat_editeur()
+
+
+def _transformation(brut, appliquer):
+    """Dupliquer/renommer/utiliser/rétablir/supprimer agissent sur
+    le candidat fourni (ou l'appliqué) et rendent le nouveau
+    candidat : rien n'est appliqué avant modeles-valider, l'écran
+    garde le résultat en brouillon."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    brut = brut or {}
+    type_doc = brut.get("type")
+    if type_doc not in TYPES:
+        raise Erreur(f"type inconnu : {type_doc}")
+    candidat = _charge_candidat(brut)
+    if type_doc not in candidat["types"]:
+        raise Erreur(f"candidat.types : type « {type_doc} » manquant")
+    appliquer(candidat, type_doc, brut)
+    # Revalidation complète du candidat transformé, champ par champ.
+    candidat = _candidat_valide(
+        candidat, complet=set(candidat["types"]) == set(TYPES))
+    return {"candidat": candidat,
+            "avertissements": _avertissements_candidat(candidat)}
+
+
+def modeles_dupliquer(brut):
+    def appliquer(candidat, type_doc, brut):
+        entree = candidat["types"][type_doc]
+        if len(entree["modeles"]) >= MODELES_PAR_TYPE_MAX:
+            raise Erreur(f"{MODELES_PAR_TYPE_MAX} modèles au plus par "
+                         "type : supprime-en un avant de dupliquer")
+        source = _modele_choisi(candidat, type_doc, brut.get("id"))
+        copie = copy.deepcopy(source)
+        ids = {m["id"] for m in entree["modeles"]}
+        base = (source["id"] + "-copie")[:40].rstrip("-")
+        id_, n = base, 2
+        while id_ in ids:
+            suffixe = f"-{n}"
+            id_ = base[:40 - len(suffixe)] + suffixe
+            n += 1
+        copie["id"] = id_
+        noms = {m["nom"].casefold() for m in entree["modeles"]}
+        nom = brut.get("nom")
+        if nom:
+            nom = _texte_sans_html_ni_chemin(nom, "nom", 60)
+            if not nom or nom.casefold() in noms:
+                raise Erreur("nom déjà porté par un modèle de ce type")
+        else:
+            nom = (source["nom"] + " (copie)")[:60]
+            n = 2
+            while nom.casefold() in noms:
+                suffixe = f" (copie {n})"
+                nom = source["nom"][:60 - len(suffixe)] + suffixe
+                n += 1
+        copie["nom"] = nom
+        rang = entree["modeles"].index(source)
+        entree["modeles"].insert(rang + 1, copie)
+    return _transformation(brut, appliquer)
+
+
+def modeles_renommer(brut):
+    def appliquer(candidat, type_doc, brut):
+        modele = _modele_choisi(candidat, type_doc, brut.get("id"))
+        nom = _texte_sans_html_ni_chemin(brut.get("nom") or "", "nom", 60)
+        if not nom:
+            raise Erreur("nom : nom manquant")
+        autres = [m for m in candidat["types"][type_doc]["modeles"]
+                  if m is not modele]
+        if nom.casefold() in {m["nom"].casefold() for m in autres}:
+            raise Erreur("nom déjà porté par un modèle de ce type")
+        modele["nom"] = nom
+    return _transformation(brut, appliquer)
+
+
+def modeles_utiliser(brut):
+    def appliquer(candidat, type_doc, brut):
+        modele = _modele_choisi(candidat, type_doc, brut.get("id"))
+        candidat["types"][type_doc]["utilise"] = modele["id"]
+    return _transformation(brut, appliquer)
+
+
+def modeles_retablir(brut):
+    """Rétablit l'original du modèle choisi (blocs d'origine, plus
+    de surcharge theme/logo), nom et id gardés. Confirmation à
+    l'écran ; appliqué seulement à la validation."""
+    def appliquer(candidat, type_doc, brut):
+        modele = _modele_choisi(candidat, type_doc, brut.get("id"))
+        modele["blocs"] = copy.deepcopy(TYPES[type_doc]["blocs"])
+        modele.pop("theme", None)
+        modele.pop("logo", None)
+    return _transformation(brut, appliquer)
+
+
+def modeles_supprimer(brut):
+    """Supprime un modèle du candidat. Le modèle utilisé ne se
+    supprime pas. Confirmation à l'écran ; appliqué seulement à
+    la validation."""
+    def appliquer(candidat, type_doc, brut):
+        entree = candidat["types"][type_doc]
+        modele = _modele_choisi(candidat, type_doc, brut.get("id"))
+        if modele["id"] == entree["utilise"]:
+            raise Erreur("le modèle utilisé ne se supprime pas : "
+                         "utilise d'abord un autre modèle")
+        entree["modeles"].remove(modele)
+    return _transformation(brut, appliquer)
+
+
+def modeles_logo_choisir(chemin_source):
+    """Logo choisi dans l'éditeur (sélecteur Windows) : vérifié et
+    copié dans les données, mais aucun réglage ne change avant
+    validation — le candidat référence le fichier rendu."""
+    _reserve_appli("l'éditeur de modèles")
+    resultat = _copier_logo(chemin_source)
+    return {"logo": {"fichier": resultat["logo"],
+                     "largeur": resultat["largeur"],
+                     "hauteur": resultat["hauteur"]}}
 
 
 # ── compteur de devis : jamais deux fois le même numéro ─────────────────────
@@ -2267,27 +3019,41 @@ _RE_CASE_AUTRE = re.compile(
 def _notre_case(champs):
     """Rang de la case où signer : la première qui n'est pas celle du client
     ou d'un autre, quel que soit l'ordre du modèle ; None s'il n'y en a pas."""
+    # cle « autre » : posée par l'éditeur quand une case du client est
+    # renommée ; son nouveau titre ne la rend jamais nôtre.
     return next((i for i, champ in enumerate(champs)
-                 if not _RE_CASE_AUTRE.search(" ".join(
+                 if champ.get("cle") != "autre"
+                 and not _RE_CASE_AUTRE.search(" ".join(
                      [str(champ.get("libelle") or "")]
                      + [str(x) for x in champ.get("lignes") or []]))), None)
 
 
-def resoudre_blocs(modele, prepare, ctx):
-    """Structure commune : le HTML et le Word lisent exactement ceci."""
+def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
+    """Structure commune : le HTML et le Word lisent exactement ceci.
+    inclure_caches (aperçu de l'éditeur seulement, jamais PDF/Word) :
+    les blocs cachés ou vides reviennent comme repères à leur place,
+    pour pouvoir les choisir et les remontrer."""
     reglages = ctx["reglages"]
     valeurs, listes = prepare["valeurs"], prepare["listes"]
     resolus = []
     pose_faite = False
     for bloc in modele["blocs"]:
-        if not bloc.get("visible", True):
-            continue
         genre, options = bloc["genre"], bloc.get("options") or {}
         source = bloc.get("source")
-        if options.get("cacher_si_vide") and not ctx["vierge"]:
+        cache = not bloc.get("visible", True)
+        if not cache and options.get("cacher_si_vide") \
+                and not ctx["vierge"]:
             contenu = listes.get(source, valeurs.get(source)) if source else None
-            if not contenu:
-                continue
+            cache = not contenu
+        if cache:
+            if inclure_caches:
+                resolus.append({
+                    "id": bloc["id"], "genre": genre,
+                    "largeur": bloc.get("largeur", "pleine"),
+                    "alignement": bloc.get("alignement", "gauche"),
+                    "titre": bloc.get("titre", ""), "cache": True,
+                    "visible": bool(bloc.get("visible", True))})
+            continue
         resolu = {"id": bloc["id"], "genre": genre,
                   "largeur": bloc.get("largeur", "pleine"),
                   "alignement": bloc.get("alignement", "gauche"),
@@ -2302,7 +3068,8 @@ def resoudre_blocs(modele, prepare, ctx):
             champs = bloc.get("champs") or []
             if not ctx["vierge"]:
                 champs = [c for c in champs
-                          if _texte(valeurs.get(c.get("cle")))]
+                          if _texte(valeurs.get(c.get("cle")))
+                          or _texte(options.get("texte"))]
             lignes = []
             for i in range(0, len(champs), 2):
                 paire = champs[i:i + 2]
@@ -2310,12 +3077,14 @@ def resoudre_blocs(modele, prepare, ctx):
                 for champ in paire:
                     cellules.append(_cellule(champ["libelle"], fond="libelle"))
                     cellules.append(_cellule(
-                        _texte(valeurs.get(champ.get("cle"))),
+                        _texte(valeurs.get(champ.get("cle")))
+                        or _texte(options.get("texte")),
                         span=3 if len(paire) == 1 and len(champs) > 1 else 1))
                 lignes.append({"cellules": cellules})
             resolu["table"] = {"colonnes": [17, 33, 17, 33], "lignes": lignes}
         elif genre in ("texte", "encadre"):
-            contenu = _texte(valeurs.get(source))
+            contenu = _texte(valeurs.get(source)) or _texte(
+                options.get("texte"))
             resolu["table"] = {"colonnes": [100], "lignes": [
                 {"cellules": [_cellule(bloc.get("titre", ""), fond="bandeau")],
                  "entete": True},
@@ -2324,7 +3093,9 @@ def resoudre_blocs(modele, prepare, ctx):
                  "hauteur_mm": 10 if not contenu else None},
             ]}
         elif genre in ("liste", "cases"):
-            elements = listes.get(source) or []
+            elements = listes.get(source) or [
+                ligne for ligne in _texte(options.get("texte")).splitlines()
+                if ligne.strip()]
             if genre == "liste":
                 colonnes, entetes = [7, 93], ["N°", bloc.get("titre", "")]
             else:
@@ -2436,7 +3207,10 @@ def resoudre_blocs(modele, prepare, ctx):
             hauteur_mm = 29
             images = ctx.get("signature_cachet") or {}
             notre_case = _notre_case(champs)
-            if images and notre_case is not None:
+            # Une seule pose, même si le bloc signatures est dupliqué
+            # dans l'éditeur : toujours notre case, jamais celle du
+            # client, quel que soit l'ordre des blocs.
+            if images and notre_case is not None and not pose_faite:
                 contenu_mm = 210 - 2 * modele["theme"]["marges"]
                 zone_mm = contenu_mm * largeur_cadre / 100 - 4
                 case = cellules[2 * notre_case]      # une case d'écart entre deux
@@ -2568,22 +3342,47 @@ def _table_html(bloc, images=None):
             f"<tbody>{''.join(corps)}</tbody></table>")
 
 
-def generer_html(modele, prepare, ctx, inclure_pied=True, compactage=0):
+def _logo_effectif(modele, reglages):
+    """Logo effectif {fichier, taille_mm, position} : surcharge du
+    modèle (lot 18-1 B) sinon réglages globaux, défauts historiques
+    pour les anciens dictionnaires sans réglage de logo."""
+    logo = {"fichier": (reglages.get("societe") or {}).get("logo") or "",
+            "taille_mm": (reglages.get("logo") or {}).get(
+                "taille_mm", LOGO_DEFAUT["taille_mm"]),
+            "position": (reglages.get("logo") or {}).get(
+                "position", LOGO_DEFAUT["position"])}
+    logo.update(modele.get("logo") or {})
+    return logo
+
+
+def generer_html(modele, prepare, ctx, inclure_pied=True, compactage=0,
+                 reperes_caches=False):
     """HTML A4 complet, sans script ni réseau (CSP fermée, logo en data:).
     Sert à l'aperçu (cadre isolé) et au PDF. compactage (lot 18-2B
     point 7, une page par défaut) : 1 = espaces entre blocs réduits,
     2 = + marges intérieures des tableaux réduites, 3 = + texte à
-    10 pt au minimum. Jamais de texte coupé ni raccourci."""
+    10 pt au minimum. Jamais de texte coupé ni raccourci.
+    reperes_caches (éditeur seulement) : repères data-cache des blocs
+    cachés/vides, jamais dans le PDF."""
     theme = modele["theme"]
     reglages = ctx["reglages"]
     societe, service = reglages["societe"], reglages["service"]
-    logo_octets, logo_ext = lire_logo(reglages)
+    logo = _logo_effectif(modele, reglages)
+    logo_taille = float(logo["taille_mm"])
+    logo_hauteur_max = round(logo_taille * 19 / 52, 2)
+    logo_octets, logo_ext = lire_logo(reglages, logo["fichier"])
     if logo_octets:
         mime = "image/png" if logo_ext == "png" else "image/jpeg"
-        logo_html = (f'<img class="logo" alt="Logo" src="data:{mime};base64,'
+        logo_html = (f'<img class="logo" alt="Logo" '
+                     f'style="max-width:{logo_taille}mm;'
+                     f'max-height:{logo_hauteur_max}mm" '
+                     f'src="data:{mime};base64,'
                      + base64.b64encode(logo_octets).decode() + '">')
     else:
-        logo_html = '<div class="logo-vide">VOTRE LOGO</div>'
+        logo_html = (
+            f'<div class="logo-vide" style="width:'
+            f'{round(logo_taille * 42 / 52, 2)}mm;height:'
+            f'{round(logo_taille * 18 / 52, 2)}mm">VOTRE LOGO</div>')
     marges = theme["marges"]
     taille = min(theme["taille"], 10) if compactage >= 3 else theme["taille"]
     espace_bloc = 1.5 if compactage >= 1 else 4
@@ -2599,11 +3398,17 @@ body {{ font-family: "{theme['police']}", Arial, sans-serif;
 .bloc.demi {{ width: calc(50% - 2mm); flex: none; }}
 .bloc.demi.droite-seul {{ margin-left: auto; }}
 .entete {{ display: flex; justify-content: space-between; align-items: flex-start; }}
+.entete-logo-droite {{ flex-direction: row-reverse; }}
+.entete-logo-droite .entete-infos {{ text-align: left; }}
+.entete-logo-centre {{ flex-direction: column; align-items: center; }}
+.entete-logo-centre .entete-infos {{ text-align: center; }}
 .logo {{ max-width: 52mm; max-height: 19mm; object-fit: contain; }}
 .logo-vide {{ width: 42mm; height: 18mm; background: {theme['fond_encadre']};
   color: #66757d; display: flex; align-items: center; justify-content: center;
   letter-spacing: 1px; font-size: 10pt; }}
-.entete-droite {{ text-align: right; }}
+.entete-infos {{ text-align: right; }}
+.bloc-cache {{ border: 0.6pt dashed {theme['couleur_vive']};
+  color: #66757d; padding: 2mm; font-size: 9.5pt; }}
 .entete-societe {{ font-weight: 700; font-size: 13pt; }}
 .entete-service {{ font-weight: 700; font-size: 12pt;
   color: {theme['couleur_principale']}; }}
@@ -2640,7 +3445,8 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
   font-size: 8.5pt; }}
 """
     morceaux = []
-    for rangee in grouper_rangees(resoudre_blocs(modele, prepare, ctx)):
+    for rangee in grouper_rangees(resoudre_blocs(
+            modele, prepare, ctx, inclure_caches=reperes_caches)):
         rendus = []
         for bloc in rangee:
             classes = "bloc" + (" demi" if bloc["largeur"] == "demi" else "")
@@ -2649,7 +3455,13 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
             if bloc["largeur"] == "demi" and len(rangee) == 1 \
                     and bloc["alignement"] == "droite":
                 classes += " droite-seul"
-            if bloc["genre"] == "entete":
+            if bloc.get("cache"):
+                libelle = bloc["titre"] or bloc["genre"]
+                etat = "caché" if not bloc.get("visible", True) \
+                    else "vide avec l'exemple"
+                contenu = (f'<div class="bloc-cache">Bloc {etat} : '
+                           f'{html.escape(libelle)}</div>')
+            elif bloc["genre"] == "entete":
                 droite = [f'<div class="entete-societe">'
                           f'{html.escape(societe["nom"])}</div>']
                 if service["nom"]:
@@ -2658,8 +3470,9 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
                 for ligne in lignes_entete(reglages):
                     droite.append(f'<div class="entete-ligne">'
                                   f'{html.escape(ligne)}</div>')
-                contenu = (f'<div class="entete">{logo_html}'
-                           f'<div class="entete-droite">{"".join(droite)}'
+                contenu = (f'<div class="entete entete-logo-'
+                           f'{logo["position"]}">{logo_html}'
+                           f'<div class="entete-infos">{"".join(droite)}'
                            f"</div></div>")
             elif bloc["genre"] == "titre":
                 contenu = f'<h1 class="titre-doc">{html.escape(bloc["titre"])}</h1>'
@@ -2681,8 +3494,13 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
                     + "</div>")
             else:
                 contenu = _table_html(bloc, ctx.get("signature_cachet"))
-            rendus.append(f'<div class="{classes}" '
-                          f'data-bloc="{html.escape(bloc["id"], quote=True)}">'
+            attributs = f'data-bloc="{html.escape(bloc["id"], quote=True)}"'
+            if bloc.get("cache"):
+                attributs += ' data-cache="1"'
+            if reperes_caches:
+                genre = html.escape(bloc["genre"], quote=True)
+                attributs += f' data-genre="{genre}"'
+            rendus.append(f'<div class="{classes}" {attributs}>'
                           f"{contenu}</div>")
         if rendus:
             morceaux.append(f'<div class="rangee">{"".join(rendus)}</div>'
@@ -2718,7 +3536,9 @@ class _Docx:
         self.reglages = reglages
         self.marges_twips = int(self.theme["marges"] * 56.7)
         self.largeur_contenu = 11906 - 2 * self.marges_twips
-        self.logo_octets, self.logo_ext = lire_logo(reglages)
+        self.logo_reglage = _logo_effectif(modele, reglages)
+        self.logo_octets, self.logo_ext = lire_logo(
+            reglages, self.logo_reglage["fichier"])
         # Lot 18-2 F : signature/cachet à poser (mêmes poses que le PDF).
         self.images = images or {}
         self.numerotations = 0
@@ -2933,15 +3753,25 @@ class _Docx:
         return f"<w:tbl>{props}{grille}{''.join(lignes)}</w:tbl>"
 
     def _entete(self):
+        # Lot 18-1 B : taille et place du logo réglables (global ou
+        # seulement ce modèle), même rendu que le HTML/PDF. Défaut
+        # 52 mm à gauche = rendu historique.
         societe, service = self.reglages["societe"], self.reglages["service"]
+        position = self.logo_reglage["position"]
+        taille = float(self.logo_reglage["taille_mm"])
+        align_logo = {"gauche": "left", "centre": "center",
+                      "droite": "right"}[position]
+        align_infos = {"gauche": "right", "centre": "center",
+                       "droite": "left"}[position]
         if self.logo_octets:
             _, larg_px, haut_px = analyser_logo(self.logo_octets)
             ratio = larg_px / haut_px
-            larg_mm = min(52.0, 19.0 * ratio)
+            larg_mm = min(taille, taille * 19 / 52 * ratio)
             haut_mm = larg_mm / ratio
             cx, cy = int(larg_mm * 36000), int(haut_mm * 36000)
-            gauche = (
-                '<w:p><w:r><w:drawing>'
+            cellule_logo = (
+                f'<w:p><w:pPr><w:jc w:val="{align_logo}"/></w:pPr>'
+                '<w:r><w:drawing>'
                 f'<wp:inline distT="0" distB="0" distL="0" distR="0" '
                 f'xmlns:wp="http://schemas.openxmlformats.org/'
                 f'drawingml/2006/wordprocessingDrawing">'
@@ -2960,44 +3790,71 @@ class _Docx:
                 '<a:prstGeom prst="rect"/></pic:spPr></pic:pic>'
                 '</a:graphicData></a:graphic></wp:inline></w:drawing>'
                 '</w:r></w:p>')
+            largeur_logo_mm = taille
         else:
-            gauche = self._paragraphe(
-                [self._run("VOTRE LOGO", couleur="#66757d")], align="center",
-                avant=260, apres=260)
-        droite = [self._paragraphe(
-            [self._run(societe["nom"], gras=True, taille=13)], align="right")]
+            cellule_logo = self._paragraphe(
+                [self._run("VOTRE LOGO", couleur="#66757d")],
+                align="center", avant=int(260 * taille / 52),
+                apres=int(260 * taille / 52))
+            largeur_logo_mm = taille * 42 / 52
+        infos = [self._paragraphe(
+            [self._run(societe["nom"], gras=True, taille=13)],
+            align=align_infos)]
         if service["nom"]:
-            droite.append(self._paragraphe(
+            infos.append(self._paragraphe(
                 [self._run(service["nom"], gras=True, taille=12,
                            couleur=self.theme["couleur_principale"])],
-                align="right"))
+                align=align_infos))
         for ligne in lignes_entete(self.reglages):
-            droite.append(self._paragraphe(
+            infos.append(self._paragraphe(
                 [self._run(ligne, couleur="#66757d", taille=9.5)],
-                align="right"))
-        demi = int((52 if self.logo_octets else 42) * 56.7)
-        reste = self.largeur_contenu - demi
+                align=align_infos))
         fond = (f'<w:shd w:val="clear" '
                 f'w:fill="{_hex(self.theme["fond_encadre"])}"/>'
                 if not self.logo_octets else "")
-        return (
-            f'<w:tbl><w:tblPr><w:tblW w:w="{self.largeur_contenu}" '
-            'w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>'
+        bordures = (
             '<w:tblBorders>'
             + "".join(f'<w:{c} w:val="nil" w:sz="0" w:space="0" '
                       f'w:color="auto"/>' for c in
                       ("top", "left", "bottom", "right", "insideH",
                        "insideV"))
-            + f'</w:tblBorders><w:tblLayout w:type="fixed"/>'
+            + '</w:tblBorders><w:tblLayout w:type="fixed"/>'
               '<w:tblCellMar><w:left w:w="0" w:type="dxa"/>'
-              '<w:right w:w="0" w:type="dxa"/></w:tblCellMar>'
-              '</w:tblPr><w:tblGrid>'
-              f'<w:gridCol w:w="{demi}"/><w:gridCol w:w="{reste}"/></w:tblGrid>'
-              f'<w:tr><w:tc><w:tcPr><w:tcW w:w="{demi}" w:type="dxa"/>{fond}'
-              f'<w:vAlign w:val="center"/></w:tcPr>{gauche}</w:tc>'
-              f'<w:tc><w:tcPr><w:tcW w:w="{reste}" w:type="dxa"/>'
-              f'<w:vAlign w:val="top"/></w:tcPr>{"".join(droite)}</w:tc>'
-              f'</w:tr></w:tbl>')
+              '<w:right w:w="0" w:type="dxa"/></w:tblCellMar>')
+        if position == "centre":
+            return (
+                f'<w:tbl><w:tblPr><w:tblW w:w="{self.largeur_contenu}" '
+                f'w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>'
+                f'{bordures}</w:tblPr><w:tblGrid>'
+                f'<w:gridCol w:w="{self.largeur_contenu}"/></w:tblGrid>'
+                f'<w:tr><w:tc><w:tcPr><w:tcW '
+                f'w:w="{self.largeur_contenu}" w:type="dxa"/>{fond}'
+                f'<w:vAlign w:val="center"/></w:tcPr>{cellule_logo}'
+                f'</w:tc></w:tr>'
+                f'<w:tr><w:tc><w:tcPr><w:tcW '
+                f'w:w="{self.largeur_contenu}" w:type="dxa"/>'
+                f'<w:vAlign w:val="top"/></w:tcPr>{"".join(infos)}'
+                f'</w:tc></w:tr></w:tbl>')
+        demi = int(min(largeur_logo_mm * 56.7,
+                       self.largeur_contenu - 40 * 56.7))
+        reste = self.largeur_contenu - demi
+        cellule_logo = (
+            f'<w:tc><w:tcPr><w:tcW w:w="{demi}" w:type="dxa"/>{fond}'
+            f'<w:vAlign w:val="center"/></w:tcPr>{cellule_logo}</w:tc>')
+        cellule_infos = (
+            f'<w:tc><w:tcPr><w:tcW w:w="{reste}" w:type="dxa"/>'
+            f'<w:vAlign w:val="top"/></w:tcPr>{"".join(infos)}</w:tc>')
+        cellules = (cellule_logo + cellule_infos if position == "gauche"
+                    else cellule_infos + cellule_logo)
+        colonnes = (f'<w:gridCol w:w="{demi}"/><w:gridCol w:w="{reste}"/>'
+                    if position == "gauche" else
+                    f'<w:gridCol w:w="{reste}"/><w:gridCol w:w="{demi}"/>')
+        return (
+            f'<w:tbl><w:tblPr><w:tblW w:w="{self.largeur_contenu}" '
+            f'w:type="dxa"/><w:tblInd w:w="0" w:type="dxa"/>'
+            f'{bordures}</w:tblPr><w:tblGrid>{colonnes}</w:tblGrid>'
+            f'<w:tr>{cellules}</w:tr></w:tbl>')
+
 
     def _bloc(self, bloc, largeur_dxa):
         if bloc["genre"] == "entete":
@@ -3405,21 +4262,34 @@ def _nom_libre(dossier, base, extensions):
 
 def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
                    dossier_sortie=None, avec_json=True, formats=None,
-                   signature=False, cachet=False):
+                   signature=False, cachet=False,
+                   _modele=None, _reglages=None):
     """formats : sous-ensemble de {"word", "pdf", "excel"} (excel : devis
     seulement). Défaut : Word + PDF, comme au lot 18-1.
     signature/cachet (lot 18-2 F) : posés seulement si demandés pour CE
     document (case cochée, ou "_signature"/"_cachet": true dans les
     données — pour SAM, la carte d'accord est exigée avant, voir
     bridge_autorisations). Jamais sur un vierge ni un exemple, jamais
-    repris d'une version précédente."""
+    repris d'une version précédente.
+    _modele/_reglages (lot 18-1 B, essai de l'éditeur seulement) :
+    modèle candidat effectif au lieu du modèle utilisé appliqué —
+    réservé à l'exemple, rien n'est validé ni numéroté pour de vrai.
+    Sans eux, le modèle utilisé du type s'applique toujours
+    (formulaire, SAM, vierge, nouvelle version)."""
     if type_doc not in TYPES:
         raise Erreur(f"type inconnu : {type_doc} "
                      f"({', '.join(TYPES)})")
+    if _modele is not None and not exemple:
+        raise Erreur("modèle candidat : essai d'exemple seulement")
     assurer_dossiers()
     reglages, avertissements = lire_reglages()
-    modele, avert_modele = lire_modele(type_doc, reglages)
-    avertissements += avert_modele
+    if _reglages is not None:
+        reglages = _reglages
+    if _modele is not None:
+        modele = _modele
+    else:
+        modele, avert_modele = lire_modele(type_doc, reglages)
+        avertissements += avert_modele
     info = TYPES[type_doc]
     version_doc, numero_base = 1, None
     notes = []
@@ -3563,8 +4433,13 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
             # donc jamais reprise par une nouvelle version/duplication.
             "signe": signe,
             "donnees": donnees, "calcule": prepare.get("calcule"),
+            # Modèle utilisé au moment de la création (trace seulement :
+            # une nouvelle version prend le modèle utilisé du moment).
+            "modele": {"id": modele.get("id", "principal"),
+                       "nom": modele.get("nom", "Modèle principal")},
             "reglages": {k: reglages[k] for k in
-                         ("theme", "societe", "service", "responsable")},
+                         ("theme", "societe", "service", "responsable",
+                          "logo")},
             "avertissements": avertissements,
         })
     if chemin_pdf:
@@ -5481,26 +6356,84 @@ def produit_ligne(brut):
         }}}
 
 
-# ── export / import de thème (validation complète avant toute écriture) ─────
-def exporter_theme():
-    reglages, avertissements = lire_reglages()
+# ── export / import de thème et modèles (validation avant écriture) ─────────
+# Format exporté (lot 18-1 B) : reglages globaux, modeles (ancien
+# format, modèle utilisé par type), modeles_par_type (modèles nommés
+# dupliqués + utilisé), logo_base64 (logo global) et logos_base64
+# (chaque fichier logo référencé, surcharges comprises). Jamais de
+# signature ni de cachet. L'import lit aussi l'ancien format
+# (modeles seuls, sans logo réglable) : chaque type présent remplace
+# les modèles de ce type, les types absents ne bougent pas.
+def _exporter_etat(candidat, reglages_base, avertissements):
+    reglages = _reglages_candidat(candidat, reglages_base)
     modeles = {}
     for type_doc in TYPES:
-        chemin = os.path.join(dossier_documents(), "modeles",
-                              type_doc + ".json")
-        if os.path.exists(chemin):
-            try:
-                with open(chemin, encoding="utf-8") as f:
-                    modeles[type_doc] = valider_modele(json.load(f), type_doc)
-            except Exception:
-                avertissements.append(
-                    f"Modèle « {TYPES[type_doc]['nom']} » abîmé : non exporté.")
-    logo_octets, _ = lire_logo(reglages)
-    return {"version": VERSION_MODELE, "reglages": reglages,
-            "modeles": modeles,
-            "logo_base64": base64.b64encode(logo_octets).decode()
-            if logo_octets else "",
-            "avertissements": avertissements}
+        modele = _modele_choisi(candidat, type_doc)
+        ancien = {"version": VERSION_MODELE, "type": type_doc,
+                  "blocs": modele["blocs"]}
+        if modele.get("theme"):
+            ancien["theme"] = modele["theme"]
+        if modele.get("logo"):
+            ancien["logo"] = modele["logo"]
+        modeles[type_doc] = ancien
+    fichiers = {candidat["logo"]["fichier"]}
+    for entree in candidat["types"].values():
+        for modele in entree["modeles"]:
+            if (modele.get("logo") or {}).get("fichier"):
+                fichiers.add(modele["logo"]["fichier"])
+    logos_base64 = {}
+    for fichier in sorted(f for f in fichiers if f):
+        octets, _ext = lire_logo(reglages, fichier)
+        if octets:
+            logos_base64[fichier] = base64.b64encode(octets).decode()
+        else:
+            avertissements.append(
+                "Un logo référencé est introuvable ou abîmé : "
+                "non exporté.")
+    # Le logo commun n'est écrit qu'une fois : un export doit toujours
+    # pouvoir être réimporté (5 Mo au plus).
+    export = {"version": VERSION_MODELE, "reglages": reglages,
+              "modeles": modeles,
+              "modeles_par_type": candidat["types"],
+              "logo_base64": logos_base64.pop(
+                  candidat["logo"]["fichier"], ""),
+              "logos_base64": logos_base64,
+              "avertissements": avertissements}
+    if len(json.dumps(export, ensure_ascii=False, indent=2)
+           .encode("utf-8")) > TAILLE_THEME_MAX:
+        raise Erreur("export trop lourd (5 Mo au plus) : choisis des logos "
+                     "plus légers")
+    return export
+
+
+def exporter_theme():
+    candidat, reglages, avertissements = _etat_applique()
+    return _exporter_etat(candidat, reglages, avertissements)
+
+
+def modeles_exporter(brut=None):
+    """Export de l'éditeur : état appliqué, ou candidat complet
+    fourni (exporté sans être appliqué). Réservé à l'appli."""
+    _reserve_appli("l'éditeur de modèles")
+    assurer_dossiers()
+    brut = brut or {}
+    if isinstance(brut.get("candidat"), dict) or "types" in brut:
+        candidat = _charge_candidat(brut, complet=True)
+        _applique, reglages, _avert = _etat_applique()
+        return _exporter_etat(candidat, reglages, [])
+    return exporter_theme()
+
+
+def _decoder_logo_exporte(valeur, champ):
+    if not isinstance(valeur, str):
+        raise Erreur(f"{champ} : texte attendu")
+    try:
+        octets = base64.b64decode(valeur, validate=True)
+    except Exception:
+        raise Erreur(f"{champ} illisible")
+    ext, _larg, _haut = analyser_logo(octets)
+    nom = "logo-" + hashlib.sha256(octets).hexdigest()[:16] + "." + ext
+    return nom, octets
 
 
 def importer_theme(chemin):
@@ -5518,44 +6451,84 @@ def importer_theme(chemin):
     except Exception:
         raise Erreur("fichier de thème illisible (JSON attendu)")
     if not isinstance(brut, dict) or set(brut) - {
-            "version", "reglages", "modeles", "logo_base64",
-            "avertissements"}:
+            "version", "reglages", "modeles", "modeles_par_type",
+            "logo_base64", "logos_base64", "avertissements"}:
         raise Erreur("thème : structure inconnue")
     if brut.get("version", VERSION_MODELE) != VERSION_MODELE:
         raise Erreur("thème : version non prise en charge")
-    # Tout est validé champ par champ AVANT d'écrire quoi que ce soit.
+    # Tout est validé champ par champ AVANT d'écrire quoi que ce
+    # soit : en cas d'erreur, rien n'est modifié.
     reglages = valider_reglages(brut.get("reglages") or {},
                                 html_interdit=True)
-    modeles = {}
+    if brut.get("modeles") is not None \
+            and not isinstance(brut["modeles"], dict):
+        raise Erreur("thème.modeles : objet attendu")
+    anciens = {}
     for type_doc, modele_brut in (brut.get("modeles") or {}).items():
         if type_doc not in TYPES:
             raise Erreur(f"thème : type inconnu « {type_doc} »")
-        modeles[type_doc] = valider_modele(modele_brut, type_doc)
-    logo_octets = None
+        anciens[type_doc] = valider_modele(modele_brut, type_doc)
+    remplaces = {}
+    if brut.get("modeles_par_type") is not None:
+        remplaces = _valider_types_modeles(brut["modeles_par_type"])
+    else:
+        for type_doc, ancien in anciens.items():
+            modele = {"id": "principal", "nom": "Modèle principal",
+                      "blocs": ancien["blocs"]}
+            if ancien.get("theme"):
+                modele["theme"] = ancien["theme"]
+            if ancien.get("logo"):
+                modele["logo"] = ancien["logo"]
+            remplaces[type_doc] = {"utilise": "principal",
+                                   "modeles": [modele]}
+    logos = {}                      # nom de fichier -> octets vérifiés
+    if brut.get("logos_base64") is not None:
+        if not isinstance(brut["logos_base64"], dict) \
+                or len(brut["logos_base64"]) > 60:
+            raise Erreur("logos_base64 : objet attendu")
+        for fichier, valeur in brut["logos_base64"].items():
+            nom, octets = _decoder_logo_exporte(valeur, "logos_base64")
+            # Le nom référencé doit être celui de l'empreinte, sinon
+            # les modèles importés pointeraient un autre fichier.
+            if fichier != nom:
+                raise Erreur("logos_base64 : nom de fichier incohérent")
+            logos[nom] = octets
     if brut.get("logo_base64"):
-        if not isinstance(brut["logo_base64"], str):
-            raise Erreur("logo_base64 : texte attendu")
-        try:
-            logo_octets = base64.b64decode(brut["logo_base64"],
-                                           validate=True)
-        except Exception:
-            raise Erreur("logo_base64 illisible")
-        ext, _, _ = analyser_logo(logo_octets)
-        nom_logo = "logo-" + hashlib.sha256(logo_octets).hexdigest()[:16] \
-            + "." + ext
-        reglages["societe"]["logo"] = nom_logo
+        nom, octets = _decoder_logo_exporte(brut["logo_base64"],
+                                            "logo_base64")
+        logos[nom] = octets
+        reglages["societe"]["logo"] = nom
+    # Candidat complet à appliquer : types importés remplacés, les
+    # autres gardent leurs modèles appliqués ; thème/logo globaux de
+    # l'import. Validé avant toute écriture.
+    applique, _reglages_actuels, _avert = _etat_applique()
+    types = copy.deepcopy(applique["types"])
+    types.update(remplaces)
+    candidat = _candidat_valide({
+        "version": VERSION_MODELE, "theme": reglages["theme"],
+        "logo": {"fichier": reglages["societe"]["logo"],
+                 "taille_mm": reglages["logo"]["taille_mm"],
+                 "position": reglages["logo"]["position"]},
+        "types": types}, complet=True)
     assurer_dossiers()
-    if logo_octets:
-        cible = os.path.join(dossier_documents(), "logos",
-                             reglages["societe"]["logo"])
+    for nom, octets in logos.items():
+        cible = os.path.join(dossier_documents(), "logos", nom)
         if not os.path.exists(cible):
-            _ecrire_atomique(cible, logo_octets)
-    for type_doc, modele in modeles.items():
-        _ecrire_json_atomique(
-            os.path.join(dossier_documents(), "modeles", type_doc + ".json"),
-            modele)
-    ecrire_reglages(reglages)
-    return {"importe": True, "modeles": sorted(modeles)}
+            _ecrire_atomique(cible, octets)
+    _ecrire_etat_applique(candidat, reglages_base=reglages)
+    _supprimer_brouillon_editeur()
+    return {"importe": True, "modeles": sorted(remplaces)}
+
+
+def modeles_importer(chemin):
+    """Import de l'éditeur (sélecteur Windows, confirmation à
+    l'écran car il remplace les modèles) : réservé à l'appli, rend
+    l'état complet après import."""
+    _reserve_appli("l'éditeur de modèles")
+    resultat = importer_theme(chemin)
+    etat = _etat_editeur()
+    etat.update(resultat)
+    return etat
 
 
 def reglages_lire():
@@ -5564,6 +6537,7 @@ def reglages_lire():
     for type_doc in TYPES:
         _, avert = lire_modele(type_doc, reglages)
         avertissements += avert
+    avertissements = list(dict.fromkeys(avertissements))
     annee = datetime.date.today().year
     return {"reglages": reglages, "annee": annee,
             "prochain_numero": prochain_numero_devis(
@@ -5635,10 +6609,19 @@ def main(argv=None):
                 # interdites au code de SAM par bridge_securite).
                 "signature-cachet-lire", "signature-cachet-enregistrer",
                 "signature-cachet-supprimer",
-                "signature-cachet-largeur"):
+                "signature-cachet-largeur",
+                # Lot 18-1 B : éditeur de modèles (appli seulement,
+                # interdites au code de SAM par bridge_securite).
+                "modeles-lire", "modeles-apercu", "modeles-essai",
+                "modeles-brouillon-ecrire", "modeles-brouillon-abandonner",
+                "modeles-valider", "modeles-dupliquer", "modeles-renommer",
+                "modeles-utiliser", "modeles-retablir", "modeles-supprimer",
+                "modeles-exporter"):
         sous.add_parser(nom)
     for nom in ("logo", "importer-theme", "brouillon-lire",
-                "suivi-importer-apercu"):
+                "suivi-importer-apercu",
+                # Lot 18-1 B : chemin du sélecteur Windows seulement.
+                "modeles-importer", "modeles-logo-choisir"):
         p = sous.add_parser(nom)
         p.add_argument("chemin")
     try:
@@ -5673,8 +6656,12 @@ def main(argv=None):
         elif args.commande == "logo":
             sortie = {**enregistrer_logo(args.chemin), **reglages_lire()}
         elif args.commande == "importer-theme":
+            # Lot 18-1 B : l'import remplace les modèles, réservé à
+            # l'appli (même preuve que signature-cachet).
+            _reserve_appli("l'éditeur de modèles")
             sortie = {**importer_theme(args.chemin), **reglages_lire()}
         elif args.commande == "exporter-theme":
+            _reserve_appli("l'éditeur de modèles")
             sortie = exporter_theme()
         elif args.commande == "formulaire":
             sortie = formulaire_document(args.type)
@@ -5734,6 +6721,42 @@ def main(argv=None):
             sortie = signature_cachet_supprimer(_lire_stdin_json())
         elif args.commande == "signature-cachet-largeur":
             sortie = signature_cachet_largeur(_lire_stdin_json())
+        elif args.commande.startswith("modeles-"):
+            # Lot 18-1 B : toutes réservées à l'appli (vérifié ici
+            # avant de lire stdin, et dans chaque fonction),
+            # candidat complet jusqu'à 5 Mo.
+            _reserve_appli("l'éditeur de modèles")
+            fonctions = {
+                "modeles-lire": lambda: modeles_lire(),
+                "modeles-apercu": lambda: modeles_apercu(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-essai": lambda: modeles_essai(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-brouillon-ecrire": lambda:
+                    modeles_brouillon_ecrire(
+                        _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-brouillon-abandonner": lambda:
+                    modeles_brouillon_abandonner(
+                        _lire_stdin_json_optionnel()),
+                "modeles-valider": lambda: modeles_valider(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-dupliquer": lambda: modeles_dupliquer(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-renommer": lambda: modeles_renommer(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-utiliser": lambda: modeles_utiliser(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-retablir": lambda: modeles_retablir(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-supprimer": lambda: modeles_supprimer(
+                    _lire_stdin_json(5 * 1024 * 1024)),
+                "modeles-exporter": lambda: modeles_exporter(
+                    _lire_stdin_json_optionnel()),
+                "modeles-importer": lambda: modeles_importer(args.chemin),
+                "modeles-logo-choisir": lambda: modeles_logo_choisir(
+                    args.chemin),
+            }
+            sortie = fonctions[args.commande]()
         print(json.dumps(sortie, ensure_ascii=False))
         return 0
     except Erreur as e:

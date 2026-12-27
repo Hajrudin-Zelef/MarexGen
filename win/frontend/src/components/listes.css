@@ -31,9 +31,30 @@
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+/* Menu « Afficher : 10, 50, 100, 200 » en haut, à côté de
+   Détail / Liste / Miniatures (lot 18-1 B §4). */
+.liste-afficher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  font-size: 12.5px;
+  color: var(--texte-secondaire);
+}
+
+.liste-afficher select {
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 4px 6px;
+}
+
 .liste-affichage button:focus-visible,
+.liste-afficher select:focus-visible,
 .liste-pages button:focus-visible,
-.liste-pages select:focus-visible,
 .liste-corbeille:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -47,16 +68,6 @@
   margin: 10px 0;
   font-size: 12.5px;
   color: var(--texte-secondaire);
-}
-
-.liste-pages select {
-  font: inherit;
-  font-size: 12.5px;
-  color: var(--texte);
-  background: var(--surface-elevee);
-  border: 1px solid var(--bordure);
-  border-radius: 7px;
-  padding: 4px 6px;
 }
 
 .liste-pages button {

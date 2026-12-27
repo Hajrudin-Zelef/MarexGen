@@ -316,6 +316,11 @@ interface AppWails {
   // Lot 18-2 : volet Documents, suivi, nos produits (relais allowlisté).
   DocumentsOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
   DocumentsImporterSuivi(): Promise<Record<string, any>>
+  // Lot 18-1 B : éditeur de modèles (sélecteurs Windows, aucun chemin
+  // venu du frontend ; le reste passe par DocumentsOutil modeles-*).
+  DocumentsChoisirLogoModele(): Promise<Record<string, any>>
+  DocumentsImporterModeles(): Promise<Record<string, any>>
+  DocumentsExporterModeles(): Promise<Record<string, any>>
   // Lot 18-2 B : volet Tableur (relais allowlisté + sélecteur Windows).
   TableurOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
   TableurOuvrirPC(): Promise<Record<string, any>>
@@ -785,6 +790,27 @@ export const app: AppWails = {
       return (await bindings().DocumentsImporterSuivi()) ?? {}
     } catch {
       return { erreur: "Import impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsChoisirLogoModele: async () => {
+    try {
+      return (await bindings().DocumentsChoisirLogoModele()) ?? {}
+    } catch {
+      return { erreur: "Choix du logo impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsImporterModeles: async () => {
+    try {
+      return (await bindings().DocumentsImporterModeles()) ?? {}
+    } catch {
+      return { erreur: "Import impossible hors de l'application de bureau." }
+    }
+  },
+  DocumentsExporterModeles: async () => {
+    try {
+      return (await bindings().DocumentsExporterModeles()) ?? {}
+    } catch {
+      return { erreur: "Export impossible hors de l'application de bureau." }
     }
   },
   TableurOutil: async (commande, donnees) => {

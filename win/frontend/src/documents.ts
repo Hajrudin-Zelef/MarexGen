@@ -295,3 +295,199 @@ export function demandeSamPourChamp(
     'et ::: sur des lignes séparées, sans autre commentaire.'
   )
 }
+
+// ── Lot 18-1 B : éditeur de modèles A4 (logique pure) ───────────────────────
+// Mêmes formes que src/documents.py : valider_blocs / valider_theme /
+// valider_modele. Le candidat édité ici n'est appliqué qu'au « Valider »
+// (commande modeles-valider) ; rien n'est recodé côté moteur.
+
+export interface ChampBloc {
+  cle?: string
+  libelle?: string
+  largeur?: number | 'pleine'
+  alignement?: 'gauche' | 'centre' | 'droite'
+  format?: string
+  lignes?: string[]
+}
+
+export interface BlocModele {
+  id: string
+  genre: string
+  titre?: string
+  visible: boolean
+  largeur: 'pleine' | 'demi'
+  alignement: 'gauche' | 'centre' | 'droite'
+  source?: string
+  champs?: ChampBloc[]
+  lignes_vierges?: number
+  options?: Record<string, any>
+}
+
+export interface ThemeModele {
+  couleur_principale: string
+  couleur_vive: string
+  fond_encadre: string
+  couleur_texte: string
+  police: string
+  taille: number
+  marges: number
+}
+
+export interface LogoModele {
+  present: boolean
+  nom?: string
+  taille_mm: number
+  place: 'gauche' | 'centre' | 'droite'
+}
+
+// Le candidat complet tenu par l'éditeur (et gardé en brouillon).
+export interface CandidatModele {
+  blocs: BlocModele[]
+  theme: ThemeModele
+  // true : couleurs/police/marges/logo seulement pour ce modèle ;
+  // false : pour tous les modèles.
+  seulementCeModele: boolean
+  logo: LogoModele
+}
+
+export const THEME_DEFAUT_EDITEUR: ThemeModele = {
+  couleur_principale: '#0e5a78',
+  couleur_vive: '#8aa5ae',
+  fond_encadre: '#eef4f7',
+  couleur_texte: '#1f2a30',
+  police: 'Arial',
+  taille: 10.5,
+  marges: 15,
+}
+
+export const POLICES_EDITEUR = ['Arial', 'Calibri', 'Times New Roman', 'Georgia']
+
+// L'en-tête reste en haut, le pied en bas : jamais déplacés au milieu.
+export function blocFixe(bloc: BlocModele): boolean {
+  return bloc.genre === 'entete' || bloc.genre === 'pied'
+}
+
+// Bornes d'insertion dans la liste des blocs : après l'en-tête,
+// avant le pied de page.
+export function bornesInsertion(blocs: BlocModele[]): { min: number; max: number } {
+  let min = 0
+  let max = blocs.length
+  blocs.forEach((b, i) => {
+    if (b.genre === 'entete') min = Math.max(min, i + 1)
+    if (b.genre === 'pied') max = Math.min(max, i)
+  })
+  return { min, max: Math.max(min, max) }
+}
+
+// Déplace un bloc vers un index d'insertion (avant retrait), borné par
+// l'en-tête et le pied. Retourne la même liste si rien ne bouge.
+export function deplacerBloc(
+  blocs: BlocModele[],
+  id: string,
+  indexInsertion: number,
+): BlocModele[] {
+  const de = blocs.findIndex((b) => b.id === id)
+  if (de < 0 || blocFixe(blocs[de] as BlocModele)) return blocs
+  const { min, max } = bornesInsertion(blocs)
+  const cible = Math.min(max, Math.max(min, indexInsertion))
+  const sans = blocs.filter((_, i) => i !== de)
+  const ajuste = cible > de ? cible - 1 : cible
+  if (ajuste === de) return blocs
+  const copie = [...sans]
+  copie.splice(ajuste, 0, blocs[de] as BlocModele)
+  return copie
+}
+
+// Alt + flèche haut/bas : échange avec le voisin déplaçable le plus proche
+// (les blocs cachés comptent, l'en-tête et le pied arrêtent le mouvement).
+export function deplacerBlocPas(
+  blocs: BlocModele[],
+  id: string,
+  pas: -1 | 1,
+): BlocModele[] {
+  const de = blocs.findIndex((b) => b.id === id)
+  if (de < 0 || blocFixe(blocs[de] as BlocModele)) return blocs
+  const { min, max } = bornesInsertion(blocs)
+  const cible = de + pas
+  if (cible < min || cible >= max) return blocs
+  const copie = [...blocs]
+  const [bloc] = copie.splice(de, 1)
+  copie.splice(cible, 0, bloc as BlocModele)
+  return copie
+}
+
+// Cases de signature : le rôle (la nôtre / une autre) est fixé avant de
+// changer le titre. Renommer « Client » en « Le directeur » ne doit
+// jamais faire passer notre signature dans cette case.
+const CASE_AUTRE =
+  /client|bon pour accord|direction|vu par|destinataire|ma[iî]tre d.ouvrage|re[cç]u par|r[eé]ceptionn/i
+export function renommerCaseSignature(
+  champs: ChampBloc[],
+  rang: number,
+  libelle: string,
+): ChampBloc[] {
+  return champs.map((c, i) => {
+    const autre =
+      c.cle === 'autre' ||
+      (c.cle !== 'nous' &&
+        CASE_AUTRE.test([c.libelle ?? '', ...(c.lignes ?? [])].join(' ')))
+    return {
+      ...c,
+      cle: autre ? 'autre' : 'nous',
+      ...(i === rang ? { libelle } : {}),
+    }
+  })
+}
+
+export function nouvelIdBloc(blocs: BlocModele[], base: string): string {
+  const ids = new Set(blocs.map((b) => b.id))
+  let n = 2
+  let id = `${base}-copie`
+  while (ids.has(id)) id = `${base}-copie-${n++}`
+  return id
+}
+
+// Contraste WCAG : une couleur illisible est signalée, jamais bloquée.
+function luminance(hex: string): number | null {
+  const m = /^#([0-9a-fA-F]{6})$/.exec(hex.trim())
+  if (!m) return null
+  const canaux = [0, 2, 4].map((i) => {
+    const v = parseInt((m[1] as string).slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  })
+  return 0.2126 * (canaux[0] as number) + 0.7152 * (canaux[1] as number) +
+    0.0722 * (canaux[2] as number)
+}
+
+export function ratioContraste(a: string, b: string): number | null {
+  const la = luminance(a)
+  const lb = luminance(b)
+  if (la === null || lb === null) return null
+  const [clair, sombre] = la >= lb ? [la, lb] : [lb, la]
+  return (clair + 0.05) / (sombre + 0.05)
+}
+
+// Messages d'illisibilité du thème candidat (vide = lisible).
+export function alertesLisibilite(theme: ThemeModele): string[] {
+  const alertes: string[] = []
+  const texteSurBlanc = ratioContraste(theme.couleur_texte, '#ffffff')
+  const texteSurFond = ratioContraste(theme.couleur_texte, theme.fond_encadre)
+  const principaleSurBlanc = ratioContraste(theme.couleur_principale, '#ffffff')
+  const principaleSurFond = ratioContraste(theme.couleur_principale, theme.fond_encadre)
+  if ((texteSurBlanc !== null && texteSurBlanc < 4.5) ||
+      (texteSurFond !== null && texteSurFond < 4.5)) {
+    alertes.push('La couleur du texte risque d’être illisible sur le fond choisi.')
+  }
+  if ((principaleSurBlanc !== null && principaleSurBlanc < 3) ||
+      (principaleSurFond !== null && principaleSurFond < 3)) {
+    alertes.push('La couleur principale risque d’être illisible (titres et libellés).')
+  }
+  return alertes
+}
+
+// Cacher les totaux d'un devis : avertissement (les calculs ne changent pas).
+export function totauxCaches(type: string, blocs: BlocModele[]): boolean {
+  if (type !== 'devis') return false
+  const totaux = blocs.find((b) => b.genre === 'totaux')
+  return !totaux || !totaux.visible
+}

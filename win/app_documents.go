@@ -211,6 +211,84 @@ func (a *App) DocumentsImporterTheme() map[string]any {
 	return rep
 }
 
+// ── Lot 18-1 B : éditeur de modèles (sélecteurs Windows) ───────────────────
+// L'état, l'aperçu, l'essai, le brouillon et la validation passent
+// par DocumentsOutil (commandes modeles-* ci-dessous). Seuls
+// l'import, l'export et le choix du logo ont besoin d'un chemin :
+// ils passent par les dialogues Windows, le frontend ne fournit
+// jamais de chemin.
+
+// DocumentsChoisirLogoModele : logo du candidat de l'éditeur,
+// vérifié et copié par documents.py sans rien appliquer avant
+// « Valider » (le candidat référence le fichier rendu).
+func (a *App) DocumentsChoisirLogoModele() map[string]any {
+	if a.dialogueDocument == nil {
+		return map[string]any{"erreur": "sélecteur de fichier indisponible"}
+	}
+	chemin, err := a.dialogueDocument("Choisir le logo du modèle (PNG ou JPEG)")
+	if err != nil {
+		return map[string]any{"erreur": "sélection impossible : " + err.Error()}
+	}
+	if strings.TrimSpace(chemin) == "" {
+		return map[string]any{}
+	}
+	rep, _ := a.executerDocuments(nil, "modeles-logo-choisir", chemin)
+	return rep
+}
+
+// DocumentsImporterModeles : import de l'éditeur (thème, modèles
+// dupliqués, logos), validé champ par champ par documents.py
+// (5 Mo au plus ; en cas d'erreur rien n'est modifié). La
+// confirmation Oui/Non est à l'écran, avant cet appel.
+func (a *App) DocumentsImporterModeles() map[string]any {
+	if a.dialogueDocument == nil {
+		return map[string]any{"erreur": "sélecteur de fichier indisponible"}
+	}
+	chemin, err := a.dialogueDocument("Importer des modèles de documents")
+	if err != nil {
+		return map[string]any{"erreur": "sélection impossible : " + err.Error()}
+	}
+	if strings.TrimSpace(chemin) == "" {
+		return map[string]any{}
+	}
+	rep, _ := a.executerDocuments(nil, "modeles-importer", chemin)
+	return rep
+}
+
+// DocumentsExporterModeles : export de l'état appliqué (thème,
+// modèles dupliqués, logos ; jamais signature ni cachet) vers le
+// fichier choisi dans « Enregistrer sous ». Écriture atomique
+// (temporaire du même dossier puis remplacement).
+func (a *App) DocumentsExporterModeles() map[string]any {
+	if a.dialogueEnregistrement == nil {
+		return map[string]any{"erreur": "sélecteur de fichier indisponible"}
+	}
+	chemin, err := a.dialogueEnregistrement("modeles-documents.json")
+	if err != nil {
+		return map[string]any{"erreur": "sélection impossible : " + err.Error()}
+	}
+	if strings.TrimSpace(chemin) == "" {
+		return map[string]any{}
+	}
+	rep, _ := a.executerDocuments([]byte("{}"), "modeles-exporter")
+	if rep == nil || rep["erreur"] != nil {
+		return rep
+	}
+	brut, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return map[string]any{"erreur": "export illisible"}
+	}
+	tmp := chemin + ".tmp-marexgen"
+	if err := os.WriteFile(tmp, append(brut, '\n'), 0o600); err != nil {
+		return map[string]any{"erreur": "export impossible : " + err.Error()}
+	}
+	if err := os.Rename(tmp, chemin); err != nil {
+		_ = os.Remove(tmp)
+		return map[string]any{"erreur": "export impossible : " + err.Error()}
+	}
+	return map[string]any{"exporte": true, "nom": filepath.Base(chemin)}
+}
+
 // ── Lot 18-2 (patch A) : volet Documents, suivi annuel, nos produits ───────
 // Un seul binding relais, liste blanche de sous-commandes documents.py :
 // le frontend ne fournit jamais de chemin (sauf l'import du suivi, qui
@@ -237,6 +315,23 @@ var commandesDocuments = map[string]bool{
 	"signature-cachet-enregistrer": true,
 	"signature-cachet-supprimer":   true,
 	"signature-cachet-largeur":     true,
+	// Lot 18-1 B : éditeur de modèles (appli seulement ; ces
+	// commandes sont interdites au code de SAM, voir bridge_securite,
+	// et documents.py exige la clé de l'appli). Import et choix du
+	// logo passent par les sélecteurs Windows ci-dessous, jamais par
+	// un chemin venu du frontend.
+	"modeles-lire":                 true,
+	"modeles-apercu":               true,
+	"modeles-essai":                true,
+	"modeles-brouillon-ecrire":     true,
+	"modeles-brouillon-abandonner": true,
+	"modeles-valider":              true,
+	"modeles-dupliquer":            true,
+	"modeles-renommer":             true,
+	"modeles-utiliser":             true,
+	"modeles-retablir":             true,
+	"modeles-supprimer":            true,
+	"modeles-exporter":             true,
 }
 
 // DocumentsOutil relaie une sous-commande documents.py (données JSON sur

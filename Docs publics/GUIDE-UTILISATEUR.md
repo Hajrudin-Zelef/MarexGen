@@ -639,7 +639,15 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   responsable, saisis une fois pour les 5 modèles ; préfixe et prochain
   numéro de devis ; bouton **Imprimer vierge** (modèle sans donnée
   d'exemple, lignes vides à remplir à la main). Un champ vide disparaît
-  du document. L'éditeur de modèles sur page A4 arrive ensuite.
+  du document.
+- **Modèles** (Documents, ou Paramètres > Documents) : la page A4 se règle
+  directement — glisse les blocs, mets-en deux côte à côte, change les
+  titres, les champs, les couleurs, la police, les marges et le logo.
+  Rien ne change avant **Valider** ; un brouillon est gardé si tu fermes.
+  Tu peux dupliquer un modèle (10 par type), choisir celui qui est
+  **utilisé**, faire un essai Word/PDF, exporter et importer tes modèles.
+  Les documents déjà créés ne changent jamais. En haut de chaque liste,
+  **Afficher : 10, 50, 100, 200** choisit le nombre de lignes par page.
 - Les documents vivent dans les données de l'appli
   (`documents/devis/AAAA/`, `interventions/`, `rapports/`, `reunions/`,
   `visites/`) : un Word, un PDF et les données JSON sous le même nom.

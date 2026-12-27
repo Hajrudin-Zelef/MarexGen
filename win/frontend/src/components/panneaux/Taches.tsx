@@ -55,8 +55,7 @@ export default function Taches({
       ) : (
         <p className="taches-compte">{aFaire === 0 ? 'Tout est fait.' : `${aFaire} à faire`}</p>
       )}
-      {/* Peu d'éléments : pas de barre inutile. */}
-      {(taches.length > 10 || etatListe.affichage !== 'liste') && (
+      {/* Barre du haut toujours visible, même liste courte (lot 18-1 B §4). */}
       <div className="documents-filtres">
         <input
           type="search"
@@ -68,10 +67,10 @@ export default function Taches({
         <ChoixAffichage
           affichage={etatListe.affichage}
           surChoix={etatListe.setAffichage}
+          etat={etatListe}
           libelle="Affichage des tâches"
         />
       </div>
-      )}
       {taches.length > 0 && etatListe.total === 0 && (
         <p className="panneau-vide">Aucune tâche pour cette recherche.</p>
       )}

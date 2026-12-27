@@ -146,7 +146,33 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      # et la preuve d'accord de suppression ne se fabrique
                      # pas : seul le pont l'écrit après la carte.
                      "document-miniature", "document_miniature",
-                     "accord-suppression")
+                     "accord-suppression",
+                     # Lot 18-1 B : SAM ne modifie pas les modèles de
+                     # documents, même en Godmode — commandes de
+                     # l'éditeur, import/export de thème et fichiers
+                     # des modèles (registre, brouillon, anciens
+                     # modeles/<type>.json, thème global). Créer un
+                     # document reste possible : il prend le modèle
+                     # utilisé sans le toucher.
+                     # Noms exacts : un fichier « modeles-devis.docx » ou une
+                     # variable « modeles_x » ne doivent pas être bloqués.
+                     "modeles-lire", "modeles_lire",
+                     "modeles-apercu", "modeles_apercu",
+                     "modeles-essai", "modeles_essai",
+                     "modeles-brouillon", "modeles_brouillon",
+                     "modeles-valider", "modeles_valider",
+                     "modeles-dupliquer", "modeles_dupliquer",
+                     "modeles-renommer", "modeles_renommer",
+                     "modeles-utiliser", "modeles_utiliser",
+                     "modeles-retablir", "modeles_retablir",
+                     "modeles-supprimer", "modeles_supprimer",
+                     "modeles-exporter", "modeles_exporter",
+                     "modeles-importer", "modeles_importer",
+                     "modeles-logo-choisir", "modeles_logo_choisir",
+                     "importer-theme", "importer_theme",
+                     "exporter-theme", "exporter_theme",
+                     "documents/modeles", "documents\\modeles",
+                     "brouillon-editeur")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 

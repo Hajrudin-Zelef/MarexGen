@@ -51,8 +51,7 @@ export default function Memoire({ items, surMemoriser, surOublier }: MemoireProp
 
   return (
     <div className="contenu-panneau">
-      {/* Peu d'éléments : pas de barre inutile. */}
-      {(items.length > 10 || etatListe.affichage !== 'liste') && (
+      {/* Barre du haut toujours visible, même liste courte (lot 18-1 B §4). */}
       <div className="documents-filtres">
         <input
           type="search"
@@ -64,10 +63,10 @@ export default function Memoire({ items, surMemoriser, surOublier }: MemoireProp
         <ChoixAffichage
           affichage={etatListe.affichage}
           surChoix={etatListe.setAffichage}
+          etat={etatListe}
           libelle="Affichage de la mémoire"
         />
       </div>
-      )}
       {items.length === 0 && <p className="panneau-vide">Aucun souvenir enregistré.</p>}
       {items.length > 0 && etatListe.total === 0 && (
         <p className="panneau-vide">Aucun souvenir pour cette recherche.</p>
