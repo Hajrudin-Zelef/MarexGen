@@ -95,6 +95,23 @@ export function IconeDupliquer({ taille = 18 }: { taille?: number }) {
   )
 }
 
+// Lot 18-2 G : corbeille au bout de chaque ligne des listes, même
+// taille et même trait que les autres icônes d'action.
+export function IconeCorbeille({ taille = 18 }: { taille?: number }) {
+  return (
+    <IconeAction
+      taille={taille}
+      chemins={[
+        'M4 7h16',
+        'M9 7V4h6v3',
+        'M6 7l1 13h10l1-13',
+        'M10 11v5',
+        'M14 11v5',
+      ]}
+    />
+  )
+}
+
 export function IconeImprimerVierge({ taille = 18 }: { taille?: number }) {
   // Imprimante avec une feuille blanche qui sort.
   return (

@@ -48,6 +48,12 @@ func (a *App) executerTableur(stdin []byte, args ...string) (map[string]any, err
 	} else {
 		env = append(env, a.envMedia...)
 	}
+	// Lot 18-2 G : même clé d'appli que les documents, pour que la
+	// suppression d'un classeur ou d'un brouillon depuis l'écran soit
+	// reconnue (SAM, lui, passe par la carte d'accord).
+	if cle := a.clePourDocuments(); cle != "" {
+		env = append(env, "MAREXGEN_CLE_APPLI="+cle)
+	}
 	cmd.Env = env
 	cmd.Dir = a.dirMedia
 	if stdin != nil {

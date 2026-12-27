@@ -2,10 +2,18 @@
 // et prochain numéro de devis, « Imprimer vierge » (lot 18-1) et
 // « Nos sites » pour les produits du devis (lot 18-2). Même style que
 // les autres pages de Paramètres. L'éditeur de modèles A4 arrive ensuite.
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { app, type ReglagesDocuments } from '../../wails'
 import type { Fichier } from '../../pieces'
 import SignatureCachet from './SignatureCachet'
+import {
+  BarrePages,
+  BoutonCorbeille,
+  ChoixAffichage,
+  QuestionSuppression,
+  useListe,
+} from '../Listes'
+import { correspondRecherche } from '../../listes'
 
 interface Props {
   surLireDocument?: (f: Fichier) => void
@@ -35,6 +43,28 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [sites, setSites] = useState<Array<Record<string, string>>>([])
   const [messageSites, setMessageSites] = useState('')
   const [signatureOuverte, setSignatureOuverte] = useState(false)
+  // Lot 18-2 G : liste des clients (proposés à la saisie des documents).
+  const [clients, setClients] = useState<any[]>([])
+  const [rechercheClients, setRechercheClients] = useState('')
+  const [suppression, setSuppression] = useState<{
+    genre: 'client' | 'site'
+    nom: string
+    client?: any
+    indexSite?: number
+  } | null>(null)
+  const clientsFiltres = useMemo(
+    () =>
+      clients.filter((c) =>
+        correspondRecherche(
+          `${c.nom} ${c.contact ?? ''} ${c.telephone ?? ''} ${c.adresse ?? ''}`,
+          rechercheClients,
+        ),
+      ),
+    [clients, rechercheClients],
+  )
+  const etatClients = useListe('clients', clientsFiltres, {
+    cleFiltre: rechercheClients,
+  })
 
   const appliquer = (r: ReglagesDocuments) => {
     setEtat(r)
@@ -58,6 +88,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     })
     void app.DocumentsOutil('sites-lire', {}).then((r) => {
       if (vivant && Array.isArray(r.sites)) setSites(r.sites)
+    })
+    void app.DocumentsOutil('clients-lister', {}).then((r) => {
+      if (vivant && Array.isArray(r.clients)) setClients(r.clients)
     })
     return () => {
       vivant = false
@@ -133,6 +166,25 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     }
   }
 
+  const confirmerSuppression = async () => {
+    const cible = suppression
+    setSuppression(null)
+    if (!cible) return
+    if (cible.genre === 'site') {
+      void enregistrerSites(sites.filter((_, j) => j !== cible.indexSite))
+      return
+    }
+    const r = await app.DocumentsOutil('client-supprimer', {
+      id: cible.client.id,
+      confirme: true,
+    })
+    if (r.erreur) setMessage(r.erreur)
+    else {
+      setClients((liste) => liste.filter((c) => c.id !== cible.client.id))
+      setMessage(`Client « ${cible.nom} » supprimé de la liste proposée.`)
+    }
+  }
+
   const champ = (
     libelle: string,
     valeur: string,
@@ -159,6 +211,21 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
 
   return (
     <section className="documents-parametres">
+      {suppression && (
+        <QuestionSuppression
+          nom={suppression.nom}
+          avertissement={
+            suppression.genre === 'client'
+              ? 'Attention : ce client ne sera plus proposé à la saisie. ' +
+                'Les documents déjà créés ne bougent pas.'
+              : 'Attention : SAM ne cherchera plus les produits sur ce site.'
+          }
+          surReponse={(oui) => {
+            if (oui) void confirmerSuppression()
+            else setSuppression(null)
+          }}
+        />
+      )}
       <h3>Documents</h3>
       <p className="parametres-note">
         Devis, fiche d'intervention, rapport hebdomadaire, compte rendu de
@@ -328,10 +395,13 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
               type="button"
               className="parametres-bascule"
               disabled={occupe}
-              onClick={() => {
-                if (!window.confirm('Retirer ce site ?')) return
-                void enregistrerSites(sites.filter((_, j) => j !== i))
-              }}
+              onClick={() =>
+                setSuppression({
+                  genre: 'site',
+                  nom: site.nom || site.adresse || 'ce site',
+                  indexSite: i,
+                })
+              }
             >
               Retirer
             </button>
@@ -366,6 +436,87 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
           {messageSites}
         </p>
       )}
+
+      <h4>Clients</h4>
+      <p className="parametres-note">
+        Les clients proposés à la saisie d'un document (nom, contact,
+        téléphone, adresse repris tout seuls). Ils sont ajoutés quand un
+        document est créé.
+      </p>
+      <div className="documents-filtres">
+        <input
+          type="search"
+          aria-label="Rechercher un client"
+          placeholder="Rechercher…"
+          value={rechercheClients}
+          onChange={(e) => setRechercheClients(e.target.value)}
+        />
+        <ChoixAffichage
+          affichage={etatClients.affichage}
+          surChoix={etatClients.setAffichage}
+          libelle="Affichage des clients"
+        />
+      </div>
+      {etatClients.total === 0 ? (
+        <p className="parametres-note">
+          {rechercheClients
+            ? 'Aucun client pour cette recherche.'
+            : 'Aucun client pour le moment.'}
+        </p>
+      ) : etatClients.affichage === 'detail' ? (
+        <div className="liste-detail-zone">
+          <table className="liste-detail">
+            <thead>
+              <tr>
+                <th>Nom</th>
+                <th>Contact</th>
+                <th>Téléphone</th>
+                <th>Adresse</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {etatClients.affiches.map((c) => (
+                <tr key={c.id ?? c.nom}>
+                  <td>{c.nom}</td>
+                  <td>{c.contact || '—'}</td>
+                  <td>{c.telephone || '—'}</td>
+                  <td>{c.adresse || '—'}</td>
+                  <td className="liste-detail-actions">
+                    <BoutonCorbeille
+                      nom={c.nom}
+                      onClick={() =>
+                        setSuppression({ genre: 'client', nom: c.nom, client: c })
+                      }
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul className="documents-cartes">
+          {etatClients.affiches.map((c) => (
+            <li key={c.id ?? c.nom} className="documents-carte">
+              <span className="documents-carte-titre">
+                {c.nom}
+                <small>
+                  {c.contact ? ` · ${c.contact}` : ''}
+                  {c.telephone ? ` · ${c.telephone}` : ''}
+                </small>
+              </span>
+              <BoutonCorbeille
+                nom={c.nom}
+                onClick={() =>
+                  setSuppression({ genre: 'client', nom: c.nom, client: c })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <BarrePages etat={etatClients} libelle="Pages des clients" />
 
       <h4>Modèle vierge</h4>
       <p className="parametres-note">

@@ -239,7 +239,7 @@ function rendreDocuments() {
 }
 
 describe('point 11 : liste Documents créés en icônes seules', () => {
-  it('ordre des 8 boutons, places vides, séparateur, date, info-bulle survol et clavier', async () => {
+  it('ordre des 9 boutons (corbeille au bout, lot 18-2 G), places vides, séparateur, date, info-bulle survol et clavier', async () => {
     brancherListe()
     rendreDocuments()
     expect(await screen.findByText('Devis exemple complet')).toBeTruthy()
@@ -260,6 +260,7 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
       'Modifier',
       'Dupliquer',
       'Imprimer vierge',
+      'Supprimer Devis exemple complet',
     ])
     // Boutons carrés icônes seules : aucun libellé visible (le repli
     // d'icône Windows écrit l'extension, aria-hidden).
@@ -270,12 +271,12 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
 
     // PDF seul : Word et Excel absents, sans trou entre les icônes.
     const actions2 = cartes[1]!.querySelector('.documents-actions-liste') as HTMLElement
-    expect(actions2.children).toHaveLength(7) // 6 boutons et le séparateur
+    expect(actions2.children).toHaveLength(8) // 7 boutons et le séparateur
     expect(
       within(actions2)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Lire', 'PDF', 'Ouvrir le dossier', 'Modifier', 'Dupliquer', 'Imprimer vierge'])
+    ).toEqual(['Lire', 'PDF', 'Ouvrir le dossier', 'Modifier', 'Dupliquer', 'Imprimer vierge', 'Supprimer Rapport exemple PDF seul'])
 
     // Nom au survol, rapide.
     const modifier = within(actions).getByRole('button', { name: 'Modifier' })
@@ -306,7 +307,7 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
     brancherListe()
     const premier = rendreDocuments()
     expect(await screen.findByText('Devis exemple complet')).toBeTruthy()
-    const recherche = screen.getByLabelText(/Rechercher/) as HTMLInputElement
+    const recherche = screen.getByLabelText('Rechercher un document') as HTMLInputElement
     fireEvent.change(recherche, { target: { value: 'exemple' } })
     fireEvent.click(screen.getByRole('tab', { name: 'Suivi annuel' }))
     await waitFor(() =>
@@ -315,7 +316,7 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
       ),
     )
     fireEvent.click(screen.getByRole('tab', { name: 'Documents' }))
-    expect((screen.getByLabelText(/Rechercher/) as HTMLInputElement).value).toBe('exemple')
+    expect((screen.getByLabelText('Rechercher un document') as HTMLInputElement).value).toBe('exemple')
     // Dernier onglet = Tableur, retrouvé après remontage (redémarrage).
     fireEvent.click(screen.getByRole('tab', { name: 'Tableur' }))
     expect(localStorage.getItem('marexgen:onglet-documents')).toBe('tableur')

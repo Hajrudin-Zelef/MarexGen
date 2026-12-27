@@ -23,11 +23,20 @@ import {
   type SchemaFormulaire,
 } from '../../documents'
 import IconeFichier, {
+  IconeCorbeille,
   IconeCrayon,
   IconeDupliquer,
   IconeImprimerVierge,
   IconeOeil,
 } from '../IconeFichier'
+import {
+  BarrePages,
+  BoutonCorbeille,
+  ChoixAffichage,
+  QuestionSuppression,
+  useListe,
+} from '../Listes'
+import { correspondRecherche, formaterTaille } from '../../listes'
 import type { EtatSam } from './TableurPanneaux'
 import { ONGLETS_DOCUMENTS, ecrireOnglet, lireOnglet } from '../../navigation'
 import type { OngletDocuments } from '../../navigation'
@@ -166,6 +175,95 @@ function ApercuA4({ html }: { html: string }) {
   )
 }
 
+
+// Lot 18-2 G : miniature d'un document créé, demandée seulement quand
+// l'affichage Miniatures est choisi et la carte devient visible.
+// Gardée en cache mémoire (jamais au démarrage, jamais sur le disque :
+// une miniature signée contient l'image de la signature). Une
+// demande à la fois, 60 gardées au plus : la mémoire reste légère.
+const cacheMiniatures = new Map<string, string>()
+let fileMiniatures: Promise<void> = Promise.resolve()
+function demanderMiniature(cle: string, cheminJson: string): Promise<string> {
+  const enCache = cacheMiniatures.get(cle)
+  if (enCache) return Promise.resolve(enCache)
+  let resultat = ''
+  const tache = async () => {
+    const r = await app.DocumentsOutil('document-miniature', {
+      chemin_json: cheminJson,
+    })
+    if (r.html) {
+      resultat = r.html
+      cacheMiniatures.set(cle, r.html)
+      if (cacheMiniatures.size > 60) cacheMiniatures.delete(cacheMiniatures.keys().next().value!)
+    }
+  }
+  fileMiniatures = fileMiniatures.then(tache, tache)
+  return fileMiniatures.then(() => resultat)
+}
+
+function MiniatureDocument({ doc }: { doc: any }) {
+  const cle = `${doc.chemin_json}|${doc.cree_le ?? ''}|${doc.taille ?? ''}`
+  const [html, setHtml] = useState(() => cacheMiniatures.get(cle) ?? '')
+  const [echec, setEchec] = useState(false)
+  const zone = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (html) return
+    let vivant = true
+    const charger = () => {
+      void demanderMiniature(cle, doc.chemin_json).then((h) => {
+        if (!vivant) return
+        if (h) setHtml(h)
+        else setEchec(true)
+      })
+    }
+    const element = zone.current
+    if (!element || typeof IntersectionObserver === 'undefined') {
+      charger()
+      return () => {
+        vivant = false
+      }
+    }
+    const observateur = new IntersectionObserver(
+      (entrees) => {
+        if (entrees.some((e) => e.isIntersecting)) {
+          observateur.disconnect()
+          charger()
+        }
+      },
+      { rootMargin: '200px' },
+    )
+    observateur.observe(element)
+    return () => {
+      vivant = false
+      observateur.disconnect()
+    }
+  }, [cle, doc.chemin_json, html])
+  return (
+    <div className="liste-miniature-image" ref={zone}>
+      {html ? (
+        <div style={{ width: 175, height: 190, overflow: 'hidden', flex: 'none' }}>
+          <iframe
+            title={`Miniature de ${doc.titre}`}
+            sandbox=""
+            srcDoc={html + MARGES_APERCU}
+            style={{
+              width: LARGEUR_A4_PX,
+              height: HAUTEUR_A4_PX,
+              transform: 'scale(0.22)',
+              transformOrigin: 'top left',
+              border: 0,
+              pointerEvents: 'none',
+              display: 'block',
+            }}
+          />
+        </div>
+      ) : (
+        <span>{echec ? 'Aperçu indisponible' : 'Aperçu…'}</span>
+      )}
+    </div>
+  )
+}
+
 export default function Documents({
   visible,
   surLireDocument,
@@ -219,6 +317,17 @@ export default function Documents({
   const [filtreType, setFiltreType] = useState('')
   const [filtreClient, setFiltreClient] = useState('')
   const [filtreAnnee, setFiltreAnnee] = useState('')
+  // Lot 18-2 G : tri, et suppression en attente de réponse Oui / Non.
+  const [triDocs, setTriDocs] = useState('recents')
+  const [triProduits, setTriProduits] = useState('site')
+  const [suppression, setSuppression] = useState<{
+    genre: 'document' | 'brouillon' | 'produit'
+    nom: string
+    avertissement: string
+    doc?: any
+    brouillon?: any
+    produit?: any
+  } | null>(null)
   // Édition
   const [typeDoc, setTypeDoc] = useState('')
   const [schema, setSchema] = useState<SchemaFormulaire | null>(null)
@@ -256,6 +365,53 @@ export default function Documents({
     editionRef.current = { typeDoc, base, brouillonId, versionBrouillon }
   })
 
+  // Lot 18-2 G : affichage et pages de chaque liste du volet.
+  // Recherche, filtre ou tri : retour à la page 1 (cleFiltre).
+  const documentsTries = useMemo(() => {
+    const docs = [...(liste?.documents ?? [])]
+    if (triDocs === 'nom')
+      docs.sort((a, b) => String(a.titre).localeCompare(String(b.titre), 'fr'))
+    else if (triDocs === 'client')
+      docs.sort((a, b) =>
+        String(a.client).localeCompare(String(b.client), 'fr'),
+      )
+    else if (triDocs === 'taille')
+      docs.sort((a, b) => (b.taille ?? 0) - (a.taille ?? 0))
+    return docs
+  }, [liste, triDocs])
+  const etatDocs = useListe('documents', documentsTries, {
+    miniatures: true,
+    cleFiltre: `${recherche}|${filtreType}|${filtreClient}|${filtreAnnee}|${triDocs}`,
+  })
+  const brouillonsFiltres = useMemo(
+    () =>
+      brouillons.filter((b) =>
+        correspondRecherche(
+          `${b.nom_type} ${b.client ?? ''} ${b.objet ?? ''}`,
+          recherche,
+        ),
+      ),
+    [brouillons, recherche],
+  )
+  const etatBrouillons = useListe('brouillons', brouillonsFiltres, {
+    cleFiltre: recherche,
+  })
+  const produitsTries = useMemo(() => {
+    const listeProduits = [...(produits?.produits ?? [])]
+    if (triProduits === 'prix-croissant')
+      listeProduits.sort(
+        (a, b) => (a.prix ?? Infinity) - (b.prix ?? Infinity),
+      )
+    else if (triProduits === 'prix-decroissant')
+      listeProduits.sort((a, b) => (b.prix ?? -1) - (a.prix ?? -1))
+    return listeProduits
+  }, [produits, triProduits])
+  const produitsAvecPhoto = produitsTries.some((p) => p.image)
+  const etatProduits = useListe('produits', produitsTries, {
+    miniatures: produitsAvecPhoto,
+    cleFiltre: `${motsProduit}|${triProduits}|${produits?.date_lecture ?? ''}`,
+  })
+
   const chargerListe = useCallback(async () => {
     const [r, b, c] = await Promise.all([
       app.DocumentsOutil('liste', {
@@ -276,6 +432,48 @@ export default function Documents({
   useEffect(() => {
     if (visible && vue === 'liste') void chargerListe() // oxlint-disable-line react/set-state-in-effect
   }, [visible, vue, chargerListe])
+
+  // Lot 18-2 G : suppression après réponse « Oui » à la question.
+  const confirmerSuppression = async () => {
+    const cible = suppression
+    setSuppression(null)
+    if (!cible) return
+    if (cible.genre === 'produit') {
+      // Retirer de la liste affichée seulement : rien n'est supprimé
+      // sur le site, ni dans le devis en cours.
+      setProduits((r: any) =>
+        r
+          ? {
+              ...r,
+              produits: (r.produits ?? []).filter(
+                (p: any) => p !== cible.produit,
+              ),
+            }
+          : r,
+      )
+      return
+    }
+    setOccupe(true)
+    const r =
+      cible.genre === 'document'
+        ? await app.DocumentsOutil('document-supprimer', {
+            chemin_json: cible.doc.chemin_json,
+            confirme: true,
+          })
+        : await app.DocumentsOutil('brouillon-supprimer', {
+            id: cible.brouillon.id,
+            confirme: true,
+          })
+    setOccupe(false)
+    if (r.erreur) setMessage(r.erreur)
+    else
+      setMessage(
+        cible.genre === 'document'
+          ? `« ${cible.nom} » est dans la corbeille de Windows.`
+          : `Brouillon « ${cible.nom} » supprimé.`,
+      )
+    void chargerListe()
+  }
 
   // Numéro d'édition : une réponse tardive d'un autre document est ignorée.
   const edition = useRef(0)
@@ -901,8 +1099,132 @@ export default function Documents({
     )
   }
 
+  // Lot 18-2 G : mêmes actions dans les trois affichages, corbeille
+  // au bout de la ligne, même format que les autres icônes.
+  const marqueSigne = (doc: any) =>
+    (doc.signe?.signature || doc.signe?.cachet) && (
+      <span
+        className="documents-marque-signe"
+        title={
+          doc.signe.signature && doc.signe.cachet
+            ? 'Document signé, avec cachet'
+            : doc.signe.signature
+              ? 'Document signé'
+              : 'Document avec cachet'
+        }
+      >
+        {doc.signe.signature && doc.signe.cachet
+          ? 'Signé · cachet'
+          : doc.signe.signature
+            ? 'Signé'
+            : 'Cachet'}
+      </span>
+    )
+  const actionsDocument = (doc: any) => (
+    <span className="documents-actions documents-actions-liste">
+      {boutonsFichier(doc.fichiers, true)}
+      <span className="documents-actions-separateur" aria-hidden="true" />
+      <BoutonIconeListe nom="Modifier" onClick={() => void ouvrirDocument(doc, false)}>
+        <IconeCrayon />
+      </BoutonIconeListe>
+      <BoutonIconeListe nom="Dupliquer" onClick={() => void ouvrirDocument(doc, true)}>
+        <IconeDupliquer />
+      </BoutonIconeListe>
+      <BoutonIconeListe nom="Imprimer vierge" onClick={() => void imprimerVierge(doc.type)}>
+        <IconeImprimerVierge />
+      </BoutonIconeListe>
+      <BoutonIconeListe
+        nom={`Supprimer ${doc.titre}`}
+        onClick={() =>
+          setSuppression({
+            genre: 'document',
+            nom: doc.titre,
+            doc,
+            avertissement:
+              'Attention : cette version (Word, PDF, Excel) ira dans la ' +
+              'corbeille de Windows. Les autres versions resteront' +
+              (doc.numero
+                ? `, et le numéro ${doc.numero} ne sera jamais réutilisé.`
+                : '.'),
+          })
+        }
+      >
+        <IconeCorbeille />
+      </BoutonIconeListe>
+    </span>
+  )
+  const titreBrouillon = (b: any) =>
+    `${b.nom_type}${b.client ? ` — ${b.client}` : ''}${b.objet ? ` · ${b.objet}` : ''}`
+  const actionsBrouillon = (b: any) => (
+    <span className="documents-actions">
+      <button type="button" className="documents-bouton" onClick={() => void ouvrirBrouillon(b.id)}>
+        Reprendre
+      </button>
+      <BoutonCorbeille
+        nom={titreBrouillon(b)}
+        onClick={() =>
+          setSuppression({
+            genre: 'brouillon',
+            nom: titreBrouillon(b),
+            brouillon: b,
+            avertissement:
+              'Attention : ce brouillon sera supprimé pour de bon. ' +
+              'Les documents déjà créés ne bougent pas.',
+          })
+        }
+      />
+    </span>
+  )
+
+  const prixProduit = (p: any) =>
+    p.prix !== null && p.prix !== undefined ? (
+      <>
+        {formaterMontant(p.prix)} F CFA{' '}
+        {p.prix_type === 'ht' ? 'HT' : p.prix_type === 'ttc' ? 'TTC' : '(HT ou TTC ?)'}
+        {p.prix_barre ? <s> {formaterMontant(p.prix_barre)} F CFA</s> : null}
+      </>
+    ) : (
+      <>prix non affiché</>
+    )
+  const actionsProduit = (p: any) => (
+    <span className="documents-actions">
+      <button
+        type="button"
+        className="documents-bouton"
+        disabled={p.prix === null || p.prix === undefined}
+        onClick={() => void ajouterProduit(p)}
+      >
+        {cibleLigneProduit !== null ? 'Mettre ce prix' : 'Ajouter au devis'}
+      </button>
+      <BoutonCorbeille
+        nom={p.nom}
+        onClick={() =>
+          setSuppression({
+            genre: 'produit',
+            nom: p.nom,
+            produit: p,
+            avertissement:
+              'Attention : ce produit sera seulement retiré de cette ' +
+              'liste. Rien ne sera supprimé sur le site, ni dans le devis.',
+          })
+        }
+      />
+    </span>
+  )
+
+
   return (
     <div className="documents-volet">
+      {suppression && (
+        <QuestionSuppression
+          nom={suppression.nom}
+          avertissement={suppression.avertissement}
+          surReponse={(oui) => {
+            if (oui) void confirmerSuppression()
+            else setSuppression(null)
+          }}
+        />
+      )}
       <div className="documents-barre">
         <div className="documents-onglets" role="tablist" aria-label="Documents et suivi">
           <button
@@ -1050,6 +1372,18 @@ export default function Documents({
                 </option>
               ))}
             </select>
+            <select aria-label="Trier les documents" value={triDocs} onChange={(e) => setTriDocs(e.target.value)}>
+              <option value="recents">Plus récents d'abord</option>
+              <option value="nom">Nom de A à Z</option>
+              <option value="client">Client de A à Z</option>
+              <option value="taille">Plus gros d'abord</option>
+            </select>
+            <ChoixAffichage
+              affichage={etatDocs.affichage}
+              miniatures
+              surChoix={etatDocs.setAffichage}
+              libelle="Affichage des documents créés"
+            />
           </div>
           {message && (
             <p className="documents-note" role="status">
@@ -1063,91 +1397,134 @@ export default function Documents({
           ))}
           {brouillons.length > 0 && (
             <>
-              <h4>Brouillons</h4>
-              <ul className="documents-cartes">
-                {brouillons.map((b) => (
-                  <li key={b.id} className="documents-carte">
-                    <IconeFichier extension=".docx" taille={22} />
-                    <span className="documents-carte-titre">
-                      {b.nom_type}
-                      {b.client ? ` — ${b.client}` : ''}
-                      {b.objet ? ` · ${b.objet}` : ''}
-                      <small> modifié le {formaterDateDocument(b.modifie_le)}</small>
-                    </span>
-                    <span className="documents-actions">
-                      <button type="button" className="documents-bouton" onClick={() => void ouvrirBrouillon(b.id)}>
-                        Reprendre
-                      </button>
-                      <button
-                        type="button"
-                        className="documents-bouton"
-                        onClick={async () => {
-                          if (!window.confirm('Supprimer ce brouillon ?')) return
-                          await app.DocumentsOutil('brouillon-supprimer', { id: b.id, confirme: true })
-                          void chargerListe()
-                        }}
-                      >
-                        Supprimer
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+              <div className="documents-filtres">
+                <h4 style={{ margin: 0 }}>Brouillons</h4>
+                <ChoixAffichage
+                  affichage={etatBrouillons.affichage}
+                  surChoix={etatBrouillons.setAffichage}
+                  libelle="Affichage des brouillons"
+                />
+              </div>
+              {etatBrouillons.affichage === 'detail' ? (
+                <div className="liste-detail-zone">
+                  <table className="liste-detail">
+                    <thead>
+                      <tr>
+                        <th>Nom</th>
+                        <th>Type</th>
+                        <th>Client</th>
+                        <th>Modifié le</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {etatBrouillons.affiches.map((b) => (
+                        <tr key={b.id}>
+                          <td>{titreBrouillon(b)}</td>
+                          <td>{b.nom_type}</td>
+                          <td>{b.client || '—'}</td>
+                          <td>{formaterDateDocument(b.modifie_le)}</td>
+                          <td className="liste-detail-actions">{actionsBrouillon(b)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <ul className="documents-cartes">
+                  {etatBrouillons.affiches.map((b) => (
+                    <li key={b.id} className="documents-carte">
+                      <IconeFichier extension=".docx" taille={22} />
+                      <span className="documents-carte-titre">
+                        {titreBrouillon(b)}
+                        <small> modifié le {formaterDateDocument(b.modifie_le)}</small>
+                      </span>
+                      {actionsBrouillon(b)}
+                    </li>
+                  ))}
+                  {etatBrouillons.total === 0 && (
+                    <li className="documents-note">Aucun brouillon pour cette recherche.</li>
+                  )}
+                </ul>
+              )}
+              <BarrePages etat={etatBrouillons} libelle="Pages des brouillons" />
             </>
           )}
           <h4>Documents créés</h4>
-          <ul className="documents-cartes">
-            {(liste?.documents ?? []).map((doc: any) => (
-              <li key={doc.chemin_json} className="documents-carte">
-                <IconeFichier
-                  extension={doc.chemin_pdf ? '.pdf' : doc.chemin_word ? '.docx' : '.xlsx'}
-                  taille={22}
-                />
-                <span className="documents-carte-titre">
-                  {doc.titre}
-                  <small>
-                    {' '}
-                    {formaterDateDocument(doc.date)}
-                    {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
-                  </small>
-                  {(doc.signe?.signature || doc.signe?.cachet) && (
-                    <span
-                      className="documents-marque-signe"
-                      title={
-                        doc.signe.signature && doc.signe.cachet
-                          ? 'Document signé, avec cachet'
-                          : doc.signe.signature
-                            ? 'Document signé'
-                            : 'Document avec cachet'
-                      }
-                    >
-                      {doc.signe.signature && doc.signe.cachet
-                        ? 'Signé · cachet'
-                        : doc.signe.signature
-                          ? 'Signé'
-                          : 'Cachet'}
-                    </span>
-                  )}
-                </span>
-                <span className="documents-actions documents-actions-liste">
-                  {boutonsFichier(doc.fichiers, true)}
-                  <span className="documents-actions-separateur" aria-hidden="true" />
-                  <BoutonIconeListe nom="Modifier" onClick={() => void ouvrirDocument(doc, false)}>
-                    <IconeCrayon />
-                  </BoutonIconeListe>
-                  <BoutonIconeListe nom="Dupliquer" onClick={() => void ouvrirDocument(doc, true)}>
-                    <IconeDupliquer />
-                  </BoutonIconeListe>
-                  <BoutonIconeListe nom="Imprimer vierge" onClick={() => void imprimerVierge(doc.type)}>
-                    <IconeImprimerVierge />
-                  </BoutonIconeListe>
-                </span>
-              </li>
-            ))}
-            {(liste?.documents ?? []).length === 0 && (
-              <li className="documents-note">Aucun document pour ces filtres.</li>
-            )}
-          </ul>
+          {etatDocs.total === 0 ? (
+            <p className="documents-note">Aucun document pour ces filtres.</p>
+          ) : etatDocs.affichage === 'detail' ? (
+            <div className="liste-detail-zone">
+              <table className="liste-detail">
+                <thead>
+                  <tr>
+                    <th>Nom</th>
+                    <th>Type</th>
+                    <th>Client</th>
+                    <th>Date</th>
+                    <th>Taille</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {etatDocs.affiches.map((doc: any) => (
+                    <tr key={doc.chemin_json}>
+                      <td>
+                        {doc.titre}
+                        {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}{' '}
+                        {marqueSigne(doc)}
+                      </td>
+                      <td>{doc.nom_type}</td>
+                      <td>{doc.client || '—'}</td>
+                      <td>{formaterDateDocument(doc.date)}</td>
+                      <td>{formaterTaille(doc.taille)}</td>
+                      <td className="liste-detail-actions">{actionsDocument(doc)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : etatDocs.affichage === 'miniatures' ? (
+            <ul className="liste-miniatures">
+              {etatDocs.affiches.map((doc: any) => (
+                <li key={doc.chemin_json} className="liste-miniature">
+                  <MiniatureDocument doc={doc} />
+                  <span className="liste-miniature-titre">
+                    {doc.titre}
+                    <small>
+                      {' '}
+                      {formaterDateDocument(doc.date)}
+                      {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
+                    </small>{' '}
+                    {marqueSigne(doc)}
+                  </span>
+                  <span className="liste-miniature-actions">{actionsDocument(doc)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul className="documents-cartes">
+              {etatDocs.affiches.map((doc: any) => (
+                <li key={doc.chemin_json} className="documents-carte">
+                  <IconeFichier
+                    extension={doc.chemin_pdf ? '.pdf' : doc.chemin_word ? '.docx' : '.xlsx'}
+                    taille={22}
+                  />
+                  <span className="documents-carte-titre">
+                    {doc.titre}
+                    <small>
+                      {' '}
+                      {formaterDateDocument(doc.date)}
+                      {doc.version_doc > 1 ? ` · version ${doc.version_doc}` : ''}
+                    </small>{' '}
+                    {marqueSigne(doc)}
+                  </span>
+                  {actionsDocument(doc)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <BarrePages etat={etatDocs} libelle="Pages des documents créés" />
         </div>
       )}
 
@@ -1319,50 +1696,98 @@ export default function Documents({
                   </p>
                 )}
                 {produits && (
-                  <ul className="documents-produits">
-                    {(produits.produits ?? []).map((p: any, i: number) => (
-                      <li key={`${p.lien}-${i}`}>
-                        <span>
-                          <strong>{p.nom}</strong>
-                          {p.prix !== null && p.prix !== undefined ? (
-                            <>
-                              {' '}
-                              — {formaterMontant(p.prix)} F CFA{' '}
-                              {p.prix_type === 'ht' ? 'HT' : p.prix_type === 'ttc' ? 'TTC' : '(HT ou TTC ?)'}
-                              {p.prix_barre ? (
-                                <s> {formaterMontant(p.prix_barre)} F CFA</s>
-                              ) : null}
-                            </>
-                          ) : (
-                            <> — prix non affiché</>
-                          )}
-                          <small>
-                            {' '}
-                            {p.site} · lu le {String(p.date_lecture).slice(0, 10)} ·
-                            stock : {p.stock}
-                          </small>
-                        </span>
-                        <button
-                          type="button"
-                          className="documents-bouton"
-                          disabled={p.prix === null || p.prix === undefined}
-                          onClick={() => void ajouterProduit(p)}
-                        >
-                          {cibleLigneProduit !== null ? 'Mettre ce prix' : 'Ajouter au devis'}
-                        </button>
-                      </li>
-                    ))}
-                    {(produits.produits ?? []).length === 0 && (
-                      <li className="documents-note">
+                  <>
+                    <div className="documents-filtres" style={{ marginTop: 10 }}>
+                      <select
+                        aria-label="Trier les produits"
+                        value={triProduits}
+                        onChange={(e) => setTriProduits(e.target.value)}
+                      >
+                        <option value="site">Ordre des sites</option>
+                        <option value="prix-croissant">Prix croissant</option>
+                        <option value="prix-decroissant">Prix décroissant</option>
+                      </select>
+                      <ChoixAffichage
+                        affichage={etatProduits.affichage}
+                        miniatures={produitsAvecPhoto}
+                        surChoix={etatProduits.setAffichage}
+                        libelle="Affichage des produits"
+                      />
+                    </div>
+                    {etatProduits.total === 0 ? (
+                      <p className="documents-note">
                         Aucun produit trouvé sur nos sites pour ces mots.
-                      </li>
+                      </p>
+                    ) : etatProduits.affichage === 'detail' ? (
+                      <div className="liste-detail-zone">
+                        <table className="liste-detail">
+                          <thead>
+                            <tr>
+                              <th>Nom</th>
+                              <th>Prix</th>
+                              <th>Site</th>
+                              <th>Stock</th>
+                              <th>Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {etatProduits.affiches.map((p: any, i: number) => (
+                              <tr key={`${p.lien}-${i}`}>
+                                <td><strong>{p.nom}</strong></td>
+                                <td>{prixProduit(p)}</td>
+                                <td>{p.site}</td>
+                                <td>{p.stock}</td>
+                                <td className="liste-detail-actions">{actionsProduit(p)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : etatProduits.affichage === 'miniatures' ? (
+                      <ul className="liste-miniatures">
+                        {etatProduits.affiches.map((p: any, i: number) => (
+                          <li key={`${p.lien}-${i}`} className="liste-miniature">
+                            <div className="liste-miniature-image">
+                              {p.image ? (
+                                <img src={p.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                              ) : (
+                                <span>Pas de photo</span>
+                              )}
+                            </div>
+                            <span className="liste-miniature-titre">
+                              <strong>{p.nom}</strong>
+                              <br />
+                              {prixProduit(p)}
+                              <small> {p.site} · stock : {p.stock}</small>
+                            </span>
+                            <span className="liste-miniature-actions">{actionsProduit(p)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <ul className="documents-produits">
+                        {etatProduits.affiches.map((p: any, i: number) => (
+                          <li key={`${p.lien}-${i}`}>
+                            <span>
+                              <strong>{p.nom}</strong> — {prixProduit(p)}
+                              <small>
+                                {' '}
+                                {p.site} · lu le {String(p.date_lecture).slice(0, 10)} ·
+                                stock : {p.stock}
+                              </small>
+                            </span>
+                            {actionsProduit(p)}
+                          </li>
+                        ))}
+                      </ul>
                     )}
+                    <BarrePages etat={etatProduits} libelle="Pages des produits" />
                     {(produits.erreurs ?? []).map((e: any) => (
-                      <li key={e.site} className="documents-alerte">
+                      <p key={e.site} className="documents-alerte">
                         {e.site} : {e.erreur}
-                      </li>
+                      </p>
                     ))}
-                  </ul>
+                  </>
                 )}
                 {demandeHtTtc && (
                   <div className="documents-proposition" role="alertdialog" aria-label="Prix HT ou TTC">

@@ -2,11 +2,19 @@
 // Certifications, Résumé (calculé par le code, documents.py). Lignes
 // ajoutées par SAM marquées et annulables ; export Excel/PDF par année,
 // import Excel avec aperçu avant d'accepter. Données : data/suivi/.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { app } from '../../wails'
 import { formaterMontant } from '../../documents'
 import type { Fichier } from '../../pieces'
 import IconeFichier from '../IconeFichier'
+import {
+  BarrePages,
+  BoutonCorbeille,
+  ChoixAffichage,
+  QuestionSuppression,
+  useListe,
+} from '../Listes'
+import { correspondRecherche } from '../../listes'
 
 type Genre = 'travaux' | 'formations' | 'certifications'
 type Vue = Genre | 'resume'
@@ -89,6 +97,14 @@ export default function Suivi({
   const [apercuImport, setApercuImport] = useState<any>(null)
   const [exportExiste, setExportExiste] = useState<string[] | null>(null)
   const [occupe, setOccupe] = useState(false)
+  // Lot 18-2 G : recherche, affichage et pages ; suppression confirmée
+  // par la même question que partout (« Non » par défaut).
+  const [recherche, setRecherche] = useState('')
+  const [suppression, setSuppression] = useState<{
+    genre: Genre
+    ligne: Ligne
+    nom: string
+  } | null>(null)
 
   const charger = useCallback(async (a: number) => {
     const r = await app.DocumentsOutil('suivi-lire', { annee: a })
@@ -99,6 +115,23 @@ export default function Suivi({
   useEffect(() => {
     void charger(annee) // oxlint-disable-line react/set-state-in-effect
   }, [annee, charger, recharger])
+
+  const lignesFiltrees = useMemo(() => {
+    if (vue === 'resume' || !etat) return []
+    const lignes: Ligne[] = etat[vue] ?? []
+    return lignes.filter((ligne) =>
+      correspondRecherche(
+        COLONNES[vue]
+          .map((c) => afficherCelluleSuivi(c.cle, c.genre, ligne[c.cle]))
+          .join(' '),
+        recherche,
+      ),
+    )
+  }, [etat, vue, recherche])
+  const etatListe = useListe('suivi', lignesFiltrees, {
+    defaut: 'detail',
+    cleFiltre: `${vue}|${annee}|${recherche}`,
+  })
 
   const enregistrerLigne = async (genre: Genre, ligne: Ligne) => {
     setOccupe(true)
@@ -114,7 +147,6 @@ export default function Suivi({
   }
 
   const supprimerLigne = async (genre: Genre, ligne: Ligne) => {
-    if (!window.confirm('Supprimer cette ligne du suivi ?')) return
     const r = await app.DocumentsOutil('suivi-supprimer', {
       genre,
       id: ligne.id,
@@ -221,57 +253,111 @@ export default function Suivi({
     )
   }
 
+  const nomLigne = (ligne: Ligne) =>
+    String(
+      ligne.travail || ligne.formation || ligne.nom || ligne.client || 'Ligne du suivi',
+    )
+  const actionsLigne = (genre: Genre, ligne: Ligne) => (
+    <span className="documents-actions">
+      <button
+        type="button"
+        className="documents-bouton"
+        onClick={() => setEdition({ genre, ligne: { ...ligne } })}
+      >
+        Modifier
+      </button>
+      <BoutonCorbeille
+        nom={nomLigne(ligne)}
+        onClick={() =>
+          setSuppression({ genre, ligne, nom: nomLigne(ligne) })
+        }
+      />
+    </span>
+  )
+
   const tableau = (genre: Genre) => {
-    const lignes: Ligne[] = etat[genre] ?? []
+    const lignes = etatListe.affiches
     return (
       <div className="suivi-tableau-zone">
-        <table className="suivi-tableau">
-          <thead>
-            <tr>
-              {COLONNES[genre].map((c) => (
-                <th key={c.cle}>{c.libelle}</th>
-              ))}
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lignes.map((ligne) => (
-              <tr key={ligne.id}>
-                {COLONNES[genre].map((c) => (
-                  <td key={c.cle}>
-                    {c.cle === 'montant' && typeof ligne[c.cle] === 'number'
-                      ? `${formaterMontant(ligne[c.cle])} F CFA`
-                      : afficherCelluleSuivi(c.cle, c.genre, ligne[c.cle])}
-                    {c.cle === COLONNES[genre][1]?.cle && ligne.par_sam ? (
-                      <span className="suivi-sam" title="Ligne ajoutée par SAM">
-                        {' '}
-                        SAM
-                      </span>
-                    ) : null}
-                  </td>
-                ))}
-                <td className="suivi-actions">
-                  <button
-                    type="button"
-                    onClick={() => setEdition({ genre, ligne: { ...ligne } })}
-                  >
-                    Modifier
-                  </button>
-                  <button type="button" onClick={() => void supprimerLigne(genre, ligne)}>
-                    Supprimer
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {lignes.length === 0 && (
+        <div className="documents-filtres">
+          <input
+            type="search"
+            aria-label="Rechercher dans le suivi"
+            placeholder="Rechercher…"
+            value={recherche}
+            onChange={(e) => setRecherche(e.target.value)}
+          />
+          <ChoixAffichage
+            affichage={etatListe.affichage}
+            surChoix={etatListe.setAffichage}
+            libelle="Affichage du suivi"
+          />
+        </div>
+        {etatListe.total === 0 ? (
+          <p className="documents-note">
+            {recherche
+              ? 'Aucune ligne pour cette recherche.'
+              : `Aucune ligne pour ${annee}.`}
+          </p>
+        ) : etatListe.affichage === 'detail' ? (
+          <table className="suivi-tableau">
+            <thead>
               <tr>
-                <td colSpan={COLONNES[genre].length + 1}>
-                  Aucune ligne pour {annee}.
-                </td>
+                {COLONNES[genre].map((c) => (
+                  <th key={c.cle}>{c.libelle}</th>
+                ))}
+                <th>Actions</th>
               </tr>
-            )}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {lignes.map((ligne) => (
+                <tr key={ligne.id}>
+                  {COLONNES[genre].map((c) => (
+                    <td key={c.cle}>
+                      {c.cle === 'montant' && typeof ligne[c.cle] === 'number'
+                        ? `${formaterMontant(ligne[c.cle])} F CFA`
+                        : afficherCelluleSuivi(c.cle, c.genre, ligne[c.cle])}
+                      {c.cle === COLONNES[genre][1]?.cle && ligne.par_sam ? (
+                        <span className="suivi-sam" title="Ligne ajoutée par SAM">
+                          {' '}
+                          SAM
+                        </span>
+                      ) : null}
+                    </td>
+                  ))}
+                  <td className="suivi-actions">{actionsLigne(genre, ligne)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <ul className="documents-cartes">
+            {lignes.map((ligne) => (
+              <li key={ligne.id} className="documents-carte">
+                <span className="documents-carte-titre">
+                  {nomLigne(ligne)}
+                  <small>
+                    {' '}
+                    {afficherCelluleSuivi('date', 'date', ligne.date || ligne.date_obtenue)}
+                    {ligne.client ? ` · ${ligne.client}` : ''}
+                    {ligne.statut ? ` · ${ligne.statut}` : ''}
+                    {typeof ligne.montant === 'number'
+                      ? ` · ${formaterMontant(ligne.montant)} F CFA`
+                      : ''}
+                  </small>
+                  {ligne.par_sam ? (
+                    <span className="suivi-sam" title="Ligne ajoutée par SAM">
+                      {' '}
+                      SAM
+                    </span>
+                  ) : null}
+                </span>
+                {actionsLigne(genre, ligne)}
+              </li>
+            ))}
+          </ul>
+        )}
+        <BarrePages etat={etatListe} libelle="Pages du suivi" />
         <button
           type="button"
           className="documents-bouton"
@@ -290,6 +376,17 @@ export default function Suivi({
 
   return (
     <div className="suivi">
+      {suppression && (
+        <QuestionSuppression
+          nom={suppression.nom}
+          avertissement="Attention : cette ligne du suivi sera supprimée. Tu pourras annuler juste après."
+          surReponse={(oui) => {
+            const cible = suppression
+            setSuppression(null)
+            if (oui) void supprimerLigne(cible.genre, cible.ligne)
+          }}
+        />
+      )}
       <div className="documents-barre">
         <div className="documents-onglets" role="tablist" aria-label="Vues du suivi">
           {(

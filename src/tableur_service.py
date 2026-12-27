@@ -124,6 +124,7 @@ import uuid
 RACINE = os.path.dirname(os.path.abspath(__file__))
 if RACINE not in sys.path:
     sys.path.insert(0, RACINE)
+import suppression  # noqa: E402  (lot 18-2 G : corbeille partagée)
 import tableur_xlsx  # noqa: E402
 
 STDIN_MAX = 32 * 1024 * 1024       # un classeur JSON peut être gros
@@ -796,32 +797,24 @@ def commande_enregistrer_original(brut):
 
 
 def _vers_corbeille(chemin):
-    """Corbeille de Windows ; ailleurs, suppression simple."""
-    if os.name != "nt":
-        os.unlink(chemin)
-        return
-    import ctypes
-    from ctypes import wintypes
+    """Corbeille de Windows, partagée avec les documents (lot 18-2 G :
+    implémentation unique dans suppression.py, jamais recopiée)."""
+    try:
+        suppression.vers_corbeille(chemin)
+    except suppression.ErreurSuppression as e:
+        raise Erreur(str(e))
 
-    class Operation(ctypes.Structure):
-        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT),
-                    ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
-                    ("fFlags", wintypes.WORD),
-                    ("fAnyOperationsAborted", wintypes.BOOL),
-                    ("hNameMappings", wintypes.LPVOID),
-                    ("lpszProgressTitle", wintypes.LPCWSTR)]
-    liste = ctypes.create_unicode_buffer(chemin + "\0")  # double zéro final
-    # Supprimer (3) ; annulable, sans question ni fenêtre ni erreur affichée.
-    op = Operation(None, 3, ctypes.cast(liste, wintypes.LPCWSTR), None,
-                   0x40 | 0x10 | 0x4 | 0x400, False, None, None)
-    if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op)) \
-            or os.path.exists(chemin):
-        raise Erreur("Suppression impossible : ferme ce fichier s'il est "
-                     "ouvert ailleurs, puis réessaie.")
+
+def _exiger_accord_suppression():
+    """Écran de l'appli, ou carte d'accord de SAM (même en Godmode)."""
+    if not suppression.suppression_autorisee(dossier_donnees()):
+        raise Erreur("suppression refusée : l'accord de l'utilisateur "
+                     "manque (carte d'accord obligatoire)")
 
 
 def commande_supprimer(brut):
     """Un classeur enregistré par MarexGen, jamais un autre fichier."""
+    _exiger_accord_suppression()
     absolu, _ = _chemin_lecture((brut or {}).get("chemin"))
     absolu = os.path.realpath(absolu)
     relatif = os.path.relpath(absolu, os.path.realpath(dossier_tableurs()))
@@ -1108,6 +1101,7 @@ def commande_brouillon_lire(brut):
 
 
 def commande_brouillon_supprimer(brut):
+    _exiger_accord_suppression()
     identifiant = _id_brouillon(brut)
     chemin = _chemin_brouillon(identifiant)
     if os.path.isfile(chemin):

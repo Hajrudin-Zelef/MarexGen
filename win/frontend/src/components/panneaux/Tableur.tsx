@@ -43,6 +43,8 @@ import {
   type EtatFonction, type EtatSam, type QuestionProps,
 } from './TableurPanneaux'
 import IconeFichier from '../IconeFichier'
+import { BarrePages, BoutonCorbeille, ChoixAffichage, useListe } from '../Listes'
+import { correspondRecherche, formaterDateListe, formaterTaille } from '../../listes'
 import './tableur.css'
 
 interface Props {
@@ -180,6 +182,22 @@ export default function Tableur({
   const [plein, setPlein] = useState(false)
   const [fichiers, setFichiers] = useState<any[]>([])
   const [listeOuverte, setListeOuverte] = useState(false)
+  // Lot 18-2 G : liste des classeurs enregistrés (pas la grille).
+  const [rechercheClasseurs, setRechercheClasseurs] = useState('')
+  const [triClasseurs, setTriClasseurs] = useState('recents')
+  const classeursFiltres = useMemo(() => {
+    const liste = fichiers.filter((f) =>
+      correspondRecherche(`${f.nom} ${f.annee ?? ''}`, rechercheClasseurs),
+    )
+    if (triClasseurs === 'nom')
+      liste.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'))
+    else if (triClasseurs === 'taille')
+      liste.sort((a, b) => (b.taille ?? 0) - (a.taille ?? 0))
+    return liste
+  }, [fichiers, rechercheClasseurs, triClasseurs])
+  const etatClasseurs = useListe('classeurs', classeursFiltres, {
+    cleFiltre: `${rechercheClasseurs}|${triClasseurs}`,
+  })
   // Fichier dans lequel « Enregistrer » écrit : classeur de MarexGen, ou original du PC.
   const [courant, setCourant] = useState<Courant | null>(null)
   // Contenu au dernier enregistrement : dit s'il reste quelque chose à sauvegarder.
@@ -976,8 +994,9 @@ export default function Tableur({
     const cible = f ?? { nom, chemin: courant?.chemin }
     if (!f && !cible.chemin && estVierge(classeur)) return setMessage('Il n’y a rien à supprimer.')
     const rep = await poser({
-      titre: `Supprimer « ${cible.nom} » ?`, danger: true,
-      texte: cible.chemin ? 'Attention : le fichier sera retiré de MarexGen et mis dans la corbeille de Windows.'
+      titre: 'Supprimer ?', danger: true,
+      texte: `« ${cible.nom} »`,
+      sinon: cible.chemin ? 'Attention : le fichier sera retiré de MarexGen et mis dans la corbeille de Windows.'
         : courant?.origine ? 'Attention : tes changements seront perdus. Ton fichier du PC n’est pas supprimé.'
           : 'Attention : ce classeur n’a jamais été enregistré. Il sera perdu pour de bon.',
     })
@@ -2070,23 +2089,80 @@ export default function Tableur({
       {listeOuverte && (
         <div className="tableur-dialogue" role="dialog" aria-label="Ouvrir un classeur">
           <strong>Classeurs enregistrés</strong>
-          {fichiers.length === 0 && <p>Aucun classeur pour le moment.</p>}
-          <ul>
-            {fichiers.map((f, i) => (
-              <li key={f.chemin ?? f.nom ?? i}>
-                <IconeFichier
-                  extension={String(f.nom ?? '').endsWith('.csv') ? '.csv' : '.xlsx'}
-                  taille={18}
-                />
-                <button type="button" onClick={() => void ouvrirFichier(f)}>
-                  {f.nom}
-                </button>
-                {f.annee && <small> {f.annee}</small>}
-                <button type="button" className="tableur-supprimer" aria-label={`Supprimer ${f.nom}`} title="Supprimer ce classeur"
-                  onClick={() => void supprimerClasseur(f)}><Icone nom="poubelle" taille={15} /></button>
-              </li>
-            ))}
-          </ul>
+          <div className="documents-filtres" style={{ marginTop: 8 }}>
+            <input
+              type="search"
+              aria-label="Rechercher un classeur"
+              placeholder="Rechercher…"
+              value={rechercheClasseurs}
+              onChange={(e) => setRechercheClasseurs(e.target.value)}
+            />
+            <select
+              aria-label="Trier les classeurs"
+              value={triClasseurs}
+              onChange={(e) => setTriClasseurs(e.target.value)}
+            >
+              <option value="recents">Plus récents d'abord</option>
+              <option value="nom">Nom de A à Z</option>
+              <option value="taille">Plus gros d'abord</option>
+            </select>
+            <ChoixAffichage
+              affichage={etatClasseurs.affichage}
+              surChoix={etatClasseurs.setAffichage}
+              libelle="Affichage des classeurs"
+            />
+          </div>
+          {etatClasseurs.total === 0 ? (
+            <p>{rechercheClasseurs ? 'Aucun classeur pour cette recherche.' : 'Aucun classeur pour le moment.'}</p>
+          ) : etatClasseurs.affichage === 'detail' ? (
+            <div className="liste-detail-zone">
+              <table className="liste-detail">
+                <thead>
+                  <tr>
+                    <th>Nom</th>
+                    <th>Type</th>
+                    <th>Modifié le</th>
+                    <th>Taille</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {etatClasseurs.affiches.map((f, i) => (
+                    <tr key={f.chemin ?? f.nom ?? i}>
+                      <td>
+                        <button type="button" onClick={() => void ouvrirFichier(f)}>
+                          {f.nom}
+                        </button>
+                      </td>
+                      <td>{String(f.nom ?? '').endsWith('.csv') ? 'CSV' : 'Excel'}</td>
+                      <td>{formaterDateListe(f.modifie)}</td>
+                      <td>{formaterTaille(f.taille)}</td>
+                      <td className="liste-detail-actions">
+                        <BoutonCorbeille nom={f.nom} onClick={() => void supprimerClasseur(f)} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <ul>
+              {etatClasseurs.affiches.map((f, i) => (
+                <li key={f.chemin ?? f.nom ?? i}>
+                  <IconeFichier
+                    extension={String(f.nom ?? '').endsWith('.csv') ? '.csv' : '.xlsx'}
+                    taille={18}
+                  />
+                  <button type="button" onClick={() => void ouvrirFichier(f)}>
+                    {f.nom}
+                  </button>
+                  {f.annee && <small> {f.annee}</small>}
+                  <BoutonCorbeille nom={f.nom} onClick={() => void supprimerClasseur(f)} />
+                </li>
+              ))}
+            </ul>
+          )}
+          <BarrePages etat={etatClasseurs} libelle="Pages des classeurs" />
           <button type="button" onClick={() => setListeOuverte(false)}>Fermer</button>
         </div>
       )}

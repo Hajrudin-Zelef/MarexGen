@@ -2,7 +2,7 @@
 // seule colonne centrée (760 px au plus) qui défile sur toute la
 // hauteur, onglets et sous-filtres collés en haut, logo du site (32 px)
 // dans la marge gauche de chaque article, bouton « N nouvelles » sans
-// saut de liste, Résumer / « ... » > Pas intéressé + Annuler 5 s.
+// saut de liste, pages et affichage du lot 18-2 G, Résumer / « ... » > Pas intéressé + Annuler 5 s.
 // Présentationnel : l'état vient de Chat.tsx ; le composant reste monté
 // (caché) quand on quitte la page, donc onglet, sous-filtre et position
 // de défilement sont retrouvés au retour. Les actions ponctuelles
@@ -19,9 +19,9 @@ import {
   ordonnerTout,
 } from '../../actualites'
 import type { ArticleActu, EtatActu, SourceActu } from '../../actualites'
+import { BarrePages, ChoixAffichage, useListe } from '../Listes'
+import { formaterDateListe } from '../../listes'
 import './actualites.css'
-
-const FENETRE = 40 // articles rendus par tranche (défilement fluide à 800)
 
 // LogoSource : logo du site (coins arrondis) ou pastille ronde colorée
 // avec la première lettre du site. 32 px dans le fil, 20 px dans
@@ -145,12 +145,13 @@ interface CarteProps {
   maintenant: number
   resumeBloque: boolean
   visible: boolean
+  miniature?: boolean
   surOuvrir: (article: ArticleActu) => void
   surResumer: (article: ArticleActu) => void
   surPasInteresse: (article: ArticleActu) => void
 }
 
-function Carte({ article, source, maintenant, resumeBloque, visible, surOuvrir, surResumer, surPasInteresse }: CarteProps) {
+function Carte({ article, source, maintenant, resumeBloque, visible, miniature, surOuvrir, surResumer, surPasInteresse }: CarteProps) {
   const [image, setImage] = useState(article.image ?? '')
   const [imageCassee, setImageCassee] = useState(false)
   const ref = useRef<HTMLElement | null>(null)
@@ -199,6 +200,36 @@ function Carte({ article, source, maintenant, resumeBloque, visible, surOuvrir, 
 
   const afficheImage = image && !imageCassee
   const ouvrir = () => surOuvrir(article)
+  if (miniature) {
+    return (
+      <article ref={ref} className="liste-miniature">
+        <div className="liste-miniature-image">
+          {afficheImage ? (
+            <img src={image} alt="" loading="lazy" onClick={ouvrir}
+              onError={() => setImageCassee(true)} />
+          ) : (
+            <LogoSource source={source} taille={48} />
+          )}
+        </div>
+        <span className="liste-miniature-titre">
+          <button type="button" className={`actu-titre${article.ouvert ? ' actu-ouvert' : ''}`}
+            onClick={ouvrir}
+            aria-label={`${article.titre} — ${article.source}, ${ilYA(article.date, maintenant)}`}>
+            {article.titre}
+          </button>
+          <small> {article.source} · {ilYA(article.date, maintenant)}</small>
+        </span>
+        <span className="liste-miniature-actions">
+          <button type="button" disabled={resumeBloque}
+            aria-label={`Résumer « ${article.titre} »`}
+            onClick={() => surResumer(article)}>
+            Résumer
+          </button>
+          <MenuPoints article={article} surPasInteresse={surPasInteresse} />
+        </span>
+      </article>
+    )
+  }
   return (
     <article ref={ref} className="actu-article">
       <span className="actu-logo-colonne">
@@ -296,16 +327,11 @@ export default function Actualites({
 }: ActualitesProps) {
   const [onglet, setOnglet] = useState('tout')
   const [sousFiltre, setSousFiltre] = useState<string | null>(null)
-  const [fenetre, setFenetre] = useState(FENETRE)
   const [masques, setMasques] = useState<Set<string>>(new Set())
   const [annulable, setAnnulable] = useState<ArticleActu | null>(null)
   const [ouverts, setOuverts] = useState<Set<string>>(new Set())
   const [maintenant, setMaintenant] = useState(() => Date.now())
   const minuteurAnnuler = useRef<number | null>(null)
-  const sentinelle = useRef<HTMLDivElement | null>(null)
-  // Correction 10 : présence de la sentinelle dans les dépendances de
-  // l'observateur (sinon retour sur « Tout » = bloqué à 40 articles).
-  const [sentinellePresente, setSentinellePresente] = useState(false)
   const zone = useRef<HTMLDivElement | null>(null)
   const titrePage = useRef<HTMLHeadingElement | null>(null)
   const boutonAnnuler = useRef<HTMLButtonElement | null>(null)
@@ -345,27 +371,16 @@ export default function Actualites({
     return onglet === 'tout' ? ordonnerTout(filtres) : filtres
   }, [etat.articles, masques, ouverts, onglet, sousFiltre])
 
-  // Chargement au défilement : fenêtre croissante, jamais tout le DOM.
-  useEffect(() => {
-    if (!visible) return
-    const element = sentinelle.current
-    if (!element || typeof IntersectionObserver === 'undefined') return
-    const observateur = new IntersectionObserver(
-      (entrees) => {
-        if (entrees.some((e) => e.isIntersecting)) {
-          setFenetre((f) => f + FENETRE)
-        }
-      },
-      { root: zone.current, rootMargin: '400px' },
-    )
-    observateur.observe(element)
-    return () => observateur.disconnect()
-  }, [articles.length, sentinellePresente, visible])
+  // Lot 18-2 G : pages (10/50/100/200) et affichage gardés par volet ;
+  // onglet ou sous-filtre : retour à la page 1.
+  const etatListe = useListe('actualites', articles, {
+    miniatures: true,
+    cleFiltre: `${onglet}|${sousFiltre ?? ''}`,
+  })
 
   function choisirOnglet(id: string) {
     setOnglet(id)
     setSousFiltre(null)
-    setFenetre(FENETRE)
     if (zone.current) zone.current.scrollTop = 0
   }
 
@@ -455,7 +470,7 @@ export default function Actualites({
     )
   }
 
-  const rendus = articles.slice(0, fenetre)
+  const rendus = etatListe.affiches
   return (
     <div className="actu-page">
       {/* Le conteneur qui défile fait toute la largeur : la molette
@@ -484,6 +499,14 @@ export default function Actualites({
                 </button>
               ))}
             </div>
+            <div className="documents-filtres" style={{ margin: '6px 0 0' }}>
+              <ChoixAffichage
+                affichage={etatListe.affichage}
+                miniatures
+                surChoix={etatListe.setAffichage}
+                libelle="Affichage des actualités"
+              />
+            </div>
             {(SOUS_FILTRES[onglet] ?? []).length > 0 && (
               <div className="actu-sous-filtres" role="group" aria-label="Sous-sujets">
                 {(SOUS_FILTRES[onglet] ?? []).map((s) => (
@@ -492,10 +515,7 @@ export default function Actualites({
                     type="button"
                     aria-pressed={sousFiltre === s.id}
                     className={`actu-pastille${sousFiltre === s.id ? ' actif' : ''}`}
-                    onClick={() => {
-                      setSousFiltre(sousFiltre === s.id ? null : s.id)
-                      setFenetre(FENETRE)
-                    }}
+                    onClick={() => setSousFiltre(sousFiltre === s.id ? null : s.id)}
                   >
                     {s.nom}
                   </button>
@@ -527,6 +547,66 @@ export default function Actualites({
                   ? 'Relevé des sources en cours…'
                   : 'Aucun article pour le moment. Les nouvelles arrivent toutes seules, ou clique sur Actualiser.'}
               </p>
+            ) : etatListe.affichage === 'detail' ? (
+              <div className="liste-detail-zone">
+                <table className="liste-detail">
+                  <thead>
+                    <tr>
+                      <th>Titre</th>
+                      <th>Source</th>
+                      <th>Date</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rendus.map((article) => (
+                      <tr key={article.id}>
+                        <td>
+                          <button
+                            type="button"
+                            className={`actu-titre${article.ouvert ? ' actu-ouvert' : ''}`}
+                            onClick={() => ouvrir(article)}
+                            aria-label={`${article.titre} — ${article.source}, ${ilYA(article.date, maintenant)}`}
+                          >
+                            {article.titre}
+                          </button>
+                        </td>
+                        <td>{article.source}</td>
+                        <td>{formaterDateListe(article.date)}</td>
+                        <td className="liste-detail-actions">
+                          <button
+                            type="button"
+                            disabled={resumeBloque}
+                            aria-label={`Résumer « ${article.titre} »`}
+                            onClick={() => surResumer(article)}
+                          >
+                            Résumer
+                          </button>{' '}
+                          <MenuPoints article={article} surPasInteresse={pasInteresse} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : etatListe.affichage === 'miniatures' ? (
+              <ul className="liste-miniatures">
+                {rendus.map((article) => (
+                  <li key={article.id} style={{ display: 'contents' }}>
+                    <Carte
+                      article={article}
+                      source={sourcesParId.get(article.sourceId)}
+                      maintenant={maintenant}
+                      resumeBloque={resumeBloque}
+                      visible={visible}
+                      miniature
+                      surOuvrir={ouvrir}
+                      surResumer={surResumer}
+                      surPasInteresse={pasInteresse}
+                    />
+                  </li>
+                ))}
+              </ul>
             ) : (
               rendus.map((article) => (
                 <Carte
@@ -543,16 +623,7 @@ export default function Actualites({
               ))
             )}
           </div>
-          {fenetre < articles.length && (
-            <div
-              ref={(element) => {
-                sentinelle.current = element
-                setSentinellePresente(element !== null)
-              }}
-              className="actu-sentinelle"
-              aria-hidden="true"
-            />
-          )}
+          <BarrePages etat={etatListe} libelle="Pages des actualités" />
         </div>
       </div>
       {annulable && (

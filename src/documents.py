@@ -15,6 +15,8 @@
     python documents.py apercu-donnees <type> (HTML, données sur stdin, tolérant)
     python documents.py liste                 (documents créés, filtres sur stdin)
     python documents.py brouillon-ecrire|lire|supprimer, brouillons-lister
+    python documents.py document-supprimer (corbeille, accord obligatoire)
+    python documents.py document-miniature (écran seulement)
     python documents.py clients-lister, client-ecrire|supprimer
     python documents.py sites-lire, sites-ecrire   (Nos produits)
     python documents.py produits-chercher, produit-ligne
@@ -66,6 +68,7 @@ import zlib
 RACINE = os.path.dirname(os.path.abspath(__file__))
 if RACINE not in sys.path:
     sys.path.insert(0, RACINE)
+import suppression  # noqa: E402  (lot 18-2 G : corbeille partagée)
 import tableur_xlsx  # noqa: E402  (lot 18-2 : Excel devis et suivi)
 VERSION_MODELE = 1
 CREATE_NO_WINDOW = 0x08000000
@@ -143,6 +146,14 @@ def dossier_donnees():
 
 def dossier_documents():
     return os.path.join(dossier_donnees(), "documents")
+
+
+def _exiger_accord_suppression():
+    """Lot 18-2 G : écran de l'appli, ou carte d'accord de SAM — même
+    en Godmode, SAM ne supprime rien sans cette carte (suppression.py)."""
+    if not suppression.suppression_autorisee(dossier_donnees()):
+        raise Erreur("suppression refusée : l'accord de l'utilisateur "
+                     "manque (carte d'accord obligatoire)")
 
 
 def assurer_dossiers(annee=None):
@@ -3958,6 +3969,7 @@ def brouillons_lister():
 def brouillon_supprimer(brut):
     if not isinstance(brut, dict) or not brut.get("confirme"):
         raise Erreur("suppression du brouillon : accord demandé")
+    _exiger_accord_suppression()
     chemin = _chemin_brouillon(brut.get("id"))
     try:
         os.unlink(chemin)
@@ -4039,7 +4051,15 @@ def liste_documents(filtres=None):
                     "date": date_doc,
                     "annee": int(annee) if annee.isdigit() else None,
                     "numero": stocke.get("numero") or "",
+                    "numero_base": stocke.get("numero_base") or "",
                     "version_doc": stocke.get("version_doc") or 1,
+                    # Lot 18-2 G (Détail) : taille de tous les fichiers
+                    # de cette version, données comprises.
+                    "taille": sum(
+                        os.path.getsize(c) for c in
+                        [chemin_json, *chemins.values()]
+                        if os.path.exists(c)),
+                    "nom_fichier": nom[:-5],
                     "signe": {
                         "signature": bool(
                             (stocke.get("signe") or {}).get("signature")),
@@ -4096,6 +4116,159 @@ def document_ouvrir(chemin_json):
             "numero": stocke.get("numero") or "",
             "signe": {"signature": False, "cachet": False},
             "prix_a_verifier": prix_a_verifier(donnees)}
+
+
+def _document_cree_chemin(chemin_json):
+    """Chemin validé d'UN document créé : documents/<type>/<année>/<nom>.json,
+    jamais un brouillon, un modèle ou la signature. Rend (chemin, type)."""
+    reel = os.path.realpath(str(chemin_json or ""))
+    base_docs = os.path.realpath(dossier_documents())
+    relatif = os.path.relpath(reel, base_docs)
+    morceaux = relatif.split(os.sep)
+    dossiers = {info["dossier"]: type_doc for type_doc, info in TYPES.items()}
+    if len(morceaux) != 3 or morceaux[0] not in dossiers \
+            or not morceaux[1].isdigit() \
+            or not morceaux[2].endswith(".json") \
+            or morceaux[2].startswith(("Exemple_", "Vierge_")):
+        raise Erreur("document introuvable dans les documents créés")
+    return reel, dossiers[morceaux[0]]
+
+
+def _garder_numero_devis_supprime(numero_base):
+    """Un numéro de devis supprimé n'est jamais réutilisé : il reste
+    « pris » dans le compteur, même si le compteur l'avait oublié
+    (document repris d'ailleurs)."""
+    m = re.search(r"(\d{4})-(\d+)$", str(numero_base or ""))
+    if not m:
+        return
+    annee, numero = m.group(1), int(m.group(2))
+    assurer_dossiers()
+    with _VerrouFichier(_chemin_compteur()):
+        compteur = _lire_compteur_brut()
+        info = compteur["annees"].setdefault(
+            annee, {"prochain": 1, "pris": []})
+        info["pris"] = sorted(set(info["pris"]) | {numero})
+        info["prochain"] = max(info["prochain"], numero + 1)
+        _ecrire_json_atomique(_chemin_compteur(), compteur)
+
+
+def _suivi_apres_suppression_document(chemin_json, numero_base):
+    """La ligne du suivi liée reste, sans lien cassé : elle pointe vers
+    une autre version du même document si elle existe, sinon le champ
+    « Document lié » est vidé (le numéro de devis, lui, reste écrit)."""
+    nom_json = os.path.basename(chemin_json)
+    restantes = []
+    if numero_base:
+        restantes = [d for d in liste_documents()["documents"]
+                     if d.get("numero_base") == numero_base]
+        restantes.sort(key=lambda d: d.get("version_doc") or 1,
+                       reverse=True)
+    maj = False
+    with _VerrouFichier(_chemin_suivi()):
+        magasin, _ = _lire_suivi()
+        for ligne in magasin.get("travaux") or []:
+            if ligne.get("document") != nom_json \
+                    and ligne.get("source_document") != chemin_json:
+                continue
+            if restantes:
+                ligne["document"] = os.path.basename(
+                    restantes[0]["chemin_json"])
+                if restantes[0].get("numero"):
+                    ligne["numero_devis"] = restantes[0]["numero"]
+            else:
+                ligne["document"] = ""
+                if ligne.get("source_document") == chemin_json:
+                    ligne["source_document"] = ""
+            maj = True
+        if maj:
+            _ecrire_suivi(magasin)
+    return maj
+
+
+def document_supprimer(brut):
+    """Lot 18-2 G : UNE version d'un document créé part à la corbeille
+    de Windows, avec tous ses fichiers (Word, PDF, Excel, données).
+    Les autres versions restent. Accord obligatoire : l'écran, ou la
+    carte d'accord pour SAM (même en Godmode)."""
+    if not isinstance(brut, dict) or not brut.get("confirme"):
+        raise Erreur("suppression du document : accord demandé")
+    _exiger_accord_suppression()
+    reel, type_doc = _document_cree_chemin(brut.get("chemin_json"))
+    racine = reel[:-5]
+    chemins = [racine + ext for ext in (".docx", ".pdf", ".xlsx", ".json")
+               if os.path.isfile(racine + ext)]
+    if not chemins:
+        raise Erreur("Ce document est déjà absent : rien à supprimer, "
+                     "la liste va être relue.")
+    stocke = {}
+    if os.path.isfile(reel):
+        try:
+            with open(reel, encoding="utf-8") as f:
+                stocke = json.load(f)
+        except Exception:
+            raise Erreur("document illisible : suppression refusée, "
+                         "rien n'a été touché")
+        if stocke.get("type") != type_doc or stocke.get("exemple"):
+            raise Erreur("document introuvable dans les documents créés")
+    numero = stocke.get("numero") or ""
+    numero_base = stocke.get("numero_base") or numero
+    if type_doc == "devis" and numero_base:
+        _garder_numero_devis_supprime(
+            re.sub(r"-V\d+$", "", str(numero_base)))
+    supprimes = []
+    for chemin in chemins:
+        try:
+            suppression.vers_corbeille(chemin)
+        except suppression.ErreurSuppression:
+            reste = [os.path.basename(c) for c in chemins
+                     if os.path.isfile(c)]
+            raise Erreur(
+                f"Suppression impossible pour {os.path.basename(chemin)} : "
+                "ferme ce fichier s'il est ouvert (Word, PDF ou Excel), "
+                "puis réessaie. "
+                + (f"Déjà dans la corbeille : {', '.join(supprimes)}. "
+                   if supprimes else "Rien n'a été supprimé. ")
+                + f"Reste : {', '.join(reste)}.")
+        supprimes.append(os.path.basename(chemin))
+    avertissements = []
+    suivi_maj = False
+    try:
+        suivi_maj = _suivi_apres_suppression_document(
+            reel, re.sub(r"-V\d+$", "", str(numero_base)) if numero_base
+            else "")
+    except Exception:
+        avertissements.append(
+            "Document supprimé, mais le suivi n'a pas pu être mis à jour.")
+    return {"supprime": True, "fichiers": supprimes, "numero": numero,
+            "suivi_mis_a_jour": suivi_maj,
+            "avertissements": avertissements}
+
+
+def document_miniature(brut):
+    """Lot 18-2 G : aperçu A4 d'un document créé, pour la miniature.
+    Demandé seulement quand l'affichage Miniatures est choisi et la
+    carte visible ; gardé en cache par l'écran, jamais au démarrage.
+    Réservé à l'écran : une miniature signée contient l'image de la
+    signature, qui ne part jamais vers SAM."""
+    if not _preuve_appli():
+        raise Erreur("miniature réservée à l'écran de MarexGen")
+    reel, type_doc = _document_cree_chemin((brut or {}).get("chemin_json"))
+    try:
+        with open(reel, encoding="utf-8") as f:
+            stocke = json.load(f)
+    except Exception:
+        raise Erreur("document illisible")
+    if stocke.get("type") != type_doc or stocke.get("exemple"):
+        raise Erreur("document introuvable dans les documents créés")
+    donnees = copy.deepcopy(stocke.get("donnees") or {})
+    signe = stocke.get("signe") or {}
+    donnees["_base"] = reel
+    if signe.get("signature"):
+        donnees["_signature"] = True
+    if signe.get("cachet"):
+        donnees["_cachet"] = True
+    r = apercu_donnees(type_doc, donnees)
+    return {"html": r["html"], "avertissements": r.get("avertissements") or []}
 
 
 # ── clients (proposés à la saisie suivante) ─────────────────────────────────
@@ -4161,6 +4334,7 @@ def client_ecrire(brut):
 def client_supprimer(brut):
     if not isinstance(brut, dict) or not brut.get("confirme"):
         raise Erreur("suppression du client : accord demandé")
+    _exiger_accord_suppression()
     chemin = _chemin_clients()
     with _VerrouFichier(chemin):
         magasin, _ = _lire_json_magasin(chemin, {"clients": []}, "des clients")
@@ -4475,6 +4649,7 @@ def suivi_supprimer(brut):
     (ligne ajoutée par SAM annulable d'un clic)."""
     if not isinstance(brut, dict) or not brut.get("confirme"):
         raise Erreur("suppression dans le suivi : accord demandé")
+    _exiger_accord_suppression()
     genre = brut.get("genre")
     if genre not in SUIVI_CHAMPS:
         raise Erreur("suivi : genre inconnu")
@@ -4983,7 +5158,8 @@ def _analyser_prix(texte):
 class _AnalyseurProduits:
     """Extraction tolérante des cartes produit (WooCommerce et boutique
     statique /produits/<nom>.html) avec html.parser de la bibliothèque
-    standard. On garde nom, lien, prix, prix barré et stock écrit."""
+    standard. On garde nom, lien, prix, prix barré, stock écrit et la
+    photo de la carte (même site seulement, pour les miniatures)."""
 
     def __init__(self, base):
         from html.parser import HTMLParser
@@ -5007,6 +5183,19 @@ class _AnalyseurProduits:
                 if balise == "link" and attrs.get("rel") == "canonical":
                     analyseur.canonique = urllib.parse.urljoin(
                         analyseur.base, attrs.get("href") or "")
+                if balise == "img" and self.carte is not None \
+                        and not self.carte.get("image"):
+                    # Photo du produit : première image de la carte,
+                    # même site seulement (jamais une adresse tierce).
+                    source = (attrs.get("src") or attrs.get("data-src")
+                              or (attrs.get("srcset") or "").split(",")[0]
+                              .strip().split(" ")[0])
+                    if source and not source.startswith("data:"):
+                        image = urllib.parse.urljoin(
+                            analyseur.base, source)
+                        if _hote(image) == _hote(analyseur.base) \
+                                and image.startswith(("http://", "https://")):
+                            self.carte["image"] = image.split("?")[0]
                 if balise in ("img", "br", "input", "hr", "link", "meta",
                               "source", "wbr", "area", "col", "embed"):
                     return              # sans fermeture : jamais empilée
@@ -5025,6 +5214,7 @@ class _AnalyseurProduits:
                     self.carte = {"profondeur": len(self.pile), "nom": "",
                                   "lien": "", "prix": None,
                                   "prix_barre": None, "stock": "",
+                                  "image": "",
                                   "textes": [], "bloc_prix": None,
                                   "plusieurs": False, "page": False}
                 if self.carte is not None:
@@ -5135,11 +5325,19 @@ class _AnalyseurProduits:
                                r"indisponible)", suite, re.IGNORECASE)
                 if sm:
                     stock = sm.group(1)
+                image = ""
+                im = re.search(r'<img[^>]+(?:src|data-src)="([^"]+)"',
+                               m.group(0), re.IGNORECASE)
+                if im and not im.group(1).startswith("data:"):
+                    candidate = urllib.parse.urljoin(self.base, im.group(1))
+                    if _hote(candidate) == _hote(self.base) \
+                            and candidate.startswith(("http://", "https://")):
+                        image = candidate.split("?")[0]
                 if nom:
                     self.produits.append({
                         "nom": nom, "lien": lien.split("?")[0],
                         "prix": prix, "prix_barre": barre, "stock": stock,
-                        "textes": []})
+                        "image": image, "textes": []})
         return self.produits
 
 
@@ -5222,7 +5420,8 @@ def produits_chercher(brut, lire_page=None):
                 "nom": produit["nom"], "prix": produit["prix"],
                 "prix_barre": produit["prix_barre"],
                 "site": site["nom"], "site_id": site["id"],
-                "lien": produit["lien"], "date_lecture": date_lecture,
+                "lien": produit["lien"], "image": produit.get("image") or "",
+                "date_lecture": date_lecture,
                 "prix_type": site["prix"],
                 "stock": produit["stock"] or "à vérifier",
             })
@@ -5429,6 +5628,9 @@ def main(argv=None):
                 "suivi-ecrire", "suivi-supprimer", "suivi-reglage",
                 "suivi-exporter", "suivi-importer-accepter",
                 "document-ouvrir",
+                # Lot 18-2 G : corbeille d'une version, miniature à la
+                # demande (écran seulement pour la miniature).
+                "document-supprimer", "document-miniature",
                 # Lot 18-2 F : page Signature et cachet (appli seulement,
                 # interdites au code de SAM par bridge_securite).
                 "signature-cachet-lire", "signature-cachet-enregistrer",
@@ -5483,6 +5685,10 @@ def main(argv=None):
         elif args.commande == "document-ouvrir":
             sortie = document_ouvrir(
                 (_lire_stdin_json_optionnel() or {}).get("chemin_json"))
+        elif args.commande == "document-supprimer":
+            sortie = document_supprimer(_lire_stdin_json())
+        elif args.commande == "document-miniature":
+            sortie = document_miniature(_lire_stdin_json())
         elif args.commande == "brouillon-ecrire":
             sortie = brouillon_ecrire(_lire_stdin_json())
         elif args.commande == "brouillon-lire":

@@ -9,6 +9,7 @@ refusé sans accord, formules français ⇄ Excel. Aucun nom réel.
 """
 
 import datetime
+import hashlib
 import io
 import json
 import os
@@ -33,6 +34,13 @@ NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 def donnees(tmp_path, monkeypatch):
     monkeypatch.setenv("MAREXGEN_APP", str(tmp_path / "data"))
     monkeypatch.delenv("MAREXGEN_DATA", raising=False)
+    # Lot 18-2 G : comme lancé par l'écran (clé d'appli), sinon les
+    # suppressions sont refusées sans carte d'accord.
+    monkeypatch.setenv("MAREXGEN_CLE_APPLI", "cle-de-test")
+    dossier = tmp_path / "data" / "documents" / "signature-cachet"
+    dossier.mkdir(parents=True, exist_ok=True)
+    (dossier / "appli.sha256").write_text(
+        hashlib.sha256(b"cle-de-test").hexdigest(), encoding="ascii")
     return tmp_path / "data"
 
 

@@ -873,6 +873,20 @@ RAISON_GARDIEN = "réparation du PC (Gardien)"
 # d'accord obligatoire pour chaque document, même en Godmode, sans
 # « toujours accepter » ni autorisation de session (action sensible).
 RAISON_SIGNATURE = "signature ou cachet sur un document"
+# Lot 18-2 G : supprimer dans les listes (document créé, brouillon,
+# suivi, client, classeur, rappel). Carte d'accord obligatoire pour
+# chaque suppression, même en Godmode, sans « toujours accepter ».
+# Le backend exige en plus la preuve écrite par le pont après la carte
+# (suppression.py) : une forme de code non reconnue ici ne supprime rien.
+RAISON_SUPPRESSION_LISTE = "suppression dans les listes"
+_RE_SUPPRESSION_LISTE = re.compile(
+    r"(?:documents\.py[^\n]*\b(?:document-supprimer|brouillon-supprimer"
+    r"|suivi-supprimer|client-supprimer)\b"
+    r"|tableur_service\.py[^\n]*\b(?:brouillon-supprimer|supprimer)\b"
+    r"|rappels\.py[^\n]*\bsupprimer\b"
+    r"|\b(?:document_supprimer|brouillon_supprimer|suivi_supprimer"
+    r"|client_supprimer|commande_supprimer"
+    r"|commande_brouillon_supprimer)\s*\()")
 _RE_SIGNATURE_DOCUMENT = re.compile(
     r"""["']_(?:signature|cachet)["']|(?<!\w)_(?:signature|cachet)\s*[:=]""")
 RAISON_INCONNUE = "commande impossible à analyser"
@@ -1713,6 +1727,13 @@ def analyser_action_sensible(code, langage=""):
             if _RE_SIGNATURE_DOCUMENT.search(ligne):
                 return RAISON_SIGNATURE, ligne.strip()[:200]
         return RAISON_SIGNATURE, code.strip().splitlines()[0]
+    # Lot 18-2 G : une suppression dans les listes ouvre toujours la
+    # carte d'accord, Godmode compris.
+    if _RE_SUPPRESSION_LISTE.search(code):
+        for ligne in code.splitlines():
+            if _RE_SUPPRESSION_LISTE.search(ligne):
+                return RAISON_SUPPRESSION_LISTE, ligne.strip()[:200]
+        return RAISON_SUPPRESSION_LISTE, code.strip().splitlines()[0]
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre

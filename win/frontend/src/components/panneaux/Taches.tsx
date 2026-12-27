@@ -2,9 +2,11 @@
 // deux temps comme la Mémoire), le réglage du résumé du matin et le bouton
 // « Faire le résumé maintenant ». Présentationnel : la liste vient du pont
 // (pont:ok {taches}) et les actions délèguent à Chat.tsx.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Tache } from '../../taches'
+import { BarrePages, ChoixAffichage, useListe } from '../Listes'
+import { correspondRecherche } from '../../listes'
 
 interface TachesProps {
   taches: Tache[]
@@ -27,6 +29,15 @@ export default function Taches({
 }: TachesProps) {
   const [texte, setTexte] = useState('')
   const [confirmation, setConfirmation] = useState<string | null>(null)
+  // Lot 18-2 G : recherche, affichage et pages de l'Agenda.
+  const [recherche, setRecherche] = useState('')
+  const filtrees = useMemo(
+    () => taches.filter((t) => correspondRecherche(t.texte, recherche)),
+    [taches, recherche],
+  )
+  const etatListe = useListe('agenda-taches', filtrees, {
+    cleFiltre: recherche,
+  })
 
   function ajouter(evenement: FormEvent) {
     evenement.preventDefault()
@@ -44,40 +55,114 @@ export default function Taches({
       ) : (
         <p className="taches-compte">{aFaire === 0 ? 'Tout est fait.' : `${aFaire} à faire`}</p>
       )}
-      <ul>
-        {taches.map((t) => {
-          const confirme = confirmation === t.id
-          return (
-            <li key={t.id} className={t.fait ? 'tache-faite' : undefined}>
-              <input
-                type="checkbox"
-                checked={t.fait}
-                aria-label={t.fait ? `Remettre à faire : ${t.texte}` : `Marquer comme fait : ${t.texte}`}
-                onChange={() => surBasculer(t.id)}
-              />
-              <span className="item-texte">{t.texte}</span>
-              <button
-                type="button"
-                className="bouton-oublier"
-                aria-label={confirme ? `Confirmer la suppression : ${t.texte}` : `Supprimer : ${t.texte}`}
-                onClick={() => {
-                  if (confirme) {
-                    setConfirmation(null)
-                    surSupprimer(t.id)
-                  } else {
-                    setConfirmation(t.id)
-                  }
-                }}
-                onBlur={() => {
-                  if (confirmation === t.id) setConfirmation(null)
-                }}
-              >
-                {confirme ? 'Confirmer ?' : '✕'}
-              </button>
-            </li>
-          )
-        })}
-      </ul>
+      {/* Peu d'éléments : pas de barre inutile. */}
+      {(taches.length > 10 || etatListe.affichage !== 'liste') && (
+      <div className="documents-filtres">
+        <input
+          type="search"
+          aria-label="Rechercher une tâche"
+          placeholder="Rechercher…"
+          value={recherche}
+          onChange={(e) => setRecherche(e.target.value)}
+        />
+        <ChoixAffichage
+          affichage={etatListe.affichage}
+          surChoix={etatListe.setAffichage}
+          libelle="Affichage des tâches"
+        />
+      </div>
+      )}
+      {taches.length > 0 && etatListe.total === 0 && (
+        <p className="panneau-vide">Aucune tâche pour cette recherche.</p>
+      )}
+      {etatListe.affichage === 'detail' ? (
+        <div className="liste-detail-zone">
+          <table className="liste-detail">
+            <thead>
+              <tr>
+                <th>État</th>
+                <th>Tâche</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {etatListe.affiches.map((t) => {
+                const confirme = confirmation === t.id
+                return (
+                  <tr key={t.id} className={t.fait ? 'tache-faite' : undefined}>
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={t.fait}
+                        aria-label={t.fait ? `Remettre à faire : ${t.texte}` : `Marquer comme fait : ${t.texte}`}
+                        onChange={() => surBasculer(t.id)}
+                      />{' '}
+                      {t.fait ? 'Fait' : 'À faire'}
+                    </td>
+                    <td>{t.texte}</td>
+                    <td className="liste-detail-actions">
+                      <button
+                        type="button"
+                        className="bouton-oublier"
+                        aria-label={confirme ? `Confirmer la suppression : ${t.texte}` : `Supprimer : ${t.texte}`}
+                        onClick={() => {
+                          if (confirme) {
+                            setConfirmation(null)
+                            surSupprimer(t.id)
+                          } else {
+                            setConfirmation(t.id)
+                          }
+                        }}
+                        onBlur={() => {
+                          if (confirmation === t.id) setConfirmation(null)
+                        }}
+                      >
+                        {confirme ? 'Confirmer ?' : '✕'}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul>
+          {etatListe.affiches.map((t) => {
+            const confirme = confirmation === t.id
+            return (
+              <li key={t.id} className={t.fait ? 'tache-faite' : undefined}>
+                <input
+                  type="checkbox"
+                  checked={t.fait}
+                  aria-label={t.fait ? `Remettre à faire : ${t.texte}` : `Marquer comme fait : ${t.texte}`}
+                  onChange={() => surBasculer(t.id)}
+                />
+                <span className="item-texte">{t.texte}</span>
+                <button
+                  type="button"
+                  className="bouton-oublier"
+                  aria-label={confirme ? `Confirmer la suppression : ${t.texte}` : `Supprimer : ${t.texte}`}
+                  onClick={() => {
+                    if (confirme) {
+                      setConfirmation(null)
+                      surSupprimer(t.id)
+                    } else {
+                      setConfirmation(t.id)
+                    }
+                  }}
+                  onBlur={() => {
+                    if (confirmation === t.id) setConfirmation(null)
+                  }}
+                >
+                  {confirme ? 'Confirmer ?' : '✕'}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <BarrePages etat={etatListe} libelle="Pages des tâches" />
       <form onSubmit={ajouter}>
         <label htmlFor="nouvelle-tache">Nouvelle tâche</label>
         <input

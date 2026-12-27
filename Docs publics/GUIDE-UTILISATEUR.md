@@ -741,6 +741,12 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   non gérés (graphiques, tableaux croisés), une copie est proposée. **Fermer**
   demande s'il faut sauvegarder ; **Supprimer** met le fichier dans la
   corbeille de Windows. Un classeur fermé ne revient pas au démarrage.
+- **Listes** : choisis **Détail**, **Liste** ou **Miniatures** (là où une image
+  existe) et 10, 50, 100 ou 200 lignes par page ; ton choix est gardé pour
+  chaque volet. Les pages n'apparaissent qu'au-delà de 10 lignes. La poubelle
+  au bout d'une ligne demande toujours Oui ou Non. Un document créé part dans
+  la corbeille de Windows et son numéro de devis n'est jamais repris ; un
+  brouillon est effacé pour de bon.
 - **Signature et cachet** (**Documents > Signature et cachet**, ou Réglages) :
   dessine ta signature ou importe une photo, importe ton cachet, règle leur
   largeur. Avant de générer un document, coche **Ajouter ma signature** ou

@@ -146,7 +146,8 @@ from cryptography.fernet import InvalidToken
 
 import agent_chat
 from bridge_autorisations import (
-    RAISON_SIGNATURE, analyser_action_sensible, semble_ecriture)
+    RAISON_SIGNATURE, RAISON_SUPPRESSION_LISTE,
+    analyser_action_sensible, semble_ecriture)
 from bridge_browse import consignes_browse as consignes_browse_navigateur
 import bridge_fournisseurs
 import bridge_raisonnement
@@ -208,6 +209,20 @@ def noter_accord_signature():
             f.write("1")
     except OSError:
         pass                            # pas de preuve : pas de signature
+
+
+def noter_accord_suppression():
+    """Lot 18-2 G : preuve de l'accord donné sur la carte, consommée par
+    suppression.py pour UNE suppression. Sans elle, rien n'est supprimé,
+    quelle que soit la façon dont le code est écrit."""
+    dossier = os.path.join(dossier_app(), "documents")
+    try:
+        os.makedirs(dossier, exist_ok=True)
+        with open(os.path.join(dossier, "accord-suppression"), "w",
+                  encoding="ascii") as f:
+            f.write("1")
+    except OSError:
+        pass                            # pas de preuve : pas de suppression
 
 
 def chemin_coffre_explicite():
@@ -1236,6 +1251,8 @@ class Pont:
                 self.autorisation_session = True
             if raison == RAISON_SIGNATURE:
                 noter_accord_signature()
+            if raison == RAISON_SUPPRESSION_LISTE:
+                noter_accord_suppression()
             self._compter_execution()
             return
         if valeur.get("stop") and self.etat is not None:
@@ -3136,7 +3153,15 @@ class Pont:
             "manque. "
             "DOCUMENTS > DOCUMENTS : mêmes données que toi (brouillons, liste) : "
             "\"liste\" (filtres JSON), \"document-ouvrir\" {chemin_json}, "
-            "\"brouillons-lister\". Formats au choix dans les données : "
+            "\"brouillons-lister\". Supprimer un document créé : "
+            "\"document-supprimer\" {chemin_json, confirme:true} — une "
+            "seule version part à la corbeille de Windows, les autres "
+            "restent, un numéro de devis supprimé n'est jamais réutilisé. "
+            "Une carte d'accord s'affichera toujours, même en Godmode : "
+            "sans accord, rien n'est supprimé et tu ne contournes pas. "
+            "Même règle pour brouillon-supprimer, suivi-supprimer, "
+            "client-supprimer et le \"supprimer\" du tableur. "
+            "Formats au choix dans les données : "
             "{\"_formats\":[\"word\",\"pdf\",\"excel\"]} (excel : devis). "
             "SUIVI ANNUEL (Documents > Suivi annuel) : après un devis ou une fiche, la réponse contient "
             "\"suivi\" : \"proposee\" = montre la ligne (date, client, "

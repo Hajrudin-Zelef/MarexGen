@@ -3,6 +3,7 @@ et les 7 corrections du lot 18-1. Faux sites locaux seulement (aucune
 adresse réelle), aucun nom réel."""
 
 import concurrent.futures
+import hashlib
 import datetime
 import json
 import os
@@ -30,6 +31,11 @@ def donnees(tmp_path, monkeypatch):
     monkeypatch.setenv("MAREXGEN_APP", str(tmp_path / "data"))
     monkeypatch.delenv("MAREXGEN_DATA", raising=False)
     documents.assurer_dossiers(2027)
+    # Lot 18-2 G : comme lancé par l'écran (clé d'appli), sinon les
+    # suppressions sont refusées sans carte d'accord.
+    monkeypatch.setenv("MAREXGEN_CLE_APPLI", "cle-de-test")
+    Path(documents.dossier_signature_cachet(), "appli.sha256").write_text(
+        hashlib.sha256(b"cle-de-test").hexdigest(), encoding="ascii")
     return tmp_path / "data"
 
 

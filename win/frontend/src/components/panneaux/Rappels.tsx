@@ -1,10 +1,12 @@
 // Panneau Rappels (lot 12) : la liste (suppression en deux temps comme les
 // Tâches), l'ajout à la main et le réglage du raccourci global qui affiche ou
 // cache le panneau compact. Présentationnel : tout vient de Chat.tsx.
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { heureRappel } from '../../rappels'
 import type { Rappel } from '../../rappels'
+import { BarrePages, ChoixAffichage, useListe } from '../Listes'
+import { correspondRecherche } from '../../listes'
 
 interface RappelsProps {
   rappels: Rappel[]
@@ -39,6 +41,18 @@ export default function Rappels({
   const valeurRaccourci = saisieRaccourci ?? raccourci
   const aVenir = rappels.filter((r) => !r.fait)
   const passes = rappels.filter((r) => r.fait)
+  // Lot 18-2 G : recherche, affichage et pages de l'Agenda.
+  const [recherche, setRecherche] = useState('')
+  const ordonnes = useMemo(
+    () =>
+      [...aVenir, ...passes].filter((r) =>
+        correspondRecherche(`${r.texte} ${heureRappel(r.quand)}`, recherche),
+      ),
+    [rappels, recherche], // eslint-disable-line react-hooks/exhaustive-deps
+  )
+  const etatListe = useListe('agenda-rappels', ordonnes, {
+    cleFiltre: recherche,
+  })
 
   function ligne(r: Rappel) {
     const confirme = confirmation === r.id
@@ -75,10 +89,75 @@ export default function Rappels({
       ) : (
         <p className="taches-compte">{aVenir.length === 0 ? 'Aucun rappel à venir.' : `${aVenir.length} à venir`}</p>
       )}
-      <ul>
-        {aVenir.map(ligne)}
-        {passes.map(ligne)}
-      </ul>
+      {/* Peu d'éléments : pas de barre inutile. */}
+      {(rappels.length > 10 || etatListe.affichage !== 'liste') && (
+      <div className="documents-filtres">
+        <input
+          type="search"
+          aria-label="Rechercher un rappel"
+          placeholder="Rechercher…"
+          value={recherche}
+          onChange={(e) => setRecherche(e.target.value)}
+        />
+        <ChoixAffichage
+          affichage={etatListe.affichage}
+          surChoix={etatListe.setAffichage}
+          libelle="Affichage des rappels"
+        />
+      </div>
+      )}
+      {rappels.length > 0 && etatListe.total === 0 && (
+        <p className="panneau-vide">Aucun rappel pour cette recherche.</p>
+      )}
+      {etatListe.affichage === 'detail' ? (
+        <div className="liste-detail-zone">
+          <table className="liste-detail">
+            <thead>
+              <tr>
+                <th>Quand</th>
+                <th>Rappel</th>
+                <th>État</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {etatListe.affiches.map((r) => {
+                const confirme = confirmation === r.id
+                return (
+                  <tr key={r.id} className={r.fait ? 'tache-faite' : undefined}>
+                    <td>{heureRappel(r.quand)}</td>
+                    <td>{r.texte}</td>
+                    <td>{r.fait ? 'Passé' : 'À venir'}</td>
+                    <td className="liste-detail-actions">
+                      <button
+                        type="button"
+                        className="bouton-oublier"
+                        aria-label={confirme ? `Confirmer la suppression : ${r.texte}` : `Supprimer : ${r.texte}`}
+                        onClick={() => {
+                          if (confirme) {
+                            setConfirmation(null)
+                            surSupprimer(r.id)
+                          } else {
+                            setConfirmation(r.id)
+                          }
+                        }}
+                        onBlur={() => {
+                          if (confirmation === r.id) setConfirmation(null)
+                        }}
+                      >
+                        {confirme ? 'Confirmer ?' : '✕'}
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul>{etatListe.affiches.map(ligne)}</ul>
+      )}
+      <BarrePages etat={etatListe} libelle="Pages des rappels" />
       <form onSubmit={ajouter}>
         <label htmlFor="rappel-quand">Nouveau rappel</label>
         <input

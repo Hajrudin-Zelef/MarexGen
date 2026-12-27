@@ -220,6 +220,8 @@ var commandesDocuments = map[string]bool{
 	"types": true, "champs": true, "formulaire": true,
 	"apercu-donnees": true, "creer": true, "vierge": true,
 	"liste": true, "document-ouvrir": true,
+	// Lot 18-2 G : corbeille d'une version, miniature à la demande.
+	"document-supprimer": true, "document-miniature": true,
 	"brouillon-ecrire": true, "brouillon-lire": true,
 	"brouillons-lister": true, "brouillon-supprimer": true,
 	"clients-lister": true, "client-ecrire": true,

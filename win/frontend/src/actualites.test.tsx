@@ -1,7 +1,7 @@
 // Lot 17 : actualités — logique d'écran et panneau (pastille, « N
 // nouvelles » sans saut, Annuler, Résumer, ajout de flux, états, logo).
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('./wails', () => ({
   app: {
@@ -68,6 +68,7 @@ function etatAvec(articles: ArticleActu[]): EtatActu {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  localStorage.clear() // lot 18-2 G : choix d'affichage/pages par volet
 })
 
 describe('lot 17 : logique actualités', () => {
@@ -300,35 +301,24 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     }
   })
 
-  it('correction 10 : défilement repris après retour sur « Tout »', () => {
-    const observateurs: Array<(entrees: Array<{ isIntersecting: boolean }>) => void> = []
-    class FauxObservateur {
-      constructor(cb: (entrees: Array<{ isIntersecting: boolean }>) => void) {
-        observateurs.push(cb)
-      }
-      observe() {}
-      disconnect() {}
-    }
-    vi.stubGlobal('IntersectionObserver', FauxObservateur)
-    try {
-      const articles = Array.from({ length: 100 }, (_, i) => article(`a${i}`, 'tech'))
-      rendre({ etat: etatAvec(articles) })
-      const declencher = () => {
-        act(() => {
-          for (const cb of [...observateurs]) cb([{ isIntersecting: true }])
-        })
-      }
-      declencher()
-      expect(screen.getByText('Article a79')).toBeTruthy() // 80 rendus
-      // Retour sur « Tout » : fenêtre remise à 40, sentinelle remontée,
-      // l'observateur doit être recréé (dépendance sentinelle).
-      fireEvent.click(screen.getByRole('tab', { name: 'Tout' }))
-      expect(screen.queryByText('Article a79')).toBeNull()
-      declencher()
-      expect(screen.getByText('Article a79')).toBeTruthy()
-    } finally {
-      vi.unstubAllGlobals()
-    }
+  it('lot 18-2 G : pages 50 au départ, retour page 1 sur « Tout »', () => {
+    const articles = Array.from({ length: 100 }, (_, i) => article(`a${i}`, 'tech'))
+    rendre({ etat: etatAvec(articles) })
+    expect(within(screen.getByRole('navigation', { name: 'Pages des actualités' })).getByRole('status').textContent).toBe('1 à 50 sur 100')
+    expect(screen.queryByText('Article a79')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Page suivante' }))
+    expect(within(screen.getByRole('navigation', { name: 'Pages des actualités' })).getByRole('status').textContent).toBe('51 à 100 sur 100')
+    expect(screen.getByText('Article a79')).toBeTruthy()
+    // Changement d'onglet puis retour sur « Tout » : page 1.
+    fireEvent.click(screen.getByRole('tab', { name: 'Tech' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Tout' }))
+    expect(within(screen.getByRole('navigation', { name: 'Pages des actualités' })).getByRole('status').textContent).toBe('1 à 50 sur 100')
+    expect(screen.queryByText('Article a79')).toBeNull()
+    // Affichage Détail : colonnes titre / source / date.
+    const groupe = screen.getByRole('group', { name: 'Affichage des actualités' })
+    fireEvent.click(within(groupe).getByRole('button', { name: 'Détail' }))
+    expect(screen.getByRole('columnheader', { name: 'Titre' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Source' })).toBeTruthy()
   })
 
   it('onglets au clavier : flèche droite active l’onglet suivant', () => {

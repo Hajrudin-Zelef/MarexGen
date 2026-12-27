@@ -140,7 +140,13 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      # (bridge_autorisations), sans toucher aux images.
                      "signature-cachet", "signature.png", "cachet.png",
                      "media/signature", "media\\signature",
-                     "media/cachet", "media\\cachet")
+                     "media/cachet", "media\\cachet",
+                     # Lot 18-2 G : la miniature d'un document signé
+                     # contient l'image de la signature (écran seulement),
+                     # et la preuve d'accord de suppression ne se fabrique
+                     # pas : seul le pont l'écrit après la carte.
+                     "document-miniature", "document_miniature",
+                     "accord-suppression")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 
