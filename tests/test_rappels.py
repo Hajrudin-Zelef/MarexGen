@@ -50,17 +50,20 @@ def test_ajouter_lister_supprimer_et_faits(tmp_path):
         store.ajouter(plus_tard, "   ")
 
 
-def test_vieux_rappels_purges_et_fichier_abime_mis_de_cote(tmp_path):
+def test_vieux_rappels_repris_sans_perte_et_fichier_abime_mis_de_cote(tmp_path):
+    # Lot 18-4 A : les anciens rappels sont repris dans l'agenda sans
+    # perte (plus de purge à 7 jours) ; rappels.json abîmé est mis de
+    # côté et dit, l'agenda garde ses éléments.
     store = Rappels(str(tmp_path))
     vieux = (maintenant() - timedelta(days=10)).isoformat()
     (tmp_path / "rappels.json").write_text(json.dumps([{"id": "v", "quand": vieux, "texte": "vieux"}]),
                                           encoding="utf-8")
     store.ajouter(maintenant() + timedelta(hours=1), "neuf")
-    assert [r["texte"] for r in store.lister()] == ["neuf"]
+    assert [r["texte"] for r in store.lister()] == ["vieux", "neuf"]
     (tmp_path / "rappels.json").write_text("{abîmé", encoding="utf-8")
     with pytest.raises(ErreurRappel, match="mis de côté"):
         store.lister()
-    assert store.lister() == []
+    assert [r["texte"] for r in store.lister()] == ["vieux", "neuf"]
     assert any(n.startswith("rappels.json.illisible-") for n in os.listdir(tmp_path))
 
 

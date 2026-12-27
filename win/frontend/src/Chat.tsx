@@ -69,6 +69,10 @@ import type { EtatCorpus, ResultatCorpus } from './corpus'
 import { extrairePropositions, libelleMessageUtilisateur, lireTaches } from './taches'
 import type { Tache } from './taches'
 import Rappels from './components/panneaux/Rappels'
+import Agenda from './components/panneaux/Agenda'
+import Notes from './components/panneaux/Notes'
+import { lireAlertes, signalerAgenda } from './agenda'
+import type { AlerteAgenda } from './agenda'
 import Actualites from './components/panneaux/Actualites'
 import MonPC from './components/panneaux/MonPC'
 import Documents from './components/panneaux/Documents'
@@ -83,14 +87,16 @@ import type { InfoContexte } from './components/panneaux/Contexte'
 import './chat.css'
 import './menus.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'taches' | 'corpus' | 'rappels' | 'actualites' | 'monpc' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'memoire' | 'contexte' | 'agenda' | 'taches' | 'corpus' | 'rappels' | 'notes' | 'actualites' | 'monpc' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
   contexte: 'Contexte',
+  agenda: 'Agenda',
   taches: 'Tâches',
   corpus: 'Corpus',
   rappels: 'Rappels',
+  notes: 'Notes',
   actualites: 'Actualités',
   monpc: 'Mon PC',
   documents: 'Documents',
@@ -218,14 +224,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // aide ouvrent tous le bon onglet par ici.
   const [pageMenu, setPageMenu] = useState<PageMenu>('accueil')
   const [ongletAgenda, setOngletAgenda] = useState<OngletAgenda>(() =>
-    lireOnglet('agenda', ONGLETS_AGENDA, 'taches'),
+    lireOnglet('agenda', ONGLETS_AGENDA, 'agenda'),
   )
   const [ongletMemoire, setOngletMemoire] = useState<OngletMemoire>(() =>
     lireOnglet('memoire', ONGLETS_MEMOIRE, 'memoire'),
   )
   const [agendaMontee, setAgendaMontee] = useState(false)
   const [memoireMontee, setMemoireMontee] = useState(false)
-  if ((panneau === 'taches' || panneau === 'rappels') && !agendaMontee) {
+  if ((panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes') && !agendaMontee) {
     setAgendaMontee(true)
   }
   if (
@@ -235,7 +241,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setMemoireMontee(true)
   }
   const ouvrirVolet = useCallback((volet: Panneau) => {
-    if (volet === 'taches' || volet === 'rappels') {
+    if (volet === 'agenda' || volet === 'taches' || volet === 'rappels' || volet === 'notes') {
       setOngletAgenda(volet)
       ecrireOnglet('agenda', volet)
       setPageMenu('agenda')
@@ -330,6 +336,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }
   const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
   const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
+  // Lot 18-4 A : alertes agenda (bannière Ouvrir/Fait/Reporter) et
+  // nombre d'échéances en retard pour la pastille.
+  const [alertesAgenda, setAlertesAgenda] = useState<AlerteAgenda[]>([])
+  const [retardsAgenda, setRetardsAgenda] = useState(0)
+  const montrerAlertes = useCallback((brut: unknown) => {
+    const nouvelles = lireAlertes(brut)
+    if (nouvelles.length === 0) return
+    setAlertesAgenda((avant) => {
+      const ids = new Set(avant.map((a) => a.id))
+      return [...avant, ...nouvelles.filter((a) => !ids.has(a.id))]
+    })
+  }, [])
   const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
   const [contexte, setContexte] = useState<InfoContexte | null>(null)
   const [texteSaisi, setTexteSaisi] = useState('')
@@ -636,6 +654,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         const liste = lireTaches(d.taches)
         tachesRef.current = liste
         setTaches(liste)
+        signalerAgenda()
         return
       }
       if (d.parametres && typeof d.parametres === 'object') {
@@ -1289,6 +1308,30 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         viserPanne(typeof id === 'string' ? id : '')
         ouvrirVolet('monpc')
       }),
+      // Lot 18-4 A : alertes agenda de la surveillance Go.
+      souscrire('agenda:alerte', (d: Record<string, unknown>) => {
+        montrerAlertes(d.alertes)
+        signalerAgenda()
+      }),
+      souscrire('agenda:retards', (d: Record<string, unknown>) => {
+        setRetardsAgenda(Number(d.nombre) || 0)
+      }),
+      souscrire('agenda:ouvrir', () => ouvrirVolet('agenda')),
+      souscrire('agenda:reporter', () => ouvrirVolet('agenda')),
+      souscrire('agenda:action', (d: Record<string, unknown>) => {
+        // Réglée depuis la bulle Windows : la bannière suit.
+        if (d.action !== 'ouvrir') {
+          setAlertesAgenda((avant) => avant.filter((a) => a.id !== d.id))
+        }
+        // Fait sur une tâche datée : la cocher, jamais la décocher.
+        const tache = String(d.element_id ?? '').replace(/^tache-/, '')
+        if (d.action === 'fait' && tachesRef.current.some(
+          (t) => t.id === tache && !t.fait)) {
+          app.BasculerTache(tache)
+        }
+        app.ListerTaches()
+        signalerAgenda()
+      }),
       souscrire('pont:corpus_indexe', (d: Record<string, unknown>) => setCorpus(lireEtatCorpus(d.corpus))),
       souscrire('pont:ok', surOK),
     ]
@@ -1310,6 +1353,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     // Lot 12 : rappels manqués pendant que l'app était fermée (une seule fois).
     lireBinding(() => app.RappelsManques())
       .then((manques) => setRappelsDus((avant) => fusionnerRappels(avant, lireRappels(manques))))
+      .catch(() => {})
+    // Lot 18-4 A : retards, et alertes parties avant l'écran.
+    lireBinding(() => app.AgendaEtat())
+      .then((etat) => {
+        setRetardsAgenda(Number(etat?.retards) || 0)
+        montrerAlertes(etat?.alertes)
+      })
       .catch(() => {})
     // Lot 17 : pastille des actualités dès l'ouverture (cache disque).
     lireBinding(() => app.ActualitesEtat())
@@ -2505,7 +2555,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           pageActive={pageMenu}
           surPage={ouvrirPage}
           surPanneau={ouvrirPanneauMenu}
-          retardAgenda={nombreRetardAgenda(rappels)}
+          retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
           surNouvelleSession={() => {
             // Lot 17-bis : « + » quitte une page pleine (Actualités,
             // Mon PC) ; les autres panneaux, eux, ne changent pas.
@@ -2540,7 +2590,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         <SidebarRail pageActive={pageMenu} surPage={ouvrirPage} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
-          retardAgenda={nombreRetardAgenda(rappels)}
+          retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
           attenteReponse={pagePleine &&
             (autorisation !== null || suiteProposee || godmodeAttente)} />
       )}
@@ -2691,7 +2741,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         )}
         {panneau !== null && panneau !== 'parametres' && !pagePleine &&
           panneau !== 'memoire' && panneau !== 'contexte' && panneau !== 'corpus' &&
-          panneau !== 'taches' && panneau !== 'rappels' && (
+          panneau !== 'agenda' && panneau !== 'taches' && panneau !== 'rappels' && panneau !== 'notes' && (
           <aside
             className="panneau"
             role="dialog"
@@ -2728,7 +2778,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         {agendaMontee && (
           <PanneauOnglets
             titre="Agenda"
-            visible={panneau === 'taches' || panneau === 'rappels'}
+            visible={panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes'}
             actif={ongletAgenda}
             surOnglet={(cle) => ouvrirVolet(cle as OngletAgenda)}
             surFermer={() => ouvrirVolet(null)}
@@ -2745,11 +2795,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             />
             )}
             onglets={[
+              { cle: 'agenda', nom: 'Agenda', contenu: <Agenda /> },
               { cle: 'taches', nom: 'Tâches', contenu: (
             <Taches
               taches={taches}
               resumeMatin={parametres.resume_matin !== false}
-              surAjouter={(texte) => app.AjouterTache(texte)}
+              surAjouter={(texte, date) => date
+                ? app.AjouterTacheAvecDate(texte, date)
+                : app.AjouterTache(texte)}
+              surDate={(id, date) => app.DefinirDateTache(id, date)}
               surBasculer={(id) => app.BasculerTache(id)}
               surSupprimer={(id) => app.SupprimerTache(id)}
               surResumeMatin={(actif) => changerParametre('resume_matin', actif)}
@@ -2775,6 +2829,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               }}
             />
               ) },
+              { cle: 'notes', nom: 'Notes', contenu: <Notes /> },
             ]}
           />
         )}
@@ -2993,6 +3048,47 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 Voir dans Agenda &gt; Rappels
               </button>
               <button type="button" onClick={() => setRappelsDus([])}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
+        {alertesAgenda.length > 0 && (
+          <div className="proposition-tache" role="status">
+            {alertesAgenda.slice(0, 3).map((a) => (
+              <div key={a.id}>
+                <span>
+                  Alerte : <strong>{a.titre}</strong>
+                  {a.en_retard ? ' (en retard)' : a.manque ? ' (manquée)' : ''}
+                </span>
+                <div className="volet-boutons">
+                  {([
+                    ['fait', 'Fait'],
+                    ['reporter-10', 'Reporter 10 min'],
+                    ['reporter-60', 'Reporter 1 h'],
+                    ['reporter-demain', 'Demain matin'],
+                  ] as const).map(([action, nom]) => (
+                    <button key={action} type="button"
+                      aria-label={`${nom} : ${a.titre}`}
+                      onClick={() => {
+                        void app.AgendaAlerteAction(a.id, action)
+                        setAlertesAgenda((avant) => avant.filter((x) => x.id !== a.id))
+                      }}>
+                      {nom}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {alertesAgenda.length > 3 && (
+              <span>… et {alertesAgenda.length - 3} de plus dans l'agenda.</span>
+            )}
+            <div className="volet-boutons">
+              <button type="button" className="bouton-continuer"
+                onClick={() => ouvrirVolet('agenda')}>
+                Ouvrir
+              </button>
+              <button type="button" onClick={() => setAlertesAgenda([])}>
                 Fermer
               </button>
             </div>

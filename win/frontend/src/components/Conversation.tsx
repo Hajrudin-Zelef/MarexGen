@@ -21,6 +21,8 @@ import { estMedia } from '../media'
 import CarteFichier from './CarteFichier'
 import CarteDocument from './CarteDocument'
 import { CarteFichierModifie, CarteFichierVisibleModifie, CarteModifierFichier, CarteOuvrirFichier } from './CarteModification'
+import { CarteAgenda } from './CarteAgenda'
+import { numeroPropositionAgenda } from '../agenda'
 import CarteYoutube from './CarteYoutube'
 import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
@@ -278,7 +280,9 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           estCarteVoix(segment.contenu) ? null :
-          carteModifierFichierDe(segment.contenu) ? (
+          numeroPropositionAgenda(segment.contenu) ? (
+            <CarteAgenda key={i} source={segment.contenu} />
+          ) : carteModifierFichierDe(segment.contenu) ? (
             <CarteModifierFichier
               key={i}
               source={segment.contenu}

@@ -2,8 +2,8 @@
 // supprimé — les anciens volets deviennent des onglets en haut de page :
 //   Accueil
 //   Documents : Documents / Suivi annuel / Tableur
-//   Agenda    : Tâches / Rappels (place pour Agenda/Notes du 18-4,
-//               sans onglet vide pour le moment)
+//   Agenda    : Agenda / Tâches / Rappels / Notes (lot 18-4 A ; les
+//               anciens chemins taches/rappels marchent encore)
 //   Actualités
 //   Mon PC
 //   Mémoire   : Mémoire / Contexte / Corpus
@@ -22,11 +22,11 @@ export type PageMenu =
   | 'memoire'
 
 export type OngletDocuments = 'documents' | 'suivi' | 'tableur'
-export type OngletAgenda = 'taches' | 'rappels'
+export type OngletAgenda = 'agenda' | 'taches' | 'rappels' | 'notes'
 export type OngletMemoire = 'memoire' | 'contexte' | 'corpus'
 
 export const ONGLETS_DOCUMENTS: OngletDocuments[] = ['documents', 'suivi', 'tableur']
-export const ONGLETS_AGENDA: OngletAgenda[] = ['taches', 'rappels']
+export const ONGLETS_AGENDA: OngletAgenda[] = ['agenda', 'taches', 'rappels', 'notes']
 export const ONGLETS_MEMOIRE: OngletMemoire[] = ['memoire', 'contexte', 'corpus']
 
 const CLES = {
@@ -57,13 +57,14 @@ export function ecrireOnglet(page: keyof typeof CLES, onglet: string): void {
   }
 }
 
-// Pastille Agenda : rappels échus non faits. Les tâches n'ont pas encore de
-// date (lot 18-4) : les compter laisserait la pastille toujours allumée.
+// Pastille Agenda : rappels échus non faits + échéances en retard
+// signalées par la surveillance Go (agenda:retards).
 export function nombreRetardAgenda(
   rappels: Rappel[],
   maintenant: Date = new Date(),
+  retardsAgenda = 0,
 ): number {
-  return rappels.filter((r) => {
+  return retardsAgenda + rappels.filter((r) => {
     if (r.fait) return false
     const quand = Date.parse(r.quand)
     return Number.isFinite(quand) && quand <= maintenant.getTime()

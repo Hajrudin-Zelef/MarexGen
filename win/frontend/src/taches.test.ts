@@ -26,7 +26,7 @@ describe('taches (lot 9)', () => {
   it('lireTaches ignore les entrées malformées', () => {
     expect(lireTaches(null)).toEqual([])
     expect(lireTaches([{ id: 'a', texte: 'x', fait: 1 }, { id: 2, texte: 'y' }, 'z', null])).toEqual([
-      { id: 'a', texte: 'x', fait: true },
+      { id: 'a', texte: 'x', fait: true, date: '' }, // lot 18-4 A : date facultative
     ])
   })
 })

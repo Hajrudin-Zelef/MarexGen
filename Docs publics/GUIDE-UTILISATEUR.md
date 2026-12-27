@@ -99,7 +99,7 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
 | Page | Onglets / contenu |
 |---|---|
 | **Documents** | **Documents** / **Suivi annuel** / **Tableur** |
-| **Agenda** | **Tâches** / **Rappels** |
+| **Agenda** | **Agenda** / **Tâches** / **Rappels** / **Notes** |
 | **Mémoire** | **Mémoire** (souvenirs de l'agent) / **Contexte** (usage, **Compacter**) / **Corpus** |
 | **Paramètres** | 11 sections (voir §5), par le menu de l'avatar |
 | **Profil / Préférences / À propos / Aide** | informations et aides, par le menu de l'avatar |
@@ -183,7 +183,33 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   au démarrage, processeur au-dessus de 80 % pendant 5 min, mémoire libre
   sous 10 %. Fichiers : `systeme/` dans le dossier de données.
 
-- **Tâches** (**Agenda > Tâches**) : ta liste de choses à faire —
+- **Agenda** (**Agenda > Agenda**) : tes rendez-vous et échéances, en
+  vues Jour, Semaine (lundi à dimanche), Mois ou Liste. Clique une case
+  pour ajouter, glisse un élément pour le déplacer (Annuler juste après).
+  Répétition jour/semaine/mois/année ; un conflit est signalé, jamais
+  bloqué ; une échéance dépassée reste « En retard ». Dis à SAM
+  « rendez-vous mardi à 10 h chez le client X » : une carte montre la
+  date complète, rien n'est écrit avant ton clic Ajouter. Les alertes
+  partent la veille à 18 h puis 1 heure avant (réglable dans
+  **Paramètres > Alertes**), même IA coupée ou coffre verrouillé, avec
+  Ouvrir / Fait / Reporter. Fin de validité d'un devis, travail bloqué
+  depuis 7 jours et certification qui expire sont ajoutés tout seuls
+  (une case par sorte). Tes données restent dans MarexGen
+  (`data/agenda/`), rien n'est relié à Google ni à Outlook.
+- **Notes** (**Agenda > Notes**) : texte ou Markdown, étiquettes, client
+  lié, épingle, recherche partout, dictée ; l'enregistrement se fait
+  tout seul pendant la saisie. Une note = un fichier `.md` dans
+  `data/notes/`, lisible sans MarexGen ; modifiée à la main, elle est
+  relue, et modifiée des deux côtés, les deux versions sont gardées.
+  Supprimer passe par la corbeille de Windows, après la question.
+- **Alertes sur le téléphone** (**Paramètres > Alertes**, facultatif,
+  coupé par défaut) : mets l'adresse de ton serveur ntfy, le canal et le
+  jeton, puis **Tester**. Rien ne sonne pendant tes heures de silence,
+  sauf un rendez-vous marqué important. Messages courts et sans détail ; les
+  alertes des 3 prochains jours peuvent partir même PC éteint. Aucun
+  accord ne se donne depuis le téléphone.
+- **Tâches** (**Agenda > Tâches**) : ta liste de choses à faire, avec
+  une date facultative —
   coche quand c'est fait, ajoute, supprime (deux clics pour confirmer).
   Quand l'agent repère une tâche dans sa réponse, il la **propose** : un
   bandeau « SAM propose une tâche » apparaît avec **Ajouter aux tâches** ou

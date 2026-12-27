@@ -150,6 +150,13 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      # Lot 18-3 A : même règle pour la preuve d'accord
                      # de modification d'un fichier (carte Modifier).
                      "accord-modification", "propositions-fichiers",
+                     # Lot 18-4 A : jeton ntfy chiffré, réglages d'alertes,
+                     # preuves d'accord des cartes agenda et magasin
+                     # agenda — SAM propose par carte, il ne touche pas
+                     # ces fichiers (lire l'agenda passe par agenda.py).
+                     "ntfy-jeton", "agenda/alertes", "agenda\\alertes",
+                     "accords-agenda", "agenda.json",
+                     "agenda-faits",
                      # Lot 18-3 B : programme Filee choisi par l'utilisateur
                      # (« convertir » le lance sans carte), preuve de fin.
                      "filee_confirme", "filee_dossier", "visible-fin-",

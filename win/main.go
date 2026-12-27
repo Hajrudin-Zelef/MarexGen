@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -270,6 +271,16 @@ func main() {
 	}
 	app.rappels = nouveauSurveillantRappels(dossierApp,
 		func(titre, corps string) { app.notifieur.Notifier(titre, corps) }, relais.Emit)
+	// Lot 18-4 A : bulle d'alerte avec boutons, heures de silence de
+	// Présence (sauf rendez-vous important).
+	if n, ok := app.notifieur.(interface {
+		NotifierAlerte(string, string, string)
+	}); ok {
+		app.rappels.notifierBulle = n.NotifierAlerte
+	}
+	app.rappels.silence = func(maintenant time.Time) bool {
+		return app.presenceMoteur().Reglages().EnSilence(maintenant)
+	}
 
 	// Lot 8 : collecte du système en lecture seule (Windows seulement ;
 	// NouvelleSource rend nil ailleurs). Alertes en bulles, toujours

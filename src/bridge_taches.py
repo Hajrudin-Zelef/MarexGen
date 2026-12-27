@@ -14,7 +14,7 @@ import os
 import secrets
 import threading
 import time
-from datetime import datetime
+from datetime import date, datetime
 
 TEXTE_MAX = 300
 TACHES_MAX = 200
@@ -24,6 +24,25 @@ RETRY_PAUSE = 0.1
 
 def _maintenant():
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def nettoyer_date(valeur):
+    """Date facultative d'une tâche (lot 18-4 A) : « AAAA-MM-JJ » ou ISO
+    avec décalage ; "" = pas de date. ValueError si illisible."""
+    if valeur is None or valeur == "":
+        return ""
+    if not isinstance(valeur, str):
+        raise ValueError("date de tâche invalide")
+    valeur = valeur.strip()
+    try:
+        if len(valeur) == 10:
+            return date.fromisoformat(valeur).isoformat()
+        quand = datetime.fromisoformat(valeur.replace(" ", "T", 1))
+    except ValueError as e:
+        raise ValueError(f"date de tâche invalide : {valeur}") from e
+    if quand.tzinfo is None:
+        quand = quand.astimezone()
+    return quand.isoformat(timespec="seconds")
 
 
 def nettoyer_texte(texte):
@@ -62,12 +81,17 @@ class Taches:
                 texte = nettoyer_texte(t.get("texte"))
             except ValueError:
                 continue
+            try:
+                date_tache = nettoyer_date(t.get("date"))
+            except ValueError:
+                date_tache = ""
             taches.append({
                 "id": t["id"][:32],
                 "texte": texte,
                 "fait": bool(t.get("fait", False)),
                 "cree": str(t.get("cree") or ""),
                 "fait_le": str(t.get("fait_le") or ""),
+                "date": date_tache,
             })
         return taches
 
@@ -109,7 +133,7 @@ class Taches:
     def a_faire(self):
         return [t for t in self.lister() if not t["fait"]]
 
-    def ajouter(self, texte):
+    def ajouter(self, texte, date_tache=""):
         texte = nettoyer_texte(texte)
         with self.verrou:
             taches = self._lire()
@@ -122,7 +146,8 @@ class Taches:
                     raise ValueError(f"trop de tâches ouvertes ({TACHES_MAX} max)")
                 taches.remove(faites[0])
             taches.append({"id": secrets.token_hex(4), "texte": texte, "fait": False,
-                           "cree": _maintenant(), "fait_le": ""})
+                           "cree": _maintenant(), "fait_le": "",
+                           "date": nettoyer_date(date_tache)})
             self._ecrire(taches)
             return self._trier(taches)
 
@@ -133,6 +158,18 @@ class Taches:
                 if t["id"] == tid:
                     t["fait"] = not t["fait"]
                     t["fait_le"] = _maintenant() if t["fait"] else ""
+                    self._ecrire(taches)
+                    return self._trier(taches)
+        raise ValueError("tâche inconnue")
+
+    def definir_date(self, tid, date_tache):
+        """Pose ou retire (date vide) la date facultative d'une tâche."""
+        date_tache = nettoyer_date(date_tache)
+        with self.verrou:
+            taches = self._lire()
+            for t in taches:
+                if t["id"] == tid:
+                    t["date"] = date_tache
                     self._ecrire(taches)
                     return self._trier(taches)
         raise ValueError("tâche inconnue")

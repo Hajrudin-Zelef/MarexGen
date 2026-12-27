@@ -107,6 +107,12 @@ func (r Reglages) enNuit(maintenant time.Time) bool {
 	return h >= r.NuitDebut || h < r.NuitFin
 }
 
+// EnSilence : heures de silence (nuit ou pause) — mêmes heures pour
+// les alertes de l'agenda (lot 18-4 A), sauf rendez-vous important.
+func (r Reglages) EnSilence(maintenant time.Time) bool {
+	return r.enNuit(maintenant) || r.enPause(maintenant)
+}
+
 // Message : charge utile de l'événement « presence:message »
 // (fenêtre visible) et contenu de la bulle Windows (fenêtre
 // cachée). Source/Image/Sujet/Lien ne servent qu'aux infos,

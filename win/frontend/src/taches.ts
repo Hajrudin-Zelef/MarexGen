@@ -6,6 +6,7 @@ export interface Tache {
   id: string
   texte: string
   fait: boolean
+  date?: string // facultative (lot 18-4 A), '' = sans date
 }
 
 // lireTaches : charge pont:ok {taches} en ignorant toute entrée malformée.
@@ -14,7 +15,7 @@ export function lireTaches(brut: unknown): Tache[] {
   return brut
     .filter((t): t is Record<string, unknown> => typeof t === 'object' && t !== null)
     .filter((t) => typeof t.id === 'string' && typeof t.texte === 'string')
-    .map((t) => ({ id: String(t.id), texte: String(t.texte), fait: Boolean(t.fait) }))
+    .map((t) => ({ id: String(t.id), texte: String(t.texte), fait: Boolean(t.fait), date: String(t.date ?? '') }))
 }
 
 // Ligne « TÂCHE PROPOSÉE : … » (accents, casse, puces et gras markdown

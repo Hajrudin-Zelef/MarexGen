@@ -11,7 +11,8 @@ import { correspondRecherche } from '../../listes'
 interface TachesProps {
   taches: Tache[]
   resumeMatin: boolean
-  surAjouter: (texte: string) => void
+  surAjouter: (texte: string, date?: string) => void
+  surDate?: (id: string, date: string) => void
   surBasculer: (id: string) => void
   surSupprimer: (id: string) => void
   surResumeMatin: (actif: boolean) => void
@@ -22,12 +23,14 @@ export default function Taches({
   taches,
   resumeMatin,
   surAjouter,
+  surDate,
   surBasculer,
   surSupprimer,
   surResumeMatin,
   surLancerResume,
 }: TachesProps) {
   const [texte, setTexte] = useState('')
+  const [dateNouvelle, setDateNouvelle] = useState('')
   const [confirmation, setConfirmation] = useState<string | null>(null)
   // Lot 18-2 G : recherche, affichage et pages de l'Agenda.
   const [recherche, setRecherche] = useState('')
@@ -42,8 +45,9 @@ export default function Taches({
   function ajouter(evenement: FormEvent) {
     evenement.preventDefault()
     if (!texte.trim()) return
-    surAjouter(texte.trim())
+    surAjouter(texte.trim(), dateNouvelle || undefined)
     setTexte('')
+    setDateNouvelle('')
   }
 
   const aFaire = taches.filter((t) => !t.fait).length
@@ -137,7 +141,24 @@ export default function Taches({
                   aria-label={t.fait ? `Remettre à faire : ${t.texte}` : `Marquer comme fait : ${t.texte}`}
                   onChange={() => surBasculer(t.id)}
                 />
-                <span className="item-texte">{t.texte}</span>
+                <span className="item-texte">
+                  {t.texte}
+                  {t.date && (
+                    <span className="agenda-client">
+                      {' '}({t.date.slice(0, 10)}
+                      {!t.fait && t.date.slice(0, 10) < new Date().toISOString().slice(0, 10)
+                        ? ', en retard' : ''})
+                    </span>
+                  )}
+                </span>
+                {surDate && (
+                  <input
+                    type="date"
+                    aria-label={`Date de la tâche : ${t.texte}`}
+                    value={t.date ? t.date.slice(0, 10) : ''}
+                    onChange={(e) => surDate(t.id, e.target.value)}
+                  />
+                )}
                 <button
                   type="button"
                   className="bouton-oublier"
@@ -170,6 +191,13 @@ export default function Taches({
           maxLength={300}
           onChange={(e) => setTexte(e.target.value)}
           placeholder="Ex. : envoyer la fiche d’intervention"
+        />
+        <label htmlFor="nouvelle-tache-date">Date (facultative)</label>
+        <input
+          id="nouvelle-tache-date"
+          type="date"
+          value={dateNouvelle}
+          onChange={(e) => setDateNouvelle(e.target.value)}
         />
         <button type="submit" className="bouton-panneau" disabled={!texte.trim()}>
           Ajouter

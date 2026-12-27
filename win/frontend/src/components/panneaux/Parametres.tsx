@@ -11,6 +11,7 @@ import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix,
 import ParametresActualites from './ParametresActualites'
 import ParametresMonPC from './ParametresMonPC'
 import ParametresPresence from './ParametresPresence'
+import ParametresAlertes from './ParametresAlertes'
 import ParametresFournisseurs from './ParametresFournisseurs'
 import ParametresDocuments from './ParametresDocuments'
 import type { Fichier } from '../../pieces'
@@ -45,6 +46,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'actualites', nom: 'Actualités' },
   { id: 'monpc', nom: 'Mon PC' },
   { id: 'presence', nom: 'Présence' },
+  { id: 'alertes', nom: 'Alertes' },
   { id: 'dictee', nom: 'Voix' },
   { id: 'api', nom: 'API et Modèles' },
   { id: 'competences', nom: 'Compétences' },
@@ -890,6 +892,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'monpc' && <ParametresMonPC />}
 
         {section === 'presence' && <ParametresPresence />}
+
+        {section === 'alertes' && <ParametresAlertes />}
 
         {section === 'documents' && (
           <ParametresDocuments surLireDocument={surLireDocument} />

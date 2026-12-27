@@ -3053,7 +3053,8 @@ def test_l12_commandes_rappels_consigne_et_resume(pont, tmp_path):
             "texte": "Appeler Awa"})
     rappels = p.reponse(1)["rappels"]
     assert [r["texte"] for r in rappels] == ["Appeler Awa"] and rappels[0]["fait"] is False
-    assert (tmp_path / "app" / "rappels.json").is_file()
+    # Lot 18-4 A : le rappel vit dans l'agenda (anciens chemins inchangés).
+    assert (tmp_path / "app" / "agenda" / "agenda.json").is_file()
     p.push({"name": "rappel_ajouter", "id": 2, "quand": "2000-01-01T10:00", "texte": "x"})
     assert "déjà passée" in p.reponse(2)["message"]
     p.push({"name": "rappels_lister", "id": 3})

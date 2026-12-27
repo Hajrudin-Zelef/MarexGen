@@ -46,6 +46,12 @@ type surveillantRappels struct {
 	emettre    func(nom string, donnees ...any)
 	maintenant func() time.Time
 	debut      time.Time
+	// Lot 18-4 A : bulle avec boutons Ouvrir/Fait/Reporter (nil = bulle
+	// simple), heures de silence de Présence (nil = pas de silence).
+	notifierBulle func(titre, corps, alerteID string)
+	silence       func(maintenant time.Time) bool
+	muAgenda      sync.Mutex
+	agenda        *etatAgendaSurveillance
 
 	mu      sync.Mutex
 	faits   map[string]bool
@@ -88,7 +94,9 @@ func (s *surveillantRappels) verifierSansPanique() {
 }
 
 // verifier : un passage. Renvoie les rappels affichés (tests).
+// Lot 18-4 A : le même passage surveille aussi l'agenda (un seul moteur).
 func (s *surveillantRappels) verifier() []RappelDu {
+	s.verifierAgenda()
 	rappels, err := s.lireRappels()
 	if err != nil {
 		log.Printf("rappels : %v", err)
@@ -102,9 +110,17 @@ func (s *surveillantRappels) verifier() []RappelDu {
 	}
 	var dus, manques []RappelDu
 	existants := map[string]bool{}
+	// Lot 18-4 A : un ancien rappel repris dans l'agenda n'est affiché
+	// qu'une fois, par la surveillance agenda.
+	agenda := s.etatAgenda()
+	agenda.mu.Lock()
+	s.elementsAgenda(agenda)
+	repris := agenda.cacheRepris // remplacé en entier, jamais modifié
+	agenda.mu.Unlock()
+	silence := s.silence != nil && s.silence(maintenant)
 	for _, r := range rappels {
 		existants[r.ID] = true
-		if s.faits[r.ID] {
+		if s.faits[r.ID] || repris[r.ID] || silence {
 			continue
 		}
 		quand, err := time.Parse(time.RFC3339, r.Quand)
@@ -230,6 +246,18 @@ func (a *App) AjouterRappel(quand, texte string) {
 
 func (a *App) SupprimerRappel(id string) {
 	a.envoyer(map[string]any{"name": "rappel_supprimer", "rappel": id})
+}
+
+// AjouterTacheAvecDate / DefinirDateTache : date facultative d'une
+// tâche (lot 18-4 A), anciens chemins inchangés.
+func (a *App) AjouterTacheAvecDate(texte, date string) {
+	a.envoyer(map[string]any{"name": "tache_ajouter", "texte": texte,
+		"date": date})
+}
+
+func (a *App) DefinirDateTache(id, date string) {
+	a.envoyer(map[string]any{"name": "tache_date", "tache": id,
+		"date": date})
 }
 
 // dernierAffiche (lot 16C) : date du dernier rappel montré, zéro si

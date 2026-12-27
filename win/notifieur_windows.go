@@ -77,6 +77,19 @@ func notifierToast(titre, corps, cible string) {
 // d'activation, sous HKCU) puis le callback de clic. Sans SetAppData,
 // Windows ne sait pas rappeler l'app : le clic sur la bulle ne fait rien et
 // le nom affiché peut être celui de PowerShell (repli de go-toast).
+// NotifierAlerte (lot 18-4 A) : bulle d'alerte agenda avec boutons
+// Ouvrir / Fait / Reporter (activation foreground, comme les plans PC).
+func (notifieurToast) NotifierAlerte(titre, corps, alerteID string) {
+	n := toast.Notification{
+		AppID: "MarexGen", Title: titre, Body: corps,
+		ActivationArguments: "agenda:ouvrir:" + alerteID,
+		Actions:             actionsAlerte(alerteID),
+	}
+	if err := n.Push(); err != nil {
+		log.Printf("bulle d'alerte : %v", err)
+	}
+}
+
 func poserClicBulle(afficher func(args string)) {
 	donnees := toast.AppData{AppID: "MarexGen", GUID: guidActivation}
 	if exe, err := os.Executable(); err == nil {

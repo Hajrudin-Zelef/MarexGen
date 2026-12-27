@@ -85,6 +85,24 @@ type Notifieur interface {
 // DefinirFocus : binding frontend — focus/blur de window.
 // ActionBulle : action d'un bouton de bulle (lot 16d, plans PC).
 func (a *App) ActionBulle(args string) bool {
+	// Lot 18-4 A : boutons Ouvrir / Fait / Reporter des alertes agenda.
+	if strings.HasPrefix(args, "agenda:") {
+		parties := strings.SplitN(args, ":", 3)
+		if len(parties) == 3 && a.rappels != nil {
+			action := parties[1]
+			if action == "reporter" {
+				// Reporter ouvre l'appli sur la bannière (choix 10 min,
+				// 1 h, demain matin) ; la fenêtre est déjà réaffichée.
+				if a.emetteur != nil {
+					a.emetteur.Emit("agenda:reporter", parties[2])
+				}
+				return true
+			}
+			a.AgendaAlerteAction(parties[2], action)
+			return true
+		}
+		return false
+	}
 	if a.actionBulle == nil {
 		return false
 	}
@@ -175,9 +193,20 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
 			a.notifieur.Notifier(titre, ligne)
 		}
+		// Lot 18-4 A : alerte téléphone « travail terminé » (case dans
+		// Réglages > Alertes, coupée par défaut, sans détail).
+		// Comme la bulle : seulement si l'utilisateur ne regarde pas.
+		if resume, _ := ev["resume_matin"].(bool); !resume &&
+			!a.fenetre.auPremierPlan() {
+			a.alerteTelephone(ntfyTravailTermine)
+		}
 	case "autorisation_demandee":
 		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
 			a.notifieur.Notifier("MarexGen attend ton accord", "")
+		}
+		// Lot 18-4 A : l'alerte prévient, l'accord se donne sur le PC.
+		if !a.fenetre.auPremierPlan() {
+			a.alerteTelephone(ntfyAccord)
 		}
 	}
 }

@@ -1,0 +1,194 @@
+/* Lot 18-4 A : agenda et notes — sobre, clair et sombre (variables du
+   thème), petite fenêtre et clavier. */
+
+.agenda-barre {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.agenda-barre button {
+  background: var(--surface);
+  color: var(--texte);
+  border: 1px solid var(--bordure);
+  border-radius: 6px;
+  padding: 3px 10px;
+}
+.agenda-barre button.actif {
+  background: var(--accent);
+  color: var(--accent-contraste);
+}
+.agenda-periode {
+  font-weight: 600;
+  margin: 0 6px;
+}
+.agenda-message,
+.agenda-annuler {
+  color: var(--texte-secondaire);
+  font-size: 0.9em;
+}
+.agenda-grille {
+  display: grid;
+  gap: 6px;
+}
+.agenda-grille.vue-semaine {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.agenda-grille.vue-mois {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.agenda-grille.vue-jour {
+  grid-template-columns: 1fr;
+}
+.agenda-jour {
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 6px;
+  min-height: 72px;
+  background: var(--surface-elevee);
+}
+.agenda-jour.aujourdhui {
+  border-color: var(--accent);
+}
+.agenda-jour.hors-mois {
+  opacity: 0.55;
+}
+.agenda-jour-entete {
+  background: transparent;
+  color: var(--texte);
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.85em;
+  text-transform: capitalize;
+  margin-bottom: 4px;
+}
+.agenda-jour ul,
+.agenda-liste ul,
+.notes-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.agenda-element {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.agenda-element-bouton {
+  border: 1px solid var(--bordure-fine);
+  flex: 1;
+  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: baseline;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: var(--surface);
+  color: var(--texte);
+  min-width: 0;
+}
+.agenda-element.en-retard .agenda-element-bouton {
+  outline: 1px solid var(--erreur);
+}
+.agenda-element.termine {
+  opacity: 0.6;
+}
+.agenda-heure {
+  font-weight: 600;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+.agenda-titre {
+  overflow-wrap: anywhere;
+}
+.agenda-client,
+.agenda-statut {
+  color: var(--texte-secondaire);
+  font-size: 0.85em;
+}
+.agenda-conflit {
+  color: var(--alerte);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.agenda-liste-ligne {
+  margin-bottom: 6px;
+}
+.agenda-liste-date {
+  font-weight: 600;
+  text-transform: capitalize;
+  font-size: 0.9em;
+}
+.agenda-formulaire,
+.notes-editeur {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  border-top: 1px solid var(--bordure);
+  padding-top: 10px;
+}
+.agenda-formulaire label,
+.notes-editeur label {
+  display: grid;
+  gap: 3px;
+  font-size: 0.9em;
+}
+.agenda-case {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+}
+.agenda-portee {
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  padding: 10px;
+  margin-top: 10px;
+  background: var(--surface-elevee);
+}
+.notes-liste li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+.notes-ligne {
+  flex: 1;
+  text-align: left;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: var(--surface);
+  color: var(--texte);
+  min-width: 0;
+}
+.notes-liste li.active .notes-ligne {
+  outline: 1px solid var(--accent);
+}
+.notes-titre {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.notes-etiquettes {
+  color: var(--texte-secondaire);
+  font-size: 0.85em;
+}
+.notes-apercu {
+  border: 1px solid var(--bordure-fine);
+  border-radius: 8px;
+  padding: 8px 12px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .agenda-grille.vue-semaine,
+  .agenda-grille.vue-mois {
+    grid-template-columns: 1fr;
+  }
+}

@@ -14,6 +14,9 @@ func (notifieurVide) NotifierCible(titre, corps, cible string) {}
 
 func (notifieurVide) NotifierPlan(titre, corps, actionArgs string) bool { return false }
 
+// NotifierAlerte (lot 18-4 A) : hors Windows, pas de bulle.
+func (notifieurVide) NotifierAlerte(titre, corps, alerteID string) {}
+
 func poserClicBulle(afficher func(args string)) {}
 
 // NotifierSilencieux (lot 16C) : hors Windows, pas de bulle — faux,

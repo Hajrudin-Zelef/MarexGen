@@ -953,6 +953,9 @@ _RE_SUPPRESSION_LISTE = re.compile(
     r"|suivi-supprimer|client-supprimer)\b"
     r"|tableur_service\.py[^\n]*\b(?:brouillon-supprimer|supprimer)\b"
     r"|rappels\.py[^\n]*\bsupprimer\b"
+    r"|(?:agenda|notes)\.py[^\n]*\b(?:supprimer|ecrire|restaurer"
+    r"|appliquer-proposition)\b"
+    r"|\bappliquer_proposition\b"
     r"|\b(?:document_supprimer|brouillon_supprimer|suivi_supprimer"
     r"|client_supprimer|commande_supprimer"
     r"|commande_brouillon_supprimer)\s*\()")

@@ -109,6 +109,25 @@ export interface RappelDu {
   manque?: boolean
 }
 
+// Lot 18-4 A : Réglages > Alertes (miroir de win/ntfy.go ; le jeton
+// n'est jamais rendu, seulement sa présence).
+export interface ReglagesAlertes {
+  ntfy_actif: boolean
+  ntfy_serveur: string
+  ntfy_canal: string
+  ntfy_avec_titre: boolean
+  types: Record<string, boolean>
+  rappels_defaut: Array<{ genre?: string; heure?: string; minutes?: number }>
+  auto_devis?: boolean
+  auto_travail?: boolean
+  auto_certification?: boolean
+  programmation_ok: boolean
+  programmation_verifiee: boolean
+  jeton_present?: boolean
+  avertissement?: string
+  jeton?: string
+}
+
 export interface Reponse {
   nom: string
   message?: string
@@ -240,6 +259,8 @@ interface AppWails {
   CompterMemos(id: string): Promise<void>
   ListerTaches(): Promise<void>
   AjouterTache(texte: string): Promise<void>
+  AjouterTacheAvecDate(texte: string, date: string): Promise<void>
+  DefinirDateTache(id: string, date: string): Promise<void>
   BasculerTache(id: string): Promise<void>
   SupprimerTache(id: string): Promise<void>
   LancerResumeMatin(): Promise<void>
@@ -335,6 +356,16 @@ interface AppWails {
   DocumentsExporterModeles(): Promise<Record<string, any>>
   // Lot 18-2 B : volet Tableur (relais allowlisté + sélecteur Windows).
   TableurOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
+  // Lot 18-4 A : agenda, notes, carte de SAM, alertes (ntfy).
+  AgendaOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
+  NotesOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
+  AgendaProposition(numero: string): Promise<Record<string, any>>
+  AgendaPropositionAction(numero: string, action: string, corrections: Record<string, unknown>): Promise<Record<string, any>>
+  AgendaAlerteAction(id: string, action: string): Promise<void>
+  AgendaEtat(): Promise<{ retards: number; alertes: unknown[] }>
+  AlertesReglages(): Promise<ReglagesAlertes>
+  AlertesDefinirReglages(r: ReglagesAlertes): Promise<Record<string, any>>
+  AlertesTester(): Promise<Record<string, any>>
   TableurOuvrirPC(): Promise<Record<string, any>>
   IconeFichier(extension: string, taille: number): Promise<string>
   quitter(): void
@@ -515,6 +546,8 @@ export const app: AppWails = {
   CompterMemos: (id) => bindings().CompterMemos(id),
   ListerTaches: () => bindings().ListerTaches(),
   AjouterTache: (texte) => bindings().AjouterTache(texte),
+  AjouterTacheAvecDate: (texte, date) => bindings().AjouterTacheAvecDate(texte, date),
+  DefinirDateTache: (id, date) => bindings().DefinirDateTache(id, date),
   BasculerTache: (id) => bindings().BasculerTache(id),
   SupprimerTache: (id) => bindings().SupprimerTache(id),
   LancerResumeMatin: () => bindings().LancerResumeMatin(),
@@ -837,6 +870,66 @@ export const app: AppWails = {
       return (await bindings().OfficeOuvrir(chemin)) ?? { erreur: 'Ouverture impossible.' }
     } catch {
       return { erreur: "Ouverture impossible hors de l'application de bureau." }
+    }
+  },
+  AgendaOutil: async (commande, donnees) => {
+    try {
+      return (await bindings().AgendaOutil(commande, donnees)) ?? { erreur: 'Agenda indisponible.' }
+    } catch {
+      return { erreur: "Agenda indisponible hors de l'application de bureau." }
+    }
+  },
+  NotesOutil: async (commande, donnees) => {
+    try {
+      return (await bindings().NotesOutil(commande, donnees)) ?? { erreur: 'Notes indisponibles.' }
+    } catch {
+      return { erreur: "Notes indisponibles hors de l'application de bureau." }
+    }
+  },
+  AgendaProposition: async (numero) => {
+    try {
+      return (await bindings().AgendaProposition(numero)) ?? { erreur: 'Proposition introuvable.' }
+    } catch {
+      return { erreur: "Proposition illisible hors de l'application de bureau." }
+    }
+  },
+  AgendaPropositionAction: async (numero, action, corrections) => {
+    try {
+      return (await bindings().AgendaPropositionAction(numero, action, corrections)) ?? { erreur: 'Action impossible.' }
+    } catch {
+      return { erreur: "Action impossible hors de l'application de bureau." }
+    }
+  },
+  AgendaAlerteAction: async (id, action) => {
+    try {
+      await bindings().AgendaAlerteAction(id, action)
+    } catch { /* hors Wails : rien */ }
+  },
+  AgendaEtat: () => bindings().AgendaEtat(),
+  AlertesReglages: async () => {
+    try {
+      return await bindings().AlertesReglages()
+    } catch {
+      return {
+        ntfy_actif: false, ntfy_serveur: '', ntfy_canal: '',
+        ntfy_avec_titre: false, types: {},
+        rappels_defaut: [{ genre: 'veille', heure: '18:00' }, { minutes: 60 }],
+        programmation_ok: false, programmation_verifiee: false,
+      }
+    }
+  },
+  AlertesDefinirReglages: async (r) => {
+    try {
+      return (await bindings().AlertesDefinirReglages(r)) ?? { erreur: 'Réglages non enregistrés.' }
+    } catch {
+      return { erreur: "Réglages indisponibles hors de l'application de bureau." }
+    }
+  },
+  AlertesTester: async () => {
+    try {
+      return (await bindings().AlertesTester()) ?? { erreur: 'Test impossible.' }
+    } catch {
+      return { erreur: "Test impossible hors de l'application de bureau." }
     }
   },
   FileeVerifier: async () => {

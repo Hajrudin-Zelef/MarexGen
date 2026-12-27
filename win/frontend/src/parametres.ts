@@ -324,6 +324,7 @@ export type SectionParametres =
   | 'actualites'
   | 'monpc'
   | 'presence'
+  | 'alertes'
   | 'dictee'
   | 'api'
   | 'competences'

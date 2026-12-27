@@ -107,6 +107,21 @@ vi.mock('./wails', () => ({
     OuvrirReglagesVocaux: vi.fn(async () => ({ valeur: 'ms-settings:speech' })),
     RappelsManques: vi.fn(),
     ListerRappels: vi.fn(),
+    AgendaOutil: vi.fn(async () => ({ occurrences: [], clients: [], documents: [] })),
+    NotesOutil: vi.fn(async () => ({ notes: [] })),
+    AgendaProposition: vi.fn(async () => ({ erreur: 'introuvable' })),
+    AgendaPropositionAction: vi.fn(async () => ({ ok: true })),
+    AgendaAlerteAction: vi.fn(async () => ({ ok: true })),
+    AjouterTacheAvecDate: vi.fn(),
+    DefinirDateTache: vi.fn(),
+    AlertesReglages: vi.fn(async () => ({
+      ntfy_actif: false, ntfy_serveur: '', ntfy_canal: '', ntfy_avec_titre: false,
+      types: {}, rappels_defaut: [], auto_devis: true, auto_travail: true,
+      auto_certification: true, programmation_ok: false,
+      programmation_verifiee: false, jeton_present: false,
+    })),
+    AlertesDefinirReglages: vi.fn(async (r: unknown) => ({ reglages: r })),
+    AlertesTester: vi.fn(async () => ({ ok: true })),
     AjouterRappel: vi.fn(),
     SupprimerRappel: vi.fn(),
     Raccourci: vi.fn(),
@@ -6064,12 +6079,14 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
     }
     expect(localStorage.getItem('marexgen:onglet-documents')).toBe('tableur')
 
-    // Agenda : Tâches / Rappels (aucun onglet vide)
+    // Agenda : Agenda / Tâches / Rappels / Notes (lot 18-4 A)
     fireEvent.click(within(nav).getByRole('button', { name: 'Agenda' }))
     const agenda = await screen.findByRole('dialog', { name: 'Agenda' })
     expect(within(agenda).getAllByRole('tab').map((t) => t.textContent)).toEqual([
+      'Agenda',
       'Tâches',
       'Rappels',
+      'Notes',
     ])
     fireEvent.click(within(agenda).getByRole('tab', { name: 'Rappels' }))
     expect(within(agenda).getByRole('tab', { name: 'Rappels' }).getAttribute('aria-selected')).toBe('true')

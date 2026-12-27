@@ -121,7 +121,8 @@ def _ligne_disque(d):
     return ligne
 
 
-def construire_message(maintenant, taches, dossier_app, rappels=None):
+def construire_message(maintenant, taches, dossier_app, rappels=None,
+                       point_agenda=None):
     """Message du tour « résumé du matin » (en français, données incluses)."""
     systeme = os.path.join(dossier_app, "systeme")
     hier = jour_de(maintenant - timedelta(days=1))
@@ -131,7 +132,8 @@ def construire_message(maintenant, taches, dossier_app, rappels=None):
         "1) mes tâches à faire, les plus importantes d'abord ; "
         "2) le travail qui n'est peut-être pas fini d'après les fenêtres d'hier "
         "(dis bien que c'est une supposition) ; "
-        "3) les alertes et l'état du PC ; 4) les rappels du jour ; "
+        "3) les alertes et l'état du PC ; 4) les rendez-vous du jour, "
+        "les retards et les échéances de la semaine ; "
         "5) une priorité conseillée pour la journée. "
         "Réponds seulement avec les données ci-dessous : n'exécute aucun code, ne lance "
         "aucune commande, ne modifie rien. Si une rubrique est vide, dis-le en une ligne.",
@@ -149,6 +151,14 @@ def construire_message(maintenant, taches, dossier_app, rappels=None):
     parties += [f"- {l}" for l in etat_pc(systeme)] or ["(pas de relevé)"]
     parties += ["", "RAPPELS DU JOUR :"]
     parties += [f"- {r}" for r in (rappels or [])] or ["(aucun)"]
+    # Lot 18-4 A : point du matin de l'agenda, dans le même résumé.
+    point = point_agenda or {}
+    parties += ["", "RENDEZ-VOUS DU JOUR :"]
+    parties += [f"- {r}" for r in point.get("jour") or []] or ["(aucun)"]
+    parties += ["", "EN RETARD :"]
+    parties += [f"- {r}" for r in point.get("retards") or []] or ["(aucun)"]
+    parties += ["", "ÉCHÉANCES DE LA SEMAINE :"]
+    parties += [f"- {r}" for r in point.get("semaine") or []] or ["(aucune)"]
     return "\n".join(parties)
 
 

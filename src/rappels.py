@@ -1,15 +1,13 @@
-"""Rappels de l'utilisateur (lot 12) : ``<données>/rappels.json``.
+"""Rappels de l'utilisateur (lot 12, repris par l'agenda au lot 18-4 A).
 
-L'agent ajoute un rappel quand l'utilisateur le demande (« rappelle-moi … à 15 h »)
-avec la ligne de commande ; l'app Go lit ce fichier et affiche une bulle
-Windows à l'heure dite (et liste au démarrage les rappels manqués pendant
-que le PC était éteint). Go ne modifie JAMAIS rappels.json : il note les
-rappels déjà affichés dans ``rappels-faits.json``.
-
-Le pont (panneau Rappels) et la ligne de commande de l'agent (autre
-processus) écrivent le même fichier : chaque écriture lit-modifie-écrit
-sous un verrou de fichier (``rappels.json.lock``) puis remplace le fichier
-d'un coup (``os.replace``).
+Depuis le lot 18-4 A, un rappel est une échéance de l'agenda
+(``<données>/agenda/agenda.json``, origine « rappel ») ; les anciens
+rappels de ``rappels.json`` y sont repris sans perte, avec sauvegarde
+(``agenda/sauvegarde-anciens/``). Cette classe garde l'ancienne API :
+panneau Rappels, ligne de commande de l'agent et résumé du matin
+marchent comme avant. La surveillance reste ``win/rappels.go`` (un seul
+moteur) ; les rappels déjà affichés sont notés dans
+``rappels-faits.json`` / ``agenda/agenda-faits.json``.
 
     python rappels.py ajouter "2026-12-23 15:00" "Appeler le client" [--dossier D]
     python rappels.py lister [--dossier D]
@@ -184,37 +182,82 @@ class Rappels:
             self._ecrire(rappels)
             return resultat
 
-    # ── API ──
+    # ── API (lot 18-4 A : adossée à l'agenda) ──
+    def _agenda(self):
+        import agenda as module_agenda
+        magasin = module_agenda.Agenda(self.dossier)
+        magasin.reprendre_anciens()
+        return magasin
+
+    def _faits_agenda(self):
+        chemin = os.path.join(self.dossier, "agenda", "agenda-faits.json")
+        try:
+            with open(chemin, encoding="utf-8") as f:
+                faits = json.load(f)
+            return set(faits) if isinstance(faits, list) else set()
+        except (OSError, ValueError):
+            return set()
+
     def lister(self):
         """Tous les rappels triés par date, avec ``fait`` (bulle déjà
-        affichée par l'app)."""
+        affichée par l'app). Anciens rappels pas encore repris inclus."""
         faits = self._faits()
-        rappels = sorted(self._lire(), key=lambda r: r["quand"])
-        return [dict(r, fait=r["id"] in faits) for r in rappels]
+        faits_agenda = self._faits_agenda()
+        agenda = self._agenda()
+        rappels = []
+        vus = agenda.rappels_repris()
+        for e in agenda.elements():
+            if e.get("origine") not in ("rappel", "ancien-rappel"):
+                continue
+            if e.get("repetition"):
+                continue
+            fait = e["statut"] == "fait" or e["id"] in faits or any(
+                f.startswith(e["id"] + "|") for f in faits_agenda)
+            rappels.append({"id": e["id"], "quand": e["debut"],
+                            "texte": e["titre"], "fait": fait})
+            vus.add(e["id"].removeprefix("ancien-rappel-"))
+        for r in self._lire():  # legacy pas encore repris (ou réapparu)
+            if r["id"] not in vus:
+                rappels.append(dict(r, fait=r["id"] in faits))
+        rappels.sort(key=lambda r: r["quand"])
+        return rappels
 
     def ajouter(self, quand, texte, maintenant=None):
         maintenant = maintenant or maintenant_local()
         if not isinstance(quand, datetime):
             quand = lire_quand(quand, maintenant)
+        elif quand <= maintenant:
+            raise ErreurRappel(
+                f"l'heure {quand.strftime('%d/%m/%Y %H:%M')} est déjà passée")
         texte = nettoyer_texte(texte)
-        rappel = {"id": secrets.token_hex(4), "quand": quand.isoformat(timespec="seconds"),
-                  "texte": texte}
-
-        def changement(rappels):
-            if len(rappels) >= RAPPELS_MAX:
-                raise ErreurRappel(f"trop de rappels ({RAPPELS_MAX} au plus)")
-            rappels.append(rappel)
-            return rappel
-        return self._modifier(changement, maintenant)
+        with verrou_fichier(self.chemin):
+            agenda = self._agenda()
+            if len(agenda.elements()) >= 5000:
+                raise ErreurRappel("trop de rappels (5000 au plus)")
+            element = agenda.ecrire({
+                "genre": "echeance", "titre": texte,
+                "debut": quand.isoformat(timespec="seconds"),
+                "duree_minutes": 0, "rappels": [{"minutes": 0}],
+                "origine": "rappel",
+            })
+        return {"id": element["id"], "quand": element["debut"],
+                "texte": element["titre"]}
 
     def supprimer(self, rid):
-        def changement(rappels):
-            avant = len(rappels)
-            rappels[:] = [r for r in rappels if r["id"] != rid]
-            if len(rappels) == avant:
+        with verrou_fichier(self.chemin):
+            agenda = self._agenda()
+            if any(e["id"] == rid and e.get("origine") in (
+                    "rappel", "ancien-rappel") for e in agenda.elements()):
+                agenda.supprimer(rid)
+                return True
+            # Ancien rappel pas encore repris : retrait du fichier legacy
+            # (déjà sous le verrou de rappels.json).
+            rappels = self._lire()
+            restants = [r for r in rappels if r["id"] != rid]
+            if len(restants) == len(rappels):
                 raise ErreurRappel("rappel inconnu")
+            self._ecrire(restants)
             return True
-        return self._modifier(changement)
 
     def du_jour(self, maintenant):
         """« HH:MM texte » des rappels du jour (résumé du matin)."""
