@@ -33,7 +33,7 @@ enregistrer, fermer) pour ajouter ceux du 18-3 B sans toucher au chat
 ni aux consignes de SAM.
 
 Ne jamais abîmer un fichier : travail sur une copie, résultat
-« nom_modifié.ext » à côté de l'original (jamais par-dessus un fichier
+« nom_modifié.ext » dans data/fichiers (jamais par-dessus un fichier
 existant), relecture et comparaison avant de rendre (le changement est
 là, aucun compteur n'a baissé sans demande), sinon le résultat est jeté
 et l'utilisateur prévenu. Remplacer l'original seulement si demandé,
@@ -198,12 +198,6 @@ def _lire_octets(chemin, pour_modifier=False):
         # lettres selon la longueur du nom.
         ouvert = any(os.path.exists(os.path.join(dossier, "~$" + nom[n:]))
                      for n in range(3) if nom[n:])
-        if not ouvert and os.name == "nt":
-            try:
-                with open(chemin, "r+b"):
-                    pass
-            except PermissionError:
-                ouvert = True
         if ouvert:
             raise Erreur("fichier ouvert ailleurs : ferme-le dans son "
                          "logiciel, puis redemande-moi.")
@@ -2894,7 +2888,7 @@ def _preparer(demande, executer=True):
     if demande["remplacer_original"] \
             and demande["_ext_sortie"] != _extension(chemin):
         raise Erreur("le résultat change de format : je te rends un "
-                     "nouveau fichier à côté, l'original reste")
+                     "nouveau fichier, l'original reste")
     autres = []
     for autre in demande.get("fichiers") or []:
         _, octets_autre = _lire_octets(autre, pour_modifier=False)
@@ -3113,47 +3107,40 @@ def _raison_refus(erreur):
 
 
 def _publier_copie(chemin_original, ext_sortie, octets):
-    """« nom_modifié.ext » à côté de l'original, jamais par-dessus un
-    fichier existant. Dossier non inscriptible : dossier de MarexGen."""
-    dossier, nom = os.path.split(chemin_original)
-    tige = os.path.splitext(nom)[0]
-    dossiers = [dossier, os.path.join(dossier_donnees(), "fichiers")]
-    refus = ""
-    for rang, cible_dossier in enumerate(dossiers):
-        try:
-            os.makedirs(cible_dossier, exist_ok=True)
-        except OSError:
-            continue
-        n = 1
+    """« nom_modifié.ext » dans le dossier de MarexGen (data/fichiers),
+    jamais par-dessus un fichier existant. Rien n'est écrit dans Documents
+    ou Bureau : Windows les protège contre les programmes comme Python."""
+    dossier = os.path.join(dossier_donnees(), "fichiers")
+    tige = os.path.splitext(os.path.basename(chemin_original))[0]
+    candidat, n = "", 1
+    try:
+        os.makedirs(dossier, exist_ok=True)
         while True:
             suffixe = "_modifié" if n == 1 else f"_modifié_{n}"
-            candidat = os.path.join(cible_dossier,
-                                    f"{tige}{suffixe}.{ext_sortie}")
-            candidat = _chemin_sur(candidat)
+            candidat = _chemin_sur(os.path.join(
+                dossier, f"{tige}{suffixe}.{ext_sortie}"))
             try:
                 fd = os.open(candidat, os.O_CREAT | os.O_EXCL | os.O_WRONLY,
                              0o644)
+                break
             except FileExistsError:
                 n += 1
-                continue
-            except OSError as e:    # dossier non inscriptible : suivant
-                refus = refus or _raison_refus(e)
-                break
-            try:
-                with os.fdopen(fd, "wb") as f:
-                    f.write(octets)
-                    f.flush()
-                    os.fsync(f.fileno())
-            except OSError as e:
-                refus = refus or _raison_refus(e)
-                try:
-                    os.unlink(candidat)
-                except OSError:
-                    pass
-                break
-            return candidat, refus
-    raise Erreur("impossible d'écrire le fichier modifié (dossiers non "
-                 "inscriptibles) : ton fichier n'a pas bougé")
+    except OSError as e:
+        raise Erreur("impossible d'écrire dans le dossier de MarexGen "
+                     f"({_raison_refus(e)}) : ton fichier n'a pas bougé")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(octets)
+            f.flush()
+            os.fsync(f.fileno())
+    except OSError as e:
+        try:
+            os.unlink(candidat)
+        except OSError:
+            pass
+        raise Erreur("copie impossible à écrire "
+                     f"({_raison_refus(e)}) : ton fichier n'a pas bougé")
+    return candidat
 
 
 def _sauvegarder_original(chemin, octets):
@@ -3220,13 +3207,18 @@ def modifier(brut):
                      "Godmode. Rien n'est écrit.")
     _verifier(preparation, demande)
     nouveaux = preparation["nouveaux"]
-    notes = []
     sauvegarde = None
     if demande["remplacer_original"]:
         sauvegarde = _sauvegarder_original(preparation["chemin"],
                                            preparation["octets"])
         dossier = os.path.dirname(preparation["chemin"]) or "."
-        fd, tmp = tempfile.mkstemp(prefix=".marexgen-office-", dir=dossier)
+        try:
+            fd, tmp = tempfile.mkstemp(prefix=".marexgen-office-", dir=dossier)
+        except OSError as e:
+            raise Erreur("Windows protège ce dossier : je ne peux pas "
+                         "remplacer l'original, il n'a pas bougé "
+                         f"({_raison_refus(e)}). Redemande sans remplacer : "
+                         "je te rends une copie")
         try:
             with os.fdopen(fd, "wb") as f:
                 f.write(nouveaux)
@@ -3238,9 +3230,9 @@ def modifier(brut):
                     break
                 except PermissionError:
                     if essai == 19:
-                        raise Erreur("fichier ouvert ailleurs : ferme-le, "
-                                     "puis redemande-moi. L'original n'a "
-                                     "pas bougé")
+                        raise Erreur("fichier ouvert ailleurs, ou dossier "
+                                     "protégé par Windows : l'original "
+                                     "n'a pas bougé")
                     time.sleep(0.05)
         finally:
             try:
@@ -3252,12 +3244,8 @@ def modifier(brut):
                   f"({len(preparation['changements'])} changement(s)) ; "
                   "une sauvegarde de l'ancien est gardée.")
     else:
-        resultat, refus = _publier_copie(
+        resultat = _publier_copie(
             preparation["chemin"], demande["_ext_sortie"], nouveaux)
-        if refus:
-            notes.append("Windows a refusé la copie à côté de l'original "
-                         f"({refus}) : le résultat est dans "
-                         f"{os.path.dirname(resultat)}.")
         phrase = (f"J'ai créé {os.path.basename(resultat)} "
                   f"({len(preparation['changements'])} changement(s)) ; "
                   "ton fichier d'origine n'a pas bougé.")
@@ -3269,8 +3257,6 @@ def modifier(brut):
                         + " :::"}
     if sauvegarde:
         reponse["sauvegarde"] = sauvegarde
-    if notes:
-        reponse["notes"] = notes
     return reponse
 
 

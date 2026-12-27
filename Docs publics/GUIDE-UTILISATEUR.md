@@ -807,7 +807,8 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   dans ce contrat », « ajoute une ligne à ce tableau », « fusionne ces
   trois PDF »). SAM te montre d'abord ce qui va changer, avant et après :
   clique **Modifier** ou **Annuler**. Il travaille toujours sur une
-  copie (`nom_modifié`) et vérifie le résultat avant de te le rendre ;
+  copie (`nom_modifié`), rangée dans le dossier `data/fichiers` de
+  MarexGen (bouton **Ouvrir le dossier**), et vérifie le résultat ;
   ton fichier d'origine ne bouge pas, sauf si tu demandes de le
   remplacer (une sauvegarde est alors gardée). Si le résultat ne te
   convient pas, dis « Annule » : la copie part à la corbeille. Les

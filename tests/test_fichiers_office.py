@@ -513,13 +513,14 @@ def test_remplacer_sans_carte_refuse_avec_carte_sauvegarde(tmp_path, donnees):
 def test_copie_jamais_par_dessus_et_annuler(tmp_path, donnees):
     fichier = tmp_path / "note.txt"
     fichier.write_text("2026\n", encoding="utf-8")
-    (tmp_path / "note_modifié.txt").write_text("déjà là\n", encoding="utf-8")
+    (donnees / "fichiers").mkdir(parents=True, exist_ok=True)
+    (donnees / "fichiers" / "note_modifié.txt").write_text("déjà là\n", encoding="utf-8")
     resultat, _ = appliquer(donnees, {
         "fichier": str(fichier),
         "actions": [{"type": "remplacer_texte", "avant": "2026",
                      "apres": "2027"}]})
     assert Path(resultat["chemin"]).name == "note_modifié_2.txt"
-    assert (tmp_path / "note_modifié.txt").read_text(
+    assert (donnees / "fichiers" / "note_modifié.txt").read_text(
         encoding="utf-8") == "déjà là\n"
     # Annuler : corbeille, accord de suppression obligatoire.
     with pytest.raises(fo.Erreur, match="accord manquant"):
@@ -679,6 +680,9 @@ def test_modifier_avec_le_seul_numero(donnees, tmp_path):
     accorder(donnees, proposition)
     r = fo.modifier({"proposition": proposition["proposition"]})
     assert Path(r["chemin"]).read_text(encoding="utf-8") == "an 2027"
+    # Rien à côté de l'original : tout reste dans le dossier de MarexGen.
+    assert Path(r["chemin"]).parent == donnees / "fichiers"
+    assert not list(tmp_path.glob("*_modifié*"))
     assert fichier.read_text(encoding="utf-8") == "an 2026"
 
 
