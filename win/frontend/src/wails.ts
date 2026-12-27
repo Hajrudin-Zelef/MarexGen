@@ -316,6 +316,11 @@ interface AppWails {
   // Lot 18-2 : volet Documents, suivi, nos produits (relais allowlisté).
   DocumentsOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
   DocumentsImporterSuivi(): Promise<Record<string, any>>
+  // Lot 18-3 A : Microsoft Office (Réglages > Documents) et accord de la
+  // carte « Modifier ce fichier ? » (aucun chemin venu du frontend).
+  OfficeVerifier(): Promise<Record<string, any>>
+  OfficeProposition(proposition: string): Promise<Record<string, any>>
+  OfficeAccord(proposition: string, hash: string): Promise<Record<string, any>>
   // Lot 18-1 B : éditeur de modèles (sélecteurs Windows, aucun chemin
   // venu du frontend ; le reste passe par DocumentsOutil modeles-*).
   DocumentsChoisirLogoModele(): Promise<Record<string, any>>
@@ -783,6 +788,27 @@ export const app: AppWails = {
       return (await bindings().DocumentsOutil(commande, donnees)) ?? { erreur: 'Documents indisponibles.' }
     } catch {
       return { erreur: "Documents indisponibles hors de l'application de bureau." }
+    }
+  },
+  OfficeVerifier: async () => {
+    try {
+      return (await bindings().OfficeVerifier()) ?? { erreur: 'Vérification impossible.' }
+    } catch {
+      return { erreur: "Vérification impossible hors de l'application de bureau." }
+    }
+  },
+  OfficeProposition: async (proposition) => {
+    try {
+      return (await bindings().OfficeProposition(proposition)) ?? { erreur: 'Proposition introuvable.' }
+    } catch {
+      return { erreur: "Proposition illisible hors de l'application de bureau." }
+    }
+  },
+  OfficeAccord: async (proposition, hash) => {
+    try {
+      return (await bindings().OfficeAccord(proposition, hash)) ?? { erreur: 'Accord impossible à noter.' }
+    } catch {
+      return { erreur: "Accord impossible hors de l'application de bureau." }
     }
   },
   DocumentsImporterSuivi: async () => {

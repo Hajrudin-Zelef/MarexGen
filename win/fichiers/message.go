@@ -48,6 +48,7 @@ var reCheminCarte = regexp.MustCompile(`"chemin"\s*:\s*"([^"]*)"`)
 var reTypeFichier = regexp.MustCompile(`"type"\s*:\s*"fichier"`)
 var reTypeVoix = regexp.MustCompile(`"type"\s*:\s*"voix"`)
 var reTypeDocument = regexp.MustCompile(`"type"\s*:\s*"document"`)
+var reTypeFichierModifie = regexp.MustCompile(`"type"\s*:\s*"fichier-modifie"`)
 var rePdfCarte = regexp.MustCompile(`"pdf"\s*:\s*"([^"]*)"`)
 var reWordCarte = regexp.MustCompile(`"word"\s*:\s*"([^"]*)"`)
 var reExcelCarte = regexp.MustCompile(`"excel"\s*:\s*"([^"]*)"`)
@@ -67,6 +68,18 @@ func cheminsCarteDocument(source string) []string {
 	return chemins
 }
 
+// cheminCarteModifie : lot 18-3 A, carte {"type":"fichier-modifie",
+// "chemin":…} (fichier modifié par SAM, boutons Lire/Ouvrir/dossier).
+func cheminCarteModifie(source string) string {
+	if !reTypeFichierModifie.MatchString(source) {
+		return ""
+	}
+	if m := reCheminCarte.FindStringSubmatch(source); m != nil {
+		return strings.ReplaceAll(m[1], `\\`, `\`)
+	}
+	return ""
+}
+
 // cheminCarteFichier : répare le seul champ chemin (barres obliques inverses
 // de Windows) d'une carte {"type":"fichier","chemin":"…"}.
 func cheminCarteFichier(source string) string {
@@ -84,6 +97,11 @@ func ExtraireCartesFichier(contenu string) []string {
 	vus := map[string]bool{}
 	for _, m := range reCarte.FindAllStringSubmatch(contenu, -1) {
 		trouves := cheminsCarteDocument(m[1])
+		if len(trouves) == 0 {
+			if chemin := cheminCarteModifie(m[1]); chemin != "" {
+				trouves = []string{chemin}
+			}
+		}
 		if len(trouves) == 0 {
 			if chemin := cheminCarteFichier(m[1]); chemin != "" {
 				trouves = []string{chemin}

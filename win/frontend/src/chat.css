@@ -3223,6 +3223,36 @@
 }
 .carte-document-titre { display: flex; align-items: center; gap: 9px; min-width: 0; }
 .carte-document-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* lot 18-3 A : carte « Modifier ce fichier ? » (avant/après) */
+.carte-modification {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  background: var(--surface-elevee);
+  padding: 9px 11px;
+  max-width: 520px;
+  color: var(--texte);
+}
+.carte-modification-titre { font-weight: 700; overflow-wrap: anywhere; }
+.carte-modification-liste {
+  margin: 0;
+  padding-left: 18px;
+  max-height: 220px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.carte-modification-avant { color: var(--texte-secondaire, var(--texte)); text-decoration: line-through; }
+.carte-modification-apres { font-weight: 600; }
+.carte-modification-note { margin: 0; overflow-wrap: anywhere; }
+.carte-modification-principal {
+  color: var(--accent-contraste);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
 .apercu-pdf-barre {
   display: flex;
   align-items: center;

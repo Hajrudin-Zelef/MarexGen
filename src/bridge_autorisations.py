@@ -139,6 +139,59 @@ def _verdict_tableur(texte):
                           _TABLEUR_LECTURE)
 
 
+# Lot 18-3 A : src/fichiers_office.py — inspecter, lire, proposer et
+# office lisent (proposer n'écrit rien) ; modifier et annuler écrivent.
+_RE_OFFICE_PY = re.compile(r"(?<![\w-])fichiers_office\.py\b", re.IGNORECASE)
+_RE_OFFICE_SHELL = re.compile(r"""(?<![\w-])fichiers_office\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_OFFICE_LECTURE = {"inspecter", "lire", "proposer", "office"}
+
+
+def _verdict_office(texte):
+    return _verdict_outil(texte, _RE_OFFICE_PY, _RE_OFFICE_SHELL,
+                          _OFFICE_LECTURE)
+
+
+_RE_PROPOSITION_OFFICE = re.compile(
+    r"""["']proposition["']\s*:\s*["']([0-9a-f]{16})["']""")
+_RE_HASH_OFFICE = re.compile(
+    r"""["']hash["']\s*:\s*["']([0-9a-f]{64})["']""")
+
+
+def proposition_office(code):
+    """(proposition, hash) d'un bloc qui ne fait QUE fichiers_office.py
+    modifier (forme prescrite par la consigne), sinon ("", ""). La carte
+    « Modifier ce fichier ? » déjà acceptée vaut accord : le pont laisse
+    passer sans deuxième volet, et le backend exige la preuve."""
+    if not code or not _RE_OFFICE_PY.search(code):
+        return "", ""
+    if _verdict_office(code) is not True:
+        return "", ""
+    # Rien d'autre dans le bloc : pas d'écriture, pas de suppression,
+    # pas d'autre outil.
+    if re.search(r"\b(open|os\.|shutil|pathlib|remove|unlink|rename|"
+                 r"replace|write|system|popen|eval|exec)\b", code):
+        return "", ""
+    m = _RE_PROPOSITION_OFFICE.search(code)
+    if not m:
+        return "", ""
+    # Un seul lancement, et seulement les modules de la forme prescrite.
+    if len(re.findall(r"\bsubprocess\s*\.", code)) != 1 or re.search(
+            r"(?m)^\s*[!%]|__import__|importlib|getattr", code):
+        return "", ""
+    for ligne in re.findall(r"(?m)(?:^|;)\s*(?:import|from)\s+([^\n;]+)", code):
+        if not re.fullmatch(r"(?:json|subprocess|sys)"
+                            r"(?:\s*,\s*(?:json|subprocess|sys))*\s*(?:#.*)?",
+                            ligne.strip()):
+            return "", ""
+    # Même bloc, mais « modifier » lu comme « proposer » (lecture seule) :
+    # s'il reste quoi que ce soit de sensible, la carte ne suffit pas.
+    if analyser_action_sensible(re.sub(
+            r"""(["'])modifier\1""", '"proposer"', code), "python")[0]:
+        return "", ""
+    h = _RE_HASH_OFFICE.search(code)
+    return m.group(1), h.group(1) if h else ""
+
+
 def _verdict_outil(texte, re_py, re_shell, lectures):
     """None : outil absent ; True : écriture ou incertain ; False : que des lectures."""
     if not re_py.search(texte):
@@ -794,7 +847,7 @@ def _sans_arguments_outils(texte):
     debuts = [0]
     for ligne in lignes:
         debuts.append(debuts[-1] + len(ligne))
-    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE | _TABLEUR_LECTURE
+    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE | _TABLEUR_LECTURE | _OFFICE_LECTURE
     zones = set()
     for n in ast.walk(arbre):
         if not isinstance(n, (ast.List, ast.Tuple)):
@@ -822,7 +875,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:
@@ -879,6 +932,17 @@ RAISON_SIGNATURE = "signature ou cachet sur un document"
 # Le backend exige en plus la preuve écrite par le pont après la carte
 # (suppression.py) : une forme de code non reconnue ici ne supprime rien.
 RAISON_SUPPRESSION_LISTE = "suppression dans les listes"
+# Lot 18-3 A : modifier un fichier de l'utilisateur (Word, Excel,
+# PowerPoint, PDF, texte) passe par la carte « Modifier ce fichier ? »
+# (avant/après). Sans la preuve de cette carte, le volet d'accord
+# s'ouvre toujours, Godmode compris ; avec elle, pas de deuxième demande
+# (voir proposition_office et la garde du pont). « Annuler » (corbeille
+# du fichier modifié) suit la règle des suppressions.
+RAISON_MODIFICATION_FICHIER = "modification d'un fichier"
+_RE_MODIFICATION_FICHIER = re.compile(
+    r"fichiers_office\.py[^\n]*\bmodifier\b")
+_RE_ANNULATION_FICHIER = re.compile(
+    r"fichiers_office\.py[^\n]*\bannuler\b")
 _RE_SUPPRESSION_LISTE = re.compile(
     r"(?:documents\.py[^\n]*\b(?:document-supprimer|brouillon-supprimer"
     r"|suivi-supprimer|client-supprimer)\b"
@@ -1729,11 +1793,19 @@ def analyser_action_sensible(code, langage=""):
         return RAISON_SIGNATURE, code.strip().splitlines()[0]
     # Lot 18-2 G : une suppression dans les listes ouvre toujours la
     # carte d'accord, Godmode compris.
-    if _RE_SUPPRESSION_LISTE.search(code):
+    if _RE_SUPPRESSION_LISTE.search(code) or _RE_ANNULATION_FICHIER.search(code):
         for ligne in code.splitlines():
-            if _RE_SUPPRESSION_LISTE.search(ligne):
+            if _RE_SUPPRESSION_LISTE.search(ligne) \
+                    or _RE_ANNULATION_FICHIER.search(ligne):
                 return RAISON_SUPPRESSION_LISTE, ligne.strip()[:200]
         return RAISON_SUPPRESSION_LISTE, code.strip().splitlines()[0]
+    # Lot 18-3 A : modifier un fichier sans la carte déjà acceptée =
+    # volet d'accord toujours, Godmode compris.
+    if _RE_MODIFICATION_FICHIER.search(code):
+        for ligne in code.splitlines():
+            if _RE_MODIFICATION_FICHIER.search(ligne):
+                return RAISON_MODIFICATION_FICHIER, ligne.strip()[:200]
+        return RAISON_MODIFICATION_FICHIER, code.strip().splitlines()[0]
     try:
         trouves = _analyser(code, (langage or "").strip().lower())
     except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre

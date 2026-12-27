@@ -16,10 +16,11 @@ import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/re
 import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
 import { masquerPropositionDocument } from '../documents'
 import { extraireChoix, masquerChoix } from '../choix'
-import { carteDocumentDe, carteFichierDe, carteFichierEnAttente, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
+import { carteDocumentDe, carteFichierDe, carteFichierEnAttente, carteFichierModifieDe, carteModifierFichierDe, carteYoutubeDe, estCarteVoix, estCarteYoutube, estImage, extraireBlocFichiers, type Fichier } from '../pieces'
 import { estMedia } from '../media'
 import CarteFichier from './CarteFichier'
 import CarteDocument from './CarteDocument'
+import { CarteFichierModifie, CarteModifierFichier } from './CarteModification'
 import CarteYoutube from './CarteYoutube'
 import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
@@ -254,6 +255,8 @@ interface SegmentsProps {
   vlcDispo?: boolean
   lectureAuto?: boolean
   compact?: boolean
+  // Lot 18-3 A : bouton Modifier de la carte « Modifier ce fichier ? ».
+  surChoix?: (texte: string) => void
 }
 
 const SegmentsAssistant = memo(function SegmentsAssistant({
@@ -267,6 +270,7 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
   vlcDispo = false,
   lectureAuto = false,
   compact = false,
+  surChoix,
 }: SegmentsProps) {
   return (
     <ContexteEcriture.Provider value={enEcriture}>
@@ -274,7 +278,23 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           estCarteVoix(segment.contenu) ? null :
-          carteDocumentDe(segment.contenu) ? (
+          carteModifierFichierDe(segment.contenu) ? (
+            <CarteModifierFichier
+              key={i}
+              source={segment.contenu}
+              surChoix={surChoix}
+            />
+          ) : carteFichierModifieDe(segment.contenu) ? (
+            <CarteFichierModifie
+              key={i}
+              source={segment.contenu}
+              enAttente={enEcriture || undefined}
+              fichiersConnus={fichiersConnus}
+              surApercuFichier={surApercuFichier}
+              surOuvrirAvec={surOuvrirAvec}
+              surAfficherDossier={surAfficherDossier}
+            />
+          ) : carteDocumentDe(segment.contenu) ? (
             <CarteDocument
               key={i}
               source={segment.contenu}
@@ -1080,6 +1100,7 @@ export default function Conversation({
               surAfficherDossier={surAfficherDossier}
               vlcDispo={vlcDispo}
               compact={compact}
+              surChoix={surChoix}
             />
           ))}
           <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
@@ -1112,6 +1133,7 @@ export default function Conversation({
             vlcDispo={vlcDispo}
             lectureAuto={lectureAuto && estDerniere && estDernierGroupe}
             compact={compact}
+            surChoix={surChoix}
           />
         ))}
         {rangeePresente && (

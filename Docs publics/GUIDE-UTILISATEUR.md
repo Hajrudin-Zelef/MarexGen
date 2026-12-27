@@ -802,3 +802,16 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   Une formule avec référence de colonne entière (A:A) ouverte depuis
   un .xlsx est conservée telle quelle avec sa dernière valeur et un
   avertissement, jamais perdue ni mise à 0.
+- **Modifier tes fichiers** : donne un fichier Word, Excel, PowerPoint,
+  PDF ou texte à SAM et dis ce que tu veux (« remplace 2026 par 2027
+  dans ce contrat », « ajoute une ligne à ce tableau », « fusionne ces
+  trois PDF »). SAM te montre d'abord ce qui va changer, avant et après :
+  clique **Modifier** ou **Annuler**. Il travaille toujours sur une
+  copie (`nom_modifié`) et vérifie le résultat avant de te le rendre ;
+  ton fichier d'origine ne bouge pas, sauf si tu demandes de le
+  remplacer (une sauvegarde est alors gardée). Si le résultat ne te
+  convient pas, dis « Annule » : la copie part à la corbeille. Les
+  phrases d'un PDF ne se réécrivent pas : repars du Word d'origine.
+  Les anciens `.doc`, `.xls`, `.ppt` demandent Microsoft Office et
+  ressortent en `.docx`, `.xlsx`, `.pptx`. Dans **Réglages > Documents**,
+  le bouton **Vérifier** dit si Microsoft Office est trouvé sur ton PC.

@@ -44,6 +44,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [sites, setSites] = useState<Array<Record<string, string>>>([])
   const [messageSites, setMessageSites] = useState('')
   const [signatureOuverte, setSignatureOuverte] = useState(false)
+  // Lot 18-3 A : Microsoft Office, cherché seulement au clic Vérifier.
+  const [office, setOffice] = useState<string | null>(null)
+  const [officeOccupe, setOfficeOccupe] = useState(false)
   const [modelesOuvert, setModelesOuvert] = useState(false)
   // Lot 18-2 G : liste des clients (proposés à la saisie des documents).
   const [clients, setClients] = useState<any[]>([])
@@ -262,6 +265,27 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
           {a}
         </p>
       ))}
+
+      <h4>Microsoft Office</h4>
+      <div className="parametres-champ">
+        <p className="parametres-note" role="status">
+          {office ?? 'Microsoft Office : à vérifier'}
+        </p>
+        <button
+          type="button"
+          className="parametres-bascule"
+          disabled={officeOccupe}
+          onClick={() => {
+            setOfficeOccupe(true)
+            void app.OfficeVerifier().then((r) => {
+              setOfficeOccupe(false)
+              setOffice(r.phrase ?? r.erreur ?? 'Microsoft Office : absent')
+            })
+          }}
+        >
+          Vérifier
+        </button>
+      </div>
 
       <h4>Société</h4>
       {CHAMPS_SOCIETE.map(([cle, libelle]) =>

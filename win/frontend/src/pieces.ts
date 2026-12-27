@@ -219,9 +219,12 @@ export function extraireCartesFichier(contenu: string): string[] {
   let m: RegExpExecArray | null
   while ((m = re.exec(contenu)) !== null) {
     const document = carteDocumentDe(m[1] ?? '')
+    const modifie = carteFichierModifieDe(m[1] ?? '')
     const trouves = document
       ? [document.pdf, document.word, document.excel].filter(Boolean)
-      : [carteFichierDe(m[1] ?? '')?.chemin ?? ''].filter(Boolean)
+      : modifie
+        ? [modifie.chemin]
+        : [carteFichierDe(m[1] ?? '')?.chemin ?? ''].filter(Boolean)
     for (const chemin of trouves) {
       if (chemins.includes(chemin)) continue
       chemins.push(chemin)
@@ -229,6 +232,65 @@ export function extraireCartesFichier(contenu: string): string[] {
     }
   }
   return chemins
+}
+
+// ── Lot 18-3 A : cartes modification de fichier ─────────────────────────────
+export interface CarteModifierFichierInfo {
+  proposition: string
+  hash: string
+  nom: string
+  total: number
+  remplacerOriginal: boolean
+  changements: Array<{ avant: string; apres: string }>
+  note: string
+}
+
+// Carte {"type":"modifier-fichier",…} : avant/après, Modifier / Annuler.
+// Proposition et hash sont contrôlés strictement (preuve d'accord).
+export function carteModifierFichierDe(source: string): CarteModifierFichierInfo | null {
+  let parse: Record<string, unknown> | null = null
+  try {
+    const d: unknown = JSON.parse(source)
+    if (d && typeof d === 'object' && !Array.isArray(d)) parse = d as Record<string, unknown>
+  } catch {
+    parse = null
+  }
+  if (!parse || parse.type !== 'modifier-fichier') return null
+  const proposition = typeof parse.proposition === 'string' ? parse.proposition : ''
+  const hash = typeof parse.hash === 'string' ? parse.hash : ''
+  if (!/^[0-9a-f]{16}$/.test(proposition) || !/^[0-9a-f]{64}$/.test(hash)) return null
+  const changementsBruts = Array.isArray(parse.changements) ? parse.changements : []
+  const changements = changementsBruts
+    .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
+    .slice(0, 20)
+    .map((c) => ({
+      avant: typeof c.avant === 'string' ? c.avant : '',
+      apres: typeof c.apres === 'string' ? c.apres : '',
+    }))
+  return {
+    proposition,
+    hash,
+    nom: typeof parse.nom === 'string' ? parse.nom : 'ce fichier',
+    total: typeof parse.total === 'number' ? parse.total : changements.length,
+    remplacerOriginal: parse.remplacer_original === true,
+    changements,
+    note: typeof parse.note === 'string' ? parse.note : '',
+  }
+}
+
+export interface CarteFichierModifieInfo {
+  chemin: string
+  nom: string
+  phrase: string
+}
+
+// Carte {"type":"fichier-modifie","chemin":…,"phrase":…} : Lire, Ouvrir,
+// Ouvrir le dossier.
+export function carteFichierModifieDe(source: string): CarteFichierModifieInfo | null {
+  if (!/"type"\s*:\s*"fichier-modifie"/.test(source)) return null
+  const chemin = champCarte(source, 'chemin')
+  if (!chemin) return null
+  return { chemin, nom: nomDeChemin(chemin), phrase: champCarte(source, 'phrase') }
 }
 
 // ── Lot 14k : carte YouTube ─────────────────────────────────────────────────

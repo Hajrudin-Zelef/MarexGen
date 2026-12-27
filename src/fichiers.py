@@ -544,6 +544,14 @@ def contient_carte_voix(texte):
     return any(est_carte_voix(m.group(1)) for m in _RE_CARTE.finditer(texte or ""))
 
 
+def _chemin_carte_modifie(source):
+    """Lot 18-3 A : carte {"type":"fichier-modifie","chemin":…}."""
+    if not re.search(r'"type"\s*:\s*"fichier-modifie"', source):
+        return []
+    m = re.search(r'"chemin"\s*:\s*"([^"]*)"', source)
+    return [m.group(1).replace("\\\\", "\\")] if m and m.group(1) else []
+
+
 def _chemins_carte_document(source):
     """Lot 18-1 : carte {"type":"document","pdf":…,"word":…} → [pdf, word].
     Mêmes réparations de barres inverses que la carte fichier."""
@@ -563,7 +571,8 @@ def extraire_chemins_cartes(texte, maxi=MAX_FICHIERS_CARTE):
     \\ réparé."""
     chemins = []
     for m in _RE_CARTE.finditer(texte or ""):
-        trouves = _chemins_carte_document(m.group(1))
+        trouves = _chemin_carte_modifie(m.group(1)) \
+            or _chemins_carte_document(m.group(1))
         if not trouves:
             chemin = _chemin_carte(m.group(1))
             trouves = [chemin] if chemin else []

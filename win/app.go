@@ -170,6 +170,7 @@ type App struct {
 	cleDocuments           string // voir clePourDocuments
 	executerDocumentsFn    func(stdin []byte, args ...string) (map[string]any, error)
 	executerTableurFn      func(stdin []byte, args ...string) (map[string]any, error) // lot 18-2 B
+	executerOfficeFn       func() (map[string]any, error)                             // lot 18-3 A
 	ouvrirExplorateur      func(string) error                                         // lot 11b : injectable (tests)
 	ouvrirLien             func(string)                                               // lot 11c : navigateur par défaut (injectable)
 	ouvrirParametresVocaux func(string) error                                         // lot 14l : ms-settings:speech (injectable)
