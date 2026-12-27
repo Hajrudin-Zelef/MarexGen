@@ -10176,6 +10176,12 @@ def main(argv=None):
                 "suivi-ecrire", "suivi-supprimer", "suivi-reglage",
                 "suivi-exporter", "suivi-importer-accepter",
                 "rapport-preparer", "bilan",
+                # Lot 18-5 B : suivi des contrats. Lecture pour SAM ;
+                # actions et préparations réservées à l'écran.
+                "contrats-lister", "contrats-lecture", "contrats-action",
+                "contrats-preparer-fiche", "contrats-preparer-planning",
+                "contrats-preparer-releve", "contrats-releve-info",
+                "contrats-devis-depassement",
                 "document-ouvrir",
                 # Lot 18-2 G : corbeille d'une version, miniature à la
                 # demande (écran seulement pour la miniature).
@@ -10305,6 +10311,34 @@ def main(argv=None):
             sortie = rapport_preparer(_lire_stdin_json_optionnel())
         elif args.commande == "bilan":
             sortie = bilan(_lire_stdin_json_optionnel())
+        elif args.commande.startswith("contrats-"):
+            # Lot 18-5 B : SAM lit la liste ; marquer payé, faite,
+            # reportée, renouvelé ou résilié est un clic de
+            # l'utilisateur dans l'écran, refusé ici même en Godmode
+            # (preuve de l'appli exigée, comme signature-cachet).
+            import contrats_suivi
+            if args.commande in ("contrats-lister", "contrats-lecture"):
+                sortie = contrats_suivi.lecture_sam() \
+                    if args.commande == "contrats-lecture" \
+                    else contrats_suivi.lister_contrats()
+            elif args.commande == "contrats-releve-info":
+                sortie = contrats_suivi.releve_info(
+                    _lire_stdin_json_optionnel())
+            else:
+                _reserve_appli("l'onglet Contrats")
+                fonctions_contrats = {
+                    "contrats-action": contrats_suivi.action_contrat,
+                    "contrats-preparer-fiche":
+                        contrats_suivi.preparer_fiche,
+                    "contrats-preparer-planning":
+                        contrats_suivi.preparer_planning,
+                    "contrats-preparer-releve":
+                        contrats_suivi.preparer_releve,
+                    "contrats-devis-depassement":
+                        contrats_suivi.devis_depassement,
+                }
+                sortie = fonctions_contrats[args.commande](
+                    _lire_stdin_json_optionnel())
         elif args.commande == "suivi-importer-apercu":
             sortie = suivi_importer_apercu(args.chemin)
         elif args.commande == "suivi-importer-accepter":

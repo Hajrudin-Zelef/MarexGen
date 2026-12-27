@@ -329,6 +329,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [demandeDocument, setDemandeDocument] = useState<{
     cle: number; type: string; donnees?: Record<string, unknown>; brouillonId?: string
   } | null>(null)
+  // Lot 18-5 B : rendez-vous prérempli depuis une visite de contrat.
+  const [demandeAgenda, setDemandeAgenda] = useState<{
+    cle: number; visite: Record<string, unknown>
+  } | null>(null)
   const [reponseSam, setReponseSam] = useState('') // dernière réponse, pour la colonne SAM du Tableur
   // Pages pleines (Actualités, Mon PC) : le chat est caché et inerte
   // derrière, l'entrée de la page est active à la place d'« Accueil ».
@@ -3255,6 +3259,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             onglets={[
               { cle: 'agenda', nom: 'Agenda', contenu: (
               <Agenda
+                demandeExterne={demandeAgenda}
                 surOuvrirDocument={(type, donnees) => {
                   setDemandeDocument({ cle: Date.now(), type, donnees })
                   ouvrirVolet('documents')
@@ -3332,6 +3337,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 surVoir: () => ouvrirVolet(null),
               }}
               demandeExterne={demandeDocument}
+              surMettreAgenda={(visite) => {
+                setDemandeAgenda({ cle: Date.now(), visite })
+                ouvrirVolet('agenda')
+              }}
               propositionSam={propositionDocument}
               surPropositionSamTraitee={() => setPropositionDocument(null)}
             />

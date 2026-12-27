@@ -125,6 +125,11 @@ export interface ReglagesAlertes {
   auto_travail?: boolean
   auto_certification?: boolean
   auto_rapport?: boolean
+  auto_contrats?: boolean
+  contrats_visite_jours?: number
+  contrats_preavis_jours?: number
+  contrats_echeance_jours?: number
+  contrats_releve_jours?: number
   programmation_ok: boolean
   programmation_verifiee: boolean
   jeton_present?: boolean

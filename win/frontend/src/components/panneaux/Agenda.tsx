@@ -44,6 +44,8 @@ interface Brouillon {
   type_rdv: string
   rapport_demande: boolean
   statut: string
+  contrat_id?: string
+  visite_id?: string
 }
 
 function rappelsBrouillon(rappels: RappelSpec[]) {
@@ -80,6 +82,7 @@ function brouillonDe(e: ElementAgenda): Brouillon {
     intervalle: e.repetition?.intervalle ?? 1,
     type_rdv: e.type_rdv ?? 'autre',
     rapport_demande: Boolean(e.rapport_demande), statut: e.statut,
+    contrat_id: e.contrat_id, visite_id: e.visite_id,
   }
 }
 
@@ -98,6 +101,7 @@ function elementDe(b: Brouillon): Record<string, unknown> {
     type_rdv: b.genre === 'rendez-vous' ? b.type_rdv : 'autre',
     rapport_demande: b.genre === 'rendez-vous' && b.rapport_demande,
     rappels, statut: b.statut,
+    contrat_id: b.contrat_id, visite_id: b.visite_id,
     repetition: b.repetition
       ? { frequence: b.repetition, fin: b.repetition_fin,
           intervalle: b.repetition === 'semaine' ? b.intervalle : 1 }
@@ -105,12 +109,20 @@ function elementDe(b: Brouillon): Record<string, unknown> {
   }
 }
 
+// Hors du composant : une page remontée ne rouvre pas l'ancienne demande.
+let demandeTraitee = 0
+
 export default function Agenda({
   surOuvrirDocument,
   surOuvrirBrouillon,
+  demandeExterne,
 }: {
   surOuvrirDocument?: (type: string, donnees: Record<string, unknown>) => void
   surOuvrirBrouillon?: (brouillonId: string) => void
+  // Lot 18-5 B : visite de contrat à mettre dans l'agenda.
+  demandeExterne?: {
+    cle: number; visite: Record<string, unknown>
+  } | null
 } = {}) {
   const [vue, setVue] = useState<VueAgenda>(() => {
     try {
@@ -178,6 +190,28 @@ export default function Agenda({
     void charger()
     return ecouterAgenda(() => void charger())
   }, [charger])
+
+  // Lot 18-5 B : formulaire de rendez-vous rempli depuis une visite
+  // de contrat (type, client, site, date) ; une fois créé, le
+  // rendez-vous seul sonne, la visite automatique disparaît.
+  useEffect(() => {
+    if (!demandeExterne || demandeExterne.cle === demandeTraitee) return
+    demandeTraitee = demandeExterne.cle
+    const v = demandeExterne.visite
+    const date = String(v.date ?? jourISO(new Date())).slice(0, 10)
+    setAncre(new Date(`${date}T12:00:00`))
+    setBrouillon({
+      ...brouillonVide(date, rappelsDefaut),
+      titre: String(v.titre ?? 'Visite de contrat'),
+      client: String(v.client ?? ''),
+      lieu: String(v.lieu ?? ''),
+      type_rdv: String(v.type_rdv ?? 'intervention'),
+      contrat_id: String(v.contrat_id ?? ''),
+      visite_id: String(v.visite_id ?? ''),
+    })
+    setPortee(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demandeExterne])
 
   function choisirVue(nouvelle: VueAgenda) {
     setVue(nouvelle)
@@ -332,6 +366,32 @@ export default function Agenda({
     })
   }
 
+  async function preparerFicheContrat(e: ElementAgenda) {
+    if (e.brouillon_id && surOuvrirBrouillon) {
+      surOuvrirBrouillon(e.brouillon_id)
+      return
+    }
+    const rep = await app.DocumentsOutil('contrats-preparer-fiche', {
+      contrat_id: e.contrat_id, visite_id: e.visite_id,
+    })
+    if (rep.erreur) {
+      setErreur(String(rep.erreur))
+      return
+    }
+    const id = rep.brouillon_id ?? rep.brouillon?.id
+    if (id && surOuvrirBrouillon) surOuvrirBrouillon(String(id))
+  }
+
+  function mettreDansAgenda(e: ElementAgenda) {
+    setBrouillon({
+      ...brouillonVide(e.debut.slice(0, 10), rappelsDefaut),
+      titre: e.titre, client: e.client, lieu: e.lieu,
+      type_rdv: 'intervention',
+      contrat_id: e.contrat_id, visite_id: e.visite_id,
+    })
+    setPortee(null)
+  }
+
   async function pasBesoin(e: ElementAgenda) {
     const rep = await app.AgendaOutil('pas-besoin', {
       element_id: e.rdv_id, occurrence: e.rdv_occurrence, sorte: e.sorte,
@@ -410,6 +470,14 @@ export default function Agenda({
               void preparerRapport(e)
               return
             }
+            if (e.source === 'contrat-fiche') {
+              void preparerFicheContrat(e)
+              return
+            }
+            if (e.source?.startsWith('contrat-')) {
+              setErreur('Date de contrat : règle-la dans Documents > Contrats, elle suivra.')
+              return
+            }
             if (estAutomatique(e)) {
               setErreur('Échéance automatique : règle-la à sa source (devis, suivi ou certification), elle suivra.')
               return
@@ -443,6 +511,24 @@ export default function Agenda({
           <button type="button" className="agenda-action-auto"
             onClick={() => void pasBesoin(e)}>
             Pas besoin
+          </button>
+        )}
+        {e.source === 'contrat-visite' && (
+          <>
+            <button type="button" className="agenda-action-auto"
+              onClick={() => mettreDansAgenda(e)}>
+              Mettre dans l’agenda
+            </button>
+            <button type="button" className="agenda-action-auto"
+              onClick={() => void preparerFicheContrat(e)}>
+              Préparer la fiche
+            </button>
+          </>
+        )}
+        {e.source === 'contrat-fiche' && (
+          <button type="button" className="agenda-action-auto"
+            onClick={() => void preparerFicheContrat(e)}>
+            Préparer la fiche
           </button>
         )}
         {e.source === 'rapport-semaine' && (

@@ -185,7 +185,18 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      "importer-theme", "importer_theme",
                      "exporter-theme", "exporter_theme",
                      "documents/modeles", "documents\\modeles",
-                     "brouillon-editeur")
+                     "brouillon-editeur",
+                     # Lot 18-5 B : SAM lit les contrats
+                     # (contrats-lecture) mais ne marque jamais payé,
+                     # faite, reportée, renouvelé ou résilié, même en
+                     # Godmode : commandes d'action et magasin vivant
+                     # protégés, documents.py exige aussi la preuve
+                     # de l'appli.
+                     "contrats-action", "contrats_action",
+                     "contrats-preparer", "contrats_preparer",
+                     "contrats-devis-depassement",
+                     "contrats_devis_depassement",
+                     "suivi-contrats", "suivi_contrats")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 

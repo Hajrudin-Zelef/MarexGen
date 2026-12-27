@@ -47,7 +47,8 @@ func (s *surveillantRappels) alertesAuto(maintenant time.Time,
 	// Lot 18-4 B : fiches, visites et rapports comptent aussi ; relus
 	// seulement si un dossier bouge (cache 15 s et au-delà).
 	for _, genre := range []string{"devis", "interventions", "visites",
-		"rapports"} {
+		"rapports", "contrats-maintenance", "contrats-location",
+		"plannings", "releves"} {
 		racine := filepath.Join(s.dossier, "documents", genre)
 		cle += "|" + cleFichier(racine)
 		if entrees, err := os.ReadDir(racine); err == nil {
@@ -58,6 +59,15 @@ func (s *surveillantRappels) alertesAuto(maintenant time.Time,
 				}
 			}
 		}
+	}
+	cle += "|" + cleFichier(filepath.Join(s.dossier, "documents",
+		"suivi-contrats.json"))
+	// Réglages contrats : un changement se voit tout de suite.
+	jv, jp, je, jr := reglages.joursContrats()
+	cle += "|" + strconv.Itoa(jv) + "," + strconv.Itoa(jp) + "," +
+		strconv.Itoa(je) + "," + strconv.Itoa(jr)
+	if reglages.autoActive("contrats") {
+		cle += "|contrats"
 	}
 	if cle == e.cacheAutoCle && maintenant.Sub(e.cacheAutoLe) < 5*time.Minute {
 		return e.cacheAuto
@@ -247,6 +257,8 @@ func (s *surveillantRappels) calculerAlertesAuto(maintenant time.Time,
 	}
 	sortie = append(sortie,
 		s.alertesDocumentsRapport(maintenant, reglages, suivi)...)
+	// Lot 18-5 B : dates des contrats signés, même calcul que Python.
+	sortie = append(sortie, s.alertesContrats(maintenant, reglages)...)
 	return sortie
 }
 

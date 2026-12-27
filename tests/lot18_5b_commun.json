@@ -1,0 +1,647 @@
+{
+ "maintenant": "2027-01-01T09:00:00+01:00",
+ "documents": [
+  {
+   "chemin": "documents/contrats-maintenance/2027/cmt1.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-1",
+    "numero_base": "CMT-EX-1",
+    "version_doc": 1,
+    "cree_le": "2026-12-20T09:00:00",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client exemple"
+     },
+     "etat_contrat": "signe",
+     "debut": "2027-01-05",
+     "date": "2027-01-05",
+     "duree_mois": 12,
+     "duree_max_mois": 36,
+     "preavis_mois": 3,
+     "sites": [
+      {
+       "nom": "Agence A"
+      }
+     ],
+     "visites_par_an": 1,
+     "visites": [
+      {
+       "id": "v-contrat",
+       "date": "2027-01-17",
+       "site": "Agence A"
+      }
+     ],
+     "echeances": [
+      {
+       "id": "e1",
+       "numero": 1,
+       "date": "2027-02-05",
+       "montant": 1000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/plannings/2027/planning1.json",
+   "contenu": {
+    "type": "planning",
+    "numero": "",
+    "numero_base": "planning1",
+    "version_doc": 1,
+    "cree_le": "2026-12-21T09:00:00",
+    "donnees": {
+     "client": {
+      "nom": "Client exemple"
+     },
+     "contrat": "CMT-EX-1",
+     "annee": 2027,
+     "sites": [
+      {
+       "nom": "Agence A",
+       "mois": {
+        "1": "8-12",
+        "2": "x"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-maintenance/2027/cmt1-avenant.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-2",
+    "numero_base": "CMT-EX-2",
+    "version_doc": 1,
+    "cree_le": "2026-12-22T09:00:00",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client exemple"
+     },
+     "etat_contrat": "brouillon",
+     "debut": "2027-01-05",
+     "date": "2027-01-05",
+     "duree_mois": 12,
+     "duree_max_mois": 36,
+     "preavis_mois": 3,
+     "sites": [
+      {
+       "nom": "Agence A"
+      }
+     ],
+     "visites_par_an": 1,
+     "visites": [
+      {
+       "id": "v-brouillon",
+       "date": "2027-03-03",
+       "site": "Agence A"
+      }
+     ],
+     "echeances": [
+      {
+       "id": "e-brouillon",
+       "numero": 1,
+       "date": "2027-03-05",
+       "montant": 2000
+      }
+     ],
+     "avenant_de": "CMT-EX-1"
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-location/2027/clm1.json",
+   "contenu": {
+    "type": "contrat_location",
+    "numero": "CLM-EX-1",
+    "numero_base": "CLM-EX-1",
+    "version_doc": 1,
+    "cree_le": "2026-12-20T09:00:00",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Autre client"
+     },
+     "etat_contrat": "signe",
+     "debut": "2027-01-01",
+     "date": "2027-01-01",
+     "duree_mois": 12,
+     "duree_max_mois": 24,
+     "preavis_mois": 2,
+     "frequence_releve": "mois",
+     "forfait_copies_mois": 100,
+     "visites_par_an": 0,
+     "echeances": [
+      {
+       "id": "e-loc",
+       "numero": 1,
+       "date": "2027-01-31",
+       "montant": 1000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-maintenance/2027/cmt-resilie.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-3",
+    "numero_base": "CMT-EX-3",
+    "version_doc": 1,
+    "cree_le": "2026-12-20T09:00:00",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client résilié"
+     },
+     "etat_contrat": "signe",
+     "debut": "2027-01-05",
+     "date": "2027-01-05",
+     "duree_mois": 12,
+     "duree_max_mois": 36,
+     "preavis_mois": 3,
+     "sites": [
+      {
+       "nom": "Agence A"
+      }
+     ],
+     "visites_par_an": 1,
+     "visites": [
+      {
+       "id": "v-contrat",
+       "date": "2027-01-17",
+       "site": "Agence A"
+      }
+     ],
+     "echeances": [
+      {
+       "id": "e1",
+       "numero": 1,
+       "date": "2027-02-05",
+       "montant": 1000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-maintenance/2025/cmt-termine.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-4",
+    "numero_base": "CMT-EX-4",
+    "version_doc": 1,
+    "cree_le": "2024-12-20T09:00:00",
+    "exemple": false,
+    "donnees": {
+     "client": {
+      "nom": "Client terminé"
+     },
+     "etat_contrat": "signe",
+     "debut": "2025-01-01",
+     "date": "2025-01-01",
+     "duree_mois": 12,
+     "duree_max_mois": 12,
+     "preavis_mois": 3,
+     "sites": [
+      {
+       "nom": "Agence A"
+      }
+     ],
+     "visites_par_an": 1,
+     "visites": [],
+     "echeances": [
+      {
+       "id": "e-termine",
+       "numero": 1,
+       "date": "2025-02-01",
+       "montant": 1000
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-maintenance/2026/cmt5.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-5-V2",
+    "numero_base": "CMT-EX-5",
+    "version_doc": 2,
+    "cree_le": "2026-12-21T10:00:00",
+    "calcule": {
+     "total_ttc": 1200
+    },
+    "donnees": {
+     "client": {
+      "nom": "Client exemple 5"
+     },
+     "etat_contrat": "signe",
+     "duree_mois": 12,
+     "preavis_mois": 1,
+     "sites": [
+      {
+       "nom": "Agence B"
+      }
+     ],
+     "visites_par_an": 2,
+     "paiement": "semestriel",
+     "debut": "2026-12-01",
+     "visites": [
+      {
+       "id": "v5a",
+       "date": "2026-12-15",
+       "site": "Agence B"
+      },
+      {
+       "id": "v5b",
+       "date": "2027-03-10",
+       "site": "Agence B"
+      },
+      {
+       "id": "v5c",
+       "date": "2027-08-10",
+       "site": "Agence B"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-maintenance/2026/cmt6.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-6",
+    "numero_base": "CMT-EX-6",
+    "version_doc": 1,
+    "cree_le": "2026-12-21T10:00:00",
+    "calcule": {
+     "total_ttc": 1200
+    },
+    "donnees": {
+     "client": {
+      "nom": "Client exemple 5"
+     },
+     "etat_contrat": "signe",
+     "duree_mois": 12,
+     "preavis_mois": 1,
+     "sites": [
+      {
+       "nom": "Agence B"
+      }
+     ],
+     "visites_par_an": 2,
+     "paiement": "semestriel",
+     "avenant_de": "CMT-EX-5-V2",
+     "debut": "2027-07-01",
+     "visites": [
+      {
+       "id": "v5c",
+       "date": "2027-09-10",
+       "site": "Agence B"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "chemin": "documents/interventions/2026/f5.json",
+   "contenu": {
+    "type": "intervention",
+    "numero": "",
+    "numero_base": "",
+    "version_doc": 1,
+    "cree_le": "2026-12-16T09:00:00",
+    "donnees": {
+     "client": {
+      "nom": "Client exemple 5"
+     },
+     "date": "2026-12-16",
+     "site": "agence b",
+     "contrat": "CMT-EX-5"
+    }
+   }
+  },
+  {
+   "chemin": "documents/contrats-maintenance/2026/cmt7.json",
+   "contenu": {
+    "type": "contrat_maintenance",
+    "numero": "CMT-EX-7",
+    "numero_base": "CMT-EX-7",
+    "version_doc": 1,
+    "cree_le": "2026-12-21T10:00:00",
+    "calcule": {
+     "total_ttc": 1200
+    },
+    "donnees": {
+     "client": {
+      "nom": "Client exemple 7"
+     },
+     "etat_contrat": "signe",
+     "duree_mois": 12,
+     "preavis_mois": 1,
+     "sites": [
+      {
+       "nom": "Agence B"
+      }
+     ],
+     "visites_par_an": 2,
+     "paiement": "semestriel",
+     "debut": "2025-10-15",
+     "duree_max_mois": 36
+    }
+   }
+  }
+ ],
+ "suivi_contrats": {
+  "version": 1,
+  "contrats": {
+   "CMT-EX-3": {
+    "resilie": {
+     "date": "2026-12-31"
+    }
+   },
+   "CMT-EX-7": {
+    "renouvellements": [
+     {
+      "date": "2026-10-16"
+     }
+    ]
+   }
+  }
+ },
+ "elements": [],
+ "attendu": [
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-7 en retard",
+   "debut": "2026-04-14",
+   "en_retard": true,
+   "jours": []
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-7 en retard",
+   "debut": "2026-10-14",
+   "en_retard": true,
+   "jours": []
+  },
+  {
+   "source": "contrat-visite",
+   "titre": "Visite de contrat (8-12) — Agence A",
+   "debut": "2027-01-08",
+   "en_retard": false,
+   "jours": [
+    7,
+    1
+   ]
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CLM-EX-1",
+   "debut": "2027-01-31",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-01-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-visite",
+   "titre": "Visite de contrat (x) à programmer — Agence A",
+   "debut": "2027-02-01",
+   "en_retard": false,
+   "jours": []
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-1",
+   "debut": "2027-02-05",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-02-28",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-visite",
+   "titre": "Visite de contrat — Agence B",
+   "debut": "2027-03-10",
+   "en_retard": false,
+   "jours": [
+    7,
+    1
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-03-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-7",
+   "debut": "2027-04-14",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-visite",
+   "titre": "Visite de contrat à programmer — Agence B",
+   "debut": "2027-04-15",
+   "en_retard": false,
+   "jours": []
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-04-30",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-5",
+   "debut": "2027-05-31",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-05-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-06-30",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-07-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-08-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-visite",
+   "titre": "Visite de contrat — Agence B",
+   "debut": "2027-09-10",
+   "en_retard": false,
+   "jours": [
+    7,
+    1
+   ]
+  },
+  {
+   "source": "contrat-preavis",
+   "titre": "Limite de préavis du contrat CMT-EX-7",
+   "debut": "2027-09-14",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-09-30",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-preavis",
+   "titre": "Limite de préavis du contrat CMT-EX-1",
+   "debut": "2027-10-04",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-7",
+   "debut": "2027-10-14",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-preavis",
+   "titre": "Limite de préavis du contrat CLM-EX-1",
+   "debut": "2027-10-31",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-10-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-11-30",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-5",
+   "debut": "2027-12-31",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-releve",
+   "titre": "Relevé de compteur du contrat CLM-EX-1",
+   "debut": "2027-12-31",
+   "en_retard": false,
+   "jours": [
+    0
+   ]
+  },
+  {
+   "source": "contrat-preavis",
+   "titre": "Limite de préavis du contrat CMT-EX-5",
+   "debut": "2028-05-30",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  },
+  {
+   "source": "contrat-echeance",
+   "titre": "Échéance du contrat CMT-EX-5",
+   "debut": "2028-06-30",
+   "en_retard": false,
+   "jours": [
+    30
+   ]
+  }
+ ]
+}

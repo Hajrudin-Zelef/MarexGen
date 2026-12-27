@@ -53,6 +53,7 @@ import { ONGLETS_DOCUMENTS, ecrireOnglet, lireOnglet } from '../../navigation'
 import type { OngletDocuments } from '../../navigation'
 import Suivi from './Suivi'
 import Tableur from './Tableur'
+import Contrats from './Contrats'
 import SignatureCachet from './SignatureCachet'
 import EditeurModeles from './EditeurModeles'
 import './documents.css'
@@ -72,6 +73,8 @@ interface Props {
     donnees?: Record<string, unknown>; brouillonId?: string
   } | null
   surPropositionSamTraitee: () => void
+  // Lot 18-5 B : visite de contrat mise dans l'agenda (formulaire rempli).
+  surMettreAgenda?: (visite: Record<string, unknown>) => void
 }
 
 // Lot 18-5 A : 10 types (contrats, devis de contrat, planning, relevé
@@ -287,17 +290,20 @@ export default function Documents({
   propositionSam,
   demandeExterne,
   surPropositionSamTraitee,
+  surMettreAgenda,
 }: Props) {
   // Point 12 : dernier onglet retrouvé après redémarrage ; Suivi et
   // Tableur restent montés une fois ouverts (état conservé).
   const [onglet, setOnglet] = useState<OngletDocuments>(() =>
     lireOnglet('documents', ONGLETS_DOCUMENTS, 'documents'),
   )
+  const [contratsMonte, setContratsMonte] = useState(onglet === 'contrats')
   const [suiviMonte, setSuiviMonte] = useState(onglet === 'suivi')
   const [tableurMonte, setTableurMonte] = useState(onglet === 'tableur')
   const changerOnglet = (nouveau: OngletDocuments) => {
     setOnglet(nouveau)
     ecrireOnglet('documents', nouveau)
+    if (nouveau === 'contrats') setContratsMonte(true)
     if (nouveau === 'suivi') setSuiviMonte(true)
     if (nouveau === 'tableur') setTableurMonte(true)
   }
@@ -743,6 +749,48 @@ export default function Documents({
     ? lireEtatContrat(donnees)
     : 'brouillon'
   const releve = typeDoc === 'releve' ? releveCompteur(donnees) : null
+  // Lot 18-5 B : un relevé qui porte la référence du contrat reprend
+  // l'ancien relevé, le forfait, l'appareil et le client. Seulement
+  // les champs vides : une saisie en cours n'est jamais écrasée, et
+  // une réponse tardive (référence déjà changée) est ignorée.
+  const releveReference = useRef('')
+  useEffect(() => {
+    if (typeDoc !== 'releve' || vue !== 'edition') return
+    const reference = String(donnees.contrat ?? '').trim()
+    const session = edition.current
+    const cle = `${session}|${reference}`
+    if (!reference || cle === releveReference.current) return
+    // Attendre la fin de la frappe : une seule recherche.
+    const minuteur = window.setTimeout(() => {
+    releveReference.current = cle
+    void app.DocumentsOutil('contrats-releve-info', {
+      contrat: reference,
+    }).then((rep) => {
+      if (session !== edition.current || !rep.trouve) return
+      if (String(donneesRef.current.contrat ?? '').trim() !== reference) return
+      const repris = rep.donnees ?? {}
+      setDonnees((d) => {
+        const suivant = { ...d }
+        if (!suivant.client?.nom && repris.client) suivant.client = repris.client
+        if (!suivant.site && repris.site) suivant.site = repris.site
+        if (!suivant.equipement?.nom && repris.equipement)
+          suivant.equipement = repris.equipement
+        if ((suivant.forfait_copies_mois === undefined
+            || suivant.forfait_copies_mois === '')
+          && repris.forfait_copies_mois !== undefined)
+          suivant.forfait_copies_mois = repris.forfait_copies_mois
+        const compteursVides = !Array.isArray(suivant.compteurs)
+          || suivant.compteurs.every(
+            (c: any) => (c?.ancien === undefined || c?.ancien === '')
+              && (c?.nouveau === undefined || c?.nouveau === ''))
+        if (compteursVides && Array.isArray(repris.compteurs))
+          suivant.compteurs = repris.compteurs
+        return suivant
+      })
+    })
+    }, 600)
+    return () => window.clearTimeout(minuteur)
+  }, [typeDoc, vue, donnees.contrat])
 
   const generer = async (signer = false) => {
     if (!schema || manquants.length > 0 || (contratVerrouille && !signer)) return
@@ -1449,6 +1497,15 @@ export default function Documents({
           <button
             type="button"
             role="tab"
+            aria-selected={onglet === 'contrats'}
+            className={onglet === 'contrats' ? 'actif' : ''}
+            onClick={() => changerOnglet('contrats')}
+          >
+            Contrats
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={onglet === 'suivi'}
             className={onglet === 'suivi' ? 'actif' : ''}
             onClick={() => changerOnglet('suivi')}
@@ -1509,6 +1566,46 @@ export default function Documents({
           surFermer={() => setVue(vueAvantModeles)}
           surLireDocument={surLireDocument}
         />
+      )}
+
+      {contratsMonte && (
+        <div className="documents-onglet-contenu" hidden={onglet !== 'contrats'}>
+          <Contrats
+            visible={visible && onglet === 'contrats'}
+            surOuvrir={(cheminJson) => {
+              changerOnglet('documents')
+              void ouvrirDocument({ chemin_json: cheminJson }, false)
+            }}
+            surAvenant={async (cheminJson) => {
+              const r = await app.DocumentsOutil('document-ouvrir', {
+                chemin_json: cheminJson,
+              })
+              if (r.erreur) {
+                setMessage(r.erreur)
+                return
+              }
+              changerOnglet('documents')
+              const copie: Donnees = JSON.parse(
+                JSON.stringify(r.donnees ?? {}))
+              copie.etat_contrat = 'brouillon'
+              copie.avenant_de = String(r.numero ?? '')
+              await ouvrirEdition(r.type, copie, r.base, '', null, [], true)
+              setNumeroOuverture(String(r.numero ?? ''))
+              setMessage(
+                'Avenant en brouillon, lié au contrat d’origine : ' +
+                  'le contrat validé ou signé ne change pas.')
+            }}
+            surNouveau={(type, donnees) => {
+              changerOnglet('documents')
+              void ouvrirEdition(type, donnees as Donnees, '', '', null)
+            }}
+            surBrouillon={(brouillonId) => {
+              changerOnglet('documents')
+              void ouvrirBrouillon(brouillonId)
+            }}
+            surMettreAgenda={(visite) => surMettreAgenda?.(visite)}
+          />
+        </div>
       )}
 
       {suiviMonte && (

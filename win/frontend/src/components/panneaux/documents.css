@@ -657,3 +657,87 @@
 .documents-sans-cadre:disabled { opacity: .75; }
 
 .documents-choix-multiple { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+
+/* Lot 18-5 B : onglet Contrats, sobre, vert pâle sans excès. */
+.contrats-carte {
+  border: 1px solid var(--bordure-fine);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 8px 10px;
+}
+.contrats-ligne {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.contrats-etat {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--bordure);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font-size: 11px;
+  font-weight: 700;
+}
+.contrats-question {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.contrats-detail {
+  margin-top: 10px;
+  border-top: 1px solid var(--bordure-fine);
+  padding-top: 10px;
+}
+.contrats-detail h4 {
+  margin: 12px 0 6px;
+  font-size: 12.5px;
+}
+.contrats-sous-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.contrats-sous-liste li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.contrats-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--texte-secondaire);
+}
+.contrats-date input {
+  font: inherit;
+  font-size: 12px;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 4px 6px;
+  max-width: 150px;
+}
+.contrats-case {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.contrats-volet button:focus-visible,
+.contrats-volet input:focus-visible,
+.contrats-volet select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (max-width: 760px) {
+  .contrats-sous-liste li { align-items: flex-start; }
+  .contrats-date input { max-width: 132px; }
+}

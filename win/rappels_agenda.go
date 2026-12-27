@@ -48,6 +48,7 @@ type AlerteAgenda struct {
 	Manque     bool   `json:"manque,omitempty"`
 	EnRetard   bool   `json:"en_retard,omitempty"`
 	typeNtfy   string
+	specs      []RappelSpec // lot 18-5 B : alertes contrats
 	debut      time.Time
 	quand      time.Time
 	journee    bool
@@ -66,6 +67,8 @@ type elementAgenda struct {
 	Lieu           string                     `json:"lieu"`
 	TypeRDV        string                     `json:"type_rdv"`
 	RapportDemande bool                       `json:"rapport_demande"`
+	ContratID      string                     `json:"contrat_id"`
+	VisiteID       string                     `json:"visite_id"`
 	Important      bool                       `json:"important"`
 	Rappels        []RappelSpec               `json:"rappels"`
 	Repetition     *repetitionAgenda          `json:"repetition"`
@@ -111,14 +114,15 @@ type attenteNtfy struct {
 
 // etatAgendaSurveillance : caches et état persisté de la surveillance.
 type etatAgendaSurveillance struct {
-	mu            sync.Mutex
-	charge        bool
-	faits         map[string]bool
-	reports       map[string]string         // alerte -> reporter jusqu'à (RFC3339)
-	programmees   map[string]programmeeNtfy // par sequence_id
-	enAttenteNtfy map[string]attenteNtfy    // par sequence_id
-	dernieres     map[string]AlerteAgenda
-	retardsEmis   int
+	mu               sync.Mutex
+	charge           bool
+	premierLancement bool
+	faits            map[string]bool
+	reports          map[string]string         // alerte -> reporter jusqu'à (RFC3339)
+	programmees      map[string]programmeeNtfy // par sequence_id
+	enAttenteNtfy    map[string]attenteNtfy    // par sequence_id
+	dernieres        map[string]AlerteAgenda
+	retardsEmis      int
 	// caches de lecture (mtime+taille)
 	cacheElements []elementAgenda
 	cacheIgnores  map[string]bool
@@ -170,6 +174,10 @@ func (s *surveillantRappels) chargerEtatAgenda(e *etatAgendaSurveillance) {
 	}
 	e.charge = true
 	e.forcerProg = true // démarrage : le serveur a pu perdre ses alertes
+	if _, err := os.Stat(filepath.Join(s.dossier, "agenda",
+		"agenda-faits.json")); err != nil {
+		e.premierLancement = true
+	}
 	lire := func(nom string, cible any) {
 		brut, err := os.ReadFile(filepath.Join(s.dossier, "agenda", nom))
 		if err == nil {
@@ -299,6 +307,15 @@ func occurrenceAgenda(ancre time.Time, k int, frequence string,
 }
 
 func heureAlerte(debut time.Time, spec RappelSpec) time.Time {
+	if spec.Genre == "jours" {
+		jours := 0
+		if spec.Jours != nil {
+			jours = *spec.Jours
+		}
+		jour := debut.AddDate(0, 0, -jours)
+		return time.Date(jour.Year(), jour.Month(), jour.Day(),
+			9, 0, 0, 0, debut.Location())
+	}
 	if spec.Genre == "veille" {
 		heure, minute := 18, 0
 		fmt.Sscanf(spec.Heure, "%d:%d", &heure, &minute)
@@ -315,7 +332,13 @@ func heureAlerte(debut time.Time, spec RappelSpec) time.Time {
 
 func idAlerte(elementID, occurrence string, spec RappelSpec) string {
 	suffixe := "veille" + spec.Heure
-	if spec.Genre != "veille" {
+	if spec.Genre == "jours" {
+		jours := 0
+		if spec.Jours != nil {
+			jours = *spec.Jours
+		}
+		suffixe = fmt.Sprintf("j%d", jours)
+	} else if spec.Genre != "veille" {
 		minutes := 0
 		if spec.Minutes != nil {
 			minutes = *spec.Minutes
@@ -335,6 +358,9 @@ func avanceMax(specs []RappelSpec) time.Duration {
 	for _, spec := range specs {
 		if spec.Minutes != nil {
 			avance = max(avance, time.Duration(*spec.Minutes)*time.Minute)
+		}
+		if spec.Jours != nil {
+			avance = max(avance, time.Duration(*spec.Jours)*24*time.Hour)
 		}
 	}
 	return avance
@@ -359,7 +385,8 @@ func (s *surveillantRappels) alertesCalculees(maintenant time.Time) (
 		for _, spec := range specs {
 			// Journée entière : pas d'heure inventée, le rappel
 			// « minutes avant » ne s'applique pas (veille seulement).
-			if a.journee && spec.Genre != "veille" {
+			if a.journee && spec.Genre != "veille" &&
+				spec.Genre != "jours" {
 				continue
 			}
 			quand := heureAlerte(a.debut, spec)
@@ -489,6 +516,12 @@ func (s *surveillantRappels) alertesCalculees(maintenant time.Time) (
 			retards++
 		}
 		switch auto.Source {
+		case "contrat-visite", "contrat-preavis", "contrat-echeance",
+			"contrat-releve":
+			// Lot 18-5 B : jours réglés dans Réglages > Alertes.
+			ajouter(auto, auto.specs)
+		case "contrat-fiche":
+			// Discrète, comme la fiche 18-4 B : pas d'alerte.
 		case "document":
 			// Discret : visible dans l'agenda et au point du matin.
 		case "travail", "certification":
@@ -587,6 +620,11 @@ func (s *surveillantRappels) verifierAgenda() []AlerteAgenda {
 		}
 		// Rendez-vous ajouté à 20 h pour demain : « la veille à 18 h »
 		// était déjà passé, ce n'est pas une alerte manquée.
+		if e.premierLancement && strings.HasPrefix(alerte.Source, "contrat-") &&
+			alerte.quand.Before(maintenant.Add(-2*time.Minute)) {
+			e.faits[alerte.cle] = true
+			continue
+		}
 		if alerte.quand.Before(alerte.modifie) && e.reports[alerte.ID] == "" {
 			e.faits[alerte.cle] = true
 			continue

@@ -459,6 +459,9 @@ def valider_element(brut, defauts_rappels=RAPPELS_DEFAUT, existant=None):
         "important": bool(base.get("important")),
         "note": _texte(base.get("note"), TEXTE_MAX, "note"),
         "document": _texte(base.get("document"), 300, "document"),
+        # Lot 18-5 B : rendez-vous créé depuis une visite de contrat.
+        "contrat_id": _texte(base.get("contrat_id"), 120, "contrat"),
+        "visite_id": _texte(base.get("visite_id"), 120, "visite"),
         "rappels": _rappels_valides(
             brut.get("rappels") if "rappels" in brut
             else base.get("rappels"), defauts_rappels),
@@ -604,6 +607,12 @@ def statut_affiche(occurrence, maintenant):
 
 # ── réglages d'alertes (lus ici, écrits par Go : agenda/alertes.json) ──────
 
+def _jours_reglage(valeur, defaut):
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return defaut
+    return max(0, min(365, int(valeur)))
+
+
 def lire_reglages_alertes(dossier):
     chemin = os.path.join(dossier, "agenda", "alertes.json")
     try:
@@ -625,6 +634,16 @@ def lire_reglages_alertes(dossier):
         "auto_certification":
             brut.get("auto_certification", True) is not False,
         "auto_rapport": brut.get("auto_rapport", True) is not False,
+        # Lot 18-5 B : contrats, allumé au départ, jours modifiables.
+        "auto_contrats": brut.get("auto_contrats", True) is not False,
+        "contrats_visite_jours": _jours_reglage(
+            brut.get("contrats_visite_jours"), 7),
+        "contrats_preavis_jours": _jours_reglage(
+            brut.get("contrats_preavis_jours"), 30),
+        "contrats_echeance_jours": _jours_reglage(
+            brut.get("contrats_echeance_jours"), 30),
+        "contrats_releve_jours": _jours_reglage(
+            brut.get("contrats_releve_jours"), 0),
     }
 
 
@@ -1089,6 +1108,14 @@ def echeances_auto(dossier, maintenant=None, reglages=None,
     sortie.extend(echeances_documents_rapport(
         dossier, elements, travaux, maintenant, reglages,
         set(ignores or [])))
+    # Lot 18-5 B : dates des contrats signés, calculées. Un fichier
+    # illisible n'arrête ni l'agenda ni les autres alertes.
+    try:
+        import contrats_suivi
+        sortie.extend(contrats_suivi.dates_agenda(
+            dossier, maintenant, reglages, elements))
+    except Exception:
+        pass
     for o in sortie:
         o["statut_affiche"] = "En retard" if o["en_retard"] else "À faire"
     return sortie

@@ -114,6 +114,7 @@ export default function ParametresAlertes() {
         ['auto_travail', 'Travail bloqué ou en cours depuis 7 jours'],
         ['auto_certification', 'Certification qui expire (60 et 15 jours avant)'],
         ['auto_rapport', 'Rapport de la semaine à faire'],
+        ['auto_contrats', 'Contrats : visites, préavis, échéances, relevés'],
       ] as const).map(([cle, nom]) => (
         <label key={cle} className="agenda-case">
           <input
@@ -122,6 +123,29 @@ export default function ParametresAlertes() {
             onChange={(e) => void appliquer({ ...reglages, [cle]: e.target.checked })}
           />
           {nom}
+        </label>
+      ))}
+
+      <h4>Contrats : jours avant</h4>
+      {([
+        ['contrats_visite_jours', 'Visite (puis la veille)', 7],
+        ['contrats_preavis_jours', 'Limite de préavis', 30],
+        ['contrats_echeance_jours', 'Échéance de paiement', 30],
+        ['contrats_releve_jours', 'Relevé de compteur (0 = le jour même)', 0],
+      ] as const).map(([cle, nom, defaut]) => (
+        <label key={cle} className="parametres-champ">
+          {nom}
+          <input
+            type="number"
+            min={0}
+            max={365}
+            value={reglages[cle] ?? defaut}
+            onChange={(e) => setReglages({
+              ...reglages,
+              [cle]: Math.max(0, Math.min(365, Number(e.target.value) || 0)),
+            })}
+            onBlur={() => void appliquer(reglages)}
+          />
         </label>
       ))}
 

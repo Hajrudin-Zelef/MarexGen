@@ -5,6 +5,7 @@ export interface RappelSpec {
   genre?: string
   heure?: string
   minutes?: number
+  jours?: number
 }
 
 export interface ElementAgenda {
@@ -42,6 +43,12 @@ export interface ElementAgenda {
   journee_rdv?: boolean
   semaine_debut?: string
   brouillon_id?: string
+  // Lot 18-5 B : dates de contrat calculées.
+  contrat_id?: string
+  visite_id?: string
+  echeance_id?: string
+  a_programmer?: boolean
+  periode?: string
 }
 
 // Échéance calculée depuis un devis, un travail ou une certification :

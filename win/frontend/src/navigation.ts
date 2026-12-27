@@ -1,7 +1,7 @@
 // Lot 18-2 C point 12 : menu de gauche en 6 entrées, rien n'est
 // supprimé — les anciens volets deviennent des onglets en haut de page :
 //   Accueil
-//   Documents : Documents / Suivi annuel / Tableur
+//   Documents : Documents / Contrats / Suivi annuel / Tableur
 //   Agenda    : Agenda / Tâches / Rappels / Notes (lot 18-4 A ; les
 //               anciens chemins taches/rappels marchent encore)
 //   Actualités
@@ -21,11 +21,11 @@ export type PageMenu =
   | 'monpc'
   | 'memoire'
 
-export type OngletDocuments = 'documents' | 'suivi' | 'tableur'
+export type OngletDocuments = 'documents' | 'contrats' | 'suivi' | 'tableur'
 export type OngletAgenda = 'agenda' | 'taches' | 'rappels' | 'notes'
 export type OngletMemoire = 'memoire' | 'contexte' | 'corpus'
 
-export const ONGLETS_DOCUMENTS: OngletDocuments[] = ['documents', 'suivi', 'tableur']
+export const ONGLETS_DOCUMENTS: OngletDocuments[] = ['documents', 'contrats', 'suivi', 'tableur']
 export const ONGLETS_AGENDA: OngletAgenda[] = ['agenda', 'taches', 'rappels', 'notes']
 export const ONGLETS_MEMOIRE: OngletMemoire[] = ['memoire', 'contexte', 'corpus']
 

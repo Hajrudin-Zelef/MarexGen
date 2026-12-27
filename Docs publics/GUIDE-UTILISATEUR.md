@@ -927,5 +927,34 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
   qu'après ton accord sur sa carte.
 - Une visite un dimanche ou un jour noté « férié » dans l'Agenda donne
   un avertissement, sans rien bloquer.
+## Suivi des contrats (lot 18-5 B)
+
+- **Documents > Contrats** : une ligne par contrat, avenants rangés
+  dessous, avec la prochaine visite, la prochaine échéance et ce
+  qu'il reste à payer. Filtre par client, par état, ou « à faire
+  bientôt ».
+- Quand un contrat arrive à sa fin, l'appli te demande
+  **« Renouvelé ou terminé ? »** : c'est toi qui cliques. Renouvelé
+  crée la nouvelle année (fin, préavis, échéances), sans dépasser la
+  durée maximale. **Résilier** se clique aussi, avec la date ; le
+  contrat signé ne change jamais.
+- Les visites, limites de préavis, échéances et relevés des contrats
+  signés apparaissent dans l'**Agenda** et sonnent selon tes réglages
+  (Réglages > Alertes > Contrats). « Mettre dans l'agenda » crée le
+  rendez-vous : lui seul sonne ensuite.
+- **Préparer la fiche** ouvre la fiche d'intervention remplie
+  (client, site, équipements, points d'entretien à cocher, rien de
+  coché) ; tu écris le travail fait après la visite.
+- Une échéance se marque **Payée** avec sa date, et ça s'annule. En
+  location, un relevé qui porte la référence du contrat reprend
+  l'ancien relevé et le forfait ; si les copies dépassent, l'appli
+  te propose un **devis de dépassement** en brouillon, jamais sans
+  ton clic.
+- SAM peut te dire quels contrats finissent bientôt, la prochaine
+  visite chez un client et qui n'a pas payé. Marquer payé, faite,
+  reportée, renouvelé ou résilié, c'est toi, dans l'écran.
+- Une visite **« à programmer »** n'a pas encore de jour choisi : elle
+  ne sonne pas. Mets-la dans l'agenda, ou fais le planning.
+
 - En mode **Chat**, SAM s'appuie aussi sur ton corpus externe (moteur
   actif avec sa clé) pour les questions de fond.

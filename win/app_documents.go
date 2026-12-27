@@ -310,6 +310,12 @@ var commandesDocuments = map[string]bool{
 	"suivi-supprimer": true, "suivi-reglage": true,
 	"suivi-exporter": true, "suivi-importer-accepter": true,
 	"rapport-preparer": true, "bilan": true,
+	// Lot 18-5 B : onglet Contrats (actions réservées à l'écran par
+	// documents.py ; la lecture SAM ne passe pas par ici).
+	"contrats-lister": true, "contrats-action": true,
+	"contrats-preparer-fiche": true, "contrats-preparer-planning": true,
+	"contrats-preparer-releve": true, "contrats-releve-info": true,
+	"contrats-devis-depassement": true,
 	// Lot 18-2 F : page Signature et cachet (appli seulement ; ces
 	// commandes sont interdites au code de SAM, voir bridge_securite).
 	"signature-cachet-lire":        true,

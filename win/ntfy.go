@@ -53,6 +53,12 @@ type ReglagesAlertes struct {
 	AutoTravail       *bool           `json:"auto_travail,omitempty"`
 	AutoCertification *bool           `json:"auto_certification,omitempty"`
 	AutoRapport       *bool           `json:"auto_rapport,omitempty"`
+	// Lot 18-5 B : contrats (allumé au départ) et jours d'alerte.
+	AutoContrats          *bool `json:"auto_contrats,omitempty"`
+	ContratsVisiteJours   *int  `json:"contrats_visite_jours,omitempty"`
+	ContratsPreavisJours  *int  `json:"contrats_preavis_jours,omitempty"`
+	ContratsEcheanceJours *int  `json:"contrats_echeance_jours,omitempty"`
+	ContratsReleveJours   *int  `json:"contrats_releve_jours,omitempty"`
 	// Programmation vérifiée par Tester (le serveur sait annuler).
 	ProgrammationOK       bool `json:"programmation_ok"`
 	ProgrammationVerifiee bool `json:"programmation_verifiee"`
@@ -66,6 +72,8 @@ type RappelSpec struct {
 	Genre   string `json:"genre,omitempty"`
 	Heure   string `json:"heure,omitempty"`
 	Minutes *int   `json:"minutes,omitempty"`
+	// Lot 18-5 B : alerte N jours avant, à 9 h (genre "jours").
+	Jours *int `json:"jours,omitempty"`
 }
 
 func reglagesAlertesDefaut() ReglagesAlertes {
@@ -80,7 +88,7 @@ func reglagesAlertesDefaut() ReglagesAlertes {
 			{Genre: "veille", Heure: "18:00"}, {Minutes: &soixante},
 		},
 		AutoDevis: &vrai, AutoTravail: &vrai, AutoCertification: &vrai,
-		AutoRapport: &vrai,
+		AutoRapport: &vrai, AutoContrats: &vrai,
 	}
 }
 
@@ -95,6 +103,8 @@ func (r ReglagesAlertes) autoActive(cle string) bool {
 		v = r.AutoCertification
 	case "rapport":
 		v = r.AutoRapport
+	case "contrats":
+		v = r.AutoContrats
 	}
 	return v == nil || *v
 }
@@ -413,4 +423,18 @@ func messageTelephone(typeAlerte string) string {
 		return "SAM attend ton accord"
 	}
 	return "Alerte MarexGen"
+}
+
+// joursContrats : jours d'alerte des contrats, bornés comme agenda.py.
+func (r ReglagesAlertes) joursContrats() (visite, preavis, echeance, releve int) {
+	borner := func(v *int, defaut int) int {
+		if v == nil {
+			return defaut
+		}
+		return min(365, max(0, *v))
+	}
+	return borner(r.ContratsVisiteJours, 7),
+		borner(r.ContratsPreavisJours, 30),
+		borner(r.ContratsEcheanceJours, 30),
+		borner(r.ContratsReleveJours, 0)
 }
