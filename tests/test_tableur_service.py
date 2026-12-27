@@ -12,6 +12,7 @@ import datetime
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import zipfile
@@ -670,7 +671,7 @@ def test_dessin_inconnu_signale_et_enregistrement_garde(donnees):
     import tableur_xlsx
     octets = tableur_xlsx.ecrire_classeur(
         ts.classeur_json_vers_feuilles(_classeur_dessins()))
-    # Forme Excel inconnue de la liste : étoile.
+    # Forme Excel hors de la galerie.
     tampon = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(octets)) as source, \
             zipfile.ZipFile(tampon, "w") as z:
@@ -678,12 +679,12 @@ def test_dessin_inconnu_signale_et_enregistrement_garde(donnees):
             contenu = source.read(nom)
             if nom == "xl/drawings/drawing1.xml":
                 contenu = contenu.replace(b'prst="roundRect"',
-                                          b'prst="star5"')
+                                          b'prst="gear6"')
             z.writestr(nom, contenu)
     lu = tableur_xlsx.lire_classeur_complet(tampon.getvalue())
     f = ts.feuilles_vers_classeur_json(lu["feuilles"])["feuilles"][0]
     assert f["dessinsInconnus"]
-    assert "star5" in f["dessinsInconnus"][0]
+    assert "gear6" in f["dessinsInconnus"][0]
     with pytest.raises(ts.Erreur, match="Dessins non affichables"):
         ts.commande_enregistrer({"nom": "Copie", "annee": 2027,
                                  "classeur": {"feuilles": [f]}})
@@ -754,6 +755,37 @@ def test_dessins_excel_conformes_et_fidelite():
             z2.writestr(nom, contenu)
     lu = tableur_xlsx.lire_classeur_complet(sortie.getvalue())["feuilles"][0]
     assert lu["page"]["ajuster"] == "page"
-    assert [(x["fond"], x["largeur"], x["hauteur"]) for x in lu["dessins"]] \
-        == [("#4F81BD", 128, 80)]
-    assert len(lu["dessins_inconnus"]) == 1
+    droite, tournee = lu["dessins"]
+    assert (droite["fond"], droite["largeur"], droite["hauteur"]) == \
+        ("#4F81BD", 128, 80)
+    # Cadre couché à 90 degrés : même centre, décalage de (80 - 128) / 2.
+    assert (tournee["rotation"], tournee["dx"], tournee["dy"]) == (90, -24, 24)
+    assert "dessins_inconnus" not in lu
+
+
+def test_galerie_formes_identique_et_aller_retour():
+    galerie = (Path(__file__).resolve().parents[1] / "win/frontend/src"
+               / "tableurFormes.ts").read_text(encoding="utf-8")
+    noms = set(re.findall(r"\b[FO]\('(\w+)'", galerie))
+    assert noms - {"line", "bentConnector3", "curvedConnector3"} == \
+        tableur_xlsx._FORMES_EXCEL
+    dessins = [{"type": "forme", "forme": f, "colonne": 4, "ligne": 6,
+                "dx": 30, "dy": 10, "largeur": 120, "hauteur": 60, **plus}
+               for f, plus in (
+                   ("star5", {"rotation": 30}), ("cloud", {"miroirH": True}),
+                   ("rectangle", {"rotation": 90}),
+                   ("cube", {"reglages": {"adj": "val 25000"}}),
+                   ("courbe-fleche", {}),
+                   ("fleche", {"rotation": 45, "hauteur": 28}))]
+    octets = tableur_xlsx.ecrire_classeur(
+        [{"nom": "F", "cellules": {"A1": {"v": 1}}, "dessins": dessins}])
+    lu = tableur_xlsx.lire_classeur_complet(octets)["feuilles"][0]
+    assert "dessins_inconnus" not in lu
+    for avant, apres in zip(dessins, lu["dessins"]):
+        for cle in ("forme", "rotation", "miroirH", "reglages"):
+            assert apres.get(cle) == avant.get(cle), avant["forme"]
+        assert abs(apres["largeur"] - avant["largeur"]) <= 1
+        x = lambda d: (d["colonne"] - 1) * 112 + d["dx"]  # noqa: E731
+        y = lambda d: (d["ligne"] - 1) * 24 + d["dy"]  # noqa: E731
+        assert abs(x(apres) - x(avant)) <= 1, avant["forme"]
+        assert abs(y(apres) - y(avant)) <= 1, avant["forme"]

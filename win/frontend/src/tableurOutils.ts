@@ -2,11 +2,12 @@
 // fonctions, données, vérification, impression). Aucun calcul de formule ici :
 // le moteur reste tableur.ts.
 import {
-  ajusterFormuleInsertion, analyserRef, analyserSaisie, colonneLettres, formaterValeur,
+  ajusterFormuleInsertion, analyserRef, analyserSaisie, colonneLettres, deplacerReferences, formaterValeur,
   referencesFormule, refTexte,
-  type Bord, type Bordures, type Cellule, type Classeur, type Dessin, type Feuille, type FormeDessin, type PageFeuille,
+  type Bord, type Bordures, type Cellule, type Classeur, type Dessin, type Feuille, type PageFeuille,
   type ResultatCellule, type StyleCellule,
 } from './tableur'
+import { formeDe, pointes } from './tableurFormes'
 
 export interface Plage { c1: number; l1: number; c2: number; l2: number }
 export const textePlage = (p: Plage): string =>
@@ -575,60 +576,149 @@ export function analyserImage(octets: Uint8Array): { format: 'png' | 'jpeg'; lar
 }
 
 // ── formes : un seul dessin SVG, à l'écran comme à l'impression ────────────
-export const FORMES: Array<{ famille: string; formes: Array<[FormeDessin, string]> }> = [
-  { famille: 'Traits', formes: [['ligne', 'Ligne'], ['fleche', 'Flèche'], ['fleche-double', 'Flèche double']] },
-  { famille: 'Formes', formes: [['rectangle', 'Rectangle'], ['rectangle-arrondi', 'Rectangle arrondi'], ['ellipse', 'Ellipse'], ['triangle', 'Triangle'], ['losange', 'Losange']] },
-  { famille: 'Flèches pleines', formes: [['fleche-droite', 'Flèche droite'], ['fleche-gauche', 'Flèche gauche'], ['fleche-haut', 'Flèche haut'], ['fleche-bas', 'Flèche bas']] },
-  { famille: 'Texte', formes: [['zone-texte', 'Zone de texte'], ['bulle', 'Bulle']] },
-]
-export const FORMES_FERMEES: FormeDessin[] = [
-  'rectangle', 'rectangle-arrondi', 'ellipse', 'triangle', 'losange',
-  'fleche-droite', 'fleche-gauche', 'fleche-haut', 'fleche-bas', 'zone-texte', 'bulle',
-]
 const luminance = (hex: string): number => {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
+/** La rotation est portée par le cadre qui contient ce dessin. */
+export const rotationCss = (d: Dessin): string => (d.rotation ? `rotate(${(Number(d.rotation) || 0).toFixed(1)}deg)` : '')
 export function svgForme(d: Dessin): string {
-  const w = Math.max(8, d.largeur), h = Math.max(8, d.hauteur)
-  const fond = teinte(d.fond) ?? 'none'
+  const w = Math.max(8, Number(d.largeur) || 8), h = Math.max(1, Number(d.hauteur) || 1)
+  const forme = formeDe(d.forme)
+  const fond = forme.ouvert ? 'none' : teinte(d.fond) ?? 'none'
   const trait = teinte(d.trait) ?? '#46648c'
-  const e = Math.min(8, Math.max(0.5, d.epaisseur ?? 1.5))
-  const p = e / 2 + 1, W = w - 2 * p, H = h - 2 * p
-  const commun = `fill="${fond}" stroke="${trait}" stroke-width="${e}" stroke-linejoin="round"`
-  const pointe = (x: number, y: number, sens: 1 | -1) =>
-    `<polygon points="${x},${y} ${x - sens * 12},${y - 5} ${x - sens * 12},${y + 5}" fill="${trait}"/>`
-  let corps = ''
-  switch (d.forme) {
-    case 'ligne': corps = `<line x1="${p}" y1="${h / 2}" x2="${w - p}" y2="${h / 2}" stroke="${trait}" stroke-width="${e}" stroke-linecap="round"/>`; break
-    case 'fleche': corps = `<line x1="${p}" y1="${h / 2}" x2="${w - p - 8}" y2="${h / 2}" stroke="${trait}" stroke-width="${e}" stroke-linecap="round"/>${pointe(w - p, h / 2, 1)}`; break
-    case 'fleche-double': corps = `<line x1="${p + 8}" y1="${h / 2}" x2="${w - p - 8}" y2="${h / 2}" stroke="${trait}" stroke-width="${e}" stroke-linecap="round"/>${pointe(w - p, h / 2, 1)}${pointe(p, h / 2, -1)}`; break
-    case 'rectangle': corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" ${commun}/>`; break
-    case 'rectangle-arrondi': corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" rx="${Math.min(14, H / 3)}" ${commun}/>`; break
-    case 'ellipse': corps = `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${W / 2}" ry="${H / 2}" ${commun}/>`; break
-    case 'triangle': corps = `<polygon points="${w / 2},${p} ${w - p},${h - p} ${p},${h - p}" ${commun}/>`; break
-    case 'losange': corps = `<polygon points="${w / 2},${p} ${w - p},${h / 2} ${w / 2},${h - p} ${p},${h / 2}" ${commun}/>`; break
-    case 'fleche-droite': corps = `<polygon points="${p},${h * 0.32} ${w * 0.58},${h * 0.32} ${w * 0.58},${p} ${w - p},${h / 2} ${w * 0.58},${h - p} ${w * 0.58},${h * 0.68} ${p},${h * 0.68}" ${commun}/>`; break
-    case 'fleche-gauche': corps = `<polygon points="${w - p},${h * 0.32} ${w * 0.42},${h * 0.32} ${w * 0.42},${p} ${p},${h / 2} ${w * 0.42},${h - p} ${w * 0.42},${h * 0.68} ${w - p},${h * 0.68}" ${commun}/>`; break
-    case 'fleche-haut': corps = `<polygon points="${w * 0.32},${h - p} ${w * 0.32},${h * 0.42} ${p},${h * 0.42} ${w / 2},${p} ${w - p},${h * 0.42} ${w * 0.68},${h * 0.42} ${w * 0.68},${h - p}" ${commun}/>`; break
-    case 'fleche-bas': corps = `<polygon points="${w * 0.32},${p} ${w * 0.32},${h * 0.58} ${p},${h * 0.58} ${w / 2},${h - p} ${w - p},${h * 0.58} ${w * 0.68},${h * 0.58} ${w * 0.68},${p}" ${commun}/>`; break
-    case 'zone-texte': corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" fill="${fond === 'none' ? '#ffffff' : fond}" stroke="${trait}" stroke-width="${e}" stroke-dasharray="4 3"/>`; break
-    case 'bulle': {
-      const bas = h - Math.min(18, h * 0.28)
-      corps = `<path d="M ${p + 12} ${p} H ${w - p - 12} Q ${w - p} ${p} ${w - p} ${p + 12} V ${bas - 12} Q ${w - p} ${bas} ${w - p - 12} ${bas} H ${w * 0.42} L ${w * 0.3} ${h - p} L ${w * 0.3} ${bas} H ${p + 12} Q ${p} ${bas} ${p} ${bas - 12} V ${p + 12} Q ${p} ${p} ${p + 12} ${p} Z" ${commun}/>`
-      break
-    }
-    default: corps = `<rect x="${p}" y="${p}" width="${W}" height="${H}" ${commun}/>`
+  const e = Math.min(8, Math.max(0.5, Number(d.epaisseur) || 1.5))
+  const p = e / 2, W = Math.max(1, w - e), H = Math.max(1, h - e)
+  const miroir = d.miroirH || d.miroirV
+    ? ` transform="translate(${d.miroirH ? w : 0} ${d.miroirV ? h : 0}) scale(${d.miroirH ? -1 : 1} ${d.miroirV ? -1 : 1})"` : ''
+  const commun = `stroke="${trait}" stroke-width="${e}" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"`
+  const pointe = (x: number, y: number, sens: 1 | -1) => {
+    const t = 7 + e * 2
+    return `<polygon points="${x},${y} ${x - sens * t},${y - t * 0.45} ${x - sens * t},${y + t * 0.45}" fill="${trait}"/>`
   }
+  const [debut, fin] = pointes(d.forme), droit = forme.prst === 'line'
+  const corps = `<g transform="translate(${p} ${p}) scale(${W / 100} ${H / 100})">`
+    + `<path d="${forme.d}" fill="${fond}" fill-rule="evenodd" ${commun}/>`
+    + (forme.detail && (d.forme !== 'zone-texte' || d.id === 'menu') ? `<path d="${forme.detail}" fill="none" ${commun}/>` : '') + '</g>'
+    + (fin ? pointe(w, droit ? h / 2 : h - p, 1) : '') + (debut ? pointe(0, droit ? h / 2 : p, -1) : '')
   let texte = ''
-  if (d.texte?.trim() && d.forme && FORMES_FERMEES.includes(d.forme)) {
-    const lignesTexte = d.texte.split('\n').slice(0, 12)
+  if (d.texte?.trim() && !forme.ouvert) {
+    // Le texte passe à la ligne dans la forme, comme dans Excel.
+    const lignes: string[] = []
+    for (const ligne of d.texte.split('\n')) {
+      let courante = '', x = 0
+      for (const mot of ligne.split(/(?<=\s)/)) {
+        const l = [...mot].reduce((t, c) => t + largeurCar(c), 0) * 13
+        if (courante && x + l > w - 14) { lignes.push(courante); courante = ''; x = 0 }
+        courante += mot; x += l
+      }
+      lignes.push(courante)
+    }
     const couleur = fond !== 'none' && luminance(fond) < 0.45 ? '#ffffff' : '#17181c'
-    const y0 = h / 2 - ((lignesTexte.length - 1) * 16) / 2 + 4.5
-    texte = `<text x="${w / 2}" y="${y0}" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="${couleur}">`
-      + lignesTexte.map((l, i) => `<tspan x="${w / 2}" dy="${i ? 16 : 0}">${esc(l)}</tspan>`).join('') + '</text>'
+    const y0 = h / 2 - ((lignes.length - 1) * 16) / 2 + 4.5
+    texte = `<text text-anchor="middle" font-family="Arial,sans-serif" font-size="13" fill="${couleur}">`
+      + lignes.slice(0, 40).map((l, i) => `<tspan x="${w / 2}" y="${y0 + i * 16}">${esc(l)}</tspan>`).join('') + '</text>'
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none" aria-hidden="true">${corps}${texte}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="100%" height="100%" preserveAspectRatio="none" overflow="visible" style="display:block;overflow:visible" aria-hidden="true"><g${miroir}>${corps}</g>${texte}</svg>`
+}
+
+// ── ajuster une forme : huit poignées et une rotation ──────────────────────
+export type Poignee = 'no' | 'n' | 'ne' | 'e' | 'se' | 's' | 'so' | 'o'
+export interface Cadre { x: number; y: number; largeur: number; hauteur: number; rotation: number }
+/** Le côté opposé à la poignée ne bouge pas, même quand la forme est tournée. */
+export function redimensionner(r: Cadre, poignee: Poignee, dx: number, dy: number, garderProportions: boolean): Cadre {
+  const sx = poignee.includes('e') ? 1 : poignee.includes('o') ? -1 : 0
+  const sy = poignee.includes('s') ? 1 : poignee.includes('n') ? -1 : 0
+  const a = (r.rotation * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a)
+  const lx = dx * cos + dy * sin, ly = -dx * sin + dy * cos
+  let largeur = Math.max(10, r.largeur + sx * lx), hauteur = Math.max(10, r.hauteur + sy * ly)
+  if (garderProportions && sx && sy) {
+    const k = Math.max(largeur / r.largeur, hauteur / r.hauteur, 10 / Math.min(r.largeur, r.hauteur))
+    largeur = r.largeur * k; hauteur = r.hauteur * k
+  }
+  largeur = Math.round(Math.min(4000, largeur)); hauteur = Math.round(Math.min(4000, hauteur))
+  const px = (sx * (largeur - r.largeur)) / 2, py = (sy * (hauteur - r.hauteur)) / 2
+  const cx = r.x + r.largeur / 2 + px * cos - py * sin, cy = r.y + r.hauteur / 2 + px * sin + py * cos
+  return { x: cx - largeur / 2, y: cy - hauteur / 2, largeur, hauteur, rotation: r.rotation }
+}
+
+// ── recopier en tirant le petit carré ──────────────────────────────────────
+export type ModeRecopie = 'auto' | 'copier' | 'serie' | 'format' | 'valeurs'
+const CYCLES = [
+  ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'],
+  ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'],
+  ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+]
+/** Étend la source vers la case visée, dans une seule direction. */
+export function plageRecopie(source: Plage, c: number, l: number): Plage | null {
+  const v = l > source.l2 ? l - source.l2 : l < source.l1 ? l - source.l1 : 0
+  const h = c > source.c2 ? c - source.c2 : c < source.c1 ? c - source.c1 : 0
+  if (!v && !h) return null
+  return Math.abs(v) >= Math.abs(h)
+    ? { ...source, l1: Math.min(source.l1, l), l2: Math.max(source.l2, l) }
+    : { ...source, c1: Math.min(source.c1, c), c2: Math.max(source.c2, c) }
+}
+/** Suite d'une série de valeurs ; null quand il faut simplement copier. */
+function suite(cellules: Array<Cellule | undefined>, mode: ModeRecopie): ((rang: number) => Cellule['v']) | null {
+  const v = cellules.map((x) => (x && !x.f && !x.f_excel ? x.v : null)), nb = v.length
+  if (mode === 'copier' || v.some((x) => x === null || x === undefined || x === '')) return null
+  // Droite qui passe au plus près des valeurs, comme Excel.
+  const droite = (y: number[], pasSeul: number) => {
+    const mx = (nb - 1) / 2, my = y.reduce((s, t) => s + t, 0) / nb
+    const pente = nb === 1 ? pasSeul : y.reduce((s, t, i) => s + (i - mx) * (t - my), 0) / y.reduce((s, _, i) => s + (i - mx) ** 2, 0)
+    return (rang: number) => Number((my + pente * (rang - mx)).toPrecision(12))
+  }
+  if (v.every((x) => typeof x === 'number')) {
+    if (nb === 1 && mode !== 'serie' && cellules[0]!.style?.format !== 'date') return null
+    return droite(v as number[], 1)
+  }
+  if (!v.every((x) => typeof x === 'string')) return null
+  const textes = v as string[]
+  const cycle = CYCLES.find((liste) => textes.every((t) => liste.includes(t.trim().toLowerCase())))
+  if (cycle) {
+    const rangs = textes.map((t) => cycle.indexOf(t.trim().toLowerCase()))
+    const pas = nb > 1 ? rangs[1]! - rangs[0]! : 1
+    const majuscule = /^\p{Lu}/u.test(textes[0]!.trim())
+    return (rang) => {
+      const t = cycle[(((rangs[0]! + pas * rang) % cycle.length) + cycle.length) % cycle.length]!
+      return majuscule ? t[0]!.toUpperCase() + t.slice(1) : t
+    }
+  }
+  // « Article 1 » continue en « Article 2 » ; un téléphone ou une référence sans mot ne bouge pas.
+  const m = textes.map((t) => /^(.*\D)(\d{1,9})$/.exec(t))
+  if (m.some((x) => !x || !/\p{L}/u.test(x[1]!) || x[1] !== m[0]![1])) return null
+  const f = droite(m.map((x) => Number(x![2])), 1), taille = m[0]![2]!.length
+  return (rang) => m[0]![1]! + String(Math.max(0, Math.round(f(rang)))).padStart(taille, '0')
+}
+export function recopier(f: Feuille, source: Plage, cible: Plage, mode: ModeRecopie = 'auto'): Feuille {
+  const cellules = { ...f.cellules }
+  const vertical = cible.l1 !== source.l1 || cible.l2 !== source.l2
+  const nb = vertical ? source.l2 - source.l1 + 1 : source.c2 - source.c1 + 1
+  const [a, b] = vertical ? [source.c1, source.c2] : [source.l1, source.l2]
+  const [debut, fin, origine] = vertical ? [cible.l1, cible.l2, source.l1] : [cible.c1, cible.c2, source.c1]
+  for (let k = a; k <= b; k++) {
+    const place = (rang: number) => (vertical ? refTexte(k, origine + rang) : refTexte(origine + rang, k))
+    const sources = Array.from({ length: nb }, (_, i) => f.cellules[place(i)])
+    const serie = suite(sources, mode)
+    for (let n = debut; n <= fin; n++) {
+      const rang = n - origine
+      if (rang >= 0 && rang < nb) continue
+      const i = ((rang % nb) + nb) % nb, s = sources[i], ref = place(rang), avant = cellules[ref]
+      const nouvelle: Cellule = { v: null }
+      if (mode === 'format') { if (avant) Object.assign(nouvelle, avant); delete nouvelle.style }
+      else if (s?.f) {
+        const pas = rang - i
+        nouvelle.f = deplacerReferences(s.f, vertical ? 0 : pas, vertical ? pas : 0)
+      } else if (serie) nouvelle.v = serie(rang)
+      else if (s) { nouvelle.v = s.v ?? null; if (s.f_excel) nouvelle.erreur = s.erreur }
+      const style = mode === 'valeurs' ? avant?.style : s?.style
+      if (style) nouvelle.style = { ...style }
+      if (avant?.note) nouvelle.note = avant.note
+      if (nouvelle.f || nouvelle.f_excel || (nouvelle.v ?? '') !== '' || nouvelle.style || nouvelle.note) cellules[ref] = nouvelle
+      else delete cellules[ref]
+    }
+  }
+  return { ...f, cellules }
 }
 
 // ── impression : le HTML dessine exactement le découpage ───────────────────
@@ -682,7 +772,7 @@ export function pageImpression(
       const x = decalageCentre + (pg.colonnes.filter((c) => c < dessin.colonne).reduce((s, c) => s + large(c), 0) + dessin.dx) * d.echelle
       const y = ((d.repete && pg.lignePage > 0 ? haut(1) : 0)
         + pg.lignes.filter((l) => l < dessin.ligne).reduce((s, l) => s + haut(l), 0) + dessin.dy) * d.echelle
-      const style = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${(dessin.largeur * d.echelle).toFixed(1)}px;height:${(dessin.hauteur * d.echelle).toFixed(1)}px`
+      const style = `position:absolute;left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;width:${(dessin.largeur * d.echelle).toFixed(1)}px;height:${(dessin.hauteur * d.echelle).toFixed(1)}px${dessin.rotation ? `;transform:${rotationCss(dessin)}` : ''}`
       if (dessin.type === 'image') {
         return dessin.image && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(dessin.image)
           ? [`<img alt="" src="${dessin.image}" style="${style}">`] : []
@@ -794,4 +884,20 @@ export function fermerParentheses(texte: string): string {
   if (sansTextes.includes('"')) return texte
   const manque = sansTextes.split('(').length - sansTextes.split(')').length
   return manque > 0 ? texte + ')'.repeat(manque) : texte
+}
+
+/** Plusieurs plages choisies avec Ctrl : un seul calcul sur toutes. */
+export function calculPlages(f: Feuille, res: Resultats, plages: Plage[], fonction: string): CalculRapide {
+  const { nombre, vide } = lecteur(f, res)
+  const derniere = plages.at(-1)!
+  const seule = derniere.c1 === derniere.c2 && derniere.l1 === derniere.l2 && vide(derniere.c1, derniere.l1)
+  const utiles = (seule ? plages.slice(0, -1) : plages).filter((p) => {
+    for (let l = p.l1; l <= p.l2; l++) for (let c = p.c1; c <= p.c2; c++) if (nombre(c, l)) return true
+    return false
+  })
+  if (!utiles.length) return { erreur: 'Aucun nombre dans les cases choisies.' }
+  // Dernier clic sur une case vide : c'est là que va le résultat.
+  const c = derniere.c1, l = seule ? derniere.l1 : Math.max(...utiles.map((p) => p.l2)) + 1
+  if (!vide(c, l)) return occupee(c, l)
+  return { formules: [{ c, l, f: `${fonction}(${utiles.map(textePlage).join(';')})` }] }
 }

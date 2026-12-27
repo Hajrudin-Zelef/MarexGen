@@ -74,6 +74,7 @@ import base64
 import datetime
 import html
 import io
+import math
 import re
 import struct
 import zipfile
@@ -393,6 +394,41 @@ _FORMES_PRESET = {
 _PRESET_FORMES = {v: k for k, v in _FORMES_PRESET.items()
                   if k != "zone-texte"}
 _PRESET_FORMES["wedgeRectCallout"] = "bulle"
+# Formes de la galerie (win/frontend/src/tableurFormes.ts), nommées comme
+# dans Excel : un test vérifie que les deux listes sont identiques.
+_FORMES_EXCEL = frozenset("""
+accentCallout1 arc bentArrow bentUpArrow bevel blockArc borderCallout1
+bracePair bracketPair can chevron chord circularArrow cloud
+cloudCallout corner cube curvedDownArrow curvedLeftArrow
+curvedRightArrow curvedUpArrow decagon diagStripe diamond dodecagon
+donut doubleWave downArrow downArrowCallout ellipse ellipseRibbon
+ellipseRibbon2 flowChartAlternateProcess flowChartCollate
+flowChartConnector flowChartDecision flowChartDelay flowChartDisplay
+flowChartDocument flowChartExtract flowChartInputOutput
+flowChartInternalStorage flowChartMagneticDisk flowChartMagneticDrum
+flowChartMagneticTape flowChartManualInput flowChartManualOperation
+flowChartMerge flowChartMultidocument flowChartOffpageConnector
+flowChartOnlineStorage flowChartOr flowChartPredefinedProcess
+flowChartPreparation flowChartProcess flowChartPunchedCard
+flowChartPunchedTape flowChartSort flowChartSummingJunction
+flowChartTerminator foldedCorner frame halfFrame heart heptagon
+hexagon homePlate horizontalScroll irregularSeal1 irregularSeal2
+leftArrow leftArrowCallout leftBrace leftBracket leftRightArrow
+leftRightArrowCallout leftRightUpArrow leftUpArrow lightningBolt
+mathDivide mathEqual mathMinus mathMultiply mathNotEqual mathPlus moon
+noSmoking notchedRightArrow octagon parallelogram pentagon pie plaque
+plus quadArrow quadArrowCallout rect ribbon ribbon2 rightArrow
+rightArrowCallout rightBrace rightBracket round1Rect round2DiagRect
+round2SameRect roundRect rtTriangle smileyFace snip1Rect snip2DiagRect
+snip2SameRect snipRoundRect star10 star12 star16 star24 star32 star4
+star5 star6 star7 star8 stripedRightArrow sun teardrop trapezoid
+triangle upArrow upArrowCallout upDownArrow uturnArrow verticalScroll
+wave wedgeEllipseCallout wedgeRectCallout wedgeRoundRectCallout
+""".split())
+_TRAITS_DESSIN = {"ligne": "line", "fleche": "line", "fleche-double": "line",
+                  **{f"{forme}{bout}": prst for forme, prst in (
+               ("coude", "bentConnector3"), ("courbe", "curvedConnector3"))
+              for bout in ("", "-fleche", "-double")}}
 # Couleurs de thème Office approchées (lecture de formes Excel).
 _COULEURS_THEME = ["FFFFFF", "000000", "EEECE1", "1F497D", "4F81BD",
                    "C0504D", "9BBB59", "8064A2", "4BACC6", "F79646"]
@@ -537,9 +573,9 @@ def _trait_xml(dessin, pointes=False):
     if pointes:
         forme = dessin.get("forme")
         # Ordre imposé par le format : headEnd avant tailEnd.
-        if forme == "fleche-double":
+        if str(forme).endswith("-double"):
             pointes_xml += '<a:headEnd type="triangle"/>'
-        if forme in ("fleche", "fleche-double"):
+        if str(forme).endswith(("fleche", "-double")):
             pointes_xml += '<a:tailEnd type="triangle"/>'
     return (f'<a:ln w="{int(epaisseur * EMU_PAR_PX)}"><a:solidFill>'
             f'<a:srgbClr val="{argb[2:]}"/></a:solidFill>'
@@ -556,31 +592,65 @@ def _texte_forme_xml(texte):
             f"{paragraphes}</xdr:txBody>")
 
 
-def _dessin_xml(dessin, numero, medias, relations_dessin):
+def _ranger(index, decalage, taille):
+    """Décalage ramené dans une case existante (jamais négatif)."""
+    while decalage < 0 and index > 1:
+        index -= 1
+        decalage += taille(index)
+    return index, max(0.0, decalage)
+
+
+def _couche(rotation):
+    """Entre 45 et 135 degrés, Excel place une forme par son cadre couché :
+    largeur et hauteur échangées autour du même centre."""
+    return 45 <= rotation % 180 < 135
+
+
+def _avlst_xml(reglages):
+    valeurs = "".join(
+        f'<a:gd name="{nom}" fmla="{formule}"/>'
+        for nom, formule in (reglages.items()
+                             if isinstance(reglages, dict) else ())
+        if re.fullmatch(r"adj\d?", str(nom))
+        and re.fullmatch(r"val -?\d{1,9}", str(formule)))
+    return f"<a:avLst>{valeurs}</a:avLst>" if valeurs else "<a:avLst/>"
+
+
+def _dessin_xml(dessin, numero, medias, relations_dessin, tailles=None):
     """Un ancrage DrawingML. medias/relations_dessin sont complétés
     pour les images (fichier média + relation du dessin)."""
     try:
         colonne = max(1, int(dessin.get("colonne") or 1))
         ligne = max(1, int(dessin.get("ligne") or 1))
-        dx = max(0.0, float(dessin.get("dx") or 0))
+        dx = float(dessin.get("dx") or 0)
+        rotation = float(dessin.get("rotation") or 0) % 360
         dy = float(dessin.get("dy") or 0)
         largeur = min(4000.0, max(8.0, float(dessin.get("largeur") or 100)))
-        hauteur = min(4000.0, max(8.0, float(dessin.get("hauteur") or 60)))
+        hauteur = min(4000.0, max(1.0, float(dessin.get("hauteur") or 60)))
     except (TypeError, ValueError):
         raise ErreurXlsx("dessin illisible (position ou taille)")
     if dessin.get("forme") in ("ligne", "fleche", "fleche-double"):
         # Trait horizontal au milieu de son cadre : avec une hauteur, Excel
         # le dessinerait en diagonale.
         dy, hauteur = dy + hauteur / 2, 0
-    dy = max(0.0, dy)
     cx, cy = int(largeur * EMU_PAR_PX), int(hauteur * EMU_PAR_PX)
+    ax, ay = cx, cy
+    if _couche(rotation):
+        dx, dy = dx + (largeur - hauteur) / 2, dy + (hauteur - largeur) / 2
+        ax, ay = cy, cx
+    taille_col, taille_ligne = tailles or (lambda c: 112, lambda l: 24)
+    colonne, dx = _ranger(colonne, dx, taille_col)
+    ligne, dy = _ranger(ligne, dy, taille_ligne)
     ancre = (f"<xdr:from><xdr:col>{colonne - 1}</xdr:col>"
              f"<xdr:colOff>{int(dx * EMU_PAR_PX)}</xdr:colOff>"
              f"<xdr:row>{ligne - 1}</xdr:row>"
              f"<xdr:rowOff>{int(dy * EMU_PAR_PX)}</xdr:rowOff></xdr:from>"
-             f'<xdr:ext cx="{cx}" cy="{cy}"/>')
-    xfrm = (f'<a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/>'
-            "</a:xfrm>")
+             f'<xdr:ext cx="{ax}" cy="{ay}"/>')
+    orientation = (f' rot="{round(rotation * 60000)}"' if rotation else "") \
+        + (' flipH="1"' if dessin.get("miroirH") else "") \
+        + (' flipV="1"' if dessin.get("miroirV") else "")
+    xfrm = (f'<a:xfrm{orientation}><a:off x="0" y="0"/>'
+            f'<a:ext cx="{cx}" cy="{cy}"/></a:xfrm>')
     identifiant = numero + 1
     if dessin.get("type") == "image":
         image = str(dessin.get("image") or "")
@@ -611,16 +681,20 @@ def _dessin_xml(dessin, numero, medias, relations_dessin):
             f"<xdr:spPr>{xfrm}"
             '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>'
             "</xdr:spPr></xdr:pic>")
-    elif dessin.get("type") == "forme" and dessin.get("forme") in (
-            *_FORMES_PRESET, "ligne", "fleche", "fleche-double"):
+    elif dessin.get("type") == "forme" and (
+            dessin.get("forme") in _FORMES_PRESET
+            or dessin.get("forme") in _TRAITS_DESSIN
+            or dessin.get("forme") in _FORMES_EXCEL):
         forme = dessin["forme"]
-        if forme in ("ligne", "fleche", "fleche-double"):
+        reglages = _avlst_xml(dessin.get("reglages"))
+        if forme in _TRAITS_DESSIN:
             corps = (
                 f"<xdr:cxnSp><xdr:nvCxnSpPr>"
                 f'<xdr:cNvPr id="{identifiant}" name="Trait {numero}"/>'
                 "<xdr:cNvCxnSpPr/></xdr:nvCxnSpPr>"
                 f"<xdr:spPr>{xfrm}"
-                '<a:prstGeom prst="line"><a:avLst/></a:prstGeom>'
+                f'<a:prstGeom prst="{_TRAITS_DESSIN[forme]}">{reglages}'
+                "</a:prstGeom>"
                 f"{_trait_xml(dessin, pointes=True)}</xdr:spPr></xdr:cxnSp>")
         else:
             txbox = ' txBox="1"' if forme == "zone-texte" else ""
@@ -631,14 +705,29 @@ def _dessin_xml(dessin, numero, medias, relations_dessin):
                 f'<xdr:cNvPr id="{identifiant}" name="Forme {numero}"/>'
                 f"<xdr:cNvSpPr{txbox}/></xdr:nvSpPr>"
                 f"<xdr:spPr>{xfrm}"
-                f'<a:prstGeom prst="{_FORMES_PRESET[forme]}">'
-                "<a:avLst/></a:prstGeom>"
+                f'<a:prstGeom prst="{_FORMES_PRESET.get(forme, forme)}">'
+                f"{reglages}</a:prstGeom>"
                 f"{_remplissage_xml(dessin.get('fond'))}"
                 f"{_trait_xml(dessin)}</xdr:spPr>{texte}</xdr:sp>")
     else:
         raise ErreurXlsx("dessin inconnu : image ou forme de la liste")
     return (f'<xdr:oneCellAnchor>{ancre}{corps}'
             "<xdr:clientData/></xdr:oneCellAnchor>")
+
+
+def _tailles(feuille):
+    """(largeur d'une colonne, hauteur d'une ligne), en pixels."""
+    largeurs = feuille.get("largeurs") or {}
+    hauteurs = feuille.get("hauteurs") or {}
+
+    def colonne(c):
+        unites = largeurs.get(_colonne_lettres(c))
+        return unites * 7 + 5 if unites else 112
+
+    def ligne(l):
+        points = hauteurs.get(l)
+        return points * 4 / 3 if points else 24
+    return colonne, ligne
 
 
 def _dessins_xml(feuille, medias):
@@ -652,7 +741,7 @@ def _dessins_xml(feuille, medias):
         return "", []
     relations = []
     ancrages = "".join(
-        _dessin_xml(d, i + 1, medias, relations)
+        _dessin_xml(d, i + 1, medias, relations, _tailles(feuille))
         for i, d in enumerate(sorted(
             dessins, key=lambda d: (d.get("plan") or 0)
             if isinstance(d, dict) else 0)))
@@ -1475,16 +1564,7 @@ def _lire_dessins(chemin, lire, resultat):
     racine = _xml_protege(brut, "dessin")
     medias = {rid: cible for rid, _t, cible
               in _relations(cible_dessin, lire)}
-    largeurs = resultat.get("largeurs") or {}
-    hauteurs = resultat.get("hauteurs") or {}
-
-    def largeur_col(c):
-        unites = largeurs.get(_colonne_lettres(c))
-        return unites * 7 + 5 if unites else 112
-
-    def hauteur_ligne(l):
-        points = hauteurs.get(l)
-        return points * 4 / 3 if points else 24
+    largeur_col, hauteur_ligne = _tailles(resultat)
 
     def position(ancre):
         depuis = ancre.find(f"{{{NS_XDR}}}from")
@@ -1534,15 +1614,26 @@ def _lire_dessins(chemin, lire, resultat):
         taille = xfrm.find(f"{{{NS_A}}}ext") if xfrm is not None else None
         # Taille réelle écrite par Excel : nos colonnes par défaut sont plus
         # larges que les siennes, une photo serait étirée.
-        if pos and taille is not None \
-                and ancre.tag.endswith("twoCellAnchor"):
-            pos["largeur"] = max(8, round(int(taille.get("cx") or 0)
-                                          / EMU_PAR_PX))
-            pos["hauteur"] = max(8, round(int(taille.get("cy") or 0)
-                                          / EMU_PAR_PX))
-        tourne = xfrm is not None and (
-            xfrm.get("rot") not in (None, "0")
-            or "1" in (xfrm.get("flipH"), xfrm.get("flipV")))
+        try:
+            rotation = round(int(xfrm.get("rot") or 0) / 60000, 1) % 360 \
+                if xfrm is not None else 0
+            cx, cy = (int(taille.get("cx") or 0) / EMU_PAR_PX,
+                      int(taille.get("cy") or 0) / EMU_PAR_PX) \
+                if taille is not None else (0, 0)
+        except ValueError:
+            rotation, cx, cy = 0, 0, 0
+        if pos and (cx or cy):
+            if _couche(rotation):
+                pos["dx"] += round((cy - cx) / 2)
+                pos["dy"] += round((cx - cy) / 2)
+            pos["largeur"], pos["hauteur"] = (max(8, round(cx)),
+                                              max(1, round(cy)))
+        if pos and rotation:
+            pos["rotation"] = rotation
+        for cle, attribut in (("miroirH", "flipH"), ("miroirV", "flipV")):
+            if pos and xfrm is not None and xfrm.get(attribut) in ("1",
+                                                                  "true"):
+                pos[cle] = True
         corps = next((e for e in ancre
                       if e.tag.rpartition("}")[2] not in
                       ("from", "to", "ext", "clientData")), None)
@@ -1554,10 +1645,9 @@ def _lire_dessins(chemin, lire, resultat):
                 "plan": len(dessins), **pos}
         if genre == "pic":
             coupe = corps.find(f".//{{{NS_A}}}srcRect")
-            if tourne or (coupe is not None and any(
-                    v not in ("0", "") for v in coupe.attrib.values())):
-                inconnus.append("image Excel rognée ou tournée, "
-                                "non affichable")
+            if coupe is not None and any(
+                    v not in ("0", "") for v in coupe.attrib.values()):
+                inconnus.append("image Excel rognée, non affichable")
                 continue
             blip = corps.find(f".//{{{NS_A}}}blip")
             rid = blip.get(f"{{{NS_R}}}embed") if blip is not None else None
@@ -1577,6 +1667,10 @@ def _lire_dessins(chemin, lire, resultat):
         elif genre in ("sp", "cxnSp"):
             prst_el = corps.find(f".//{{{NS_A}}}prstGeom")
             prst = prst_el.get("prst") if prst_el is not None else None
+            reglages = {gd.get("name"): gd.get("fmla")
+                        for gd in (prst_el.iter(f"{{{NS_A}}}gd")
+                                   if prst_el is not None else ())}
+            reglages = {"reglages": reglages} if reglages else {}
             sp_pr = corps.find(f"{{{NS_XDR}}}spPr")
             trait_el = sp_pr.find(f"{{{NS_A}}}ln") if sp_pr is not None \
                 else None
@@ -1596,34 +1690,49 @@ def _lire_dessins(chemin, lire, resultat):
                     return el is not None and el.get("type") not in (
                         None, "none")
                 tete, queue = pointe("headEnd"), pointe("tailEnd")
-                cadre = ancre.find(f"{{{NS_XDR}}}ext")
-                cy = int((cadre if cadre is not None else taille).get("cy")
-                         or 0) if cadre is not None or taille is not None \
-                    else 0
-                if prst not in ("line", "straightConnector1") or tourne \
-                        or cy > 3 * EMU_PAR_PX or (tete and not queue):
-                    inconnus.append("trait Excel incliné, coudé ou retourné, "
-                                    "non affichable")
+                coude = {"bentConnector3": "coude",
+                         "curvedConnector3": "courbe"}.get(prst)
+                if not coude and prst not in ("line", "straightConnector1"):
+                    inconnus.append(f"trait Excel « {prst} » non affichable")
                     continue
-                forme = "fleche-double" if tete and queue else \
-                    "fleche" if queue else "ligne"
-                # Cadre de 28 px autour du trait, comme à l'insertion.
-                dessins.append({**base, **commun, "forme": forme,
-                                "hauteur": 28, "dy": pos["dy"] - 14})
-            elif tourne:
-                inconnus.append("forme Excel tournée, non affichable")
-            elif prst in _PRESET_FORMES or prst == "rect":
+                if tete and not queue:
+                    # Pointe au début seulement : même trait, retourné.
+                    base["miroirH"] = not base.get("miroirH")
+                    base["miroirV"] = not base.get("miroirV")
+                bout = "-double" if tete and queue else \
+                    "-fleche" if tete or queue else ""
+                if coude:
+                    dessins.append({**base, **commun, "forme": coude + bout,
+                                    **reglages})
+                    continue
+                # Trait droit : horizontal dans un cadre de 28 px, tourné de
+                # l'angle voulu. Une diagonale devient une longueur + un angle.
+                sx = -1 if base.pop("miroirH", False) else 1
+                sy = -1 if base.pop("miroirV", False) else 1
+                longueur = max(8, round(math.hypot(cx, cy)))
+                angle = (math.degrees(math.atan2(sy * cy, sx * cx))
+                         + rotation) % 360
+                base["dx"] = round(pos["dx"] + (cx - longueur) / 2)
+                base["dy"] = round(pos["dy"] + cy / 2) - 14
+                base.pop("rotation", None)
+                if round(angle, 1) % 360:
+                    base["rotation"] = round(angle, 1)
+                dessins.append({
+                    **base, **commun, "largeur": longueur, "hauteur": 28,
+                    "forme": {"": "ligne", "-fleche": "fleche",
+                              "-double": "fleche-double"}[bout]})
+            elif prst in _PRESET_FORMES or prst in _FORMES_EXCEL:
                 nv = corps.find(f"{{{NS_XDR}}}nvSpPr/{{{NS_XDR}}}cNvSpPr")
                 forme = "zone-texte" if prst == "rect" and nv is not None \
                     and nv.get("txBox") in ("1", "true") \
-                    else _PRESET_FORMES.get(prst, "rectangle")
+                    else _PRESET_FORMES.get(prst, prst)
                 fond = _couleur_lue(sp_pr)
                 if fond is None and sp_pr.find(f"{{{NS_A}}}noFill") is None:
                     fond = _couleur_style(corps, "fillRef")
                 texte = "\n".join(
                     "".join(t.text or "" for t in p.iter(f"{{{NS_A}}}t"))
                     for p in corps.iter(f"{{{NS_A}}}p")).strip()
-                dessin = {**base, **commun, "forme": forme}
+                dessin = {**base, **commun, "forme": forme, **reglages}
                 if fond:
                     dessin["fond"] = fond
                 if texte:

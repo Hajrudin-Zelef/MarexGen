@@ -16,7 +16,7 @@ const TRACES: Record<string, string> = {
   vhaut: 'M4 4h16 M12 20V8 M8 12l4-4 4 4', vmilieu: 'M4 12h16 M12 3v5 M9.500 6l2.500 2.500L14.500 6 M12 21v-5 M9.500 18l2.500-2.500 2.500 2.500',
   vbas: 'M4 20h16 M12 4v12 M8 12l4 4 4-4', retour: 'M4 6h13v6H8 M11 9l-3 3 3 3 M4 19h16', fusion: 'M4 5h16v14H4z M7 12h10 M9.500 9.500 7 12l2.500 2.500 M14.500 9.500 17 12l-2.500 2.500',
   nombre: 'M7 4v16 M17 4v16 M4 9h16 M4 15h16', somme: 'M18 5H7l6 7-6 7h11', remise: 'M4 4h7l9 9-7 7-9-9z M8 8h.01',
-  devis: 'M6 2h9l5 5v15H6z M9 12h7 M9 16h5',
+  devis: 'M6 2h9l5 5v15H6z M9 12h7 M9 16h5', copier: 'M8 8h12v12H8z M4 16V4h12',
   // Lot 18-2 E : bulle de discussion avec une petite case de tableau dedans.
   sam: 'M4 4.5h16v11H11l-4.5 4v-4H4z M8 8h8v4.5H8z M12 8v4.5 M8 10.250h8',
   image: 'M4 5h16v14H4z M8.500 10a1.800 1.800 0 1 0 0-.001 M4 17l5-5 3.500 3.500L16 12l4 4',
@@ -262,13 +262,31 @@ export function ReglagesNumero({ page, surPage }: { page: PageFeuille; surPage: 
 }
 
 export function FenetreImpression({ nom, page, apercu, surPage, zoneSelection, surPdf, surFermer }: {
-  nom: string; page: PageFeuille; apercu: (selection: boolean) => { html: string; echelle: number; vide: boolean }
+  nom: string; page: PageFeuille; apercu: (selection: boolean) => { html: string; echelle: number; vide: boolean; decoupage: { pages: unknown[] } }
   surPage: (p: PageFeuille) => void; zoneSelection: string; surPdf: (html: string, marge: number) => void; surFermer: () => void
 }) {
   const [selection, setSelection] = useState(false)
   const cadre = useRef<HTMLIFrameElement>(null)
   const o = normaliserPage(page)
   const rendu = apercu(selection)
+  const total = rendu.vide ? 0 : rendu.decoupage.pages.length
+  const [pageVue, setPageVue] = useState(1)
+  const vue = Math.min(pageVue, Math.max(1, total))
+  const allerPage = (n: number) => {
+    setPageVue(n)
+    cadre.current?.contentDocument?.querySelector(`[data-page="${n}"]`)?.scrollIntoView?.({ block: 'start' })
+  }
+  // Le numéro suit aussi le défilement à la molette.
+  const suivreDefilement = () => {
+    const doc = cadre.current?.contentDocument
+    setPageVue(1)
+    doc?.addEventListener('scroll', () => {
+      const milieu = (doc.defaultView?.innerHeight ?? 0) / 2
+      const pages = [...doc.querySelectorAll<HTMLElement>('[data-page]')]
+      const n = pages.findLastIndex((x) => x.getBoundingClientRect().top <= milieu)
+      setPageVue(Math.max(1, n + 1))
+    }, { passive: true })
+  }
   const liste = <K extends keyof PageFeuille>(titre: string, cle: K, options: Array<[NonNullable<PageFeuille[K]>, string]>) => (
     <label>{titre}
       <select aria-label={titre} value={String(o[cle as keyof typeof o])} onChange={(e) => surPage({ ...page, [cle]: e.target.value })}>
@@ -290,6 +308,7 @@ export function FenetreImpression({ nom, page, apercu, surPage, zoneSelection, s
             f?.print()
           }}><Icone nom="imprimer" taille={34} /><span>Imprimer</span></button>
           <p>L’imprimante et le nombre de copies se choisissent dans la fenêtre suivante.</p>
+          <div className="impression-defile">
           <label>Imprimer
             <select aria-label="Partie à imprimer" value={selection ? 'selection' : 'feuille'} onChange={(e) => setSelection(e.target.value === 'selection')}>
               <option value="feuille">{page.zone ? `La zone choisie (${page.zone})` : 'Toute la feuille'}</option>
@@ -305,13 +324,21 @@ export function FenetreImpression({ nom, page, apercu, surPage, zoneSelection, s
           {case_('Centrer sur la page', 'centrer')}
           {rendu.vide && <p role="alert">Il n’y a rien à imprimer ici.</p>}
           {!rendu.vide && rendu.echelle < 0.4 && <p role="alert">Échelle {Math.round(rendu.echelle * 100)} % : le texte sera difficile à lire. Essaie Paysage ou A3.</p>}
+          </div>
           <footer>
             <button type="button" disabled={rendu.vide} onClick={() => surPdf(rendu.html, MARGES_MM[o.marges])}>Enregistrer en PDF</button>
             <button type="button" onClick={surFermer}>Fermer</button>
           </footer>
         </div>
         {/* Aucun script n'est autorisé dans l'aperçu ; allow-modals sert à la fenêtre d'impression. */}
-        <iframe ref={cadre} title={`Aperçu de ${nom}`} sandbox="allow-same-origin allow-modals" srcDoc={rendu.html} />
+        <div className="impression-apercu">
+          <div className="impression-pages">
+            <button type="button" aria-label="Page précédente" disabled={vue <= 1} onClick={() => allerPage(vue - 1)}><Icone nom="gaucheF" taille={15} /></button>
+            <span role="status">Page {total ? vue : 0} / {total}</span>
+            <button type="button" aria-label="Page suivante" disabled={vue >= total} onClick={() => allerPage(vue + 1)}><Icone nom="droiteF" taille={15} /></button>
+          </div>
+          <iframe ref={cadre} title={`Aperçu de ${nom}`} sandbox="allow-same-origin allow-modals" srcDoc={rendu.html} onLoad={suivreDefilement} />
+        </div>
       </section>
     </div>
   )

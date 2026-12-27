@@ -282,9 +282,6 @@
   cursor: cell;
   user-select: none;
 }
-.tableur-cellule.selectionnee {
-  background: color-mix(in srgb, var(--accent) 14%, var(--fond));
-}
 .tableur-cellule.active {
   box-shadow: inset 0 0 0 2px var(--accent);
   z-index: 1;
@@ -582,7 +579,12 @@
 .tableur-voile{position:fixed;inset:0;z-index:100;display:grid;place-items:center;background:rgba(8,14,26,.5)}
 .tableur-impression{display:grid;grid-template-columns:290px 1fr;width:min(1080px,95vw);height:min(760px,92vh);overflow:hidden;background:var(--fond);border:1px solid var(--bordure);border-radius:13px}
 .tableur-impression iframe{width:100%;height:100%;border:0;background:#d5d9de}
-.impression-reglages{display:grid;gap:11px;align-content:start;padding:18px;overflow:auto;font-size:13px}
+.impression-reglages{display:flex;flex-direction:column;gap:11px;min-height:0;padding:18px;font-size:13px}
+.impression-defile{display:grid;gap:11px;align-content:start;flex:1;min-height:0;overflow:auto;padding-right:6px}
+.impression-apercu{display:grid;grid-template-rows:auto 1fr;min-height:0;background:#d5d9de}
+.impression-pages{display:flex;align-items:center;justify-content:center;gap:10px;padding:7px;background:var(--surface);border-bottom:1px solid var(--bordure-fine);font-size:13px}
+.impression-pages button{width:30px;height:28px;display:grid;place-items:center;background:var(--fond);color:var(--texte);border:1px solid var(--bordure-fine);border-radius:6px;cursor:pointer}
+.impression-pages button:disabled{opacity:.4;cursor:default}
 .impression-reglages h2{margin:0;font-size:20px}
 .impression-reglages p{margin:0;font-size:12px;color:var(--texte-secondaire)}
 .impression-reglages p[role=alert]{color:var(--danger,#c0392b)}
@@ -605,20 +607,27 @@
 .tableur-limite-page.verticale{border-left:1.5px dashed #7d8aa0;width:0}
 .tableur-limite-page.horizontale{border-top:1.5px dashed #7d8aa0;height:0}
 [data-theme='sombre'] .tableur-limite-page{opacity:.7}
-.tableur-etiquette-page{position:absolute;pointer-events:none;z-index:1;font-size:10px;color:var(--texte-secondaire);opacity:.9;background:color-mix(in srgb,var(--fond) 85%,transparent);padding:0 3px;border-radius:3px}
+.tableur-etiquette-page{position:absolute;pointer-events:none;z-index:1;display:grid;place-items:center;overflow:hidden}
+.tableur-etiquette-page span{font:700 34px/1 Arial,sans-serif;color:var(--texte);opacity:.11}
 .tableur-saut-page{position:absolute;pointer-events:none;z-index:1;background:#b0563f;opacity:.85}
-.tableur-saut-page.verticale{width:2px}
-.tableur-saut-page.horizontale{height:2px}
+.tableur-saut-page.verticale{width:3px}
+.tableur-saut-page span{position:sticky;left:52px;top:28px;display:inline-block;padding:1px 6px;font-size:10px;line-height:1.3;white-space:nowrap;color:#fff;background:#b0563f;border-radius:0 0 4px 4px}
+.tableur-saut-page.horizontale{height:3px}
 [data-theme='sombre'] .tableur-saut-page{background:#c07a63}
 .tableur-dessin{position:absolute;z-index:1;cursor:move;user-select:none}
 .tableur-dessin img{width:100%;height:100%;display:block;pointer-events:none}
-.tableur-dessin>span{display:block;width:100%;height:100%;pointer-events:none}
+.tableur-dessin>.tableur-dessin-forme{display:block;width:100%;height:100%;pointer-events:none}
 .tableur-dessin.choisi{outline:1.5px solid #46648c;outline-offset:1px}
 [data-theme='sombre'] .tableur-dessin.choisi{outline-color:#8aa8cc}
-.tableur-dessin-poignee{position:absolute;right:-6px;bottom:-6px;width:12px;height:12px;background:var(--fond);border:1.5px solid #46648c;border-radius:3px;cursor:nwse-resize;pointer-events:auto}
-.forme-apercu{display:inline-block;width:36px;height:22px;flex:none}
-.ruban-choix-icone:has(.forme-apercu){width:38px}
-.forme-apercu svg{display:block}
+.tableur-dessin-poignee{position:absolute;width:10px;height:10px;margin:-6px;background:var(--fond);border:1.5px solid #46648c;border-radius:2px}
+.tableur-dessin-poignee:is(.no,.n,.ne){top:0}.tableur-dessin-poignee:is(.so,.s,.se){top:100%}.tableur-dessin-poignee:is(.o,.e){top:50%}
+.tableur-dessin-poignee:is(.no,.o,.so){left:0}.tableur-dessin-poignee:is(.ne,.e,.se){left:100%}.tableur-dessin-poignee:is(.n,.s){left:50%}
+.tableur-dessin-poignee:is(.no,.se){cursor:nwse-resize}.tableur-dessin-poignee:is(.ne,.so){cursor:nesw-resize}.tableur-dessin-poignee:is(.n,.s){cursor:ns-resize}.tableur-dessin-poignee:is(.e,.o){cursor:ew-resize}
+.tableur-dessin-rotation{position:absolute;left:50%;top:-26px;width:12px;height:12px;margin-left:-7px;background:var(--fond);border:1.5px solid #46648c;border-radius:50%;cursor:grab}
+.tableur-dessin-rotation::after{content:'';position:absolute;left:50%;top:100%;height:13px;border-left:1.5px solid #46648c}
+
+
+
 .reglages-echelle{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
 .reglages-echelle label{display:grid;gap:3px;font-size:11px;color:var(--texte-secondaire)}
 .reglages-echelle select,.reglages-echelle input{background:var(--fond);color:var(--texte);border:1px solid var(--bordure-fine);border-radius:6px;padding:4px 6px;font-size:12px}
@@ -632,3 +641,13 @@
 .tableur-depasse button{background:color-mix(in srgb,#46648c 14%,var(--surface));border-color:#46648c;font-weight:600}
 .ruban-compact .reglages-echelle{gap:4px}
 .ruban-compact .reglages-echelle select{max-width:92px}
+/* Sélection, recopie et formes (corrections après essai du lot 18-2 E). */
+.tableur-cadre-selection,.tableur-cadre-ref,.tableur-cadre-recopie{position:absolute;box-sizing:border-box;pointer-events:none;z-index:1}
+.tableur-cadre-selection{border:2px dashed var(--accent)}
+.tableur-cadre-ref{border:2px dashed}
+.tableur-cadre-recopie{border:2px dotted var(--texte-secondaire)}
+.tableur-menu-recopie{position:absolute;z-index:4;background:var(--surface);border:1px solid var(--bordure);border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
+.galerie-formes>div{display:grid;grid-template-columns:repeat(12,26px);gap:1px;padding:2px 4px 6px}
+.galerie-formes button{display:grid;place-items:center;width:26px;height:24px;padding:0;background:transparent;border:1px solid transparent;border-radius:4px;cursor:pointer}
+.galerie-formes button:hover,.galerie-formes button:focus-visible{background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:var(--accent);outline:none}
+.galerie-formes svg{width:20px;height:15px}

@@ -727,9 +727,12 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 - **Tableur, lot 18-2 E** : des **pointillés** montrent où s'arrête la page
   (Affichage > Limites de page). Mise en page règle la largeur et la hauteur
   en nombre de pages, ou l'échelle, les **sauts de page** et les **numéros**.
-  Insertion pose des **images** (PNG, JPEG) et des **formes**, à déplacer à la
-  souris ou aux flèches. Pendant une formule, cliquer ou glisser sur des
-  cases y écrit leur nom.
+  Insertion pose des **images** (PNG, JPEG) et des **formes** : les petits
+  carrés changent la taille, le rond les fait tourner. Pendant une formule,
+  cliquer ou glisser sur des cases y écrit leur nom ; **Ctrl + clic** en
+  ajoute une autre. Hors formule, Ctrl + clic choisit des cases séparées.
+  Tirer le petit carré d'une sélection **recopie** ou continue une série ; le
+  bouton qui apparaît ensuite permet de changer d'avis.
 - **Tableur** (**Documents > Tableur**) : un vrai tableur sans Microsoft Excel.
   En haut, un **ruban** comme dans les logiciels de bureau : onglets
   Fichier, Accueil, Insertion, Formules, Données, Affichage, boutons

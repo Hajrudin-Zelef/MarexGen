@@ -18,12 +18,14 @@ export interface PageFeuille {
   piedRiche?: PiedRiche
   quadrillage?: boolean; titres?: boolean; centrer?: boolean; zone?: string
 }
-export type FormeDessin = 'ligne' | 'fleche' | 'fleche-double' | 'rectangle' | 'rectangle-arrondi' | 'ellipse' | 'triangle' | 'losange' | 'fleche-droite' | 'fleche-gauche' | 'fleche-haut' | 'fleche-bas' | 'zone-texte' | 'bulle'
+export type FormeDessin = string /* identifiant de tableurFormes.ts */
 export interface Dessin {
   id: string; type: 'image' | 'forme'; forme?: FormeDessin
   image?: string /* data: PNG/JPEG vérifié à l'insertion */; formatImage?: 'png' | 'jpeg'
   colonne: number; ligne: number; dx: number; dy: number /* décalage px dans la case d'ancrage */
   largeur: number; hauteur: number /* px écran à zoom 1 */
+  rotation?: number /* degrés */; miroirH?: boolean; miroirV?: boolean
+  reglages?: Record<string, string> /* poignées jaunes d'Excel, rendues telles quelles */
   fond?: string; trait?: string; epaisseur?: number; texte?: string; plan?: number
 }
 export interface StyleCellule { gras?: boolean; italique?: boolean; couleur?: string; fond?: string; bordure?: boolean /*ancien : cadre fin complet*/; bordures?: Bordures; police?: string; taille?: number /*points*/; souligne?: boolean; barre?: boolean; vertical?: 'haut' | 'milieu' | 'bas'; alignement?: 'gauche' | 'centre' | 'droite'; retourLigne?: boolean; format?: 'general' | 'nombre' | 'montant' | 'pourcentage' | 'date' | 'texte' }
