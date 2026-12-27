@@ -771,7 +771,8 @@ export default function Tableur({
     majFeuille((f) => {
       pourChaqueCase((ref) => {
         const cellule = f.cellules[ref] ?? { v: null }
-        cellule.style = { ...cellule.style, ...style }
+        // Nouveau format choisi : celui du fichier Excel ne s'applique plus.
+        cellule.style = { ...cellule.style, ...style, ...('format' in style && { codeExcel: undefined }) }
         f.cellules[ref] = cellule
       })
       return f
@@ -1330,7 +1331,7 @@ export default function Tableur({
       if (!g || !cadre || !cadre.width) return
       const pas = (v: number, a: number, b: number) => (v < a ? Math.max(-40, v - a) : v > b ? Math.min(40, v - b) : 0)
       const dx = pas(ev.clientX, cadre.left + LARGEUR_ENTETE, cadre.left + g.clientWidth)
-      const dy = pas(ev.clientY, cadre.top + (g.scrollTop ? 0 : hauteur), cadre.top + g.clientHeight)
+      const dy = pas(ev.clientY, cadre.top + hauteur, cadre.top + g.clientHeight)
       if (dx || dy) { g.scrollLeft += dx; g.scrollTop += dy }
       const x = Math.min(Math.max(ev.clientX, cadre.left), cadre.left + g.clientWidth - 1) - cadre.left + g.scrollLeft - LARGEUR_ENTETE
       const y = Math.min(Math.max(ev.clientY, cadre.top), cadre.top + g.clientHeight - 1) - cadre.top + g.scrollTop - hauteur
@@ -1655,7 +1656,7 @@ export default function Tableur({
       { nom: 'Nombre', largeur: 149, largeurCompacte: 97, contenu: <div className="ruban-pile ruban-nombre">
         <select aria-label="Format de cellule" title="Choisir comment les nombres s’affichent" value={st?.format ?? 'general'} onChange={(e) => styler({ format: e.target.value as StyleCellule['format'] })}>
           <option value="general">Format général</option><option value="nombre">Nombre</option><option value="montant">F CFA</option>
-          <option value="pourcentage">Pourcentage</option><option value="date">Date</option><option value="texte">Texte</option>
+          <option value="pourcentage">Pourcentage</option><option value="date">Date</option><option value="heure">Heure</option><option value="duree">Durée (heures)</option><option value="texte">Texte</option>
         </select>
         <div className="ruban-ligne">
           {Petit({ libelle: 'F CFA', icone: 'nombre', aide: 'Afficher les montants en francs CFA', clic: () => styler({ format: 'montant' }), actif: st?.format === 'montant' })}
@@ -2191,7 +2192,17 @@ export default function Tableur({
             height: hauteur + positionsLigne[lignesVisibles.length]!,
           }}
         >
+          {/* Lettres, numéros et titres figés : collés au bord par le navigateur, donc sans saut au défilement. */}
+          <div className="tableur-colle coin">
           <div className="tableur-coin" style={{ width: LARGEUR_ENTETE, height: hauteur }} />
+            {feuille.figerLigne && feuille.figerColonne && defil.y > 0 && defil.x > 0 && (
+              <div className="tableur-fige-ligne" onMouseDown={() => { setSel({ c: 1, l: 1 }); setAncre({ c: 1, l: 1 }) }} style={{
+                left: LARGEUR_ENTETE, top: hauteur, width: largeurCol(1), height: positionsLigne[1] ? positionsLigne[1] : hauteur,
+                color: couleurTexteLisible(feuille.cellules.A1?.style), background: couleurAffichee(feuille.cellules.A1?.style?.fond),
+              }}>{formaterValeur(resultats.get(`${feuille.nom}!A1`) ?? { valeur: null }, feuille.cellules.A1?.style)}</div>
+            )}
+          </div>
+          <div className="tableur-colle haut">
           {Array.from(
             { length: derniereCol - premiereCol + 1 },
             (_, i) => premiereCol + i,
@@ -2246,6 +2257,32 @@ export default function Tableur({
               />
             </div>
           ))}
+          {feuille.figerLigne && defil.y > 0 &&
+            Array.from(
+              { length: derniereCol - premiereCol + 1 },
+              (_, i) => premiereCol + i,
+            ).map((c) => (
+              <div
+                key={`fige-ligne${c}`}
+                className="tableur-fige-ligne"
+                onMouseDown={() => { setSel({ c, l: 1 }); setAncre({ c, l: 1 }) }}
+                style={{
+                  left: LARGEUR_ENTETE + positionsCol[c - 1]!,
+                  top: hauteur,
+                  width: largeurCol(c),
+                  height: positionsLigne[1] ? positionsLigne[1] : hauteur,
+                  color: couleurTexteLisible(feuille.cellules[refTexte(c, 1)]?.style),
+                  background: couleurAffichee(feuille.cellules[refTexte(c, 1)]?.style?.fond),
+                }}
+              >
+                {formaterValeur(
+                  resultats.get(`${feuille.nom}!${refTexte(c, 1)}`) ?? { valeur: null },
+                  feuille.cellules[refTexte(c, 1)]?.style,
+                )}
+              </div>
+            ))}
+          </div>
+          <div className="tableur-colle gauche">
           {lignesVisibles.slice(premiereLigne, derniereLigne).map((l, i) => (
             <div
               key={`ligne${l}`}
@@ -2264,44 +2301,14 @@ export default function Tableur({
               {l}
             </div>
           ))}
-          {lignesVisibles
-            .slice(premiereLigne, derniereLigne)
-            .flatMap((l, i) =>
-              Array.from(
-                { length: derniereCol - premiereCol + 1 },
-                (_, j) => premiereCol + j,
-              ).map((c) => rendreCellule(c, l, premiereLigne + i)),
-            )}
-          {feuille.figerLigne &&
-            Array.from(
-              { length: derniereCol - premiereCol + 1 },
-              (_, i) => premiereCol + i,
-            ).map((c) => (
-              <div
-                key={`fige-ligne${c}`}
-                className="tableur-fige-ligne"
-                style={{
-                  left: LARGEUR_ENTETE + positionsCol[c - 1]!,
-                  top: defil.y + hauteur,
-                  width: largeurCol(c),
-                  height: hauteur,
-                  color: couleurTexteLisible(feuille.cellules[refTexte(c, 1)]?.style),
-                  background: couleurAffichee(feuille.cellules[refTexte(c, 1)]?.style?.fond),
-                }}
-              >
-                {formaterValeur(
-                  resultats.get(`${feuille.nom}!${refTexte(c, 1)}`) ?? { valeur: null },
-                  feuille.cellules[refTexte(c, 1)]?.style,
-                )}
-              </div>
-            ))}
-          {feuille.figerColonne &&
+          {feuille.figerColonne && defil.x > 0 &&
             lignesVisibles.slice(premiereLigne, derniereLigne).map((l, i) => (
               <div
                 key={`fige-col${l}`}
                 className="tableur-fige-colonne"
+                onMouseDown={() => { setSel({ c: 1, l }); setAncre({ c: 1, l }) }}
                 style={{
-                  left: defil.x + LARGEUR_ENTETE,
+                  left: LARGEUR_ENTETE,
                   top: hauteur + positionsLigne[premiereLigne + i]!,
                   width: largeurCol(1),
                   height: positionsLigne[premiereLigne + i + 1]! - positionsLigne[premiereLigne + i]!,
@@ -2315,6 +2322,15 @@ export default function Tableur({
                 )}
               </div>
             ))}
+          </div>
+          {lignesVisibles
+            .slice(premiereLigne, derniereLigne)
+            .flatMap((l, i) =>
+              Array.from(
+                { length: derniereCol - premiereCol + 1 },
+                (_, j) => premiereCol + j,
+              ).map((c) => rendreCellule(c, l, premiereLigne + i)),
+            )}
           {/* Limites de page (pointillés) et sauts manuels (trait plein
               coloré) : positions du même découpage que l'impression. */}
           {limitesPage && !decoupage.vide && decoupage.colonnesPages.slice(1).map((cols) => (

@@ -824,3 +824,35 @@ def test_supprimer_et_original_du_pc(donnees, tmp_path):
         service.commande_enregistrer_original(ecrire)
     with pytest.raises(service.Erreur, match="Classeur Excel"):
         service.commande_ouvrir({"chemin": str(tmp_path / "vieux.xls")})
+
+
+def test_formats_excel_heures_et_decimales_gardes():
+    """Une durée n'est pas une date, et le format exact revient au fichier."""
+    lu = tableur_xlsx._fmt_lu
+    attendus = {"[h]:mm": "duree", "[hh]:mm:ss": "duree", "hh:mm": "heure",
+                "h:mm:ss": "heure", "dd/mm/yyyy": "date",
+                "dd/mm/yyyy hh:mm": "date", "[$-40C]d mmmm yyyy": "date",
+                "0.00%": "pourcentage", '#,##0.00 "F CFA"': "montant",
+                '#,##0.00 "h"': '#,##0.00 "h"'}
+    for code, nom in attendus.items():
+        assert lu("170", code) == nom, code
+    assert [lu(i, "") for i in ("14", "20", "46", "4")] == \
+        ["date", "heure", "duree", "nombre"]
+    cellules = {f"A{i}": {"v": 1.5, "fmt": lu("170", code),
+                          "codeExcel": code}
+                for i, code in enumerate(("[h]:mm:ss", "h:mm",
+                                          "dd/mm/yyyy hh:mm", "0.000%"), 1)}
+
+    def codes(octets):
+        with zipfile.ZipFile(io.BytesIO(octets)) as z:
+            return re.findall(r'formatCode="([^"]*)"',
+                              z.read("xl/styles.xml").decode())
+    octets = tableur_xlsx.ecrire_classeur([{"nom": "F", "cellules": cellules}])
+    feuilles = tableur_xlsx.lire_classeur_complet(octets)["feuilles"]
+    ecran = service.feuilles_vers_classeur_json(feuilles)
+    style = ecran["feuilles"][0]["cellules"]["A1"]["style"]
+    assert (style["format"], style["codeExcel"]) == ("duree", "[h]:mm:ss")
+    assert ecran["feuilles"][0]["cellules"]["A1"]["v"] == 1.5
+    assert codes(tableur_xlsx.ecrire_classeur(
+        service.classeur_json_vers_feuilles(ecran))) == codes(octets) == \
+        ["[h]:mm:ss", "h:mm", "dd/mm/yyyy hh:mm", "0.000%"]

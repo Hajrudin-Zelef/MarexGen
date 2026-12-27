@@ -325,7 +325,7 @@ def _cellule_json_vers_xlsx(cellule):
         raise Erreur("cellule : style illisible")
     for cle in ("gras", "italique", "couleur", "fond", "bordure",
                 "alignement", "bordures", "police", "taille", "souligne",
-                "barre", "vertical"):
+                "barre", "vertical", "codeExcel"):
         if style.get(cle) not in (None, False, ""):
             resultat[cle] = style[cle]
     # Alias du frontend : format / retourLigne.
@@ -433,7 +433,8 @@ def _cellule_xlsx_vers_json(cellule):
     style = {cle: cellule[cle] for cle in
              ("fmt", "gras", "italique", "couleur", "fond", "bordure",
               "alignement", "retour", "bordures", "police", "taille",
-              "souligne", "barre", "vertical") if cellule.get(cle)}
+              "souligne", "barre", "vertical", "codeExcel")
+             if cellule.get(cle)}
     if style.get("fmt"):
         style["format"] = style["fmt"]          # alias frontend
     if style.get("retour"):
@@ -862,6 +863,12 @@ def _texte_cellule_pdf(cellule):
             datetime.timedelta(days=int(valeur))
         return jour.strftime("%d/%m/%Y")
     if isinstance(valeur, (int, float)):
+        if fmt in ("duree", "heure"):
+            minutes = round(abs(valeur) * 1440)
+            if fmt == "heure":
+                minutes %= 1440
+            return f"{'-' if valeur < 0 else ''}{minutes // 60:02d}" \
+                f":{minutes % 60:02d}"
         if fmt == "montant":
             return f"{valeur:,.0f}".replace(",", " ") + " F CFA"
         if fmt == "pourcentage":

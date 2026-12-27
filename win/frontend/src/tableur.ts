@@ -28,7 +28,7 @@ export interface Dessin {
   reglages?: Record<string, string> /* poignées jaunes d'Excel, rendues telles quelles */
   fond?: string; trait?: string; epaisseur?: number; texte?: string; plan?: number
 }
-export interface StyleCellule { gras?: boolean; italique?: boolean; couleur?: string; fond?: string; bordure?: boolean /*ancien : cadre fin complet*/; bordures?: Bordures; police?: string; taille?: number /*points*/; souligne?: boolean; barre?: boolean; vertical?: 'haut' | 'milieu' | 'bas'; alignement?: 'gauche' | 'centre' | 'droite'; retourLigne?: boolean; format?: 'general' | 'nombre' | 'montant' | 'pourcentage' | 'date' | 'texte' }
+export interface StyleCellule { gras?: boolean; italique?: boolean; couleur?: string; fond?: string; bordure?: boolean /*ancien : cadre fin complet*/; bordures?: Bordures; police?: string; taille?: number /*points*/; souligne?: boolean; barre?: boolean; vertical?: 'haut' | 'milieu' | 'bas'; alignement?: 'gauche' | 'centre' | 'droite'; retourLigne?: boolean; format?: 'general' | 'nombre' | 'montant' | 'pourcentage' | 'date' | 'heure' | 'duree' | 'texte'; codeExcel?: string /*format exact du fichier Excel, rendu tel quel*/ }
 export interface Cellule { v?: Valeur; f?: string /*formule sans =, séparateur ; affichage FR*/; f_excel?: string /*formule Excel d'origine, conservée telle quelle*/; erreur?: string; style?: StyleCellule; note?: string }
 export interface Feuille { nom: string; cellules: Record<string, Cellule> /*clé "A1"*/; largeurs?: Record<number, number>; hauteurs?: Record<number, number>; figerLigne?: boolean; figerColonne?: boolean; fusions?: string[] /*"A1:B2"*/; filtre?: boolean; filtres?: Record<number, string[]> /*colonne → valeurs gardées*/; listes?: Array<{ plage: string; valeurs: string[] }>; page?: PageFeuille; protegee?: boolean; quadrillage?: boolean; dessins?: Dessin[]; dessinsInconnus?: string[] /* dessins Excel non affichables : signalés avant enregistrement */ }
 export interface Classeur { feuilles: Feuille[]; feuilleActive: number }
@@ -236,6 +236,12 @@ function formaterAvecFormat(v: Valeur, format: string): string {
   return m.replace(/\u0001(\d+)\u0002/g, (_t, i: string) => litteraux[Number(i)]!)
 }
 
+function heures(v: number, secondes: boolean): string {
+  const total = Math.round(Math.abs(v) * (secondes ? 86400 : 1440)), base = secondes ? 3600 : 60
+  const deux = (n: number) => String(n).padStart(2, '0')
+  return (v < 0 && total ? '-' : '') + deux(Math.floor(total / base)) + ':'
+    + (secondes ? deux(Math.floor(total / 60) % 60) + ':' + deux(total % 60) : deux(total % 60))
+}
 export function formaterValeur(r: ResultatCellule, style?: StyleCellule): string {
   if (r.erreur) return r.erreur
   const v = r.valeur
@@ -253,7 +259,11 @@ export function formaterValeur(r: ResultatCellule, style?: StyleCellule): string
     case 'date': {
       const d = dateDepuisSerie(v)
       return String(d.jour).padStart(2, '0') + '/' + String(d.mois).padStart(2, '0') + '/' + String(d.annee)
+        + (/h/i.test(style.codeExcel ?? '') ? ' ' + heures(v - Math.floor(v), false) : '')
     }
+    // Heure du jour (08:30) ou durée qui dépasse 24 heures (57:45).
+    case 'heure': return heures(v - Math.floor(v), /s/i.test(style.codeExcel ?? ''))
+    case 'duree': return heures(v, /s/i.test(style.codeExcel ?? ''))
     case 'nombre': return nombreGroupe(v, 10)
     default: return nombreGeneral(v)
   }

@@ -230,6 +230,11 @@
 .tableur-surface {
   position: relative;
 }
+/* Hauteur nulle : ces calques ne prennent pas de place, ils portent les en-têtes. */
+.tableur-colle { position: sticky; height: 0; }
+.tableur-colle.coin { top: 0; left: 0; width: 0; z-index: 7; }
+.tableur-colle.haut { top: 0; z-index: 6; }
+.tableur-colle.gauche { left: 0; width: 0; z-index: 5; }
 .tableur-coin {
   position: absolute;
   left: 0;

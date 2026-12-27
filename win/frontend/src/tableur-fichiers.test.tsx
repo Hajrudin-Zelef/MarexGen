@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Tableur from './components/panneaux/Tableur'
 import { app } from './wails'
+import { formaterValeur } from './tableur'
 
 vi.mock('./wails', () => ({ app: { TableurOutil: vi.fn(), TableurOuvrirPC: vi.fn(), IconeFichier: vi.fn() } }))
 const outil = vi.mocked(app.TableurOutil)
@@ -78,6 +79,22 @@ describe('fichiers du Tableur', () => {
     ecrire('A3', '6'); bouton('Enregistrer en Excel')
     await waitFor(() => expect(appels('enregistrer-original')[1]).toMatchObject({ empreinte: 'e2', premiere: false }))
     expect(appels('enregistrer')).toHaveLength(0)
+  })
+  it('heures et durées affichées comme dans Excel', () => {
+    const f = (valeur: number, format: 'heure' | 'duree' | 'date', codeExcel?: string) => formaterValeur({ valeur }, { format, codeExcel })
+    expect([f(57.75 / 24, 'duree'), f(0, 'duree'), f(-0.5, 'duree'), f(8.5 / 24, 'heure'), f(1.5, 'duree', '[h]:mm:ss')]).toEqual(['57:45', '00:00', '-12:00', '08:30', '36:00:00'])
+    expect(f(46000.5, 'date', 'dd/mm/yyyy hh:mm')).toBe('09/12/2025 12:00')
+  })
+  it('titres figés : au-dessus des lignes, sous les lettres, seulement après défilement', async () => {
+    vi.mocked(app.TableurOuvrirPC).mockResolvedValue({ ...duPC, classeur: { feuilles: [{ ...duPC.classeur.feuilles[0], figerLigne: true }], feuilleActive: 0 } } as never)
+    fichier(); bouton('Ouvrir depuis le PC…')
+    await waitFor(() => expect(case_('A1').textContent).toBe('PC'))
+    expect(document.querySelector('.tableur-fige-ligne')).toBeNull()
+    const grille = document.querySelector('.tableur-grille') as HTMLElement
+    grille.scrollTop = 240; fireEvent.scroll(grille)
+    const fige = document.querySelector('.tableur-colle.haut .tableur-fige-ligne') as HTMLElement
+    expect(fige.textContent).toBe('PC')
+    expect(fige.style.top).toBe((document.querySelector('.tableur-colle.haut .tableur-entete-col') as HTMLElement).style.height)
   })
   it('fichier avec graphiques : copie proposée, jamais l’original', async () => {
     vi.mocked(app.TableurOuvrirPC).mockResolvedValue({ ...duPC, origine: undefined, avertissements: ['Graphiques non gardés'] } as never)

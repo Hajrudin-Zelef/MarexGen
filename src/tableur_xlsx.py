@@ -97,6 +97,8 @@ FORMATS_NOMMES = {
     "nombre": FMT_NOMBRE,
     "pourcentage": FMT_POURCENTAGE,
     "date": FMT_DATE,
+    "heure": "hh:mm",
+    "duree": "[h]:mm",
     "texte": FMT_TEXTE,
 }
 ERREURS_EXCEL = ("#DIV/0!", "#N/A", "#NAME?", "#NULL!", "#NUM!",
@@ -227,7 +229,10 @@ class _Styles:
         if fmt is None and isinstance(
                 cellule.get("v"), (datetime.date, datetime.datetime)):
             fmt = "date"
-        code = FORMATS_NOMMES.get(fmt, fmt) if fmt else None
+        # Format exact du fichier Excel ouvert, rendu tel quel.
+        code = cellule.get("codeExcel") if fmt in FORMATS_NOMMES else None
+        code = str(code)[:250] if code else (
+            FORMATS_NOMMES.get(fmt, fmt) if fmt else None)
         police = _police(cellule)
         if police not in self.polices:
             self.polices.append(police)
@@ -1206,10 +1211,27 @@ def _avertissements(noms):
     return avertissements
 
 
+# Formats qu'Excel désigne par un simple numéro.
+_CODES_INTEGRES = {
+    "1": "0", "2": "0.00", "3": "#,##0", "4": "#,##0.00", "9": "0%",
+    "10": "0.00%", "18": "h:mm AM/PM", "19": "h:mm:ss AM/PM", "20": "h:mm",
+    "21": "h:mm:ss", "22": "dd/mm/yyyy hh:mm", "45": "mm:ss",
+    "46": "[h]:mm:ss", "47": "mm:ss.0"}
+
+
 def _fmt_lu(fmt_id, code):
     """numFmtId + code → nom de format du module, code libre, ou None."""
     if fmt_id in ("0", None, ""):
         return None
+    # Heures et durées avant les dates : dans « [h]:mm », mm veut dire minutes.
+    nu = re.sub(r'"[^"]*"|\\.|\[\$[^\]]*\]', "",
+                code or _CODES_INTEGRES.get(fmt_id, "")).lower()
+    if re.search(r"\[(h+|m+|s+)\]", nu):
+        return "duree"
+    if re.search(r"h|s", nu) and re.search(r"m|h", nu) \
+            and not re.search(r"d|y|j|a{2}|[#]|standard|general|rouge|red",
+                              nu):
+        return "heure"
     if fmt_id == "49" or code == FMT_TEXTE:
         return "texte"
     if code and "F CFA" in code:
@@ -1313,6 +1335,10 @@ def _lire_styles(brut):
             fmt = _fmt_lu(fmt_id, codes.get(fmt_id, ""))
             if fmt:
                 info["fmt"] = fmt
+                exact = codes.get(fmt_id) or _CODES_INTEGRES.get(fmt_id)
+                if exact and fmt in FORMATS_NOMMES and fmt != "texte" \
+                        and exact != FORMATS_NOMMES[fmt]:
+                    info["codeExcel"] = exact
             for attribut, source in (("fontId", polices),
                                      ("fillId", fonds),
                                      ("borderId", bordures)):
@@ -1348,7 +1374,8 @@ def pertes_possibles(octets):
     motifs = ((b"<conditionalFormatting", "mise en forme conditionnelle"),
               (b"<hyperlink ", "liens cliquables"),
               (b' hidden="1"', "lignes, colonnes ou feuilles masquées"),
-              (b'state="hidden"', "lignes, colonnes ou feuilles masquées"))
+              (b'state="hidden"', "lignes, colonnes ou feuilles masquées"),
+              (b'ySplit="', "lignes figées après la première"))
     trouves = []
     with zipfile.ZipFile(io.BytesIO(octets)) as archive:
         for nom in archive.namelist():
@@ -1356,7 +1383,9 @@ def pertes_possibles(octets):
                     r"xl/worksheets/[^/]+\.xml", nom):
                 contenu = archive.read(nom)
                 trouves += [texte for motif, texte in motifs
-                            if motif in contenu and texte not in trouves]
+                            if motif in contenu and texte not in trouves
+                            and not (b"ySplit" in motif
+                                     and b'ySplit="1"' in contenu)]
     return trouves
 
 
