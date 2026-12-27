@@ -149,7 +149,10 @@
 
 /* ── centre : page A4 ── */
 .em-centre {
-  overflow: auto;
+  /* Barre toujours là : sinon elle change la largeur, donc l'échelle de la
+     page, donc la hauteur, et la page grandit et rétrécit sans fin. */
+  overflow-x: auto;
+  overflow-y: scroll;
   min-height: 0;
   display: flex;
   flex-direction: column;

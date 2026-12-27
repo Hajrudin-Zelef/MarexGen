@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   alertesLisibilite,
+  choisirCompactage,
   deplacerBloc,
   deplacerBlocPas,
   renommerCaseSignature,
@@ -383,6 +384,12 @@ describe('éditeur', () => {
     expect(
       (screen.getByLabelText('Couleur du texte') as HTMLInputElement).value,
     ).not.toBe('#ffffff')
+  })
+
+  it('page resserrée par paliers comme le PDF, sinon mise en page normale', () => {
+    expect(choisirCompactage((n) => 1200 - n * 60, 1123, 3)).toBe(2)
+    expect(choisirCompactage(() => 1100, 1123, 3)).toBe(0)
+    expect(choisirCompactage(() => 2000, 1123, 3)).toBeNull()
   })
 
   it('renommer une case de signature ne touche que celle-ci et garde son rôle', () => {

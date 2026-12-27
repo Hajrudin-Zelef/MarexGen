@@ -439,6 +439,19 @@ export function renommerCaseSignature(
   })
 }
 
+// Même règle que le PDF (_pdf_une_page) : on resserre par paliers jusqu'à
+// tenir sur une page A4 ; si rien n'y arrive, mise en page normale (null).
+export function choisirCompactage(
+  hauteurAuNiveau: (niveau: number) => number,
+  hauteurMax: number,
+  niveauMax: number,
+): number | null {
+  for (let niveau = 0; niveau <= niveauMax; niveau++) {
+    if (hauteurAuNiveau(niveau) <= hauteurMax) return niveau
+  }
+  return null
+}
+
 export function nouvelIdBloc(blocs: BlocModele[], base: string): string {
   const ids = new Set(blocs.map((b) => b.id))
   let n = 2

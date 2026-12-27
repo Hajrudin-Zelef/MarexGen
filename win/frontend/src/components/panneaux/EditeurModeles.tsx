@@ -40,6 +40,7 @@ import {
   alertesLisibilite,
   blocFixe,
   bornesInsertion,
+  choisirCompactage,
   deplacerBloc,
   deplacerBlocPas,
   nouvelIdBloc,
@@ -299,6 +300,45 @@ function styleOptimiste(theme: ThemeModele): string {
     '.pied{border-top-color:' + sur(theme.couleur_vive) + '!important}' +
     '}</style>'
   )
+}
+
+const STYLES_COMPACTS = [
+  '',
+  '.bloc{margin-bottom:1.5mm!important}h1.titre-doc{margin-top:1mm!important}',
+  '.bloc-table th,.bloc-table td:not(.sans-bordure){padding:.6mm 1.2mm!important}',
+  'body{font-size:10pt!important}',
+]
+
+// Page d'exemple comme dans le PDF : resserrée si besoin, pied dans la
+// marge du bas. Rend la hauteur à montrer (plus que l'A4 = deux pages).
+function ajusterPage(doc: Document, theme: ThemeModele): number {
+  const corps = doc.body
+  if (!corps) return HAUTEUR_A4_PX
+  doc.getElementById('em-ajustement')?.remove()
+  const style = doc.createElement('style')
+  style.id = 'em-ajustement'
+  corps.appendChild(style)
+  const hauteur = () => corps.getBoundingClientRect().height
+  const horsPied = '[data-genre="pied"]{display:none!important}'
+  const compact = (n: number) => STYLES_COMPACTS.slice(0, n + 1).join('')
+  const niveau = choisirCompactage(
+    (n) => {
+      style.textContent = horsPied + compact(n)
+      return hauteur()
+    },
+    HAUTEUR_A4_PX + 1,
+    theme.taille > 10 ? 3 : 2,
+  )
+  if (niveau === null) {
+    style.textContent = ''
+    return Math.max(HAUTEUR_A4_PX, Math.ceil(hauteur()))
+  }
+  style.textContent =
+    compact(niveau) +
+    'body{position:relative;height:297mm;overflow:hidden}' +
+    `[data-genre="pied"]{position:absolute;left:${theme.marges}mm;` +
+    `right:${theme.marges}mm;bottom:3mm;margin:0!important}`
+  return HAUTEUR_A4_PX
 }
 
 function rectDepuis(brut: any): Rect | null {
@@ -598,8 +638,9 @@ export default function EditeurModeles({ surFermer, surLireDocument }: Props) {
     try {
       const doc = iframeRef.current?.contentDocument
       if (!doc) return
-      const haut = doc.body?.getBoundingClientRect().height ?? 0
-      setHauteurPage(Math.max(HAUTEUR_A4_PX, Math.ceil(haut)))
+      const { type, id } = selectionRef.current
+      const theme = extraireCandidat(etatRef.current, type, id)?.theme
+      setHauteurPage(ajusterPage(doc, theme ?? THEME_DEFAUT_EDITEUR))
       const pos: Record<string, Rect> = {}
       doc.querySelectorAll('[data-bloc]:not([data-cache])').forEach((el) => {
         const id = el.getAttribute('data-bloc')
