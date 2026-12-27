@@ -258,7 +258,9 @@ export function carteModifierFichierDe(source: string): CarteModifierFichierInfo
   if (!parse || parse.type !== 'modifier-fichier') return null
   const proposition = typeof parse.proposition === 'string' ? parse.proposition : ''
   const hash = typeof parse.hash === 'string' ? parse.hash : ''
-  if (!/^[0-9a-f]{16}$/.test(proposition) || !/^[0-9a-f]{64}$/.test(hash)) return null
+  // L'empreinte vient de l'appli (OfficeProposition) : dans le texte de SAM,
+  // elle est absente, ou masquée comme un secret.
+  if (!/^[0-9a-f]{16}$/.test(proposition)) return null
   const changementsBruts = Array.isArray(parse.changements) ? parse.changements : []
   const changements = changementsBruts
     .filter((c): c is Record<string, unknown> => !!c && typeof c === 'object')
@@ -269,7 +271,7 @@ export function carteModifierFichierDe(source: string): CarteModifierFichierInfo
     }))
   return {
     proposition,
-    hash,
+    hash: /^[0-9a-f]{64}$/.test(hash) ? hash : '',
     nom: typeof parse.nom === 'string' ? parse.nom : 'ce fichier',
     total: typeof parse.total === 'number' ? parse.total : changements.length,
     remplacerOriginal: parse.remplacer_original === true,

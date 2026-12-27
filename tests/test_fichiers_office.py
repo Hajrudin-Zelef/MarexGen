@@ -690,3 +690,12 @@ def test_carte_ne_couvre_que_la_modification():
     assert proposition_office(base)[0] == "0123456789abcdef"
     assert proposition_office(
         base + "subprocess.run(['powershell', 'Remove-Item C:/x'])\n")[0] == ""
+
+
+def test_carte_intacte_apres_le_masque_des_secrets(donnees, tmp_path):
+    from bridge_securite import masquer
+    fichier = tmp_path / "note.txt"
+    fichier.write_text("an 2026", encoding="utf-8")
+    p = fo.proposer({"fichier": str(fichier), "actions": [
+        {"type": "remplacer_texte", "avant": "2026", "apres": "2027"}]})
+    assert masquer(p["carte"]) == p["carte"]

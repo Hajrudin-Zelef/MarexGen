@@ -34,7 +34,7 @@ function sourceCarte(total = 1, remplacer = false) {
   })
   // SAM peut écrire n'importe quoi ici : seul le numéro compte.
   return JSON.stringify({
-    type: 'modifier-fichier', proposition, hash, nom: 'autre',
+    type: 'modifier-fichier', proposition, hash: 'aaaa…aaaa', nom: 'autre',
     changements: [{ avant: 'faux', apres: 'faux' }],
   })
 }

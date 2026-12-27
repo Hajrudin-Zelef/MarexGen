@@ -49,7 +49,7 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
       </div>
     )
   const carte = carteModifierFichierDe(JSON.stringify(garde))
-  if (!carte) return null
+  if (!carte?.hash) return null
 
   const modifier = async () => {
     if (envoye.current) return

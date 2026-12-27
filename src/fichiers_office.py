@@ -3017,8 +3017,10 @@ def proposer(brut):
         "carte": carte, "hash": hash_, "empreinte": empreinte,
         "demande": {k: v for k, v in demande.items()
                     if not k.startswith("_")}})
+    # Sans l'empreinte : le pont masque les longs codes (comme un secret)
+    # avant que SAM les lise, et la carte recopiée serait illisible.
     courte = {"type": "modifier-fichier", "proposition": proposition,
-              "hash": hash_, "nom": nom}
+              "nom": nom}
     return {"proposition": proposition, "hash": hash_,
             "empreinte": empreinte, "nom": nom,
             "total": len(changements),
@@ -3104,12 +3106,19 @@ def _verifier(preparation, demande):
     return info_apres
 
 
+def _raison_refus(erreur):
+    """Raison donnée par Windows, avec son code, pour pouvoir chercher."""
+    code = getattr(erreur, "winerror", None) or erreur.errno
+    return f"{erreur.strerror or type(erreur).__name__}, code {code}"
+
+
 def _publier_copie(chemin_original, ext_sortie, octets):
     """« nom_modifié.ext » à côté de l'original, jamais par-dessus un
     fichier existant. Dossier non inscriptible : dossier de MarexGen."""
     dossier, nom = os.path.split(chemin_original)
     tige = os.path.splitext(nom)[0]
     dossiers = [dossier, os.path.join(dossier_donnees(), "fichiers")]
+    refus = ""
     for rang, cible_dossier in enumerate(dossiers):
         try:
             os.makedirs(cible_dossier, exist_ok=True)
@@ -3127,20 +3136,22 @@ def _publier_copie(chemin_original, ext_sortie, octets):
             except FileExistsError:
                 n += 1
                 continue
-            except OSError:
-                break           # dossier non inscriptible : suivant
+            except OSError as e:    # dossier non inscriptible : suivant
+                refus = refus or _raison_refus(e)
+                break
             try:
                 with os.fdopen(fd, "wb") as f:
                     f.write(octets)
                     f.flush()
                     os.fsync(f.fileno())
-            except OSError:
+            except OSError as e:
+                refus = refus or _raison_refus(e)
                 try:
                     os.unlink(candidat)
                 except OSError:
                     pass
                 break
-            return candidat, rang == 1
+            return candidat, refus
     raise Erreur("impossible d'écrire le fichier modifié (dossiers non "
                  "inscriptibles) : ton fichier n'a pas bougé")
 
@@ -3241,11 +3252,12 @@ def modifier(brut):
                   f"({len(preparation['changements'])} changement(s)) ; "
                   "une sauvegarde de l'ancien est gardée.")
     else:
-        resultat, dossier_repli = _publier_copie(
+        resultat, refus = _publier_copie(
             preparation["chemin"], demande["_ext_sortie"], nouveaux)
-        if dossier_repli:
-            notes.append("Le dossier du fichier n'est pas inscriptible : "
-                         f"le résultat est dans {os.path.dirname(resultat)}.")
+        if refus:
+            notes.append("Windows a refusé la copie à côté de l'original "
+                         f"({refus}) : le résultat est dans "
+                         f"{os.path.dirname(resultat)}.")
         phrase = (f"J'ai créé {os.path.basename(resultat)} "
                   f"({len(preparation['changements'])} changement(s)) ; "
                   "ton fichier d'origine n'a pas bougé.")
@@ -3321,7 +3333,11 @@ def main(argv=None):
             brut = json.loads(sys.stdin.buffer.read().decode("utf-8"))
             fonction = {"proposer": proposer, "modifier": modifier,
                         "annuler": annuler}[args.commande]
-            print(json.dumps(fonction(brut), ensure_ascii=False))
+            rendu = fonction(brut)
+            if args.commande == "proposer":
+                rendu = {k: v for k, v in rendu.items()
+                         if k not in ("hash", "empreinte")}
+            print(json.dumps(rendu, ensure_ascii=False))
         return 0
     except Erreur as e:
         if args.commande == "lire":
