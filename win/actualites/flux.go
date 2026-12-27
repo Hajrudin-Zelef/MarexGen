@@ -305,6 +305,8 @@ func analyserDate(brut string) time.Time {
 // articleBrut : article tel que lu dans le flux, avant filtre/dédup.
 type articleBrut struct {
 	titre       string
+	auteur      string
+	contenu     string
 	description string
 	lien        string
 	date        time.Time
@@ -544,6 +546,23 @@ func lireFlux(corps []byte, charsetHTTP, adresseFlux string) ([]articleBrut, str
 			description = contenu
 		}
 		article.description = texteBrut(description, 500)
+		if len(contenu) > 300000 {
+			contenu = "" // coupé, il passerait pour complet : la page sera lue
+		}
+		article.contenu = contenu
+		for _, nom := range []string{"creator", "author"} {
+			if a := item.premier(nom); a != nil {
+				nomAuteur := texteBrut(a.texteComplet(), 120)
+				// Atom : <author><name>…</name></author>.
+				if n := a.premier("name"); n != nil {
+					nomAuteur = texteBrut(n.texteComplet(), 120)
+				}
+				if nomAuteur != "" && !strings.Contains(nomAuteur, "@") {
+					article.auteur = nomAuteur
+					break
+				}
+			}
+		}
 		// Date : pubDate / dc:date / published / updated.
 		for _, nom := range []string{"pubdate", "date", "published", "updated"} {
 			if d := item.premier(nom); d != nil {

@@ -402,6 +402,10 @@ func momentFr(alerte AlerteAgenda, vu time.Time) string {
 // passe ni contenu de document ; le titre seulement si la case est
 // cochée. Écrit par le code, jamais un texte libre de SAM.
 func messageAlerte(alerte AlerteAgenda, vu time.Time, avecTitre bool) string {
+	if alerte.Source == "liens" {
+		// Comptes seulement, jamais un titre d'article sur le téléphone.
+		return alerte.Titre
+	}
 	message := "Échéance à voir dans MarexGen"
 	if alerte.Genre == "rendez-vous" {
 		message = "Rendez-vous " + momentFr(alerte, vu)

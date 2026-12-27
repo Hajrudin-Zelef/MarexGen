@@ -200,6 +200,8 @@ type App struct {
 	actualitesMu     sync.Mutex
 	moteurActualites *actualites.Moteur
 	stopActualites   chan struct{}
+	traductionsMu    sync.Mutex
+	traductionsStop  map[string]chan struct{}
 
 	// Lot 16A : « Mon PC » — le collecteur système du lot 8, posé par
 	// main sous Windows (app_monpc.go) ; ouvrirPageWindows injectable
@@ -984,6 +986,12 @@ func (a *App) LancerResumeMatin() {
 // CorpusStatut demande l'état de l'index.
 func (a *App) CorpusStatut() {
 	a.envoyer(map[string]any{"name": "corpus_statut"})
+}
+
+// CorpusIndexer : indexation incrémentale après écriture/retrait d'un
+// article lu (ne relit pas tout le corpus).
+func (a *App) CorpusIndexer() {
+	a.envoyer(map[string]any{"name": "corpus_indexer"})
 }
 
 // CorpusReindexer relit tout le dossier (bouton Réindexer).

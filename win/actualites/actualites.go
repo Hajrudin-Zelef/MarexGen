@@ -119,6 +119,7 @@ type Article struct {
 	AussiSur    []string  `json:"aussiSur,omitempty"`
 	Ouvert      bool      `json:"ouvert,omitempty"`
 	EN          bool      `json:"en,omitempty"`
+	Auteur      string    `json:"auteur,omitempty"`
 	Image       string    `json:"image,omitempty"`
 
 	// Interne (persisté, jamais envoyé tel quel à l'écran : l'app copie
@@ -129,6 +130,9 @@ type Article struct {
 	OgEssayee        bool      `json:"ogEssayee,omitempty"`
 	ImageEchec       time.Time `json:"imageEchec,omitempty"` // réessai après 24 h
 	PremierVu        time.Time `json:"premierVu,omitempty"`
+	// ContenuFlux : article complet donné par le flux (content:encoded),
+	// gardé en mémoire seulement (etat.json est réécrit à chaque clic).
+	ContenuFlux string `json:"-"`
 
 	// Caches de dédoublonnage (jamais persistés ni envoyés) : mots du
 	// titre calculés une seule fois par article (lot 17, correction 3).
@@ -142,13 +146,14 @@ type Article struct {
 // Etat : photographie servie à l'écran (articles triés du plus récent au
 // plus ancien, sources désactivées exclues des articles).
 type Etat struct {
-	Actif         bool      `json:"actif"`
-	Articles      []Article `json:"articles"`
-	Sources       []Source  `json:"sources"`
-	Nouveautes    int       `json:"nouveautes"`
-	DernierReleve time.Time `json:"dernierReleve,omitempty"`
-	EnCours       bool      `json:"enCours"`
-	Verrouille    bool      `json:"verrouille,omitempty"`
+	Actif           bool             `json:"actif"`
+	Articles        []Article        `json:"articles"`
+	Sources         []Source         `json:"sources"`
+	Nouveautes      int              `json:"nouveautes"`
+	DernierReleve   time.Time        `json:"dernierReleve,omitempty"`
+	EnCours         bool             `json:"enCours"`
+	Verrouille      bool             `json:"verrouille,omitempty"`
+	ReglagesLecture *ReglagesLecture `json:"reglagesLecture,omitempty"`
 }
 
 // anciennesAdresses : adresses précédentes d'une source d'origine dont

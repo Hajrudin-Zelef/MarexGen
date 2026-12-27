@@ -35,6 +35,53 @@ export interface SourceActu {
   dernierArticle?: string
 }
 
+export interface SegmentLecture { texte: string; lien?: string }
+export interface BlocLecture {
+  type: string
+  texte?: string
+  niveau?: number
+  segments?: SegmentLecture[]
+  elements?: SegmentLecture[][]
+  lignes?: string[][]
+  imageId?: string
+  alt?: string
+}
+export interface ArticleLecture {
+  id: string
+  titre: string
+  source: string
+  auteur?: string
+  date: string
+  url: string
+  description?: string
+  image?: string
+  en?: boolean
+  langue?: string
+  statut: string
+  message?: string
+  tempsMinutes?: number
+  blocs: BlocLecture[]
+  traduction?: BlocLecture[]
+  traductionJusqua?: number
+}
+export interface ReglagesLecture {
+  garderCorpus: boolean
+  demandeCorpus?: boolean
+  corpusNombre?: number
+  corpusTaille?: number
+  rappelSoir: boolean
+  rappelHeure?: string
+  liensEnAttente?: number
+  joursEnAttente?: number
+}
+export interface EntreeLien {
+  url: string; titre: string; source: string; sujet?: string; langue?: string
+  publie?: string; ouvert: string; texte: string; description?: string; envoye?: boolean
+}
+export interface JourLiens {
+  jour: string; libelle: string; nombre: number; envoye: boolean; entrees: EntreeLien[]
+}
+
 export interface EtatActu {
   actif: boolean
   articles: ArticleActu[]
@@ -43,6 +90,7 @@ export interface EtatActu {
   dernierReleve?: string
   enCours: boolean
   verrouille?: boolean
+  reglagesLecture?: ReglagesLecture
 }
 
 export const ETAT_ACTU_VIDE: EtatActu = {
@@ -225,6 +273,7 @@ export function fusionnerEtatActu(
         dernierReleve: recu.dernierReleve,
         enCours: recu.enCours,
         verrouille: recu.verrouille,
+        reglagesLecture: recu.reglagesLecture,
       },
       enAttente: recu,
     }

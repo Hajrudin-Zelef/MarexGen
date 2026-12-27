@@ -14,6 +14,25 @@ vi.mock('./wails', () => ({
     ActualitesAjouterSource: vi.fn(async () => ({ etat: null, erreur: 'flux injoignable' })),
     ActualitesRetirerSource: vi.fn(async () => ({ etat: null })),
     ActualitesReinitialiserSources: vi.fn(async () => null),
+    ActualitesLire: vi.fn(async (id: string) => ({
+      id, titre: `Article ${id}`, source: 'Exemple', date: new Date().toISOString(),
+      url: `https://exemple.fr/${id}`, statut: 'complet', tempsMinutes: 2,
+      blocs: [{ type: 'paragraphe', texte: 'Texte inventé de lecture.' }],
+      ouvertLe: new Date().toISOString(),
+    })),
+    ActualitesOuvrirNavigateur: vi.fn(async () => undefined),
+    ActualitesImageLecture: vi.fn(async () => ({})),
+    ActualitesRetirerCorpus: vi.fn(async () => ({})),
+    ActualitesLiensJours: vi.fn(async () => []),
+    ActualitesLiensCopie: vi.fn(async () => ({ valeur: '' })),
+    ActualitesLiensMarquer: vi.fn(async () => []),
+    ActualitesLiensRetirer: vi.fn(async () => []),
+    ActualitesLiensDossier: vi.fn(async () => ({})),
+    ActualitesDefinirReglagesLecture: vi.fn(async () => null),
+    ActualitesRepondreCorpus: vi.fn(async () => null),
+    ActualitesTraduire: vi.fn(async () => null),
+    ActualitesTraductionArreter: vi.fn(async () => undefined),
+    OuvrirLien: vi.fn(async () => undefined),
   },
   souscrire: vi.fn(() => () => undefined),
 }))
@@ -209,7 +228,7 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     expect(screen.getByText('Texte court de a')).toBeTruthy()
   })
 
-  it('clic texte et image : ouverture par le binding, titre grisé', () => {
+  it('clic texte et image : lecture dans l’appli, titre grisé', () => {
     render(
       <Actualites
         etat={etatAvec([
@@ -229,10 +248,9 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     const image = document.querySelector('img.actu-image') as HTMLImageElement
     expect(image.getAttribute('src')).toContain('/actualites/')
     fireEvent.click(screen.getByText('Texte court de a'))
-    expect(app.ActualitesOuvrir).toHaveBeenCalledWith('a')
-    fireEvent.click(image)
-    expect(app.ActualitesOuvrir).toHaveBeenCalledTimes(2)
-    expect(screen.getByText('Article a').className).toContain('actu-ouvert')
+    expect(app.ActualitesLire).toHaveBeenCalledWith('a')
+    expect(app.ActualitesOuvrir).not.toHaveBeenCalled()
+    expect(screen.getAllByText('Article a').some((e) => e.className.includes('actu-ouvert'))).toBe(true)
   })
 
   it('logo image quand il existe', () => {
@@ -287,10 +305,13 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     expect(document.activeElement).toBe(points)
   })
 
-  it('clic titre : ouverture par le binding, titre grisé', () => {
+  it('clic titre : lecture dans l’appli, Retour retrouve la liste', async () => {
     rendre()
     fireEvent.click(screen.getByRole('button', { name: /^Article a —/ }))
-    expect(app.ActualitesOuvrir).toHaveBeenCalledWith('a')
+    expect(app.ActualitesLire).toHaveBeenCalledWith('a')
+    expect(app.ActualitesOuvrir).not.toHaveBeenCalled()
+    expect(await screen.findByText('Texte inventé de lecture.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Retour/ }))
     expect(screen.getByText('Article a').className).toContain('actu-ouvert')
   })
 

@@ -19,7 +19,7 @@ import type {
   ResultatVocal,
   StatutDictee,
 } from './parametres'
-import type { EtatActu } from './actualites'
+import type { ArticleLecture, EtatActu, JourLiens } from './actualites'
 import {
   ETAT_GARDIEN_VIDE,
   ETAT_MONPC_VIDE,
@@ -314,6 +314,19 @@ interface AppWails {
   ActualitesAjouterSource(adresse: string, categorie: string): Promise<{ etat: EtatActu; erreur?: string }>
   ActualitesRetirerSource(id: string): Promise<{ etat: EtatActu; erreur?: string }>
   ActualitesReinitialiserSources(): Promise<EtatActu>
+  ActualitesLire(id: string): Promise<ArticleLecture>
+  ActualitesOuvrirNavigateur(id: string): Promise<void>
+  ActualitesImageLecture(idArticle: string, idImage: string): Promise<ResultatFichier>
+  ActualitesRetirerCorpus(id: string): Promise<ResultatFichier>
+  ActualitesLiensJours(): Promise<JourLiens[]>
+  ActualitesLiensCopie(jour: string, format: string): Promise<ResultatFichier>
+  ActualitesLiensMarquer(jour: string, envoye: boolean): Promise<JourLiens[]>
+  ActualitesLiensRetirer(jour: string, adresse: string): Promise<JourLiens[]>
+  ActualitesLiensDossier(): Promise<ResultatFichier>
+  ActualitesDefinirReglagesLecture(garderCorpus: boolean, rappelSoir: boolean, rappelHeure: string): Promise<EtatActu>
+  ActualitesRepondreCorpus(accepte: boolean): Promise<EtatActu>
+  ActualitesTraduire(id: string): Promise<ArticleLecture>
+  ActualitesTraductionArreter(id: string): Promise<void>
   MonPCEtat(): Promise<EtatSante>
   MonPCVerifierMaintenant(): Promise<EtatSante>
   MonPCOuvrirPageWindows(cle: string): Promise<ResultatFichier>
@@ -613,6 +626,19 @@ export const app: AppWails = {
   ActualitesAjouterSource: (adresse, categorie) => bindings().ActualitesAjouterSource(adresse, categorie),
   ActualitesRetirerSource: (id) => bindings().ActualitesRetirerSource(id),
   ActualitesReinitialiserSources: () => bindings().ActualitesReinitialiserSources(),
+  ActualitesLire: (id) => bindings().ActualitesLire(id),
+  ActualitesOuvrirNavigateur: (id) => bindings().ActualitesOuvrirNavigateur(id),
+  ActualitesImageLecture: (idArticle, idImage) => bindings().ActualitesImageLecture(idArticle, idImage),
+  ActualitesRetirerCorpus: (id) => bindings().ActualitesRetirerCorpus(id),
+  ActualitesLiensJours: async () => (await bindings().ActualitesLiensJours()) ?? [],
+  ActualitesLiensCopie: (jour, format) => bindings().ActualitesLiensCopie(jour, format),
+  ActualitesLiensMarquer: async (jour, envoye) => (await bindings().ActualitesLiensMarquer(jour, envoye)) ?? [],
+  ActualitesLiensRetirer: async (jour, adresse) => (await bindings().ActualitesLiensRetirer(jour, adresse)) ?? [],
+  ActualitesLiensDossier: () => bindings().ActualitesLiensDossier(),
+  ActualitesDefinirReglagesLecture: (g, r, h) => bindings().ActualitesDefinirReglagesLecture(g, r, h),
+  ActualitesRepondreCorpus: (accepte) => bindings().ActualitesRepondreCorpus(accepte),
+  ActualitesTraduire: (id) => bindings().ActualitesTraduire(id),
+  ActualitesTraductionArreter: (id) => bindings().ActualitesTraductionArreter(id),
   // Lot 16A « Mon PC » : hors Wails (navigateur de dev), repli propre —
   // état inconnu explicite, jamais un faux « tout va bien », pas
   // d'exception dans la page ni dans Paramètres.

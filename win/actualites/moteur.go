@@ -535,13 +535,15 @@ func (m *Moteur) Etat() Etat {
 	})
 	sources := make([]Source, len(m.etat.Sources))
 	copy(sources, m.etat.Sources)
+	reglages := m.ReglagesLecture()
 	return Etat{
-		Actif:         m.etat.Actif,
-		Articles:      articles,
-		Sources:       sources,
-		Nouveautes:    m.etat.Nouveautes,
-		DernierReleve: m.etat.DernierReleve,
-		EnCours:       m.enCours,
+		ReglagesLecture: &reglages,
+		Actif:           m.etat.Actif,
+		Articles:        articles,
+		Sources:         sources,
+		Nouveautes:      m.etat.Nouveautes,
+		DernierReleve:   m.etat.DernierReleve,
+		EnCours:         m.enCours,
 	}
 }
 
@@ -1395,6 +1397,8 @@ func (m *Moteur) integrer(source Source, bruts []articleBrut) int {
 			SousSujet:        source.SousSujet,
 			Date:             brut.date,
 			EN:               source.EN,
+			Auteur:           brut.auteur,
+			ContenuFlux:      brut.contenu,
 			ImagesCandidates: brut.images,
 			PremierVu:        maintenant,
 		}
@@ -1428,6 +1432,12 @@ func (m *Moteur) fusionner(index int, source Source, brut articleBrut) {
 	}
 	if len(article.ImagesCandidates) == 0 && len(brut.images) > 0 {
 		article.ImagesCandidates = brut.images
+	}
+	if article.Auteur == "" {
+		article.Auteur = brut.auteur
+	}
+	if len(brut.contenu) > len(article.ContenuFlux) {
+		article.ContenuFlux = brut.contenu
 	}
 }
 

@@ -18,7 +18,8 @@ import {
   ilYA,
   ordonnerTout,
 } from '../../actualites'
-import type { ArticleActu, EtatActu, SourceActu } from '../../actualites'
+import type { ArticleActu, ArticleLecture, EtatActu, SourceActu } from '../../actualites'
+import { LectureArticle, LiensDuJour } from './LectureActualites'
 import { BarrePages, ChoixAffichage, useListe } from '../Listes'
 import { formaterDateListe } from '../../listes'
 import './actualites.css'
@@ -313,6 +314,7 @@ interface ActualitesProps {
   surResumer: (article: ArticleActu) => void
   surActualiser: () => void
   surOuvrirParametres: () => void
+  ouvrirLiensSignal?: number
 }
 
 export default function Actualites({
@@ -324,6 +326,7 @@ export default function Actualites({
   surResumer,
   surActualiser,
   surOuvrirParametres,
+  ouvrirLiensSignal = 0,
 }: ActualitesProps) {
   const [onglet, setOnglet] = useState('tout')
   const [sousFiltre, setSousFiltre] = useState<string | null>(null)
@@ -335,6 +338,11 @@ export default function Actualites({
   const zone = useRef<HTMLDivElement | null>(null)
   const titrePage = useRef<HTMLHeadingElement | null>(null)
   const boutonAnnuler = useRef<HTMLButtonElement | null>(null)
+  const [vue, setVue] = useState<'liste' | 'lecture' | 'liens'>('liste')
+  const [articleLu, setArticleLu] = useState<ArticleActu | null>(null)
+  const [lecture, setLecture] = useState<ArticleLecture | null>(null)
+  const [lectureEnCours, setLectureEnCours] = useState(false)
+  const demandeLecture = useRef(0)
 
   useEffect(() => {
     const id = window.setInterval(() => setMaintenant(Date.now()), 60000)
@@ -348,8 +356,11 @@ export default function Actualites({
   // d'écran annonce la page. preventScroll : le titre défile avec la
   // page, un focus ordinaire ramènerait le fil en haut au retour.
   useEffect(() => {
-    if (visible) titrePage.current?.focus({ preventScroll: true })
-  }, [visible])
+    if (visible && vue === 'liste') titrePage.current?.focus({ preventScroll: true })
+  }, [visible, vue])
+  useEffect(() => {
+    if (ouvrirLiensSignal > 0) setVue('liens')
+  }, [ouvrirLiensSignal])
 
   // « Pas intéressé » : l'article disparaît sous le focus — on le pose
   // sur Annuler, le temps des 5 s.
@@ -405,7 +416,23 @@ export default function Actualites({
 
   function ouvrir(article: ArticleActu) {
     setOuverts((avant) => new Set(avant).add(article.id))
-    void app.ActualitesOuvrir(article.id).catch(() => undefined)
+    setArticleLu(article)
+    setLecture(null)
+    setVue('lecture')
+    setLectureEnCours(true)
+    const jeton = ++demandeLecture.current
+    app
+      .ActualitesLire(article.id)
+      .then((rep) => {
+        if (demandeLecture.current !== jeton) return
+        setLecture(rep ?? null)
+      })
+      .catch(() => {
+        if (demandeLecture.current === jeton) setLecture(null)
+      })
+      .finally(() => {
+        if (demandeLecture.current === jeton) setLectureEnCours(false)
+      })
   }
 
   function pasInteresse(article: ArticleActu) {
@@ -440,6 +467,12 @@ export default function Actualites({
         </span>
       </div>
       <span className="actu-entete-actions">
+        <button type="button" className="actu-actualiser" onClick={() => setVue('liens')}>
+          Liens du jour
+          {(etat.reglagesLecture?.liensEnAttente ?? 0) > 0
+            ? ` (${etat.reglagesLecture?.liensEnAttente})`
+            : ''}
+        </button>
         <button type="button" className="actu-actualiser" onClick={surActualiser} disabled={etat.enCours}>
           Actualiser
         </button>
@@ -456,7 +489,7 @@ export default function Actualites({
     </header>
   )
 
-  if (!etat.actif) {
+  if (!etat.actif && vue === 'liste') {
     return (
       <div className="actu-zone" ref={zone}>
         <div className="actu-colonne">
@@ -471,8 +504,34 @@ export default function Actualites({
   }
 
   const rendus = etatListe.affiches
+  const indexLu = articleLu ? articles.findIndex((a) => a.id === articleLu.id) : -1
   return (
     <div className="actu-page">
+      {vue === 'liens' && <LiensDuJour surRetour={() => setVue('liste')} />}
+      {vue === 'lecture' && articleLu && (
+        <LectureArticle
+          key={articleLu.id}
+          article={articleLu}
+          lecture={lecture}
+          chargement={lectureEnCours}
+          visible={visible}
+          resumeBloque={resumeBloque}
+          precedent={indexLu > 0 ? articles[indexLu - 1] ?? null : null}
+          suivant={indexLu >= 0 && indexLu < articles.length - 1 ? articles[indexLu + 1] ?? null : null}
+          surRetour={() => setVue('liste')}
+          surResumer={surResumer}
+          surOuvrirArticle={ouvrir}
+          demandeCorpus={etat.reglagesLecture?.demandeCorpus}
+          surRepondreCorpus={(accepte) => {
+            void app.ActualitesRepondreCorpus(accepte).catch(() => undefined)
+          }}
+        />
+      )}
+      <div
+        className={`actu-liste-enveloppe${vue === 'liste' ? '' : ' cachee'}`}
+        aria-hidden={vue !== 'liste' || undefined}
+        inert={vue !== 'liste'}
+      >
       {/* Le conteneur qui défile fait toute la largeur : la molette
           marche aussi dans les marges, la colonne est centrée dedans. */}
       <div className="actu-zone" ref={zone}>
@@ -599,7 +658,7 @@ export default function Actualites({
                       source={sourcesParId.get(article.sourceId)}
                       maintenant={maintenant}
                       resumeBloque={resumeBloque}
-                      visible={visible}
+                      visible={visible && vue === 'liste'}
                       miniature
                       surOuvrir={ouvrir}
                       surResumer={surResumer}
@@ -616,7 +675,7 @@ export default function Actualites({
                   source={sourcesParId.get(article.sourceId)}
                   maintenant={maintenant}
                   resumeBloque={resumeBloque}
-                  visible={visible}
+                  visible={visible && vue === 'liste'}
                   surOuvrir={ouvrir}
                   surResumer={surResumer}
                   surPasInteresse={pasInteresse}
@@ -627,7 +686,8 @@ export default function Actualites({
           <BarrePages etat={etatListe} libelle="Pages des actualités" />
         </div>
       </div>
-      {annulable && (
+      </div>
+      {annulable && vue === 'liste' && (
         <div className="actu-annuler" role="status">
           <span>Article retiré.</span>
           <button ref={boutonAnnuler} type="button" onClick={annuler}>

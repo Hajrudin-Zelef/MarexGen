@@ -531,6 +531,8 @@ func (s *surveillantRappels) alertesCalculees(maintenant time.Time) (
 			ajouter(auto, reglages.RappelsDefaut)
 		}
 	}
+	// Rappel du soir des liens du jour (même moteur).
+	alertes = append(alertes, s.alertesLiens(maintenant)...)
 	sort.Slice(alertes, func(i, j int) bool {
 		return alertes[i].quand.Before(alertes[j].quand)
 	})
@@ -640,6 +642,16 @@ func (s *surveillantRappels) verifierAgenda() []AlerteAgenda {
 		}
 		e.faits[alerte.cle] = true
 		delete(e.reports, alerte.ID)
+		if alerte.Source == "liens" &&
+			alerte.quand.Before(maintenant.Add(-2*time.Minute)) {
+			// Téléphone déjà sonné PC éteint : pas de deuxième rappel
+			// à l'ouverture (un seul par jour).
+			if prog, ok := e.programmees[sequenceID(alerte.ID)]; ok &&
+				prog.Quand >= alerte.quand.Unix() &&
+				prog.Quand <= maintenant.Unix() {
+				continue
+			}
+		}
 		if alerte.quand.Before(maintenant.Add(-2 * time.Minute)) {
 			alerte.Manque = true
 			manques = append(manques, alerte)
@@ -699,7 +711,9 @@ func (s *surveillantRappels) faitsLegacy(id string) bool {
 
 func (s *surveillantRappels) notifierAlerte(alerte AlerteAgenda) {
 	titre := "Rappel MarexGen"
-	if alerte.Genre == "rendez-vous" {
+	if alerte.Source == "liens" {
+		titre = "Liens du jour"
+	} else if alerte.Genre == "rendez-vous" {
 		titre = "Rendez-vous " + momentFr(alerte, s.maintenant())
 	} else if alerte.EnRetard {
 		titre = "Échéance en retard"
@@ -726,6 +740,15 @@ func (s *surveillantRappels) actionAlerte(id, action string) {
 		}
 		delete(e.reports, id)
 	case "reporter-10", "reporter-60", "reporter-demain":
+		if estAlerteLiens(id) {
+			// « Plus tard » : +1 h, une seule fois par jour.
+			if action != "reporter-60" || e.reports[id+"-reporte"] != "" {
+				e.mu.Unlock()
+				return
+			}
+			e.reports[id+"-reporte"] = "1"
+			action = "reporter-60"
+		}
 		delete(e.faits, alerte.cle)
 		var jusqua time.Time
 		switch action {

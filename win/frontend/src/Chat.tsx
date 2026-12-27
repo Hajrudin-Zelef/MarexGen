@@ -170,6 +170,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
+  const [ouvrirLiensSignal, setOuvrirLiensSignal] = useState(0)
   // Lot 14c : navigateur en direct — état éphémère du tour, jamais dans le
   // scrollback, la session ni le transcript rechargé.
   const [direct, setDirect] = useState<DirectEtat | null>(null)
@@ -1335,6 +1336,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setRetardsAgenda(Number(d.nombre) || 0)
       }),
       souscrire('agenda:ouvrir', () => ouvrirVolet('agenda')),
+      // Rappel du soir : clic bulle → Actualités sur Liens du jour.
+      souscrire('actualites:liens', () => {
+        setOuvrirLiensSignal((n) => n + 1)
+        ouvrirVolet('actualites')
+      }),
       souscrire('agenda:reporter', () => ouvrirVolet('agenda')),
       souscrire('agenda:action', (d: Record<string, unknown>) => {
         // Réglée depuis la bulle Windows : la bannière suit.
@@ -2563,7 +2569,26 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                   {a.en_retard ? ' (en retard)' : a.manque ? ' (manquée)' : ''}
                 </span>
                 <div className="volet-boutons">
-                  {([
+                  {a.source === 'liens' ? (
+                    <>
+                      <button type="button"
+                        onClick={() => {
+                          setAlertesAgenda((avant) => avant.filter((x) => x.id !== a.id))
+                          setOuvrirLiensSignal((n) => n + 1)
+                          ouvrirVolet('actualites')
+                        }}>
+                        Ouvrir les liens
+                      </button>
+                      <button type="button"
+                        aria-label={`Plus tard : ${a.titre}`}
+                        onClick={() => {
+                          void app.AgendaAlerteAction(a.id, 'reporter-60')
+                          setAlertesAgenda((avant) => avant.filter((x) => x.id !== a.id))
+                        }}>
+                        Plus tard
+                      </button>
+                    </>
+                  ) : ([
                     ['fait', 'Fait'],
                     ['reporter-10', 'Reporter 10 min'],
                     ['reporter-60', 'Reporter 1 h'],
@@ -3167,6 +3192,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                   .catch(() => undefined)
               }}
               surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
+              ouvrirLiensSignal={ouvrirLiensSignal}
             />
           </div>
         )}

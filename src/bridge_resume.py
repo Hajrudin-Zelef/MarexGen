@@ -159,7 +159,31 @@ def construire_message(maintenant, taches, dossier_app, rappels=None,
     parties += [f"- {r}" for r in point.get("retards") or []] or ["(aucun)"]
     parties += ["", "ÉCHÉANCES DE LA SEMAINE :"]
     parties += [f"- {r}" for r in point.get("semaine") or []] or ["(aucune)"]
+    oubli = phrase_liens_oublies(dossier_app, maintenant)
+    if oubli:
+        parties += ["", "LIENS DU JOUR (phrase déjà écrite, recopie-la "
+                    "telle quelle dans ton résumé) :", oubli]
     return "\n".join(parties)
+
+
+def phrase_liens_oublies(dossier_app, maintenant):
+    """Oubli de la veille : une phrase écrite par le code, sans modèle.
+    Rien si tout est envoyé ou si l'oubli ne date pas d'avant aujourd'hui."""
+    try:
+        import liens_jour
+        jours, articles, detail = liens_jour.reste_a_envoyer(dossier_app)
+    except Exception:       # noqa : fichier abîmé → résumé sans liens
+        return ""
+    hier = jour_de(maintenant - timedelta(days=1))
+    anciens = [(j, n) for j, n in detail if j <= hier]
+    if not anciens:
+        return ""
+    total = sum(n for _, n in anciens)
+    mot_jour = "jour" if len(anciens) == 1 else "jours"
+    mot_article = "article" if total == 1 else "articles"
+    return (f"Tu as encore {len(anciens)} {mot_jour} de liens à envoyer "
+            f"({total} {mot_article}), dont ceux d'hier ou avant : "
+            "Actualités > Liens du jour.")
 
 
 def maintenant_local():

@@ -90,6 +90,7 @@ export interface AlerteAgenda {
   element_id: string
   titre: string
   genre: string
+  source?: string
   debut: string
   manque?: boolean
   en_retard?: boolean
@@ -207,6 +208,7 @@ export function lireAlertes(brut: unknown): AlerteAgenda[] {
       element_id: String(a.element_id ?? ''),
       titre: String(a.titre ?? ''),
       genre: String(a.genre ?? ''),
+      source: String(a.source ?? ''),
       debut: String(a.debut ?? ''),
       manque: a.manque === true,
       en_retard: a.en_retard === true,

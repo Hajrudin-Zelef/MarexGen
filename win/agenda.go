@@ -165,7 +165,11 @@ func (a *App) AgendaAlerteAction(id, action string) {
 		a.rappels.actionAlerte(id, action)
 	}
 	if action == "ouvrir" && a.emetteur != nil {
-		a.emetteur.Emit("agenda:ouvrir", id)
+		if estAlerteLiens(id) {
+			a.emetteur.Emit("actualites:liens", id)
+		} else {
+			a.emetteur.Emit("agenda:ouvrir", id)
+		}
 	}
 }
 

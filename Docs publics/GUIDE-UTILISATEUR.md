@@ -294,15 +294,26 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   déverrouillage puis toutes les 10 minutes (30 si la fenêtre est
   cachée), avec images et logo du site — **aucun modèle n'est appelé**
   pour les afficher, donc aucun token. Onglets par sujet, sous-filtres
-  (IA, Sécurité, Foot…), fil en une colonne, clic = article dans le
-  navigateur (titre grisé ensuite), **Résumer** envoie « Résume cet
+  (IA, Sécurité, Foot…), fil en une colonne, clic sur un article = lecture dans MarexGen,
+  sans menus ni pubs (Retour ou Échap retrouve la liste au même
+  endroit ; taille du texte −/+ ; **Ouvrir dans le navigateur** si tu
+  préfères le site ; article en anglais : **Traduire** le met en
+  français, seulement sur ton clic). Si un site ne permet pas la
+  lecture ici, MarexGen le dit et propose le navigateur. Les articles
+  lus en entier sont gardés dans Mémoire > Corpus (réglable dans
+  Paramètres → Actualités), SAM peut les retrouver. **Liens du jour**
+  (bouton en haut) : la liste des articles ouverts, jour par jour,
+  à copier pour les envoyer ; après l'envoi, marque le jour comme
+  envoyé. S'il reste des liens le soir, un seul rappel à 18 h
+  (heure réglable). **Résumer** envoie « Résume cet
   article en 5 points » dans le chat, **Pas intéressé** (bouton « ... » de l'article) retire l'article
   (Annuler 5 s). Sans internet, les articles en cache s'affichent avec
   « Mis à jour à HH:MM ». **Paramètres → Actualités** : interrupteur
   général, une case par source avec son état, ajout d'un flux RSS/Atom
   (testé avant d'être gardé), retrait des flux ajoutés à la main,
   « Remettre la liste d'origine ». Coffre verrouillé : ni relevé, ni
-  affichage. Aucune notification Windows pour les actualités.
+  affichage. Aucune notification pour les nouvelles elles-mêmes ;
+  seul le rappel du soir des liens à envoyer peut sonner.
 - **Mon PC** : menu de gauche → **Mon PC** (juste sous Actualités) : une
   page pleine place du chat, comme Actualités, qui montre la santé de ton
   PC **en lecture seule** — MarexGen regarde et explique, il n'installe,

@@ -94,6 +94,81 @@ export default function ParametresActualites() {
         </p>
       </div>
 
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-pressed={etat.reglagesLecture?.garderCorpus ?? true}
+          onClick={() =>
+            appliquer(
+              app.ActualitesDefinirReglagesLecture(
+                !(etat.reglagesLecture?.garderCorpus ?? true),
+                etat.reglagesLecture?.rappelSoir ?? true,
+                etat.reglagesLecture?.rappelHeure ?? '18:00',
+              ),
+            )
+          }
+        >
+          Garder les articles lus dans le corpus
+        </button>
+        <p className="parametres-note">
+          {(etat.reglagesLecture?.corpusNombre ?? 0)} article(s) gardé(s)
+          {etat.reglagesLecture?.corpusTaille
+            ? ` · ${Math.max(1, Math.round(etat.reglagesLecture.corpusTaille / 1024))} Ko`
+            : ''}
+          . SAM peut les retrouver dans Mémoire &gt; Corpus.
+        </p>
+        {etat.reglagesLecture?.demandeCorpus && (
+          <p className="parametres-note" role="status">
+            Créer un sous-dossier « actualites » dans ton dossier de corpus ?{' '}
+            <button type="button" onClick={() => appliquer(app.ActualitesRepondreCorpus(true))}>
+              Oui
+            </button>{' '}
+            <button type="button" onClick={() => appliquer(app.ActualitesRepondreCorpus(false))}>
+              Non
+            </button>
+          </p>
+        )}
+      </div>
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-pressed={etat.reglagesLecture?.rappelSoir ?? true}
+          onClick={() =>
+            appliquer(
+              app.ActualitesDefinirReglagesLecture(
+                etat.reglagesLecture?.garderCorpus ?? true,
+                !(etat.reglagesLecture?.rappelSoir ?? true),
+                etat.reglagesLecture?.rappelHeure ?? '18:00',
+              ),
+            )
+          }
+        >
+          Rappel du soir pour les liens à envoyer
+        </button>
+        <p className="parametres-note">
+          Un seul rappel par jour, seulement s’il reste des liens.{' '}
+          <label>
+            Heure{' '}
+            <input
+              type="time"
+              aria-label="Heure du rappel du soir"
+              value={etat.reglagesLecture?.rappelHeure ?? '18:00'}
+              onChange={(e) =>
+                appliquer(
+                  app.ActualitesDefinirReglagesLecture(
+                    etat.reglagesLecture?.garderCorpus ?? true,
+                    etat.reglagesLecture?.rappelSoir ?? true,
+                    e.target.value || '18:00',
+                  ),
+                )
+              }
+            />
+          </label>
+        </p>
+      </div>
+
       {sujets.map((sujet) => {
         const sources = etat.sources.filter((s) => s.sujet === sujet.id)
         if (sources.length === 0) return null

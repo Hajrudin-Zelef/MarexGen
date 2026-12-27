@@ -1,6 +1,10 @@
 package main
 
-import toast "git.sr.ht/~jackmordaunt/go-toast/v2"
+import (
+	"strings"
+
+	toast "git.sr.ht/~jackmordaunt/go-toast/v2"
+)
 
 // actionAnnulerPlan : bouton Annuler des bulles de plan PC (lot 16d-fix).
 // L'activation « foreground » rappelle SetActivationCallback dans l'app ;
@@ -13,6 +17,16 @@ func actionAnnulerPlan(actionArgs string) toast.Action {
 // d'alerte agenda ; Reporter ouvre l'appli sur la bannière (10 min,
 // 1 h, demain matin).
 func actionsAlerte(alerteID string) []toast.Action {
+	if strings.HasPrefix(alerteID, "liens-jour-") {
+		// Liens du jour : Ouvrir / Plus tard (+1 h, une fois), pas de
+		// « Fait » qui acquitterait sans marquer l'envoi.
+		return []toast.Action{
+			{Type: toast.Foreground, Content: "Ouvrir",
+				Arguments: "agenda:ouvrir:" + alerteID},
+			{Type: toast.Foreground, Content: "Plus tard",
+				Arguments: "agenda:reporter-60:" + alerteID},
+		}
+	}
 	return []toast.Action{
 		{Type: toast.Foreground, Content: "Ouvrir",
 			Arguments: "agenda:ouvrir:" + alerteID},
