@@ -19,6 +19,7 @@ export default function PanneauOnglets({
   surFermer,
   style,
   avantEntete,
+  pleine = false,
 }: {
   titre: string
   visible: boolean
@@ -28,10 +29,11 @@ export default function PanneauOnglets({
   surFermer: () => void
   style?: CSSProperties
   avantEntete?: ReactNode
+  pleine?: boolean // toute la place du chat (Agenda)
 }) {
   return (
     <aside
-      className="panneau panneau-onglets-page"
+      className={`panneau panneau-onglets-page${pleine ? ' panneau-plein' : ''}`}
       role="dialog"
       aria-label={titre}
       hidden={!visible}

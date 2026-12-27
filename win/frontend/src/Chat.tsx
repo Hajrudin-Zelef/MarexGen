@@ -327,7 +327,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [reponseSam, setReponseSam] = useState('') // dernière réponse, pour la colonne SAM du Tableur
   // Pages pleines (Actualités, Mon PC) : le chat est caché et inerte
   // derrière, l'entrée de la page est active à la place d'« Accueil ».
-  const pagePleine = panneau === 'actualites' || panneau === 'monpc' || panneau === 'documents'
+  // L'Agenda aussi : une semaine ne tient pas dans un volet. En fenêtre
+  // compacte il reste un volet, sinon il n'y serait plus accessible.
+  const agendaPlein = !compact && (panneau === 'agenda' || panneau === 'taches'
+    || panneau === 'rappels' || panneau === 'notes')
+  const pagePleine = panneau === 'actualites' || panneau === 'monpc'
+    || panneau === 'documents' || agendaPlein
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
   // une page pleine — on la quitte (le chat compact reprend).
   if (compact && pagePleine) {
@@ -2534,6 +2539,50 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     )
   }
 
+  // Montrée dans le chat, ou au-dessus d'une page pleine (« Reporter »
+  // depuis la bulle Windows ouvre l'Agenda).
+  const banniereAlertes = alertesAgenda.length > 0 && (
+          <div className="proposition-tache" role="status">
+            {alertesAgenda.slice(0, 3).map((a) => (
+              <div key={a.id}>
+                <span>
+                  Alerte : <strong>{a.titre}</strong>
+                  {a.en_retard ? ' (en retard)' : a.manque ? ' (manquée)' : ''}
+                </span>
+                <div className="volet-boutons">
+                  {([
+                    ['fait', 'Fait'],
+                    ['reporter-10', 'Reporter 10 min'],
+                    ['reporter-60', 'Reporter 1 h'],
+                    ['reporter-demain', 'Demain matin'],
+                  ] as const).map(([action, nom]) => (
+                    <button key={action} type="button"
+                      aria-label={`${nom} : ${a.titre}`}
+                      onClick={() => {
+                        void app.AgendaAlerteAction(a.id, action)
+                        setAlertesAgenda((avant) => avant.filter((x) => x.id !== a.id))
+                      }}>
+                      {nom}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {alertesAgenda.length > 3 && (
+              <span>… et {alertesAgenda.length - 3} de plus dans l'agenda.</span>
+            )}
+            <div className="volet-boutons">
+              <button type="button" className="bouton-continuer"
+                onClick={() => ouvrirVolet('agenda')}>
+                Ouvrir
+              </button>
+              <button type="button" onClick={() => setAlertesAgenda([])}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        )
+
   return (
     <div
       className={`ecran-chat${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
@@ -2775,64 +2824,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             )}
           </aside>
         )}
-        {agendaMontee && (
-          <PanneauOnglets
-            titre="Agenda"
-            visible={panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes'}
-            actif={ongletAgenda}
-            surOnglet={(cle) => ouvrirVolet(cle as OngletAgenda)}
-            surFermer={() => ouvrirVolet(null)}
-            style={{ width: largeurPanneau }}
-            avantEntete={(
-            <PoigneeRedim
-              label="Redimensionner le panneau"
-              largeur={largeurPanneau}
-              min={260}
-              max={640}
-              sens={-1}
-              cote="gauche"
-              surLargeur={changerLargeurPanneau}
-            />
-            )}
-            onglets={[
-              { cle: 'agenda', nom: 'Agenda', contenu: <Agenda /> },
-              { cle: 'taches', nom: 'Tâches', contenu: (
-            <Taches
-              taches={taches}
-              resumeMatin={parametres.resume_matin !== false}
-              surAjouter={(texte, date) => date
-                ? app.AjouterTacheAvecDate(texte, date)
-                : app.AjouterTache(texte)}
-              surDate={(id, date) => app.DefinirDateTache(id, date)}
-              surBasculer={(id) => app.BasculerTache(id)}
-              surSupprimer={(id) => app.SupprimerTache(id)}
-              surResumeMatin={(actif) => changerParametre('resume_matin', actif)}
-              surLancerResume={() => app.LancerResumeMatin()}
-            />
-              ) },
-              { cle: 'rappels', nom: 'Rappels', contenu: (
-            <Rappels
-              rappels={rappels}
-              raccourci={raccourci.valeur}
-              erreurRaccourci={raccourci.erreur}
-              surAjouter={(quand, texte) => app.AjouterRappel(quand, texte)}
-              surSupprimer={(id) => app.SupprimerRappel(id)}
-              surRaccourci={(texte) => {
-                lireBinding(() => app.DefinirRaccourci(texte))
-                  .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
-                  .catch((e: unknown) =>
-                    setRaccourci((avant) => ({
-                      ...avant,
-                      erreur: e instanceof Error ? e.message : 'raccourci impossible',
-                    })),
-                  )
-              }}
-            />
-              ) },
-              { cle: 'notes', nom: 'Notes', contenu: <Notes /> },
-            ]}
-          />
-        )}
         {memoireMontee && (
           <PanneauOnglets
             titre="Mémoire"
@@ -3053,47 +3044,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </div>
           </div>
         )}
-        {alertesAgenda.length > 0 && (
-          <div className="proposition-tache" role="status">
-            {alertesAgenda.slice(0, 3).map((a) => (
-              <div key={a.id}>
-                <span>
-                  Alerte : <strong>{a.titre}</strong>
-                  {a.en_retard ? ' (en retard)' : a.manque ? ' (manquée)' : ''}
-                </span>
-                <div className="volet-boutons">
-                  {([
-                    ['fait', 'Fait'],
-                    ['reporter-10', 'Reporter 10 min'],
-                    ['reporter-60', 'Reporter 1 h'],
-                    ['reporter-demain', 'Demain matin'],
-                  ] as const).map(([action, nom]) => (
-                    <button key={action} type="button"
-                      aria-label={`${nom} : ${a.titre}`}
-                      onClick={() => {
-                        void app.AgendaAlerteAction(a.id, action)
-                        setAlertesAgenda((avant) => avant.filter((x) => x.id !== a.id))
-                      }}>
-                      {nom}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-            {alertesAgenda.length > 3 && (
-              <span>… et {alertesAgenda.length - 3} de plus dans l'agenda.</span>
-            )}
-            <div className="volet-boutons">
-              <button type="button" className="bouton-continuer"
-                onClick={() => ouvrirVolet('agenda')}>
-                Ouvrir
-              </button>
-              <button type="button" onClick={() => setAlertesAgenda([])}>
-                Fermer
-              </button>
-            </div>
-          </div>
-        )}
+        {!pagePleine && banniereAlertes}
         {propositionDocument && panneau !== 'documents' && (
           <div className="proposition-tache" role="status">
             <span>SAM propose un texte pour ton document.</span>
@@ -3277,6 +3228,56 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
             />
           </div>
+        )}
+        {pagePleine && banniereAlertes}
+        {/* Lot 18-4 A : l'Agenda, page pleine montée une fois. */}
+        {agendaMontee && (
+          <PanneauOnglets
+            titre="Agenda"
+            visible={panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes'}
+            actif={ongletAgenda}
+            surOnglet={(cle) => ouvrirVolet(cle as OngletAgenda)}
+            surFermer={() => ouvrirVolet(null)}
+            pleine={!compact}
+            style={compact ? { width: largeurPanneau } : undefined}
+            onglets={[
+              { cle: 'agenda', nom: 'Agenda', contenu: <Agenda /> },
+              { cle: 'taches', nom: 'Tâches', contenu: (
+            <Taches
+              taches={taches}
+              resumeMatin={parametres.resume_matin !== false}
+              surAjouter={(texte, date) => date
+                ? app.AjouterTacheAvecDate(texte, date)
+                : app.AjouterTache(texte)}
+              surDate={(id, date) => app.DefinirDateTache(id, date)}
+              surBasculer={(id) => app.BasculerTache(id)}
+              surSupprimer={(id) => app.SupprimerTache(id)}
+              surResumeMatin={(actif) => changerParametre('resume_matin', actif)}
+              surLancerResume={() => app.LancerResumeMatin()}
+            />
+              ) },
+              { cle: 'rappels', nom: 'Rappels', contenu: (
+            <Rappels
+              rappels={rappels}
+              raccourci={raccourci.valeur}
+              erreurRaccourci={raccourci.erreur}
+              surAjouter={(quand, texte) => app.AjouterRappel(quand, texte)}
+              surSupprimer={(id) => app.SupprimerRappel(id)}
+              surRaccourci={(texte) => {
+                lireBinding(() => app.DefinirRaccourci(texte))
+                  .then((r) => setRaccourci({ valeur: r?.valeur ?? '', erreur: r?.erreur ?? '' }))
+                  .catch((e: unknown) =>
+                    setRaccourci((avant) => ({
+                      ...avant,
+                      erreur: e instanceof Error ? e.message : 'raccourci impossible',
+                    })),
+                  )
+              }}
+            />
+              ) },
+              { cle: 'notes', nom: 'Notes', contenu: <Notes /> },
+            ]}
+          />
         )}
         {/* Lot 16A : la page « Mon PC », même mécanique qu'Actualités
             (pleine place, montée une fois puis cachée derrière le

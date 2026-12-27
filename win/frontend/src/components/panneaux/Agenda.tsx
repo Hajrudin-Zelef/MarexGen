@@ -334,14 +334,15 @@ export default function Agenda() {
   }
 
   return (
-    <div className="contenu-panneau panneau-agenda">
+    <div className={`contenu-panneau panneau-agenda${brouillon ? ' avec-volet' : ''}`}>
+      <div className="agenda-corps">
       <div className="agenda-barre" role="toolbar" aria-label="Vues de l'agenda">
         {VUES.map(([cle, nom]) => (
           <button
             key={cle}
             type="button"
             aria-pressed={vueEffective === cle}
-            className={vueEffective === cle ? 'actif' : ''}
+            className={vueEffective === cle ? 'actif' : undefined}
             onClick={() => choisirVue(cle)}
           >
             {nom}
@@ -358,7 +359,8 @@ export default function Agenda() {
         <button
           type="button"
           className="bouton-panneau"
-          onClick={() => { setBrouillon(brouillonVide(aujourdhui, rappelsDefaut)); setPortee(null) }}
+          onClick={() => { setBrouillon(brouillonVide(
+            vueEffective === 'jour' ? jourISO(ancre) : aujourdhui, rappelsDefaut)); setPortee(null) }}
         >
           Ajouter
         </button>
@@ -417,8 +419,9 @@ export default function Agenda() {
         </div>
       )}
 
+      </div>
       {brouillon && (
-        <form className="agenda-formulaire" onSubmit={enregistrer}>
+        <form className="agenda-formulaire agenda-volet" onSubmit={enregistrer}>
           <h3>{brouillon.id ? 'Modifier' : 'Ajouter'}</h3>
           <label>
             Genre

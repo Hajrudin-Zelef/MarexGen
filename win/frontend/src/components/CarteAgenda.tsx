@@ -82,6 +82,14 @@ export function CarteAgenda({ source }: { source: string }) {
           Date : <strong>{String(carte.date_complete)}</strong>
         </p>
       )}
+      {(carte.element?.client || carte.note?.client) && (
+        <p className="carte-modification-note">
+          Client : <strong>{String(carte.element?.client || carte.note?.client)}</strong>
+        </p>
+      )}
+      {carte.element?.lieu && (
+        <p className="carte-modification-note">Lieu : {String(carte.element.lieu)}</p>
+      )}
       {etat === 'fait' ? (
         <p className="carte-modification-note" role="status">C'est fait.</p>
       ) : etat === 'annule' ? (

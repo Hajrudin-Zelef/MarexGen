@@ -202,7 +202,8 @@ export default function Notes() {
   }
 
   return (
-    <div className="contenu-panneau panneau-notes">
+    <div className={`contenu-panneau panneau-notes${ouverte ? ' avec-volet' : ''}`}>
+      <div className="agenda-corps">
       <div className="documents-filtres">
         <input
           type="search"
@@ -259,8 +260,9 @@ export default function Notes() {
       <MenuAfficher etat={etatListe} libelle="Affichage des notes" />
       <BarrePages etat={etatListe} libelle="Pages des notes" />
 
+      </div>
       {ouverte && (
-        <div className="notes-editeur">
+        <div className="notes-editeur agenda-volet">
           <label>
             Titre
             <input value={ouverte.titre} maxLength={200}

@@ -186,9 +186,108 @@
   padding: 8px 12px;
   overflow-wrap: anywhere;
 }
+/* Agenda en page : toute la place du chat ; en fenêtre compacte, il
+   reste un volet. Formulaire et note ouverte à droite. */
+.panneau.panneau-plein {
+  position: static;
+  flex: 1;
+  width: auto;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--fond-page);
+}
+.panneau-plein .contenu-panneau {
+  padding: 14px 24px 32px;
+}
+.panneau-plein .panneau-agenda,
+.panneau-plein .panneau-notes {
+  font-size: 13px;
+}
+.panneau-plein .panneau-agenda.avec-volet,
+.panneau-plein .panneau-notes.avec-volet {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  gap: 20px;
+  align-items: start;
+}
+.panneau-plein .panneau-notes.avec-volet {
+  grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
+}
+.agenda-corps {
+  min-width: 0;
+}
+.panneau-plein .agenda-volet {
+  margin-top: 0;
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  padding: 14px;
+  background: var(--surface-elevee);
+}
+.panneau-plein .notes-editeur textarea {
+  min-height: 280px;
+}
+.panneau-plein .panneau-taches,
+.panneau-plein .panneau-rappels {
+  max-width: 820px;
+}
+.panneau-plein .agenda-grille .agenda-jour {
+  min-height: 130px;
+}
+.panneau-plein .agenda-grille.vue-semaine .agenda-jour {
+  min-height: 320px;
+}
+.panneau-plein .agenda-grille.vue-mois .agenda-jour {
+  min-height: 96px;
+}
+.panneau-agenda .agenda-jour li {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+.agenda-element .bouton-oublier {
+  opacity: 0.45;
+}
+.agenda-element:hover .bouton-oublier,
+.agenda-element .bouton-oublier:focus-visible {
+  opacity: 1;
+}
+.agenda-formulaire select,
+.agenda-formulaire textarea,
+.notes-editeur textarea,
+.parametres-alertes input:not([type='checkbox']) {
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 7px;
+  padding: 7px 10px;
+  box-sizing: border-box;
+}
+.parametres-alertes .parametres-champ {
+  max-width: 420px;
+  font-size: 12.5px;
+}
+.parametres-alertes .agenda-case {
+  margin: 6px 0;
+}
+.parametres-alertes h4 {
+  margin: 22px 0 8px;
+}
+@media (max-width: 1000px) {
+  .panneau-plein .panneau-agenda.avec-volet,
+  .panneau-plein .panneau-notes.avec-volet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 760px) {
   .agenda-grille.vue-semaine,
   .agenda-grille.vue-mois {
     grid-template-columns: 1fr;
   }
+}
+.zone-chat.page-pleine-affichee > .proposition-tache {
+  margin-top: 10px;
 }

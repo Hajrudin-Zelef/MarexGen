@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { ReglagesAlertes } from '../../wails'
+import './agenda.css'
 
 const TYPES: Array<[string, string]> = [
   ['rendez_vous', 'Rendez-vous et rappels'],
@@ -63,7 +64,7 @@ export default function ParametresAlertes() {
   }
 
   return (
-    <section>
+    <section className="parametres-alertes">
       <h3>Alertes</h3>
       <p className="parametres-note">
         Les alertes de l'agenda partent même si l'IA est coupée, hors ligne
@@ -92,7 +93,7 @@ export default function ParametresAlertes() {
             minutes ? String(minutes.minutes) : '')}
         />
       </label>
-      <label>
+      <label className="parametres-champ">
         Minutes avant (vide = aucun)
         <input
           type="number"
@@ -138,7 +139,7 @@ export default function ParametresAlertes() {
         />
         Envoyer les alertes sur mon téléphone
       </label>
-      <label>
+      <label className="parametres-champ">
         Adresse du serveur
         <input
           value={reglages.ntfy_serveur}
@@ -147,7 +148,7 @@ export default function ParametresAlertes() {
           onBlur={() => void appliquer(reglages)}
         />
       </label>
-      <label>
+      <label className="parametres-champ">
         Canal
         <input
           value={reglages.ntfy_canal}
@@ -156,7 +157,7 @@ export default function ParametresAlertes() {
           onBlur={() => void appliquer(reglages)}
         />
       </label>
-      <label>
+      <label className="parametres-champ">
         Jeton {reglages.jeton_present ? '(déjà enregistré, chiffré)' : '(si ton serveur en demande un)'}
         <input
           type="password"
