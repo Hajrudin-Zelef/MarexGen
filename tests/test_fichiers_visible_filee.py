@@ -393,7 +393,7 @@ def test_filee_absent_lien_officiel(tmp_path, donnees, monkeypatch):
 def test_filee_non_confirme_refuse(tmp_path, donnees, monkeypatch):
     dossier = tmp_path / "filee"
     dossier.mkdir()
-    (dossier / "filee.exe").write_bytes(b"faux")
+    (dossier / "filee-cli.exe").write_bytes(b"faux")
     (donnees / "parametres.json").write_text(json.dumps(
         {"filee_dossier": str(dossier)}), encoding="utf-8")
     monkeypatch.setattr(fo, "_version_filee", lambda e: "filee 1.0")
@@ -620,3 +620,14 @@ def test_filee_photos_en_un_seul_pdf(tmp_path, donnees, monkeypatch):
     assert len(rendu["chemins"]) == 1
     pages = pypdf.PdfReader(rendu["chemins"][0]).pages
     assert [int(p.mediabox.width) for p in pages] == [100, 101]
+
+
+def test_filee_portable_jamais_la_fenetre(tmp_path, donnees):
+    dossier = tmp_path / "Filee"
+    dossier.mkdir()
+    (dossier / "filee.exe").write_bytes(b"fenetre")
+    (donnees / "parametres.json").write_text(json.dumps(
+        {"filee_dossier": str(dossier)}), encoding="utf-8")
+    assert fo._trouver_filee() is None
+    (dossier / "filee-cli.exe").write_bytes(b"commande")
+    assert fo._trouver_filee() == str(dossier / "filee-cli.exe")

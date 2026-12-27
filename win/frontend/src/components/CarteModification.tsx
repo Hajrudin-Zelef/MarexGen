@@ -41,6 +41,20 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
     'attente',
   )
   const [arretDemande, setArretDemande] = useState(false)
+  const suivre = etat === 'envoye' && garde?.visible === true && !garde.fini
+  useEffect(() => {
+    if (!suivre) return
+    // Fini en direct : relu toutes les secondes, 3 minutes au plus.
+    let tours = 0
+    const minuteur = setInterval(() => {
+      tours += 1
+      if (tours > 180) clearInterval(minuteur)
+      void app.OfficeProposition(id).then((r) => {
+        if (r?.fini) setGarde(r)
+      })
+    }, 1000)
+    return () => clearInterval(minuteur)
+  }, [suivre, id])
   const envoye = useRef(false)
   if (!recue) return null
   if (!garde || garde.erreur)
@@ -113,7 +127,11 @@ export function CarteModifierFichier({ source, surChoix }: CarteModifierProps) {
       {carte.note && (!carte.remplacerOriginal || carte.visible) && (
         <p className="carte-modification-note">{carte.note}</p>
       )}
-      {etat === 'attente' || etat === 'erreur' ? (
+      {garde.fini ? (
+        <p className="carte-modification-note" role="status">
+          C’est fait.
+        </p>
+      ) : etat === 'attente' || etat === 'erreur' ? (
         <div className="carte-document-actions">
           <button
             type="button"

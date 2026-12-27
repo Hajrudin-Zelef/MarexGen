@@ -90,6 +90,11 @@ func (a *App) OfficeProposition(proposition string) map[string]any {
 	if json.Unmarshal(brut, &garde) != nil || garde.Carte == nil {
 		return absente
 	}
+	// Mode Visible terminé : la carte retire Arrêter et Modifier.
+	if _, err := os.Stat(filepath.Join(a.dossierApp, "documents",
+		"visible-fin-"+proposition+".json")); err == nil {
+		garde.Carte["fini"] = true
+	}
 	return garde.Carte
 }
 

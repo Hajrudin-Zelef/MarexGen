@@ -4295,24 +4295,33 @@ def _fin_annulee(fin, proposition):
 #   portable = filee-cli.exe dans le dossier ou cli/ dans le PATH.
 # Jamais watch, jamais --move-originals, original jamais touché.
 LIEN_FILEE = "https://filee.sh/cli/"
-# Windows : .exe seulement. Un .cmd passerait par l'interpréteur, où un nom
-# de fichier avec « & » deviendrait une commande.
-_NOMS_FILEE = ("filee.exe", "filee-cli.exe") if os.name == "nt" \
-    else ("filee.exe", "filee-cli.exe", "filee", "filee-cli")
 
 
 def _trouver_filee():
+    """Le programme en ligne de commande, jamais la fenêtre de Filee.
+
+    Dans le dossier de la version portable, « Filee.exe » est la fenêtre et
+    « filee-cli.exe » la commande ; « filee.exe » n'est la commande que dans
+    le sous-dossier « cli ». Windows : .exe seulement, un .cmd passerait par
+    l'interpréteur, où un nom de fichier avec « & » deviendrait un ordre."""
     dossier = _reglages_office()["filee_dossier"].strip()
     if dossier:
-        for candidat in [os.path.join(dossier, nom) for nom in _NOMS_FILEE] \
-                + [os.path.join(dossier, "cli", nom) for nom in _NOMS_FILEE]:
+        lieux = [("", "filee-cli.exe"), ("cli", "filee-cli.exe"),
+                 ("cli", "filee.exe")]
+        if os.path.basename(os.path.normpath(dossier)).lower() == "cli":
+            lieux.append(("", "filee.exe"))
+        for sous, nom in lieux:
+            candidat = os.path.join(dossier, sous, nom)
             if os.path.isfile(candidat):
                 return candidat
         return None
-    for nom in _NOMS_FILEE:
+    noms = ("filee-cli.exe", "filee.exe") if os.name == "nt" \
+        else ("filee-cli", "filee")
+    for nom in noms:
         trouve = shutil.which(nom)
         if trouve:
-            return trouve
+            voisin = os.path.join(os.path.dirname(trouve), "filee-cli.exe")
+            return voisin if os.path.isfile(voisin) else trouve
     return None
 
 
