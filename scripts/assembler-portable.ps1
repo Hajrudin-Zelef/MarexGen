@@ -1,11 +1,15 @@
-# assembler-portable.ps1 -- assemble un bundle portable MarexGen (Task 3).
+# assembler-portable.ps1 -- assemble un bundle portable MarexGen (Task 3,
+# complete au lot 19-1 : skills, compilation a l'avance, allegement,
+# controle bloquant du contenu, SHA-256 du Python telecharge).
 #
 # A executer SUR la machine Windows 11, apres scripts\build-windows.ps1 :
 #   powershell -ExecutionPolicy Bypass -File scripts\assembler-portable.ps1
 #
-# Produit un dossier autonome (MarexGen-portable\) : exe + pont Python +
-# Python 3.12.10 embarque + Chromium embarque. Le PC destinataire n'a besoin
-# d'aucun outil : double-clic sur MarexGen.exe.
+# Produit un dossier autonome (MarexGen-portable\) : exe, pont Python,
+# .agent\skills, Python 3.12.10 embarque, Chromium embarque. Le PC
+# destinataire n'a besoin d'aucun outil : double-clic sur MarexGen.exe.
+# Ce dossier est aussi la matiere premiere de l'installateur
+# (scripts\creer-installateur.ps1).
 #
 # Idempotent : relancable, garde Python/Chromium deja presents, refait les
 # copies applicatives. NOTE : script en ASCII pur (cf. build-windows.ps1) --
@@ -23,6 +27,14 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# La barre de telechargement ralentit beaucoup PowerShell 5.1.
+$ProgressPreference = "SilentlyContinue"
+
+# SHA-256 officielle attendue de python-3.12.10-embed-amd64.zip.
+# python.org ne publie qu'un MD5 pour ce zip : valeur relevee et recoupee
+# sur plusieurs sources independantes le 2026-12-28 (voir rapport lot 19-1).
+# Toute difference = arret, rien n'est extrait.
+$Sha256PythonZip = "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3"
 
 function Echec {
     param([string]$Message)
@@ -43,12 +55,78 @@ function Exec {
     }
 }
 
+# Verifie la SHA-256 du zip Python contre la valeur ecrite ci-dessus.
+function VerifierSha256Python {
+    param([string]$ZipPython)
+    $hash = (Get-FileHash -Path $ZipPython -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne $Sha256PythonZip) {
+        Echec "SHA-256 du zip Python inattendue pour $ZipPython : $hash (attendue : $Sha256PythonZip). Fichier refuse, rien n'a ete extrait. Supprimez-le et relancez pour le retelecharger depuis python.org."
+    }
+    Ok "SHA-256 du zip Python verifiee."
+}
+
+# Controle final bloquant du paquet (lot 19-1, brief section 3) : aucune
+# donnee personnelle ni fichier prive ne doit partir dans le bundle.
+# - Partout, y compris dans les modules tiers et Chromium : coffre,
+#   reglages, memoire, prompt personnel.
+# - Hors modules tiers (site-packages) et hors Chromium (ms-playwright),
+#   qui ont leurs propres dossiers "data"/journaux legitimes : en plus
+#   data\, .git\, Docs Prive, *.log et AGENTS.md.
+# Un seul element trouve : arret avec erreur, liste affichee.
+function ControlePaquet {
+    param([string]$Dossier, [string]$NomPython)
+    $interditsPartout = @("coffre.enc", "parametres.json", "securite.json",
+                          "prompt_systeme.txt", "memoire.txt")
+    $prefixesTiers = @("$NomPython\Lib\site-packages\", "ms-playwright\")
+    $trouves = @()
+    Get-ChildItem -Path $Dossier -Recurse -Force | ForEach-Object {
+        $relatif = $_.FullName.Substring($Dossier.Length).TrimStart("\")
+        $nom = $_.Name
+        $tiers = $false
+        foreach ($prefixe in $prefixesTiers) {
+            if ($relatif.StartsWith($prefixe, [System.StringComparison]::OrdinalIgnoreCase)) {
+                $tiers = $true
+            }
+        }
+        if (-not $_.PSIsContainer) {
+            if (($interditsPartout -contains $nom) -or ($nom -like "coffre.enc.*")) {
+                $trouves += $relatif
+            } elseif (-not $tiers -and (($nom -like "*.log") -or ($nom -eq "AGENTS.md"))) {
+                $trouves += $relatif
+            }
+        } elseif (-not $tiers) {
+            if (($nom -eq "data") -or ($nom -eq ".git") -or ($nom -like "Docs Priv*")) {
+                $trouves += "$relatif\"
+            }
+        }
+    }
+    if ($trouves.Count -gt 0) {
+        Write-Host "   Elements interdits trouves dans le paquet :" -ForegroundColor Red
+        $trouves | ForEach-Object { Write-Host "     - $_" -ForegroundColor Red }
+        Echec "controle du paquet refuse : $($trouves.Count) element(s) interdit(s) ci-dessus. Rien ne doit partir avec des donnees personnelles."
+    }
+    # Presence de tout ce que l'appli lit au lancement.
+    foreach ($requis in @("MarexGen.exe", "agent_chat.py", "navigateur.py",
+                         "src\bridge.py", ".agent\skills",
+                         "$NomPython\python.exe", "ms-playwright")) {
+        if (-not (Test-Path (Join-Path $Dossier $requis))) {
+            Echec "controle du paquet refuse : $requis manquant dans $Dossier."
+        }
+    }
+    $skills = Get-ChildItem (Join-Path $Dossier ".agent\skills") -Recurse -Filter "SKILL.md" -ErrorAction SilentlyContinue
+    if (-not $skills) {
+        Echec "controle du paquet refuse : aucun SKILL.md dans .agent\skills du paquet."
+    }
+    Ok "Controle du paquet : aucun element interdit, lancement complet."
+}
+
 # -- etape 0 : racine + dossier de sortie --------------------------------------
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Set-Location $Racine
 if ($DossierSortie -eq "") { $DossierSortie = Join-Path $Racine "MarexGen-portable" }
-Etape "0/8 - Racine : $Racine"
-Etape "0/8 - Sortie : $DossierSortie"
+$DossierSortie = [System.IO.Path]::GetFullPath($DossierSortie)
+Etape "0/10 - Racine : $Racine"
+Etape "0/10 - Sortie : $DossierSortie"
 
 $NomPython = "python-embarqu$([char]0xE9)"   # nom exact exige par win/main.go
 $exeSource = Join-Path $Racine "win\build\bin\MarexGen.exe"
@@ -59,10 +137,13 @@ foreach ($f in @("agent_chat.py", "navigateur.py", "requirements.txt")) {
     if (-not (Test-Path (Join-Path $Racine $f))) { Echec "$f absent a la racine." }
 }
 if (-not (Test-Path (Join-Path $Racine "src\bridge.py"))) { Echec "src\bridge.py absent." }
+# DOSSIER_SKILLS (src/bridge.py) : lu au lancement, a cote de l'exe.
+$skillsSource = Join-Path $Racine ".agent\skills"
+if (-not (Test-Path $skillsSource)) { Echec ".agent\skills absent a la racine." }
 Ok "Sources et exe de build trouves."
 
 # -- etape 1 : creer / rafraichir le dossier de sortie -------------------------
-Etape "1/8 - Dossier de sortie + fichiers applicatifs"
+Etape "1/10 - Dossier de sortie + fichiers applicatifs"
 New-Item -ItemType Directory -Force -Path $DossierSortie | Out-Null
 $pythonDir = Join-Path $DossierSortie $NomPython
 
@@ -72,25 +153,51 @@ Copy-Item -Force (Join-Path $Racine "navigateur.py") $DossierSortie
 Copy-Item -Force (Join-Path $Racine "requirements.txt") $DossierSortie
 $srcDest = Join-Path $DossierSortie "src"
 New-Item -ItemType Directory -Force -Path $srcDest | Out-Null
+# Repartir propre : un module supprime du depot ne doit pas survivre
+# dans le paquet (pas de melange de deux versions).
+Get-ChildItem $srcDest -Filter "*.py" -ErrorAction SilentlyContinue |
+    Remove-Item -Force
+$cacheSrc = Join-Path $srcDest "__pycache__"
+if (Test-Path $cacheSrc) { Remove-Item -Recurse -Force $cacheSrc }
 Get-ChildItem (Join-Path $Racine "src") -Filter "*.py" | ForEach-Object {
     Copy-Item -Force $_.FullName $srcDest
 }
 Ok "Exe, src\*.py, agent_chat.py, navigateur.py, requirements.txt copies."
 
-# -- etape 2 : Python embarque 3.12.10 -----------------------------------------
-Etape "2/8 - Python embarque 3.12.10 ($NomPython)"
-if (-not (Test-Path (Join-Path $pythonDir "python.exe"))) {
-    $zip = $PythonZip
-    if ($zip -eq "" -or -not (Test-Path $zip)) {
-        $zip = Join-Path $Racine "python-3.12.10-embed-amd64.zip"
-        if (-not (Test-Path $zip)) {
-            $url = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
-            $tmp = Join-Path $env:TEMP "python-3.12.10-embed-amd64.zip"
-            Write-Host "   Telechargement Python 3.12.10 embed (~10 Mo)..."
-            Invoke-WebRequest -Uri $url -OutFile $tmp
-            $zip = $tmp
-        }
+# .agent\skills en entier (SKILL.md lus au lancement ; scripts, modeles et
+# polices des skills utilises a l'activation), sauf AGENTS.md (interdit
+# dans le paquet, cf. controle final) et les caches Python.
+$skillsDest = Join-Path $DossierSortie ".agent\skills"
+if (Test-Path $skillsDest) { Remove-Item -Recurse -Force $skillsDest }
+New-Item -ItemType Directory -Force -Path $skillsDest | Out-Null
+Get-ChildItem $skillsSource -Recurse -File | ForEach-Object {
+    $relatif = $_.FullName.Substring($skillsSource.Length).TrimStart("\")
+    if (($_.Name -eq "AGENTS.md") -or ($relatif -like "*\__pycache__\*") -or
+        ($_.Extension -eq ".pyc")) {
+        return
     }
+    $cible = Join-Path $skillsDest $relatif
+    New-Item -ItemType Directory -Force -Path (Split-Path $cible -Parent) | Out-Null
+    Copy-Item -Force $_.FullName $cible
+}
+$nbSkills = (Get-ChildItem $skillsDest -Recurse -Filter "SKILL.md").Count
+Ok ".agent\skills copie ($nbSkills skills, AGENTS.md exclus)."
+
+# -- etape 2 : Python embarque 3.12.10 -----------------------------------------
+Etape "2/10 - Python embarque 3.12.10 ($NomPython)"
+$zip = $PythonZip
+if ($zip -eq "" -or -not (Test-Path $zip)) {
+    $zip = Join-Path $Racine "python-3.12.10-embed-amd64.zip"
+}
+if (-not (Test-Path (Join-Path $pythonDir "python.exe"))) {
+    if (-not (Test-Path $zip)) {
+        $url = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
+        $tmp = Join-Path $env:TEMP "python-3.12.10-embed-amd64.zip"
+        Write-Host "   Telechargement Python 3.12.10 embed (~10 Mo)..."
+        Invoke-WebRequest -Uri $url -OutFile $tmp
+        $zip = $tmp
+    }
+    VerifierSha256Python $zip
     $dezip = Join-Path $env:TEMP "python-embed-marexgen"
     if (Test-Path $dezip) { Remove-Item -Recurse -Force $dezip }
     Expand-Archive -Path $zip -DestinationPath $dezip -Force
@@ -98,6 +205,8 @@ if (-not (Test-Path (Join-Path $pythonDir "python.exe"))) {
     Move-Item $dezip $pythonDir
     Ok "Python embarque extrait dans $pythonDir"
 } else {
+    # Python deja extrait : si le zip est encore la, le verifier quand meme.
+    if (Test-Path $zip) { VerifierSha256Python $zip }
     Ok "Python embarque deja present."
 }
 
@@ -115,10 +224,13 @@ if (Test-Path $pth) {
 $python = Join-Path $pythonDir "python.exe"
 
 # -- etape 3 : pip -------------------------------------------------------------
-Etape "3/8 - pip"
+Etape "3/10 - pip"
 $pipOk = $false
+# PowerShell 5.1 : un message d'erreur redirige arreterait le script.
+$ErrorActionPreference = "Continue"
 & $python -m pip --version 2>$null
 if ($LASTEXITCODE -eq 0) { $pipOk = $true }
+$ErrorActionPreference = "Stop"
 if (-not $pipOk) {
     $getPip = Join-Path $Racine "get-pip.py"
     if (-not (Test-Path $getPip)) {
@@ -132,14 +244,14 @@ if ($LASTEXITCODE -ne 0) { Echec "pip toujours absent dans le Python embarque." 
 Ok "pip operationnel."
 
 # -- etape 4 : dependances Python (target = site-packages du bundle) ----------
-Etape "4/8 - Dependances Python (requirements.txt epingle)"
+Etape "4/10 - Dependances Python (requirements.txt epingle)"
 $site = Join-Path $pythonDir "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $site | Out-Null
 Exec "pip install --target" { & $python -m pip install --target $site -r (Join-Path $Racine "requirements.txt") }
 Ok "Dependances installees dans $site"
 
 # -- etape 5 : Chromium portable ----------------------------------------------
-Etape "5/8 - Chromium pour Playwright (ms-playwright)"
+Etape "5/10 - Chromium pour Playwright (ms-playwright)"
 $playwright = Join-Path $DossierSortie "ms-playwright"
 New-Item -ItemType Directory -Force -Path $playwright | Out-Null
 $env:PLAYWRIGHT_BROWSERS_PATH = $playwright
@@ -150,26 +262,80 @@ if (-not (Get-ChildItem $playwright -Directory -Filter "chromium-*" -ErrorAction
 Ok "Chromium embarque dans $playwright"
 
 # -- etape 6 : smoke test Python ----------------------------------------------
-Etape "6/8 - Smoke test des dependances"
+Etape "6/10 - Smoke test des dependances"
+# Sans ecriture de __pycache__ : l'allegement de l'etape 7 ne doit pas
+# etre defait par le test lui-meme.
+$env:PYTHONDONTWRITEBYTECODE = "1"
 $code = "import interpreter, litellm, playwright, cryptography; print('ok')"
 Exec "smoke test imports" { & $python -c $code }
+Remove-Item Env:PYTHONDONTWRITEBYTECODE -ErrorAction SilentlyContinue
 if (-not (Test-Path (Join-Path $DossierSortie "MarexGen.exe"))) { Echec "MarexGen.exe manquant dans la sortie." }
 if (-not (Test-Path (Join-Path $DossierSortie "src\bridge.py"))) { Echec "src\bridge.py manquant dans la sortie." }
 Ok "Imports + arborescence valides."
 
-# -- etape 7 : zip optionnel ---------------------------------------------------
+# -- etape 7 : allegement (seulement ce qui ne sert jamais) --------------------
+Etape "7/10 - Allegement du paquet"
+# Tests des modules tiers.
+$testsRetires = 0
+Get-ChildItem $site -Recurse -Directory -Filter "tests" -ErrorAction SilentlyContinue |
+    Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+        if (Test-Path $_.FullName) {
+            Remove-Item -Recurse -Force $_.FullName
+            $testsRetires++
+        }
+    }
+# __pycache__ des modules tiers : refaits proprement a l'etape 8.
+Get-ChildItem $site -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
+    Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+        if (Test-Path $_.FullName) { Remove-Item -Recurse -Force $_.FullName }
+    }
+# pip : installe les dependances ici, jamais utilise sur le PC destinataire.
+# (Relancer l'assemblage le reinstalle a l'etape 3, puis le retire ici.)
+foreach ($pipChemin in @((Join-Path $site "pip"),
+                         (Join-Path $pythonDir "Scripts\pip.exe"),
+                         (Join-Path $pythonDir "Scripts\pip3.exe"),
+                         (Join-Path $pythonDir "Scripts\pip3.12.exe"))) {
+    if (Test-Path $pipChemin) { Remove-Item -Recurse -Force $pipChemin }
+}
+Get-ChildItem $site -Directory -Filter "pip-*.dist-info" -ErrorAction SilentlyContinue |
+    Remove-Item -Recurse -Force
+$env:PYTHONDONTWRITEBYTECODE = "1"
+Exec "verification apres allegement" { & $python -c $code }
+Remove-Item Env:PYTHONDONTWRITEBYTECODE -ErrorAction SilentlyContinue
+Ok "Retires : $testsRetires dossier(s) tests de modules, pip. Les modules marchent encore."
+
+# -- etape 8 : compilation a l'avance de notre code -----------------------------
+Etape "8/10 - Compilation a l'avance (src, racine, modules)"
+# unchecked-hash : Inno Setup arrondit les dates des fichiers ; avec le mode
+# normal, Python recompilerait tout au premier demarrage (tres lent).
+$modeCompil = @("-q", "-f", "--invalidation-mode", "unchecked-hash")
+Exec "compileall src" { & $python -m compileall @modeCompil $srcDest }
+Exec "compileall racine" {
+    & $python -m compileall @modeCompil (Join-Path $DossierSortie "agent_chat.py") (Join-Path $DossierSortie "navigateur.py")
+}
+# Quelques modules contiennent des modeles qui ne se compilent pas : sans gravite.
+$ErrorActionPreference = "Continue"
+& $python -m compileall @modeCompil -j 0 $site 2>$null | Out-Null
+$ErrorActionPreference = "Stop"
+Ok "Bytecode pret dans le paquet (premier demarrage plus rapide)."
+
+# -- etape 9 : controle final bloquant ------------------------------------------
+Etape "9/10 - Controle du contenu du paquet"
+ControlePaquet $DossierSortie $NomPython
+
+# -- etape 10 : zip optionnel + resume -------------------------------------------
 if ($Zip) {
-    Etape "7/8 - Archive zip"
+    Etape "10/10 - Archive zip"
     $archive = Join-Path $Racine "MarexGen-portable.zip"
     Compress-Archive -Path (Join-Path $DossierSortie "*") -DestinationPath $archive -Force
     Ok "Archive produite : $archive"
 }
 
-# -- etape 8 : resume ----------------------------------------------------------
-Etape "8/8 - Termine"
+Etape "10/10 - Termine"
 Write-Host ""
 Write-Host "Bundle pret : $DossierSortie" -ForegroundColor White
 Write-Host "  - Copiez le dossier sur le PC destinataire et double-cliquez MarexGen.exe." -ForegroundColor White
 Write-Host "  - Aucun Python/Go/Node requis sur la cible ; donnees dans %APPDATA%\MarexGen." -ForegroundColor White
 Write-Host "  - Premier lancement : creation du coffre dans l'UI + saisie des cles API." -ForegroundColor White
 Write-Host "  - Reassemblez apres chaque nouveau build pour mettre a jour." -ForegroundColor White
+Write-Host "  - Installateur en un fichier : scripts\creer-installateur.ps1" -ForegroundColor White

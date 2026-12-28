@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { FournisseurEtat, ResultatTestFournisseur } from '../../wails'
 import { FOURNISSEURS_DEFAUT, FOURNISSEURS_INFO, hoteDe, libelleEtatFournisseur } from '../../parametres'
+import { FOURNISSEURS_ACTIVATION, MOTEURS_RECHERCHE } from '../../activation'
 import type { FournisseurReglage, Parametres } from '../../parametres'
 
 interface Brouillon {
@@ -78,6 +79,164 @@ function brouillonDe(etat: FournisseurEtat): Brouillon {
     contexte: etat.contexte ?? 0,
     delai: etat.delai ?? 0,
   }
+}
+
+// Lot 19-1 : « Préparer un autre PC ». La clé est collée à la main,
+// jamais prise dans le coffre ni les réglages, jamais préremplie, et
+// effacée du champ dès la création. Le code n'est affiché qu'une fois.
+// Limite : la personne qui reçoit la clé peut l'utiliser ; c'est la
+// limite de dépense qui protège.
+export function PreparerAutrePC() {
+  const [nom, setNom] = useState('')
+  const [fournisseur, setFournisseur] = useState(FOURNISSEURS_ACTIVATION[0]?.id ?? 'deepseek')
+  const [cle, setCle] = useState('')
+  const [moteur, setMoteur] = useState('')
+  const [cleRecherche, setCleRecherche] = useState('')
+  const [enCours, setEnCours] = useState(false)
+  const [erreur, setErreur] = useState('')
+  const [resultat, setResultat] = useState<{ code: string; fichier: string } | null>(null)
+
+  async function creer() {
+    if (enCours) return
+    setErreur('')
+    if (!nom.trim()) {
+      setErreur('Écris le nom de la personne.')
+      return
+    }
+    if (!cle.trim()) {
+      setErreur('Colle la clé à lui donner.')
+      return
+    }
+    if (Boolean(moteur) !== Boolean(cleRecherche.trim())) {
+      setErreur('Recherche web : choisis un moteur et colle sa clé, ou laisse les deux vides.')
+      return
+    }
+    setEnCours(true)
+    try {
+      const r = await app.ActivationPreparer(
+        nom.trim(), fournisseur, cle.trim(), moteur, cleRecherche.trim(),
+      )
+      if (r?.erreur || !r?.code) {
+        setErreur(r?.erreur ?? 'Création refusée.')
+        return
+      }
+      setResultat({ code: r.code, fichier: r.fichier ?? '' })
+      setCle('')
+      setCleRecherche('')
+    } catch {
+      setErreur("Création impossible : l'application ne répond pas.")
+    } finally {
+      setEnCours(false)
+    }
+  }
+
+  return (
+    <div className="fournisseur-carte">
+      <h4>Préparer un autre PC</h4>
+      <p className="parametres-note">
+        Crée un fichier d’activation à donner à quelqu’un : il choisira son mot de passe,
+        mettra le fichier et le code, et SAM marchera. Le fichier est valable 7 jours.
+      </p>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-nom">
+          Nom de la personne
+        </label>
+        <input
+          id="activation-nom"
+          value={nom}
+          onChange={(e) => setNom(e.target.value)}
+          disabled={enCours}
+        />
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-fournisseur">
+          Fournisseur
+        </label>
+        <select
+          id="activation-fournisseur"
+          value={fournisseur}
+          onChange={(e) => setFournisseur(e.target.value)}
+          disabled={enCours}
+        >
+          {FOURNISSEURS_ACTIVATION.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.nom}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-cle">
+          Clé à donner
+        </label>
+        <input
+          id="activation-cle"
+          type="password"
+          autoComplete="off"
+          placeholder="Coller la clé"
+          value={cle}
+          onChange={(e) => setCle(e.target.value)}
+          disabled={enCours}
+        />
+        <p className="parametres-note">
+          Crée une clé séparée pour cette personne, avec une limite de dépense.
+          Elle pourra utiliser cette clé : c’est la limite de dépense qui te protège.
+        </p>
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-moteur">
+          Recherche web (optionnel)
+        </label>
+        <select
+          id="activation-moteur"
+          value={moteur}
+          onChange={(e) => setMoteur(e.target.value)}
+          disabled={enCours}
+        >
+          <option value="">Aucune</option>
+          {MOTEURS_RECHERCHE.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.nom}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-cle-recherche">
+          Clé de recherche web (optionnel)
+        </label>
+        <input
+          id="activation-cle-recherche"
+          type="password"
+          autoComplete="off"
+          placeholder="Coller la clé"
+          value={cleRecherche}
+          onChange={(e) => setCleRecherche(e.target.value)}
+          disabled={enCours}
+        />
+      </div>
+      {erreur && (
+        <p className="parametres-note" role="alert">
+          {erreur}
+        </p>
+      )}
+      <div className="fournisseur-actions">
+        <button type="button" disabled={enCours} onClick={() => void creer()}>
+          {enCours ? 'Création…' : 'Créer'}
+        </button>
+      </div>
+      {resultat && (
+        <div role="status">
+          <p className="parametres-note">
+            Fichier créé{resultat.fichier ? ` : ${resultat.fichier}` : ''}. Code, affiché une
+            seule fois :
+          </p>
+          <p className="code-activation">{resultat.code}</p>
+          <p className="parametres-note">Donne le code autrement que le fichier.</p>
+        </div>
+      )}
+    </div>
+  )
 }
 
 interface ParametresFournisseursProps {
@@ -490,6 +649,7 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
         <>
           <h4>En ligne</h4>
           {etats.filter((f) => f.groupe === 'ligne').map(carte)}
+          <PreparerAutrePC />
           <h4>Sur mon PC</h4>
           <p className="parametres-note">
             IA locales éteintes par défaut : SAM ne les lance pas et ne les cherche pas au

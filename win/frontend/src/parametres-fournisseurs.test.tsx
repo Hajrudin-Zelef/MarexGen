@@ -12,6 +12,7 @@ vi.mock('./wails', () => ({
     FournisseurTester: vi.fn(),
     FournisseurCleEnregistrer: vi.fn(),
     FournisseurCleSupprimer: vi.fn(),
+    ActivationPreparer: vi.fn(),
   },
   souscrire: vi.fn(),
   surDepotFichiers: vi.fn(),

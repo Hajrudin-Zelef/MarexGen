@@ -230,6 +230,14 @@
   gap: 10px;
 }
 .fournisseur-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+/* Lot 19-1 : code d'activation affiché une seule fois, bien lisible. */
+.code-activation {
+  font-family: ui-monospace, monospace;
+  font-size: 20px;
+  letter-spacing: 0.18em;
+  margin: 4px 0 8px;
+  user-select: all;
+}
 @media (max-width: 520px) {
   .fournisseur-nombres { grid-template-columns: 1fr; }
 }

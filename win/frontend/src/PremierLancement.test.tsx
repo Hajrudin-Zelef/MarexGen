@@ -1,14 +1,26 @@
+// Lot 19-1 : premier lancement en trois étapes — Bienvenue (un seul
+// mot de passe), Active SAM (fichier + code, ou propre clé), C'est
+// prêt (test réel, Réessayer si échec, Commencer quand même possible).
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import PremierLancement from './PremierLancement'
 import { app } from './wails'
 
 vi.mock('./wails', () => ({
-  app: { CreerCoffre: vi.fn(), Authentifier: vi.fn() },
+  app: {
+    ActivationChoisir: vi.fn(),
+    PremierLancementActivation: vi.fn(),
+    PremierLancementCle: vi.fn(),
+    Authentifier: vi.fn(),
+    FournisseurTester: vi.fn(),
+  },
 }))
 
-const creerCoffre = vi.mocked(app.CreerCoffre)
+const choisir = vi.mocked(app.ActivationChoisir)
+const activerFichier = vi.mocked(app.PremierLancementActivation)
+const activerCle = vi.mocked(app.PremierLancementCle)
 const authentifier = vi.mocked(app.Authentifier)
+const tester = vi.mocked(app.FournisseurTester)
 
 afterEach(() => {
   cleanup()
@@ -19,101 +31,212 @@ function remplir(champ: string, valeur: string): void {
   fireEvent.change(screen.getByLabelText(champ), { target: { value: valeur } })
 }
 
-function formulaireValide(): void {
-  remplir('Mot de passe du coffre', 'secret-coffre')
-  remplir('Confirmer le mot de passe', 'secret-coffre')
-  remplir('Mot de passe de l’application', 'secret-app')
-  remplir('Clé DeepSeek (directe)', 'sk-test')
+function etape2(): void {
+  remplir('Mot de passe', 'secret-unique')
+  remplir('Confirmer le mot de passe', 'secret-unique')
+  fireEvent.click(screen.getByRole('button', { name: 'Continuer' }))
+}
+
+function testOk() {
+  return {
+    fournisseur: 'deepseek', etat: 'pret', message: '', modele: 'm',
+    duree_ms: 10, catalogue: [],
+  }
 }
 
 describe('PremierLancement', () => {
-  it('affiche le formulaire de création (mots de passe + 3 volets clés)', () => {
+  it('étape 1 Bienvenue : un seul mot de passe, phrase de garde', () => {
     render(<PremierLancement onReussite={() => {}} />)
 
-    expect(screen.getByLabelText('Mot de passe du coffre')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Bienvenue' })).toBeTruthy()
+    expect(screen.getByText('Étape 1 sur 3')).toBeTruthy()
+    expect(screen.getByLabelText('Mot de passe')).toBeTruthy()
     expect(screen.getByLabelText('Confirmer le mot de passe')).toBeTruthy()
-    expect(screen.getByLabelText('Mot de passe de l’application')).toBeTruthy()
-    expect(screen.getByLabelText('Clé OpenRouter')).toBeTruthy()
-    expect(screen.getByLabelText('Clé DeepSeek (directe)')).toBeTruthy()
-    expect(screen.getByLabelText('Clé OpenCode Go')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Créer mon coffre' })).toBeTruthy()
+    expect(screen.getByText('Garde-le bien : personne ne peut le retrouver.')).toBeTruthy()
+    expect(screen.queryByLabelText(/application/)).toBeNull()
+    expect(screen.queryByLabelText(/Clé/)).toBeNull()
   })
 
-  it('refuse sans appeler le pont quand les mots de passe sont vides', async () => {
+  it('étape 1 refuse vide ou confirmation différente, sans pont', async () => {
     render(<PremierLancement onReussite={() => {}} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Créer mon coffre' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Choisis un mot de passe')
 
-    expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(creerCoffre).not.toHaveBeenCalled()
-  })
-
-  it('refuse quand la confirmation diffère', async () => {
-    render(<PremierLancement onReussite={() => {}} />)
-
-    remplir('Mot de passe du coffre', 'un')
+    remplir('Mot de passe', 'un')
     remplir('Confirmer le mot de passe', 'deux')
-    remplir('Mot de passe de l’application', 'app')
-    fireEvent.click(screen.getByRole('button', { name: 'Créer mon coffre' }))
-
-    expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(creerCoffre).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('diffèrent')
+    expect(screen.getByRole('heading', { name: 'Bienvenue' })).toBeTruthy()
   })
 
-  it('refuse sans clé (le pont refuserait aussi)', async () => {
+  it('étape 2 : retour arrière garde le mot de passe saisi', () => {
     render(<PremierLancement onReussite={() => {}} />)
+    etape2()
 
-    remplir('Mot de passe du coffre', 'secret-coffre')
-    remplir('Confirmer le mot de passe', 'secret-coffre')
-    remplir('Mot de passe de l’application', 'secret-app')
-    fireEvent.click(screen.getByRole('button', { name: 'Créer mon coffre' }))
+    expect(screen.getByRole('heading', { name: 'Active SAM' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retour' }))
 
-    expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(creerCoffre).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: 'Bienvenue' })).toBeTruthy()
+    expect((screen.getByLabelText('Mot de passe') as HTMLInputElement).value).toBe('secret-unique')
   })
 
-  it('crée puis connecte : CreerCoffre, Authentifier, onReussite', async () => {
-    creerCoffre.mockResolvedValue({ nom: 'ok' })
+  it('activation par fichier : choisir, code, connexion, test, Commencer', async () => {
+    choisir.mockResolvedValue({ nom: 'Activation-test.marexgen' })
+    activerFichier.mockResolvedValue({ nom: 'ok', fournisseur: 'openrouter' })
     authentifier.mockResolvedValue({ nom: 'auth_ok' })
+    tester.mockResolvedValue({ ...testOk(), fournisseur: 'openrouter' })
     const onReussite = vi.fn()
     render(<PremierLancement onReussite={onReussite} />)
+    etape2()
 
-    formulaireValide()
-    fireEvent.click(screen.getByRole('button', { name: 'Créer mon coffre' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir le fichier d’activation' }))
+    expect(await screen.findByText(/Activation-test\.marexgen/)).toBeTruthy()
+    remplir('Code d’activation', 'ABCD1234EFGH')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
-    await waitFor(() => expect(creerCoffre).toHaveBeenCalledWith(
-      'secret-coffre', 'secret-app',
-      { openrouter_api_key: '', deepseek_api_key: 'sk-test', opencode_go_api_key: '' },
-    ))
-    await waitFor(() => expect(authentifier).toHaveBeenCalledWith('secret-coffre'))
-    await waitFor(() => expect(onReussite).toHaveBeenCalledOnce())
-    expect(screen.queryByRole('alert')).toBeNull()
+    await waitFor(() => expect(activerFichier).toHaveBeenCalledWith('secret-unique', 'ABCD1234EFGH'))
+    await waitFor(() => expect(authentifier).toHaveBeenCalledWith('secret-unique'))
+    expect(await screen.findByRole('heading', { name: 'C’est prêt' })).toBeTruthy()
+    await waitFor(() => expect(tester).toHaveBeenCalledWith('openrouter'))
+    expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Commencer' }))
+    expect(onReussite).toHaveBeenCalledOnce()
   })
 
-  it('affiche l’erreur du pont quand le coffre existe déjà (sans authentifier)', async () => {
-    creerCoffre.mockResolvedValue({ nom: 'erreur', message: 'un coffre existe déjà' })
+  it('choix annulé : rien ne change, pas d’erreur', async () => {
+    choisir.mockResolvedValue({ annule: true })
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir le fichier d’activation' }))
+
+    await waitFor(() => expect(choisir).toHaveBeenCalledOnce())
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.queryByText(/Fichier :/)).toBeNull()
+  })
+
+  it('sans fichier ni code : refus avant le pont', async () => {
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Choisis d’abord le fichier')
+    expect(activerFichier).not.toHaveBeenCalled()
+  })
+
+  it('erreur de création affichée, on reste à l’étape 2 et on peut revenir', async () => {
+    choisir.mockResolvedValue({ nom: 'Activation-test.marexgen' })
+    activerFichier.mockResolvedValue({ nom: 'erreur', message: 'Code faux ou fichier abîmé.' })
     const onReussite = vi.fn()
     render(<PremierLancement onReussite={onReussite} />)
+    etape2()
 
-    formulaireValide()
-    fireEvent.click(screen.getByRole('button', { name: 'Créer mon coffre' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir le fichier d’activation' }))
+    await screen.findByText(/Activation-test\.marexgen/)
+    remplir('Code d’activation', 'FAUX')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
-    const alerte = await screen.findByRole('alert')
-    expect(alerte.textContent).toContain('un coffre existe déjà')
+    expect((await screen.findByRole('alert')).textContent).toContain('Code faux')
     expect(authentifier).not.toHaveBeenCalled()
     expect(onReussite).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Retour' }))
+    expect(screen.getByRole('heading', { name: 'Bienvenue' })).toBeTruthy()
   })
 
-  it('affiche une erreur si la connexion post-création échoue', async () => {
-    creerCoffre.mockResolvedValue({ nom: 'ok' })
-    authentifier.mockResolvedValue({ nom: 'auth_erreur', message: 'Aucune clé API' })
+  it('« J’ai ma propre clé » : un fournisseur, un seul champ clé', async () => {
+    activerCle.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
+    authentifier.mockResolvedValue({ nom: 'auth_ok' })
+    tester.mockResolvedValue(testOk())
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+
+    fireEvent.click(screen.getByRole('button', { name: 'J’ai ma propre clé' }))
+
+    const choix = screen.getByLabelText('Fournisseur') as HTMLSelectElement
+    expect([...choix.options].map((o) => o.value)).toEqual([
+      'deepseek', 'openrouter', 'opencode', 'freeai', 'freellmapi',
+    ])
+    expect(screen.getAllByLabelText(/clé/i)).toHaveLength(1)
+    remplir('Ta clé', 'sk-test')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
+
+    await waitFor(() => expect(activerCle).toHaveBeenCalledWith('secret-unique', 'deepseek', 'sk-test'))
+    expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
+  })
+
+  it('échec du test : raison simple, Réessayer, rien perdu, Commencer quand même', async () => {
+    activerCle.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
+    authentifier.mockResolvedValue({ nom: 'auth_ok' })
+    tester.mockResolvedValueOnce({
+      fournisseur: 'deepseek', etat: 'injoignable', message: 'dial tcp: timeout',
+      modele: '', duree_ms: 0, catalogue: [],
+    })
+    tester.mockResolvedValueOnce(testOk())
     const onReussite = vi.fn()
     render(<PremierLancement onReussite={onReussite} />)
+    etape2()
+    fireEvent.click(screen.getByRole('button', { name: 'J’ai ma propre clé' }))
+    remplir('Ta clé', 'sk-test')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
-    formulaireValide()
-    fireEvent.click(screen.getByRole('button', { name: 'Créer mon coffre' }))
+    const alerte = await screen.findByRole('alert')
+    expect(alerte.textContent).toContain('Pas de connexion à internet')
+    expect(alerte.textContent).not.toContain('dial tcp')
+    expect(screen.getByText(/Rien n’est perdu/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Commencer quand même' })).toBeTruthy()
 
-    expect(await screen.findByRole('alert')).toBeTruthy()
-    expect(onReussite).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
+    expect(tester).toHaveBeenCalledTimes(2)
+    // Réessayer ne recrée rien.
+    expect(activerCle).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Commencer' }))
+    expect(onReussite).toHaveBeenCalledOnce()
+  })
+
+  it('échec du test, clé refusée puis solde vide : raisons distinctes', async () => {
+    activerCle.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
+    authentifier.mockResolvedValue({ nom: 'auth_ok' })
+    tester.mockResolvedValueOnce({
+      fournisseur: 'deepseek', etat: 'cle_refusee', message: '401',
+      modele: '', duree_ms: 0, catalogue: [],
+    })
+    tester.mockResolvedValueOnce({
+      fournisseur: 'deepseek', etat: 'solde', message: '402',
+      modele: '', duree_ms: 0, catalogue: [],
+    })
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+    fireEvent.click(screen.getByRole('button', { name: 'J’ai ma propre clé' }))
+    remplir('Ta clé', 'sk-test')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('La clé a été refusée')
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('solde de la clé est vide'))
+  })
+
+  it('connexion refusée après création : Réessayer ne recrée pas le coffre', async () => {
+    activerCle.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
+    authentifier.mockResolvedValueOnce({ nom: 'auth_erreur', message: 'Connexion impossible.' })
+    authentifier.mockResolvedValueOnce({ nom: 'auth_ok' })
+    tester.mockResolvedValue(testOk())
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+    fireEvent.click(screen.getByRole('button', { name: 'J’ai ma propre clé' }))
+    remplir('Ta clé', 'sk-test')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Connexion impossible')
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+
+    expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
+    expect(activerCle).toHaveBeenCalledOnce()
+    expect(authentifier).toHaveBeenCalledTimes(2)
   })
 })

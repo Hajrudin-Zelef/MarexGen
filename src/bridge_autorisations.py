@@ -158,6 +158,21 @@ def _verdict_prix(texte):
                           _PRIX_LECTURE)
 
 
+# Lot 19-1 : activation d'un autre PC — aucune lecture légitime pour SAM
+# (créer/lire une activation est réservé à l'appli). Le refus dur vient
+# des motifs protégés (bridge_securite, Godmode compris) ; le verdict
+# écriture ouvre en plus le volet si une forme échappait au motif.
+_RE_ACTIVATION = re.compile(
+    r"activation\.py\b|activation_creer|premier_lancement|\.marexgen\b"
+    r"|creer_activation|lire_activation|import\s+activation\b"
+    r"|from\s+activation\b",
+    re.IGNORECASE)
+
+
+def _verdict_activation(texte):
+    return True if _RE_ACTIVATION.search(texte) else None
+
+
 # Lot 18-3 A : src/fichiers_office.py — inspecter, lire, proposer et
 # office lisent (proposer n'écrit rien) ; modifier et annuler écrivent.
 _RE_OFFICE_PY = re.compile(r"(?<![\w-])fichiers_office\.py\b", re.IGNORECASE)
@@ -1045,7 +1060,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

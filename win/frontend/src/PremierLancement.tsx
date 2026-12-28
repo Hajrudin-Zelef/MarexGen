@@ -1,13 +1,18 @@
-// Premier lancement portable (Task 4) : création du coffre dans l'UI —
-// remplace setup_coffre.py CLI pour le collègue plug-and-play. Mêmes règles :
-// mots de passe non vides, au moins une clé, jamais d'écrasement (le pont
-// refuse si un coffre existe). Mêmes classes CSS que Login (carte sombre).
+// Premier lancement (lot 19-1) : trois étapes, un seul sujet par écran.
+// 1 Bienvenue : un seul mot de passe (il sert aussi de mot de passe
+// d'application). 2 Active SAM : fichier d'activation + code, ou sa
+// propre clé (un fournisseur, un champ). 3 C'est prêt : test réel de
+// la connexion, puis Commencer. Rien n'est perdu si le test échoue :
+// le coffre est créé et la connexion faite, Commencer reste possible
+// (l'échec vient souvent du réseau du moment) et Réessayer relance
+// seulement le test.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { app } from './wails'
 import logo from './assets/logo-marexgen.png'
 import logoSombre from './assets/logo-marexgen-sombre.png'
 import { paletteAmorce, themeAmorce } from './parametres'
+import { FOURNISSEURS_ACTIVATION, raisonEchecTest } from './activation'
 import { Fond } from './components/panneaux/monpc-dessins'
 import { RondChargement } from './Chargement'
 import { avecDelai } from './delai'
@@ -16,55 +21,134 @@ interface PremierLancementProps {
   onReussite: () => void
 }
 
+type Etape = 1 | 2 | 3
+type Mode = 'fichier' | 'cle'
+type EtatTest = 'en-cours' | 'ok' | 'echec' | 'sans-test'
+
+const TITRES: Record<Etape, string> = {
+  1: 'Bienvenue',
+  2: 'Active SAM',
+  3: 'C’est prêt',
+}
+
 export default function PremierLancement({ onReussite }: PremierLancementProps) {
+  const [etape, setEtape] = useState<Etape>(1)
   const [motDePasse, setMotDePasse] = useState('')
   const [confirmation, setConfirmation] = useState('')
-  const [motDePasseApp, setMotDePasseApp] = useState('')
-  const [openrouter, setOpenrouter] = useState('')
-  const [deepseek, setDeepseek] = useState('')
-  const [opencodeGo, setOpencodeGo] = useState('')
+  const [mode, setMode] = useState<Mode>('fichier')
+  const [fichierNom, setFichierNom] = useState('')
+  const [code, setCode] = useState('')
+  const [fournisseur, setFournisseur] = useState(FOURNISSEURS_ACTIVATION[0]?.id ?? 'deepseek')
+  const [cle, setCle] = useState('')
   const [erreur, setErreur] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
+  // Coffre déjà créé mais connexion refusée : réessayer ne recrée rien,
+  // on retente seulement la connexion (jamais d'écrasement).
+  const [cree, setCree] = useState(false)
+  const [fournisseurCree, setFournisseurCree] = useState('')
+  const [etatTest, setEtatTest] = useState<EtatTest>('sans-test')
+  const [raisonTest, setRaisonTest] = useState('')
 
-  async function soumettre(evenement: FormEvent) {
+  function allerEtape2(evenement: FormEvent) {
     evenement.preventDefault()
-    if (enCours) return
     setErreur(null)
     if (!motDePasse) {
-      setErreur('Le mot de passe du coffre ne peut pas être vide.')
+      setErreur('Choisis un mot de passe.')
       return
     }
     if (motDePasse !== confirmation) {
-      setErreur('Les deux mots de passe du coffre diffèrent.')
+      setErreur('Les deux mots de passe diffèrent.')
       return
     }
-    if (!motDePasseApp) {
-      setErreur('Le mot de passe de l’application ne peut pas être vide.')
+    setEtape(2)
+  }
+
+  async function choisirFichier() {
+    if (enCours) return
+    setErreur(null)
+    setEnCours(true)
+    try {
+      // Sans délai : la personne peut prendre son temps pour trouver le fichier.
+      const rep = await app.ActivationChoisir()
+      if (rep?.annule) return
+      if (rep?.erreur) {
+        setErreur(rep.erreur)
+        return
+      }
+      if (rep?.nom) setFichierNom(rep.nom)
+    } catch {
+      setErreur('Choix du fichier impossible : l’application ne répond pas.')
+    } finally {
+      setEnCours(false)
+    }
+  }
+
+  async function testerConnexion(idFournisseur: string) {
+    if (!idFournisseur) {
+      setEtatTest('sans-test')
       return
     }
-    if (!openrouter.trim() && !deepseek.trim() && !opencodeGo.trim()) {
-      setErreur('Colle au moins une clé API (sinon le coffre ne servirait à rien).')
+    setEtatTest('en-cours')
+    setRaisonTest('')
+    try {
+      const r = await avecDelai(app.FournisseurTester(idFournisseur))
+      const raison = raisonEchecTest(r?.etat ?? '', r?.message ?? '')
+      if (raison === null) {
+        setEtatTest('ok')
+      } else {
+        setEtatTest('echec')
+        setRaisonTest(raison)
+      }
+    } catch {
+      setEtatTest('echec')
+      setRaisonTest('Pas de connexion à internet, ou le service ne répond pas. Vérifie ta connexion, puis réessaie.')
+    }
+  }
+
+  async function activer(evenement: FormEvent) {
+    evenement.preventDefault()
+    if (enCours) return
+    setErreur(null)
+    if (!cree && mode === 'fichier') {
+      if (!fichierNom) {
+        setErreur('Choisis d’abord le fichier d’activation.')
+        return
+      }
+      if (!code.trim()) {
+        setErreur('Écris le code reçu avec le fichier.')
+        return
+      }
+    }
+    if (!cree && mode === 'cle' && !cle.trim()) {
+      setErreur('Colle ta clé.')
       return
     }
     setEnCours(true)
     try {
-      const rep = await avecDelai(app.CreerCoffre(motDePasse, motDePasseApp, {
-        openrouter_api_key: openrouter.trim(),
-        deepseek_api_key: deepseek.trim(),
-        opencode_go_api_key: opencodeGo.trim(),
-      }))
-      if (rep?.nom !== 'ok') {
-        setErreur(rep?.message?.trim() || 'Création refusée.')
-        return
+      let idFournisseur = fournisseurCree
+      if (!cree) {
+        const rep = mode === 'fichier'
+          ? await avecDelai(app.PremierLancementActivation(motDePasse, code.trim()))
+          : await avecDelai(app.PremierLancementCle(motDePasse, fournisseur, cle.trim()))
+        if (rep?.nom !== 'ok') {
+          setErreur(rep?.message?.trim() || 'Activation refusée. Vérifie le fichier et le code.')
+          return
+        }
+        idFournisseur = rep.fournisseur?.trim() || (mode === 'cle' ? fournisseur : '')
+        setFournisseurCree(idFournisseur)
+        setCree(true)
+        setCle('')
+        setCode('')
       }
       const auth = await avecDelai(app.Authentifier(motDePasse))
-      if (auth?.nom === 'auth_ok') {
-        onReussite()
-      } else {
-        setErreur(auth?.message?.trim() || 'Coffre créé, mais connexion impossible — reviens te connecter.')
+      if (auth?.nom !== 'auth_ok') {
+        setErreur(auth?.message?.trim() || 'C’est créé, mais la connexion a échoué. Réessaie.')
+        return
       }
+      setEtape(3)
+      void testerConnexion(idFournisseur)
     } catch {
-      setErreur('Création impossible : le pont ne répond pas.')
+      setErreur('Activation impossible : l’application ne répond pas.')
     } finally {
       setEnCours(false)
     }
@@ -78,77 +162,185 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
         <img src={theme === 'sombre' ? logoSombre : logo}
              alt="Logo MarexGen" className="logo-login" />
         <h1>MarexGen</h1>
-        <p className="sous-titre-login">Agent IA personnel — premier lancement</p>
-        <p className="sous-titre-login">Crée ton coffre : il gardera tes clés chiffrées sur ta machine.</p>
-        <form onSubmit={soumettre}>
-          <label htmlFor="champ-mdp-coffre">Mot de passe du coffre</label>
-          <input
-            id="champ-mdp-coffre"
-            type="password"
-            autoComplete="new-password"
-            autoFocus
-            value={motDePasse}
-            onChange={(e) => setMotDePasse(e.target.value)}
-            disabled={enCours}
-          />
-          <label htmlFor="champ-mdp-confirmation">Confirmer le mot de passe</label>
-          <input
-            id="champ-mdp-confirmation"
-            type="password"
-            autoComplete="new-password"
-            value={confirmation}
-            onChange={(e) => setConfirmation(e.target.value)}
-            disabled={enCours}
-          />
-          <label htmlFor="champ-mdp-app">Mot de passe de l’application</label>
-          <input
-            id="champ-mdp-app"
-            type="password"
-            autoComplete="new-password"
-            value={motDePasseApp}
-            onChange={(e) => setMotDePasseApp(e.target.value)}
-            disabled={enCours}
-          />
-          <label htmlFor="champ-cle-openrouter">Clé OpenRouter</label>
-          <input
-            id="champ-cle-openrouter"
-            type="password"
-            autoComplete="off"
-            placeholder="sk-or-v1-… (optionnel)"
-            value={openrouter}
-            onChange={(e) => setOpenrouter(e.target.value)}
-            disabled={enCours}
-          />
-          <label htmlFor="champ-cle-deepseek">Clé DeepSeek (directe)</label>
-          <input
-            id="champ-cle-deepseek"
-            type="password"
-            autoComplete="off"
-            placeholder="sk-… (optionnel)"
-            value={deepseek}
-            onChange={(e) => setDeepseek(e.target.value)}
-            disabled={enCours}
-          />
-          <label htmlFor="champ-cle-opencode">Clé OpenCode Go</label>
-          <input
-            id="champ-cle-opencode"
-            type="password"
-            autoComplete="off"
-            placeholder="(optionnel)"
-            value={opencodeGo}
-            onChange={(e) => setOpencodeGo(e.target.value)}
-            disabled={enCours}
-          />
-          {enCours && <RondChargement texte="Veuillez patienter…" />}
-          {erreur && (
-            <p className="erreur-login" role="alert">
-              {erreur}
-            </p>
-          )}
-          <button type="submit" className="bouton-connexion" disabled={enCours}>
-            {enCours ? 'Création…' : 'Créer mon coffre'}
-          </button>
-        </form>
+        <p className="etape-login">Étape {etape} sur 3</p>
+        <h2 className="titre-etape-login">{TITRES[etape]}</h2>
+
+        {etape === 1 && (
+          <form onSubmit={allerEtape2}>
+            <p className="sous-titre-login">Choisis le mot de passe qui ouvrira MarexGen.</p>
+            <label htmlFor="champ-mdp">Mot de passe</label>
+            <input
+              id="champ-mdp"
+              type="password"
+              autoComplete="new-password"
+              autoFocus
+              value={motDePasse}
+              onChange={(e) => setMotDePasse(e.target.value)}
+            />
+            <label htmlFor="champ-mdp-confirmation">Confirmer le mot de passe</label>
+            <input
+              id="champ-mdp-confirmation"
+              type="password"
+              autoComplete="new-password"
+              value={confirmation}
+              onChange={(e) => setConfirmation(e.target.value)}
+            />
+            <p className="sous-titre-login">Garde-le bien : personne ne peut le retrouver.</p>
+            {erreur && (
+              <p className="erreur-login" role="alert">
+                {erreur}
+              </p>
+            )}
+            <button type="submit" className="bouton-connexion">
+              Continuer
+            </button>
+          </form>
+        )}
+
+        {etape === 2 && (
+          <form onSubmit={activer}>
+            {mode === 'fichier' ? (
+              <>
+                <p className="sous-titre-login">
+                  Choisis le fichier d’activation qu’on t’a donné, puis écris son code.
+                </p>
+                <button
+                  type="button"
+                  className="bouton-connexion"
+                  disabled={enCours}
+                  onClick={() => void choisirFichier()}
+                >
+                  Choisir le fichier d’activation
+                </button>
+                {fichierNom && <p className="sous-titre-login">Fichier : {fichierNom}</p>}
+                <label htmlFor="champ-code">Code d’activation</label>
+                <input
+                  id="champ-code"
+                  type="text"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  disabled={enCours}
+                />
+              </>
+            ) : (
+              <>
+                <p className="sous-titre-login">Choisis ton fournisseur, puis colle ta clé.</p>
+                <label htmlFor="champ-fournisseur">Fournisseur</label>
+                <select
+                  id="champ-fournisseur"
+                  value={fournisseur}
+                  onChange={(e) => setFournisseur(e.target.value)}
+                  disabled={enCours}
+                >
+                  {FOURNISSEURS_ACTIVATION.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.nom}
+                    </option>
+                  ))}
+                </select>
+                <label htmlFor="champ-cle">Ta clé</label>
+                <input
+                  id="champ-cle"
+                  type="password"
+                  autoComplete="off"
+                  value={cle}
+                  onChange={(e) => setCle(e.target.value)}
+                  disabled={enCours}
+                />
+              </>
+            )}
+            {enCours && <RondChargement texte="Un moment…" />}
+            {erreur && (
+              <p className="erreur-login" role="alert">
+                {erreur}
+              </p>
+            )}
+            <button type="submit" className="bouton-connexion" disabled={enCours}>
+              {enCours ? 'Activation…' : cree ? 'Réessayer' : 'Activer'}
+            </button>
+            <div className="liens-etape-login">
+              <button
+                type="button"
+                className="lien-discret"
+                disabled={enCours}
+                onClick={() => {
+                  setErreur(null)
+                  setEtape(1)
+                }}
+              >
+                Retour
+              </button>
+              {mode === 'fichier' ? (
+                <button
+                  type="button"
+                  className="lien-discret"
+                  disabled={enCours}
+                  onClick={() => {
+                    setErreur(null)
+                    setMode('cle')
+                  }}
+                >
+                  J’ai ma propre clé
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="lien-discret"
+                  disabled={enCours}
+                  onClick={() => {
+                    setErreur(null)
+                    setMode('fichier')
+                  }}
+                >
+                  J’ai un fichier d’activation
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+
+        {etape === 3 && (
+          <div>
+            {etatTest === 'en-cours' && <RondChargement texte="Je vérifie la connexion…" />}
+            {etatTest === 'ok' && (
+              <p className="sous-titre-login" role="status">
+                La connexion marche. SAM est prêt à te répondre.
+              </p>
+            )}
+            {etatTest === 'sans-test' && (
+              <p className="sous-titre-login" role="status">
+                SAM est prêt à te répondre.
+              </p>
+            )}
+            {etatTest === 'echec' && (
+              <>
+                <p className="erreur-login" role="alert">
+                  {raisonTest}
+                </p>
+                <p className="sous-titre-login">
+                  Rien n’est perdu : ton mot de passe et ton activation sont enregistrés.
+                </p>
+                <button
+                  type="button"
+                  className="bouton-connexion"
+                  onClick={() => void testerConnexion(fournisseurCree)}
+                >
+                  Réessayer
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className="bouton-connexion"
+              disabled={etatTest === 'en-cours'}
+              onClick={onReussite}
+            >
+              {etatTest === 'echec' ? 'Commencer quand même' : 'Commencer'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

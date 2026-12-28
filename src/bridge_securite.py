@@ -212,7 +212,15 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      "fournisseurs-ecrire", "fournisseurs_ecrire",
                      "prix/fournisseurs", "prix\\fournisseurs",
                      "prix/historique", "prix\\historique",
-                     "prix/taux", "prix\\taux")
+                     "prix/taux", "prix\\taux",
+                     # Lot 19-1 : activation d'un autre PC. SAM ne peut
+                     # ni créer ni lire une activation, même en Godmode :
+                     # commandes du pont réservées à l'appli, module et
+                     # fichier .marexgen protégés, comme le coffre.
+                     "activation_creer", "premier_lancement",
+                     "activation.py", ".marexgen",
+                     "creer_activation", "lire_activation",
+                     "import activation", "from activation")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 

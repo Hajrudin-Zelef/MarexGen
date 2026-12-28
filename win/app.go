@@ -169,7 +169,14 @@ type App struct {
 	vlcDispoValeur  bool
 	dialogueDossier func() (string, error) // lot 11 : dossier du corpus
 	// Lot 18-1 : documents professionnels (app_documents.go).
-	dialogueDocument         func(titre string) (string, error)
+	dialogueDocument func(titre string) (string, error)
+	// Lot 19-1 : fichier d'activation choisi (app_activation.go), chemin
+	// gardé côté Go, jamais rendu au front. Protégé par mu.
+	cheminActivation string
+	// Lot 19-1 : clés d'activation connues de Go, à masquer dans tout
+	// message du pont réémis au front (RAM seulement, comme motDePasse).
+	// Protégé par mu.
+	secretsMasques           []string
 	originauxTableur         sync.Map // identifiant → fichier Excel du PC ouvert
 	cleDocumentsOnce         sync.Once
 	cleDocuments             string // voir clePourDocuments
@@ -390,7 +397,10 @@ func (a *App) distribuer(ev map[string]any) {
 	// Lot 14j-2 : enregistrer les chemins montrés par SAM AVANT de relayer
 	// tour_fin/session_chargee au frontend (DecrireFichiers les voit déjà vus).
 	a.observerFichiers(nom, ev)
-	a.emetteur.Emit("pont:"+nom, ev)
+	// Lot 19-1 : les clés rendues à Go seul au premier lancement (et le
+	// contenu d'activation) ne sont jamais réémis au front ; le message
+	// d'origine part intact au destinataire corrélé ci-dessous.
+	a.emetteur.Emit("pont:"+nom, a.copiePourFront(ev))
 	a.nourrirTourTelephone(nom, ev)
 	a.noterEvenementFenetre(nom, ev)
 	a.observerDirect(nom, ev)
@@ -459,6 +469,11 @@ func (a *App) reauthentifierSiPossible() {
 			default:
 			}
 			time.Sleep(a.delaiReprise)
+			// Lot 19-1 : clés d'appli AVANT authenticate (coffre neuf
+			// dont la clé est côté appli) — à chaque tentative, un envoi
+			// vers un pont pas encore relancé est silencieusement perdu.
+			a.FournisseursCles()
+			a.RechercheCles()
 			cmd := map[string]any{"name": "authenticate", "password": mdp}
 			if rep := a.appelerAuth(cmd, a.delaiReprise); rep != nil {
 				// Lot 14b : pont relancé = environnement vierge, renvoyer les clés.
@@ -646,7 +661,18 @@ func (a *App) envoyer(cmd map[string]any) int {
 // une réponse tardive d'une vieille tentative ne doit pas satisfaire la
 // suivante.
 func (a *App) reessayer(cmd map[string]any) map[string]any {
+	return a.reessayerAvec(cmd, nil)
+}
+
+// reessayerAvec : reessayer, avec avant() appelé avant CHAQUE tentative
+// (lot 19-1 : les clés d'appli doivent précéder authenticate, et un envoi
+// vers un pont pas encore levé est silencieusement perdu — d'où la
+// répétition à chaque tentative, idempotente côté pont).
+func (a *App) reessayerAvec(cmd map[string]any, avant func()) map[string]any {
 	for essai := 0; essai < a.essaisAuth; essai++ {
+		if avant != nil {
+			avant()
+		}
 		tentative := make(map[string]any, len(cmd)+1)
 		for k, v := range cmd {
 			tentative[k] = v
@@ -667,7 +693,17 @@ func (a *App) reessayer(cmd map[string]any) map[string]any {
 }
 
 func (a *App) Authentifier(motDePasse string) Reponse {
-	rep := a.reessayer(map[string]any{"name": "authenticate", "password": motDePasse})
+	// Lot 19-1 : clés d'appli (fournisseurs + recherche) AVANT
+	// authenticate — un coffre neuf dont la clé est côté appli
+	// (freeai/freellmapi) ne peut construire son moteur que si le pont
+	// les a déjà en RAM. Le mot de passe reste exigé par le pont : les
+	// clés seules ne déverrouillent rien. Renvoi après auth_ok ci-dessous
+	// conservé (idempotent).
+	rep := a.reessayerAvec(map[string]any{"name": "authenticate", "password": motDePasse},
+		func() {
+			a.FournisseursCles()
+			a.RechercheCles()
+		})
 	if rep == nil {
 		return Reponse{
 			Nom:     "erreur",

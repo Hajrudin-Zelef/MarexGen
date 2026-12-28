@@ -19,6 +19,10 @@ const appGo = {
   SessionRetenue: vi.fn(),
   CreerCoffre: vi.fn(),
   CoffreExiste: vi.fn(),
+  ActivationPreparer: vi.fn(),
+  ActivationChoisir: vi.fn(),
+  PremierLancementActivation: vi.fn(),
+  PremierLancementCle: vi.fn(),
   ArreterPartage: vi.fn(),
   StatutPartage: vi.fn(),
   DicteeDemarrer: vi.fn(),
@@ -66,6 +70,34 @@ describe('app (bindings typés)', () => {
 
     expect(appGo.ListerSessions).toHaveBeenCalledOnce()
     expect(sessions).toEqual(liste)
+  })
+
+  it('lot 19-1 : les quatre bindings d’activation délèguent à Go', async () => {
+    installerRuntime()
+    appGo.ActivationPreparer.mockResolvedValue({ code: 'ABCD1234EFGH', fichier: 'Activation-test.marexgen' })
+    appGo.ActivationChoisir.mockResolvedValue({ nom: 'Activation-test.marexgen' })
+    appGo.PremierLancementActivation.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
+    appGo.PremierLancementCle.mockResolvedValue({ nom: 'ok', fournisseur: 'openrouter' })
+
+    expect(await app.ActivationPreparer('Test', 'deepseek', 'sk-x', 'tavily', 'tvly-x'))
+      .toEqual({ code: 'ABCD1234EFGH', fichier: 'Activation-test.marexgen' })
+    expect(appGo.ActivationPreparer).toHaveBeenCalledWith('Test', 'deepseek', 'sk-x', 'tavily', 'tvly-x')
+    expect(await app.ActivationChoisir()).toEqual({ nom: 'Activation-test.marexgen' })
+    expect(await app.PremierLancementActivation('mdp', 'ABCD1234EFGH'))
+      .toEqual({ nom: 'ok', fournisseur: 'deepseek' })
+    expect(appGo.PremierLancementActivation).toHaveBeenCalledWith('mdp', 'ABCD1234EFGH')
+    expect(await app.PremierLancementCle('mdp', 'openrouter', 'sk-x'))
+      .toEqual({ nom: 'ok', fournisseur: 'openrouter' })
+    expect(appGo.PremierLancementCle).toHaveBeenCalledWith('mdp', 'openrouter', 'sk-x')
+  })
+
+  it('lot 19-1 : binding absent → erreur claire, pas de rejet', async () => {
+    vi.stubGlobal('window', { go: { main: { App: {} } }, runtime })
+
+    expect((await app.ActivationPreparer('Test', 'deepseek', 'sk-x', '', '')).erreur).toBeTruthy()
+    expect((await app.ActivationChoisir()).erreur).toBeTruthy()
+    expect((await app.PremierLancementActivation('mdp', 'CODE')).nom).toBe('erreur')
+    expect((await app.PremierLancementCle('mdp', 'deepseek', 'sk-x')).nom).toBe('erreur')
   })
 
   it('ListerSessions normalise le null Go (slice nil) en tableau vide', async () => {

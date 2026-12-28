@@ -77,9 +77,9 @@ if (-not (Get-Command wails -ErrorAction SilentlyContinue)) {
 Ok "CLI Wails trouvee."
 
 # Prerequis WebView2 (runtime Microsoft, preinstalle sur Windows 11 normalement) :
-$webview2 = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A14A8899}" -ErrorAction SilentlyContinue
+$webview2 = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
 if (-not $webview2) {
-    $webview2 = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A14A8899}" -ErrorAction SilentlyContinue
+    $webview2 = Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue
 }
 if ($webview2) { Ok "Runtime WebView2 detecte." }
 else { Write-Host "   [attention] Runtime WebView2 non detecte dans le registre -- Windows 11 l'embarque par defaut ; si l'app ne s'ouvre pas, installez-le : https://developer.microsoft.com/microsoft-edge/webview2/" -ForegroundColor Yellow }

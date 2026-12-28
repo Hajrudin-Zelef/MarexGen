@@ -35,6 +35,8 @@ point d'entrée réel (Task 12) : stdin/stdout + import d'open-interpreter, sans
 d'autre sur stdout (les logs passent sur stderr).
 """
 
+import base64
+import hashlib
 import json
 import os
 import queue
@@ -144,6 +146,7 @@ if RACINE not in sys.path:
 
 from cryptography.fernet import InvalidToken
 
+import activation
 import agent_chat
 from bridge_autorisations import (
     RAISON_ARTICLES, RAISON_MODIFICATION_FICHIER, RAISON_SIGNATURE, RAISON_SUPPRESSION_LISTE,
@@ -383,6 +386,7 @@ class Pont:
         self.file_tours = queue.Queue()     # tours/compacts sérialisés sur le thread principal
         self.en_attente = 0                 # tours en file ou en cours (> 0 = occupé)
         self.authentifie = False
+        self._premier_lancement = None      # lot 19-1 : (empreinte, réponse)
         self.etat = None                    # agent_chat.Etat, créé à l'authentification
         self._env_transmis = False          # un tour a déjà pu lancer le noyau
         self.corpus_prechauffe = False      # lot 14 : corpus.db déjà lu une fois
@@ -586,6 +590,17 @@ class Pont:
 
     def repondre(self, commande, nom="ok", **champs):
         self.emettre({"name": nom, "id": commande.get("id"), **champs})
+
+    def repondre_sans_masquage(self, commande, nom="ok", **champs):
+        """Réponse IPC locale portant un secret par contrat (lot 19-1 :
+        code d'activation affiché une fois, clé à ranger en DPAPI par Go).
+        Le masquage des secrets connus la rendrait inutilisable ; elle ne
+        part que vers l'appli Go sur ce canal, jamais dans la conversation
+        ni les journaux. Réservé aux réponses ok d'activation_creer et
+        premier_lancement — les erreurs passent par ``repondre``."""
+        with self.verrou_ecriture:
+            self._vider_reserves()
+            self.ecrivain({"name": nom, "id": commande.get("id"), **champs})
 
     # ── cycle de vie ──
     def executer(self):
@@ -870,6 +885,10 @@ class Pont:
             self.commande_coffre_statut(commande)
         elif nom == "coffre_creer":
             self.commande_coffre_creer(commande)
+        elif nom == "activation_creer":
+            self.commande_activation_creer(commande)
+        elif nom == "premier_lancement":
+            self.commande_premier_lancement(commande)
         elif nom == "navigateurs":
             self.repondre(commande, navigateurs=navigateurs_disponibles())
         elif nom == "browse_statut":
@@ -1461,6 +1480,7 @@ class Pont:
         self.authentifie = True
         self.normaliser_modele_prioritaire()
         self.appliquer_modele_prioritaire()
+        self._premier_lancement = None      # réponse gardée pour rien désormais
         self.repondre(commande, "auth_ok")
         if self.injection.get("planificateur", True):
             self.verifier_resume_matin()
@@ -1539,7 +1559,21 @@ class Pont:
                 bridge_fournisseurs.annoter_slot(slot)
         # Fournisseurs du coffre éteints : les clés de l'appli n'arrivent
         # qu'APRÈS l'auth. Refuser ici fermerait l'appli à son propriétaire.
-        if not slots and not self.cles_fournisseurs_coffre:
+        # Lot 19-1 : même raison pour un coffre neuf dont la clé est côté
+        # appli (freeai/freellmapi, DPAPI) — transmise avant l'auth, elle
+        # donne des slots ; transmise après, reconstruire_slots les pose.
+        # Signal sans clé encore reçue : les seuls fournisseurs actifs
+        # sont hors coffre (premier lancement : le choisi seul actif).
+        # Le mot de passe, lui, a déjà été vérifié par load_coffre.
+        config = bridge_fournisseurs.valider_fournisseurs(
+            self.parametres.get("fournisseurs"))
+        actifs = [fid for fid in bridge_fournisseurs.FOURNISSEURS
+                  if config[fid]["actif"]]
+        cle_cote_appli = bool(actifs) and all(
+            fid not in bridge_fournisseurs.CLES_COFFRE
+            and not bridge_fournisseurs.est_local(fid) for fid in actifs)
+        if not slots and not self.cles_fournisseurs_coffre \
+                and not self.cles_fournisseurs_appli and not cle_cote_appli:
             return False
         self.sortie = SortieEvenements(self.emettre)
         self.etat = bridge_fournisseurs.classe_etat_pont(agent_chat)(
@@ -1913,6 +1947,167 @@ class Pont:
                           message=f"coffre non créé : {e}")
             return
         self.repondre(commande)
+
+    # ── activation d'un autre PC (lot 19-1) ──
+    # Commandes réservées à l'appli : SAM ne peut ni créer ni lire une
+    # activation (motifs protégés bridge_securite, verdict
+    # bridge_autorisations, CLI de activation.py toujours refusée).
+    # Limite : la personne qui reçoit une clé peut l'utiliser ; c'est la
+    # limite de dépense sur cette clé séparée qui protège.
+    def commande_activation_creer(self, commande):
+        """activation_creer {nom, fournisseur, cle, moteur_recherche,
+        cle_recherche} → ok {code, contenu} : code de 12 caractères
+        affiché une seule fois, contenu = base64 du fichier chiffré
+        (Activation-<nom>.marexgen, écrit par Go). La clé est collée par
+        celui qui prépare, jamais prise dans son coffre/ses réglages."""
+        try:
+            code, contenu = activation.creer_activation(
+                commande.get("nom"), commande.get("fournisseur"),
+                commande.get("cle"), commande.get("moteur_recherche"),
+                commande.get("cle_recherche"))
+        except activation.ErreurActivation as e:
+            self.repondre(commande, "erreur", message=str(e))
+            return
+        except Exception:   # noqa : jamais de détail (secret possible)
+            self.repondre(commande, "erreur",
+                          message="L'activation n'a pas pu être créée. Réessaie.")
+            return
+        self.repondre_sans_masquage(
+            commande, code=code,
+            contenu=base64.b64encode(contenu).decode("ascii"))
+
+    def commande_premier_lancement(self, commande):
+        """premier_lancement {password, mode:"activation", contenu, code}
+        ou {password, mode:"cle", fournisseur, cle} → ok {fournisseur,
+        hote, cle_appli, moteur_recherche, cle_recherche}. Crée le coffre
+        (jamais d'écrasement), app_password = password ; clé au coffre
+        pour deepseek/openrouter/opencode, sinon cle_appli rendue à Go
+        pour le stockage DPAPI. Le fournisseur choisi devient le seul
+        actif et prioritaire. Activation abîmée, code faux ou date de
+        plus de 7 jours : erreur claire, rien d'enregistré."""
+        mot_de_passe = commande.get("password")
+        if not isinstance(mot_de_passe, str) or not mot_de_passe:
+            self.repondre(commande, "erreur",
+                          message="Choisis un mot de passe.")
+            return
+        # PC lent : l'appli renvoie la même demande si la réponse tarde. Une
+        # demande identique déjà réussie rend la même réponse, jamais « un
+        # coffre existe déjà ». Empreinte en mémoire, dans ce processus.
+        empreinte = hashlib.sha256(json.dumps(
+            {k: v for k, v in commande.items() if k != "id"},
+            sort_keys=True, default=str).encode()).hexdigest()
+        if self._premier_lancement and self._premier_lancement[0] == empreinte:
+            self.repondre_sans_masquage(commande, **self._premier_lancement[1])
+            return
+        chemin = (chemin_coffre_explicite()
+                  or (os.path.join(base_donnees(), "coffre.enc")
+                      if base_donnees() else agent_chat.COFFRE))
+        if os.path.exists(chemin):
+            self.repondre(commande, "erreur",
+                          message="un coffre existe déjà (supprime-le pour recommencer)")
+            return
+        mode = commande.get("mode")
+        try:
+            if mode == "activation":
+                brut = commande.get("contenu")
+                try:
+                    contenu = base64.b64decode(
+                        "".join(brut.split()) if isinstance(brut, str) else "",
+                        validate=True)
+                except Exception:
+                    raise activation.ErreurActivation(
+                        "Ce fichier d'activation est illisible. "
+                        "Demande le fichier d'origine, puis réessaie.") from None
+                donnees = activation.lire_activation(
+                    contenu, commande.get("code"))
+                fournisseur = donnees["fournisseur"]
+                cle = donnees["cle"]
+                moteur = donnees["moteur_recherche"]
+                cle_recherche = donnees["cle_recherche"]
+            elif mode == "cle":
+                fournisseur, cle, moteur, cle_recherche = \
+                    activation.valider_choix(commande.get("fournisseur"),
+                                             commande.get("cle"))
+            else:
+                raise activation.ErreurActivation(
+                    "Choisis le fichier d'activation, ou « J'ai ma propre clé ».")
+        except activation.ErreurActivation as e:
+            self.repondre(commande, "erreur", message=str(e))
+            return
+        if len(cle) >= 8:
+            enregistrer_secret_connu(cle)
+        if len(cle_recherche) >= 8:
+            enregistrer_secret_connu(cle_recherche)
+        # Paramètres d'abord : si leur écriture échoue, aucun coffre n'est
+        # créé et le premier lancement peut recommencer. Choisi seul
+        # actif + prioritaire (1er modèle), autres éteints ; moteur de
+        # recherche donné seul actif de même.
+        config = bridge_fournisseurs.valider_fournisseurs(
+            self.parametres.get("fournisseurs"))
+        for fid in bridge_fournisseurs.FOURNISSEURS:
+            config[fid]["actif"] = fid == fournisseur
+        modeles = [m for m in config[fournisseur]["modeles"] if m]
+        valeurs = dict(self.parametres)
+        valeurs["fournisseurs"] = config
+        valeurs["modele_prioritaire"] = modeles[0] if modeles else ""
+        if moteur:
+            valeurs["moteurs"] = [
+                {**m, "actif": m.get("nom") == moteur}
+                for m in self._moteurs_parametres()]
+        try:
+            self.parametres = self.parametres_store.ecrire(valeurs)
+        except Exception:   # noqa : aucun détail, rien d'autre d'écrit
+            self.repondre(commande, "erreur",
+                          message="Les réglages n'ont pas pu être enregistrés. Réessaie.")
+            return
+        # Coffre : clé dedans pour les fournisseurs du coffre (champs
+        # existants + api_key de compatibilité), sinon coffre sans clé
+        # fournisseur — elle vit côté appli (DPAPI via Go).
+        secrets = {"app_password": mot_de_passe}
+        champs = {"deepseek": "deepseek_api_key",
+                  "openrouter": "openrouter_api_key",
+                  "opencode": "opencode_go_api_key"}
+        if fournisseur in champs:
+            secrets[champs[fournisseur]] = cle
+        secrets["api_key"] = (secrets.get("openrouter_api_key")
+                              or secrets.get("deepseek_api_key") or "")
+        tmp = chemin + ".tmp"
+        try:
+            dossier = os.path.dirname(os.path.abspath(chemin))
+            if dossier:
+                os.makedirs(dossier, exist_ok=True)
+            with open(tmp, "wb") as f:
+                f.write(chiffrer_coffre(secrets, mot_de_passe))
+            if os.path.exists(chemin):   # apparu entre-temps : jamais écraser
+                os.remove(tmp)
+                self.repondre(commande, "erreur",
+                              message="un coffre existe déjà (supprime-le pour recommencer)")
+                return
+            os.replace(tmp, chemin)
+        except Exception:   # noqa : pas de demi-coffre, pas de détail
+            try:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            except OSError:
+                pass
+            self.repondre(commande, "erreur",
+                          message="Le coffre n'a pas pu être créé. Réessaie.")
+            return
+        hote = bridge_fournisseurs.hote_de(config[fournisseur]["url"])
+        cle_appli = "" if fournisseur in bridge_fournisseurs.CLES_COFFRE else cle
+        if cle_appli:
+            # En RAM tout de suite : authenticate enchaîne dans ce
+            # processus, avant même que Go renvoie la clé DPAPI.
+            self.cles_fournisseurs_appli[fournisseur] = \
+                bridge_fournisseurs.CleLiee(cle_appli, hote)
+        if moteur and cle_recherche:
+            self.cles_moteurs[moteur] = cle_recherche
+            self._nws_env_perime = True
+        champs_rendus = {"fournisseur": fournisseur, "hote": hote,
+                         "cle_appli": cle_appli, "moteur_recherche": moteur,
+                         "cle_recherche": cle_recherche}
+        self._premier_lancement = (empreinte, champs_rendus)
+        self.repondre_sans_masquage(commande, **champs_rendus)
 
     def commande_set_model(self, commande):
         if not self.authentifie or self.etat is None:

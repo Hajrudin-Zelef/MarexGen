@@ -142,6 +142,28 @@ export interface Reponse {
   message?: string
 }
 
+// Lot 19-1 : activation d'un autre PC. Le code (12 caractères) n'est
+// affiché qu'une fois, à la création ; la clé collée ne revient jamais.
+export interface ResultatActivationPreparer {
+  code?: string
+  fichier?: string
+  erreur?: string
+}
+
+// Choix du fichier d'activation sur le nouveau PC : seul le nom du
+// fichier revient à l'écran, jamais son contenu.
+export interface ResultatActivationChoisir {
+  nom?: string
+  annule?: boolean
+  erreur?: string
+}
+
+// Premier lancement (activation ou clé propre) : nom 'ok' ou 'erreur' ;
+// fournisseur = celui à tester à l'étape « C'est prêt ».
+export interface ReponsePremierLancement extends Reponse {
+  fournisseur?: string
+}
+
 // ClesCoffre : les 3 volets du setup (Task 4) — chaînes vides = volet passé.
 export interface ClesCoffre {
   openrouter_api_key: string
@@ -259,6 +281,13 @@ interface AppWails {
   CoffreStatut(): Promise<void>
   CreerCoffre(motDePasse: string, motDePasseApp: string, cles: ClesCoffre): Promise<Reponse>
   CoffreExiste(): Promise<boolean>
+  // Lot 19-1 : préparer une activation (Paramètres), la choisir et
+  // l'appliquer au premier lancement, ou partir d'une clé propre.
+  // Un seul mot de passe : il sert aussi de mot de passe d'application.
+  ActivationPreparer(nom: string, fournisseur: string, cle: string, moteurRecherche: string, cleRecherche: string): Promise<ResultatActivationPreparer>
+  ActivationChoisir(): Promise<ResultatActivationChoisir>
+  PremierLancementActivation(motDePasse: string, code: string): Promise<ReponsePremierLancement>
+  PremierLancementCle(motDePasse: string, fournisseur: string, cle: string): Promise<ReponsePremierLancement>
   ListerNavigateurs(): Promise<void>
   BrowseStatut(): Promise<void>
   SessionRetenue(): Promise<boolean>
@@ -559,6 +588,36 @@ export const app: AppWails = {
   CoffreStatut: () => bindings().CoffreStatut(),
   CreerCoffre: (motDePasse, motDePasseApp, cles) => bindings().CreerCoffre(motDePasse, motDePasseApp, cles),
   CoffreExiste: () => bindings().CoffreExiste(),
+  // Lot 19-1 : hors Wails ou binding absent, erreur claire plutôt
+  // qu'un rejet — les écrans affichent le message tel quel.
+  ActivationPreparer: async (nom, fournisseur, cle, moteurRecherche, cleRecherche) => {
+    try {
+      return (await bindings().ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRecherche)) ?? {}
+    } catch {
+      return { erreur: "Création impossible : l'application ne répond pas." }
+    }
+  },
+  ActivationChoisir: async () => {
+    try {
+      return (await bindings().ActivationChoisir()) ?? {}
+    } catch {
+      return { erreur: "Choix du fichier impossible : l'application ne répond pas." }
+    }
+  },
+  PremierLancementActivation: async (motDePasse, code) => {
+    try {
+      return (await bindings().PremierLancementActivation(motDePasse, code)) ?? { nom: 'erreur' }
+    } catch {
+      return { nom: 'erreur', message: "Activation impossible : l'application ne répond pas." }
+    }
+  },
+  PremierLancementCle: async (motDePasse, fournisseur, cle) => {
+    try {
+      return (await bindings().PremierLancementCle(motDePasse, fournisseur, cle)) ?? { nom: 'erreur' }
+    } catch {
+      return { nom: 'erreur', message: "Création impossible : l'application ne répond pas." }
+    }
+  },
   ListerNavigateurs: () => bindings().ListerNavigateurs(),
   BrowseStatut: () => bindings().BrowseStatut(),
   SessionRetenue: async () => {

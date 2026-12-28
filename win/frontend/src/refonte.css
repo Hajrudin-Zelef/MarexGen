@@ -487,6 +487,45 @@
   font-size: 13.5px;
   color: var(--mp-rouge) !important;
 }
+/* Lot 19-1 : premier lancement en trois étapes. */
+.ecran-login .etape-login {
+  font-size: 12px;
+  opacity: 0.75;
+  margin: 0;
+}
+.ecran-login .titre-etape-login {
+  font-size: 20px;
+  margin: 4px 0 10px;
+}
+.ecran-login .carte-login select {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord-fort);
+  border-radius: 14px;
+  box-sizing: border-box;
+}
+.ecran-login .liens-etape-login {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+}
+.ecran-login .lien-discret {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  font-size: 13px;
+  color: inherit;
+  opacity: 0.8;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.ecran-login .lien-discret:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .mp-theme .chargement-rond {
   border-color: var(--mp-piste);
   border-top-color: var(--accent);

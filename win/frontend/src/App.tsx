@@ -160,7 +160,7 @@ export default function App() {
       return (
         <div className="ecran-login mp-theme" data-theme={themeAmorce()} data-palette={paletteAmorce()}>
           <div className="carte-login">
-            <RondChargement texte="Chargement…" />
+            <RondChargement texte="Préparation de MarexGen…" />
           </div>
         </div>
       )

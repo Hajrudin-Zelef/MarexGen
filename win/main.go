@@ -256,6 +256,9 @@ func main() {
 		if strings.Contains(titre, "classeur") {
 			choix.Filters = []runtime.FileFilter{{DisplayName: "Classeurs (*.xlsx, *.csv)", Pattern: "*.xlsx;*.csv"}}
 		}
+		if strings.Contains(titre, "activation") {
+			choix.Filters = []runtime.FileFilter{{DisplayName: "Fichier d'activation (*.marexgen)", Pattern: "*.marexgen"}}
+		}
 		return runtime.OpenFileDialog(ctx, choix)
 	}
 	// Lot 11c : liens des réponses → navigateur par défaut.

@@ -1,8 +1,9 @@
 # Installation de MarexGen sur Windows
 
 Ce guide est la source de vérité pour installer et faire tourner MarexGen sur un
-PC Windows 11. Deux parcours possibles : **A — build depuis les sources** (PC de
-développement) et **B — bundle portable** (PC destinataire, sans toolchain).
+PC Windows 11. Trois parcours possibles : **A — build depuis les sources** (PC de
+développement), **B — bundle portable** (PC destinataire, sans toolchain) et
+**C — installateur en un fichier** (§3.3, personne non technique).
 
 > Règle : **aucun secret dans ce dossier**. Les clés API sont saisies dans
 > l'application ou dans `coffre.enc` chiffré, jamais dans un document ni dans
@@ -132,6 +133,7 @@ Produit `MarexGen-portable\` :
 MarexGen-portable\
 ├── MarexGen.exe
 ├── src\…                    # pont Python
+├── .agent\skills\…          # compétences lues au lancement
 ├── agent_chat.py
 ├── navigateur.py
 ├── requirements.txt
@@ -149,6 +151,23 @@ MarexGen-portable\
 3. Premier lancement : création du coffre dans l'UI + saisie des clés API.
 4. Pour mettre à jour : refais le bundle sur le PC de build, remplace le dossier
    (les données dans `%APPDATA%\MarexGen` sont conservées).
+
+### 3.3 Parcours C — installateur en un fichier (personne non technique)
+
+Sur le PC de build (Inno Setup 6.7.3 installé), une seule commande fabrique
+`Installation\MarexGen-Installation.exe` (construction, bundle, contrôle du
+contenu, WebView2 officiel Microsoft embarqué) :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\creer-installateur.ps1
+```
+
+La personne double-clique le fichier, clique « Installer », puis
+« Terminer » : aucun droit administrateur, installation par utilisateur
+dans `%LOCALAPPDATA%\Programs\MarexGen`, raccourcis Bureau et menu
+Démarrer. Relancer un installateur plus récent met à jour le programme
+sans toucher aux données (`%APPDATA%\MarexGen`) ; la désinstallation
+enlève le programme et conserve les données.
 
 ---
 

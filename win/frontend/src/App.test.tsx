@@ -77,6 +77,8 @@ describe('premier lancement (coffre absent → écran de création)', () => {
     vi.mocked(app.CoffreExiste).mockResolvedValue(false)
 
     render(<App />)
+    // Lot 19-1 : jamais de fenêtre blanche, préparation annoncée.
+    expect(screen.getByText('Préparation de MarexGen…')).toBeTruthy()
 
     expect(await screen.findByRole('button', { name: 'Créer mon coffre' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Se connecter' })).toBeNull()
