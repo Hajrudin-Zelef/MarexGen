@@ -1,10 +1,13 @@
-// SAM en robot, dessiné pour MarexGen : couleurs de la palette, yeux qui
-// suivent le pointeur, clignements, salut. Accueil (avec ses phrases) et
-// login (il se cache les yeux pendant le mot de passe). SVG et CSS seuls.
+// SAM en robot, celui du logo MarexGen : l'image est en deux calques WebP
+// (corps, tête sans visage), le visage est tracé par-dessus pour pouvoir
+// cligner et suivre le pointeur. Accueil (avec ses phrases) et login (il
+// ferme les yeux et se détourne pendant le mot de passe).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { effetsCoupes } from './panneaux/monpc-effets'
 import { PHRASES } from '../phrases-robot'
+import corps from '../assets/robot-corps.webp'
+import tete from '../assets/robot-tete.webp'
 import './robot.css'
 
 export type HumeurRobot = 'repos' | 'cache' | 'travaille' | 'non'
@@ -25,8 +28,8 @@ export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRo
         const dy = ev.clientY - (r.top + r.height * 0.4)
         const d = Math.hypot(dx, dy) || 1
         const force = Math.min(1, d / 160)
-        svg.style.setProperty('--rx', `${((dx / d) * 7 * force).toFixed(1)}px`)
-        svg.style.setProperty('--ry', `${((dy / d) * 5 * force).toFixed(1)}px`)
+        svg.style.setProperty('--rx', `${((dx / d) * 26 * force).toFixed(1)}px`)
+        svg.style.setProperty('--ry', `${((dy / d) * 16 * force).toFixed(1)}px`)
       })
     }
     window.addEventListener('pointermove', suivre, { passive: true })
@@ -39,8 +42,8 @@ export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRo
   const sauter = () => {
     if (!effetsCoupes()) {
       dessin.current?.animate?.([
-        { transform: 'none' }, { transform: 'translateY(3px) scale(1.05, .93)', offset: 0.2 },
-        { transform: 'translateY(-16px) scale(.97, 1.05) rotate(-4deg)', offset: 0.5 },
+        { transform: 'none' }, { transform: 'translateY(2%) scale(1.05, .93)', offset: 0.2 },
+        { transform: 'translateY(-10%) scale(.97, 1.05) rotate(-4deg)', offset: 0.5 },
         { transform: 'translateY(0) scale(1.04, .95)', offset: 0.8 }, { transform: 'none' },
       ], { duration: 620, easing: 'ease-out' })
     }
@@ -48,38 +51,20 @@ export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRo
   }
 
   return (
-    <svg ref={dessin} className={`robot robot-${humeur}`} viewBox="0 0 200 184" aria-hidden="true" onClick={sauter}>
-      <ellipse className="robot-ombre" cx="100" cy="176" rx="46" ry="6" />
+    <svg ref={dessin} className={`robot robot-${humeur}`} viewBox="0 0 1201 1130" aria-hidden="true" onClick={sauter}>
+      <ellipse className="robot-ombre" cx="600" cy="1108" rx="330" ry="15" />
       <g className="robot-flotte">
-        <rect className="robot-corps" x="62" y="112" width="76" height="52" rx="22" />
-        <circle className="robot-coeur" cx="100" cy="138" r="8" />
+        <image href={corps} width="1201" height="1090" />
+        <ellipse className="robot-code" cx="993" cy="846" rx="84" ry="46" />
         <g className="robot-tete">
-          <path className="robot-tige" d="M100 34V20" />
-          <circle className="robot-antenne" cx="100" cy="15" r="7" />
-          <rect className="robot-oreille" x="36" y="58" width="14" height="30" rx="7" />
-          <rect className="robot-oreille" x="150" y="58" width="14" height="30" rx="7" />
-          <rect className="robot-crane" x="45" y="32" width="110" height="82" rx="32" />
-          <rect className="robot-ecran" x="56" y="45" width="88" height="54" rx="22" />
+          <circle className="robot-antenne" cx="685" cy="41" r="52" />
+          <image href={tete} width="1201" height="1090" />
           <g className="robot-regard">
-            <g className="robot-yeux">
-              <rect x="74" y="59" width="13" height="20" rx="6.5" />
-              <rect x="113" y="59" width="13" height="20" rx="6.5" />
-            </g>
-            <path className="robot-bouche" d="M91 86Q100 93 109 86" />
+            <path className="robot-oeil" d="M533 412C552 340 634 340 646 418" />
+            <path className="robot-oeil" d="M782 438C800 370 864 378 867 454" />
+            <path className="robot-paupiere" d="M536 392L642 402M786 418L866 428" />
+            <path className="robot-bouche" d="M672 464C692 496 738 498 746 474" />
           </g>
-        </g>
-        <g className="robot-mains">
-          <path d="M64 132C22 132 26 78 76 70M136 132C178 132 174 78 124 70" />
-          <circle cx="80" cy="69" r="13" />
-          <circle cx="120" cy="69" r="13" />
-        </g>
-        <g className="robot-bras robot-bras-g">
-          <path d="M62 128C44 130 36 142 38 154" />
-          <circle cx="38" cy="156" r="8" />
-        </g>
-        <g className="robot-bras robot-bras-d">
-          <path d="M138 128C156 130 164 142 162 154" />
-          <circle cx="162" cy="156" r="8" />
         </g>
       </g>
     </svg>
