@@ -489,6 +489,20 @@ def geste_souris(code):
     return bool(commandes) and all(m[0].lower() == "souris" for m in commandes)
 
 
+_RE_SOURIS_FORT = re.compile(
+    r"(?i)\b(?:(?:ma|la|ta) souris|(?:au|le|mon|ton) clavier|devant moi|sous mes yeux|lettre par lettre)\b")
+_RE_SOURIS_SUITE = re.compile(
+    r"(?i)\b(?:[ée]cris|tape|clique|ouvre|ferme|mets|joue|lance|lis|pause|play|s[ée]lectionne|rogne|"
+    r"cherche|va sur|descends|remonte|continue|remplis|corrige|efface)\b")
+
+
+def demande_souris(texte, recente=False):
+    """Message à exécuter à la souris ? Juste après une prise, un simple
+    « écris-moi… » en est la suite."""
+    texte = str(texte or "")[:600]
+    return bool(_RE_SOURIS_FORT.search(texte) or (recente and _RE_SOURIS_SUITE.search(texte)))
+
+
 def _commande_pc_cachee(code):
     """Commande à accord lancée avec un PC défini dans un bloc précédent :
     « pc.py » n'apparaît pas, la question reste due."""

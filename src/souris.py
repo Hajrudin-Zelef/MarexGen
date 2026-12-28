@@ -5,7 +5,9 @@ sous les yeux de l'utilisateur. Appelé par pc.py (« pc.py souris … »).
     souris voir [--cherche MOT]       éléments cliquables, numérotés
     souris cliquer <n|nom> [--double|--droit]
     souris ecrire <texte> [--dans <n|nom>] [--entree]
+    souris glisser <n|fenetre> X1,Y1 X2,Y2   sélectionner, rogner (en % de l'élément)
     souris defiler haut|bas | touche echap|entree
+    souris suite [["cliquer","Fichier"],["finir","C'est fait"]]   gestes enchaînés
     souris valider <nom exact> [--double]  accord demandé : envoyer, supprimer, payer…
     souris finir <message>
 
@@ -14,11 +16,16 @@ Une prise couvre UNE appli. L'utilisateur garde la main : bouger la souris,
 jamais deux écrivains pour un fichier.
 """
 
+import atexit
 import ctypes
+import json
 import math
 import os
+import queue
+import random
 import re
 import secrets
+import subprocess
 import threading
 import time
 
@@ -28,7 +35,8 @@ DUREE_PRISE = 180
 PAUSE_MAX = 60
 MAX_ELEMENTS = 120
 MAX_SAISIE = 4000
-ACTIONS = ("voir", "cliquer", "ecrire", "defiler", "touche", "finir")
+MAX_SUITE = 12
+ACTIONS = ("voir", "cliquer", "ecrire", "glisser", "defiler", "touche", "suite", "finir")
 AVEC_ACCORD = ("demarrer", "valider")
 
 # Écrire ou cliquer là-dedans, c'est lancer des commandes sans la carte d'accord.
@@ -82,6 +90,14 @@ def raison_accord(element):
     return ""
 
 
+def rythme(texte):
+    """Pause après chaque lettre : frappe d'un humain très rapide, jamais plus
+    d'une minute environ. Le texte se voit s'écrire, même sur 50 lignes."""
+    base = min(0.036, max(0.008, 42.0 / max(1, len(texte))))
+    poids = {" ": 1.4, "\n": 5.0, ".": 4.0, "!": 4.0, "?": 4.0, ",": 2.2, ";": 2.2, ":": 2.2}
+    return [base * poids.get(c, 1.0) * random.uniform(0.6, 1.4) for c in texte]
+
+
 def trajet(depart, arrivee, cadence=120):
     """Points d'un geste de main : départ et arrivée doux, légère courbe."""
     (x0, y0), (x1, y1) = depart, arrivee
@@ -110,7 +126,7 @@ Add-Type -AssemblyName UIAutomationClient; Add-Type -AssemblyName UIAutomationTy
 $AE = [Windows.Automation.AutomationElement]; $CT = [Windows.Automation.ControlType]
 """
 
-SCRIPT_VOIR = _PS_TETE + r"""
+_CORPS_VOIR = r"""
 $types = $CT::Button, $CT::Hyperlink, $CT::Edit, $CT::CheckBox, $CT::RadioButton, $CT::ComboBox,
   $CT::MenuItem, $CT::TabItem, $CT::ListItem, $CT::TreeItem, $CT::SplitButton, $CT::DataItem, $CT::Document
 $conds = New-Object System.Collections.Generic.List[Windows.Automation.Condition]
@@ -121,9 +137,9 @@ foreach ($p in $AE::NameProperty, $AE::ControlTypeProperty, $AE::BoundingRectang
   $AE::IsOffscreenProperty, $AE::IsPasswordProperty) { $cr.Add($p) }
 $cr.Add([Windows.Automation.ValuePattern]::Pattern)
 $cr.Add([Windows.Automation.ValuePattern]::ValueProperty)
-$mdp = $false; $out = @(); $adr = @()
+$mdp = $false; $out = @(); $adr = @(); $champs = 0
 for ($essai = 0; $essai -lt 3; $essai++) {
-  $out = @(); $adr = @(); $mdp = $false
+  $out = @(); $adr = @(); $mdp = $false; $champs = 0
   foreach ($h in $env:PC_HWNDS.Split(',')) {
     try {
       $e = $AE::FromHandle([IntPtr][long]$h)
@@ -136,7 +152,7 @@ for ($essai = 0; $essai -lt 3; $essai++) {
         $v = ''
         if ($t -eq 'Edit' -or $t -eq 'Document') {
           $p = $null
-          if ($x.TryGetCachedPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $v = [string]$p.Cached.Value }
+          if ($x.TryGetCachedPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $v = [string]$p.Cached.Value; $champs++ }
           if ($v) { $adr += $v.Substring(0, [Math]::Min(300, $v.Length)) }
         }
         $r = $c.BoundingRectangle
@@ -151,11 +167,11 @@ for ($essai = 0; $essai -lt 3; $essai++) {
   if ($mdp -or $out.Count -ge 6) { break }
   Start-Sleep -Milliseconds 500
 }
-[PSCustomObject]@{ motDePasse=$mdp; champs=$adr.Count; adresse=($adr -join "`n"); elements=$out } | ConvertTo-Json -Compress -Depth 4
+[PSCustomObject]@{ motDePasse=$mdp; champs=$champs; adresse=($adr -join "`n"); elements=$out } | ConvertTo-Json -Compress -Depth 4
 """
 
 # Ce qui est VRAIMENT sous la souris, relu pendant le glissement.
-SCRIPT_SOUS = _PS_TETE + r"""
+_CORPS_SOUS = r"""
 $x = $AE::FromPoint((New-Object Windows.Point([double]$env:PC_X, [double]$env:PC_Y)))
 $w = [Windows.Automation.TreeWalker]::ControlViewWalker
 $noms = @(); $mdp = $false
@@ -165,6 +181,73 @@ for ($i = 0; $i -lt 6 -and $null -ne $x; $i++) {
 }
 [PSCustomObject]@{ motDePasse=$mdp; noms=$noms } | ConvertTo-Json -Compress
 """
+
+SCRIPT_VOIR, SCRIPT_SOUS = _PS_TETE + _CORPS_VOIR, _PS_TETE + _CORPS_SOUS
+
+
+def script_vivant(tete=_PS_TETE, voir=_CORPS_VOIR, sous=_CORPS_SOUS):
+    """Un seul PowerShell pour tous les gestes d'une commande : son démarrage
+    (une seconde) n'est payé qu'une fois. Une ligne JSON reçue, une rendue."""
+    return tete + "$voir = {" + voir + "}\n$sous = {" + sous + r"""}
+[Console]::Out.WriteLine('pret')
+while ($null -ne ($ligne = [Console]::In.ReadLine())) {
+  $r = '{"erreur":true}'
+  try {
+    $q = $ligne | ConvertFrom-Json
+    if ($q.hwnds) { $env:PC_HWNDS = $q.hwnds; $r = & $voir }
+    else { $env:PC_X = $q.x; $env:PC_Y = $q.y; $r = & $sous }
+  } catch {}
+  [Console]::Out.WriteLine([string]$r)
+}
+"""
+
+
+class Lecteur:
+    """PowerShell gardé ouvert le temps d'une commande."""
+
+    def __init__(self, commande, creation=0):
+        self.verrou, self.lignes = threading.Lock(), queue.Queue()
+        self.p = subprocess.Popen(commande, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                  errors="replace", bufsize=1, creationflags=creation)
+        threading.Thread(target=self._lire, daemon=True).start()
+        atexit.register(self.fermer)
+        self.pret = False
+
+    def _lire(self):
+        for ligne in self.p.stdout:
+            self.lignes.put(ligne.strip())
+        self.lignes.put(None)
+
+    def _suivante(self, delai):
+        try:
+            ligne = self.lignes.get(timeout=delai)
+        except queue.Empty:
+            ligne = None
+        if ligne is None:
+            self.fermer()  # une réponse en retard ne doit pas servir à la suivante
+            raise Erreur("lecture de l'écran interrompue")
+        return ligne
+
+    def demander(self, question, delai=25):
+        with self.verrou:
+            if self.p.poll() is not None:
+                raise Erreur("lecture de l'écran arrêtée")
+            if not self.pret:
+                if self._suivante(delai) != "pret":
+                    raise Erreur("lecture de l'écran impossible")
+                self.pret = True
+            self.p.stdin.write(json.dumps(question) + "\n")
+            self.p.stdin.flush()
+            res = json.loads(self._suivante(delai))
+        if not isinstance(res, dict) or res.get("erreur"):
+            raise Erreur("lecture de l'écran impossible")
+        return res
+
+    def fermer(self):
+        if self.p.poll() is None:
+            self.p.kill()
+
 
 # L'Explorateur cache souvent l'extension : le vrai chemin dit si c'est un programme.
 SCRIPT_CHEMINS = r"""
@@ -212,8 +295,8 @@ _VK = {"echap": 0x1B, "entree": 0x0D}
 class MainWindows:
     """Gestes bruts sous Windows. Le reste du module ne touche pas à ctypes."""
 
-    def __init__(self, backend):
-        self.b = backend
+    def __init__(self, backend, prefixe=""):
+        self.b, self.prefixe, self.lecteur = backend, prefixe, None
         u = self.u = backend.u
         wt = backend.wt
         # Mêmes coordonnées que l'écran réel, même à 125 % ou sur deux écrans.
@@ -263,6 +346,11 @@ class MainWindows:
         """Fenêtres visibles de l'appli, celle de devant en premier (dialogues)."""
         return [f for f in self.b._fenetres_brutes() if not f.get("reduite") and self.pid(f["id"]) == pid]
 
+    def cadre(self, hwnd):
+        r = self.b.wt.RECT()
+        self.u.GetWindowRect(int(hwnd), ctypes.byref(r))
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+
     def activer(self, hwnd):
         hwnd = int(hwnd)
         if self.u.IsIconic(hwnd):
@@ -291,6 +379,12 @@ class MainWindows:
         time.sleep(0.05)
         self._envoyer([(0, 0, 0, haut)])
 
+    def tenir(self, appuye):
+        self._envoyer([(0, 0, 0, 0x0002 if appuye else 0x0004)])
+
+    def fin_du_texte(self):  # Ctrl+Fin : on écrit à la suite, jamais au milieu
+        self._envoyer([(1, 0x11, 0, 0), (1, 0x23, 0, 1), (1, 0x23, 0, 3), (1, 0x11, 0, 2)])
+
     def molette(self, crans):
         self._envoyer([(0, 120 * crans, 0, 0x0800)])
 
@@ -308,8 +402,30 @@ class MainWindows:
         codes = [int.from_bytes(brut[i:i + 2], "little") for i in range(0, len(brut), 2)]
         self._envoyer([(1, 0, k, 4) for k in codes] + [(1, 0, k, 6) for k in codes])
 
+    def preparer(self):
+        """Lancé tôt : prêt quand on en a besoin."""
+        if self.lecteur is None:
+            try:
+                self.lecteur = Lecteur(
+                    ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command",
+                     self.prefixe + script_vivant()], 0x08000000)
+            except OSError:
+                self.lecteur = False
+
+    def _demander(self, question, delai):
+        """None : PowerShell gardé ouvert indisponible, l'appelant en lance un."""
+        self.preparer()
+        if not self.lecteur:
+            return None
+        try:
+            return self.lecteur.demander(question, delai)
+        except (Erreur, OSError, ValueError):
+            self.lecteur = False
+            return None
+
     def lire(self, hwnds):
-        return self.b._powershell(SCRIPT_VOIR, {"PC_HWNDS": ",".join(map(str, hwnds))}, timeout=30)
+        res = self._demander({"hwnds": ",".join(map(str, hwnds))}, 25)
+        return res if res is not None else self.b._powershell(SCRIPT_VOIR, {"PC_HWNDS": ",".join(map(str, hwnds))}, timeout=30)
 
     def chemins(self, hwnd, nom):
         res = self.b._powershell(SCRIPT_CHEMINS, {"PC_HWND": int(hwnd), "PC_NOM": nom}, timeout=15)
@@ -317,13 +433,14 @@ class MainWindows:
         return [lus] if isinstance(lus, str) else lus or []
 
     def relire(self, x, y):
-        return self.b._powershell(SCRIPT_SOUS, {"PC_X": int(x), "PC_Y": int(y)}, timeout=10)
+        res = self._demander({"x": str(int(x)), "y": str(int(y))}, 8)
+        return res if res is not None else self.b._powershell(SCRIPT_SOUS, {"PC_X": int(x), "PC_Y": int(y)}, timeout=10)
 
 
 class Souris:
     def __init__(self, backend, noyau, main=None):
         self.b, self.n = backend, noyau
-        self.m = main or MainWindows(backend)
+        self.m = main or MainWindows(backend, noyau.PREFIXE_PS)
         dossier = noyau.dossier_pc()
         self.f_etat = os.path.join(dossier, "souris.json")
         self.f_ordre = os.path.join(dossier, "souris-ordre.json")
@@ -442,11 +559,15 @@ class Souris:
             out["autres"] = len(choix) - MAX_ELEMENTS
         return out
 
-    def _trouver(self, cible, exact=False):
+    def _elements(self):
         vue = self.n._lire_json(self.f_vue, {}) or {}
         elements = vue.get("elements") if vue.get("prise") == self.s.get("prise") else None
         if not elements:
             raise Erreur("fais d'abord « souris voir »")
+        return elements
+
+    def _trouver(self, cible, exact=False):
+        elements = self._elements()
         if cible.isdigit() and not exact:
             e = next((e for e in elements if e["n"] == int(cible)), None)
             if e:
@@ -477,10 +598,8 @@ class Souris:
             if math.hypot(ici[0] - px, ici[1] - py) > 14 or self.m.echap():
                 self._reprise()
 
-    def _pointer(self, e):
-        """Va sur l'élément et prouve qu'il est toujours là avant tout clic."""
-        x, y, l, h = e["r"]
-        px, py = x + min(l // 2, 260), y + h // 2
+    def _degager(self, px, py):
+        """Le point doit appartenir à l'appli, rien devant."""
         # La petite fenêtre se pousse si elle couvre la cible.
         for _ in range(12):
             pid, proc = self.m.sous(px, py)
@@ -492,6 +611,12 @@ class Souris:
             pid, proc = self.m.sous(px, py)
             if pid != self.s["pid"]:
                 raise Erreur("une autre fenêtre couvre cet endroit")
+
+    def _pointer(self, e):
+        """Va sur l'élément et prouve qu'il est toujours là avant tout clic."""
+        x, y, l, h = e["r"]
+        px, py = x + min(l // 2, 260), y + h // 2
+        self._degager(px, py)
         lu = {}
 
         def relire():
@@ -535,14 +660,57 @@ class Souris:
 
     def _clavier_ici(self):
         if self.m.devant()[1] != self.s["pid"]:
-            raise Erreur("l'appli n'est plus devant : rien n'a été écrit")
+            raise Erreur("l'appli n'est plus devant : je n'écris pas ailleurs")
+
+    def _taper(self, texte):
+        """Lettre par lettre. Rend (lettres tapées, message de l'utilisateur)."""
+        debut = time.time()
+        for k, (c, pause) in enumerate(zip(texte, rythme(texte))):
+            if k % 6 == 0:
+                o = self._ordre()
+                if o.get("stop") or self.m.echap():
+                    self._reprise()
+                if o.get("pause") or int(o.get("numero") or 0) > int(self.s.get("lu") or 0):
+                    # Il écrit dans la petite fenêtre : ses lettres et les
+                    # miennes ne doivent pas se mélanger.
+                    message = self._attendre_utilisateur()
+                    if message:
+                        return k, message
+                    self.m.activer(self.m.fenetres(self.s["pid"])[0]["id"])
+                self._clavier_ici()
+            self.m.caractere(c)
+            time.sleep(pause)
+        self.s["fin"] += time.time() - debut  # taper n'entame pas les 3 minutes
+        return len(texte), ""
+
+    def _ouvrir(self, nom):
+        """La fenêtre, ou l'appli lancée si elle n'est pas ouverte."""
+        try:
+            return self.b.fenetre_cible(nom)
+        except self.n.ChoixFenetres:
+            raise
+        except Erreur:
+            lance = self.b.lancer(nom)
+            if lance.get("choix"):
+                raise Erreur("plusieurs applis : " + ", ".join(lance["choix"]))
+        fin = time.time() + 12
+        while True:
+            time.sleep(0.4)
+            try:
+                return self.b.fenetre_cible(nom)
+            except self.n.ChoixFenetres:
+                raise
+            except Erreur:
+                if time.time() > fin:
+                    raise Erreur("appli lancée, mais sa fenêtre n'apparaît pas : donne le titre exact")
 
     # ── commandes ──
     def demarrer(self, args):
         if len(args) != 2:
             raise Erreur("souris demarrer <fenêtre> <but>")
         but = self.n._valider_texte(args[1], 200)
-        f = self.b.fenetre_cible(self.n._valider_nom(args[0], "fenêtre"))
+        self.m.preparer()
+        f = self._ouvrir(self.n._valider_nom(args[0], "fenêtre"))
         refus = self.b.fenetre_est_interdite(f) or refus_appli(f["titre"], f["processus"])
         if refus:
             raise Erreur(refus)
@@ -550,7 +718,9 @@ class Souris:
                   "fenetre": f["titre"][:80], "fin": time.time() + DUREE_PRISE, "lu": 0, "cible": None}
         self.dire(but)
         self.m.activer(f["id"])
-        return dict(self._montrer(self._lire(self._verifier_fenetres())), fenetre=f["titre"][:80])
+        vue = dict(self._montrer(self._lire(self._verifier_fenetres())), fenetre=f["titre"][:80])
+        self.dire("Je prépare la suite")
+        return vue
 
     def executer(self, args):
         sous, reste = args[0].lower(), args[1:]
@@ -560,6 +730,9 @@ class Souris:
         if sous == "finir":
             self._fermer(" ".join(reste).strip() or "C'est fini")
             return {"fini": True}
+        self.m.preparer()
+        if sous == "suite":
+            return self._suite(reste)
         message = self._attendre_utilisateur()
         if message:
             return {"fait": False, "message_utilisateur": message,
@@ -591,6 +764,8 @@ class Souris:
             return self._apres(0.8)
         if sous == "ecrire":
             return self._ecrire(reste, fen)
+        if sous == "glisser":
+            return self._glisser(reste, fen)
         if sous == "defiler":
             if len(reste) != 1 or reste[0] not in ("haut", "bas"):
                 raise Erreur("souris defiler haut|bas")
@@ -611,6 +786,54 @@ class Souris:
             return self._apres()
         raise Erreur("commande souris inconnue")
 
+    def _suite(self, reste):
+        """Gestes connus d'avance : SAM n'a pas à réfléchir entre deux."""
+        try:
+            gestes = json.loads(reste[0]) if len(reste) == 1 else None
+        except ValueError:
+            gestes = None
+        if not isinstance(gestes, list) or not 1 <= len(gestes) <= MAX_SUITE or not all(
+                isinstance(g, list) and g and all(isinstance(m, str) for m in g)
+                and g[0] in ACTIONS and g[0] != "suite" for g in gestes):
+            raise Erreur('souris suite [["cliquer","Fichier"],["finir","C\'est fait"]] (12 gestes au plus)')
+        res = {}
+        for i, geste in enumerate(gestes, 1):
+            try:
+                res = self.executer(geste)
+            except SourisReprise:
+                raise
+            except Erreur as e:
+                raise Erreur(f"geste {i} ({geste[0]}) : {e}")
+            if res.get("message_utilisateur"):
+                return dict(res, gestes_faits=i - 1)
+        return dict(res, gestes_faits=len(gestes))
+
+    def _glisser(self, reste, fen):
+        try:
+            cible, a, b = reste
+            points = [tuple(float(v) for v in p.split(",")) for p in (a, b)]
+            assert all(len(p) == 2 and 0 <= v <= 100 for p in points for v in p)
+        except (ValueError, AssertionError):
+            raise Erreur("souris glisser <n|nom|fenetre> X1,Y1 X2,Y2 (de 0 à 100)")
+        if self.n._nom_processus(fen[0]["processus"]) == "explorer":
+            raise Erreur("glisser déplacerait des fichiers : refusé dans l'Explorateur")
+        if cible == "fenetre":
+            x, y, l, h = self.m.cadre(fen[0]["id"])
+        else:
+            x, y, l, h = self._trouver(cible)["r"]
+        (x0, y0), (x1, y1) = [(round(x + l * px / 100), round(y + h * py / 100)) for px, py in points]
+        self.dire("Je sélectionne", [x0, y0])
+        self._degager(x0, y0)
+        self._aller(x0, y0)
+        self.m.tenir(True)
+        try:
+            time.sleep(0.12)
+            self._aller(x1, y1)
+            time.sleep(0.1)
+        finally:
+            self.m.tenir(False)  # jamais un bouton laissé enfoncé
+        return self._apres(0.3)
+
     def _ecrire(self, reste, fen):
         texte, dans, entree, i = None, None, False, 0
         while i < len(reste):
@@ -625,6 +848,12 @@ class Souris:
         texte = self.n._valider_texte(texte or "", MAX_SAISIE).replace("\r\n", "\n").replace("\r", "\n")
         if any(ord(c) < 32 and c != "\n" for c in texte):
             raise Erreur("caractère invisible refusé")
+        if dans is None and not self.s.get("champ"):
+            # Un seul endroit où écrire (Bloc-notes, Word) : inutile de demander.
+            champs = [e for e in self._elements() if e["genre"] == "champ"]
+            if len(champs) != 1:
+                raise Erreur("dis où écrire : --dans <n|nom>")
+            dans = str(champs[0]["n"])
         if dans is not None:
             e = self._trouver(dans)
             if e["genre"] not in ("champ", "liste"):
@@ -639,20 +868,16 @@ class Souris:
             time.sleep(0.12)
             if libre:
                 self.m.tout_selectionner()
-        elif not self.s.get("champ"):
-            raise Erreur("dis où écrire : --dans <n|nom>")
+            else:
+                self.m.fin_du_texte()
         elif entree and not self.s.get("entree_libre"):
             raise Erreur("Entrée peut envoyer ou valider : écris sans --entree, puis « souris valider »")
         self._clavier_ici()
         self.dire("J'écris le texte")
-        pause = min(0.018, 3.0 / len(texte))
-        for k, c in enumerate(texte):
-            if k % 8 == 0:
-                if self.m.echap() or self._ordre().get("stop"):
-                    self._reprise()
-                self._clavier_ici()
-            self.m.caractere(c)
-            time.sleep(pause)
+        tapees, message = self._taper(texte)
+        if message:
+            return {"fait": False, "tape": texte[:tapees][-60:], "message_utilisateur": message,
+                    "consigne": "il vient d'écrire ça pendant la frappe : adapte-toi, puis continue ou finis"}
         if entree:
             self._clavier_ici()
             self.m.touche("entree")

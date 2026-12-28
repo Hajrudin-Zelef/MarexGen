@@ -327,9 +327,13 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         delai = getattr(slot, "delai_regle", 0) or 0
         if delai:
             p["timeout"] = delai
+        reglages = etat_pont.get("raisonnement")
+        if etat_pont.get("souris_tour"):
+            # Seulement ce tour, et sans effet si le modèle réfléchit toujours.
+            reglages = {bridge_raisonnement.cle_modele(slot): False}
         try:
             return bridge_raisonnement.appliquer_extra_body(
-                p, slot, etat_pont.get("raisonnement"),
+                p, slot, reglages,
                 etat_pont.get("catalogue_openrouter"))
         except Exception:
             return dict(p)

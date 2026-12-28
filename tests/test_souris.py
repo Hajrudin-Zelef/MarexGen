@@ -35,6 +35,10 @@ class Main:
     def molette(self, n): self.actions.append(("molette", n))
     def touche(self, n): self.actions.append(("touche", n))
     def tout_selectionner(self): pass
+    def fin_du_texte(self): pass
+    def preparer(self): pass
+    def cadre(self, h): return 0, 0, 1000, 800
+    def tenir(self, b): self.actions.append(("tenir" if b else "lacher", self.pos))
     def caractere(self, c): self.actions.append(("car", c))
     def chemins(self, h, nom): return ["C:\\x\\setup.exe|fichier"]
     def lire(self, h):
@@ -47,7 +51,14 @@ class Main:
 
 class Faux(pc.Backend):
     main = None
-    def fenetre_cible(self, c=None): return self.main.fenetres(7)[0]
+    fermee = False
+    def fenetre_cible(self, c=None):
+        if self.fermee:
+            raise pc.ErreurPC("fenêtre introuvable")
+        return self.main.fenetres(7)[0]
+    def lancer(self, nom):
+        self.fermee = False
+        return {"lance": nom}
     def fenetre_est_interdite(self, f): return pc.fenetre_interdite(f["titre"], f["processus"])
 
 
@@ -59,7 +70,7 @@ def poste(monkeypatch, tmp_path):
     m, b = Main(), Faux()
     b.main = m
     def faire(*mots): return souris.executer(list(mots), b, pc, main=m)
-    faire.main, faire.dossier = m, tmp_path / "pc"
+    faire.main, faire.backend, faire.dossier = m, b, tmp_path / "pc"
     return faire
 
 
@@ -195,3 +206,58 @@ def test_phrase_en_clair():
     assert ba.phrase_souris(TETE + f"r = {VALIDER}\nprint(r.stdout)") == "Je clique sur « Envoyer » ?"
     assert "« Word »" in ba.phrase_souris(TETE + APPEL.format('"demarrer", "Word", "Ouvrir le devis"'))
     assert ba.phrase_souris(TETE + f"r = {VALIDER}\nos.remove('x')") == ""
+
+
+def test_frappe_visible_meme_longue():
+    court, long = sum(souris.rythme("Bonjour, ça va ?")), sum(souris.rythme("Un proverbe de plus.\n" * 120))
+    assert 0.4 < court < 1.6
+    assert 30 < long < 90
+
+
+def test_appli_fermee_ouverte_puis_ecrite(poste):
+    poste.backend.fermee = True
+    poste.main.elements = [["Document", "Éditeur de texte", 10, 40, 600, 400], ["Button", "Fichier", 10, 10, 60, 20]]
+    poste("demarrer", "Bloc-notes", "Écrire")
+    r = poste("suite", json.dumps([["ecrire", "Un\nDeux"], ["finir", "C'est écrit"]]))
+    assert r["gestes_faits"] == 2
+    assert poste.main.actions[0][0] == "clic"
+    assert [a[1] for a in poste.main.actions if a[0] == "car"] == list("Un\nDeux")
+
+
+def test_suite_garde_les_accords(poste):
+    poste("demarrer", "Notes", "Test")
+    with pytest.raises(pc.Erreur, match="geste 2.*valider"):
+        poste("suite", json.dumps([["cliquer", "Fichier"], ["cliquer", "Envoyer"], ["cliquer", "Fichier"]]))
+    assert len(poste.main.actions) == 1
+    with pytest.raises(pc.Erreur, match="suite"):
+        poste("suite", json.dumps([["valider", "Envoyer"]]))
+
+
+def test_glisser_relache_toujours(poste):
+    poste("demarrer", "Notes", "Test")
+    poste("glisser", "fenetre", "10,10", "50,50")
+    assert poste.main.actions == [("tenir", (100, 80)), ("lacher", (500, 400))]
+    poste.main.proc = "explorer.exe"
+    with pytest.raises(pc.Erreur, match="Explorateur"):
+        poste("glisser", "fenetre", "10,10", "50,50")
+
+
+def test_message_pendant_la_frappe(poste):
+    poste("demarrer", "Notes", "Test")
+    prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
+    origine = poste.main.caractere
+    def caractere(c):
+        origine(c)
+        if len(poste.main.actions) == 5:
+            (poste.dossier / "souris-ordre.json").write_text(
+                json.dumps({"prise": prise, "message": "stop, en anglais", "numero": 1}), "utf-8")
+    poste.main.caractere = caractere
+    r = poste("ecrire", "bonjour tout le monde", "--dans", "4")
+    assert r["message_utilisateur"] == "stop, en anglais" and "bonjou".startswith(r["tape"])
+
+
+def test_quand_agir_a_la_souris():
+    assert ba.demande_souris("prends ma souris et ouvre Word")
+    assert ba.demande_souris("écris-moi un proverbe de 50 lignes", recente=True)
+    assert not ba.demande_souris("écris-moi un proverbe de 50 lignes")
+    assert not ba.demande_souris("prix d'une souris Logitech", recente=True)
