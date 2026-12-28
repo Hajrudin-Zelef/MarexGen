@@ -723,6 +723,7 @@ func (a *App) EnvoyerMessageVocal(texte string) {
 
 // Arreter interrompt le tour en cours (commande stop du pont).
 func (a *App) Arreter() {
+	a.souris.arreter()
 	a.envoyer(map[string]any{"name": "stop"})
 	if a.direct != nil {
 		a.direct.Arreter("arrêt")

@@ -1,7 +1,7 @@
 """Souris de SAM : il voit les boutons d'une appli, glisse jusqu'à eux et clique,
 sous les yeux de l'utilisateur. Appelé par pc.py (« pc.py souris … »).
 
-    souris demarrer <fenêtre> <but>   accord demandé ; ouvre une prise de 3 min
+    souris demarrer <appli|id> <but> [--nouvelle]   accord demandé une fois par appli
     souris voir [--cherche MOT]       éléments cliquables, numérotés
     souris cliquer <n|nom> [--double|--droit]
     souris ecrire <texte> [--dans <n|nom>] [--entree]
@@ -11,9 +11,10 @@ sous les yeux de l'utilisateur. Appelé par pc.py (« pc.py souris … »).
     souris valider <nom exact> [--double]  accord demandé : envoyer, supprimer, payer…
     souris finir <message>
 
-Une prise couvre UNE appli. L'utilisateur garde la main : bouger la souris,
-Échap ou Stop l'arrêtent. MarexGen écrit souris-ordre.json, pc.py souris.json :
-jamais deux écrivains pour un fichier.
+L'accord vaut pour l'appli, 30 minutes après le dernier geste (2 h au plus).
+L'utilisateur peut se servir du PC quand il veut : SAM attend qu'il ait fini,
+remet la fenêtre devant et reprend au même endroit. Échap ou Stop arrêtent tout.
+MarexGen écrit souris-ordre.json, pc.py souris.json : jamais deux écrivains.
 """
 
 import atexit
@@ -31,8 +32,11 @@ import time
 
 from fichiers import Erreur
 
-DUREE_PRISE = 180
+DUREE_ACCORD = 1800
+MAX_ACCORD = 7200
 PAUSE_MAX = 60
+ATTENTE_MAX = 300
+CALME = 1.2  # secondes sans clavier ni souris avant de reprendre la main
 MAX_ELEMENTS = 120
 MAX_SAISIE = 4000
 MAX_SUITE = 12
@@ -48,24 +52,58 @@ _PROCESSUS_REFUSES = {
 }
 _TITRES_REFUSES = re.compile(r"^\s*(?:ex[ée]cuter|run|invite de commandes|command prompt)\b", re.I)
 _SENSIBLE = re.compile(
-    r"\b(?:envoy\w*|send|publi\w*|post|poster|partag\w*|share|transf[ée]r\w*|forward|"
-    r"supprim\w*|delete|remove|retirer|effac\w*|vider|empty|erase|remplac\w*|replace|formater|"
-    r"valid\w*|confirm\w*|soumet\w*|submit|sign(?:er|ez)|accept\w*|autoris\w*|allow|"
-    r"pa(?:yer|yez|iement|y)|achet\w*|buy|command(?:er|ez)|checkout|order|abonn\w*|subscribe|"
-    r"d[ée]sinstall\w*|uninstall|install\w*|r[ée]initialis\w*|reset|d[ée]connect\w*|"
-    r"sign out|log ?out|ne pas enregistrer|don.?t save|oui|yes|ok|appliquer|apply|"
-    r"r[ée]pondre à tous|appel\w*|call)\b", re.I)
+    r"\b(?:envoy\w*|send|publi(?:er|ez|sh)|poster|partager|share|transf[ée]rer|forward|"
+    r"supprim\w*|delete|effacer|vider|empty|erase|formater|soumet\w*|submit|sign(?:er|ez)|"
+    r"pa(?:yer|yez|iement|y)|achet\w*|buy|command(?:er|ez)|checkout|order|s.abonner|subscribe|"
+    r"d[ée]sinstall\w*|uninstall|install(?:er|ez)?|r[ée]initialis\w*|reset|d[ée]connexion|"
+    r"sign out|log ?out|ne pas enregistrer|don.?t save|appeler|call)\b", re.I)
+# « Oui » n'engage que dans une boîte de dialogue, où l'on ne sait pas à quoi.
+_SENSIBLE_DIALOGUE = re.compile(
+    r"^\W*(?:oui|yes|ok|valider|confirmer|confirm|appliquer|apply|accepter|accept|autoriser|allow|"
+    r"remplacer|replace|continuer|continue)\b", re.I)
 _FICHIER_LANCABLE = re.compile(
     r"\.(?:exe|bat|cmd|com|ps1|psm1|vbs|vbe|js|jse|wsf|msi|msix|appx|reg|scr|lnk|hta|jar|py)\b", re.I)
 _RECHERCHE = re.compile(r"\b(?:recherch\w*|search|adresse|address|url|filtr\w*|filter|trouver|find)\b", re.I)
 
 
 class SourisReprise(Erreur):
-    """L'utilisateur a repris la main : la prise est finie."""
+    """Échap ou Stop : tout s'arrête, l'accord tombe."""
+
+
+class _Message(Exception):
+    """L'utilisateur vient d'écrire à SAM dans la petite fenêtre."""
+
+
+def _alias(nom):
+    nom = str(nom or "").casefold().strip()
+    return nom[:-4] if nom.endswith(".exe") else nom
+
+
+def _etat(noyau):
+    """Dernier état ; sans accord si Stop a été cliqué depuis."""
+    dossier = noyau.dossier_pc()
+    etat = noyau._lire_json(os.path.join(dossier, "souris.json"), {}) or {}
+    ordre = noyau._lire_json(os.path.join(dossier, "souris-ordre.json"), {}) or {}
+    if ordre.get("stop") and ordre.get("prise") == etat.get("prise"):
+        etat["accords"] = {}
+    return etat
+
+
+def _appli_accordee(etat, nom, marge=0):
+    """Processus déjà accordé sous ce nom, « » sinon."""
+    for processus, a in (etat.get("accords") or {}).items():
+        if a.get("jusqua", 0) > time.time() + marge and _alias(nom) in a.get("noms", []):
+            return processus
+    return ""
 
 
 def categorie(mots):
+    """B = sans question. Reprendre une appli déjà accordée en fait partie ;
+    pc.py refait le même contrôle et refuse si la fenêtre est d'une autre appli."""
     sous = mots[1].lower() if len(mots) > 1 else ""
+    if sous == "demarrer" and len(mots) > 2:
+        import pc as noyau
+        return "B" if _appli_accordee(_etat(noyau), mots[2], marge=20) else "C"
     return "B" if sous in ACTIONS else "C" if sous in AVEC_ACCORD else None
 
 
@@ -77,7 +115,7 @@ def refus_appli(titre, processus):
     return ""
 
 
-def raison_accord(element):
+def raison_accord(element, dialogue=False):
     """Pourquoi ce clic veut un accord à part, « » s'il est libre."""
     nom = element.get("nom", "")
     if _FICHIER_LANCABLE.search(nom):
@@ -87,6 +125,8 @@ def raison_accord(element):
     if genre not in ("champ", "onglet", "élément") and not (genre == "lien" and len(nom) > 40) \
             and _SENSIBLE.search(nom):
         return "ce bouton engage quelque chose"
+    if dialogue and genre == "bouton" and _SENSIBLE_DIALOGUE.search(nom):
+        return "ce bouton répond à une question"
     return ""
 
 
@@ -147,7 +187,7 @@ for ($essai = 0; $essai -lt 3; $essai++) {
       try { $tous = $e.FindAll([Windows.Automation.TreeScope]::Descendants, $cond) } finally { $act.Dispose() }
       foreach ($x in $tous) {
         $c = $x.Cached
-        if ($c.IsPassword) { $mdp = $true; continue }
+        if ($c.IsPassword) { if (-not $c.IsOffscreen) { $mdp = $true }; continue }
         $t = $c.ControlType.ProgrammaticName.Replace('ControlType.', '')
         $v = ''
         if ($t -eq 'Edit' -or $t -eq 'Document') {
@@ -289,6 +329,10 @@ class _POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_int32), ("y", ctypes.c_int32)]
 
 
+class _DERNIERE(ctypes.Structure):
+    _fields_ = [("taille", ctypes.c_uint32), ("quand", ctypes.c_uint32)]
+
+
 _VK = {"echap": 0x1B, "entree": 0x0D}
 
 
@@ -313,6 +357,13 @@ class MainWindows:
         u.WindowFromPoint.restype = wt.HWND
         u.GetAncestor.argtypes = [wt.HWND, wt.UINT]
         u.GetAncestor.restype = wt.HWND
+        for nom in ("IsWindow", "IsWindowVisible", "IsIconic", "BringWindowToTop", "SetForegroundWindow",
+                    "GetLastActivePopup"):
+            getattr(u, nom).argtypes = [wt.HWND]
+        u.GetLastActivePopup.restype = u.GetForegroundWindow.restype = wt.HWND
+        u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+        u.GetLastInputInfo.argtypes = [ctypes.POINTER(_DERNIERE)]
+        backend.k.GetTickCount.restype = wt.DWORD
         u.SendInput.argtypes = [wt.UINT, ctypes.POINTER(_INPUT), ctypes.c_int]
         u.SendInput.restype = wt.UINT
 
@@ -327,24 +378,47 @@ class MainWindows:
     def echap(self):
         return bool(self.u.GetAsyncKeyState(0x1B) & 0x8000)
 
+    def inactif(self):
+        """Secondes depuis la dernière frappe ou le dernier mouvement."""
+        i = _DERNIERE(ctypes.sizeof(_DERNIERE), 0)
+        self.u.GetLastInputInfo(ctypes.byref(i))
+        return ((self.b.k.GetTickCount() - i.quand) & 0xFFFFFFFF) / 1000.0
+
     def pid(self, hwnd):
         v = self.b.wt.DWORD(0)
         self.u.GetWindowThreadProcessId(int(hwnd), ctypes.byref(v))
         return int(v.value)
 
-    def sous(self, x, y):
-        """(pid, processus) de la fenêtre visible à ce point."""
+    def cible(self, hwnd, pid):
+        """La fenêtre où agir : sa boîte de dialogue si elle en a une. Si elle
+        s'est fermée (écran de démarrage), l'autre fenêtre de la même appli."""
+        hwnd = int(hwnd)
+        if self.u.IsWindow(hwnd) and self.u.IsWindowVisible(hwnd):
+            h = int(self.u.GetLastActivePopup(hwnd) or hwnd)
+            if h != hwnd and not (self.u.IsWindowVisible(h) and self.b._titre(h)):
+                h = hwnd
+            return {"id": str(h), "titre": self.b._titre(h), "processus": self.b._processus(h),
+                    "dialogue": h != hwnd}
+        for f in self.b._fenetres_brutes():
+            if self.pid(f["id"]) == pid:
+                return dict(f, dialogue=False)
+        return None
+
+    def _est_a(self, h, hwnd):
+        """h est cette fenêtre, un de ses menus ou un de ses dialogues. Une autre
+        fenêtre de la même appli (deuxième Bloc-notes) ne l'est pas."""
+        h, hwnd = int(self.u.GetAncestor(h, 2) or h), int(hwnd)
+        return h == hwnd or int(self.u.GetAncestor(h, 3) or 0) == int(self.u.GetAncestor(hwnd, 3) or hwnd) \
+            or (self.pid(h) == self.pid(hwnd) and not self.b._titre(h))
+
+    def sous(self, x, y, hwnd):
+        """(la fenêtre visible ici est la bonne, processus)."""
         h = self.u.WindowFromPoint(_POINT(int(x), int(y)))
-        h = self.u.GetAncestor(h, 2) if h else 0
-        return (self.pid(h), self.b._processus(h)) if h else (0, "")
+        return (self._est_a(h, hwnd), self.b._processus(self.u.GetAncestor(h, 2) or h)) if h else (False, "")
 
-    def devant(self):
+    def devant(self, hwnd):
         h = self.u.GetForegroundWindow()
-        return (int(h), self.pid(h)) if h else (0, 0)
-
-    def fenetres(self, pid):
-        """Fenêtres visibles de l'appli, celle de devant en premier (dialogues)."""
-        return [f for f in self.b._fenetres_brutes() if not f.get("reduite") and self.pid(f["id"]) == pid]
+        return bool(h) and self._est_a(h, hwnd)
 
     def cadre(self, hwnd):
         r = self.b.wt.RECT()
@@ -352,15 +426,24 @@ class MainWindows:
         return r.left, r.top, r.right - r.left, r.bottom - r.top
 
     def activer(self, hwnd):
+        """Remet la fenêtre devant. Windows le refuse à un programme sans saisie
+        récente : on se rattache à la fenêtre de devant, puis un Alt vide."""
         hwnd = int(hwnd)
         if self.u.IsIconic(hwnd):
             self.u.ShowWindow(hwnd, 9)
-        if self.devant()[0] != hwnd:
-            # Windows refuse le premier plan à un programme sans saisie récente :
-            # un Alt vide lui en donne une.
-            self._envoyer([(1, 0x12, 0, 0), (1, 0x12, 0, 2)])
+        for essai in range(3):
+            if self.devant(hwnd):
+                return True
+            fil = self.u.GetWindowThreadProcessId(self.u.GetForegroundWindow() or hwnd, None)
+            moi = self.b.k.GetCurrentThreadId()
+            if essai:
+                self._envoyer([(1, 0x12, 0, 0), (1, 0x12, 0, 2)])
+            self.u.AttachThreadInput(moi, fil, True)
+            self.u.BringWindowToTop(hwnd)
             self.u.SetForegroundWindow(hwnd)
+            self.u.AttachThreadInput(moi, fil, False)
             time.sleep(0.15)
+        return self.devant(hwnd)
 
     def _envoyer(self, touches):
         lot = (_INPUT * len(touches))()
@@ -394,7 +477,9 @@ class MainWindows:
     def tout_selectionner(self):
         self._envoyer([(1, 0x11, 0, 0), (1, 0x41, 0, 0), (1, 0x41, 0, 2), (1, 0x11, 0, 2)])
 
-    def caractere(self, c):
+    def caractere(self, c, editeur=False):
+        if c == "\n" and editeur:
+            return self.touche("entree")
         if c == "\n":  # Maj+Entrée : à la ligne, sans envoyer un message
             self._envoyer([(1, 0x10, 0, 0), (1, 0x0D, 0, 0), (1, 0x0D, 0, 2), (1, 0x10, 0, 2)])
             return
@@ -445,7 +530,7 @@ class Souris:
         self.f_etat = os.path.join(dossier, "souris.json")
         self.f_ordre = os.path.join(dossier, "souris-ordre.json")
         self.f_vue = os.path.join(dossier, "souris-vue.json")
-        self.s = noyau._lire_json(self.f_etat, {}) or {}
+        self.s = _etat(noyau)
 
     # ── état partagé avec la petite fenêtre ──
     def _noter(self, **champs):
@@ -455,84 +540,95 @@ class Souris:
     def dire(self, texte, cible=None):
         self._noter(etape=texte[:200], cible=cible)
 
-    def _fermer(self, texte):
-        self._noter(actif=False, etape=texte[:400], cible=None)
+    def _fermer(self, texte, **champs):
+        self._noter(actif=False, etape=texte[:400], cible=None, **champs)
 
     def _ordre(self):
         o = self.n._lire_json(self.f_ordre, {}) or {}
         return o if o.get("prise") == self.s.get("prise") else {}
 
-    def _exiger_prise(self, accord=False):
-        if not self.s.get("actif"):
-            raise Erreur("souris non prise : commence par « souris demarrer <fenêtre> <but> »")
-        if accord and time.time() < self.s.get("fin", 0) + 180:
-            # Il vient d'accepter : le temps passé à lire la carte ne compte pas.
-            self.s["fin"] = max(self.s["fin"], time.time() + 60)
-        if time.time() > self.s.get("fin", 0):
-            self._fermer("Temps écoulé")
-            raise Erreur("les 3 minutes sont passées : redemande avec « souris demarrer »")
+    def _exiger_prise(self):
+        a = (self.s.get("accords") or {}).get(self.s.get("proc")) or {}
+        if self._ordre().get("stop"):
+            self._reprise()
+        if a.get("jusqua", 0) < time.time():
+            raise Erreur("souris non prise : « souris demarrer <appli> <but> »")
+        a["jusqua"] = min(time.time() + DUREE_ACCORD, a["depuis"] + MAX_ACCORD)
+        self.s.update(actif=True, fin=a["jusqua"])
 
-    def _attendre_utilisateur(self):
-        """Stop, pause pendant qu'il écrit, message, souris en mouvement.
-        Rend son message s'il en a laissé un : l'action n'est alors pas faite."""
-        debut = time.time()
+    # ── travailler à deux ──
+    def _ecouter(self):
+        o = self._ordre()
+        if o.get("stop") or self.m.echap():
+            self._reprise()
+        message, numero = str(o.get("message") or "").strip(), int(o.get("numero") or 0)
+        if message and numero > int(self.s.get("lu") or 0):
+            self._noter(lu=numero, etape="J'ai lu ton message")
+            raise _Message(self.n._masquer(message)[:2000])
+        return bool(o.get("pause"))
+
+    def _ceder(self, calme=0.25):
+        """Il se sert du PC : on attend qu'il ait fini, puis on continue."""
+        debut, etape = time.time(), self.s.get("etape", "")
         while True:
-            o = self._ordre()
-            if o.get("stop") or self.m.echap():
-                self._reprise()
-            message, numero = str(o.get("message") or "").strip(), int(o.get("numero") or 0)
-            if message and numero > int(self.s.get("lu") or 0):
-                self._noter(lu=numero, etape="J'ai lu ton message", fin=self.s["fin"] + time.time() - debut)
-                return self.n._masquer(message)[:2000]
-            if not o.get("pause") or time.time() - debut > PAUSE_MAX:
+            pause = self._ecouter() and time.time() - debut < PAUSE_MAX
+            if not pause and self.m.inactif() >= calme:
                 break
-            time.sleep(0.15)
-        self._attendre_calme(debut)
-        self.s["fin"] += time.time() - debut
-        return ""
-
-    def _attendre_calme(self, debut):
-        """Il bouge la souris entre deux gestes : on attend qu'il ait fini."""
-        avant, calme = self.m.position(), time.time()
-        while time.time() - calme < 0.25:
-            time.sleep(0.05)
-            ici = self.m.position()
-            if ici != avant:
-                avant, calme = ici, time.time()
-            if time.time() - debut > PAUSE_MAX + 20:
-                self._reprise()
+            if time.time() - debut > ATTENTE_MAX:
+                raise Erreur("l'utilisateur travaille sur le PC : dis-lui de t'écrire « continue » quand il veut")
+            if time.time() - debut > 0.8 and self.s.get("etape") != "Je t'attends, puis je continue":
+                self.dire("Je t'attends, puis je continue")
+            time.sleep(0.1)
+        if self.s.get("etape") != etape:
+            self.dire(etape)
 
     def _reprise(self):
-        self._fermer("Je te rends la souris")
-        raise SourisReprise("l'utilisateur a repris la main : arrête-toi et demande-lui la suite")
+        self._fermer("Je te rends la souris", accords={})
+        raise SourisReprise("l'utilisateur a arrêté la souris : ne la reprends pas, demande-lui la suite")
+
+    def _devant(self):
+        """La fenêtre est devant et reçoit le clavier. Vrai s'il a fallu l'y
+        remettre après l'utilisateur."""
+        if self.m.devant(self.fen["id"]):
+            return False
+        for _ in range(4):
+            self._ceder(CALME)
+            if self.m.activer(self.fen["id"]):
+                return True
+        raise Erreur("je n'arrive pas à remettre la fenêtre devant")
 
     # ── fenêtre ──
-    def _verifier_fenetres(self):
-        """Celle de devant seulement : une boîte de dialogue, ou l'appli."""
-        fen = self.m.fenetres(self.s["pid"])[:1]
-        if not fen:
+    def _verifier_fenetre(self):
+        f = self.m.cible(self.s["hwnd"], self.s["pid"])
+        if not f:
             self._fermer("La fenêtre est fermée")
             raise Erreur("la fenêtre est fermée")
-        for f in fen:
-            refus = self.n.fenetre_interdite(f["titre"], f["processus"]) or refus_appli(f["titre"], f["processus"])
-            if refus:
-                self._fermer("Je m'arrête ici : page protégée")
-                raise Erreur(refus)
-        return fen
+        refus = self.n.fenetre_interdite(f["titre"], f["processus"]) or refus_appli(f["titre"], f["processus"])
+        if refus:
+            self._fermer("Je m'arrête ici : page protégée")
+            raise Erreur(refus)
+        if not f["dialogue"]:
+            self.s["hwnd"] = f["id"]
+        self.fen = f
+        return f
 
-    def _lire(self, fen):
-        res = self.m.lire([f["id"] for f in fen])
+    def _navigateur(self):
+        return self.n._nom_processus(self.fen["processus"]) in self.n.NAVIGATEURS
+
+    def _lire(self):
+        self._verifier_fenetre()
+        res = self.m.lire([self.fen["id"]])
         if not isinstance(res, dict):
             raise Erreur("lecture des boutons impossible dans cette appli")
-        navigateur = self.n._nom_processus(fen[0]["processus"]) in self.n.NAVIGATEURS
+        navigateur = self._navigateur()
         if navigateur and not res.get("champs"):
-            raise Erreur("adresse de la page illisible : refus par prudence")
-        if self.n._domaine_interdit(res.get("adresse")):
+            raise Erreur("adresse de la page illisible : refais « souris voir »")
+        if navigateur and self.n._domaine_interdit(res.get("adresse")):
             self._fermer("Je m'arrête ici : page protégée")
             raise Erreur("page interdite (site bancaire ou paiement)")
         if res.get("motDePasse"):
-            self._fermer("À toi : il y a un mot de passe à taper")
-            raise Erreur("champ mot de passe : c'est à l'utilisateur de le remplir")
+            self.dire("À toi : tape ton mot de passe, puis dis-moi de continuer")
+            raise Erreur("champ mot de passe : demande à l'utilisateur de le remplir, puis reprends")
         vus, elements = set(), []
         for brut in res.get("elements") or []:
             if not isinstance(brut, list) or len(brut) != 6:
@@ -544,8 +640,11 @@ class Souris:
             vus.add((nom, x, y))
             if t == "Document" and navigateur:
                 continue  # la page elle-même, pas un champ
-            elements.append({"n": len(elements) + 1, "genre": _GENRES.get(t, "élément"), "nom": nom,
-                             "r": [int(x), int(y), int(l), int(h)]})
+            e = {"n": len(elements) + 1, "genre": _GENRES.get(t, "élément"), "nom": nom,
+                 "r": [int(x), int(y), int(l), int(h)]}
+            if not navigateur and (t == "Document" or t == "Edit" and h > 200):
+                e["editeur"] = True  # Bloc-notes, Word : Entrée va à la ligne
+            elements.append(e)
         self.n._ecrire_atomique(self.f_vue, {"prise": self.s["prise"], "elements": elements})
         return elements
 
@@ -553,8 +652,8 @@ class Souris:
         c = cherche.casefold()
         choix = [e for e in elements if c in e["nom"].casefold()] if c else elements
         lignes = [f'{e["n"]} {e["genre"]} : {self.n._masquer(e["nom"]) or "(sans nom)"}'
-                  + (" [accord : souris valider]" if raison_accord(e) else "") for e in choix[:MAX_ELEMENTS]]
-        out = {"elements": lignes, "reste": int(max(0, self.s["fin"] - time.time()))}
+                  + (" [accord : souris valider]" if raison_accord(e, self.fen["dialogue"]) else "") for e in choix[:MAX_ELEMENTS]]
+        out = {"elements": lignes}
         if len(choix) > MAX_ELEMENTS:
             out["autres"] = len(choix) - MAX_ELEMENTS
         return out
@@ -587,6 +686,7 @@ class Souris:
 
     # ── gestes ──
     def _aller(self, x, y):
+        """Faux si l'utilisateur a bougé la souris en route."""
         points, duree = trajet(self.m.position(), (x, y))
         debut = time.perf_counter()
         for i, (px, py) in enumerate(points):
@@ -595,58 +695,74 @@ class Souris:
             if attente > 0:
                 time.sleep(attente)
             ici = self.m.position()
-            if math.hypot(ici[0] - px, ici[1] - py) > 14 or self.m.echap():
+            if math.hypot(ici[0] - px, ici[1] - py) > 14:
+                return False
+            if self.m.echap():
                 self._reprise()
+        return True
 
     def _degager(self, px, py):
-        """Le point doit appartenir à l'appli, rien devant."""
-        # La petite fenêtre se pousse si elle couvre la cible.
-        for _ in range(12):
-            pid, proc = self.m.sous(px, py)
-            if "marexgen" not in proc.lower():
-                break
-            time.sleep(0.1)
-        if pid != self.s["pid"]:
-            self.m.activer(self.m.fenetres(self.s["pid"])[0]["id"])
-            pid, proc = self.m.sous(px, py)
-            if pid != self.s["pid"]:
-                raise Erreur("une autre fenêtre couvre cet endroit")
+        """Le point appartient à la fenêtre, rien devant."""
+        for essai in range(4):
+            for _ in range(12):  # la petite fenêtre se pousse si elle couvre la cible
+                bon, proc = self.m.sous(px, py, self.fen["id"])
+                if bon or "marexgen" not in proc.lower():
+                    break
+                time.sleep(0.1)
+            if bon:
+                return
+            if essai:
+                self._ceder(CALME)
+            self.m.activer(self.fen["id"])
+        raise Erreur("une autre fenêtre reste devant : demande à l'utilisateur de la pousser")
 
     def _pointer(self, e):
-        """Va sur l'élément et prouve qu'il est toujours là avant tout clic."""
-        x, y, l, h = e["r"]
-        px, py = x + min(l // 2, 260), y + h // 2
-        self._degager(px, py)
-        lu = {}
+        """Va sur l'élément et prouve qu'il est là avant tout clic. S'il a bougé
+        ou si l'utilisateur a pris la souris, on recommence."""
+        for _ in range(5):
+            x, y, l, h = e["r"]
+            px, py = x + min(l // 2, 260), y + h // 2
+            self._degager(px, py)
+            lu = {}
 
-        def relire():
-            try:
-                lu.update(self.m.relire(px, py) or {})
-            except Exception:
-                pass
-        fil = threading.Thread(target=relire, daemon=True)
-        fil.start()
-        self._aller(px, py)
-        fil.join(10)
-        noms = lu.get("noms") or []
-        noms = [noms] if isinstance(noms, str) else noms
-        if lu.get("motDePasse"):
-            raise Erreur("champ mot de passe : c'est à l'utilisateur de le remplir")
-        if not noms or (e["nom"] and not any(" ".join(str(n).split())[:90] == e["nom"] for n in noms)):
-            raise Erreur("l'écran a changé : refais « souris voir »")
-        if self._ordre().get("stop") or self.m.echap() or self.m.sous(px, py)[0] != self.s["pid"]:
-            self._reprise()
+            def relire():
+                try:
+                    lu.update(self.m.relire(px, py) or {})
+                except Exception:
+                    pass
+            fil = threading.Thread(target=relire, daemon=True)
+            fil.start()
+            arrive = self._aller(px, py)
+            fil.join(10)
+            self._ecouter()
+            if not arrive:
+                self._ceder(CALME)
+                continue
+            if lu.get("motDePasse"):
+                raise Erreur("champ mot de passe : c'est à l'utilisateur de le remplir")
+            noms = lu.get("noms") or []
+            noms = [noms] if isinstance(noms, str) else noms
+            if noms and (not e["nom"] or any(" ".join(str(n).split())[:90] == e["nom"] for n in noms)) \
+                    and self.m.sous(px, py, self.fen["id"])[0]:
+                return
+            # L'écran a changé : le même élément, à sa nouvelle place.
+            pareils = [n for n in self._lire() if (n["nom"], n["genre"]) == (e["nom"], e["genre"])]
+            if len(pareils) != 1:
+                break
+            e = pareils[0]
+        raise Erreur("l'élément n'est plus là : refais « souris voir »")
 
     def _apres(self, attente=0.45):
         """Nouvelle vue dans la même réponse : un aller-retour de moins."""
         time.sleep(attente)
-        return self._montrer(self._lire(self._verifier_fenetres()))
+        return self._montrer(self._lire())
 
     def _cliquer(self, e, double=False, droit=False):
-        self.dire(f'Je clique sur « {e["nom"] or "le champ"} »', [e["r"][0] + min(e["r"][2] // 2, 260),
-                                                                e["r"][1] + e["r"][3] // 2])
+        x, y, l, h = e["r"]
+        self.dire(f'Je clique sur « {e["nom"] or "le champ"} »', [x + min(l // 2, 260), y + h // 2])
         self._pointer(e)
-        self._noter(champ=e["genre"] in ("champ", "liste") and not droit, entree_libre=False)
+        self._noter(champ=e["genre"] in ("champ", "liste") and not droit, editeur=bool(e.get("editeur")),
+                    entree_libre=bool(e.get("editeur")))
         self.m.bouton(droit)
         if double:
             time.sleep(0.06)
@@ -658,120 +774,164 @@ class Souris:
                               for c in chemins):
             raise Erreur(f'ce fichier peut lancer un programme : « souris valider "{nom}" --double »')
 
-    def _clavier_ici(self):
-        if self.m.devant()[1] != self.s["pid"]:
-            raise Erreur("l'appli n'est plus devant : je n'écris pas ailleurs")
-
     def _taper(self, texte):
-        """Lettre par lettre. Rend (lettres tapées, message de l'utilisateur)."""
-        debut = time.time()
-        for k, (c, pause) in enumerate(zip(texte, rythme(texte))):
-            if k % 6 == 0:
-                o = self._ordre()
-                if o.get("stop") or self.m.echap():
-                    self._reprise()
-                if o.get("pause") or int(o.get("numero") or 0) > int(self.s.get("lu") or 0):
-                    # Il écrit dans la petite fenêtre : ses lettres et les
-                    # miennes ne doivent pas se mélanger.
-                    message = self._attendre_utilisateur()
-                    if message:
-                        return k, message
-                    self.m.activer(self.m.fenetres(self.s["pid"])[0]["id"])
-                self._clavier_ici()
-            self.m.caractere(c)
-            time.sleep(pause)
-        self.s["fin"] += time.time() - debut  # taper n'entame pas les 3 minutes
-        return len(texte), ""
-
-    def _ouvrir(self, nom):
-        """La fenêtre, ou l'appli lancée si elle n'est pas ouverte."""
+        """Lettre par lettre. Interrompu, il reprend à la lettre près ; ce qui
+        reste est noté pour que SAM sache où il en était."""
+        titre, editeur, k = self.fen["titre"], self.s.get("editeur"), 0
         try:
-            return self.b.fenetre_cible(nom)
-        except self.n.ChoixFenetres:
+            for k, (c, pause) in enumerate(zip(texte, rythme(texte))):
+                if self.m.echap() or (k % 6 == 0 and self._ecouter()):
+                    self._ceder(CALME)
+                if self._devant():
+                    if self._navigateur() and self._verifier_fenetre()["titre"] != titre:
+                        raise Erreur("la page a changé pendant la frappe")
+                    if editeur:
+                        self.m.fin_du_texte()
+                self.m.caractere(c, editeur)
+                time.sleep(pause)
+        except (Erreur, _Message):
+            self._noter(coupe={"deja": texte[:k][-80:], "reste": texte[k:]})
             raise
-        except Erreur:
-            lance = self.b.lancer(nom)
-            if lance.get("choix"):
-                raise Erreur("plusieurs applis : " + ", ".join(lance["choix"]))
-        fin = time.time() + 12
-        while True:
-            time.sleep(0.4)
+        self.s.pop("coupe", None)
+
+    def _ouvrir(self, nom, nouvelle):
+        """La fenêtre voulue ; l'appli est lancée si elle n'est pas ouverte."""
+        avant = {f["id"] for f in self.b._fenetres_brutes()}
+        if not nouvelle:
             try:
                 return self.b.fenetre_cible(nom)
             except self.n.ChoixFenetres:
                 raise
             except Erreur:
-                if time.time() > fin:
-                    raise Erreur("appli lancée, mais sa fenêtre n'apparaît pas : donne le titre exact")
+                pass
+        lance = self.b.lancer(nom)
+        if lance.get("choix"):
+            raise Erreur("plusieurs applis : " + ", ".join(lance["choix"]))
+        fin = time.time() + 12
+        while time.time() < fin:
+            time.sleep(0.3)
+            neuves = [f for f in self.b._fenetres_brutes()
+                      if f["id"] not in avant and "marexgen" not in f["processus"].lower()]
+            if neuves:
+                return neuves[0]
+        return self.b.fenetre_cible(nom)
 
     # ── commandes ──
     def demarrer(self, args):
+        nouvelle = "--nouvelle" in args
+        args = [a for a in args if a != "--nouvelle"]
         if len(args) != 2:
-            raise Erreur("souris demarrer <fenêtre> <but>")
-        but = self.n._valider_texte(args[1], 200)
+            raise Erreur("souris demarrer <appli|id> <but> [--nouvelle]")
+        nom, but = self.n._valider_nom(args[0], "fenêtre"), self.n._valider_texte(args[1], 200)
         self.m.preparer()
-        f = self._ouvrir(self.n._valider_nom(args[0], "fenêtre"))
-        refus = self.b.fenetre_est_interdite(f) or refus_appli(f["titre"], f["processus"])
-        if refus:
-            raise Erreur(refus)
-        self.s = {"prise": secrets.token_hex(8), "actif": True, "pid": self.m.pid(f["id"]), "but": but,
-                  "fenetre": f["titre"][:80], "fin": time.time() + DUREE_PRISE, "lu": 0, "cible": None}
+        maintenant = time.time()
+        accords = {p: a for p, a in (self.s.get("accords") or {}).items() if a.get("jusqua", 0) > maintenant}
+        connue = _appli_accordee(self.s, nom)
+        try:
+            f = self._ouvrir(nom, nouvelle)
+            fenetres = [f]
+        except self.n.ChoixFenetres as c:
+            f, fenetres = None, c.choix
+        processus = {_alias(x["processus"]) for x in fenetres}
+        # Nom déjà accordé = aucune question posée : la fenêtre doit être de l'appli
+        # accordée. Nom nouveau = l'utilisateur vient de dire oui à cette demande.
+        if connue and processus != {connue}:
+            raise Erreur("ce nom désigne aussi une autre appli : donne le titre exact de la fenêtre")
+        if f:
+            refus = self.b.fenetre_est_interdite(f) or refus_appli(f["titre"], f["processus"])
+            if refus:
+                raise Erreur(refus)
+        if len(processus) == 1:
+            p = next(iter(processus))
+            a = accords.setdefault(p, {"depuis": maintenant, "noms": []})
+            if not connue:
+                a["depuis"] = maintenant
+            a["jusqua"] = min(maintenant + DUREE_ACCORD, a["depuis"] + MAX_ACCORD)
+            a["noms"] = sorted({*a["noms"], _alias(nom), p, *(str(x["id"]) for x in fenetres)})[-60:]
+        if not f:
+            self.s["accords"] = accords
+            self._noter()
+            return {"choix": fenetres[:8], "consigne": "souris demarrer ID BUT, ou --nouvelle pour une fenêtre neuve"}
+        coupe = self.s.get("coupe") if self.s.get("proc") == _alias(f["processus"]) else None
+        self.s = {"prise": secrets.token_hex(8), "actif": True, "hwnd": f["id"], "pid": self.m.pid(f["id"]),
+                  "proc": _alias(f["processus"]), "accords": accords, "but": but, "fenetre": f["titre"][:80],
+                  "fin": accords[_alias(f["processus"])]["jusqua"], "lu": 0, "cible": None}
         self.dire(but)
+        self._verifier_fenetre()
         self.m.activer(f["id"])
-        vue = dict(self._montrer(self._lire(self._verifier_fenetres())), fenetre=f["titre"][:80])
+        elements = self._lire()
+        vue = dict(self._montrer(elements), fenetre=f["titre"][:80])
+        if any(e.get("editeur") for e in elements):
+            vue["ensuite"] = 'souris suite [["ecrire","ligne 1\\nligne 2\\n…"],["finir","C\'est écrit"]]'
+        if coupe:
+            vue["interrompu"] = dict(coupe, reste=coupe["reste"][:1500])
         self.dire("Je prépare la suite")
         return vue
 
     def executer(self, args):
+        try:
+            return self._executer(args)
+        except _Message as m:
+            res = {"fait": False, "message_utilisateur": str(m),
+                   "consigne": "il vient d'écrire ça : adapte-toi, puis continue ou finis"}
+            if self.s.get("coupe"):
+                res["interrompu"] = dict(self.s["coupe"], reste=self.s["coupe"]["reste"][:1500])
+            return res
+
+    def _executer(self, args):
         sous, reste = args[0].lower(), args[1:]
         if sous == "demarrer":
             return self.demarrer(reste)
-        self._exiger_prise(sous == "valider")
+        self._exiger_prise()
         if sous == "finir":
             self._fermer(" ".join(reste).strip() or "C'est fini")
             return {"fini": True}
         self.m.preparer()
         if sous == "suite":
             return self._suite(reste)
-        message = self._attendre_utilisateur()
-        if message:
-            return {"fait": False, "message_utilisateur": message,
-                    "consigne": "il vient d'écrire ça : adapte-toi, puis continue ou finis"}
-        fen = self._verifier_fenetres()
+        self._ceder()
+        self._verifier_fenetre()
         if sous == "voir":
             if reste and (len(reste) != 2 or reste[0] != "--cherche"):
                 raise Erreur("souris voir [--cherche MOT]")
             self.dire("Je regarde l'écran")
-            return self._montrer(self._lire(fen), reste[1] if reste else "")
+            return self._montrer(self._lire(), reste[1] if reste else "")
         if sous == "cliquer":
             options = {a for a in reste if a in ("--double", "--droit")}
             noms = [a for a in reste if a not in options]
             if len(noms) != 1 or len(options) > 1:
                 raise Erreur("souris cliquer <n|nom> [--double|--droit]")
             e = self._trouver(noms[0])
-            raison = raison_accord(e)
+            raison = raison_accord(e, self.fen["dialogue"])
             if raison and "--droit" not in options:
                 raise Erreur(f'{raison} : utilise « souris valider "{e["nom"]}" »')
-            if "--double" in options and self.n._nom_processus(fen[0]["processus"]) == "explorer":
-                self._verifier_fichier(fen[0]["id"], e["nom"])
+            if "--double" in options and self.n._nom_processus(self.fen["processus"]) == "explorer":
+                self._verifier_fichier(self.fen["id"], e["nom"])
             self._cliquer(e, "--double" in options, "--droit" in options)
             return self._apres()
         if sous == "valider":
             noms = [a for a in reste if a != "--double"]
             if len(noms) != 1:
-                raise Erreur("souris valider <nom exact> [--double]")
-            self._cliquer(self._trouver(noms[0], exact=True), "--double" in reste)
+                raise Erreur("souris valider <nom exact|Entrée> [--double]")
+            if noms[0].casefold() in ("entrée", "entree", "enter"):
+                self._devant()
+                self.dire("J'appuie sur Entrée")
+                self.m.touche("entree")
+            else:
+                self._cliquer(self._trouver(noms[0], exact=True), "--double" in reste)
             return self._apres(0.8)
         if sous == "ecrire":
-            return self._ecrire(reste, fen)
+            return self._ecrire(reste)
         if sous == "glisser":
-            return self._glisser(reste, fen)
+            return self._glisser(reste)
         if sous == "defiler":
             if len(reste) != 1 or reste[0] not in ("haut", "bas"):
                 raise Erreur("souris defiler haut|bas")
             self.dire("Je fais défiler la page")
-            if self.m.sous(*self.m.position())[0] != self.s["pid"]:
-                raise Erreur("place d'abord la souris dans l'appli (clique un élément)")
+            self._devant()
+            if not self.m.sous(*self.m.position(), self.fen["id"])[0]:
+                x, y, l, h = self.m.cadre(self.fen["id"])
+                self._aller(x + l // 2, y + h // 2)
             for _ in range(6):
                 self.m.molette(1 if reste[0] == "haut" else -1)
                 time.sleep(0.05)
@@ -780,8 +940,8 @@ class Souris:
             if len(reste) != 1 or reste[0] not in _VK:
                 raise Erreur("souris touche echap|entree")
             if reste[0] == "entree" and not self.s.get("entree_libre"):
-                raise Erreur("Entrée peut envoyer ou valider : clique le bouton, ou « souris valider »")
-            self._clavier_ici()
+                raise Erreur("ici Entrée peut envoyer : « souris valider Entrée »")
+            self._devant()
             self.m.touche(reste[0])
             return self._apres()
         raise Erreur("commande souris inconnue")
@@ -799,42 +959,46 @@ class Souris:
         res = {}
         for i, geste in enumerate(gestes, 1):
             try:
-                res = self.executer(geste)
+                res = self._executer(geste)
             except SourisReprise:
                 raise
             except Erreur as e:
                 raise Erreur(f"geste {i} ({geste[0]}) : {e}")
-            if res.get("message_utilisateur"):
-                return dict(res, gestes_faits=i - 1)
         return dict(res, gestes_faits=len(gestes))
 
-    def _glisser(self, reste, fen):
+    def _glisser(self, reste):
         try:
             cible, a, b = reste
             points = [tuple(float(v) for v in p.split(",")) for p in (a, b)]
             assert all(len(p) == 2 and 0 <= v <= 100 for p in points for v in p)
         except (ValueError, AssertionError):
             raise Erreur("souris glisser <n|nom|fenetre> X1,Y1 X2,Y2 (de 0 à 100)")
-        if self.n._nom_processus(fen[0]["processus"]) == "explorer":
+        if self.n._nom_processus(self.fen["processus"]) == "explorer":
             raise Erreur("glisser déplacerait des fichiers : refusé dans l'Explorateur")
         if cible == "fenetre":
-            x, y, l, h = self.m.cadre(fen[0]["id"])
+            x, y, l, h = self.m.cadre(self.fen["id"])
         else:
             x, y, l, h = self._trouver(cible)["r"]
         (x0, y0), (x1, y1) = [(round(x + l * px / 100), round(y + h * py / 100)) for px, py in points]
         self.dire("Je sélectionne", [x0, y0])
-        self._degager(x0, y0)
-        self._aller(x0, y0)
-        self.m.tenir(True)
-        try:
-            time.sleep(0.12)
-            self._aller(x1, y1)
-            time.sleep(0.1)
-        finally:
-            self.m.tenir(False)  # jamais un bouton laissé enfoncé
-        return self._apres(0.3)
+        for _ in range(4):
+            self._degager(x0, y0)
+            if not self._aller(x0, y0):
+                self._ceder(CALME)
+                continue
+            self.m.tenir(True)
+            try:
+                time.sleep(0.12)
+                arrive = self._aller(x1, y1)
+                time.sleep(0.1)
+            finally:
+                self.m.tenir(False)  # jamais un bouton laissé enfoncé
+            if arrive:
+                return self._apres(0.3)
+            self._ceder(CALME)
+        raise Erreur("la souris bouge sans arrêt : demande à l'utilisateur de la lâcher")
 
-    def _ecrire(self, reste, fen):
+    def _ecrire(self, reste):
         texte, dans, entree, i = None, None, False, 0
         while i < len(reste):
             if reste[i] == "--dans" and i + 1 < len(reste):
@@ -851,6 +1015,7 @@ class Souris:
         if dans is None and not self.s.get("champ"):
             # Un seul endroit où écrire (Bloc-notes, Word) : inutile de demander.
             champs = [e for e in self._elements() if e["genre"] == "champ"]
+            champs = [e for e in champs if e.get("editeur")] or champs
             if len(champs) != 1:
                 raise Erreur("dis où écrire : --dans <n|nom>")
             dans = str(champs[0]["n"])
@@ -858,28 +1023,26 @@ class Souris:
             e = self._trouver(dans)
             if e["genre"] not in ("champ", "liste"):
                 raise Erreur("ce n'est pas un champ où écrire")
-            libre = bool(_RECHERCHE.search(e["nom"]))
-            if self.n._nom_processus(fen[0]["processus"]) == "explorer" and re.search(r"adress|address", e["nom"], re.I):
+            libre = bool(_RECHERCHE.search(e["nom"])) and not e.get("editeur")
+            if self.n._nom_processus(self.fen["processus"]) == "explorer" \
+                    and re.search(r"adress|address", e["nom"], re.I):
                 raise Erreur("la barre d'adresse de l'Explorateur peut lancer un programme : ouvre le dossier autrement")
-            if entree and not libre:
-                raise Erreur("Entrée peut envoyer ou valider : écris sans --entree, puis « souris valider »")
+            if entree and not libre and not e.get("editeur"):
+                raise Erreur("ici Entrée peut envoyer : écris sans --entree, puis « souris valider Entrée »")
             self._cliquer(e)
-            self._noter(entree_libre=libre)
+            if libre:
+                self._noter(entree_libre=True)
             time.sleep(0.12)
             if libre:
                 self.m.tout_selectionner()
             else:
                 self.m.fin_du_texte()
         elif entree and not self.s.get("entree_libre"):
-            raise Erreur("Entrée peut envoyer ou valider : écris sans --entree, puis « souris valider »")
-        self._clavier_ici()
+            raise Erreur("ici Entrée peut envoyer : écris sans --entree, puis « souris valider Entrée »")
         self.dire("J'écris le texte")
-        tapees, message = self._taper(texte)
-        if message:
-            return {"fait": False, "tape": texte[:tapees][-60:], "message_utilisateur": message,
-                    "consigne": "il vient d'écrire ça pendant la frappe : adapte-toi, puis continue ou finis"}
+        self._taper(texte)
         if entree:
-            self._clavier_ici()
+            self._devant()
             self.m.touche("entree")
         return self._apres(0.9 if entree else 0.2)
 

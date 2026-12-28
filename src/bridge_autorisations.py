@@ -8,6 +8,7 @@ infaillible (obfuscation, indirection), le verrou couvre le code exécuté via
 """
 
 import ast
+import json
 import os
 import re
 import warnings
@@ -358,7 +359,6 @@ _RE_PC_SHELL = re.compile(
 _RE_SHELL_PC_INTERDIT = re.compile(r"[`$;&|<>()%^\r\n]")
 _NOMS_PYTHON = {"python", "pythonw", "python3", "python3w", "py",
                 "python.exe", "pythonw.exe", "python3.exe", "python3w.exe", "py.exe"}
-_RE_IMPORT_PC = {"subprocess", "sys", "os", "json", "time"}
 _FONCTIONS_PC = {"run", "call", "check_call", "check_output", "Popen"}
 _KWARGS_PC = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
 
@@ -392,78 +392,136 @@ def _verdict_pc_python(code):
     return all(outil_pc.classer_commande(m) == "B" for m in commandes)
 
 
+_MODULES_PC = {"subprocess", "sys", "os", "json", "time"}
+_FONCTIONS_LECTURE = {"print", "len", "str", "int", "sorted", "enumerate", "range", "list", "bool"}
+_METHODES_LECTURE = {"get", "lower", "upper", "casefold", "strip", "lstrip", "rstrip", "split", "splitlines",
+                     "startswith", "endswith", "join", "items", "values", "keys", "replace"}
+_NOEUDS_LECTURE = (
+    ast.Constant, ast.Name, ast.Load, ast.Store, ast.List, ast.Tuple, ast.Dict, ast.JoinedStr, ast.FormattedValue,
+    ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE,
+    ast.Gt, ast.GtE, ast.In, ast.NotIn, ast.Is, ast.IsNot, ast.IfExp, ast.Subscript, ast.Slice, ast.BinOp, ast.Add,
+    ast.For, ast.If, ast.Expr, ast.Assign, ast.Pass, ast.Continue, ast.Break, ast.ListComp, ast.GeneratorExp,
+    ast.comprehension, ast.keyword)
+
+
+def _lecture_seule(arbre):
+    """Code qui ne fait que lire et afficher un résultat déjà obtenu : aucun
+    module, aucune fonction hors liste, aucun nom réservé redéfini."""
+    pile = [arbre]
+    while pile:
+        n = pile.pop()
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name):
+                if f.id not in _FONCTIONS_LECTURE:
+                    return False
+                if f.id == "print" and n.keywords and any(k.arg not in ("sep", "end") for k in n.keywords):
+                    return False
+            elif isinstance(f, ast.Attribute):
+                if isinstance(f.value, ast.Name) and f.value.id in _MODULES_PC:
+                    if (f.value.id, f.attr) not in (("json", "loads"), ("json", "dumps")):
+                        return False
+                elif f.attr not in _METHODES_LECTURE:
+                    return False
+                else:
+                    pile.append(f.value)
+            else:
+                return False
+            pile += [*n.args, *n.keywords]
+        elif isinstance(n, ast.Attribute):
+            if n.attr not in ("stdout", "stderr", "returncode"):
+                return False
+            pile.append(n.value)
+        elif isinstance(n, _NOEUDS_LECTURE):
+            if isinstance(n, ast.Name) and (n.id in _MODULES_PC or isinstance(n.ctx, ast.Store)
+                                            and n.id in _FONCTIONS_LECTURE):
+                return False
+            pile += list(ast.iter_child_nodes(n))
+        else:
+            return False
+    return True
+
+
+def _litteral(n, valeurs):
+    """Valeur connue sans rien exécuter (textes, listes, json.dumps d'une
+    liste) ; ValueError sinon."""
+    if isinstance(n, ast.Constant):
+        return n.value
+    if isinstance(n, ast.Name) and n.id in valeurs:
+        return valeurs[n.id]
+    if isinstance(n, (ast.List, ast.Tuple)):
+        return [_litteral(e, valeurs) for e in n.elts]
+    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+        a, b = _litteral(n.left, valeurs), _litteral(n.right, valeurs)
+        if type(a) is type(b) and isinstance(a, (str, list)):
+            return a + b
+    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.args:
+        f = n.func
+        if f.attr == "dumps" and isinstance(f.value, ast.Name) and f.value.id == "json" and len(n.args) == 1 \
+                and all(k.arg == "ensure_ascii" for k in n.keywords):
+            return json.dumps(_litteral(n.args[0], valeurs), ensure_ascii=False)
+        if f.attr == "join" and len(n.args) == 1 and not n.keywords:
+            sep, morceaux = _litteral(f.value, valeurs), _litteral(n.args[0], valeurs)
+            if isinstance(sep, str) and isinstance(morceaux, list) and all(isinstance(m, str) for m in morceaux):
+                return sep.join(morceaux)
+    raise ValueError("pas un littéral")
+
+
 def _commandes_pc(code):
     """Mots de chaque commande pc.py si le bloc ne fait QUE les lancer et
-    afficher leur résultat ; None sinon."""
+    lire leur résultat ; None sinon."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             arbre = ast.parse(code)
     except (SyntaxError, ValueError):
         return None
-    chemins, resultats, commandes = set(), set(), []
+    chemins, valeurs, commandes = set(), {}, []
 
-    def appel_pc(noeud):
-        mots = _appel_pc_mots(noeud, chemins) if isinstance(noeud, ast.Call) else None
-        if mots:
-            commandes.append(mots)
-        return bool(mots)
-
-    def attribut(noeud, noms):
-        """r.stdout ou subprocess.run([…]).stdout, avec ou sans .strip()."""
-        if isinstance(noeud, ast.Call) and not noeud.args and not noeud.keywords \
-                and isinstance(noeud.func, ast.Attribute) and noeud.func.attr == "strip":
-            noeud = noeud.func.value
-        if not isinstance(noeud, ast.Attribute) or noeud.attr not in noms:
-            return False
-        base = noeud.value
-        return base.id in resultats if isinstance(base, ast.Name) else appel_pc(base)
-
-    def affichable(noeud):
-        if isinstance(noeud, ast.Constant):
-            return True
-        if isinstance(noeud, ast.BoolOp) and isinstance(noeud.op, ast.Or):
-            return all(attribut(v, ("stdout", "stderr")) or isinstance(v, ast.Constant) for v in noeud.values)
-        if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) and noeud.func.attr == "loads" \
-                and isinstance(noeud.func.value, ast.Name) and noeud.func.value.id == "json":
-            return len(noeud.args) == 1 and not noeud.keywords and attribut(noeud.args[0], ("stdout",))
-        return attribut(noeud, ("stdout", "stderr", "returncode"))
+    class Remplacer(ast.NodeTransformer):
+        """Retire les appels pc.py valides ; le reste doit être de la lecture."""
+        def visit_Call(self, n):
+            mots = _appel_pc_mots(n, chemins, valeurs)
+            if mots:
+                commandes.append(mots)
+                return ast.copy_location(ast.Name("_resultat_pc", ast.Load()), n)
+            return self.generic_visit(n)
 
     for stmt in arbre.body:
         if isinstance(stmt, ast.Import):
-            if any(a.name not in _RE_IMPORT_PC or a.asname for a in stmt.names):
+            if any(a.name not in _MODULES_PC or a.asname for a in stmt.names):
                 return None
-        elif isinstance(stmt, ast.Assign):
-            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
-                return None
-            nom = stmt.targets[0].id
-            # Un nom utilisé par la forme ne change jamais de sens en route.
-            if nom in chemins or nom in ("subprocess", "sys", "json", "time", "os", "print"):
-                return None
-            if _chemin_pc_valide(stmt.value):
-                if nom in resultats:
-                    return None
-                chemins.add(nom)
-            elif appel_pc(stmt.value):
-                resultats.add(nom)
-            else:
-                return None
-        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
             continue
-        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
-            appel, f = stmt.value, stmt.value.func
-            if isinstance(f, ast.Name) and f.id == "print":
-                if appel.keywords or not all(affichable(a) for a in appel.args):
-                    return None
-            elif isinstance(f, ast.Attribute) and f.attr == "sleep" and isinstance(f.value, ast.Name) \
-                    and f.value.id == "time" and len(appel.args) == 1 and not appel.keywords \
-                    and isinstance(appel.args[0], ast.Constant) \
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) \
+                and isinstance(stmt.value.func, ast.Attribute) and stmt.value.func.attr == "sleep":
+            appel = stmt.value
+            if isinstance(appel.func.value, ast.Name) and appel.func.value.id == "time" and len(appel.args) == 1 \
+                    and not appel.keywords and isinstance(appel.args[0], ast.Constant) \
                     and type(appel.args[0].value) in (int, float) and 0 <= appel.args[0].value <= 10:
                 continue
-            elif not appel_pc(appel):
-                return None
-        else:
             return None
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) \
+                and _chemin_pc_valide(stmt.value) and stmt.targets[0].id not in _MODULES_PC | _FONCTIONS_LECTURE:
+            chemins.add(stmt.targets[0].id)
+            valeurs.pop(stmt.targets[0].id, None)
+            continue
+        # Une commande répétée par une boucle ou soumise à une condition n'est
+        # plus « la » commande lue ici : question.
+        boucle = isinstance(stmt, (ast.For, ast.If))
+        avant = len(commandes)
+        stmt = Remplacer().visit(stmt)
+        if boucle and len(commandes) != avant or not _lecture_seule(stmt):
+            return None
+        touches = {n.id for n in ast.walk(stmt) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
+        if touches & chemins:
+            return None
+        for nom in touches:
+            valeurs.pop(nom, None)
+        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            try:
+                valeurs[stmt.targets[0].id] = _litteral(stmt.value, valeurs)
+            except ValueError:
+                pass
     return commandes or None
 
 
@@ -473,9 +531,11 @@ def phrase_souris(code):
     commandes = _commandes_pc(code) or []
     if len(commandes) != 1 or commandes[0][0].lower() != "souris":
         return ""
-    mots = commandes[0][1:]
+    mots = [m for m in commandes[0][1:] if m != "--nouvelle"]
     if len(mots) == 3 and mots[0] == "demarrer":
-        return f"Je prends ta souris dans « {mots[1]} » (3 minutes au plus) pour : {mots[2]}"
+        return f"Je prends ta souris dans « {mots[1]} » pour : {mots[2]}"
+    if mots == ["valider", "Entrée"]:
+        return "J'appuie sur Entrée ?"
     if mots[:1] == ["valider"] and len(mots) == 2 + ("--double" in mots):
         return f"Je clique sur « {next(m for m in mots[1:] if m != '--double')} » ?"
     return ""
@@ -487,6 +547,11 @@ def geste_souris(code):
         code = f"PC = {_OUTIL_PC_REEL!r}\n{code}"
     commandes = _commandes_pc(code) or []
     return bool(commandes) and all(m[0].lower() == "souris" for m in commandes)
+
+
+def commande_pc(code):
+    """Bloc fait seulement de commandes pc.py."""
+    return bool(_commandes_pc(code))
 
 
 _RE_SOURIS_FORT = re.compile(
@@ -528,7 +593,7 @@ def _commande_pc_cachee(code):
     return False
 
 
-def _appel_pc_mots(appel, chemins):
+def _appel_pc_mots(appel, chemins, valeurs):
     """Mots de la commande, None si l'appel n'a pas la forme exacte."""
     if not isinstance(appel.func, ast.Attribute) or appel.func.attr not in _FONCTIONS_PC \
             or not isinstance(appel.func.value, ast.Name) or appel.func.value.id != "subprocess":
@@ -560,9 +625,13 @@ def _appel_pc_mots(appel, chemins):
         return None
     mots = []
     for e in liste.elts[2:]:
-        if not isinstance(e, ast.Constant) or not isinstance(e.value, str):
+        try:
+            mot = _litteral(e, valeurs)
+        except ValueError:
             return None
-        mots.append(e.value)
+        if not isinstance(mot, str):
+            return None
+        mots.append(mot)
     return mots or None
 
 

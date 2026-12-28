@@ -91,8 +91,8 @@ func TestSourisMessageNonLuPartEnFinDeTour(t *testing.T) {
 	etat(map[string]any{"prise": "a", "actif": true, "etape": "x"})
 	app.SourisMessage("et après ?")
 	app.distribuer(map[string]any{"name": "tour_fin"})
-	if !ordreLu(t, app).Stop {
-		t.Fatal("la prise doit finir avec la demande")
+	if ordreLu(t, app).Stop || app.souris.etat.Actif {
+		t.Fatal("la carte se ferme, l'accord reste")
 	}
 	for i := 0; i < 100 && nombreCommandes(pont) == 0; i++ {
 		time.Sleep(5 * time.Millisecond)

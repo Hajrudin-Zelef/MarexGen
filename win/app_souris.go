@@ -60,10 +60,8 @@ func nouveauSuiviSouris(app *App, montrer func()) *suiviSouris {
 }
 
 func (s *suiviSouris) Demarrer(stop <-chan struct{}) {
-	// Une prise laissée par un arrêt brutal ne doit pas rouvrir la carte.
-	if info, err := os.Stat(s.fichier("souris.json")); err == nil {
-		s.vu = info.ModTime()
-	}
+	// Ni prise ni accord d'une séance précédente.
+	_ = os.Remove(s.fichier("souris.json"))
 	go func() {
 		horloge := time.NewTicker(cadenceSouris)
 		defer horloge.Stop()
@@ -182,7 +180,8 @@ func (s *suiviSouris) ecrireOrdre() {
 	}
 }
 
-// finDeTour : l'accord valait pour cette demande, la prise s'arrête avec elle.
+// finDeTour : la carte se ferme. L'accord, lui, vaut pour la suite de la
+// conversation dans cette appli (30 minutes, tenu par souris.py).
 func (s *suiviSouris) finDeTour() {
 	if s == nil {
 		return
@@ -190,25 +189,29 @@ func (s *suiviSouris) finDeTour() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.etat.Actif {
-		s.ordre.Stop = true
-		s.ecrireOrdre()
 		s.terminer("C'est fini", time.Now())
 	}
 }
 
-// SourisStop : bouton Stop de la carte. Coupe la souris ET le tour.
-func (a *App) SourisStop() {
-	if s := a.souris; s != nil {
-		s.mu.Lock()
-		if s.etat.Actif {
-			s.ordre.Stop, s.ordre.Message = true, ""
-			s.ecrireOrdre()
-			s.terminer("Je te rends la souris", time.Now())
-		}
-		s.mu.Unlock()
+// arreter : Stop, d'où qu'il vienne. La souris s'arrête et l'accord tombe.
+func (s *suiviSouris) arreter() {
+	if s == nil {
+		return
 	}
-	a.Arreter()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.etat.Prise == "" || s.ordre.Stop {
+		return
+	}
+	s.ordre.Stop, s.ordre.Message = true, ""
+	s.ecrireOrdre()
+	if s.etat.Actif {
+		s.terminer("Je te rends la souris", time.Now())
+	}
 }
+
+// SourisStop : bouton Stop de la carte. Coupe la souris ET le tour.
+func (a *App) SourisStop() { a.Arreter() }
 
 // SourisPause : il écrit dans la carte, SAM attend.
 func (a *App) SourisPause(pause bool) {

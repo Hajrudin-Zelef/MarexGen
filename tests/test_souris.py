@@ -27,10 +27,17 @@ class Main:
         self.pos = (x, y) if not self.gene else (x + self.gene, y)
     def echap(self): return False
     def pid(self, h): return 7
-    def sous(self, x, y): return self.dessus, self.proc
-    def devant(self): return 1, 7
+    perdu = 0  # nombre de lettres après lesquelles une autre fenêtre passe devant
+    def inactif(self): return 99
+    def sous(self, x, y, h): return self.dessus == 7, self.proc
+    def devant(self, h): return not (self.perdu and len(self.actions) >= self.perdu)
+    def cible(self, h, pid): return dict(self.fenetres(7)[0], dialogue=self.dialogue)
+    dialogue = False
     def fenetres(self, pid): return [{"id": "1", "titre": self.titre, "processus": self.proc}]
-    def activer(self, h): pass
+    def activer(self, h):
+        self.actions.append(("devant", h)) if self.perdu else None
+        self.perdu = 0
+        return True
     def bouton(self, droit=False): self.actions.append(("clic", self.pos))
     def molette(self, n): self.actions.append(("molette", n))
     def touche(self, n): self.actions.append(("touche", n))
@@ -39,7 +46,7 @@ class Main:
     def preparer(self): pass
     def cadre(self, h): return 0, 0, 1000, 800
     def tenir(self, b): self.actions.append(("tenir" if b else "lacher", self.pos))
-    def caractere(self, c): self.actions.append(("car", c))
+    def caractere(self, c, editeur=False): self.actions.append(("car", c))
     def chemins(self, h, nom): return ["C:\\x\\setup.exe|fichier"]
     def lire(self, h):
         return {"motDePasse": self.mdp, "champs": 1, "adresse": self.adresse, "elements": self.elements}
@@ -52,6 +59,8 @@ class Main:
 class Faux(pc.Backend):
     main = None
     fermee = False
+    neuve = None
+    def _fenetres_brutes(self): return [] if self.fermee else self.main.fenetres(7)
     def fenetre_cible(self, c=None):
         if self.fermee:
             raise pc.ErreurPC("fenêtre introuvable")
@@ -66,7 +75,6 @@ class Faux(pc.Backend):
 def poste(monkeypatch, tmp_path):
     monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
     monkeypatch.setattr(souris.time, "sleep", lambda s: None)
-    monkeypatch.setattr(souris.Souris, "_attendre_calme", lambda self, debut: None)
     m, b = Main(), Faux()
     b.main = m
     def faire(*mots): return souris.executer(list(mots), b, pc, main=m)
@@ -93,11 +101,13 @@ def test_clic_apres_accord_et_bouton_sensible_a_part(poste):
     assert len(poste.main.actions) == 1
     poste("valider", "Envoyer")
     assert poste.main.actions[-1] == ("clic", (340, 415))
+    with pytest.raises(pc.Erreur, match="Entrée"):
+        poste("touche", "entree")
+    poste("valider", "Entrée")
+    assert poste.main.actions[-1] == ("touche", "entree")
     poste("finir", "C'est prêt")
     etat = json.loads((poste.dossier / "souris.json").read_text("utf-8"))
     assert etat["actif"] is False and etat["etape"] == "C'est prêt"
-    with pytest.raises(pc.Erreur):
-        poste("cliquer", "1")
 
 
 def test_ecrire_et_entree(poste):
@@ -113,32 +123,67 @@ def test_ecrire_et_entree(poste):
     assert len(poste.main.actions) == avant
 
 
-def test_utilisateur_garde_la_main(poste):
+def test_message_lu_une_fois(poste):
     poste("demarrer", "Notes", "Test")
     prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
-    ordre = poste.dossier / "souris-ordre.json"
-    ordre.write_text(json.dumps({"prise": prise, "message": "plutôt l'autre", "numero": 1}), "utf-8")
+    (poste.dossier / "souris-ordre.json").write_text(
+        json.dumps({"prise": prise, "message": "plutôt l'autre", "numero": 1}), "utf-8")
     assert poste("cliquer", "1")["message_utilisateur"] == "plutôt l'autre"
     assert not poste.main.actions
-    poste("cliquer", "1")  # lu une seule fois
-    poste.main.gene = 40
-    poste.main.pos = (900, 700)
-    with pytest.raises(souris.SourisReprise):
-        poste("cliquer", "3")
+    poste("cliquer", "1")
     assert len(poste.main.actions) == 1
+
+
+def test_souris_bousculee_puis_reprise(poste):
+    poste("demarrer", "Notes", "Test")
+    vrai, coups = poste.main.placer, []
+    def bouscule(x, y):
+        coups.append(1)
+        vrai(x + (60 if len(coups) == 3 else 0), y)
+    poste.main.placer = bouscule
+    poste("cliquer", "1")
+    assert poste.main.actions == [("clic", (40, 20))]
+
+
+def test_autre_fenetre_devant_la_frappe_reprend_a_la_lettre(poste):
+    poste("demarrer", "Notes", "Test")
+    poste.main.perdu = 6
+    poste("ecrire", "bonjour tout le monde", "--dans", "4")
+    assert ("devant", "1") in poste.main.actions
+    assert "".join(a[1] for a in poste.main.actions if a[0] == "car") == "bonjour tout le monde"
+
+
+def test_accord_une_fois_par_appli(poste, monkeypatch):
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"
+    poste("demarrer", "Notes", "Test")
+    poste("finir", "ok")
+    assert pc.classer_commande(["souris", "demarrer", "notes", "suite"]) == "B"
+    assert pc.classer_commande(["souris", "demarrer", "Word", "x"]) == "C"
+    poste("cliquer", "1")  # la prise se rouvre seule
+    poste.main.proc = "word.exe"  # le même nom désigne maintenant une autre appli
+    with pytest.raises(pc.Erreur, match="autre appli"):
+        poste("demarrer", "Notes", "x")
+    poste.main.proc = "notes.exe"
+    vrai = souris.time.time
+    monkeypatch.setattr(souris.time, "time", lambda: vrai() + 1900)
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"
+    with pytest.raises(pc.Erreur, match="demarrer"):
+        poste("cliquer", "1")
 
 
 def test_stop(poste):
     poste("demarrer", "Notes", "Test")
     prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
     (poste.dossier / "souris-ordre.json").write_text(json.dumps({"prise": prise, "stop": True}), "utf-8")
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"  # avant même un geste
     with pytest.raises(souris.SourisReprise):
         poste("cliquer", "1")
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"  # l'accord tombe
 
 
 @pytest.mark.parametrize("changer", [
     lambda m: setattr(m, "titre", "Ma banque"), lambda m: setattr(m, "mdp", True),
-    lambda m: setattr(m, "adresse", "https://www.paypal.com/x"), lambda m: setattr(m, "sous_noms", ["Supprimer"]),
+    lambda m: m.__dict__.update(adresse="https://www.paypal.com/x", proc="chrome.exe"), lambda m: setattr(m, "sous_noms", ["Supprimer"]),
     lambda m: setattr(m, "dessus", 99), lambda m: setattr(m, "proc", "powershell.exe"),
 ])
 def test_refus_sans_clic(poste, changer):
@@ -246,14 +291,17 @@ def test_message_pendant_la_frappe(poste):
     poste("demarrer", "Notes", "Test")
     prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
     origine = poste.main.caractere
-    def caractere(c):
+    def caractere(c, editeur=False):
         origine(c)
         if len(poste.main.actions) == 5:
             (poste.dossier / "souris-ordre.json").write_text(
                 json.dumps({"prise": prise, "message": "stop, en anglais", "numero": 1}), "utf-8")
     poste.main.caractere = caractere
     r = poste("ecrire", "bonjour tout le monde", "--dans", "4")
-    assert r["message_utilisateur"] == "stop, en anglais" and "bonjou".startswith(r["tape"])
+    assert r["message_utilisateur"] == "stop, en anglais"
+    i = r["interrompu"]
+    assert i["deja"] + i["reste"] == "bonjour tout le monde" and i["deja"]
+    assert poste("demarrer", "Notes", "suite")["interrompu"]["reste"] == i["reste"]
 
 
 def test_quand_agir_a_la_souris():
@@ -261,3 +309,44 @@ def test_quand_agir_a_la_souris():
     assert ba.demande_souris("écris-moi un proverbe de 50 lignes", recente=True)
     assert not ba.demande_souris("écris-moi un proverbe de 50 lignes")
     assert not ba.demande_souris("prix d'une souris Logitech", recente=True)
+
+
+def test_oui_n_engage_que_dans_un_dialogue(poste):
+    poste.main.elements = [["Button", "OK", 10, 10, 60, 20]]
+    poste("demarrer", "Notes", "Test")
+    poste("cliquer", "OK")
+    poste.main.dialogue = True
+    with pytest.raises(pc.Erreur, match="valider"):
+        poste("cliquer", "OK")
+
+
+FIN_APPEL = '], capture_output=True, text=True, encoding="utf-8")'
+LISTER = 'out = subprocess.run([sys.executable, PC, "fenetres", "lister"' + FIN_APPEL + '.stdout\n'
+
+
+@pytest.mark.parametrize("corps", [  # blocs réellement écrits par SAM
+    LISTER + 'for f in json.loads(out).get("fenetres", []):\n'
+    '    if "notepad" in f["processus"].lower() and "sans titre" in f["titre"].lower():\n'
+    '        print(f["id"], "|", f["titre"], "| reduite:", f["reduite"])',
+    'texte = "La patience est un arbre. - Un seul doigt ne lave pas le visage."\n'
+    'print(subprocess.run([sys.executable, PC, "souris", "ecrire", texte, "--dans", "1"' + FIN_APPEL + '.stdout)',
+    'gestes = [["ecrire", "Un\\nDeux"], ["finir", "ok"]]\n'
+    'r = subprocess.run([sys.executable, PC, "souris", "suite", json.dumps(gestes, ensure_ascii=False)' + FIN_APPEL
+    + '\nprint(r.stdout or r.stderr)',
+    'lignes = ["a", "b"]\ntexte = "\\n".join(lignes)\n'
+    'print(subprocess.run([sys.executable, PC, "souris", "suite", json.dumps([["ecrire", texte]])' + FIN_APPEL + '.stdout)',
+])
+def test_blocs_de_sam_sans_question(corps):
+    code = TETE.replace("sys, time", "sys, json") + corps
+    assert ba.analyser_action_sensible(code) == ("", "") and not ba.semble_ecriture(code, "python")
+
+
+@pytest.mark.parametrize("corps", [
+    LISTER + "os.replace('a', 'b')", LISTER + "print(out, file=open('x', 'w'))",
+    LISTER + "for f in [1]:\n    " + CLIC, LISTER + "print(sys.modules)", LISTER + "len = 3",
+    'mot = "voir"\nfor mot in ["valider"]:\n    pass\n' + APPEL.replace('{}', 'mot, "Envoyer"'),
+    'mot = "valider"\n' + APPEL.replace('{}', 'mot, "Envoyer"'),
+    'nom = input()\n' + APPEL.replace('{}', '"cliquer", nom'), LISTER + "().__class__",
+])
+def test_variables_sans_breche(corps):
+    assert ba.analyser_action_sensible(TETE.replace("sys, time", "sys, json, os") + corps)[0]
