@@ -35,6 +35,7 @@ import (
 
 	"marexgen/win/bridge"
 	"marexgen/win/chemins"
+	"marexgen/win/outils"
 	"marexgen/win/systeme"
 )
 
@@ -133,6 +134,7 @@ func main() {
 		"démarrer caché dans la zone de notification (démarrage automatique Windows)")
 	flag.Parse()
 
+	outils.CompleterPath() // avant le pont, qui hérite du PATH
 	pont := bridge.NouveauPont(cmdPython, travailDir)
 	// Le stdout du pont est une pipe : sans cette variable, Python peut y
 	// écrire dans la codepage locale (surtout sous Windows). Le protocole est

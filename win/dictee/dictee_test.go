@@ -159,3 +159,39 @@ func TestArreterErreurPropagee(t *testing.T) {
 		t.Fatal("échec réel : erreur attendue")
 	}
 }
+
+// Lot 19-2 : Hex hors PATH mais dans l'état partagé (installé par
+// MarexGen-Tools) est reconnu et lancé par son chemin complet ;
+// le PATH reste prioritaire.
+func TestHexDepuisEtatPartage(t *testing.T) {
+	var journal []string
+	d := &Dictee{
+		Chercher:   func(string) (string, error) { return "", errors.New("absent") },
+		EtatChemin: func() string { return `C:\Program Files\Hex\hex.exe` },
+		Executer: fauxExecuter(map[string]appel{
+			`C:\Program Files\Hex\hex.exe dictation start`: {sortie: "recording"},
+		}, &journal),
+	}
+	if !d.Disponible() {
+		t.Fatal("Hex dans l'état partagé doit être disponible")
+	}
+	if err := d.Demarrer(); err != nil {
+		t.Fatalf("démarrage : %v", err)
+	}
+	if len(journal) != 1 ||
+		journal[0] != `C:\Program Files\Hex\hex.exe dictation start` {
+		t.Fatalf("chemin complet attendu : %v", journal)
+	}
+	// PATH d'abord : l'état n'est pas consulté pour le chemin lancé.
+	d.Chercher = func(string) (string, error) { return "hex", nil }
+	d.Executer = fauxExecuter(map[string]appel{
+		"hex dictation start": {sortie: "recording"},
+	}, &journal)
+	journal = nil
+	if err := d.Demarrer(); err != nil {
+		t.Fatalf("démarrage PATH : %v", err)
+	}
+	if len(journal) != 1 || journal[0] != "hex dictation start" {
+		t.Fatalf("PATH prioritaire : %v", journal)
+	}
+}

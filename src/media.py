@@ -33,6 +33,7 @@ from pathlib import Path
 
 import contenu_interdit
 import fichiers
+import outils
 from fichiers import Erreur
 
 EXT_VIDEO = {"mp4", "m4v", "webm", "mov", "mkv", "avi", "wmv"}
@@ -316,7 +317,9 @@ def _program_files(*relatifs):
     return None
 
 
-def chemin_vlc():
+def _vlc_actuel():
+    """Façon actuelle de trouver VLC (registre, Program Files, PATH),
+    inchangée et prioritaire : outils.chemin l'essaie en premier."""
     if os.name == "nt":
         install = _registre_windows(r"SOFTWARE\VideoLAN\VLC", "InstallDir")
         if install:
@@ -337,7 +340,8 @@ def chemin_vlc():
     return shutil.which("vlc")
 
 
-def chemin_mpc():
+def _mpc_actuel():
+    """Façon actuelle de trouver MPC-HC/BE, inchangée et prioritaire."""
     if os.name == "nt":
         for cle in (r"SOFTWARE\MPC-HC\MPC-HC", r"SOFTWARE\WOW6432Node\MPC-HC\MPC-HC",
                     r"SOFTWARE\MPC-BE\MPC-BE", r"SOFTWARE\WOW6432Node\MPC-BE\MPC-BE"):
@@ -359,6 +363,16 @@ def chemin_mpc():
         if trouve:
             return trouve
     return None
+
+
+def chemin_vlc():
+    # Lot 19-2 : façon actuelle d'abord (_vlc_actuel), puis l'état
+    # partagé et les dossiers Outils (outils.py, lecture seule).
+    return outils.chemin("vlc")
+
+
+def chemin_mpc():
+    return outils.chemin("mpc-hc")
 
 
 # ── VLC : état, lancement, HTTP ─────────────────────────────────────────────

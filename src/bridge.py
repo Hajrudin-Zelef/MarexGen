@@ -117,12 +117,21 @@ CONSIGNE_CODE_A_MONTRER = (
     "seulement à ce que TU exécutes ici, avec sa ligne # Étape.")
 
 # Lot 19-1 : l'utilisateur ne connaît pas forcément l'informatique.
+# Lot 19-2 : outil externe manquant → phrase + carte bouton vers
+# Paramètres > Outils ; SAM ne lance ni n'écrit rien pour les outils.
 CONSIGNE_MOTS_SIMPLES = (
     "MOTS SIMPLES : ne cite jamais tes outils internes (noms de scripts en .py, "
     "bloc, pont, subprocess, commande d'appairage) sauf si on te les demande. "
     "Une étape rate : corrige et recommence toi-même, sans demander « je "
     "relance ? » ; après 3 échecs, dis en une phrase simple ce qui bloque et "
-    "quoi faire. Un outil manque : « Il manque <nom>, qui sert à <usage> ».")
+    "quoi faire. Un outil externe manque (Hex, Browse, VLC, Filee, ffmpeg, "
+    "MPC-HC, Wordcraft, Gridcraft, Pdfcraft) : dis « Il manque <nom>, qui "
+    "sert à <usage> », puis une ligne seule "
+    ":::carte {\"type\":\"outil-manquant\",\"outil\":\"<id>\"} ::: avec l'id "
+    "(hex, browse, vlc, filee, ffmpeg, mpc-hc, wordcraft, gridcraft, "
+    "pdfcraft) : l'appli affiche un bouton vers Paramètres > Outils. "
+    "Tu ne lances jamais l'outil d'installation des outils, tu n'écris "
+    "jamais leur état, tu ne télécharges rien.")
 
 # Lot 16A B3 : format de réponse lisible, une ligne, tous les modes.
 # Lot 16d-bis : même plan que Copilot (demande du 2026-12-25).
@@ -179,6 +188,7 @@ from bridge_settings import Parametres
 from bridge_taches import Taches
 import bridge_resume
 import corpus
+import outils
 from fichiers import contient_carte_voix, extraire_chemins_cartes
 from rappels import Rappels
 
@@ -3404,11 +3414,14 @@ class Pont:
                 "disponibilité), cherche avec web.py avant de répondre et "
                 "donne la date de la source si elle est connue.")
         elif self.parametres.get("web_defaut", True):
+            # Lot 19-2 : sans clé de recherche, pas d'essai en boucle —
+            # la consigne RECHERCHE WEB SANS CLÉ dit la phrase + bouton.
             lignes.append(
-                "FRAÎCHEUR : tes connaissances s'arrêtent avant cette date. "
-                "Pour ce qui change vite (prix, versions, actualité, "
-                "disponibilité), cherche avec le navigateur avant de "
-                "répondre et donne la date de la source si elle est connue.")
+                "FRAÎCHEUR : tes connaissances s'arrêtent avant cette date ; "
+                "pour ce qui change vite (prix, versions, actualité, "
+                "disponibilité), tu ne peux pas chercher faute de clé de "
+                "recherche : dis-le tout de suite (consigne RECHERCHE WEB "
+                "SANS CLÉ), sans enchaîner des essais.")
         else:
             lignes.append(
                 "FRAÎCHEUR : tes connaissances s'arrêtent avant cette date ; "
@@ -3521,16 +3534,38 @@ class Pont:
         else:
             lignes.append("RECHERCHE WEB : désactivée pour ce tour — "
                           "n'ouvre pas Chromium, reste sur ce qui est local.")
+        if self.parametres.get("web_defaut", True) \
+                and not self.web_rapide_actif():
+            # Lot 19-2 (correction PC neuf) : sans clé de recherche,
+            # SAM le dit tout de suite, une phrase + bouton, sans
+            # enchaîner des essais voués à échouer.
+            lignes.append(
+                "RECHERCHE WEB SANS CLÉ : aucune clé de recherche n'est "
+                "configurée, tu ne peux pas chercher sur internet. On te "
+                "demande de chercher, vérifier ou trouver une info en "
+                "ligne : dis tout de suite, en une seule phrase, « Je ne "
+                "peux pas chercher sur internet : il manque la clé de "
+                "recherche. », puis une ligne seule "
+                ":::carte {\"type\":\"recherche-sans-cle\"} ::: (bouton "
+                "vers Paramètres > Recherche web). N'essaie pas la "
+                "recherche rapide, n'enchaîne aucun essai, n'invente pas "
+                "le résultat.")
         if self.parametres.get("web_defaut", True):
             nav = self.parametres.get("navigateur", "chromium")
             if nav not in navigateurs_disponibles():
                 nav = "chromium"  # M3 : choix indisponible → repli embarqué
+            # Lot 19-2 : Browse cherché par outils.py (PATH, état
+            # partagé, dossiers Outils) ; hors PATH, chemin complet
+            # dans les commandes des consignes.
+            outils.completer_path()
+            chemin_browse = outils.chemin("browse")
             lignes.extend(consignes_browse_navigateur(
                 navigateur=nav,
                 web_defaut=True,
-                browse={"installe": shutil.which("browse") is not None,
+                browse={"installe": chemin_browse is not None,
                         "relais": False, "navigateurs": []},
-                page_sans_fenetre=self.page_sans_fenetre_actif()))
+                page_sans_fenetre=self.page_sans_fenetre_actif(),
+                chemin_browse=chemin_browse))
         lignes.extend(self.consignes_systeme())
         lignes.extend(self.consignes_corpus_externe())
         lignes.extend(self.consignes_corpus())
@@ -4318,6 +4353,11 @@ def main():
         logging.basicConfig(stream=sys.stderr, level=logging.WARNING, force=True)
     except Exception:      # noqa
         pass
+
+    try:
+        outils.completer_path()     # avant le noyau, qui hérite du PATH
+    except Exception:      # noqa
+        logging.exception("dossiers des outils")
 
     verrou = threading.Lock()
 

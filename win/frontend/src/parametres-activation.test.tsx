@@ -50,6 +50,12 @@ describe('Préparer un autre PC', () => {
     remplir('Clé à donner', 'sk-a-donner')
     fireEvent.click(screen.getByRole('button', { name: 'Créer' }))
 
+    // Lot 19-2 : sans clé de recherche, confirmation d'abord.
+    expect(await screen.findByText(
+      'Sans cette clé, SAM ne pourra pas chercher sur internet. Continuer ?')).toBeTruthy()
+    expect(preparer).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Continuer sans clé' }))
+
     await waitFor(() =>
       expect(preparer).toHaveBeenCalledWith('Test', 'deepseek', 'sk-a-donner', '', ''))
     expect(await screen.findByText('ABCD1234EFGH')).toBeTruthy()
@@ -100,6 +106,8 @@ describe('Préparer un autre PC', () => {
     remplir('Nom de la personne', 'Test')
     remplir('Clé à donner', 'sk-a-donner')
     fireEvent.click(screen.getByRole('button', { name: 'Créer' }))
+    // Lot 19-2 : confirmation sans clé de recherche, puis création.
+    fireEvent.click(await screen.findByRole('button', { name: 'Continuer sans clé' }))
 
     expect((await screen.findByRole('alert')).textContent).toContain('Dossier introuvable')
     expect(screen.queryByText(/Donne le code/)).toBeNull()

@@ -95,8 +95,11 @@ export function PreparerAutrePC() {
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState('')
   const [resultat, setResultat] = useState<{ code: string; fichier: string } | null>(null)
+  // Lot 19-2 : créer sans clé de recherche demande confirmation —
+  // sinon SAM ne pourra pas chercher sur internet sur l'autre PC.
+  const [confirmerSansCle, setConfirmerSansCle] = useState(false)
 
-  async function creer() {
+  async function creer(sansCleConfirme = false) {
     if (enCours) return
     setErreur('')
     if (!nom.trim()) {
@@ -111,6 +114,11 @@ export function PreparerAutrePC() {
       setErreur('Recherche web : choisis un moteur et colle sa clé, ou laisse les deux vides.')
       return
     }
+    if (!cleRecherche.trim() && !sansCleConfirme) {
+      setConfirmerSansCle(true)
+      return
+    }
+    setConfirmerSansCle(false)
     setEnCours(true)
     try {
       const r = await app.ActivationPreparer(
@@ -211,7 +219,10 @@ export function PreparerAutrePC() {
           autoComplete="off"
           placeholder="Coller la clé"
           value={cleRecherche}
-          onChange={(e) => setCleRecherche(e.target.value)}
+          onChange={(e) => {
+            setCleRecherche(e.target.value)
+            setConfirmerSansCle(false)
+          }}
           disabled={enCours}
         />
       </div>
@@ -219,6 +230,21 @@ export function PreparerAutrePC() {
         <p className="parametres-note" role="alert">
           {erreur}
         </p>
+      )}
+      {confirmerSansCle && (
+        <div role="alert">
+          <p className="parametres-note">
+            Sans cette clé, SAM ne pourra pas chercher sur internet. Continuer ?
+          </p>
+          <div className="fournisseur-actions">
+            <button type="button" disabled={enCours} onClick={() => void creer(true)}>
+              Continuer sans clé
+            </button>
+            <button type="button" disabled={enCours} onClick={() => setConfirmerSansCle(false)}>
+              Ajouter la clé
+            </button>
+          </div>
+        </div>
       )}
       <div className="fournisseur-actions">
         <button type="button" disabled={enCours} onClick={() => void creer()}>

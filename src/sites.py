@@ -25,6 +25,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 import contenu_interdit
+import outils
 import page_securite
 
 DELAI_YOUTUBE = 10
@@ -238,7 +239,9 @@ def youtube(mots):
 
 # ── ouverture dans le navigateur de l'utilisateur ───────────────────────────
 def _browse(args, delai):
-    exe = shutil.which("browse")
+    # Lot 19-2 : PATH d'abord (façon actuelle), puis état partagé et
+    # dossiers Outils — Browse installé par MarexGen-Tools est reconnu.
+    exe = outils.chemin("browse")
     if not exe:
         raise Erreur("il manque Browse, qui sert à agir dans le navigateur de l'utilisateur")
     options = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
@@ -256,7 +259,7 @@ def _browse(args, delai):
 
 
 def _browse_present():
-    return shutil.which("browse") is not None
+    return outils.chemin("browse") is not None
 
 
 def _ouvrir_habituel(url):

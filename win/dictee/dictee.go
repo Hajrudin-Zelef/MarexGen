@@ -6,6 +6,8 @@ import (
 	"log"
 	"os/exec"
 	"strings"
+
+	"marexgen/win/outils"
 )
 
 // Hex-1 : dictée vocale locale via le binaire `hex` (anoma.ly/hex).
@@ -16,6 +18,9 @@ import (
 type Dictee struct {
 	Chercher func(string) (string, error)
 	Executer func(nom string, args ...string) (string, error)
+	// EtatChemin : lot 19-2, chemin de Hex dans l'état partagé
+	// (validé par win/outils), essayé après le PATH. Nil = aucun repli.
+	EtatChemin func() string
 }
 
 // ErreurHex : échec d'une commande hex avec son code de sortie (4 = no-speech
@@ -31,7 +36,11 @@ func (e *ErreurHex) Error() string {
 
 // NouveauDictee : exécution réelle (LookPath + exec.Command).
 func NouveauDictee() *Dictee {
-	return &Dictee{Chercher: exec.LookPath, Executer: executerReel}
+	return &Dictee{
+		Chercher:   exec.LookPath,
+		Executer:   executerReel,
+		EtatChemin: func() string { return outils.Chemin("hex") },
+	}
 }
 
 func executerReel(nom string, args ...string) (string, error) {
@@ -62,10 +71,22 @@ func (d *Dictee) executer() func(string, ...string) (string, error) {
 	return executerReel
 }
 
-// Disponible : binaire `hex` en PATH ?
+// cheminHex : LookPath d'abord (façon actuelle, prioritaire), puis
+// l'état partagé validé (Hex installé par MarexGen-Tools, à son
+// emplacement normal). "" si Hex manque.
+func (d *Dictee) cheminHex() string {
+	if trouve, err := d.chercher()("hex"); err == nil && trouve != "" {
+		return trouve
+	}
+	if d.EtatChemin != nil {
+		return d.EtatChemin()
+	}
+	return ""
+}
+
+// Disponible : binaire `hex` trouvé (PATH, sinon état partagé) ?
 func (d *Dictee) Disponible() bool {
-	_, err := d.chercher()("hex")
-	return err == nil
+	return d.cheminHex() != ""
 }
 
 // erreurFrancaise : message montré/lu à l'utilisateur ; le texte brut de
@@ -82,20 +103,21 @@ func erreurFrancaise(contexte string, err error) error {
 // seulement s'il échoue (et pas « not listening »), « hex start » puis
 // un seul réessai (moins de commandes, moins de fenêtres).
 func (d *Dictee) Demarrer() error {
-	if !d.Disponible() {
+	hex := d.cheminHex()
+	if hex == "" {
 		return erreurFrancaise("absent", fmt.Errorf("hex absent (binaire non installé)"))
 	}
-	_, err := d.executer()("hex", "dictation", "start")
+	_, err := d.executer()(hex, "dictation", "start")
 	if err == nil {
 		return nil
 	}
 	if strings.Contains(strings.ToLower(err.Error()), "not listening") {
 		return erreurFrancaise("dictation start", err)
 	}
-	if _, errStart := d.executer()("hex", "start"); errStart != nil {
+	if _, errStart := d.executer()(hex, "start"); errStart != nil {
 		return erreurFrancaise("start", errStart)
 	}
-	if _, errRetry := d.executer()("hex", "dictation", "start"); errRetry != nil {
+	if _, errRetry := d.executer()(hex, "dictation", "start"); errRetry != nil {
 		return erreurFrancaise("dictation start (réessai)", errRetry)
 	}
 	return nil
@@ -104,10 +126,11 @@ func (d *Dictee) Demarrer() error {
 // Arreter stoppe l'enregistrement et rend la transcription (`stop --print` :
 // le texte au lieu de coller dans le champ focalisé). Silence (code 4) → "".
 func (d *Dictee) Arreter() (string, error) {
-	if !d.Disponible() {
+	hex := d.cheminHex()
+	if hex == "" {
 		return "", erreurFrancaise("absent", fmt.Errorf("hex absent (binaire non installé)"))
 	}
-	sortie, err := d.executer()("hex", "dictation", "stop", "--print")
+	sortie, err := d.executer()(hex, "dictation", "stop", "--print")
 	if err != nil {
 		var e *ErreurHex
 		if errors.As(err, &e) && e.Code == 4 {

@@ -173,6 +173,25 @@ def _verdict_activation(texte):
     return True if _RE_ACTIVATION.search(texte) else None
 
 
+# Lot 19-2 : src/outils.py ne lit que (etat, chemin) ; toute autre
+# sous-commande est une écriture aux yeux du volet, et la CLI la refuse
+# de toute façon. MarexGen-Tools et l'état partagé : jamais pour SAM
+# (refus dur par les motifs protégés de bridge_securite, Godmode
+# compris ; ce verdict ouvre en plus le volet si une forme échappait).
+_RE_OUTILS_PY = re.compile(r"(?<![\w-])outils\.py\b", re.IGNORECASE)
+_RE_OUTILS_SHELL = re.compile(r"""(?<![\w-])outils\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_OUTILS_LECTURE = {"etat", "chemin"}
+_RE_OUTILS_INTERDIT = re.compile(
+    r"outils\.json\b|marexgen[-_ ]?tools\b", re.IGNORECASE)
+
+
+def _verdict_outils(texte):
+    if _RE_OUTILS_INTERDIT.search(texte):
+        return True
+    return _verdict_outil(texte, _RE_OUTILS_PY, _RE_OUTILS_SHELL,
+                          _OUTILS_LECTURE)
+
+
 # Lot 18-3 A : src/fichiers_office.py — inspecter, lire, proposer et
 # office lisent (proposer n'écrit rien) ; modifier et annuler écrivent.
 _RE_OFFICE_PY = re.compile(r"(?<![\w-])fichiers_office\.py\b", re.IGNORECASE)
@@ -1275,7 +1294,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

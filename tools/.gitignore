@@ -1,0 +1,4 @@
+# Construit par scripts/creer-outils.ps1, jamais sur git.
+frontend/dist/
+frontend/node_modules/
+build/

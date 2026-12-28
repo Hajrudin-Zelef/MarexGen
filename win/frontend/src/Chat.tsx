@@ -2864,6 +2864,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               suiviRaisonnement.current = true
               setColonneRaisonnement(cle)
             }}
+            surOuvrirSection={ouvrirSectionParametres}
           />
         )}
         {panneau !== null && panneau !== 'parametres' && !pagePleine &&

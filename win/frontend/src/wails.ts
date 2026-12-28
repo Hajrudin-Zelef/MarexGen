@@ -35,6 +35,7 @@ import type {
 } from './monpc'
 import { REGLAGES_PRESENCE_DEFAUT, normaliserReglagesPresence } from './presence'
 import type { ReglagesPresence } from './presence'
+import type { OutilEtat } from './outils'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
@@ -297,6 +298,10 @@ interface AppWails {
   DicteeDemarrer(): Promise<ResultatDictee>
   DicteeArreter(): Promise<ResultatDictee>
   StatutDictee(): Promise<StatutDictee>
+  // Lot 19-2 : page Outils — état des 9 outils, ouverture de
+  // MarexGen-Tools (nom fermé, résolution côté Go, aucun chemin ici).
+  OutilsEtat(): Promise<{ outils: OutilEtat[]; erreur?: string }>
+  OuvrirMarexGenTools(): Promise<{ valeur?: string; erreur?: string }>
   EnvoyerVocal(audioBase64: string, extension: string, dureeSec: number): Promise<ResultatVocal>
   CompterMemos(id: string): Promise<void>
   ListerTaches(): Promise<void>
@@ -633,6 +638,27 @@ export const app: AppWails = {
   DicteeDemarrer: () => bindings().DicteeDemarrer(),
   DicteeArreter: () => bindings().DicteeArreter(),
   StatutDictee: () => bindings().StatutDictee(),
+  // Lot 19-2 : hors Wails ou ancienne appli, liste vide (la page
+  // Outils retombe sur la liste connue, tout « Manque ») et message
+  // honnête plutôt qu'un bouton qui ne fait rien.
+  OutilsEtat: async () => {
+    try {
+      const r = await bindings().OutilsEtat()
+      return { outils: Array.isArray(r?.outils) ? r.outils : [], erreur: r?.erreur }
+    } catch {
+      return { outils: [], erreur: 'état des outils indisponible' }
+    }
+  },
+  OuvrirMarexGenTools: async () => {
+    try {
+      return (await bindings().OuvrirMarexGenTools()) ?? {}
+    } catch {
+      return {
+        erreur:
+          "Demande le fichier MarexGen-Tools à la personne qui t'a donné MarexGen.",
+      }
+    }
+  },
   EnvoyerVocal: (audioBase64, extension, dureeSec) => bindings().EnvoyerVocal(audioBase64, extension, dureeSec),
   CompterMemos: (id) => bindings().CompterMemos(id),
   ListerTaches: () => bindings().ListerTaches(),

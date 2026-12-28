@@ -4,9 +4,10 @@ une seule fois pour tous les produits et affiche « produit → url ou (aucune) 
     python images.py '[{"nom": "...", "url_fiche": "https://..."}]'
 """
 import json
-import shutil
 import subprocess
 import sys
+
+import outils
 
 # browse snapshot ne montre pas les meta og:image ; ce script lit le DOM
 # via page.evaluate. __PRODUITS__ est remplacé par la liste JSON (une fois).
@@ -70,7 +71,8 @@ def main(argv=None):
     resultats = {}
     try:
         sortie = subprocess.run(
-            [shutil.which("browse") or "browse", "execute", "--file", "-", "--timeoutMs", "45000"],
+            # Lot 19-2 : PATH d'abord, puis état partagé / dossiers Outils.
+            [outils.chemin("browse") or "browse", "execute", "--file", "-", "--timeoutMs", "45000"],
             input=script, capture_output=True, text=True, encoding="utf-8",
             errors="replace", timeout=60)
         for ligne in reversed(sortie.stdout.splitlines()):

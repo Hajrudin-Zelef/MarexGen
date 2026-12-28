@@ -15,6 +15,7 @@ import ParametresPresence from './ParametresPresence'
 import ParametresAlertes from './ParametresAlertes'
 import ParametresFournisseurs from './ParametresFournisseurs'
 import ParametresDocuments from './ParametresDocuments'
+import ParametresOutils from './ParametresOutils'
 import type { Fichier } from '../../pieces'
 import './parametres.css'
 
@@ -57,6 +58,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'connecteurs', nom: 'Connecteurs' },
   { id: 'remote', nom: 'Remote' },
   { id: 'documents', nom: 'Documents' },
+  { id: 'outils', nom: 'Outils' },
 ]
 
 function Note({ children }: { children: string }) {
@@ -910,6 +912,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'documents' && (
           <ParametresDocuments surLireDocument={surLireDocument} />
         )}
+
+        {section === 'outils' && <ParametresOutils />}
 
         {section === 'connecteurs' && (
           <section>

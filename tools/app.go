@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+
+	"marexgen/tools/internal/outils"
+)
+
+// App : les bindings exposés à l'écran (window.go.main.App).
+type App struct {
+	ctx     context.Context
+	service *outils.Service
+
+	mu      sync.Mutex
+	journal []string
+	// travail : une seule installation ou suppression à la fois.
+	travail sync.Mutex
+	liaison sync.Mutex
+}
+
+func nouvelApp(catalogue []outils.Outil, paquets outils.SourcePaquets, journalInitial []string) *App {
+	app := &App{journal: append([]string{}, journalInitial...)}
+	app.service = &outils.Service{
+		Catalogue:    catalogue,
+		Racine:       outils.RacineParDefaut(),
+		EtatChemin:   outils.EtatParDefaut(),
+		Paquets:      paquets,
+		PlaceLibre:   outils.PlaceLibreSysteme,
+		Lanceur:      outils.LanceurSysteme{},
+		Detecteur:    outils.DetecteurSysteme{},
+		VerifVersion: outils.VerifierVersion,
+		Ouvrir:       outils.OuvrirProgramme,
+		Journal:      app.ajouterJournal,
+		Progression: func(id string, pourcent int) {
+			if app.ctx != nil {
+				runtime.EventsEmit(app.ctx, "progression",
+					map[string]any{"id": id, "pourcent": pourcent})
+			}
+		},
+	}
+	app.ajouterJournal("dossier des outils : " + app.service.Racine)
+	app.ajouterJournal("état partagé : " + app.service.EtatChemin)
+	return app
+}
+
+func (a *App) demarrer(ctx context.Context) {
+	a.ctx = ctx
+	if exe, err := cheminExe(); err == nil {
+		a.service.NoterTools(exe)
+	}
+}
+
+func (a *App) ajouterJournal(ligne string) {
+	a.mu.Lock()
+	a.journal = append(a.journal, ligne)
+	if len(a.journal) > 500 {
+		a.journal = a.journal[len(a.journal)-500:]
+	}
+	a.mu.Unlock()
+	if a.ctx != nil {
+		runtime.EventsEmit(a.ctx, "journal", ligne)
+	}
+}
+
+// Outils renvoie l'état de chaque outil, dans l'ordre du catalogue.
+func (a *App) Outils() []outils.VueOutil { return a.service.Vues() }
+
+// Installer installe un outil (ou le met à jour).
+func (a *App) Installer(id string) outils.Resultat {
+	a.travail.Lock()
+	defer a.travail.Unlock()
+	return a.service.Installer(id)
+}
+
+// Supprimer enlève un outil installé par MarexGen-Tools (confirmation côté écran).
+func (a *App) Supprimer(id string) outils.Resultat {
+	a.travail.Lock()
+	defer a.travail.Unlock()
+	return a.service.Supprimer(id)
+}
+
+// UtiliserMaCopie ouvre le choix du dossier, puis enregistre la copie
+// vérifiée, sans jamais la déplacer.
+func (a *App) UtiliserMaCopie(id string) outils.Resultat {
+	if a.ctx == nil {
+		return outils.Resultat{ID: id, Etat: outils.EtatProbleme, Message: "La fenêtre n'est pas prête."}
+	}
+	dossier, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Choisis le dossier de l'outil",
+	})
+	if err != nil || dossier == "" {
+		return outils.Resultat{ID: id, Etat: "", Message: ""} // annulé : rien à dire
+	}
+	a.travail.Lock()
+	defer a.travail.Unlock()
+	return a.service.UtiliserCopie(id, dossier)
+}
+
+// OuvrirDossier ouvre le dossier de l'outil dans l'explorateur.
+func (a *App) OuvrirDossier(id string) outils.Resultat {
+	for _, vue := range a.service.Vues() {
+		if vue.ID == id && vue.Dossier != "" {
+			if err := outils.OuvrirDossier(vue.Dossier); err != nil {
+				a.ajouterJournal("ouverture du dossier impossible : " + err.Error())
+				return outils.Resultat{ID: id, Etat: vue.Etat,
+					Message: "Je n'arrive pas à ouvrir ce dossier : " + vue.Dossier}
+			}
+			return outils.Resultat{ID: id, OK: true, Etat: vue.Etat, Message: ""}
+		}
+	}
+	return outils.Resultat{ID: id, Etat: outils.EtatProbleme, Message: "Je ne sais pas où est cet outil."}
+}
+
+// RelierBrowse ouvre la page de l'extension et attend la liaison ; vrai
+// quand le navigateur est relié. Un second clic pendant l'attente est ignoré.
+func (a *App) RelierBrowse() bool {
+	if !a.liaison.TryLock() {
+		return false
+	}
+	defer a.liaison.Unlock()
+	return a.service.Relier("browse")
+}
+
+// ConfirmerLiaison : la personne dit que Browse est déjà relié.
+func (a *App) ConfirmerLiaison(id string) { a.service.ConfirmerLiaison(id) }
+
+// Journal renvoie les lignes du journal (détails techniques, repliés à l'écran).
+func (a *App) Journal() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]string{}, a.journal...)
+}
+
+// LicenceOutil : une ligne de la page « Licences ».
+type LicenceOutil struct {
+	Nom     string `json:"nom"`
+	Version string `json:"version"`
+	Texte   string `json:"texte"`
+}
+
+// Licences renvoie les 9 licences, avec l'adresse du code source pour les GPL.
+func (a *App) Licences() []LicenceOutil {
+	licences := make([]LicenceOutil, 0, len(a.service.Catalogue))
+	for _, o := range a.service.Catalogue {
+		licences = append(licences, LicenceOutil{
+			Nom: o.Nom, Version: o.Version, Texte: outils.TexteLicence(o),
+		})
+	}
+	return licences
+}
+
+// cheminExe : le fichier en cours, pour lire ses paquets collés.
+func cheminExe() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if resolu, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolu
+	}
+	return exe, nil
+}

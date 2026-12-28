@@ -220,7 +220,15 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      "activation_creer", "premier_lancement",
                      "activation.py", ".marexgen",
                      "creer_activation", "lire_activation",
-                     "import activation", "from activation")
+                     "import activation", "from activation",
+                     # Lot 19-2 : outils externes. SAM ne lance jamais
+                     # MarexGen-Tools et n'écrit jamais l'état partagé,
+                     # même en Godmode : fichier et programme protégés,
+                     # toutes variantes d'écriture. Lire l'état passe
+                     # par outils.py etat (lecture seule), sans nommer
+                     # le fichier.
+                     "outils.json", "marexgen-tools", "marexgen_tools",
+                     "marexgen tools", "marexgentools")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 

@@ -124,6 +124,12 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\MarexGen.exe"; Description: "Ouvrir MarexGen"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
+; Lot 19-2 : MarexGen-Tools.exe dans le même dossier que l'installateur
+; ({src}) → case cochée sur la page de fin. Il n'est pas copié dans
+; {app} : rien à ajouter à InstallDelete/UninstallDelete, et un
+; MarexGen-Tools.exe posé à la main dans {app} y est conservé tel quel
+; (listes explicites ci-dessus, dirifempty ne force rien).
+Filename: "{src}\MarexGen-Tools.exe"; Description: "Installer aussi les outils"; WorkingDir: "{src}"; Flags: nowait postinstall skipifsilent; Check: OutilsPresent
 
 [Code]
 const
@@ -254,6 +260,12 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
     InstallerWebView2SiAbsent();
+end;
+
+{ Lot 19-2 : MarexGen-Tools.exe à côté de l'installateur ? }
+function OutilsPresent(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{src}\MarexGen-Tools.exe'));
 end;
 
 function InitializeUninstall(): Boolean;

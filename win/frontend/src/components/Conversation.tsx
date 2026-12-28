@@ -29,6 +29,7 @@ import { ImagesMessage, PieceFichier } from './FichierCarte'
 import { app } from '../wails'
 import { Carte } from './Cartes'
 import { carteValide, decouperCartes, masquerLigneSources } from '../reponse'
+import { carteAideDe } from '../outils'
 import { LECTURE_DIRECTE, texteALire, type EtatVoix } from '../voix'
 export { masquerLigneSources } from '../reponse'
 import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
@@ -70,6 +71,9 @@ interface ConversationProps {
   surNoterReponse?: (id: string, valeur: number) => void
   raisonnements?: Record<string, { texte: string; duree?: number }>
   surOuvrirRaisonnement?: (cle: string) => void
+  // Lot 19-2 : carte « outil manquant » / « recherche sans clé » de SAM,
+  // bouton vers Paramètres > Outils ou Paramètres > Recherche web.
+  surOuvrirSection?: (section: 'outils' | 'recherche') => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -259,6 +263,38 @@ interface SegmentsProps {
   compact?: boolean
   // Lot 18-3 A : bouton Modifier de la carte « Modifier ce fichier ? ».
   surChoix?: (texte: string) => void
+  surOuvrirSection?: (section: 'outils' | 'recherche') => void
+}
+
+// Lot 19-2 : carte d'aide de SAM — un outil manque, ou la clé de
+// recherche. Le texte de SAM dit la phrase ; la carte ne fait qu'ouvrir
+// la bonne page des Paramètres, elle n'installe et ne lance rien.
+function CarteAide({ source, surOuvrirSection }: {
+  source: string
+  surOuvrirSection?: (section: 'outils' | 'recherche') => void
+}) {
+  const aide = carteAideDe(source)
+  if (!aide) return null
+  if (aide.genre === 'recherche-sans-cle') {
+    return (
+      <div className="carte carte-aide">
+        <div className="carte-titre">Recherche web</div>
+        <p>Il manque la clé de recherche pour chercher sur internet.</p>
+        <button type="button" onClick={() => surOuvrirSection?.('recherche')}>
+          Ouvrir Paramètres &gt; Recherche web
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="carte carte-aide">
+      <div className="carte-titre">{aide.outil.nom}</div>
+      <p>Il manque {aide.outil.nom}, qui sert à {aide.outil.usage}.</p>
+      <button type="button" onClick={() => surOuvrirSection?.('outils')}>
+        Ouvrir Paramètres &gt; Outils
+      </button>
+    </div>
+  )
 }
 
 const SegmentsAssistant = memo(function SegmentsAssistant({
@@ -273,6 +309,7 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
   lectureAuto = false,
   compact = false,
   surChoix,
+  surOuvrirSection,
 }: SegmentsProps) {
   return (
     <ContexteEcriture.Provider value={enEcriture}>
@@ -280,7 +317,9 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           estCarteVoix(segment.contenu) ? null :
-          numeroPropositionAgenda(segment.contenu) ? (
+          carteAideDe(segment.contenu) ? (
+            <CarteAide key={i} source={segment.contenu} surOuvrirSection={surOuvrirSection} />
+          ) : numeroPropositionAgenda(segment.contenu) ? (
             <CarteAgenda key={i} source={segment.contenu} />
           ) : carteModifierFichierDe(segment.contenu) ? (
             <CarteModifierFichier
@@ -905,6 +944,7 @@ export default function Conversation({
   surNoterReponse,
   raisonnements,
   surOuvrirRaisonnement,
+  surOuvrirSection,
 }: ConversationProps) {
   const blocs = etat.blocs
   const clesReactions = useMemo(() => clesReaction(blocs), [blocs])
@@ -1109,6 +1149,7 @@ export default function Conversation({
               vlcDispo={vlcDispo}
               compact={compact}
               surChoix={surChoix}
+              surOuvrirSection={surOuvrirSection}
             />
           ))}
           <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
@@ -1142,6 +1183,7 @@ export default function Conversation({
             lectureAuto={lectureAuto && estDerniere && estDernierGroupe}
             compact={compact}
             surChoix={surChoix}
+            surOuvrirSection={surOuvrirSection}
           />
         ))}
         {rangeePresente && (

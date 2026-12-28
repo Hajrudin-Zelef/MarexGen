@@ -68,6 +68,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 import fichiers
+import outils
 import suppression
 
 TAILLE_MAX = 100 * 1024 * 1024
@@ -4314,7 +4315,8 @@ def _trouver_filee():
             candidat = os.path.join(dossier, sous, nom)
             if os.path.isfile(candidat):
                 return candidat
-        return None
+        # Réglage prioritaire mais vide (dossier déplacé…) : on continue
+        # ci-dessous au lieu de déclarer Filee absent.
     noms = ("filee-cli.exe", "filee.exe") if os.name == "nt" \
         else ("filee-cli", "filee")
     for nom in noms:
@@ -4322,7 +4324,48 @@ def _trouver_filee():
         if trouve:
             voisin = os.path.join(os.path.dirname(trouve), "filee-cli.exe")
             return voisin if os.path.isfile(voisin) else trouve
+    # Lot 19-2 : après la façon actuelle, l'état partagé et les dossiers
+    # Outils (Filee installé par MarexGen-Tools). outils.chemin rend
+    # Filee.exe, la fenêtre : la commande est à côté, jamais elle-même.
+    trouve = outils.chemin("filee")
+    if trouve:
+        return _cli_filee_depuis(trouve)
     return None
+
+
+def _cli_filee_depuis(chemin):
+    """La commande Filee depuis le programme trouvé par outils.py."""
+    base = os.path.basename(chemin).lower()
+    if base in ("filee-cli.exe", "filee-cli"):
+        return chemin
+    dossier = os.path.dirname(chemin)
+    if base == "filee.exe" and os.path.basename(dossier).lower() == "cli":
+        return chemin
+    for sous, nom in (("", "filee-cli.exe"), ("cli", "filee-cli.exe"),
+                      ("cli", "filee.exe")):
+        candidat = os.path.join(dossier, sous, nom)
+        if os.path.isfile(candidat):
+            return candidat
+    # Filee.exe sans commande à côté = la fenêtre seule : jamais lancée.
+    return chemin if base == "filee" else None
+
+
+def _env_filee():
+    """Environnement du seul processus Filee : le dossier de ffmpeg
+    (trouvé par outils.py) ajouté au PATH, rien d'autre ne change.
+    None si ffmpeg est absent : environnement actuel inchangé."""
+    ffmpeg = outils.chemin("ffmpeg")
+    if not ffmpeg:
+        return None
+    dossier = os.path.dirname(ffmpeg)
+    if not dossier:
+        return None
+    env = dict(os.environ)
+    actuel = env.get("PATH", "")
+    parties = [p for p in actuel.split(os.pathsep) if p]
+    if dossier.lower() not in [p.lower() for p in parties]:
+        env["PATH"] = os.pathsep.join([dossier, *parties])
+    return env
 
 
 def _version_filee(exe):
@@ -4384,6 +4427,9 @@ def _executer_filee(args, delai):
         kwargs["creationflags"] = CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
+    env = _env_filee()          # ffmpeg au PATH de ce seul processus
+    if env is not None:
+        kwargs["env"] = env
     processus = subprocess.Popen(
         args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         stdin=subprocess.DEVNULL, text=True, encoding="utf-8",

@@ -15,6 +15,7 @@ import (
 	"marexgen/win/dictee"
 	"marexgen/win/fichiers"
 	"marexgen/win/navigateur"
+	"marexgen/win/outils"
 	"marexgen/win/partage"
 	"marexgen/win/presence"
 	"marexgen/win/systeme"
@@ -165,6 +166,10 @@ type App struct {
 	envMedia        []string // même dossier de données que le pont (vlc.json partagé)
 	lancerVlcMedia  func(chemin string) Resultat
 	vlcDisponibleFn func() bool
+	// Lot 19-2 : page Paramètres > Outils (app_outils.go), injectables.
+	etatOutilsFn    func() []outils.EtatOutil
+	dossiersToolsFn func() []string
+	lancerToolsFn   func(chemin string) error
 	vlcDispoCalcule bool
 	vlcDispoValeur  bool
 	dialogueDossier func() (string, error) // lot 11 : dossier du corpus

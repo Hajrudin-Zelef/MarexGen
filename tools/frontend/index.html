@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Outils de MarexGen</title>
+    <script>
+      try {
+        if (localStorage.getItem('marexgen-tools:theme') === 'sombre') {
+          document.documentElement.dataset.theme = 'sombre'
+        } else if (
+          !localStorage.getItem('marexgen-tools:theme') &&
+          window.matchMedia('(prefers-color-scheme: dark)').matches
+        ) {
+          document.documentElement.dataset.theme = 'sombre'
+        }
+      } catch (e) { /* stockage indisponible : thème clair par défaut */ }
+    </script>
+    <style>
+      html, body { margin: 0; background: #f7faf7; }
+      html[data-theme='sombre'], html[data-theme='sombre'] body { background: #101410; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

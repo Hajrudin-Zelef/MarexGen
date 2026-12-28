@@ -335,6 +335,7 @@ export type SectionParametres =
   | 'connecteurs'
   | 'remote'
   | 'documents'
+  | 'outils'
 
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 
