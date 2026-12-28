@@ -317,15 +317,22 @@
 .colonne-gauche .profil-role {
   font-size: 12.5px;
 }
+.statut-ligne-bas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 2px 4px 0;
+}
 .colonne-gauche .statut-pont {
+  flex: 1;
+  min-width: 0;
   min-height: 40px;
-  padding: 6px 42px 4px 10px;
+  padding: 6px 0 4px 10px;
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 .colonne-gauche .bouton-actualiser {
-  align-self: flex-end;
-  margin: -38px 2px 6px;
+  margin: 0;
 }
 .mp-theme :is(.menu-avatar, .menu-plus, .menu-partage, .mes-demandes-liste, .actu-menu, .presence-menu) {
   padding: 7px;
@@ -447,7 +454,6 @@
 }
 .ecran-login .carte-login {
   max-width: 420px;
-  margin: auto;
   padding: clamp(22px, 6vh, 40px) clamp(18px, 6vw, 38px);
   background: var(--mp-carte-verre);
   border: 1.5px solid var(--mp-contour);

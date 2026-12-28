@@ -1,5 +1,6 @@
 // Pied de sidebar : avatar cliquable + menu déroulant (s'ouvre vers le haut).
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import logo from '../assets/logo-marexgen.png'
 import type { Panneau } from '../Chat'
 
@@ -8,6 +9,7 @@ interface AvatarMenuProps {
   relance: number | null
   surPanneau: (panneau: Panneau) => void
   surDeconnexion: () => void
+  children?: ReactNode // bouton Actualiser, à droite de l'état
 }
 
 const ENTREES: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
@@ -17,7 +19,7 @@ const ENTREES: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
   { nom: 'À propos de MarexGen', cible: 'apropos' },
 ]
 
-export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion }: AvatarMenuProps) {
+export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion, children }: AvatarMenuProps) {
   const [ouvert, setOuvert] = useState(false)
   const zone = useRef<HTMLElement>(null)
 
@@ -84,9 +86,12 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
         </span>
         <span className="chevron" aria-hidden="true">⌃</span>
       </button>
-      <div className="statut-pont">
-        <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
-        <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
+      <div className="statut-ligne-bas">
+        <div className="statut-pont">
+          <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
+          <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
+        </div>
+        {children}
       </div>
     </footer>
   )

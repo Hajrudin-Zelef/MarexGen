@@ -4,6 +4,7 @@
 // « Nouvelle session » reste dans la colonne de gauche et /nouvelle,
 // « Compacter le contexte » dans le panneau Contexte et /compact, les
 // commandes / partout.
+import { RobotAccueil } from './Robot'
 import { Rond } from './panneaux/monpc-dessins'
 
 export interface RaccourciAccueil {
@@ -36,6 +37,7 @@ export default function Accueil({ prenom, surRaccourci }: {
   const heure = new Date().getHours()
   return (
     <div className="accueil-hero">
+      <RobotAccueil />
       <h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>
       <div className="grille-cartes">
         {RACCOURCIS_ACCUEIL.map((raccourci) => (

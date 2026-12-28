@@ -4,7 +4,7 @@
 // récentes et statut du pont en bas. Présentationnel : la liste et
 // les actions viennent de Chat.tsx.
 import { useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import type { SessionInfo } from '../wails'
 import logo from '../assets/logo-marexgen.png'
 import logoSombre from '../assets/logo-marexgen-sombre.png'
@@ -217,8 +217,10 @@ export default function Sidebar({
       >
         «
       </button>
-      <img src={logo} alt="Logo MarexGen" className="logo-colonne logo-clair" />
-      <img src={logoSombre} alt="" aria-hidden="true" className="logo-colonne logo-sombre" />
+      <span className="logo-colonne logo-anime" style={{ '--logo': `url("${logo}")` } as CSSProperties}>
+        <img src={logo} alt="Logo MarexGen" className="logo-clair" />
+        <img src={logoSombre} alt="" aria-hidden="true" className="logo-sombre" />
+      </span>
       <nav ref={menu}>
         <button
           type="button"
@@ -286,16 +288,17 @@ export default function Sidebar({
         relance={relance}
         surPanneau={surPanneau}
         surDeconnexion={surDeconnexion}
-      />
-      <button
-        type="button"
-        className="bouton-actualiser"
-        aria-label="Actualiser l’application"
-        title="Recharger l’interface (les sessions sont conservées — la page en cours est rouverte)"
-        onClick={surActualiser}
       >
-        <IconeActualiser />
-      </button>
+        <button
+          type="button"
+          className="bouton-actualiser"
+          aria-label="Actualiser l’application"
+          title="Recharger l’interface (les sessions sont conservées — la page en cours est rouverte)"
+          onClick={surActualiser}
+        >
+          <IconeActualiser />
+        </button>
+      </AvatarMenu>
     </aside>
   )
 }

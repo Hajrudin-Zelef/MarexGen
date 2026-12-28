@@ -46,7 +46,7 @@ const ENTREE = [
   '.contenu-panneau > *', '.contenu-panneau > ul > li', '.agenda-corps > *', '.cal-filtres', '.cal-dispo > *',
   '.cal-cote > section', '.actu-entete', '.actu-collant', '.actu-article', '.actu-lecture-colonne > *',
   '.actu-blogs-groupe', '.parametres-contenu > *', '.parametres-contenu > section > *',
-  '.accueil-salutation', '.carte-raccourci', '.conversation', '.barre-zone', '.panneau-entete h2',
+  '.robot-accueil', '.accueil-salutation', '.carte-raccourci', '.conversation', '.barre-zone', '.panneau-entete h2',
 ].join(',')
 
 export function useEntree(racine: RefObject<HTMLElement | null>, cle: string, visible = true) {
