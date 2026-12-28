@@ -193,17 +193,6 @@
 .monpc-penche:active {
   transform: scale(0.985);
 }
-.monpc-outil.monpc-n-orange {
-  box-shadow:
-    inset 3px 0 0 var(--mp-orange-arc),
-    var(--mp-ombre);
-}
-.monpc-outil.monpc-n-rouge {
-  box-shadow:
-    inset 3px 0 0 var(--mp-rouge-arc),
-    var(--mp-ombre);
-}
-
 /* 5. Boutons, liens, interrupteurs */
 .monpc-b {
   transition:

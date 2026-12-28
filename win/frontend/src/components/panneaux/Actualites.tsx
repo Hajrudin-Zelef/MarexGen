@@ -28,7 +28,7 @@ import { ChoisirBlogs } from './BlogsActualites'
 import { BarrePages, ChoixAffichage, useListe } from '../Listes'
 import { formaterDateListe } from '../../listes'
 import { Fond } from './monpc-dessins'
-import { useEffetsMonPC } from './monpc-effets'
+import { useEffetsMonPC, useEntree } from './monpc-effets'
 import './actualites.css'
 
 // LogoSource : logo du site (coins arrondis) ou pastille ronde colorée
@@ -352,6 +352,7 @@ export default function Actualites({
   const [lecture, setLecture] = useState<ArticleLecture | null>(null)
   const [lectureEnCours, setLectureEnCours] = useState(false)
   const demandeLecture = useRef(0)
+  useEntree(page, `${vue}|${onglet}|${sousFiltre ?? ''}|${articleLu?.id ?? ''}`, visible)
 
   useEffect(() => {
     const id = window.setInterval(() => setMaintenant(Date.now()), 60000)

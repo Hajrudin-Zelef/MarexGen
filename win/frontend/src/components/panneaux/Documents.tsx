@@ -59,7 +59,7 @@ import SignatureCachet from './SignatureCachet'
 import EditeurModeles from './EditeurModeles'
 import PageDeGarde from './documents-dessins'
 import { Fond, Icone, Ondes } from './monpc-dessins'
-import { useEffetsMonPC, useGlissement } from './monpc-effets'
+import { useEffetsMonPC, useEntree, useGlissement } from './monpc-effets'
 import './monpc.css'
 import './monpc-effets.css'
 import './documents.css'
@@ -362,6 +362,7 @@ export default function Documents({
   const [filtresOuverts, setFiltresOuverts] = useState(false)
   const corps = useRef<HTMLDivElement | null>(null)
   const menu = useRef<HTMLElement | null>(null)
+  const volet = useRef<HTMLDivElement | null>(null)
   const numeroListe = useRef(0)
   const ouvrirSignature = () => {
     setVueAvantSignature(vue === 'modeles' ? vueAvantModeles : vue === 'signature' ? vueAvantSignature : vue)
@@ -1582,9 +1583,10 @@ export default function Documents({
 
   useEffetsMonPC(corps, visible && onglet !== 'tableur', occupe)
   useGlissement(menu, actif)
+  useEntree(volet, `${onglet}|${vue}|${groupe}`, visible)
 
   return (
-    <div className="documents-volet">
+    <div className="documents-volet" ref={volet}>
       {suppression && (
         <QuestionSuppression
           nom={suppression.nom}

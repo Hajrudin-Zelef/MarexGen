@@ -202,9 +202,27 @@
 .colonne-gauche .nav-item:hover .nav-icone {
   animation: monpc-ic-saute 0.5s var(--mp-e-ressort);
 }
+.colonne-gauche .nav-item {
+  position: relative;
+  isolation: isolate;
+}
 .colonne-gauche .nav-item.actif {
   color: var(--mp-vert-texte);
+  background: none;
+}
+/* Le fond de l'entrée active glisse de l'ancienne à la nouvelle. */
+.nav-glisse {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
   background: var(--mp-pill-vert);
+  border-radius: inherit;
+}
+.rail .nav-glisse {
+  background: var(--accent);
+}
+.rail .nav-item.actif .nav-icone {
+  background: none;
 }
 .colonne-gauche .nav-item.actif .nav-icone {
   color: var(--accent-contraste);
@@ -753,46 +771,9 @@
   display: inline-flex;
   gap: 6px;
 }
-.panneau-plein .agenda-grille {
-  gap: 8px;
-}
 /* Semaine : les jours passent à la ligne plutôt que de couper les mots. */
-.panneau-plein .agenda-grille.vue-semaine {
-  grid-template-columns: repeat(auto-fill, minmax(142px, 1fr));
-}
-.panneau-plein .agenda-grille.vue-semaine .agenda-jour {
-  min-height: 210px;
-}
-.panneau-plein .agenda-grille .agenda-element-bouton {
-  flex-basis: 100%;
-}
 .panneau-plein .agenda-corps .liste-afficher {
   margin-bottom: 10px;
-}
-.panneau-plein .agenda-jour {
-  min-width: 0;
-  padding: 8px;
-  background: var(--mp-carte-verre);
-  border-color: var(--mp-bord);
-  border-radius: 14px;
-  transition: border-color var(--mp-t-moyen), box-shadow var(--mp-t-moyen);
-}
-.panneau-plein .agenda-jour:hover {
-  border-color: var(--mp-vert);
-  box-shadow: var(--mp-ombre-haut);
-}
-.panneau-plein .agenda-jour.aujourdhui {
-  background: color-mix(in srgb, var(--accent) 9%, var(--mp-carte));
-  border: 1.5px solid var(--accent);
-}
-.panneau-plein .agenda-jour-entete {
-  font: inherit;
-  font-size: 13.5px;
-  font-weight: 700;
-  text-align: left;
-}
-.panneau-plein .aujourdhui .agenda-jour-entete {
-  color: var(--mp-vert-texte);
 }
 .panneau-plein .agenda-element {
   flex-wrap: wrap;
@@ -803,13 +784,11 @@
   font-size: 13px;
   background: var(--mp-rond);
   border: 0;
-  border-left: 3px solid var(--accent);
   border-radius: 8px;
   cursor: pointer;
 }
 .panneau-plein .agenda-element.en-retard .agenda-element-bouton {
   background: var(--mp-rouge-fond);
-  border-left-color: var(--mp-rouge-arc);
   outline: 0;
 }
 .panneau-plein .agenda-element :is(.bouton-oublier, .agenda-action-auto) {
@@ -942,9 +921,13 @@
 .mp-theme .parametres-nav-item:hover {
   background: var(--mp-piste);
 }
+.mp-theme .parametres-nav-item {
+  position: relative;
+  isolation: isolate;
+}
 .mp-theme .parametres-nav-item.actif {
   color: var(--mp-vert-texte);
-  background: var(--mp-pill-vert);
+  background: none;
 }
 .mp-theme .parametres-contenu {
   padding: 22px 26px 30px;
@@ -953,9 +936,6 @@
 }
 .mp-theme .parametres-contenu > * {
   max-width: 860px;
-}
-.mp-theme .parametres-contenu > section {
-  animation: monpc-entree var(--mp-t-long) var(--mp-e-sortie) backwards;
 }
 .mp-theme .parametres-contenu h3 {
   font-size: 20px;

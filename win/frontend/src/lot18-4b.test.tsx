@@ -94,7 +94,7 @@ describe('lot 18-4 B', () => {
     const surOuvrirDocument = vi.fn()
     render(<Agenda surOuvrirDocument={surOuvrirDocument} />)
     fireEvent.click(await screen.findByRole('button', {
-      name: /Fiche d'intervention à faire/,
+      name: /Modifier : Fiche d'intervention à faire/,
     }))
     expect(surOuvrirDocument).toHaveBeenCalledWith('intervention',
       expect.objectContaining({

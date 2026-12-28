@@ -34,7 +34,6 @@
 /* ── carte d'une panne (Mon PC et chat : même rendu) ─────────────── */
 .gardien-panne {
   border: 1px solid var(--bordure);
-  border-left: 4px solid var(--texte-secondaire);
   border-radius: 10px;
   padding: 10px 12px;
   background: var(--surface);
@@ -42,21 +41,14 @@
   min-width: 0;
 }
 
-.gardien-panne.gravite-rouge { border-left-color: var(--erreur); }
-.gardien-panne.gravite-orange { border-left-color: var(--alerte); }
-.gardien-panne.gravite-info { border-left-color: var(--accent); }
 
 .gardien-carte-sam .gardien-panne {
   border: none;
-  border-left: 4px solid var(--texte-secondaire);
   border-radius: 0;
   padding: 0 0 0 12px;
   background: transparent;
 }
 
-.gardien-carte-sam .gardien-panne.gravite-rouge { border-left-color: var(--erreur); }
-.gardien-carte-sam .gardien-panne.gravite-orange { border-left-color: var(--alerte); }
-.gardien-carte-sam .gardien-panne.gravite-info { border-left-color: var(--accent); }
 
 .gardien-panne-entete {
   display: flex;

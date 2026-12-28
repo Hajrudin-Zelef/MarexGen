@@ -85,7 +85,7 @@ import { fusionnerRappels, heureRappel, lireRappels } from './rappels'
 import type { Rappel } from './rappels'
 import type { InfoContexte } from './components/panneaux/Contexte'
 import { Fond } from './components/panneaux/monpc-dessins'
-import { useEffetsMonPC } from './components/panneaux/monpc-effets'
+import { useEffetsMonPC, useEntree } from './components/panneaux/monpc-effets'
 import './chat.css'
 import './menus.css'
 
@@ -2500,6 +2500,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // Lot 14f : barre centrée sur l'accueil puis en bas au premier message —
   // transition 200 ms (FLIP), coupée si l'utilisateur a demandé moins d'animations.
   const zoneChatRef = useRef<HTMLElement | null>(null)
+  // Changer de page, d'onglet ou de section : même entrée que Mon PC.
+  useEntree(zoneChatRef, `${panneau ?? 'accueil'}|${panneau === 'parametres' ? sectionParametres : ''}`)
   const etaitVide = useRef(true)
   const rectBarre = useRef<DOMRect | null>(null)
   useLayoutEffect(() => {

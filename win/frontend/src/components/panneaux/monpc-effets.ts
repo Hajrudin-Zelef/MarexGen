@@ -37,6 +37,41 @@ export function useCascade(racine: RefObject<HTMLElement | null>, ecran: string)
   }, [racine, ecran])
 }
 
+// Même entrée en cascade que Mon PC pour toutes les autres pages, rejouée à
+// chaque changement d'écran (`cle`) : les blocs montent, les titres glissent.
+// Rien n'est remonté ni changé dans la page : saisies et position restent.
+const ENTREE = [
+  '.documents-liste > *', '.documents-cartes > li', '.doc-recents > li', '.doc-creer > div',
+  '.documents-formulaire > *', '.documents-apercu', '.em-racine > *', '.signature-page > *', '.suivi > *',
+  '.contenu-panneau > *', '.contenu-panneau > ul > li', '.agenda-corps > *', '.cal-filtres', '.cal-dispo > *',
+  '.cal-cote > section', '.actu-entete', '.actu-collant', '.actu-article', '.actu-lecture-colonne > *',
+  '.actu-blogs-groupe', '.parametres-contenu > *', '.parametres-contenu > section > *',
+  '.accueil-salutation', '.carte-raccourci', '.conversation', '.barre-zone', '.panneau-entete h2',
+].join(',')
+
+export function useEntree(racine: RefObject<HTMLElement | null>, cle: string, visible = true) {
+  useLayoutEffect(() => {
+    const page = racine.current
+    if (!page || !visible || effetsCoupes()) return
+    const haut = window.innerHeight
+    const blocs = [...page.querySelectorAll<HTMLElement>(ENTREE)].filter((bloc) => {
+      if (bloc.closest('.monpc-page, .tableur, [inert]') || bloc.querySelector(ENTREE)) return false
+      const r = bloc.getBoundingClientRect()
+      return r.height > 0 && r.top < haut && r.bottom > 0 // seulement ce qui se voit
+    })
+    blocs.forEach((bloc, i) => {
+      const titre = /^H[1-3]$/.test(bloc.tagName)
+      bloc.animate?.(
+        [{ opacity: 0, transform: titre ? 'translateX(-10px)' : 'translateY(12px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 480, delay: Math.min(i, 14) * 38, easing: DOUX, fill: 'backwards' },
+      )
+    })
+    // Le Tableur mesure sa grille : un fondu seulement, sans le bouger.
+    const tableur = page.querySelector<HTMLElement>('.doc-tableur:not([hidden])')
+    if (tableur && !tableur.closest('[inert]')) tableur.animate?.([{ opacity: 0 }, { opacity: 1 }], 320)
+  }, [racine, cle, visible])
+}
+
 // La vraie valeur est déjà dans la page : si l'animation ne tourne pas,
 // rien n'est faux.
 export function useCompteur(valeur: number): RefObject<HTMLSpanElement | null> {
@@ -81,16 +116,18 @@ export function useArc(pourcent: number): RefObject<SVGPathElement | null> {
 }
 
 // Le rond gris de la barre glisse de l'ancienne entrée à la nouvelle.
-export function useGlissement(barre: RefObject<HTMLElement | null>, actif: string) {
+export function useGlissement(
+  barre: RefObject<HTMLElement | null>, actif: string, fond = '.monpc-rail-rond',
+) {
   const avant = useRef<number | null>(null)
   useLayoutEffect(() => {
-    const rond = barre.current?.querySelector<HTMLElement>('.monpc-rail-rond')
+    const rond = barre.current?.querySelector<HTMLElement>(fond)
     const haut = (rond?.parentElement as HTMLElement | null)?.offsetTop ?? null
     if (rond && haut !== null && avant.current !== null && avant.current !== haut) {
       animer(rond, [{ transform: `translateY(${avant.current - haut}px)` }, { transform: 'none' }], 320)
     }
     avant.current = haut
-  }, [barre, actif])
+  }, [barre, actif, fond])
 }
 
 // Réparation vérifiée : quelques éclats autour du résultat, puis retirés.

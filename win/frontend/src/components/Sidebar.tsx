@@ -3,7 +3,7 @@
 // les anciens volets sont des onglets dans ces pages), Sessions
 // récentes et statut du pont en bas. Présentationnel : la liste et
 // les actions viennent de Chat.tsx.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { SessionInfo } from '../wails'
 import logo from '../assets/logo-marexgen.png'
@@ -11,6 +11,7 @@ import logoSombre from '../assets/logo-marexgen-sombre.png'
 import type { Panneau } from '../Chat'
 import type { PageMenu } from '../navigation'
 import AvatarMenu from './AvatarMenu'
+import { useGlissement } from './panneaux/monpc-effets'
 import PoigneeRedim from './PoigneeRedim'
 
 interface SidebarProps {
@@ -194,6 +195,8 @@ export default function Sidebar({
   retardAgenda = 0,
   attenteReponse = false,
 }: SidebarProps) {
+  const menu = useRef<HTMLElement | null>(null)
+  useGlissement(menu, pageActive, '.nav-glisse')
   return (
     <aside className="colonne-gauche">
       <PoigneeRedim
@@ -216,13 +219,14 @@ export default function Sidebar({
       </button>
       <img src={logo} alt="Logo MarexGen" className="logo-colonne logo-clair" />
       <img src={logoSombre} alt="" aria-hidden="true" className="logo-colonne logo-sombre" />
-      <nav>
+      <nav ref={menu}>
         <button
           type="button"
           className={`nav-item${pageActive === 'accueil' ? ' actif' : ''}`}
           aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : undefined}
           onClick={() => surPage('accueil')}
         >
+          {pageActive === 'accueil' && <span className="nav-glisse" aria-hidden="true" />}
           <Icone chemins={ICONES.accueil ?? []} />
           Accueil
           {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
@@ -241,6 +245,7 @@ export default function Sidebar({
             }
             onClick={() => surPage(entree.cible)}
           >
+            {pageActive === entree.cible && <span className="nav-glisse" aria-hidden="true" />}
             <Icone chemins={ICONES[entree.icone] ?? []} />
             {entree.nom}
             {entree.cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
@@ -311,6 +316,8 @@ export function SidebarRail({
   retardAgenda?: number
   attenteReponse?: boolean
 }) {
+  const menu = useRef<HTMLElement | null>(null)
+  useGlissement(menu, pageActive, '.nav-glisse')
   return (
     <aside className="colonne-gauche rail">
       <button
@@ -322,7 +329,7 @@ export function SidebarRail({
       >
         »
       </button>
-      <nav>
+      <nav ref={menu}>
         <button
           type="button"
           className={`nav-item${pageActive === 'accueil' ? ' actif' : ''}`}
@@ -330,6 +337,7 @@ export function SidebarRail({
           title={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
           onClick={() => surPage('accueil')}
         >
+          {pageActive === 'accueil' && <span className="nav-glisse" aria-hidden="true" />}
           <Icone chemins={ICONES.accueil ?? []} />
           {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
         </button>
@@ -348,6 +356,7 @@ export function SidebarRail({
             title={entree.nom}
             onClick={() => surPage(entree.cible)}
           >
+            {pageActive === entree.cible && <span className="nav-glisse" aria-hidden="true" />}
             <Icone chemins={ICONES[entree.icone] ?? []} />
             {entree.cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
             {entree.cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}

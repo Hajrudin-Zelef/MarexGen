@@ -71,7 +71,7 @@ describe('agenda (lot 18-4 A)', () => {
       occurrences: [occurrence], clients: ['Client exemple'], documents: [],
     })
     render(<Agenda />)
-    expect(await screen.findByText('Visite de chantier')).toBeTruthy()
+    expect((await screen.findAllByText(/Visite de chantier/)).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: 'Semaine' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Mois' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))

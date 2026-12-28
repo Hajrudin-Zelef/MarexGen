@@ -2,7 +2,8 @@
 // Certifications, Résumé (calculé par le code, documents.py). Lignes
 // ajoutées par SAM marquées et annulables ; export Excel/PDF par année,
 // import Excel avec aperçu avant d'accepter. Données : data/suivi/.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react'
+import { useEntree } from './monpc-effets'
 import { app } from '../../wails'
 import { formaterMontant } from '../../documents'
 import type { Fichier } from '../../pieces'
@@ -89,6 +90,8 @@ export default function Suivi({
   recharger = 0,
 }: Props) {
   const [vue, setVue] = useState<Vue>('travaux')
+  const page = useRef<HTMLDivElement | null>(null)
+  useEntree(page, vue)
   const [annee, setAnnee] = useState(() => new Date().getFullYear())
   const [etat, setEtat] = useState<any>(null)
   const [message, setMessage] = useState('')
@@ -409,7 +412,7 @@ export default function Suivi({
   }
 
   return (
-    <div className="suivi">
+    <div className="suivi" ref={page}>
       {suppression && (
         <QuestionSuppression
           nom={suppression.nom}

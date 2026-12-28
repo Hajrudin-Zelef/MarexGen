@@ -2,10 +2,11 @@
 // la lecture/écriture des réglages et leur application passent par Chat.tsx
 // et le pont (settings_get / settings_set, list_models, skills_list).
 import type { BrowseStatut, CacheInfo, Competence, Depenses, Parametres, PartageInfo, SectionParametres, StatutDictee } from '../../parametres'
+import { useGlissement } from './monpc-effets'
 import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
 import { grouper } from './Modeles'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { app } from '../../wails'
 import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
 import ParametresActualites from './ParametresActualites'
@@ -273,6 +274,8 @@ function SamParle({
 }
 
 export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument }: ParametresProps) {
+  const menu = useRef<HTMLElement | null>(null)
+  useGlissement(menu, section, '.nav-glisse')
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -283,7 +286,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
 
   return (
     <div className="parametres-corps">
-      <nav className="parametres-nav" aria-label="Sections des paramètres">
+      <nav ref={menu} className="parametres-nav" aria-label="Sections des paramètres">
         {SECTIONS.map((s) => (
           <button
             key={s.id}
@@ -292,6 +295,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             aria-current={section === s.id ? 'page' : undefined}
             onClick={() => surSection(s.id)}
           >
+            {section === s.id && <span className="nav-glisse" aria-hidden="true" />}
             {s.nom}
           </button>
         ))}

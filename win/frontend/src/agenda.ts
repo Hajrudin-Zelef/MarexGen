@@ -96,7 +96,7 @@ export interface AlerteAgenda {
   en_retard?: boolean
 }
 
-export type VueAgenda = 'jour' | 'semaine' | 'mois' | 'liste'
+export type VueAgenda = 'jour' | 'semaine' | 'mois' | 'annee' | 'liste'
 
 export const JOURS_FR = [
   'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche',
@@ -166,6 +166,10 @@ export function fenetreVue(
     const jours = Array.from({ length: 42 }, (_, i) => ajouterJours(debut, i))
     return { debut: jourISO(debut), fin: jourISO(ajouterJours(debut, 42)), jours }
   }
+  if (vue === 'annee') {
+    const an = ancre.getFullYear()
+    return { debut: `${an}-01-01`, fin: `${an + 1}-01-01`, jours: [] }
+  }
   // Liste : retards + 90 jours à venir.
   const debut = ajouterJours(new Date(), -370)
   return {
@@ -183,6 +187,7 @@ export function titrePeriode(vue: VueAgenda, ancre: Date): string {
     return `Semaine du ${lundi.getDate()} ${MOIS_FR[lundi.getMonth()]} au ${dimanche.getDate()} ${MOIS_FR[dimanche.getMonth()]} ${dimanche.getFullYear()}`
   }
   if (vue === 'mois') return `${MOIS_FR[ancre.getMonth()]} ${ancre.getFullYear()}`
+  if (vue === 'annee') return String(ancre.getFullYear())
   return 'À venir et en retard'
 }
 

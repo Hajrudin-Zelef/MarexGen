@@ -28,44 +28,6 @@
   color: var(--texte-secondaire);
   font-size: 0.9em;
 }
-.agenda-grille {
-  display: grid;
-  gap: 6px;
-}
-.agenda-grille.vue-semaine {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-.agenda-grille.vue-mois {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-}
-.agenda-grille.vue-jour {
-  grid-template-columns: 1fr;
-}
-.agenda-jour {
-  border: 1px solid var(--bordure);
-  border-radius: 8px;
-  padding: 6px;
-  min-height: 72px;
-  background: var(--surface-elevee);
-}
-.agenda-jour.aujourdhui {
-  border-color: var(--accent);
-}
-.agenda-jour.hors-mois {
-  opacity: 0.55;
-}
-.agenda-jour-entete {
-  background: transparent;
-  color: var(--texte);
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.85em;
-  text-transform: capitalize;
-  margin-bottom: 4px;
-}
-.agenda-jour ul,
 .agenda-liste ul,
 .notes-liste {
   list-style: none;
@@ -234,19 +196,6 @@
 .panneau-plein .panneau-rappels {
   max-width: 820px;
 }
-.panneau-plein .agenda-grille .agenda-jour {
-  min-height: 130px;
-}
-.panneau-plein .agenda-grille.vue-semaine .agenda-jour {
-  min-height: 320px;
-}
-.panneau-plein .agenda-grille.vue-mois .agenda-jour {
-  min-height: 96px;
-}
-.panneau-agenda .agenda-jour li {
-  border-bottom: none;
-  padding-bottom: 0;
-}
 .agenda-element .bouton-oublier {
   opacity: 0.45;
 }
@@ -280,12 +229,6 @@
   .panneau-plein .panneau-agenda.avec-volet,
   .panneau-plein .panneau-notes.avec-volet {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-@media (max-width: 760px) {
-  .agenda-grille.vue-semaine,
-  .agenda-grille.vue-mois {
-    grid-template-columns: 1fr;
   }
 }
 .zone-chat.page-pleine-affichee > .proposition-tache {

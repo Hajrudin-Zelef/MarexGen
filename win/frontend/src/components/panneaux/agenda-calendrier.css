@@ -1,0 +1,542 @@
+/* Calendrier de l'Agenda. Les couleurs des genres tournent autour de la
+   palette choisie (même force, teinte décalée) ; un gris pour les tâches.
+   Le calendrier mesure sa propre place : barre ouverte ou non. */
+.cal {
+  container: calendrier / inline-size;
+  --cal-rdv: var(--accent);
+  --cal-intervention: oklch(from var(--accent) l max(c, 0.075) calc(h + 75));
+  --cal-visite: oklch(from var(--accent) l max(c, 0.075) calc(h + 150));
+  --cal-echeance: oklch(from var(--accent) l max(c, 0.075) calc(h + 215));
+  --cal-contrat: oklch(from var(--accent) l max(c, 0.075) calc(h + 285));
+  --cal-tache: var(--mp-bord-fort, #737c76);
+}
+.cal-dispo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.cal button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.cal :is(ul, li) {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+
+/* ── genres : filtres et couleurs ── */
+.cal-filtres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+.cal-filtres button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 3px 12px;
+  font-size: 13px;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 15px;
+  transition: opacity var(--mp-t-court), border-color var(--mp-t-court);
+}
+.cal-filtres button:hover {
+  border-color: var(--mp-vert);
+}
+.cal-filtres button[aria-pressed='false'] {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.cal-filtres i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.cal-rdv {
+  --c: var(--cal-rdv);
+}
+.cal-intervention {
+  --c: var(--cal-intervention);
+}
+.cal-visite {
+  --c: var(--cal-visite);
+}
+.cal-echeance {
+  --c: var(--cal-echeance);
+}
+.cal-contrat {
+  --c: var(--cal-contrat);
+}
+.cal-tache {
+  --c: var(--cal-tache);
+}
+.cal-retard {
+  --c: var(--mp-rouge-arc);
+}
+.cal button.cal-evt {
+  display: block;
+  width: 100%;
+  padding: 3px 7px;
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.3;
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--mp-texte);
+  background: color-mix(in srgb, var(--c) 24%, var(--mp-carte));
+  border: 0;
+  border-radius: 7px;
+  transition: background-color var(--mp-t-court), box-shadow var(--mp-t-moyen);
+}
+.cal button.cal-evt:hover {
+  background: color-mix(in srgb, var(--c) 36%, var(--mp-carte));
+  box-shadow: var(--mp-ombre-haut);
+}
+.cal button.cal-evt.cal-fini {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.cal-evt small {
+  display: block;
+  color: var(--mp-texte2);
+}
+
+/* ── mois ── */
+.cal-mois {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  overflow: hidden;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.cal-tete-jour {
+  padding: 9px 4px;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: center;
+  text-transform: capitalize;
+  color: var(--mp-texte2);
+  background: var(--mp-carte);
+}
+.cal-case {
+  position: relative;
+  min-height: clamp(86px, calc((100vh - 300px) / 6), 140px);
+  padding: 5px;
+  border: solid var(--mp-trait);
+  border-width: 1px 0 0 1px;
+  cursor: pointer;
+  transition: background-color var(--mp-t-court);
+}
+.cal-case:nth-of-type(7n + 1) {
+  border-left: 0;
+}
+.cal-weekend {
+  background: color-mix(in srgb, var(--mp-piste) 40%, transparent);
+}
+.cal-case:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.cal-case.cal-ferie {
+  background: color-mix(in srgb, var(--accent) 13%, var(--mp-carte));
+}
+.cal-case.cal-choisi {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cal-hors > * {
+  opacity: 0.45;
+}
+.cal-case-tete {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+}
+.cal-case-tete small {
+  font-size: 11px;
+  color: var(--mp-texte2);
+}
+.cal .cal-num {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 14px;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+.cal-aujourdhui .cal-num,
+.cal-aujourdhui .cal-jour-nom b,
+.cal-mini button.cal-aujourdhui {
+  color: var(--accent-contraste);
+  background: var(--accent);
+}
+.cal .cal-plus {
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  padding: 0;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  border: 0;
+  border-radius: 50%;
+  opacity: 0;
+  transition: opacity var(--mp-t-court);
+}
+.cal-case:hover .cal-plus,
+.cal-choisi .cal-plus,
+.cal-plus:focus-visible {
+  opacity: 1;
+}
+.cal-nom-ferie {
+  display: block;
+  margin: 1px 0 3px;
+  padding: 0 3px;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+  hyphens: auto;
+  color: var(--mp-vert-texte);
+}
+.cal-puces {
+  display: grid;
+  gap: 3px;
+}
+.cal-reste {
+  padding-left: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+}
+.cal-points {
+  display: none;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 3px;
+}
+.cal-points i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+/* ── jour et semaine : les heures ── */
+.cal-heures {
+  max-height: max(420px, calc(100vh - 230px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.cal-heures-tete,
+.cal-heures-corps {
+  display: grid;
+  grid-template-columns: 54px repeat(var(--cal-jours), minmax(84px, 1fr));
+}
+.cal-heures-tete {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  width: 100%;
+  min-width: min-content;
+  background: var(--mp-carte);
+  border-bottom: 1px solid var(--mp-bord);
+}
+.cal-heures-corps {
+  min-width: min-content;
+}
+.cal-heures-tete > div {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  min-width: 0;
+  padding: 6px 4px;
+  border-left: 1px solid var(--mp-trait);
+}
+.cal-heures-tete > div.cal-ferie {
+  background: color-mix(in srgb, var(--accent) 13%, var(--mp-carte));
+}
+.cal-coin {
+  align-self: end;
+  padding: 6px;
+  font-size: 11.5px;
+  color: var(--mp-texte2);
+}
+.cal .cal-jour-nom {
+  padding: 2px;
+  font-size: 13px;
+  text-transform: capitalize;
+  background: none;
+  border: 0;
+  border-radius: 14px;
+}
+.cal .cal-jour-nom:hover,
+.cal .cal-jour-nom[aria-current] {
+  background: var(--mp-pill-vert);
+}
+.cal-jour-nom b {
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  font-size: 15px;
+  border-radius: 13px;
+}
+.cal-echelle span {
+  display: block;
+  height: var(--cal-h);
+  padding: 2px 8px 0 0;
+  font-size: 12px;
+  text-align: right;
+  color: var(--mp-texte2);
+}
+.cal-colonne {
+  position: relative;
+  height: calc(24 * var(--cal-h));
+  cursor: copy;
+  border-left: 1px solid var(--mp-trait);
+  background:
+    linear-gradient(var(--mp-trait) 1px, transparent 1px) 0 0 / 100% var(--cal-h),
+    linear-gradient(to bottom, color-mix(in srgb, var(--mp-piste) 55%, transparent) calc(7 * var(--cal-h)), transparent 0, transparent calc(19 * var(--cal-h)), color-mix(in srgb, var(--mp-piste) 55%, transparent) 0);
+}
+.cal .cal-colonne > .cal-evt {
+  position: absolute;
+  z-index: 1;
+}
+/* Trop court pour tout écrire : survolé, il s'ouvre en entier. */
+.cal .cal-colonne > .cal-evt:is(:hover, :focus-visible) {
+  left: 0 !important;
+  z-index: 2;
+  width: 100% !important;
+  height: auto !important;
+  min-height: var(--cal-haut);
+}
+.cal-maintenant {
+  position: absolute;
+  left: -1px;
+  right: 0;
+  z-index: 2;
+  height: 2px;
+  pointer-events: none;
+  background: var(--accent);
+}
+.cal-maintenant::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: inherit;
+}
+
+/* ── petit mois et année ── */
+.cal-annee {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(228px, 100%), 1fr));
+  gap: 12px;
+}
+.cal-annee .cal-mini,
+.cal-cote > section {
+  padding: 12px;
+  background: var(--mp-carte-verre);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.cal .cal-mini-titre {
+  padding: 3px 10px;
+  font-size: 14.5px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: none;
+  border: 0;
+  border-radius: 14px;
+}
+.cal .cal-mini-titre:hover {
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+.cal-mini-grille {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
+  margin-top: 6px;
+  text-align: center;
+}
+.cal-mini-grille > span {
+  font-size: 11.5px;
+  color: var(--mp-texte2);
+}
+.cal-mini-grille > button {
+  position: relative;
+  width: 100%;
+  max-width: 32px;
+  aspect-ratio: 1;
+  margin: auto;
+  padding: 0;
+  font-size: 12.5px;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+}
+.cal-mini-grille > button:hover {
+  background: var(--mp-piste);
+}
+.cal-mini-grille > button.cal-ferie:not(.cal-aujourdhui) {
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+}
+.cal-mini-grille > button[aria-current] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.cal-mini-grille > button.cal-plein::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 2.5px);
+  bottom: 2px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cal-mini-grille > button.cal-aujourdhui.cal-plein::after {
+  background: var(--accent-contraste);
+}
+
+/* ── à côté : le jour choisi, les prochains fériés ── */
+.cal-cote {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr));
+  gap: 12px;
+  align-items: start;
+}
+.cal-cote h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 1.3;
+}
+.cal-cote h3::first-letter {
+  text-transform: capitalize;
+}
+.cal-cote h3 small {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--mp-texte2);
+}
+.cal-annonce {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  background: var(--mp-pill-vert);
+  border-radius: 12px;
+}
+.cal-annonce b {
+  color: var(--mp-vert-texte);
+}
+.cal-annonce small {
+  display: block;
+  color: var(--mp-texte2);
+}
+.panneau-agenda .cal-programme :is(ul, li:not(.agenda-element)) {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+.panneau-agenda .cal-programme > li {
+  margin-bottom: 12px;
+}
+.panneau-agenda .cal-programme .agenda-element {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.panneau-agenda .cal-programme .agenda-element:has(.agenda-action-auto) {
+  flex-wrap: wrap;
+}
+.cal-details {
+  margin: 5px 0 0;
+  font-size: 13px;
+  color: var(--mp-texte2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.cal-feries button {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  width: 100%;
+  padding: 6px 8px;
+  font-size: 13.5px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+}
+.cal-feries button:hover {
+  background: var(--mp-piste);
+}
+.cal-feries b {
+  flex: 0 0 86px;
+  color: var(--mp-vert-texte);
+}
+.cal-feries small {
+  color: var(--mp-texte2);
+}
+
+@container calendrier (min-width: 900px) {
+  .cal-dispo:not(.cal-large) {
+    grid-template-columns: minmax(0, 1fr) 292px;
+  }
+  .cal-dispo:not(.cal-large) .cal-cote {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Étroit : des points dans les cases, le détail du jour juste dessous. */
+@container calendrier (max-width: 620px) {
+  .cal-case {
+    min-height: 56px;
+    padding: 3px;
+  }
+  .cal-case-tete {
+    justify-content: center;
+  }
+  .cal-puces,
+  .cal .cal-plus,
+  .cal-case-tete small,
+  .cal-case .cal-nom-ferie {
+    display: none;
+  }
+  .cal-points {
+    display: flex;
+  }
+  .cal-tete-jour {
+    font-size: 0;
+  }
+  .cal-tete-jour::first-letter {
+    font-size: 13px;
+  }
+}

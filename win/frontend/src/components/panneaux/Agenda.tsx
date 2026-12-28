@@ -1,5 +1,6 @@
-// Lot 18-4 A : onglet Agenda — vues Jour / Semaine / Mois / Liste
-// (lundi–dimanche, français, choix gardé ; petite fenêtre : Liste).
+// Lot 18-4 A : onglet Agenda — vues Mois / Semaine / Jour / Année / Liste
+// (lundi–dimanche, français, choix gardé ; petite fenêtre : Liste d'abord).
+// Le jour choisi (ancre) a son programme détaillé à côté du calendrier.
 // Ajouter par bouton ou clic sur une case, glisser pour déplacer avec
 // Annuler, répétition Celui-ci / suivants / Tous, conflit signalé
 // jamais bloqué, suppression Oui/Non (« Non » par défaut).
@@ -8,15 +9,21 @@ import type { FormEvent } from 'react'
 import { app } from '../../wails'
 import {
   ajouterJours, dateFr, ecouterAgenda, estAutomatique, fenetreVue, heureFr,
-  jourISO, titrePeriode, JOURS_FR, type ElementAgenda, type RappelSpec,
+  jourISO, titrePeriode, type ElementAgenda, type RappelSpec,
   type VueAgenda,
 } from '../../agenda'
 import { BarrePages, MenuAfficher, useListe } from '../Listes'
 import { Question } from './TableurPanneaux'
+import {
+  categorieDe, CATEGORIES, GrilleHeures, MiniMois, numeroSemaine, VueAnnee, VueMois,
+  type Categorie,
+} from './AgendaCalendrier'
+import { useEntree } from './monpc-effets'
+import { feriesDu, prochainsFeries } from '../../jours-feries'
 import './agenda.css'
 
 const VUES: Array<[VueAgenda, string]> = [
-  ['jour', 'Jour'], ['semaine', 'Semaine'], ['mois', 'Mois'], ['liste', 'Liste'],
+  ['mois', 'Mois'], ['semaine', 'Semaine'], ['jour', 'Jour'], ['annee', 'Année'], ['liste', 'Liste'],
 ]
 
 interface Brouillon {
@@ -127,13 +134,16 @@ export default function Agenda({
   const [vue, setVue] = useState<VueAgenda>(() => {
     try {
       const gardee = localStorage.getItem('marexgen:vue-agenda')
-      if (gardee === 'jour' || gardee === 'semaine' || gardee === 'mois'
-        || gardee === 'liste') return gardee
+      const connue = VUES.find(([cle]) => cle === gardee)
+      if (connue) return connue[0]
     } catch { /* stockage indisponible */ }
-    return 'semaine'
+    return 'mois'
   })
   const [petite, setPetite] = useState(
     () => typeof window !== 'undefined' && window.innerWidth < 760)
+  // Petite fenêtre : Liste au départ, mais les autres vues restent possibles.
+  const [vuePetite, setVuePetite] = useState<VueAgenda>('liste')
+  const [caches, setCaches] = useState<Categorie[]>([])
   const [ancre, setAncre] = useState(() => new Date())
   const [occurrences, setOccurrences] = useState<ElementAgenda[]>([])
   const [clients, setClients] = useState<string[]>([])
@@ -153,9 +163,13 @@ export default function Agenda({
   const demande = useRef(0)
   const glisse = useRef<ElementAgenda | null>(null)
   const [deplacementAttente, setDeplacementAttente] = useState<{
-    element: ElementAgenda; jour: Date
+    element: ElementAgenda; jour: Date; heure?: string
   } | null>(null)
-  const vueEffective: VueAgenda = petite ? 'liste' : vue
+  const vueEffective: VueAgenda = petite ? vuePetite : vue
+
+  // Choisir un jour ne rejoue rien ; changer de vue ou de période, si.
+  const page = useRef<HTMLDivElement | null>(null)
+  useEntree(page, `${vueEffective}|${vueEffective === 'liste' ? '' : fenetreVue(vueEffective, ancre).debut}`)
 
   useEffect(() => {
     const surTaille = () => setPetite(window.innerWidth < 760)
@@ -163,11 +177,13 @@ export default function Agenda({
     return () => window.removeEventListener('resize', surTaille)
   }, [])
 
+  // Choisir un jour dans le mois déjà montré ne relit rien.
+  const fenetre = fenetreVue(vueEffective, ancre)
+  const { debut: debutFenetre, fin: finFenetre } = fenetre
   const charger = useCallback(async () => {
-    const fenetre = fenetreVue(vueEffective, ancre)
     const numero = ++demande.current
     const rep = await app.AgendaOutil('lister', {
-      debut: fenetre.debut, fin: fenetre.fin,
+      debut: debutFenetre, fin: finFenetre,
     })
     if (numero !== demande.current) return // période déjà changée
     if (rep.erreur) {
@@ -184,7 +200,7 @@ export default function Agenda({
     }
     setClients((rep.clients as string[]) ?? [])
     setDocuments((rep.documents as string[]) ?? [])
-  }, [vueEffective, ancre])
+  }, [vueEffective, debutFenetre, finFenetre])
 
   useEffect(() => {
     void charger()
@@ -214,6 +230,10 @@ export default function Agenda({
   }, [demandeExterne])
 
   function choisirVue(nouvelle: VueAgenda) {
+    if (petite) {
+      setVuePetite(nouvelle)
+      return
+    }
     setVue(nouvelle)
     try { localStorage.setItem('marexgen:vue-agenda', nouvelle) } catch { /* */ }
   }
@@ -223,6 +243,8 @@ export default function Agenda({
     else if (vueEffective === 'semaine') setAncre(ajouterJours(ancre, 7 * sens))
     else if (vueEffective === 'mois') {
       setAncre(new Date(ancre.getFullYear(), ancre.getMonth() + sens, 1))
+    } else if (vueEffective === 'annee') {
+      setAncre(new Date(ancre.getFullYear() + sens, 0, 1))
     }
   }
 
@@ -265,36 +287,38 @@ export default function Agenda({
     void charger()
   }
 
-  async function deposer(jour: Date) {
+  async function deposer(jour: Date, heure?: string) {
     const element = glisse.current
     glisse.current = null
     if (!element || estAutomatique(element)) return
-    if (element.debut.slice(0, 10) === jourISO(jour)) return
+    const memeHeure = !heure || element.journee_entiere || element.debut.slice(11, 16) === heure
+    if (element.debut.slice(0, 10) === jourISO(jour) && memeHeure) return
     // Répétition déplacée : même question que modifier/supprimer.
     if (element.repete && element.source !== 'tache') {
-      setDeplacementAttente({ element, jour })
+      setDeplacementAttente({ element, jour, heure })
       return
     }
-    await appliquerDeplacement(element, jour, 'tous')
+    await appliquerDeplacement(element, jour, 'tous', heure)
   }
 
   async function appliquerDeplacement(
-    element: ElementAgenda, jour: Date, porteeDepl: string,
+    element: ElementAgenda, jour: Date, porteeDepl: string, heure?: string,
   ) {
     const avant = element.debut
     const nouveauJour = jourISO(jour)
-    if (avant.slice(0, 10) === nouveauJour) return
+    // Même heure et même décalage horaire, sauf heure choisie dans la grille.
+    const nouveauDebut = element.journee_entiere ? nouveauJour
+      : nouveauJour + (heure ? `T${heure}${avant.slice(16)}` : avant.slice(10))
+    if (avant === nouveauDebut) return
     let retour: unknown = null
     if (element.source === 'tache') {
       app.DefinirDateTache(element.id.replace(/^tache-/, ''),
-        element.journee_entiere ? nouveauJour
-          : nouveauJour + avant.slice(10))
+        nouveauDebut)
     } else {
       const rep = await app.AgendaOutil('ecrire', {
         element: {
           ...elementDe(brouillonDe(element)),
-          debut: element.journee_entiere ? nouveauJour
-            : nouveauJour + avant.slice(10),
+          debut: nouveauDebut,
         },
         occurrence: element.occurrence,
         portee: porteeDepl,
@@ -328,16 +352,20 @@ export default function Agenda({
   const parJour = useMemo(() => {
     const carte = new Map<string, ElementAgenda[]>()
     for (const o of occurrences) {
+      if (caches.includes(categorieDe(o))) continue
       const jour = o.debut.slice(0, 10)
       carte.set(jour, [...(carte.get(jour) ?? []), o])
     }
+    for (const liste of carte.values()) {
+      liste.sort((a, b) => Number(b.journee_entiere) - Number(a.journee_entiere)
+        || a.debut.localeCompare(b.debut))
+    }
     return carte
-  }, [occurrences])
+  }, [occurrences, caches])
 
   const etatListe = useListe('agenda-liste', occurrences, {
     cleFiltre: vueEffective,
   })
-  const fenetre = fenetreVue(vueEffective, ancre)
   const aujourdhui = jourISO(new Date())
 
   // Lot 18-4 B : clic sur une échéance document = document prérempli
@@ -450,6 +478,56 @@ export default function Agenda({
     setPropositionRythme(null)
   }
 
+  function ouvrirElement(e: ElementAgenda) {
+    if (e.source === 'document') {
+      ouvrirDocumentAuto(e)
+      return
+    }
+    if (e.source === 'rapport-semaine') {
+      void preparerRapport(e)
+      return
+    }
+    if (e.source === 'contrat-fiche') {
+      void preparerFicheContrat(e)
+      return
+    }
+    if (e.source?.startsWith('contrat-')) {
+      setErreur('Date de contrat : règle-la dans Documents > Contrats, elle suivra.')
+      return
+    }
+    if (estAutomatique(e)) {
+      setErreur('Échéance automatique : règle-la à sa source (devis, suivi ou certification), elle suivra.')
+      return
+    }
+    if (e.source === 'tache') {
+      setErreur('Tâche datée : modifie-la dans l’onglet Tâches.')
+      return
+    }
+    setErreur(''); setBrouillon(brouillonDe(e)); setPortee(null)
+  }
+
+  function ajouter(date: string, heure?: string) {
+    setErreur('')
+    setBrouillon({ ...brouillonVide(date, rappelsDefaut), ...(heure ? { heure } : {}) })
+    setPortee(null)
+  }
+
+  // Dans le programme du jour : fin, lieu, répétition et note en plus.
+  function details(e: ElementAgenda): string {
+    const fin = new Date(e.debut.slice(0, 16))
+    fin.setMinutes(fin.getMinutes() + (e.duree_minutes || 0))
+    const deux = (n: number) => String(n).padStart(2, '0')
+    return [
+      !e.journee_entiere && e.duree_minutes > 0
+        && `Jusqu’à ${heureFr(`T${deux(fin.getHours())}:${deux(fin.getMinutes())}`, false)}`,
+      e.lieu && `Lieu : ${e.lieu}`,
+      e.repete && 'Se répète',
+      e.important && 'Important',
+      e.document && `Document : ${e.document}`,
+      e.note,
+    ].filter(Boolean).join('\n')
+  }
+
   function ligne(e: ElementAgenda) {
     return (
       <li
@@ -461,33 +539,7 @@ export default function Agenda({
         <button
           type="button"
           className="agenda-element-bouton"
-          onClick={() => {
-            if (e.source === 'document') {
-              ouvrirDocumentAuto(e)
-              return
-            }
-            if (e.source === 'rapport-semaine') {
-              void preparerRapport(e)
-              return
-            }
-            if (e.source === 'contrat-fiche') {
-              void preparerFicheContrat(e)
-              return
-            }
-            if (e.source?.startsWith('contrat-')) {
-              setErreur('Date de contrat : règle-la dans Documents > Contrats, elle suivra.')
-              return
-            }
-            if (estAutomatique(e)) {
-              setErreur('Échéance automatique : règle-la à sa source (devis, suivi ou certification), elle suivra.')
-              return
-            }
-            if (e.source === 'tache') {
-              setErreur('Tâche datée : modifie-la dans l’onglet Tâches.')
-              return
-            }
-            setErreur(''); setBrouillon(brouillonDe(e)); setPortee(null)
-          }}
+          onClick={() => ouvrirElement(e)}
           aria-label={`Modifier : ${e.titre}`}
         >
           <span className="agenda-heure">{heureFr(e.debut, e.journee_entiere)}</span>
@@ -551,8 +603,23 @@ export default function Agenda({
     )
   }
 
+  const choisi = jourISO(ancre)
+  const programme = parJour.get(choisi) ?? []
+  const feriesChoisis = feriesDu(choisi)
+  const allerMois = (premier: Date) => {
+    setAncre(premier)
+    choisirVue('mois')
+  }
+  const actions = {
+    surChoisir: setAncre,
+    surAjouter: ajouter,
+    surOuvrir: ouvrirElement,
+    surPrendre: (e: ElementAgenda) => { glisse.current = e },
+    surDeposer: (jour: Date, heure?: string) => void deposer(jour, heure),
+  }
+
   return (
-    <div className={`contenu-panneau panneau-agenda${brouillon ? ' avec-volet' : ''}`}>
+    <div ref={page} className={`contenu-panneau panneau-agenda${brouillon ? ' avec-volet' : ''}`}>
       <div className="agenda-corps">
       <div className="agenda-barre" role="toolbar" aria-label="Vues de l'agenda">
         {VUES.map(([cle, nom]) => (
@@ -577,8 +644,7 @@ export default function Agenda({
         <button
           type="button"
           className="bouton-panneau"
-          onClick={() => { setBrouillon(brouillonVide(
-            vueEffective === 'jour' ? jourISO(ancre) : aujourdhui, rappelsDefaut)); setPortee(null) }}
+          onClick={() => ajouter(vueEffective === 'liste' ? aujourdhui : jourISO(ancre))}
         >
           Ajouter
         </button>
@@ -625,30 +691,67 @@ export default function Agenda({
           <BarrePages etat={etatListe} libelle="Pages de l'agenda" />
         </>
       ) : (
-        <div className={`agenda-grille vue-${vueEffective}`}>
-          {fenetre.jours.map((jour) => {
-            const iso = jourISO(jour)
-            const elements = parJour.get(iso) ?? []
-            return (
-              <section
-                key={iso}
-                className={`agenda-jour${iso === aujourdhui ? ' aujourdhui' : ''}${vueEffective === 'mois' && jour.getMonth() !== ancre.getMonth() ? ' hors-mois' : ''}`}
-                aria-label={dateFr(iso)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => void deposer(jour)}
-              >
-                <button
-                  type="button"
-                  className="agenda-jour-entete"
-                  onClick={() => { setBrouillon(brouillonVide(iso, rappelsDefaut)); setPortee(null) }}
-                  aria-label={`Ajouter le ${dateFr(iso)}`}
-                >
-                  {JOURS_FR[(jour.getDay() + 6) % 7]} {jour.getDate()}
-                </button>
-                <ul>{elements.map(ligne)}</ul>
+        <div className="cal">
+          <div className="cal-filtres" role="group" aria-label="Genres montrés">
+            {CATEGORIES.map(([cle, nom]) => (
+              <button key={cle} type="button" className={`cal-${cle}`}
+                aria-pressed={!caches.includes(cle)}
+                onClick={() => setCaches((c) => c.includes(cle)
+                  ? c.filter((x) => x !== cle) : [...c, cle])}>
+                <i aria-hidden="true" />{nom}
+              </button>
+            ))}
+          </div>
+          <div className={`cal-dispo${vueEffective === 'annee' ? ' cal-large' : ''}`}>
+            {vueEffective === 'annee' ? (
+              <VueAnnee ancre={ancre} parJour={parJour}
+                surChoisir={setAncre} surMois={allerMois} />
+            ) : vueEffective === 'mois' ? (
+              <VueMois ancre={ancre} parJour={parJour} {...actions} />
+            ) : (
+              <GrilleHeures key={vueEffective} jours={fenetre.jours} ancre={ancre}
+                parJour={parJour} {...actions} />
+            )}
+            <aside className="cal-cote" aria-label="Programme du jour choisi">
+              <section>
+                <h3>{dateFr(choisi)} <small>semaine {numeroSemaine(ancre)}</small></h3>
+                {feriesChoisis.map((f) => (
+                  <p key={f.nom} className="cal-annonce">
+                    <b>Jour férié : {f.nom}</b>
+                    {f.estime && <small>Date prévue, à confirmer par le gouvernement.</small>}
+                  </p>
+                ))}
+                {programme.length === 0 ? (
+                  <p className="cal-details">Rien de prévu ce jour.</p>
+                ) : (
+                  <ul className="cal-programme">
+                    {programme.map((e) => (
+                      <li key={`${e.id}-${e.occurrence}`}>
+                        <ul>{ligne(e)}</ul>
+                        {details(e) && <p className="cal-details">{details(e)}</p>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
-            )
-          })}
+              {(vueEffective === 'semaine' || vueEffective === 'jour') && (
+                <section>
+                  <MiniMois mois={ancre} choisi={choisi} parJour={parJour}
+                    surChoisir={setAncre} surMois={allerMois} />
+                </section>
+              )}
+              <section className="cal-feries">
+                <h3>Prochains jours fériés</h3>
+                {prochainsFeries(aujourdhui, 5).map((f) => (
+                  <button key={f.date + f.nom} type="button"
+                    onClick={() => setAncre(new Date(`${f.date}T12:00:00`))}>
+                    <b>{f.date.split('-').reverse().join('/')}</b>
+                    <span>{f.nom}{f.estime && <small> (à confirmer)</small>}</span>
+                  </button>
+                ))}
+              </section>
+            </aside>
+          </div>
         </div>
       )}
 
@@ -876,9 +979,9 @@ export default function Agenda({
             ] as const).map(([cle, nom]) => (
               <button key={cle} type="button"
                 onClick={() => {
-                  const { element, jour } = deplacementAttente
+                  const { element, jour, heure } = deplacementAttente
                   setDeplacementAttente(null)
-                  void appliquerDeplacement(element, jour, cle)
+                  void appliquerDeplacement(element, jour, cle, heure)
                 }}>
                 {nom}
               </button>

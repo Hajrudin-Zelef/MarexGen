@@ -209,7 +209,6 @@
 /* Lot 14h : session en cours — fond léger + barre --accent à gauche. */
 .session-item.actif {
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  box-shadow: inset 3px 0 0 var(--accent);
 }
 .session-item.actif .session-titre {
   font-weight: 700;
