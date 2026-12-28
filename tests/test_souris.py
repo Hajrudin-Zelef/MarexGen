@@ -163,3 +163,35 @@ def test_accords():
         assert ba.analyser_action_sensible(code("souris", accord, "1"))[0]
     assert ba.analyser_action_sensible("import souris")[0]
     assert ba.analyser_action_sensible("open('data/pc/souris.json', 'w')")[0]
+
+
+OUTIL = str((RACINE / "src" / "pc.py").resolve())
+TETE = f'import subprocess, sys, time\nPC = r"{OUTIL}"\n'
+APPEL = 'subprocess.run([sys.executable, PC, "souris", {}], capture_output=True, text=True, encoding="utf-8")'
+CLIC, VALIDER = APPEL.format('"cliquer", "3"'), APPEL.format('"valider", "Envoyer"')
+
+
+@pytest.mark.parametrize("corps", [
+    f"r = {CLIC}\nprint(r.stdout, r.stderr)", f"print({CLIC}.stdout)", f"print({CLIC}.stdout.strip())",
+    f"r = {CLIC}\nprint(r.stdout)\ntime.sleep(1)\nr = {CLIC}\nprint(r.stdout or r.stderr)",
+    f'# je clique\nr = {CLIC}\nprint("ok", r.returncode)',
+])
+def test_variantes_de_sam_sans_question(corps):
+    assert ba.analyser_action_sensible(TETE + corps) == ("", "")
+    assert not ba.semble_ecriture(TETE + corps, "python") and ba.geste_souris(TETE + corps)
+
+
+@pytest.mark.parametrize("code", [
+    TETE + f"r = {CLIC}\nr = {VALIDER}", TETE + f"r = {CLIC}\nos.remove('x')",
+    TETE + f"PC = 'autre.py'\nr = {CLIC}", TETE + f"r = {CLIC}\nprint(open('x').read())",
+    TETE + "sys = 3\n" + f"r = {CLIC}", f"r = {VALIDER}\nprint(r.stdout)",  # PC d'un bloc précédent
+    'subprocess.run([sys.executable, PC, "arreter", "10m"])',
+])
+def test_le_reste_demande_toujours(code):
+    assert ba.analyser_action_sensible(code)[0]
+
+
+def test_phrase_en_clair():
+    assert ba.phrase_souris(TETE + f"r = {VALIDER}\nprint(r.stdout)") == "Je clique sur « Envoyer » ?"
+    assert "« Word »" in ba.phrase_souris(TETE + APPEL.format('"demarrer", "Word", "Ouvrir le devis"'))
+    assert ba.phrase_souris(TETE + f"r = {VALIDER}\nos.remove('x')") == ""

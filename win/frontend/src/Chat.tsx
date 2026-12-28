@@ -901,6 +901,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       // fil que s'il venait de la barre de saisie.
       souscrire('souris:etat', (d: Record<string, unknown>) =>
         setSouris({ actif: d?.actif === true, etape: String(d?.etape ?? ''), fenetre: String(d?.fenetre ?? '') })),
+      // Répondu depuis la notification Windows.
+      souscrire('accord:repondu', () => setAutorisation(null)),
       souscrire('bulle:message', (d: Record<string, unknown>) => {
         const texte = String(d?.texte ?? '')
         if (texte) envoyer({ type: 'messageUtilisateur', texte })
@@ -1161,6 +1163,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           langage: String(d.langage ?? 'python'),
           permission: String(d.permission ?? 'lecture'),
           mode: String(d.mode ?? 'agent'),
+          ...(typeof d.phrase === 'string' && d.phrase ? { phrase: d.phrase } : {}),
           ...(typeof d.sensible === 'string' && d.sensible
             ? { sensible: d.sensible }
             : {}),

@@ -5,7 +5,6 @@
 // politique persistée), Passer en Build/Agent (élévation persistée, seulement
 // quand la garde l'exige), Refuser. Échap = Refuser.
 import { useEffect, useMemo, useRef } from 'react'
-import { phraseSouris } from './Guide'
 import { colorerHtml, echapperHtml, langueEffective } from '../code-couleur'
 export interface DemandeAutorisation {
   code: string
@@ -13,6 +12,7 @@ export interface DemandeAutorisation {
   permission: string
   mode: string
   sensible?: string // lot 14g : action sensible (raison courte)
+  phrase?: string // demande de souris en clair, calculée par le pont
   extrait?: string // lot 14g : ligne reconnue (200 car. max, secrets masqués)
 }
 
@@ -49,7 +49,7 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
   let contexte: string
   if (sensible) {
     // Lot 14g : pour une action sensible, seulement « Action sensible : <raison> ».
-    contexte = phraseSouris(demande.code) ?? `Action sensible : ${demande.sensible}`
+    contexte = demande.phrase ?? `Action sensible : ${demande.sensible}`
   } else if (lectureSeule && modeChat) {
     contexte = 'SAM veut écrire, mais tu es en Plan et en mode Chat.'
   } else if (lectureSeule) {

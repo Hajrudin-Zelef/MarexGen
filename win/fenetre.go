@@ -189,6 +189,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 			a.surTour(false)
 		}
 		a.inactivite.tour(false, time.Now())
+		a.fermerAccord()
 		a.souris.finDeTour()
 		a.mu.Lock()
 		ligne := nettoyerLigne(a.ligneReponse)
@@ -217,10 +218,10 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		}
 	case "erreur":
 		a.erreurBulle(ev)
+	case "attente_expiree":
+		a.fermerAccord()
 	case "autorisation_demandee":
-		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
-			a.notifieur.Notifier("MarexGen attend ton accord", "")
-		}
+		a.demanderAccord(ev)
 		// Lot 18-4 A : l'alerte prévient, l'accord se donne sur le PC.
 		if !a.fenetre.auPremierPlan() {
 			a.alerteTelephone(ntfyAccord)
@@ -233,6 +234,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 func nettoyerLigne(ligne string) string {
 	ligne = strings.TrimSpace(ligne)
 	ligne = strings.TrimLeft(ligne, "#*-> ")
+	ligne = strings.NewReplacer("**", "", "__", "", "`", "").Replace(ligne)
 	ligne = strings.TrimSpace(ligne)
 	if r := []rune(ligne); len(r) > 120 {
 		ligne = string(r[:120])

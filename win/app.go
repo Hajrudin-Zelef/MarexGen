@@ -118,7 +118,9 @@ type App struct {
 	ligneComplete bool
 	reponseBulle  strings.Builder // réponse à un message écrit dans une bulle
 	toursBulle    map[int]bool    // ses tours en attente
-	souris        *suiviSouris    // SAM tient la souris (nil hors Windows/tests)
+	accordNumero  int             // demande d'accord en attente
+	accordOuvert  bool
+	souris        *suiviSouris // SAM tient la souris (nil hors Windows/tests)
 
 	// Mode compact (compact.go).
 	basculeMu          sync.Mutex     // sérialise BasculerCompact
@@ -947,6 +949,7 @@ func (a *App) CompterMemos(id string) {
 // plus le passage en Écriture/Agent. Envoi sec, la reprise du tour arrive en
 // pont:tour_fin (ou pont:ligne_propre « refusée » puis tour_fin).
 func (a *App) Autoriser(autoriser, session, elever bool) {
+	a.fermerAccord()
 	a.envoyer(map[string]any{
 		"name":      "autorisation_reponse",
 		"autoriser": autoriser, "session": session, "elever": elever,

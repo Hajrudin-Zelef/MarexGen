@@ -358,7 +358,7 @@ _RE_PC_SHELL = re.compile(
 _RE_SHELL_PC_INTERDIT = re.compile(r"[`$;&|<>()%^\r\n]")
 _NOMS_PYTHON = {"python", "pythonw", "python3", "python3w", "py",
                 "python.exe", "pythonw.exe", "python3.exe", "python3w.exe", "py.exe"}
-_RE_IMPORT_PC = {"subprocess", "sys", "os", "json"}
+_RE_IMPORT_PC = {"subprocess", "sys", "os", "json", "time"}
 _FONCTIONS_PC = {"run", "call", "check_call", "check_output", "Popen"}
 _KWARGS_PC = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
 
@@ -382,83 +382,151 @@ def _chemin_pc_valide(noeud):
 
 def _verdict_pc_python(code):
     """Forme Python stricte acceptée ? False = forme non reconnue (question)."""
+    commandes = _commandes_pc(code)
+    if not commandes:
+        return False
+    import pc as outil_pc
+    # Plusieurs gestes de souris à la suite : une seule prise, déjà accordée.
+    if len(commandes) > 1 and any(m[0].lower() != "souris" for m in commandes):
+        return False
+    return all(outil_pc.classer_commande(m) == "B" for m in commandes)
+
+
+def _commandes_pc(code):
+    """Mots de chaque commande pc.py si le bloc ne fait QUE les lancer et
+    afficher leur résultat ; None sinon."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return None
+    chemins, resultats, commandes = set(), set(), []
+
+    def appel_pc(noeud):
+        mots = _appel_pc_mots(noeud, chemins) if isinstance(noeud, ast.Call) else None
+        if mots:
+            commandes.append(mots)
+        return bool(mots)
+
+    def attribut(noeud, noms):
+        """r.stdout ou subprocess.run([…]).stdout, avec ou sans .strip()."""
+        if isinstance(noeud, ast.Call) and not noeud.args and not noeud.keywords \
+                and isinstance(noeud.func, ast.Attribute) and noeud.func.attr == "strip":
+            noeud = noeud.func.value
+        if not isinstance(noeud, ast.Attribute) or noeud.attr not in noms:
+            return False
+        base = noeud.value
+        return base.id in resultats if isinstance(base, ast.Name) else appel_pc(base)
+
+    def affichable(noeud):
+        if isinstance(noeud, ast.Constant):
+            return True
+        if isinstance(noeud, ast.BoolOp) and isinstance(noeud.op, ast.Or):
+            return all(attribut(v, ("stdout", "stderr")) or isinstance(v, ast.Constant) for v in noeud.values)
+        if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) and noeud.func.attr == "loads" \
+                and isinstance(noeud.func.value, ast.Name) and noeud.func.value.id == "json":
+            return len(noeud.args) == 1 and not noeud.keywords and attribut(noeud.args[0], ("stdout",))
+        return attribut(noeud, ("stdout", "stderr", "returncode"))
+
+    for stmt in arbre.body:
+        if isinstance(stmt, ast.Import):
+            if any(a.name not in _RE_IMPORT_PC or a.asname for a in stmt.names):
+                return None
+        elif isinstance(stmt, ast.Assign):
+            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
+                return None
+            nom = stmt.targets[0].id
+            # Un nom utilisé par la forme ne change jamais de sens en route.
+            if nom in chemins or nom in ("subprocess", "sys", "json", "time", "os", "print"):
+                return None
+            if _chemin_pc_valide(stmt.value):
+                if nom in resultats:
+                    return None
+                chemins.add(nom)
+            elif appel_pc(stmt.value):
+                resultats.add(nom)
+            else:
+                return None
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant):
+            continue
+        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            appel, f = stmt.value, stmt.value.func
+            if isinstance(f, ast.Name) and f.id == "print":
+                if appel.keywords or not all(affichable(a) for a in appel.args):
+                    return None
+            elif isinstance(f, ast.Attribute) and f.attr == "sleep" and isinstance(f.value, ast.Name) \
+                    and f.value.id == "time" and len(appel.args) == 1 and not appel.keywords \
+                    and isinstance(appel.args[0], ast.Constant) \
+                    and type(appel.args[0].value) in (int, float) and 0 <= appel.args[0].value <= 10:
+                continue
+            elif not appel_pc(appel):
+                return None
+        else:
+            return None
+    return commandes or None
+
+
+def phrase_souris(code):
+    """Demande de souris en clair (« Je clique sur… »), « » si le bloc fait
+    autre chose : l'écran montre alors le code lui-même."""
+    commandes = _commandes_pc(code) or []
+    if len(commandes) != 1 or commandes[0][0].lower() != "souris":
+        return ""
+    mots = commandes[0][1:]
+    if len(mots) == 3 and mots[0] == "demarrer":
+        return f"Je prends ta souris dans « {mots[1]} » (3 minutes au plus) pour : {mots[2]}"
+    if mots[:1] == ["valider"] and len(mots) == 2 + ("--double" in mots):
+        return f"Je clique sur « {next(m for m in mots[1:] if m != '--double')} » ?"
+    return ""
+
+
+def geste_souris(code):
+    """Bloc fait seulement de gestes déjà couverts par la prise en cours."""
+    if not _RE_PC_PY.search(code):  # PC défini dans un bloc précédent
+        code = f"PC = {_OUTIL_PC_REEL!r}\n{code}"
+    commandes = _commandes_pc(code) or []
+    return bool(commandes) and all(m[0].lower() == "souris" for m in commandes)
+
+
+def _commande_pc_cachee(code):
+    """Commande à accord lancée avec un PC défini dans un bloc précédent :
+    « pc.py » n'apparaît pas, la question reste due."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             arbre = ast.parse(code)
     except (SyntaxError, ValueError):
         return False
-    chemins = set()
-    resultat = None
-    appel_unique = None
-    for stmt in arbre.body:
-        if isinstance(stmt, ast.Import):
-            for a in stmt.names:
-                if a.name not in _RE_IMPORT_PC or a.asname:
-                    return False
-        elif isinstance(stmt, ast.Assign):
-            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
-                return False
-            nom = stmt.targets[0].id
-            if _chemin_pc_valide(stmt.value):
-                if nom in chemins:
-                    return False
-                chemins.add(nom)
-            elif isinstance(stmt.value, ast.Call):
-                if appel_unique is not None or not _appel_pc_valide(stmt.value, chemins):
-                    return False
-                appel_unique = stmt.value
-                resultat = nom
-            else:
-                return False
-        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
-            appel = stmt.value
-            if isinstance(appel.func, ast.Attribute) and isinstance(appel.func.value, ast.Name) \
-                    and appel.func.value.id == "subprocess" and appel.func.attr in _FONCTIONS_PC:
-                if appel_unique is not None or not _appel_pc_valide(appel, chemins):
-                    return False
-                appel_unique = appel
-                resultat = None
-            elif isinstance(appel.func, ast.Name) and appel.func.id == "print" \
-                    and len(appel.args) == 1 and not appel.keywords and resultat:
-                arg = appel.args[0]
-
-                def attr_resultat(noeud, noms):
-                    return isinstance(noeud, ast.Attribute) and noeud.attr in noms \
-                        and isinstance(noeud.value, ast.Name) \
-                        and noeud.value.id == resultat
-
-                ok = attr_resultat(arg, ("stdout", "stderr", "returncode"))
-                if not ok and isinstance(arg, ast.BoolOp) and isinstance(arg.op, ast.Or) \
-                        and len(arg.values) == 2:
-                    ok = all(attr_resultat(v, ("stdout", "stderr")) for v in arg.values)
-                if not ok and isinstance(arg, ast.Call):
-                    f = arg.func
-                    ok = isinstance(f, ast.Attribute) and f.attr == "loads" \
-                        and isinstance(f.value, ast.Name) and f.value.id == "json" \
-                        and len(arg.args) == 1 and not arg.keywords \
-                        and attr_resultat(arg.args[0], ("stdout",))
-                if not ok:
-                    return False
-            else:
-                return False
-        else:
-            return False
-    return appel_unique is not None
+    import pc as outil_pc
+    for n in ast.walk(arbre):
+        if not isinstance(n, (ast.List, ast.Tuple)) or len(n.elts) < 3 or not isinstance(n.elts[1], ast.Name):
+            continue
+        premier = n.elts[0]
+        if not (isinstance(premier, ast.Attribute) and premier.attr == "executable"):
+            continue
+        mots = [e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else "?" for e in n.elts[2:]]
+        try:
+            if outil_pc.classer_commande(mots) == "C":
+                return True
+        except Exception:
+            continue
+    return False
 
 
-def _appel_pc_valide(appel, chemins):
+def _appel_pc_mots(appel, chemins):
+    """Mots de la commande, None si l'appel n'a pas la forme exacte."""
     if not isinstance(appel.func, ast.Attribute) or appel.func.attr not in _FONCTIONS_PC \
             or not isinstance(appel.func.value, ast.Name) or appel.func.value.id != "subprocess":
-        return False
+        return None
     if len(appel.args) != 1:
-        return False
+        return None
     liste = appel.args[0]
     if not isinstance(liste, (ast.List, ast.Tuple)) or not liste.elts:
-        return False
+        return None
     for kw in appel.keywords:
         if kw.arg not in _KWARGS_PC or not isinstance(kw.value, ast.Constant):
-            return False
+            return None
     premier = liste.elts[0]
     if isinstance(premier, ast.Attribute) and premier.attr == "executable" \
             and isinstance(premier.value, ast.Name) and premier.value.id == "sys":
@@ -466,26 +534,22 @@ def _appel_pc_valide(appel, chemins):
     elif isinstance(premier, ast.Constant) and isinstance(premier.value, str) and _exe_python(premier.value):
         pass
     else:
-        return False
+        return None
     if len(liste.elts) < 3 or any(isinstance(e, ast.Starred) for e in liste.elts):
-        return False
+        return None
     deuxieme = liste.elts[1]
     if isinstance(deuxieme, ast.Name) and deuxieme.id in chemins:
         pass
     elif _chemin_pc_valide(deuxieme):
         pass
     else:
-        return False
+        return None
     mots = []
     for e in liste.elts[2:]:
         if not isinstance(e, ast.Constant) or not isinstance(e.value, str):
-            return False
+            return None
         mots.append(e.value)
-    try:
-        import pc as outil_pc
-    except Exception:
-        return False
-    return outil_pc.classer_commande(mots) == "B"
+    return mots or None
 
 
 def _verdict_pc(texte):
@@ -1779,6 +1843,8 @@ def analyser_action_sensible(code, langage=""):
             if _RE_PC_PY.search(ligne):
                 return _RAISON_PC, ligne.strip()[:200]
         return _RAISON_PC, code.strip().splitlines()[0]
+    if verdict_pc is None and _commande_pc_cachee(code):
+        return _RAISON_PC, code.strip().splitlines()[0][:200]
     if _RE_PC_PY.search(code):
         verdict = _verdict_pc(code)
         if verdict is False:

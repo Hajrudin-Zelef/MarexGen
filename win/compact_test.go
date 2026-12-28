@@ -247,13 +247,14 @@ func TestPasDeBulleCompactOuMiniVisible(t *testing.T) {
 		app.distribuer(map[string]any{"name": "tour_fin"})
 		app.distribuer(map[string]any{"name": "autorisation_demandee"})
 	}
-	if notif.nb() != 0 {
-		t.Fatalf("bulles = %d en compact/mini visible, attendu 0", notif.nb())
+	// Seul l'accord en barre mini en montre une : la barre n'a pas ses boutons.
+	if notif.nb() != 1 || notif.bulles[0][0] != titreAccord {
+		t.Fatalf("bulles = %v en compact/mini visible", notif.bulles)
 	}
 	app.fenetre.definirCache(true)
 	app.distribuer(map[string]any{"name": "tour_fin"})
-	if notif.nb() != 1 {
-		t.Fatalf("bulles = %d caché, attendu 1", notif.nb())
+	if notif.nb() != 2 {
+		t.Fatalf("bulles = %d caché, attendu 2", notif.nb())
 	}
 }
 

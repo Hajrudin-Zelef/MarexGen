@@ -195,6 +195,9 @@ func main() {
 		if app.ReponseBulle(args, saisie) {
 			return // écrit depuis la bulle : la fenêtre ne s'ouvre pas
 		}
+		if app.AccordBulle(args) {
+			return // accord donné ou refusé sur place
+		}
 		afficher()
 		if args == "monpc" {
 			relais.Emit("monpc:ouvrir")

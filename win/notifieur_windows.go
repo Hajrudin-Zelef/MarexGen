@@ -85,6 +85,20 @@ func (notifieurToast) NotifierSilencieux(titre, corps, cible string) bool {
 	return true
 }
 
+// NotifierAccord : Autoriser / Refuser dans la bulle, 25 secondes à l'écran ;
+// elle reste ensuite dans le centre de notifications.
+func (notifieurToast) NotifierAccord(corps, numero string, entier bool) {
+	n := toast.Notification{
+		AppID: "MarexGen", Title: titreAccord, Body: corps,
+		ActivationArguments: prefixeAccord + "voir:" + numero,
+		Actions:             actionsAccord(numero, entier),
+		Duration:            toast.Long,
+	}
+	if err := pousser(n); err != nil {
+		log.Printf("bulle d'accord : %v", err)
+	}
+}
+
 func notifierToast(titre, corps, cible string) {
 	n := toast.Notification{
 		AppID:               "MarexGen",
