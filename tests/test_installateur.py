@@ -66,6 +66,24 @@ def test_assembler_sha256_python_ecrite_et_verifiee():
     assert "VerifierSha256Python" in texte
 
 
+def test_assembler_sans_noms_confondus():
+    """PowerShell ignore la casse : $zip et $Zip sont la même variable."""
+    for chemin in (ASSEMBLER, CREER):
+        code = "\n".join(l for l in lire(chemin).splitlines()
+                         if not l.lstrip().startswith("#"))
+        options = set(re.findall(r"\[switch\]\$(\w+)", code))
+        noms = set(re.findall(r"\$(\w+)", code))
+        for option in options:
+            assert {n for n in noms if n.lower() == option.lower()} == {option}
+
+
+def test_python_embarque_voit_marexgen():
+    texte = lire(ASSEMBLER)
+    assert '"..", "..\\src", "import site"' in texte
+    assert "sitecustomize.py" in texte and "encoding='utf-8'" in texte
+    assert '"name":"ping"' in texte      # vrai démarrage avant de livrer
+
+
 def test_assembler_compilation_et_allegement():
     texte = lire(ASSEMBLER)
     assert "compileall" in texte

@@ -185,41 +185,37 @@ Ok ".agent\skills copie ($nbSkills skills, AGENTS.md exclus)."
 
 # -- etape 2 : Python embarque 3.12.10 -----------------------------------------
 Etape "2/10 - Python embarque 3.12.10 ($NomPython)"
-$zip = $PythonZip
-if ($zip -eq "" -or -not (Test-Path $zip)) {
-    $zip = Join-Path $Racine "python-3.12.10-embed-amd64.zip"
+$archivePython = $PythonZip
+if ($archivePython -eq "" -or -not (Test-Path $archivePython)) {
+    $archivePython = Join-Path $Racine "python-3.12.10-embed-amd64.zip"
 }
 if (-not (Test-Path (Join-Path $pythonDir "python.exe"))) {
-    if (-not (Test-Path $zip)) {
+    if (-not (Test-Path $archivePython)) {
         $url = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip"
         $tmp = Join-Path $env:TEMP "python-3.12.10-embed-amd64.zip"
         Write-Host "   Telechargement Python 3.12.10 embed (~10 Mo)..."
         Invoke-WebRequest -Uri $url -OutFile $tmp
-        $zip = $tmp
+        $archivePython = $tmp
     }
-    VerifierSha256Python $zip
+    VerifierSha256Python $archivePython
     $dezip = Join-Path $env:TEMP "python-embed-marexgen"
     if (Test-Path $dezip) { Remove-Item -Recurse -Force $dezip }
-    Expand-Archive -Path $zip -DestinationPath $dezip -Force
+    Expand-Archive -Path $archivePython -DestinationPath $dezip -Force
     if (Test-Path $pythonDir) { Remove-Item -Recurse -Force $pythonDir }
     Move-Item $dezip $pythonDir
     Ok "Python embarque extrait dans $pythonDir"
 } else {
     # Python deja extrait : si le zip est encore la, le verifier quand meme.
-    if (Test-Path $zip) { VerifierSha256Python $zip }
+    if (Test-Path $archivePython) { VerifierSha256Python $archivePython }
     Ok "Python embarque deja present."
 }
 
-# Activer "import site" dans python312._pth (requis pour pip/site-packages).
+# Python embarque = isole : il ne voit ni le dossier du script lance, ni les
+# variables PYTHON*. On lui donne donc le dossier de MarexGen et src\.
 $pth = Join-Path $pythonDir "python312._pth"
-if (Test-Path $pth) {
-    $lignes = Get-Content $pth
-    $modifie = $false
-    $lignes = $lignes | ForEach-Object {
-        if ($_ -eq "#import site") { $modifie = $true; "import site" } else { $_ }
-    }
-    if ($modifie) { Set-Content -Path $pth -Value $lignes -Encoding ascii; Ok "import site active dans python312._pth" }
-}
+Set-Content -Path $pth -Encoding ascii -Value @(
+    "python312.zip", ".", "..", "..\src", "import site")
+Ok "python312._pth : dossiers de MarexGen ajoutes, modules actives."
 
 $python = Join-Path $pythonDir "python.exe"
 
@@ -248,6 +244,15 @@ Etape "4/10 - Dependances Python (requirements.txt epingle)"
 $site = Join-Path $pythonDir "Lib\site-packages"
 New-Item -ItemType Directory -Force -Path $site | Out-Null
 Exec "pip install --target" { & $python -m pip install --target $site -r (Join-Path $Racine "requirements.txt") }
+# PYTHONIOENCODING est ignore par ce Python : UTF-8 pose ici, sinon les
+# accents echanges avec l'appli seraient abimes.
+Set-Content -Path (Join-Path $site "sitecustomize.py") -Encoding ascii -Value @(
+    "import sys",
+    "for _flux in (sys.stdin, sys.stdout, sys.stderr):",
+    "    try:",
+    "        _flux.reconfigure(encoding='utf-8')",
+    "    except Exception:",
+    "        pass")
 Ok "Dependances installees dans $site"
 
 # -- etape 5 : Chromium portable ----------------------------------------------
@@ -284,6 +289,10 @@ Get-ChildItem $site -Recurse -Directory -Filter "tests" -ErrorAction SilentlyCon
             $testsRetires++
         }
     }
+# Resultats de mesures de litellm : jamais lus, et noms de fichiers trop longs
+# pour Windows (260 caracteres au plus) chez quelqu'un au nom d'utilisateur long.
+$mesures = Join-Path $site "litellm\proxy\guardrails\guardrail_hooks\litellm_content_filter\guardrail_benchmarks"
+if (Test-Path $mesures) { Remove-Item -Recurse -Force $mesures }
 # __pycache__ des modules tiers : refaits proprement a l'etape 8.
 Get-ChildItem $site -Recurse -Directory -Filter "__pycache__" -ErrorAction SilentlyContinue |
     Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
@@ -303,6 +312,19 @@ $env:PYTHONDONTWRITEBYTECODE = "1"
 Exec "verification apres allegement" { & $python -c $code }
 Remove-Item Env:PYTHONDONTWRITEBYTECODE -ErrorAction SilentlyContinue
 Ok "Retires : $testsRetires dossier(s) tests de modules, pip. Les modules marchent encore."
+# Vrai demarrage de l'agent, comme chez la personne : dossier de donnees
+# neuf, une question ping, puis fin.
+$essai = Join-Path $env:TEMP ("marexgen-essai-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Force -Path $essai | Out-Null
+$env:MAREXGEN_DATA = $essai
+$env:MAREXGEN_APP = $essai
+$env:MAREXGEN_COFFRE = Join-Path $essai "coffre.enc"
+$reponse = '{"name":"ping","id":7}' | & $python (Join-Path $srcDest "bridge.py")
+Remove-Item Env:MAREXGEN_DATA, Env:MAREXGEN_APP, Env:MAREXGEN_COFFRE -ErrorAction SilentlyContinue
+if (-not (($reponse | Out-String) -match '"name": "ok", "id": 7')) {
+    Echec "l'agent embarque ne demarre pas. Voir les messages ci-dessus."
+}
+Ok "L'agent demarre et repond avec le Python embarque."
 
 # -- etape 8 : compilation a l'avance de notre code -----------------------------
 Etape "8/10 - Compilation a l'avance (src, racine, modules)"
@@ -318,6 +340,14 @@ $ErrorActionPreference = "Continue"
 & $python -m compileall @modeCompil -j 0 $site 2>$null | Out-Null
 $ErrorActionPreference = "Stop"
 Ok "Bytecode pret dans le paquet (premier demarrage plus rapide)."
+
+# Chez la personne : C:\Users\<20 lettres>\AppData\Local\Programs\MarexGen\ = 62.
+$tropLongs = Get-ChildItem $DossierSortie -Recurse -File -Force |
+    Where-Object { $_.FullName.Length - $DossierSortie.Length - 1 -gt 197 }
+if ($tropLongs) {
+    $tropLongs | Select-Object -First 5 | ForEach-Object { Write-Host "     - $($_.FullName)" -ForegroundColor Red }
+    Echec "noms de fichiers trop longs pour Windows ($(@($tropLongs).Count)), liste ci-dessus."
+}
 
 # -- etape 9 : controle final bloquant ------------------------------------------
 Etape "9/10 - Controle du contenu du paquet"
