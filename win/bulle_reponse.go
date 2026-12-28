@@ -22,11 +22,13 @@ const (
 // bullesConversation : la bulle EST la suite de la conversation, rien à citer.
 var bullesConversation = map[string]bool{
 	"": true, "MarexGen a fini": true, titreReponseSAM: true, titreNonEnvoye: true,
+	titreSourisFinie: true,
 }
 
 const (
-	titreReponseSAM = "SAM"
-	titreNonEnvoye  = "Message non envoyé"
+	titreReponseSAM  = "SAM"
+	titreNonEnvoye   = "Message non envoyé"
+	titreSourisFinie = "SAM a terminé"
 )
 
 // avecReponse ajoute le champ et son bouton. Le texte de la bulle voyage dans

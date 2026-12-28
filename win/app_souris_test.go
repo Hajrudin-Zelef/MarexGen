@@ -101,3 +101,29 @@ func TestSourisMessageNonLuPartEnFinDeTour(t *testing.T) {
 		t.Fatal("message perdu")
 	}
 }
+
+func TestSourisPrevientQuandCEstFini(t *testing.T) {
+	app, _, _, etat := appSouris(t)
+	notif := &notifieurFactice{}
+	app.notifieur = notif
+	etat(map[string]any{"prise": "a", "actif": true, "etape": "J'écris le texte"})
+	etat(map[string]any{"prise": "a", "actif": false, "etape": "Le proverbe est écrit"})
+	app.distribuer(map[string]any{"name": "tour_fin"})
+	if notif.nb() != 1 || notif.bulles[0] != [2]string{titreSourisFinie, "Le proverbe est écrit"} {
+		t.Fatalf("bulle de fin : %q", notif.bulles)
+	}
+	if app.fenetre.modeActuel() == modeGuide {
+		t.Fatal("la carte couvre la notification")
+	}
+	// Tour suivant sans souris : rien de plus à dire sur la souris.
+	app.distribuer(map[string]any{"name": "tour_fin"})
+	if notif.nb() != 2 || notif.bulles[1][0] == titreSourisFinie {
+		t.Fatalf("tour suivant : %q", notif.bulles)
+	}
+	// Arrêté par lui : il le sait déjà.
+	etat(map[string]any{"prise": "b", "actif": true, "etape": "x"})
+	app.SourisStop()
+	if _, prevenir := app.souris.finDeTour(); prevenir {
+		t.Fatal("notification après Stop")
+	}
+}

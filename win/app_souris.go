@@ -48,6 +48,7 @@ type suiviSouris struct {
 	ordre      ordreSouris
 	texteBrut  string
 	ouverte    bool // la carte est à l'écran
+	utilisee   bool // SAM a pris la souris pendant ce tour
 	terminee   time.Time
 	pauseDebut time.Time
 	modeAvant  string
@@ -109,6 +110,7 @@ func (s *suiviSouris) recevoir(e etatSouris, maintenant time.Time) {
 	if nouvelle {
 		s.ordre = ordreSouris{Prise: e.Prise}
 	}
+	s.utilisee = s.utilisee || e.Actif || nouvelle
 	if e.Actif && !s.ouverte {
 		s.ouvrir()
 	}
@@ -180,17 +182,24 @@ func (s *suiviSouris) ecrireOrdre() {
 	}
 }
 
-// finDeTour : la carte se ferme. L'accord, lui, vaut pour la suite de la
-// conversation dans cette appli (30 minutes, tenu par souris.py).
-func (s *suiviSouris) finDeTour() {
+// finDeTour : la carte laisse sa place, au même coin, à la notification de
+// fin. Rend le résultat et vrai si SAM a tenu la souris sans être arrêté.
+// L'accord, lui, vaut pour la suite dans cette appli (tenu par souris.py).
+func (s *suiviSouris) finDeTour() (string, bool) {
 	if s == nil {
-		return
+		return "", false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.etat.Actif {
 		s.terminer("C'est fini", time.Now())
 	}
+	utilisee := s.utilisee && !s.ordre.Stop
+	s.utilisee = false
+	if utilisee && s.ouverte && !s.ordre.Pause { // Pause : il y écrit encore
+		s.ranger()
+	}
+	return couper(s.etat.Etape, maxTexteBulle), utilisee
 }
 
 // arreter : Stop, d'où qu'il vienne. La souris s'arrête et l'accord tombe.

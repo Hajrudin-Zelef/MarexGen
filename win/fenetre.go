@@ -190,7 +190,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		}
 		a.inactivite.tour(false, time.Now())
 		a.fermerAccord()
-		a.souris.finDeTour()
+		resultat, souris := a.souris.finDeTour()
 		a.mu.Lock()
 		ligne := nettoyerLigne(a.ligneReponse)
 		reponse := a.reponseBulle.String()
@@ -203,10 +203,14 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 				ligne = "C'est fait. Le détail est dans MarexGen."
 			}
 		}
+		if souris {
+			titre, ligne = titreSourisFinie, resultat
+		}
 		if resume, _ := ev["resume_matin"].(bool); resume {
 			titre = "Ton résumé du matin est prêt"
 		}
-		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
+		// À la souris, il regarde l'autre appli, pas MarexGen : toujours prévenu.
+		if (souris || !a.fenetre.auPremierPlan()) && a.notifieur != nil {
 			a.notifieur.Notifier(titre, ligne)
 		}
 		// Lot 18-4 A : alerte téléphone « travail terminé » (case dans
