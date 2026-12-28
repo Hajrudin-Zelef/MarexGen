@@ -85,7 +85,7 @@ interface Rect {
   hauteur: number
 }
 
-// Lot 18-5 A : + contrats, devis de contrat, planning, relevé.
+// Lot 18-6 : + contrats, devis de contrat, planning, relevé, fiche technique.
 const TYPES_CONNUS: Array<[string, string]> = [
   ['devis', 'Devis'],
   ['intervention', "Fiche d'intervention"],
@@ -97,6 +97,7 @@ const TYPES_CONNUS: Array<[string, string]> = [
   ['devis_contrat', 'Devis de contrat'],
   ['planning', 'Planning annuel'],
   ['releve', 'Relevé de compteur'],
+  ['fiche_technique', 'Fiche technique'],
 ]
 
 const GENRES_AJOUTABLES: Array<[string, string]> = [
@@ -113,8 +114,10 @@ const NOMS_GENRES: Record<string, string> = {
   tableau: 'Tableau', totaux: 'Totaux', montant_lettres: 'Montant en lettres',
   signatures: 'Signatures', pied: 'Pied de page',
   article: 'Article du contrat', annexe: 'Annexe',
+  produits: 'Produits', options: 'Options', accessoires: 'Accessoires',
+  sections: 'Sections',
 }
-const GENRES_NON_DUPLICABLES = ['entete', 'pied', 'totaux', 'montant_lettres', 'signatures']
+const GENRES_NON_DUPLICABLES = ['entete', 'pied', 'totaux', 'montant_lettres', 'signatures', 'produits', 'options', 'accessoires', 'sections']
 
 function texte(v: any, defaut = ''): string {
   return typeof v === 'string' && v ? v : defaut

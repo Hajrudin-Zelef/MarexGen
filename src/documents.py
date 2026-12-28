@@ -102,10 +102,16 @@ GENRES_BLOCS = (
     # {article:id}/{annexe:id}) ; "articles" = liste dynamique des
     # données, même rendu.
     "article", "annexe", "articles",
+    # Lot 18-6 : fiche technique — listes dynamiques des données,
+    # déployées dans resoudre_blocs comme les articles des contrats.
+    "produits", "options", "accessoires", "sections",
 )
 FORMATS_COLONNE = ("texte", "nombre", "montant", "etat", "case", "numero")
 TAILLE_LOGO_MAX = 2 * 1024 * 1024
 DIMENSION_LOGO_MAX = 4000
+# Lot 18-6 : photos de la fiche technique (JPEG/PNG locaux seulement).
+TAILLE_PHOTO_MAX = 3 * 1024 * 1024
+PHOTOS_MAX = 40
 TAILLE_THEME_MAX = 5 * 1024 * 1024
 # Lot 18-2 F : signature et cachet (une image chacun, dans les données).
 TAILLE_SIGNATURE_MAX = 2 * 1024 * 1024
@@ -2368,6 +2374,13 @@ def normaliser_donnees(donnees):
             {"lieu": "Autres villes", "delai": _texte(delais.get("autres"))}]
     if isinstance(donnees.get("contacts_service"), list):
         donnees["contacts"] = donnees.pop("contacts_service")
+    # Lot 18-6 : les départs de l'architecture sont aussi le tableau
+    # « departs » du formulaire (même liste, jamais deux saisies).
+    architecture = donnees.get("architecture")
+    if isinstance(architecture, dict) \
+            and isinstance(architecture.get("departs"), list) \
+            and not isinstance(donnees.get("departs"), list):
+        donnees["departs"] = architecture["departs"]
     for site in donnees.get("sites") or [] \
             if isinstance(donnees.get("sites"), list) else []:
         if not isinstance(site, dict):
@@ -2708,6 +2721,463 @@ def _preparer_visite(d, ctx):
     }
     return {"valeurs": valeurs, "listes": listes, "calcule": None,
             "date_doc": date_doc, "client_nom": _client_nom(d)}
+
+
+# ── lot 18-6 : fiche technique universelle ──────────────────────────────────
+# Blocs sans donnée absents, aucun prix, photos locales vérifiées par
+# leurs premiers octets (jamais l'extension, jamais de téléchargement).
+def _analyser_photo(octets):
+    """(extension, largeur, hauteur) d'un JPEG ou PNG lu dans l'en-tête
+    du fichier, sans Pillow. Lève Erreur avec une phrase claire."""
+    if len(octets) > TAILLE_PHOTO_MAX:
+        raise Erreur("photo refusée : 3 Mo au plus par photo")
+    if octets.startswith(b"\x89PNG\r\n\x1a\n"):
+        if len(octets) < 24 or octets[12:16] != b"IHDR":
+            raise Erreur("photo refusée : PNG illisible")
+        largeur, hauteur = struct.unpack(">II", octets[16:24])
+        ext = "png"
+    elif octets.startswith(b"\xff\xd8"):
+        largeur = hauteur = None
+        i = 2
+        while i + 1 < len(octets):
+            if octets[i] != 0xFF:
+                i += 1
+                continue
+            marqueur = octets[i + 1]
+            if marqueur == 0xFF:            # bourrage avant le marqueur
+                i += 1
+                continue
+            if marqueur in (0x01, 0xD8, 0xD9) or 0xD0 <= marqueur <= 0xD7:
+                i += 2
+                continue
+            if marqueur == 0xDA or i + 4 > len(octets):
+                break                       # image sans en-tête de taille
+            longueur = struct.unpack(">H", octets[i + 2:i + 4])[0]
+            if longueur < 2:
+                break
+            if marqueur in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+                            0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF) \
+                    and i + 9 <= len(octets):
+                hauteur, largeur = struct.unpack(">HH", octets[i + 5:i + 9])
+                break
+            i += 2 + longueur
+        if not largeur or not hauteur:
+            raise Erreur("photo refusée : JPEG illisible")
+        ext = "jpg"
+    else:
+        raise Erreur("photo refusée : JPEG ou PNG seulement")
+    if largeur < 1 or hauteur < 1:
+        raise Erreur("photo refusée : taille en pixels illisible")
+    return ext, largeur, hauteur
+
+
+def _rotation_exif(octets):
+    """(degrés à tourner, octets sans cette consigne) : un téléphone range
+    souvent l'image couchée et note seulement comment la redresser. Le PDF
+    suit la note ; Word ne la suit pas toujours, on la neutralise pour lui."""
+    i = 2
+    while i + 4 <= len(octets) and octets[i] == 0xFF and octets[i + 1] != 0xDA:
+        longueur = struct.unpack(">H", octets[i + 2:i + 4])[0]
+        bloc = octets[i + 4:i + 2 + longueur]
+        if octets[i + 1] == 0xE1 and bloc.startswith(b"Exif\0\0"):
+            tiff = bloc[6:]
+            ordre = {b"II": "<", b"MM": ">"}.get(tiff[:2])
+            try:
+                debut = struct.unpack(ordre + "I", tiff[4:8])[0]
+                nombre = struct.unpack(ordre + "H", tiff[debut:debut + 2])[0]
+                for k in range(nombre):
+                    entree = tiff[debut + 2 + 12 * k:debut + 14 + 12 * k]
+                    if struct.unpack(ordre + "H", entree[:2])[0] == 0x0112:
+                        sens = struct.unpack(ordre + "H", entree[8:10])[0]
+                        place = i + 10 + debut + 2 + 12 * k + 8
+                        droit = octets[:place] + struct.pack(ordre + "H", 1) \
+                            + octets[place + 2:]
+                        return {3: 180, 6: 90, 8: 270}.get(sens, 0), droit
+            except (struct.error, TypeError):
+                return 0, octets
+            return 0, octets
+        if longueur < 2:
+            return 0, octets
+        i += 2 + longueur
+    return 0, octets
+
+
+def _candidats_photo(fichier):
+    if os.path.isabs(fichier):
+        return [fichier]
+    return [os.path.join(dossier_documents(), fichier),
+            os.path.join(dossier_donnees(), fichier), fichier]
+
+
+def _lire_photo(brut, alt_defaut, avertissements, champ, cache):
+    """Photo préparée {octets, ext, largeur, hauteur, legende, alt} ou
+    None : introuvable ou refusée, le document se crée sans elle et un
+    avertissement le dit. Aucun téléchargement, jamais la signature."""
+    if isinstance(brut, str):
+        brut = {"fichier": brut}
+    if not isinstance(brut, dict):
+        return None
+    fichier = _texte(brut.get("fichier"))
+    if not fichier:
+        return None
+    legende = _texte(brut.get("legende"))
+    nom_court = os.path.basename(fichier.rstrip("/\\")) or fichier
+
+    def refuser(message):
+        avertissements.append({"champ": champ, "message": message})
+        return None
+
+    if fichier.startswith("//") or re.match(
+            r"^[a-z][a-z0-9+.-]*://", fichier, re.IGNORECASE):
+        return refuser(
+            f"Photo refusée ({nom_court}) : les adresses http ne sont "
+            "pas acceptées, choisis un fichier local JPEG ou PNG.")
+    candidats = _candidats_photo(fichier)
+    reserve = os.path.realpath(dossier_signature_cachet())
+    if any(os.path.realpath(c) == reserve
+           or os.path.realpath(c).startswith(reserve + os.sep)
+           for c in candidats):
+        return refuser(f"Photo refusée ({nom_court}) : ce fichier est "
+                       "réservé, choisis une autre photo.")
+    chemin = next((c for c in candidats if os.path.isfile(c)), None)
+    if chemin is None:
+        return refuser(f"Photo introuvable ({nom_court}) : le document "
+                       "est créé sans elle.")
+    cle_cache = os.path.realpath(chemin)
+    if cle_cache not in cache:
+        try:
+            with open(chemin, "rb") as f:
+                octets = f.read(TAILLE_PHOTO_MAX + 1)
+        except OSError:
+            return refuser(f"Photo illisible ({nom_court}) : le document "
+                           "est créé sans elle.")
+        try:
+            ext, largeur, hauteur = _analyser_photo(octets)
+        except Erreur as e:
+            return refuser(f"{e} ({nom_court}) : le document est créé "
+                           "sans elle.")
+        rotation, droit = _rotation_exif(octets) if ext == "jpg" \
+            else (0, octets)
+        if rotation in (90, 270):
+            largeur, hauteur = hauteur, largeur
+        cache[cle_cache] = {"octets": octets, "ext": ext, "largeur": largeur,
+                            "hauteur": hauteur, "rotation": rotation,
+                            "octets_word": droit if rotation else octets}
+    return {**cache[cle_cache], "legende": legende,
+            "alt": legende or alt_defaut or "Photo"}
+
+
+def _photos_declarees(donnees):
+    """Toutes les photos déclarées (produits, options, accessoires)."""
+    declarees = []
+
+    def produit(p):
+        if isinstance(p, dict):
+            for photo in p.get("photos") or []:
+                declarees.append(photo)
+
+    for p in donnees.get("produits") or []:
+        produit(p)
+    for option in donnees.get("options") or []:
+        if isinstance(option, dict):
+            for p in option.get("produits") or []:
+                produit(p)
+    for accessoire in donnees.get("accessoires") or []:
+        if isinstance(accessoire, dict) and accessoire.get("photo"):
+            declarees.append(accessoire["photo"])
+    return [p for p in declarees
+            if _texte(p.get("fichier") if isinstance(p, dict) else p)]
+
+
+def _copier_photos_fiche(donnees):
+    """À la création : chaque photo valide est copiée dans le dossier
+    de données des documents (photos/, nom par empreinte, jamais
+    d'écrasement) et les données pointent sur la copie — le document
+    peut être refait si l'original est supprimé. Une photo refusée ou
+    introuvable garde son chemin : le préparateur l'avertira."""
+    if len(_photos_declarees(donnees)) > PHOTOS_MAX:
+        raise Erreur(f"Trop de photos : {PHOTOS_MAX} au plus par document.")
+    cache, avertissements = {}, []
+
+    def copier(brut):
+        photo = _lire_photo(brut, "", avertissements, "produits", cache)
+        if photo is None:
+            return brut
+        nom = "photo-" + hashlib.sha256(photo["octets"]).hexdigest()[:16] \
+            + "." + photo["ext"]
+        dossier = os.path.join(dossier_documents(), "photos")
+        os.makedirs(dossier, exist_ok=True)
+        cible = os.path.join(dossier, nom)
+        if not os.path.exists(cible):
+            _ecrire_atomique(cible, photo["octets"])
+        if isinstance(brut, dict):
+            return {**brut, "fichier": "photos/" + nom}
+        return "photos/" + nom
+
+    for p in donnees.get("produits") or []:
+        if isinstance(p, dict) and isinstance(p.get("photos"), list):
+            p["photos"] = [copier(photo) for photo in p["photos"]]
+    for option in donnees.get("options") or []:
+        if isinstance(option, dict):
+            for p in option.get("produits") or []:
+                if isinstance(p, dict) and isinstance(p.get("photos"), list):
+                    p["photos"] = [copier(photo) for photo in p["photos"]]
+    for accessoire in donnees.get("accessoires") or []:
+        if isinstance(accessoire, dict) and accessoire.get("photo"):
+            accessoire["photo"] = copier(accessoire["photo"])
+    return donnees
+
+
+def _liste_textes(valeur):
+    if isinstance(valeur, list):
+        return [t for t in (_texte(v) for v in valeur) if t]
+    texte = _texte(valeur)
+    return [ligne.strip() for ligne in texte.splitlines() if ligne.strip()]
+
+
+def _quantite_texte(valeur):
+    if valeur is None or isinstance(valeur, bool):
+        return ""
+    if isinstance(valeur, (int, float)):
+        try:
+            return formater_nombre(valeur)
+        except Erreur:
+            return _texte(valeur)
+    return _texte(valeur)
+
+
+def _caracteristiques(brut):
+    lignes = []
+    for c in brut or []:
+        if not isinstance(c, dict):
+            continue
+        libelle, valeur = _texte(c.get("libelle")), _texte(c.get("valeur"))
+        if libelle or valeur:
+            lignes.append({"libelle": libelle,
+                           "valeur": valeur or "à confirmer"})
+    return lignes
+
+
+def _produit_non_vide(p):
+    if not isinstance(p, dict):
+        return False
+    return bool(_texte(p.get("nom")) or _texte(p.get("reference"))
+                or _texte(p.get("marque")) or _texte(p.get("description"))
+                or _texte(p.get("essentiel")) or _texte(p.get("remarque"))
+                or _caracteristiques(p.get("caracteristiques"))
+                or [ph for ph in p.get("photos") or []
+                    if _texte(ph.get("fichier")
+                              if isinstance(ph, dict) else ph)])
+
+
+def _produit_prepare(brut, total, erreurs, avertissements, cache, compteur):
+    if not _produit_non_vide(brut):
+        return None
+    caracteristiques = _caracteristiques(brut.get("caracteristiques"))
+    taille = _texte(brut.get("taille")).lower()
+    if taille not in ("", "grande", "ligne"):
+        erreurs.append({"champ": "produits", "message":
+                        "Taille de produit inconnue : « grande » ou "
+                        "« ligne » attendu."})
+        taille = ""
+    if not taille:
+        taille = "grande" if total <= 1 or len(caracteristiques) >= 4 \
+            else "ligne"
+    nom = _texte(brut.get("nom")) or " ".join(
+        x for x in (_texte(brut.get("marque")),
+                    _texte(brut.get("reference"))) if x)
+    photos_brutes = [ph for ph in brut.get("photos") or []
+                     if _texte(ph.get("fichier")
+                               if isinstance(ph, dict) else ph)]
+    compteur["n"] += len(photos_brutes)
+    if len(photos_brutes) > 3:
+        avertissements.append({"champ": "produits", "message":
+                               f"Produit « {nom} » : 3 photos au plus, "
+                               "les suivantes sont ignorées."})
+        photos_brutes = photos_brutes[:3]
+    if taille == "ligne" and len(photos_brutes) > 1:
+        avertissements.append({"champ": "produits", "message":
+                               f"Produit « {nom} » en ligne : seule la "
+                               "première photo est montrée."})
+    photos = [photo for photo in (
+        _lire_photo(ph, nom, avertissements, "produits", cache)
+        for ph in photos_brutes) if photo]
+    essentiel = _texte(brut.get("essentiel")) \
+        or _texte(brut.get("description")) or " · ".join(
+            f"{c['libelle']} : {c['valeur']}"
+            for c in caracteristiques[:2] if c["libelle"])
+    return {"nom": nom, "reference": _texte(brut.get("reference")),
+            "marque": _texte(brut.get("marque")),
+            "quantite": _quantite_texte(brut.get("quantite")),
+            "taille": taille, "photos": photos,
+            "description": _texte(brut.get("description"))
+            or _texte(brut.get("essentiel")),
+            "essentiel": essentiel, "caracteristiques": caracteristiques,
+            "remarque": _texte(brut.get("remarque")),
+            "source": _texte(brut.get("source"))}
+
+
+def _produits_prepares(bruts, erreurs, avertissements, cache, compteur):
+    bruts = [p for p in bruts or [] if isinstance(p, dict)]
+    total = sum(1 for p in bruts if _produit_non_vide(p))
+    return [p for p in (_produit_prepare(
+        brut, total, erreurs, avertissements, cache, compteur)
+        for brut in bruts) if p]
+
+
+def _preparer_fiche_technique(d, ctx):
+    vierge = ctx["vierge"]
+    date_doc = None if vierge else _date_ou_none(d.get("date"), "date", ctx)
+    erreurs, avertissements, cache, compteur = [], [], {}, {"n": 0}
+    architecture = d.get("architecture") \
+        if isinstance(d.get("architecture"), dict) else {}
+    flux = _liste_textes(architecture.get("flux"))
+    departs = [{"depart": _texte(x.get("depart")),
+                "equipement": _texte(x.get("equipement")),
+                "desserte": _texte(x.get("desserte"))}
+               for x in (d.get("departs")
+                         if isinstance(d.get("departs"), list)
+                         else architecture.get("departs")) or []
+               if isinstance(x, dict) and any(
+                   _texte(x.get(cle))
+                   for cle in ("depart", "equipement", "desserte"))]
+    composition = [{"reference": _texte(x.get("reference")),
+                    "designation": _texte(x.get("designation")),
+                    "quantite": _quantite_texte(x.get("quantite"))}
+                   for x in d.get("composition") or []
+                   if isinstance(x, dict) and (
+                       _texte(x.get("reference"))
+                       or _texte(x.get("designation")))]
+    produits = _produits_prepares(d.get("produits"), erreurs,
+                                  avertissements, cache, compteur)
+    performances = [{"libelle": _texte(x.get("libelle")),
+                     "valeur": _texte(x.get("valeur")) or "à confirmer"}
+                    for x in d.get("performances") or []
+                    if isinstance(x, dict) and (
+                        _texte(x.get("libelle")) or _texte(x.get("valeur")))]
+    options = []
+    for brut in d.get("options") or []:
+        if not isinstance(brut, dict):
+            continue
+        option = {"titre": _texte(brut.get("titre")),
+                  "texte": _texte(brut.get("texte")),
+                  "produits": _produits_prepares(
+                      brut.get("produits"), erreurs, avertissements,
+                      cache, compteur),
+                  "remarque": _texte(brut.get("remarque"))}
+        if option["titre"] or option["texte"] or option["produits"] \
+                or option["remarque"]:
+            options.append(option)
+    comparaison = []
+    for brut in d.get("comparaison") or []:
+        if not isinstance(brut, dict):
+            continue
+        valeurs_brutes = brut.get("valeurs")
+        if isinstance(valeurs_brutes, str):
+            valeurs = [v.strip() for v in valeurs_brutes.split("|")]
+        elif isinstance(valeurs_brutes, list):
+            valeurs = [_texte(v) for v in valeurs_brutes]
+        else:
+            valeurs = []
+        if _texte(brut.get("critere")) or any(valeurs):
+            comparaison.append({"critere": _texte(brut.get("critere")),
+                                "valeurs": valeurs})
+    for ligne in comparaison:
+        if len(ligne["valeurs"]) != len(options):
+            erreurs.append({"champ": "comparaison", "message":
+                            "Comparaison des options : chaque critère "
+                            f"doit avoir {len(options)} valeur(s), une "
+                            f"par option (le critère « {ligne['critere']} »"
+                            f" en a {len(ligne['valeurs'])})."})
+            break
+    accessoires = []
+    for brut in d.get("accessoires") or []:
+        if not isinstance(brut, dict):
+            continue
+        nom = _texte(brut.get("nom"))
+        photo_brute = brut.get("photo")
+        if photo_brute and _texte(photo_brute.get("fichier")
+                                  if isinstance(photo_brute, dict)
+                                  else photo_brute):
+            compteur["n"] += 1
+            photo = _lire_photo(photo_brute, nom, avertissements,
+                                "accessoires", cache)
+        else:
+            photo = None
+        accessoire = {"nom": nom,
+                      "quantite": _quantite_texte(brut.get("quantite")),
+                      "usage": _texte(brut.get("usage")), "photo": photo}
+        if nom or accessoire["usage"] or accessoire["quantite"] or photo:
+            accessoires.append(accessoire)
+    if compteur["n"] > PHOTOS_MAX:
+        erreurs.append({"champ": "produits", "message":
+                        f"Trop de photos : {PHOTOS_MAX} au plus par "
+                        "document."})
+    sections = []
+    for brut in d.get("sections") or []:
+        if not isinstance(brut, dict):
+            continue
+        section = {"titre": _texte(brut.get("titre")),
+                   "texte": _texte(brut.get("texte")),
+                   "points": _liste_textes(brut.get("points"))}
+        if section["titre"] or section["texte"] or section["points"]:
+            sections.append(section)
+    sources = []
+    for source in _liste_textes(d.get("sources")) + [
+            p["source"] for p in produits] + [
+            p["source"] for option in options for p in option["produits"]]:
+        if source and source not in sources:
+            sources.append(source)
+    contexte, objectifs = _texte(d.get("contexte")), \
+        _liste_textes(d.get("objectifs"))
+    note_architecture = _texte(architecture.get("note"))
+    garantie, validite = _texte(d.get("garantie")), _texte(d.get("validite"))
+    texte_garantie = "\n".join(
+        ligne for ligne in (
+            f"Garantie : {garantie}" if garantie else "",
+            f"Validité : {validite}" if validite else "") if ligne)
+    valeurs = {
+        "titre_fiche": _texte(d.get("titre")),
+        "sous_titre": _texte(d.get("sous_titre")),
+        "client": _client_nom(d), "site": _texte(d.get("site")),
+        "reference_dossier": _texte(d.get("reference_dossier")),
+        "date": date_fr(date_doc), "resume": _texte(d.get("resume")),
+        "composition_note": _texte(d.get("composition_note")),
+        "performances_note": _texte(d.get("performances_note")),
+        "architecture_note": note_architecture if departs else "",
+    }
+    listes = {
+        "objectifs": objectifs, "departs": departs,
+        "composition": composition, "performances": performances,
+        "produits": produits, "options": options,
+        "accessoires": accessoires, "sections": sections,
+        "contexte_objectifs": [{"titre": "", "texte": contexte,
+                                "points": objectifs}]
+        if contexte or objectifs else [],
+        "architecture_intro": [{
+            "titre": "",
+            "texte": " → ".join(flux) if flux else (
+                note_architecture if not departs else ""),
+            "points": [], "flux": bool(flux)}]
+        if flux or departs or note_architecture else [],
+        "garantie_sections": (
+            [{"titre": "Garantie et validité", "texte": texte_garantie,
+              "points": []}] if texte_garantie else [])
+        + ([{"titre": "", "texte": "Sources : " + " ; ".join(sources),
+             "points": [], "note": True}] if sources else []),
+    }
+    fiche = {"produits": produits, "options": options,
+             "comparaison": comparaison,
+             "choisir": _texte(d.get("choisir")),
+             "accessoires": accessoires, "sections": sections}
+    if erreurs and not ctx.get("apercu") and not vierge:
+        raise Erreur(" ".join(e["message"] for e in erreurs),
+                     erreurs=erreurs)
+    return {"valeurs": valeurs, "listes": listes, "fiche": fiche,
+            "calcule": None, "date_doc": date_doc,
+            "client_nom": _client_nom(d),
+            "validation": {"erreurs": erreurs,
+                           "avertissements": avertissements}}
 
 
 # ── lot 18-5 A : contrats, devis de contrat, planning, relevé ──────────────
@@ -5418,6 +5888,218 @@ TYPES = {
                             "(exemple)",
         },
     },
+    "fiche_technique": {
+        "nom": "Fiche technique", "dossier": "fiches-techniques",
+        "preparer": _preparer_fiche_technique, "une_page": False,
+        # Aucune numérotation : les autres types sans facturation
+        # (intervention, rapport, réunion, visite, planning, relevé)
+        # n'en ont pas.
+        "blocs": _entete_titre_pied("Fiche technique") + [
+            _infos("informations", [
+                ("client", "Client"), ("site", "Site"),
+                ("reference_dossier", "Référence du dossier"),
+                ("date", "Date"),
+            ]),
+            _bloc("resume", "encadre", titre="Résumé", source="resume",
+                  options={"cacher_si_vide": True}),
+            _bloc("contexte", "sections", titre="Contexte et objectifs",
+                  source="contexte_objectifs",
+                  options={"cacher_si_vide": True, "titre_bloc": True}),
+            _bloc("architecture", "sections", titre="Architecture",
+                  source="architecture_intro",
+                  options={"cacher_si_vide": True, "titre_bloc": True}),
+            _tableau("departs", "departs", [
+                ("depart", "Départ", 30), ("equipement", "Équipement", 35),
+                ("desserte", "Desserte", 35),
+            ], titre="Départs",
+                options={"cacher_si_vide": True,
+                         "note_source": "architecture_note"}),
+            _tableau("composition", "composition", [
+                ("reference", "Référence", 28),
+                ("designation", "Désignation", 54),
+                ("quantite", "Quantité", 18, "centre"),
+            ], titre="Composition",
+                options={"cacher_si_vide": True, "titre_section": True,
+                         "note_source": "composition_note"}),
+            _bloc("produits", "produits", titre="Produits",
+                  source="produits", options={"cacher_si_vide": True}),
+            _tableau("performances", "performances", [
+                ("libelle", "Libellé", 45), ("valeur", "Valeur", 55),
+            ], titre="Performances",
+                options={"cacher_si_vide": True, "titre_section": True,
+                         "note_source": "performances_note"}),
+            _bloc("options", "options", titre="Options", source="options",
+                  options={"cacher_si_vide": True}),
+            _bloc("accessoires", "accessoires", titre="Accessoires",
+                  source="accessoires",
+                  options={"cacher_si_vide": True}),
+            _bloc("sections", "sections", titre="Sections",
+                  source="sections", options={"cacher_si_vide": True}),
+            _bloc("garantie", "sections",
+                  titre="Garantie, validité et sources",
+                  source="garantie_sections",
+                  options={"cacher_si_vide": True}),
+            _signatures("signatures", [
+                ("Pour l'entreprise", ["Nom, date et signature :"]),
+                ("Bon pour accord",
+                 ["Nom, date, cachet et signature :"]),
+            ]),
+            _bloc("pied", "pied"),
+        ],
+        "champs": [
+            {"cle": "titre", "libelle": "Titre de la fiche",
+             "obligatoire": True},
+            {"cle": "sous_titre", "libelle": "Sous-titre"},
+            {"cle": "client.nom", "libelle": "Nom du client",
+             "obligatoire": True},
+            {"cle": "site", "libelle": "Site"},
+            {"cle": "reference_dossier",
+             "libelle": "Référence du dossier"},
+            {"cle": "date", "libelle": "Date (AAAA-MM-JJ)",
+             "obligatoire": True},
+            {"cle": "resume", "libelle": "Résumé", "genre": "texte_long"},
+            {"cle": "contexte", "libelle": "Contexte",
+             "genre": "texte_long"},
+            {"cle": "objectifs", "libelle": "Objectifs (liste)",
+             "genre": "liste"},
+            {"cle": "architecture.flux",
+             "libelle": "Architecture : flux principal (liste, "
+                        "ex. Réseau, Onduleur, Postes)",
+             "genre": "liste"},
+            {"cle": "architecture.note", "libelle": "Architecture : note",
+             "genre": "texte_long"},
+            {"cle": "departs",
+             "libelle": "Départs : depart, equipement, desserte"},
+            {"cle": "composition",
+             "libelle": "Composition : reference, designation, quantite "
+                        "(nombre ou texte)"},
+            {"cle": "composition_note", "libelle": "Note de composition",
+             "genre": "texte_long"},
+            {"cle": "produits",
+             "libelle": "Produits : nom, reference, marque, quantite, "
+                        "taille (grande ou ligne), photos "
+                        "[{fichier local JPEG/PNG, legende}], description, "
+                        "essentiel, caracteristiques [{libelle, valeur}], "
+                        "remarque, source"},
+            {"cle": "performances",
+             "libelle": "Performances : libelle, valeur"},
+            {"cle": "performances_note",
+             "libelle": "Note des performances", "genre": "texte_long"},
+            {"cle": "options",
+             "libelle": "Options : titre, texte, produits, remarque"},
+            {"cle": "comparaison",
+             "libelle": "Comparaison : critere, valeurs (une par option)"},
+            {"cle": "choisir", "libelle": "Comment choisir",
+             "genre": "texte_long"},
+            {"cle": "accessoires",
+             "libelle": "Accessoires : nom, quantite, usage, "
+                        "photo {fichier local JPEG/PNG}"},
+            {"cle": "sections",
+             "libelle": "Sections libres : titre, texte, points (liste)"},
+            {"cle": "garantie", "libelle": "Garantie",
+             "genre": "texte_long"},
+            {"cle": "validite", "libelle": "Validité",
+             "genre": "texte_long"},
+            {"cle": "sources", "libelle": "Sources (liste)",
+             "genre": "liste"},
+        ],
+        "exemple": {
+            "titre": "Fiche technique — onduleur et batteries (exemple)",
+            "sous_titre": "Alimentation secourue du site (exemple)",
+            "resume": "Un onduleur protège les postes et le réseau du "
+                      "site, avec deux options d'autonomie. (exemple)",
+            "client": {"nom": "Société Exemple"},
+            "site": "Agence exemple",
+            "reference_dossier": "EX-2027-001",
+            "date": "2027-01-05",
+            "contexte": "Les coupures arrêtent les postes et le réseau "
+                        "plusieurs fois par mois. (exemple)",
+            "objectifs": ["Garder les postes allumés pendant les "
+                          "coupures courtes",
+                          "Éteindre proprement si la coupure dure"],
+            "architecture": {
+                "flux": ["Secteur", "Onduleur", "Postes et réseau"],
+                "departs": [
+                    {"depart": "Départ A", "equipement": "Onduleur",
+                     "desserte": "Postes de l'accueil"},
+                    {"depart": "Départ B", "equipement": "Onduleur",
+                     "desserte": "Baie réseau"}],
+                "note": "Les prises secourues sont repérées en rouge. "
+                        "(exemple)"},
+            "composition": [
+                {"reference": "EX-OND-3000", "designation":
+                 "Onduleur 3 000 VA (exemple)", "quantite": 1},
+                {"reference": "EX-BAT-9AH", "designation":
+                 "Batterie 9 Ah (exemple)", "quantite": 4}],
+            "composition_note": "Batteries internes comprises. (exemple)",
+            "produits": [
+                {"nom": "Onduleur tour (exemple)", "reference":
+                 "EX-OND-3000", "marque": "Marque Exemple", "quantite": 1,
+                 "description": "Onduleur en ligne double conversion "
+                                "pour les postes et la baie réseau. "
+                                "(exemple)",
+                 "caracteristiques": [
+                     {"libelle": "Puissance", "valeur": "3 000 VA"},
+                     {"libelle": "Technologie",
+                      "valeur": "En ligne double conversion"},
+                     {"libelle": "Prises de sortie", "valeur": "8"},
+                     {"libelle": "Écran", "valeur": "LCD"}],
+                 "remarque": "À poser dans un local ventilé. (exemple)",
+                 "source": "Fiche du constructeur Exemple (exemple)"},
+                {"nom": "Batterie 9 Ah (exemple)", "reference":
+                 "EX-BAT-9AH", "marque": "Marque Exemple", "quantite": 4,
+                 "essentiel": "Batterie interne de l'onduleur",
+                 "caracteristiques": [
+                     {"libelle": "Capacité", "valeur": "9 Ah"}]},
+                {"nom": "Carte réseau (exemple)", "reference":
+                 "EX-CARTE-RJ45", "marque": "Marque Exemple", "quantite": 1,
+                 "essentiel": "Supervision de l'onduleur par le réseau",
+                 "caracteristiques": [
+                     {"libelle": "Port", "valeur": "RJ45"}]}],
+            "performances": [
+                {"libelle": "Autonomie à mi-charge",
+                 "valeur": "12 minutes (exemple)"},
+                {"libelle": "Temps de recharge", "valeur": "4 heures"}],
+            "performances_note": "Autonomie mesurée avec les batteries "
+                                 "neuves. (exemple)",
+            "options": [
+                {"titre": "Autonomie courte (exemple)",
+                 "texte": "Batteries internes seulement.",
+                 "produits": [{"nom": "Onduleur tour (exemple)",
+                               "reference": "EX-OND-3000", "quantite": 1,
+                               "essentiel": "3 000 VA, batteries "
+                                            "internes"}],
+                 "remarque": "Suffit pour les coupures courtes."},
+                {"titre": "Autonomie longue (exemple)",
+                 "texte": "Coffret de batteries en plus.",
+                 "produits": [{"nom": "Coffret batteries (exemple)",
+                               "reference": "EX-COFFRET-8", "quantite": 1,
+                               "essentiel": "8 batteries de 9 Ah"}],
+                 "remarque": "Prévoir la place au sol du coffret."}],
+            "comparaison": [
+                {"critere": "Autonomie à mi-charge",
+                 "valeurs": ["12 minutes", "35 minutes"]},
+                {"critere": "Place au sol",
+                 "valeurs": ["Onduleur seul", "Onduleur et coffret"]}],
+            "choisir": "Coupures courtes : option A. Coupures longues "
+                       "fréquentes : option B. (exemple)",
+            "accessoires": [
+                {"nom": "Câble de sortie (exemple)", "quantite": 4,
+                 "usage": "Relier les postes à l'onduleur"},
+                {"nom": "Étiquettes de repérage (exemple)",
+                 "quantite": "1 planche",
+                 "usage": "Repérer les prises secourues"}],
+            "sections": [
+                {"titre": "Installation (exemple)",
+                 "texte": "Pose, raccordement et test devant le client.",
+                 "points": ["Vérifier la terre",
+                            "Tester une coupure simulée"]}],
+            "garantie": "2 ans sur l'onduleur, 1 an sur les batteries "
+                        "(exemple).",
+            "validite": "Fiche valable 30 jours (exemple).",
+            "sources": ["Fiche du constructeur Exemple (exemple)"],
+        },
+    },
 }
 
 
@@ -5536,6 +6218,202 @@ def _notre_case(champs):
                      + [str(x) for x in champ.get("lignes") or []]))), None)
 
 
+# ── lot 18-6 : déploiement des blocs de la fiche technique ──────────────────
+# Même structure commune que les autres blocs : tableaux et paragraphes
+# lus par le HTML et le Word. Une photo garde ses proportions : sa taille
+# d'affichage tient dans la case, jamais étirée ni coupée.
+def _cellule_photo(photo, max_largeur_mm, max_hauteur_mm, segments=None):
+    ratio = photo["largeur"] / photo["hauteur"]
+    largeur = min(max_largeur_mm, max_hauteur_mm * ratio)
+    cellule = _cellule(segments or [])
+    cellule["photo"] = {**photo, "largeur_mm": round(largeur, 2),
+                        "hauteur_mm": round(largeur / ratio, 2)}
+    return cellule
+
+
+def _bloc_fiche(bloc, rang, titre_section=None, table=None,
+                paragraphes=None):
+    resolu = {"id": bloc["id"] if rang == 0 else f"{bloc['id']}-{rang + 1}",
+              "genre": bloc["genre"], "largeur": "pleine",
+              "alignement": "gauche", "titre": bloc.get("titre", "")}
+    if titre_section:
+        resolu["titre_section"] = titre_section
+    if table is not None:
+        resolu["table"] = table
+    if paragraphes is not None:
+        resolu["paragraphes"] = paragraphes
+    return resolu
+
+
+def _paragraphe(segments, style=""):
+    if isinstance(segments, str):
+        segments = [(segments, "")]
+    return {"segments": [(str(t), s) for t, s in segments if t],
+            "style": style, "fond": None}
+
+
+def _produits_resolus(produits, bloc, contenu_mm, titre_section=None):
+    resolus, rang = [], 0
+
+    def ajouter(**kw):
+        nonlocal rang
+        titre = titre_section if rang == 0 else None
+        resolus.append(_bloc_fiche(bloc, rang, titre_section=titre, **kw))
+        rang += 1
+
+    i = 0
+    while i < len(produits):
+        produit = produits[i]
+        if produit["taille"] == "ligne":
+            groupe = []
+            while i < len(produits) and produits[i]["taille"] == "ligne":
+                groupe.append(produits[i])
+                i += 1
+            avec_photo = any(p["photos"] for p in groupe)
+            entetes = (["Photo"] if avec_photo else []) + [
+                "Produit", "Quantité", "L'essentiel"]
+            colonnes = [18, 34, 12, 36] if avec_photo else [40, 14, 46]
+            lignes = [{"cellules": [_cellule(t, fond="bandeau")
+                                    for t in entetes], "entete": True}]
+            for p in groupe:
+                detail = " · ".join(x for x in (
+                    p["marque"],
+                    f"Référence : {p['reference']}" if p["reference"] else "")
+                    if x)
+                cellules = []
+                if avec_photo:
+                    cellules.append(
+                        _cellule_photo(p["photos"][0], 30, 24)
+                        if p["photos"] else _cellule(""))
+                cellules.append(_cellule(
+                    [(p["nom"], "gras")]
+                    + ([(detail, "gris")] if detail else [])))
+                cellules.append(_cellule(p["quantite"], align="centre"))
+                cellules.append(_cellule(p["essentiel"]))
+                lignes.append({"cellules": cellules})
+            ajouter(table={"colonnes": colonnes, "lignes": lignes})
+            continue
+        i += 1
+        detail = " · ".join(x for x in (
+            produit["marque"],
+            f"Référence : {produit['reference']}"
+            if produit["reference"] else "",
+            f"Quantité : {produit['quantite']}"
+            if produit["quantite"] else "") if x)
+        paragraphes = [_paragraphe(produit["nom"], "sous-titre")]
+        if detail:
+            paragraphes.append(_paragraphe([(detail, "gris")], "detail"))
+        ajouter(paragraphes=paragraphes)
+        if produit["photos"]:
+            nombre = len(produit["photos"])
+            ajouter(table={
+                "colonnes": [100 / nombre] * nombre, "sans_bordures": True,
+                "lignes": [{"cellules": [
+                    _cellule_photo(photo, contenu_mm / nombre - 4, 52)
+                    for photo in produit["photos"]]}]})
+        if produit["description"]:
+            ajouter(paragraphes=[_paragraphe(produit["description"])])
+        if produit["caracteristiques"]:
+            lignes = [{"cellules": [_cellule("Caractéristique",
+                                             fond="bandeau"),
+                                    _cellule("Valeur", fond="bandeau")],
+                       "entete": True}]
+            lignes += [{"cellules": [_cellule(c["libelle"]),
+                                     _cellule(c["valeur"])]}
+                       for c in produit["caracteristiques"]]
+            ajouter(table={"colonnes": [40, 60], "lignes": lignes})
+        if produit["remarque"]:
+            ajouter(paragraphes=[_paragraphe(
+                [("Remarque : " + produit["remarque"], "italique")])])
+    return resolus
+
+
+def _options_resolues(fiche, bloc, contenu_mm):
+    options = fiche["options"]
+    resolus, rang = [], 0
+
+    def ajouter(**kw):
+        nonlocal rang
+        titre = bloc.get("titre", "Options") if rang == 0 else None
+        resolus.append(_bloc_fiche(bloc, rang, titre_section=titre, **kw))
+        rang += 1
+
+    for i, option in enumerate(options):
+        lettre = chr(65 + i) if i < 26 else str(i + 1)
+        titre = f"Option {lettre}" + (
+            f" — {option['titre']}" if option["titre"] else "")
+        paragraphes = [_paragraphe(titre, "sous-titre")]
+        if option["texte"]:
+            paragraphes.append(_paragraphe(option["texte"]))
+        ajouter(paragraphes=paragraphes)
+        for sous in _produits_resolus(option["produits"], bloc, contenu_mm):
+            sous["id"] = f"{bloc['id']}-{rang + 1}"
+            rang += 1
+            resolus.append(sous)
+        if option["remarque"]:
+            ajouter(paragraphes=[_paragraphe(
+                [("Remarque : " + option["remarque"], "italique")])])
+    if fiche["comparaison"]:
+        ajouter(paragraphes=[_paragraphe("Les options en bref",
+                                         "sous-titre")])
+        entetes = ["Critère"] + [
+            f"Option {chr(65 + i) if i < 26 else i + 1}"
+            for i in range(len(options))]
+        reste = 66 / max(1, len(options))
+        lignes = [{"cellules": [_cellule(t, fond="bandeau")
+                                for t in entetes], "entete": True}]
+        for ligne in fiche["comparaison"]:
+            lignes.append({"cellules": [_cellule(ligne["critere"])] + [
+                _cellule(v) for v in ligne["valeurs"]]})
+        ajouter(table={"colonnes": [34] + [reste] * len(options),
+                       "lignes": lignes})
+    if fiche["choisir"]:
+        ajouter(paragraphes=[_paragraphe("Comment choisir", "sous-titre"),
+                             _paragraphe(fiche["choisir"])])
+    return resolus
+
+
+def _accessoires_resolus(accessoires, bloc, contenu_mm):
+    lignes = []
+    for i in range(0, len(accessoires), 2):
+        cellules = []
+        for accessoire in accessoires[i:i + 2]:
+            segments = [(accessoire["nom"], "gras")]
+            if accessoire["quantite"]:
+                segments.append((f"Quantité : {accessoire['quantite']}",
+                                 "gris"))
+            if accessoire["usage"]:
+                segments.append((accessoire["usage"], ""))
+            cellules.append(
+                _cellule_photo(accessoire["photo"], 36, 28, segments)
+                if accessoire["photo"] else _cellule(segments))
+        if len(cellules) == 1:
+            vide = _cellule("")
+            vide["fond"] = "aucun"
+            cellules.append(vide)
+        lignes.append({"cellules": cellules})
+    return [_bloc_fiche(bloc, 0, titre_section=bloc.get("titre",
+                                                        "Accessoires"),
+                        table={"colonnes": [50, 50], "lignes": lignes})]
+
+
+def _sections_resolues(sections, bloc, options):
+    resolus = []
+    for i, section in enumerate(sections):
+        titre = bloc.get("titre", "") if options.get("titre_bloc") \
+            and i == 0 else section.get("titre", "")
+        paragraphes = []
+        if section.get("texte"):
+            paragraphes.append(_paragraphe(
+                [(section["texte"], "note" if section.get("note") else "")],
+                "flux" if section.get("flux") else ""))
+        paragraphes += [_paragraphe("• " + point)
+                        for point in section.get("points") or []]
+        resolus.append(_bloc_fiche(bloc, i, titre_section=titre or None,
+                                   paragraphes=paragraphes))
+    return resolus
+
+
 def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
     """Structure commune : le HTML et le Word lisent exactement ceci.
     inclure_caches (aperçu de l'éditeur seulement, jamais PDF/Word) :
@@ -5572,9 +6450,16 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
         genre, options = bloc["genre"], bloc.get("options") or {}
         source = bloc.get("source")
         cache = not bloc.get("visible", True)
-        if not cache and options.get("cacher_si_vide") \
-                and not ctx["vierge"]:
+        if not cache and options.get("cacher_si_vide") and (
+                not ctx["vierge"]
+                or modele.get("type") == "fiche_technique"):
+            # Lot 18-6 : un bloc sans donnée n'apparaît pas, même sur
+            # le modèle vierge (ni titre, ni tableau vide).
             contenu = listes.get(source, valeurs.get(source)) if source else None
+            if genre == "options":
+                fiche = prepare.get("fiche") or {}
+                contenu = contenu or fiche.get("comparaison") \
+                    or fiche.get("choisir")
             cache = not contenu
         if cache:
             if inclure_caches:
@@ -5592,6 +6477,9 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
         if genre == "entete":
             resolu["entete"] = True
         elif genre == "titre":
+            # Lot 18-6 : le titre de la fiche vient des données.
+            if valeurs.get("titre_fiche"):
+                resolu["titre"] = valeurs["titre_fiche"]
             resolu["sous_titre"] = valeurs.get("sous_titre", "")
         elif genre == "pied":
             resolu["pied"] = ligne_pied(reglages)
@@ -5667,9 +6555,34 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
                     _cellule_valeur(rang.get(c.get("cle")), c) for c in champs]})
             if len(lignes) == 1:
                 lignes.append({"cellules": [_cellule("") for _ in champs]})
+            # Lot 18-6 : titre de section numéroté et note en petit
+            # sous le tableau (composition, performances, départs).
+            if options.get("titre_section") and bloc.get("titre"):
+                resolu["titre_section"] = bloc["titre"]
+            note = _texte(valeurs.get(options.get("note_source")))
+            if note and champs:
+                lignes.append({"cellules": [
+                    _cellule([(note, "note")], span=len(champs))]})
             resolu["table"] = {
                 "colonnes": [c.get("largeur", 10) for c in champs],
                 "lignes": lignes}
+        elif genre in ("produits", "options", "accessoires", "sections"):
+            # Lot 18-6 : déploiement comme les articles des contrats.
+            contenu_mm = 210 - 2 * modele["theme"]["marges"]
+            fiche = prepare.get("fiche") or {}
+            if genre == "produits":
+                resolus += _produits_resolus(
+                    listes.get(source) or [], bloc, contenu_mm,
+                    titre_section=bloc.get("titre", "Produits"))
+            elif genre == "options":
+                resolus += _options_resolues(fiche, bloc, contenu_mm)
+            elif genre == "accessoires":
+                resolus += _accessoires_resolus(
+                    listes.get(source) or [], bloc, contenu_mm)
+            else:
+                resolus += _sections_resolues(
+                    listes.get(source) or [], bloc, options)
+            continue
         elif genre == "article":
             titre = substituer(bloc.get("titre", ""))
             rang = rangs_article.get(bloc["id"], 0)
@@ -5790,6 +6703,13 @@ def resoudre_blocs(modele, prepare, ctx, inclure_caches=False):
                             "sans_coupure": True}],
                 "signatures": True}
         resolus.append(resolu)
+    # Lot 18-6 : titres de blocs visibles numérotés par le code,
+    # seulement s'il y en a au moins trois, sans trou (un bloc absent
+    # ne compte pas).
+    titres = [b for b in resolus if b.get("titre_section")]
+    if len(titres) >= 3:
+        for rang, b in enumerate(titres, 1):
+            b["titre_section"] = f"{rang}. {b['titre_section']}"
     images = ctx.get("signature_cachet") or {}
     if images and not pose_faite:
         # Modèle sans case à nous : bas à droite du contenu, dans un
@@ -5833,6 +6753,10 @@ def _segments_html(cellule):
             morceaux.append(f"<strong>{echappe}</strong>")
         elif style == "gris":
             morceaux.append(f'<span class="gris">{echappe}</span>')
+        elif style == "note":
+            morceaux.append(f'<span class="note-fiche">{echappe}</span>')
+        elif style == "italique":
+            morceaux.append(f'<span class="italique">{echappe}</span>')
         elif style == "titre-article":
             morceaux.append(
                 f'<span class="article-titre">{echappe}</span>')
@@ -5893,6 +6817,26 @@ def _table_html(bloc, images=None):
                 attributs += f' colspan="{cellule["span"]}"'
             contenu = _segments_html(cellule) \
                 + _images_html(cellule.get("images"), images)
+            if cellule.get("photo"):
+                # Lot 18-6 : photo et légende dans la même cellule,
+                # proportions gardées (largeur/hauteur en mm).
+                photo = cellule["photo"]
+                mime = "image/png" if photo["ext"] == "png" \
+                    else "image/jpeg"
+                figure = (
+                    f'<figure class="photo-fiche">'
+                    f'<img alt="{html.escape(photo["alt"], quote=True)}" '
+                    f'style="width:{photo["largeur_mm"]}mm;'
+                    f'height:{photo["hauteur_mm"]}mm" '
+                    f'src="data:{mime};base64,'
+                    + base64.b64encode(photo["octets"]).decode() + '">')
+                if photo.get("legende"):
+                    figure += (f'<figcaption>'
+                               f'{html.escape(photo["legende"])}'
+                               f'</figcaption>')
+                figure += "</figure>"
+                contenu = figure + (contenu if any(
+                    t for t, _s in cellule["segments"]) else "")
             if cellule.get("numero") is not None:
                 contenu = str(cellule["numero"])
             cellules.append(f"<{balise}{attributs}>{contenu}</{balise}>")
@@ -5903,7 +6847,9 @@ def _table_html(bloc, images=None):
         rendu = f"<tr{classe}{style}>{''.join(cellules)}</tr>"
         (entetes if ligne.get("entete") else corps).append(rendu)
     thead = f"<thead>{''.join(entetes)}</thead>" if entetes else ""
-    return (f'<table class="bloc-table"><colgroup>{cols}</colgroup>{thead}'
+    classe = "bloc-table sans-bordures" if table.get("sans_bordures") \
+        else "bloc-table"
+    return (f'<table class="{classe}"><colgroup>{cols}</colgroup>{thead}'
             f"<tbody>{''.join(corps)}</tbody></table>")
 
 
@@ -6013,6 +6959,31 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
   display: flex; justify-content: space-between; color: #66757d;
   font-size: 8.5pt; }}
 """
+    if modele.get("type") == "fiche_technique":
+        # Lot 18-6 : couleurs du thème seulement, aucun trait sur le
+        # bord gauche ; titre jamais séparé de son premier contenu,
+        # photo et légende jamais séparées.
+        css += f"""
+h2.titre-section {{ font-size: 13pt; margin: 2mm 0 1.5mm;
+  color: {theme['couleur_principale']}; break-after: avoid;
+  page-break-after: avoid; }}
+.paragraphes p {{ margin: 0 0 1.5mm; }}
+.paragraphes p.sous-titre {{ font-weight: 700; font-size: 11.5pt;
+  color: {theme['couleur_principale']}; margin-top: 2mm;
+  break-after: avoid; page-break-after: avoid; }}
+.paragraphes p.detail {{ break-after: avoid; page-break-after: avoid; }}
+.paragraphes p.flux {{ font-weight: 700; text-align: center;
+  background: {theme['fond_encadre']}; padding: 2mm; }}
+.note-fiche {{ opacity: 0.75; font-size: 9pt; }}
+.italique {{ font-style: italic; }}
+figure.photo-fiche {{ margin: 0 0 1mm; break-inside: avoid;
+  page-break-inside: avoid; }}
+figure.photo-fiche img {{ display: block; object-fit: contain; }}
+figure.photo-fiche figcaption {{ opacity: 0.75; font-size: 9pt;
+  margin-top: 0.5mm; }}
+table.bloc-table.sans-bordures th, table.bloc-table.sans-bordures td {{
+  border: none; padding: 1mm 2mm 1mm 0; }}
+"""
     morceaux = []
     for rangee in grouper_rangees(resoudre_blocs(
             modele, prepare, ctx, inclure_caches=reperes_caches)):
@@ -6066,7 +7037,24 @@ table.bloc-table {{ width: calc(100% - 1px); border-collapse: collapse;
                                    ctx.get("signature_cachet"))
                     + "</div>")
             else:
-                contenu = _table_html(bloc, ctx.get("signature_cachet"))
+                contenu = ""
+                if bloc.get("titre_section"):
+                    contenu += (f'<h2 class="titre-section">'
+                                f'{html.escape(bloc["titre_section"])}'
+                                f'</h2>')
+                if bloc.get("paragraphes") is not None:
+                    paragraphes = []
+                    for paragraphe in bloc["paragraphes"]:
+                        classe = paragraphe.get("style") or ""
+                        attribut = f' class="{classe}"' if classe else ""
+                        paragraphes.append(
+                            f"<p{attribut}>"
+                            + _segments_html(paragraphe) + "</p>")
+                    contenu += ('<div class="paragraphes">'
+                                + "".join(paragraphes) + "</div>")
+                if bloc.get("table") is not None:
+                    contenu += _table_html(bloc,
+                                           ctx.get("signature_cachet"))
             attributs = f'data-bloc="{html.escape(bloc["id"], quote=True)}"'
             if bloc.get("cache"):
                 attributs += ' data-cache="1"'
@@ -6119,6 +7107,11 @@ class _Docx:
         self.images = images or {}
         self.numerotations = 0
         self.corps = []
+        # Lot 18-6 : photos de la fiche, intégrées au fichier (une
+        # copie par empreinte, relations dans _paquet).
+        self.photos = {}
+        self.photo_rang = 0
+        self.image_rang = 0
 
     def _image_ancree(self, pose, x_mm, y_mm):
         """Image flottante ancrée au paragraphe courant : x depuis la
@@ -6216,6 +7209,11 @@ class _Docx:
                                       couleur=couleur_gras))
             elif style == "gris":
                 runs.append(self._run(texte, couleur="#66757d"))
+            elif style == "note":
+                runs.append(self._run(
+                    texte, couleur=self.theme["couleur_texte"], taille=9))
+            elif style == "italique":
+                runs.append(self._run(texte, italique=True))
             elif style == "titre-article":
                 runs.append(self._run(
                     texte, gras=True,
@@ -6242,6 +7240,76 @@ class _Docx:
                 runs.append(self._run(texte, gras=gras, couleur=couleur))
         return runs
 
+    def _image_inline(self, photo):
+        """Photo intégrée au Word, proportions gardées (extent en mm
+        calculé à la résolution), texte alternatif = légende sinon
+        nom du produit."""
+        empreinte = hashlib.sha256(photo["octets"]).hexdigest()
+        if empreinte not in self.photos:
+            self.photo_rang += 1
+            self.photos[empreinte] = {
+                "rid": f"rIdPhoto{self.photo_rang}",
+                "nom": f"photo{self.photo_rang}.{photo['ext']}",
+                "ext": photo["ext"],
+                "octets": photo.get("octets_word") or photo["octets"]}
+        rid = self.photos[empreinte]["rid"]
+        cx = int(photo["largeur_mm"] * 36000)
+        cy = int(photo["hauteur_mm"] * 36000)
+        # Photo de téléphone : on tourne l'image. Comme Word l'écrit
+        # lui-même, sa taille est celle d'avant rotation, et effectExtent
+        # réserve la place qu'elle prend en plus une fois debout.
+        rotation = photo.get("rotation") or 0
+        ax, ay = (cy, cx) if rotation in (90, 270) else (cx, cy)
+        plus_l, plus_h = max(0, (cx - ax) // 2), max(0, (cy - ay) // 2)
+        tourner = f' rot="{rotation * 60000}"' if rotation else ""
+        self.image_rang += 1
+        identifiant = 100 + self.image_rang  # unique, même photo répétée
+        alt = _x(photo.get("alt") or "Photo")
+        return (
+            '<w:r><w:drawing>'
+            '<wp:inline distT="0" distB="0" distL="0" distR="0" '
+            'xmlns:wp="http://schemas.openxmlformats.org/'
+            'drawingml/2006/wordprocessingDrawing">'
+            f'<wp:extent cx="{ax}" cy="{ay}"/>'
+            f'<wp:effectExtent l="{plus_l}" t="{plus_h}" r="{plus_l}" '
+            f'b="{plus_h}"/>'
+            f'<wp:docPr id="{identifiant}" name="Photo" descr="{alt}"/>'
+            '<a:graphic xmlns:a="http://schemas.openxmlformats.org/'
+            'drawingml/2006/main"><a:graphicData uri="http://schemas.'
+            'openxmlformats.org/drawingml/2006/picture">'
+            '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/'
+            'drawingml/2006/picture"><pic:nvPicPr>'
+            f'<pic:cNvPr id="{identifiant}" name="photo" descr="{alt}"/>'
+            '<pic:cNvPicPr/></pic:nvPicPr>'
+            f'<pic:blipFill><a:blip r:embed="{rid}"/>'
+            '<a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            f'<pic:spPr><a:xfrm{tourner}><a:off x="0" y="0"/>'
+            f'<a:ext cx="{ax}" cy="{ay}"/></a:xfrm>'
+            '<a:prstGeom prst="rect"/></pic:spPr></pic:pic>'
+            '</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>')
+
+    def _paragraphes(self, bloc):
+        morceaux = []
+        for paragraphe in bloc.get("paragraphes") or []:
+            style = paragraphe.get("style") or ""
+            if style == "sous-titre":
+                runs = [self._run(
+                    texte, gras=True, taille=11.5,
+                    couleur=self.theme["couleur_principale"])
+                    for texte, _s in paragraphe["segments"]]
+                morceaux.append(self._paragraphe(
+                    runs, avant=120, apres=60, garder_suivant=True))
+            elif style == "flux":
+                runs = [self._run(texte, gras=True)
+                        for texte, _s in paragraphe["segments"]]
+                morceaux.append(self._paragraphe(
+                    runs, align="center", avant=60, apres=60))
+            else:
+                morceaux.append(self._paragraphe(
+                    self._runs_cellule(paragraphe), apres=60,
+                    garder_suivant=style == "detail"))
+        return "".join(morceaux)
+
     def _table(self, bloc, largeur_dxa):
         table = bloc["table"]
         total = sum(table["colonnes"]) or 100
@@ -6250,13 +7318,20 @@ class _Docx:
         # Somme exacte : ni dépassement ni retrait caché.
         largeurs[-1] = max(200, largeurs[-1]
                            + largeur_dxa - sum(largeurs))
-        bordure = (f'<w:tblBorders>'
-                   + "".join(
-                       f'<w:{cote} w:val="single" w:sz="4" w:space="0" '
-                       f'w:color="{_hex(self.theme["couleur_vive"])}"/>'
-                       for cote in ("top", "left", "bottom", "right",
-                                    "insideH", "insideV"))
-                   + "</w:tblBorders>")
+        if table.get("sans_bordures"):
+            bordure = ('<w:tblBorders>' + "".join(
+                f'<w:{cote} w:val="nil" w:sz="0" w:space="0" '
+                f'w:color="auto"/>'
+                for cote in ("top", "left", "bottom", "right",
+                             "insideH", "insideV")) + "</w:tblBorders>")
+        else:
+            bordure = (f'<w:tblBorders>'
+                       + "".join(
+                           f'<w:{cote} w:val="single" w:sz="4" w:space="0" '
+                           f'w:color="{_hex(self.theme["couleur_vive"])}"/>'
+                           for cote in ("top", "left", "bottom", "right",
+                                        "insideH", "insideV"))
+                       + "</w:tblBorders>")
         align_table = {"droite": "right", "centre": "center"}.get(
             bloc["alignement"], "left")
         marge_v, marge_h = (20, 60) if self.compactage >= 2 else (60, 110)
@@ -6325,6 +7400,23 @@ class _Docx:
                         garder_suivant=bloc["genre"] in (
                             "totaux", "montant_lettres")
                         and rang < len(table["lignes"]) - 1)
+                    if cellule.get("photo"):
+                        # Lot 18-6 : photo, légende et texte dans la
+                        # même cellule (ligne jamais coupée).
+                        photo = cellule["photo"]
+                        morceaux = [self._paragraphe(
+                            [self._image_inline(photo)],
+                            garder_suivant=bool(photo.get("legende")))]
+                        if photo.get("legende"):
+                            morceaux.append(self._paragraphe(
+                                [self._run(
+                                    photo["legende"],
+                                    couleur=self.theme["couleur_texte"],
+                                    taille=9)],
+                                apres=40))
+                        if any(t for t, _s in cellule["segments"]):
+                            morceaux.append(paragraphe)
+                        paragraphe = "".join(morceaux)
                 cellules.append(
                     f"<w:tc><w:tcPr>{''.join(cell_props)}</w:tcPr>"
                     f"{paragraphe}</w:tc>")
@@ -6465,7 +7557,18 @@ class _Docx:
             return (f'<w:p><w:pPr><w:spacing w:before="0" w:after="0" '
                     f'w:line="{hauteur}" w:lineRule="exact"/></w:pPr>'
                     f'{"".join(ancres)}</w:p>')
-        return self._table(bloc, largeur_dxa)
+        morceaux = []
+        if bloc.get("titre_section"):
+            # Lot 18-6 : titre jamais séparé de son premier contenu.
+            morceaux.append(self._paragraphe(
+                [self._run(bloc["titre_section"], gras=True, taille=13,
+                           couleur=self.theme["couleur_principale"])],
+                avant=140, apres=80, garder_suivant=True))
+        if bloc.get("paragraphes") is not None:
+            morceaux.append(self._paragraphes(bloc))
+        if bloc.get("table") is not None:
+            morceaux.append(self._table(bloc, largeur_dxa))
+        return "".join(morceaux)
 
     def construire(self, resolus, titre_doc):
         rangees = grouper_rangees(resolus)
@@ -6599,6 +7702,11 @@ class _Docx:
                     (rid, f'media/{genre}.png',
                      'http://schemas.openxmlformats.org/officeDocument/'
                      '2006/relationships/image'))
+        for photo in self.photos.values():
+            rels_doc.append(
+                (photo["rid"], f'media/{photo["nom"]}',
+                 'http://schemas.openxmlformats.org/officeDocument/'
+                 '2006/relationships/image'))
         rels_xml = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
                     '<Relationships xmlns="http://schemas.openxmlformats.org/'
                     'package/2006/relationships">'
@@ -6617,6 +7725,11 @@ class _Docx:
                  else 'image/jpeg'))
         if self.images and all(e != 'png' for e, _ in types_contenu):
             types_contenu.append(('png', 'image/png'))
+        for photo in self.photos.values():
+            if all(e != photo["ext"] for e, _ in types_contenu):
+                types_contenu.append(
+                    (photo["ext"], 'image/png' if photo["ext"] == 'png'
+                     else 'image/jpeg'))
         content_types = (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
             '<Types xmlns="http://schemas.openxmlformats.org/package/2006/'
@@ -6673,6 +7786,8 @@ class _Docx:
                 if genre in self.images:
                     z.writestr(f"word/media/{genre}.png",
                                self.images[genre]["octets"])
+            for photo in self.photos.values():
+                z.writestr(f'word/media/{photo["nom"]}', photo["octets"])
         return tampon.getvalue()
 
 
@@ -7003,6 +8118,10 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
            "une_page": info.get("une_page", True),
            "signature_cachet": images}
     modele = _adapter_titre(modele, type_doc, donnees)
+    if type_doc == "fiche_technique" and not vierge and not exemple:
+        # Lot 18-6 : photos copiées dans les données des documents,
+        # le document peut être refait si l'original est supprimé.
+        _copier_photos_fiche(donnees)
     prepare = info["preparer"](donnees, ctx)
     # Contrôles du code : bloquants seulement si le contrat est
     # validé/signé ou si valider:true (brouillon toujours
@@ -7094,7 +8213,8 @@ def creer_document(type_doc, donnees=None, vierge=False, exemple=False,
     compactage, pdf_octets, pdf_erreur = 0, None, None
     if chemin_word or chemin_pdf:
         try:
-            if info.get("une_page", True):
+            # Fiche technique : une page si ça tient, plusieurs sinon.
+            if info.get("une_page", True) or type_doc == "fiche_technique":
                 compactage, pdf_octets = _pdf_une_page(
                     modele, prepare, ctx, reglages, dossier)
             else:
@@ -7342,6 +8462,8 @@ _CLES_TABLEAU_RENOMMEES = {"appareil": "nom"}
 _SOURCES_NON_SAISIES = {"resume", "resultat", "parties", "entretien",
                         "resume_releve", "etat_releve", "notes",
                         "articles", "echeances",
+                        # Lot 18-6 : comparaison éditée avec les options.
+                        "comparaison",
                         "caracteristiques"}  # calculées ou champs simples
 
 
@@ -7390,7 +8512,12 @@ def formulaire_document(type_doc):
                      "pieces", "actions", "dossiers", "blocages",
                      "equipements", "sites", "compteurs", "articles",
                      "contacts", "visites", "prix_copies",
-                     "equipement", "delais"):
+                     "equipement", "delais",
+                     # Lot 18-6 : tableaux depuis les blocs, listes
+                     # imbriquées éditées par le volet (produits,
+                     # options, accessoires, sections, comparaison).
+                     "departs", "composition", "performances", "produits",
+                     "options", "comparaison", "accessoires", "sections"):
             continue                    # tableaux : depuis les blocs
         elif cle == "types_equipements":
             champs.append({"cle": cle, "libelle": "Types d'équipements",
@@ -7496,7 +8623,8 @@ def formulaire_document(type_doc):
                         "paiement_info", "forfait_info", "etat_info",
                         "avenant_info", "types_info", "contrat",
                         "date_releve", "periode", "equipement_info",
-                        "serie", "annee_info", "fait_a"):
+                        "serie", "annee_info", "fait_a",
+                        "reference_dossier"):
                     champs.append({"cle": cle, "libelle": c["libelle"],
                                    "genre": "texte", "obligatoire": False})
                     vus.add(cle)
@@ -10257,10 +11385,12 @@ def main(argv=None):
                 sortie = valider_contrat(args.type, donnees_val)
             elif args.type == "planning":
                 sortie = valider_planning(donnees_val)
-            elif args.type == "releve":
+            elif args.type in ("releve", "fiche_technique"):
                 ctx_val = {"reglages": lire_reglages()[0], "vierge": False,
                            "exemple": False, "apercu": True}
-                sortie = _preparer_releve(
+                preparer = _preparer_releve if args.type == "releve" \
+                    else _preparer_fiche_technique
+                sortie = preparer(
                     normaliser_donnees(donnees_val), ctx_val)["validation"]
             else:
                 sortie = {"erreurs": [], "avertissements": []}

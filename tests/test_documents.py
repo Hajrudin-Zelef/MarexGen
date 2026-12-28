@@ -470,7 +470,8 @@ def test_cli_types_champs_creer(donnees):
     types = [t["type"] for t in json.loads(r.stdout)["types"]]
     assert types == ["devis", "intervention", "rapport", "reunion",
                      "visite", "contrat_maintenance", "contrat_location",
-                     "devis_contrat", "planning", "releve"]
+                     "devis_contrat", "planning", "releve",
+                     "fiche_technique"]
     r = executer_cli(["champs", "devis"], env=env)
     champs = json.loads(r.stdout)["champs"]
     assert any(c["cle"] == "lignes" and c.get("obligatoire") for c in champs)

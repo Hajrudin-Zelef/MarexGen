@@ -163,9 +163,9 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('logique pure 18-5 A', () => {
-  it('10 types, Excel pour devis, devis de contrat et planning', () => {
+  it('11 types, Excel pour devis, devis de contrat et planning', () => {
     expect(TYPES_DOCUMENTS.map(([t]) => t)).toContain('contrat_maintenance')
-    expect(TYPES_DOCUMENTS).toHaveLength(10)
+    expect(TYPES_DOCUMENTS).toHaveLength(11)
     expect(excelDisponible('planning')).toBe(true)
     expect(excelDisponible('devis_contrat')).toBe(true)
     expect(excelDisponible('contrat_location')).toBe(false)

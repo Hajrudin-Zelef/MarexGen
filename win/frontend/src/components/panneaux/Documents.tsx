@@ -83,8 +83,9 @@ interface Props {
   surMettreAgenda?: (visite: Record<string, unknown>) => void
 }
 
-// Lot 18-5 A : 10 types (contrats, devis de contrat, planning, relevé
-// en plus des 5 d'origine), même formulaire construit depuis le modèle.
+// Lot 18-6 : 11 types (contrats, devis de contrat, planning, relevé,
+// fiche technique en plus des 5 d'origine), même formulaire construit
+// depuis le modèle.
 const TYPES = TYPES_DOCUMENTS
 
 // Petit menu de la page, même barre que « Mon PC ».
@@ -109,6 +110,7 @@ const CARTES: Array<[string, string, string?]> = [
   ['visite', 'Interventions'],
   ['devis', 'Commercial'],
   ['devis_contrat', 'Commercial'],
+  ['fiche_technique', 'Commercial'],
   ['contrat_maintenance', 'Contrats'],
   ['contrat_location', 'Contrats'],
   ['planning', 'Contrats'],
@@ -1340,6 +1342,493 @@ export default function Documents({
     )
   }
 
+  // Lot 18-6 : formulaire de la fiche technique — listes imbriquées
+  // (produits, options, accessoires, sections) : ajouter, retirer,
+  // déplacer ; photo par le sélecteur de fichiers Windows existant.
+  const champFiche = (
+    libelle: string,
+    valeur: any,
+    changer: (v: string) => void,
+    long = false,
+  ) => (
+    <div className="documents-champ">
+      <label>{libelle}</label>
+      {long ? (
+        <textarea
+          rows={3}
+          value={String(valeur ?? '')}
+          onChange={(e) => changer(e.target.value)}
+        />
+      ) : (
+        <input
+          type="text"
+          value={String(valeur ?? '')}
+          onChange={(e) => changer(e.target.value)}
+        />
+      )}
+    </div>
+  )
+
+  const boutonsListeFiche = (
+    nom: string,
+    index: number,
+    lignes: any[],
+    changer: (nouvelles: any[]) => void,
+    vide: () => any,
+  ) => (
+    <span className="documents-fiche-actions">
+      <button
+        type="button"
+        className="documents-bouton"
+        aria-label={`Monter ${nom} ${index + 1}`}
+        onClick={() =>
+          changer(appliquerOperationLigne(lignes, { genre: 'deplacer', index, sens: -1 }, vide))
+        }
+      >
+        ↑
+      </button>
+      <button
+        type="button"
+        className="documents-bouton"
+        aria-label={`Descendre ${nom} ${index + 1}`}
+        onClick={() =>
+          changer(appliquerOperationLigne(lignes, { genre: 'deplacer', index, sens: 1 }, vide))
+        }
+      >
+        ↓
+      </button>
+      <button
+        type="button"
+        className="documents-bouton"
+        aria-label={`Retirer ${nom} ${index + 1}`}
+        onClick={() =>
+          changer(appliquerOperationLigne(lignes, { genre: 'retirer', index }, vide))
+        }
+      >
+        Retirer
+      </button>
+    </span>
+  )
+
+  const choisirPhotoFiche = async (): Promise<string> => {
+    const fichiers = await app.ChoisirFichiers()
+    const fichier = fichiers.find((f) => f.chemin)
+    if (!fichier && fichiers[0]?.erreur) setMessage(fichiers[0].erreur)
+    return fichier?.chemin ?? ''
+  }
+
+  const produitFiche = (
+    produit: any,
+    changerProduit: (p: any) => void,
+    titre: string,
+  ) => {
+    const caracteristiques: any[] = Array.isArray(produit.caracteristiques)
+      ? produit.caracteristiques
+      : []
+    const photos: any[] = Array.isArray(produit.photos) ? produit.photos : []
+    const changer = (cle: string, valeur: any) =>
+      changerProduit({ ...produit, [cle]: valeur })
+    return (
+      <fieldset className="documents-tableau documents-fiche-bloc">
+        <legend>{titre}</legend>
+        {champFiche('Nom', produit.nom, (v) => changer('nom', v))}
+        {champFiche('Référence', produit.reference, (v) => changer('reference', v))}
+        {champFiche('Marque', produit.marque, (v) => changer('marque', v))}
+        {champFiche('Quantité (nombre ou texte)', produit.quantite, (v) =>
+          changer('quantite', v),
+        )}
+        <div className="documents-champ">
+          <label>Taille</label>
+          <select
+            value={String(produit.taille ?? '')}
+            onChange={(e) => changer('taille', e.target.value)}
+          >
+            <option value="">Automatique</option>
+            <option value="grande">Grande</option>
+            <option value="ligne">Ligne</option>
+          </select>
+        </div>
+        {champFiche('Description', produit.description, (v) => changer('description', v), true)}
+        {champFiche("L'essentiel (produit en ligne)", produit.essentiel, (v) =>
+          changer('essentiel', v),
+        )}
+        {champFiche('Remarque', produit.remarque, (v) => changer('remarque', v), true)}
+        {champFiche('Source (constructeur)', produit.source, (v) => changer('source', v))}
+        <p className="documents-note">Caractéristiques</p>
+        {caracteristiques.map((c, i) => (
+          <div key={i} className="documents-fiche-ligne">
+            <input
+              type="text"
+              aria-label={`Libellé de la caractéristique ${i + 1}`}
+              placeholder="Libellé"
+              value={String(c.libelle ?? '')}
+              onChange={(e) => {
+                const copie = [...caracteristiques]
+                copie[i] = { ...copie[i], libelle: e.target.value }
+                changer('caracteristiques', copie)
+              }}
+            />
+            <input
+              type="text"
+              aria-label={`Valeur de la caractéristique ${i + 1}`}
+              placeholder="Valeur (vide = à confirmer)"
+              value={String(c.valeur ?? '')}
+              onChange={(e) => {
+                const copie = [...caracteristiques]
+                copie[i] = { ...copie[i], valeur: e.target.value }
+                changer('caracteristiques', copie)
+              }}
+            />
+            {boutonsListeFiche('la caractéristique', i, caracteristiques, (n) =>
+              changer('caracteristiques', n), () => ({ libelle: '', valeur: '' }))}
+          </div>
+        ))}
+        <button
+          type="button"
+          className="documents-bouton"
+          onClick={() =>
+            changer('caracteristiques', [...caracteristiques, { libelle: '', valeur: '' }])
+          }
+        >
+          Ajouter une caractéristique
+        </button>
+        <p className="documents-note">Photos (JPEG ou PNG, 3 Mo au plus)</p>
+        {photos.map((photo, i) => (
+          <div key={i} className="documents-fiche-ligne">
+            <span>{String(photo.fichier ?? '').split(/[\\/]/).pop()}</span>
+            <input
+              type="text"
+              aria-label={`Légende de la photo ${i + 1}`}
+              placeholder="Légende"
+              value={String(photo.legende ?? '')}
+              onChange={(e) => {
+                const copie = [...photos]
+                copie[i] = { ...copie[i], legende: e.target.value }
+                changer('photos', copie)
+              }}
+            />
+            <button
+              type="button"
+              className="documents-bouton"
+              aria-label={`Retirer la photo ${i + 1}`}
+              onClick={() => changer('photos', photos.filter((_, j) => j !== i))}
+            >
+              Retirer
+            </button>
+          </div>
+        ))}
+        <button
+          type="button"
+          className="documents-bouton"
+          onClick={async () => {
+            const chemin = await choisirPhotoFiche()
+            if (chemin) changer('photos', [...photos, { fichier: chemin, legende: '' }])
+          }}
+        >
+          Ajouter une photo
+        </button>
+      </fieldset>
+    )
+  }
+
+  const ficheFormulaire = () => {
+    const liste = (cle: string): any[] =>
+      Array.isArray(donnees[cle]) ? donnees[cle] : []
+    const changerListe = (cle: string, nouvelles: any[]) =>
+      setDonnees((d) => ({ ...d, [cle]: nouvelles }))
+    const produits = liste('produits')
+    const options = liste('options')
+    const comparaison = liste('comparaison')
+    const accessoires = liste('accessoires')
+    const sections = liste('sections')
+    const produitVide = () => ({
+      nom: '', reference: '', marque: '', quantite: 1, taille: '',
+      photos: [], description: '', essentiel: '', caracteristiques: [],
+      remarque: '', source: '',
+    })
+    const changerOptions = (nouvelles: any[]) =>
+      setDonnees((d) => ({
+        ...d,
+        options: nouvelles,
+        // Une valeur par option dans la comparaison.
+        comparaison: (Array.isArray(d.comparaison) ? d.comparaison : []).map(
+          (ligne: any) => ({
+            ...ligne,
+            valeurs: Array.from(
+              { length: nouvelles.length },
+              (_, i) => ligne.valeurs?.[i] ?? '',
+            ),
+          }),
+        ),
+      }))
+    return (
+      <>
+        <fieldset className="documents-tableau">
+          <legend>Produits</legend>
+          {produits.map((produit, i) => (
+            <div key={i}>
+              {boutonsListeFiche('le produit', i, produits, (n) =>
+                changerListe('produits', n), produitVide)}
+              {produitFiche(produit, (p) => {
+                const copie = [...produits]
+                copie[i] = p
+                changerListe('produits', copie)
+              }, `Produit ${i + 1}`)}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="documents-bouton"
+            data-champ="produits"
+            onClick={() => changerListe('produits', [...produits, produitVide()])}
+          >
+            Ajouter un produit
+          </button>
+        </fieldset>
+        <fieldset className="documents-tableau">
+          <legend>Options</legend>
+          {options.map((option, i) => {
+            const produitsOption: any[] = Array.isArray(option.produits)
+              ? option.produits
+              : []
+            const changerOption = (o: any) => {
+              const copie = [...options]
+              copie[i] = o
+              changerOptions(copie)
+            }
+            return (
+              <div key={i}>
+                {boutonsListeFiche("l'option", i, options, changerOptions, () => ({
+                  titre: '', texte: '', produits: [], remarque: '',
+                }))}
+                <fieldset className="documents-tableau documents-fiche-bloc">
+                  <legend>{`Option ${String.fromCharCode(65 + i)}`}</legend>
+                  {champFiche('Titre', option.titre, (v) =>
+                    changerOption({ ...option, titre: v }))}
+                  {champFiche('Texte', option.texte, (v) =>
+                    changerOption({ ...option, texte: v }), true)}
+                  {champFiche('Remarque', option.remarque, (v) =>
+                    changerOption({ ...option, remarque: v }), true)}
+                  {produitsOption.map((produit, j) => (
+                    <div key={j}>
+                      {boutonsListeFiche('le produit', j, produitsOption, (n) =>
+                        changerOption({ ...option, produits: n }), produitVide)}
+                      {produitFiche(produit, (p) => {
+                        const copie = [...produitsOption]
+                        copie[j] = p
+                        changerOption({ ...option, produits: copie })
+                      }, `Produit ${j + 1} de l'option`)}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="documents-bouton"
+                    onClick={() =>
+                      changerOption({
+                        ...option,
+                        produits: [...produitsOption, produitVide()],
+                      })}
+                  >
+                    Ajouter un produit
+                  </button>
+                </fieldset>
+              </div>
+            )
+          })}
+          <button
+            type="button"
+            className="documents-bouton"
+            data-champ="options"
+            onClick={() =>
+              changerOptions([
+                ...options,
+                { titre: '', texte: '', produits: [], remarque: '' },
+              ])}
+          >
+            Ajouter une option
+          </button>
+          <p className="documents-note">Les options en bref (une valeur par option)</p>
+          {comparaison.map((ligne, i) => (
+            <div key={i} className="documents-fiche-ligne">
+              <input
+                type="text"
+                aria-label={`Critère ${i + 1}`}
+                placeholder="Critère"
+                value={String(ligne.critere ?? '')}
+                onChange={(e) => {
+                  const copie = [...comparaison]
+                  copie[i] = { ...copie[i], critere: e.target.value }
+                  changerListe('comparaison', copie)
+                }}
+              />
+              {options.map((_, j) => (
+                <input
+                  key={j}
+                  type="text"
+                  aria-label={`Valeur option ${String.fromCharCode(65 + j)}, critère ${i + 1}`}
+                  placeholder={`Option ${String.fromCharCode(65 + j)}`}
+                  value={String(ligne.valeurs?.[j] ?? '')}
+                  onChange={(e) => {
+                    const copie = [...comparaison]
+                    const valeurs = Array.from(
+                      { length: options.length },
+                      (_, k) => copie[i].valeurs?.[k] ?? '',
+                    )
+                    valeurs[j] = e.target.value
+                    copie[i] = { ...copie[i], valeurs }
+                    changerListe('comparaison', copie)
+                  }}
+                />
+              ))}
+              {boutonsListeFiche('le critère', i, comparaison, (n) =>
+                changerListe('comparaison', n), () => ({
+                  critere: '', valeurs: options.map(() => ''),
+                }))}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="documents-bouton"
+            data-champ="comparaison"
+            onClick={() =>
+              changerListe('comparaison', [
+                ...comparaison,
+                { critere: '', valeurs: options.map(() => '') },
+              ])}
+          >
+            Ajouter un critère
+          </button>
+        </fieldset>
+        <fieldset className="documents-tableau">
+          <legend>Accessoires</legend>
+          {accessoires.map((accessoire, i) => {
+            const changerAccessoire = (a: any) => {
+              const copie = [...accessoires]
+              copie[i] = a
+              changerListe('accessoires', copie)
+            }
+            return (
+              <div key={i}>
+                {boutonsListeFiche("l'accessoire", i, accessoires, (n) =>
+                  changerListe('accessoires', n), () => ({
+                    nom: '', quantite: '', usage: '', photo: { fichier: '' },
+                  }))}
+                <fieldset className="documents-tableau documents-fiche-bloc">
+                  <legend>{`Accessoire ${i + 1}`}</legend>
+                  {champFiche('Nom', accessoire.nom, (v) =>
+                    changerAccessoire({ ...accessoire, nom: v }))}
+                  {champFiche('Quantité (nombre ou texte)', accessoire.quantite, (v) =>
+                    changerAccessoire({ ...accessoire, quantite: v }))}
+                  {champFiche('Usage', accessoire.usage, (v) =>
+                    changerAccessoire({ ...accessoire, usage: v }), true)}
+                  {accessoire.photo?.fichier ? (
+                    <p className="documents-note">
+                      Photo : {String(accessoire.photo.fichier).split(/[\\/]/).pop()}{' '}
+                      <button
+                        type="button"
+                        className="documents-bouton"
+                        onClick={() =>
+                          changerAccessoire({
+                            ...accessoire, photo: { fichier: '' },
+                          })}
+                      >
+                        Retirer la photo
+                      </button>
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      className="documents-bouton"
+                      onClick={async () => {
+                        const chemin = await choisirPhotoFiche()
+                        if (chemin)
+                          changerAccessoire({
+                            ...accessoire, photo: { fichier: chemin },
+                          })
+                      }}
+                    >
+                      Ajouter une photo
+                    </button>
+                  )}
+                </fieldset>
+              </div>
+            )
+          })}
+          <button
+            type="button"
+            className="documents-bouton"
+            data-champ="accessoires"
+            onClick={() =>
+              changerListe('accessoires', [
+                ...accessoires,
+                { nom: '', quantite: '', usage: '', photo: { fichier: '' } },
+              ])}
+          >
+            Ajouter un accessoire
+          </button>
+        </fieldset>
+        <fieldset className="documents-tableau">
+          <legend>Sections libres</legend>
+          {sections.map((section, i) => {
+            const changerSection = (s: any) => {
+              const copie = [...sections]
+              copie[i] = s
+              changerListe('sections', copie)
+            }
+            return (
+              <div key={i}>
+                {boutonsListeFiche('la section', i, sections, (n) =>
+                  changerListe('sections', n), () => ({
+                    titre: '', texte: '', points: [],
+                  }))}
+                <fieldset className="documents-tableau documents-fiche-bloc">
+                  <legend>{`Section ${i + 1}`}</legend>
+                  {champFiche('Titre', section.titre, (v) =>
+                    changerSection({ ...section, titre: v }))}
+                  {champFiche('Texte', section.texte, (v) =>
+                    changerSection({ ...section, texte: v }), true)}
+                  <div className="documents-champ">
+                    <label>Points (un par ligne)</label>
+                    <textarea
+                      rows={3}
+                      value={
+                        Array.isArray(section.points)
+                          ? section.points.join('\n')
+                          : String(section.points ?? '')
+                      }
+                      onChange={(e) =>
+                        changerSection({
+                          ...section, points: e.target.value.split('\n'),
+                        })}
+                      onBlur={(e) =>
+                        changerSection({
+                          ...section,
+                          points: e.target.value
+                            .split('\n')
+                            .filter((ligne) => ligne.trim()),
+                        })}
+                    />
+                  </div>
+                </fieldset>
+              </div>
+            )
+          })}
+          <button
+            type="button"
+            className="documents-bouton"
+            data-champ="sections"
+            onClick={() =>
+              changerListe('sections', [
+                ...sections, { titre: '', texte: '', points: [] },
+              ])}
+          >
+            Ajouter une section
+          </button>
+        </fieldset>
+      </>
+    )
+  }
+
   // Dans la liste, icônes seules serrées à droite (format absent = pas
   // de trou, le dossier et les actions restent alignés) ; après Générer et
   // dans le chat, les mêmes boutons gardent leur texte.
@@ -2219,6 +2708,7 @@ export default function Documents({
                 )
                 .map(champFormulaire)}
               {schema.tableaux.map(tableauFormulaire)}
+              {typeDoc === 'fiche_technique' && ficheFormulaire()}
             </fieldset>
 
             {typeDoc === 'devis' && (

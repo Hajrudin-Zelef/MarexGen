@@ -8,8 +8,9 @@
 
 export type Donnees = Record<string, any>
 
-// Lot 18-5 A : les 10 types du volet (5 d'origine + contrats, devis de
-// contrat, planning, relevé). Le formulaire reste construit depuis le
+// Lot 18-6 : les 11 types du volet (5 d'origine + contrats, devis de
+// contrat, planning, relevé, fiche technique). Le formulaire reste
+// construit depuis le
 // modèle backend : seuls le nom, l'Excel et l'état contrat sont ici.
 export const TYPES_DOCUMENTS: Array<[string, string]> = [
   ['devis', 'Devis'],
@@ -22,6 +23,7 @@ export const TYPES_DOCUMENTS: Array<[string, string]> = [
   ['devis_contrat', 'Devis de contrat'],
   ['planning', 'Planning annuel'],
   ['releve', 'Relevé de compteur'],
+  ['fiche_technique', 'Fiche technique'],
 ]
 
 export function estContrat(type: string): boolean {
@@ -615,8 +617,12 @@ export function lireProblemes(reponse: any): ProblemesValidation {
       ;(estBloquant(brut) ? bloquants : avertissements).push(p)
     }
   }
-  if (Array.isArray(reponse?.avertissements)) {
-    for (const brut of reponse.avertissements) {
+  // avertissements_detail : avertissements structurés de l'aperçu
+  // (lot 18-6 : photo introuvable ou refusée, dite dès la saisie).
+  for (const liste of [reponse?.avertissements,
+                       reponse?.avertissements_detail]) {
+    if (!Array.isArray(liste)) continue
+    for (const brut of liste) {
       const p = problemeDe(brut)
       if (p) avertissements.push(p)
     }
