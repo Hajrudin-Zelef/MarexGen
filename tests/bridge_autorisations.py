@@ -674,7 +674,7 @@ import os as _os
 
 _PAGE = _os.path.abspath(_os.path.join(
     _os.path.dirname(_os.path.abspath(__file__)), "..", "src", "page.py"))
-_RAISON_PAGE = "commande page.py non reconnue"
+from bridge_autorisations import _RAISON_PAGE  # noqa: E402
 
 
 def _page_py(mots, avant=""):
@@ -727,9 +727,9 @@ def test_l14d_page_cliquer_remplir_comme_browse():
 
 def test_l14d_page_formes_douteuses_accord():
     douteux = [
-        # enchaînements : deux appels, tube, &&, autre code mélangé
-        _page_py(["lire"]) + "\n" + _page_py(["fermer"]),
-        _page_py(["lire"]) + "\nprint('fini')",
+        # enchaînements : tube, &&, autre code mélangé (lectures seules
+        # enchaînées en Python : sans question, voir test_page_lecture.py)
+        _page_py(["lire"]) + "\n" + _page_py(["cliquer", "3"]),
         f'python "{_PAGE}" lire && rm x',
         f'python "{_PAGE}" lire | tee sortie.txt',
         f'python "{_PAGE}" lire; python "{_PAGE}" fermer',
@@ -743,8 +743,8 @@ def test_l14d_page_formes_douteuses_accord():
         f"subprocess.run('python {_PAGE} lire', shell=True)",
         f"os.system('python {_PAGE} lire')",
         "import page\npage.ouvrir('https://exemple.com')",
-        # arguments ambigus : variable, commande inconnue, trop/pas assez
-        f"url = 'https://exemple.com'\nsubprocess.run([sys.executable, {_PAGE!r}, 'ouvrir', url])",
+        # arguments ambigus : variable inconnue, commande inconnue, trop/pas assez
+        f"subprocess.run([sys.executable, {_PAGE!r}, 'ouvrir', url])",
         _page_py(["eval", "x"]),
         _page_py(["lire", "x"]),
         _page_py(["ouvrir"]),

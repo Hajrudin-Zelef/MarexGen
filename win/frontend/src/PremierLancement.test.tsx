@@ -13,6 +13,9 @@ vi.mock('./wails', () => ({
     PremierLancementCle: vi.fn(),
     Authentifier: vi.fn(),
     FournisseurTester: vi.fn(),
+    DocumentsLire: vi.fn(),
+    DocumentsEnregistrer: vi.fn(),
+    DocumentsChoisirLogo: vi.fn(),
   },
 }))
 
@@ -37,6 +40,10 @@ function etape2(): void {
   fireEvent.click(screen.getByRole('button', { name: 'Continuer' }))
 }
 
+async function plusTard(): Promise<void> {
+  fireEvent.click(await screen.findByRole('button', { name: 'Plus tard' }))
+}
+
 function testOk() {
   return {
     fournisseur: 'deepseek', etat: 'pret', message: '', modele: 'm',
@@ -49,7 +56,7 @@ describe('PremierLancement', () => {
     render(<PremierLancement onReussite={() => {}} />)
 
     expect(screen.getByRole('heading', { name: 'Bienvenue' })).toBeTruthy()
-    expect(screen.getByText('Étape 1 sur 3')).toBeTruthy()
+    expect(screen.getByText('Étape 1 sur 4')).toBeTruthy()
     expect(screen.getByLabelText('Mot de passe')).toBeTruthy()
     expect(screen.getByLabelText('Confirmer le mot de passe')).toBeTruthy()
     expect(screen.getByText('Garde-le bien : personne ne peut le retrouver.')).toBeTruthy()
@@ -97,6 +104,7 @@ describe('PremierLancement', () => {
 
     await waitFor(() => expect(activerFichier).toHaveBeenCalledWith('secret-unique', 'ABCD1234EFGH'))
     await waitFor(() => expect(authentifier).toHaveBeenCalledWith('secret-unique'))
+    await plusTard()
     expect(await screen.findByRole('heading', { name: 'C’est prêt' })).toBeTruthy()
     await waitFor(() => expect(tester).toHaveBeenCalledWith('openrouter'))
     expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
@@ -164,6 +172,7 @@ describe('PremierLancement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
     await waitFor(() => expect(activerCle).toHaveBeenCalledWith('secret-unique', 'deepseek', 'sk-test'))
+    await plusTard()
     expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
   })
 
@@ -182,6 +191,7 @@ describe('PremierLancement', () => {
     remplir('Ta clé', 'sk-test')
     fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
+    await plusTard()
     const alerte = await screen.findByRole('alert')
     expect(alerte.textContent).toContain('Pas de connexion à internet')
     expect(alerte.textContent).not.toContain('dial tcp')
@@ -215,6 +225,7 @@ describe('PremierLancement', () => {
     remplir('Ta clé', 'sk-test')
     fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
+    await plusTard()
     expect((await screen.findByRole('alert')).textContent).toContain('La clé a été refusée')
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
     await waitFor(() =>
@@ -234,9 +245,34 @@ describe('PremierLancement', () => {
 
     expect((await screen.findByRole('alert')).textContent).toContain('Connexion impossible')
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await plusTard()
 
     expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
     expect(activerCle).toHaveBeenCalledOnce()
     expect(authentifier).toHaveBeenCalledTimes(2)
+  })
+
+  it('société : enregistrée sans perdre les autres réglages', async () => {
+    activerCle.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
+    authentifier.mockResolvedValue({ nom: 'auth_ok' })
+    tester.mockResolvedValue(testOk())
+    const reglages = { version: 1, theme: { a: 1 }, societe: { logo: 'logo.png' },
+      service: {}, responsable: {}, devis: { prefixe: 'DEV' } }
+    vi.mocked(app.DocumentsLire).mockResolvedValue({ reglages, annee: 2026 })
+    vi.mocked(app.DocumentsEnregistrer).mockResolvedValue({ reglages })
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+    fireEvent.click(screen.getByRole('button', { name: 'J’ai ma propre clé' }))
+    remplir('Ta clé', 'sk-test')
+    fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
+    await screen.findByRole('heading', { name: 'Ta société' })
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('Plus tard')
+    remplir('Nom de la société', 'Exemple')
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(await screen.findByRole('heading', { name: 'C’est prêt' })).toBeTruthy()
+    expect(app.DocumentsEnregistrer).toHaveBeenCalledWith({
+      reglages: { ...reglages, societe: { logo: 'logo.png', nom: 'Exemple' } }, annee: 2026,
+    })
   })
 })

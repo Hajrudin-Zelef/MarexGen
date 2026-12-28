@@ -106,6 +106,7 @@
 }
 .bouton-micro:hover { background: var(--surface); }
 .bouton-micro:disabled { opacity: 0.4; cursor: not-allowed; }
+.bouton-micro.absent { opacity: 0.55; }
 .bouton-micro.en-cours {
   color: var(--alerte); border-color: var(--alerte);
   background: color-mix(in srgb, var(--alerte) 10%, transparent);

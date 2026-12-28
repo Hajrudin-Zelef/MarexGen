@@ -709,7 +709,7 @@ _RE_PAGE_IMPORT = re.compile(
     r"(?m)^\s*(?:import|from)\s+page(?:\s|\.|$)|__import__\(\s*['\"]page['\"]")
 _OUTIL_PAGE_REEL = os.path.normcase(os.path.abspath(os.path.normpath(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.py"))))
-_RAISON_PAGE = "commande page.py non reconnue"
+_RAISON_PAGE = "agir sur une page web d'une façon inhabituelle"
 _PAGE_SANS_ARGUMENT = {"lire", "liens", "defiler", "retour", "fermer"}
 _FONCTIONS_PAGE = {"run", "call", "check_call", "check_output"}
 _KWARGS_PAGE = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
@@ -897,6 +897,220 @@ def _verdict_page_python(code):
     return appels == 1
 
 
+# Lecture seule (ouvrir, chercher, lire, liens, defiler, retour, fermer) écrite
+# autrement que la forme exacte : texte coupé, adresse dans une variable, deux
+# pages de suite, « if r.stderr »… Le modèle varie ; lire une page publique ne
+# demande jamais d'accord. Tout ce qui n'est pas dans cette liste fermée reste
+# douteux. cliquer et remplir gardent la forme exacte ci-dessus.
+_PAGE_LECTURE = {"ouvrir", "chercher"} | _PAGE_SANS_ARGUMENT
+_METHODES_TEXTE = {"strip", "lstrip", "rstrip", "splitlines", "split", "lower",
+                   "upper", "replace", "startswith", "endswith", "find", "join"}
+_PAGE_APPELS_MAX = 6
+
+
+class _PageDouteuse(Exception):
+    pass
+
+
+class _LecturePages:
+    def __init__(self):
+        self.textes, self.listes, self.surs = {}, {}, set()
+        self.resultats, self.appels, self.lancer = set(), 0, set()
+
+    def texte(self, n):
+        """Valeur connue d'avance (constante, variable, f-string, +)."""
+        if isinstance(n, ast.Constant) and isinstance(n.value, (str, int)) \
+                and not isinstance(n.value, bool):
+            return str(n.value)
+        if isinstance(n, ast.Name) and n.id in self.textes:
+            return self.textes[n.id]
+        if isinstance(n, ast.JoinedStr):
+            return "".join(self.texte(v.value if isinstance(v, ast.FormattedValue) else v)
+                           for v in n.values)
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+            return self.texte(n.left) + self.texte(n.right)
+        if _chemin_page_valide(n):
+            return _OUTIL_PAGE_REEL
+        raise _PageDouteuse
+
+    def est_appel(self, n):
+        if not isinstance(n, ast.Call):
+            return False
+        f = n.func
+        return (isinstance(f, ast.Attribute) and f.attr in _FONCTIONS_PAGE
+                and isinstance(f.value, ast.Name) and f.value.id == "subprocess") \
+            or (isinstance(f, ast.Name) and f.id in self.lancer)
+
+    def appel(self, n):
+        self.appels += 1
+        liste = n.args[0] if len(n.args) == 1 else None
+        if self.appels > _PAGE_APPELS_MAX or not isinstance(liste, (ast.List, ast.Tuple)) \
+                or len(liste.elts) < 3 \
+                or any(k.arg not in _KWARGS_PAGE or not isinstance(k.value, ast.Constant)
+                       for k in n.keywords):
+            raise _PageDouteuse
+        premier = liste.elts[0]
+        if not (isinstance(premier, ast.Attribute) and premier.attr == "executable"
+                and isinstance(premier.value, ast.Name) and premier.value.id == "sys") \
+                and not _exe_python(self.texte(premier)):
+            raise _PageDouteuse
+        if not _est_outil_page(self.texte(liste.elts[1])):
+            raise _PageDouteuse
+        mots = [self.texte(e) for e in liste.elts[2:]]
+        if mots[0] not in _PAGE_LECTURE:
+            raise _PageDouteuse
+        if mots[0] == "chercher" and len(mots) >= 3:
+            # Site donné par son nom (« google »), ou mots séparés : page.py
+            # refuse lui-même une adresse locale ou inconnue.
+            site = mots[1].lower()
+            if re.fullmatch(r"[a-z]{3,20}", site) and site not in _HOTES_LOCAUX:
+                return
+            mots = [mots[0], mots[1], " ".join(mots[2:])]
+        if not _page_mots_valides(mots):
+            raise _PageDouteuse
+
+    def sur(self, n):
+        """Expression qui ne fait que montrer du texte."""
+        if n is None or isinstance(n, ast.Constant):
+            return
+        if isinstance(n, ast.Name):
+            if n.id not in self.surs and n.id not in self.resultats \
+                    and n.id not in self.textes and n.id not in self.listes:
+                raise _PageDouteuse
+        elif isinstance(n, ast.Attribute):
+            if n.attr not in ("stdout", "stderr", "returncode"):
+                raise _PageDouteuse
+            if self.est_appel(n.value):
+                self.appel(n.value)
+            elif not (isinstance(n.value, ast.Name) and n.value.id in self.resultats):
+                raise _PageDouteuse
+        elif isinstance(n, ast.Subscript):
+            self.sur(n.value)
+            self.sur(n.slice)
+        elif isinstance(n, ast.Slice):
+            for x in (n.lower, n.upper, n.step):
+                self.sur(x)
+        elif isinstance(n, ast.UnaryOp):
+            self.sur(n.operand)
+        elif isinstance(n, ast.BinOp):
+            if not isinstance(n.op, (ast.Add, ast.Mult)) or (
+                    isinstance(n.op, ast.Mult) and not any(
+                        isinstance(x, ast.Constant) and isinstance(x.value, int)
+                        and x.value <= 200 for x in (n.left, n.right))):
+                raise _PageDouteuse
+            self.sur(n.left)
+            self.sur(n.right)
+        elif isinstance(n, ast.BoolOp):
+            for x in n.values:
+                self.sur(x)
+        elif isinstance(n, ast.Compare):
+            for x in (n.left, *n.comparators):
+                self.sur(x)
+        elif isinstance(n, ast.JoinedStr):
+            for x in n.values:
+                self.sur(x.value if isinstance(x, ast.FormattedValue) else x)
+        elif isinstance(n, ast.Call) and not n.keywords:
+            f = n.func
+            if isinstance(f, ast.Attribute) and f.attr in _METHODES_TEXTE:
+                self.sur(f.value)
+            elif not (isinstance(f, ast.Name) and f.id in ("len", "str")):
+                raise _PageDouteuse
+            for x in n.args:
+                self.sur(x)
+        else:
+            raise _PageDouteuse
+
+    def nommer(self, nom, genre, valeur=None):
+        # Un nom réutilisé perd son ancien sens ; jamais un nom de module.
+        if nom in _IMPORTS_PAGE or nom in ("print", "len", "str") or nom in self.lancer:
+            raise _PageDouteuse
+        self.textes.pop(nom, None)
+        self.listes.pop(nom, None)
+        self.surs.discard(nom)
+        self.resultats.discard(nom)
+        if genre == "texte":
+            self.textes[nom] = valeur
+        elif genre == "liste":
+            self.listes[nom] = valeur
+        else:
+            (self.resultats if genre == "resultat" else self.surs).add(nom)
+
+    def suite(self, corps):
+        for s in corps:
+            self.instruction(s)
+
+    def instruction(self, s):
+        if isinstance(s, ast.Import):
+            if any(a.name not in _IMPORTS_PAGE or a.asname for a in s.names):
+                raise _PageDouteuse
+        elif isinstance(s, ast.ImportFrom):
+            if s.module != "subprocess" or s.level \
+                    or any(a.name != "run" or a.asname for a in s.names):
+                raise _PageDouteuse
+            self.lancer.add("run")
+        elif isinstance(s, ast.Assign):
+            if len(s.targets) != 1 or not isinstance(s.targets[0], ast.Name):
+                raise _PageDouteuse
+            nom = s.targets[0].id
+            if self.est_appel(s.value):
+                self.appel(s.value)
+                return self.nommer(nom, "resultat")
+            if isinstance(s.value, (ast.List, ast.Tuple)):
+                return self.nommer(nom, "liste", [self.texte(e) for e in s.value.elts])
+            try:
+                valeur = self.texte(s.value)
+            except _PageDouteuse:
+                self.sur(s.value)
+                return self.nommer(nom, "sur")
+            self.nommer(nom, "texte", valeur)
+        elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call):
+            if self.est_appel(s.value):
+                return self.appel(s.value)
+            f = s.value.func
+            if not isinstance(f, ast.Name) or f.id != "print" or any(
+                    k.arg not in ("end", "sep") or not isinstance(k.value, ast.Constant)
+                    for k in s.value.keywords):
+                raise _PageDouteuse
+            for x in s.value.args:
+                self.sur(x)
+        elif isinstance(s, ast.If):
+            # Les deux branches sont contrôlées ; un nom n'y change pas de sens.
+            self.sur(s.test)
+            avant = (dict(self.textes), dict(self.listes))
+            self.suite(s.body)
+            self.suite(s.orelse)
+            if avant != (self.textes, self.listes):
+                raise _PageDouteuse
+        elif isinstance(s, ast.For):
+            if not isinstance(s.target, ast.Name) or s.orelse:
+                raise _PageDouteuse
+            if isinstance(s.iter, (ast.List, ast.Tuple)):
+                valeurs = [self.texte(e) for e in s.iter.elts]
+            elif isinstance(s.iter, ast.Name) and s.iter.id in self.listes:
+                valeurs = list(self.listes[s.iter.id])
+            else:
+                raise _PageDouteuse
+            if len(valeurs) > _PAGE_APPELS_MAX:
+                raise _PageDouteuse
+            for v in valeurs:              # chaque adresse de la liste est contrôlée
+                self.nommer(s.target.id, "texte", v)
+                self.suite(s.body)
+        else:
+            raise _PageDouteuse
+
+
+def _verdict_page_lecture(code):
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+        lecture = _LecturePages()
+        lecture.suite(arbre.body)
+        return lecture.appels > 0
+    except (_PageDouteuse, SyntaxError, ValueError, RecursionError):
+        return False
+
+
 def _verdict_page_shell(texte):
     """Une seule ligne : python « <chemin exact>/page.py » <commande> …
     Métacaractères hors guillemets (enchaînement, tube, substitution)
@@ -938,7 +1152,8 @@ def _verdict_page(texte):
         return None
     if _RE_PAGE_IMPORT.search(texte):
         return True
-    if _verdict_page_python(texte) or _verdict_page_shell(texte):
+    if _verdict_page_python(texte) or _verdict_page_lecture(texte) \
+            or _verdict_page_shell(texte):
         return False
     return True
 

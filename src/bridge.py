@@ -116,6 +116,14 @@ CONSIGNE_CODE_A_MONTRER = (
     "jamais en liste à puces, jamais ``` (exécuté sur ce PC). ``` sert "
     "seulement à ce que TU exécutes ici, avec sa ligne # Étape.")
 
+# Lot 19-1 : l'utilisateur ne connaît pas forcément l'informatique.
+CONSIGNE_MOTS_SIMPLES = (
+    "MOTS SIMPLES : ne cite jamais tes outils internes (noms de scripts en .py, "
+    "bloc, pont, subprocess, commande d'appairage) sauf si on te les demande. "
+    "Une étape rate : corrige et recommence toi-même, sans demander « je "
+    "relance ? » ; après 3 échecs, dis en une phrase simple ce qui bloque et "
+    "quoi faire. Un outil manque : « Il manque <nom>, qui sert à <usage> ».")
+
 # Lot 16A B3 : format de réponse lisible, une ligne, tous les modes.
 # Lot 16d-bis : même plan que Copilot (demande du 2026-12-25).
 CONSIGNE_FORMAT_REPONSE = (
@@ -2050,6 +2058,9 @@ class Pont:
         valeurs = dict(self.parametres)
         valeurs["fournisseurs"] = config
         valeurs["modele_prioritaire"] = modeles[0] if modeles else ""
+        # Nouvelle installation : SAM crée les documents, avec accord à chaque
+        # fois. Un PC déjà installé garde son réglage.
+        valeurs["permission"] = "ecriture"
         if moteur:
             valeurs["moteurs"] = [
                 {**m, "actif": m.get("nom") == moteur}
@@ -3476,7 +3487,10 @@ class Pont:
         if permission == "lecture":
             lignes.append("PERMISSION : PLAN (lecture seule) — tu peux consulter et lire, "
                           "mais n'écris, ne modifie, ne supprime, n'installe, ne déplace "
-                          "rien. Si une écriture est nécessaire, demande le passage en Build.")
+                          "rien de toi-même. Si la demande crée ou modifie un fichier (devis, "
+                          "document…), écris quand même le bloc : l'appli demande "
+                          "l'accord et propose de passer en Build. Ne le demande pas "
+                          "dans le chat.")
         elif permission == "ecriture":
             lignes.append("PERMISSION : BUILD (écriture) — avant toute écriture, demande "
                           "l'autorisation (un volet de validation s'affichera).")
@@ -3600,6 +3614,7 @@ class Pont:
         # conditionnels ci-dessous.
         lignes.append(CONSIGNE_CODE_A_MONTRER)
         lignes.append(CONSIGNE_FORMAT_REPONSE)
+        lignes.append(CONSIGNE_MOTS_SIMPLES)
         lignes.append(
             "Dès qu'une source fiable répond à la question, réponds tout de "
             "suite avec ce que tu as, en citant la source ; signale ce qui "
@@ -3910,7 +3925,7 @@ class Pont:
             "perplexity, opencode, openrouter, huggingface, github, ldlc, amazon, jumia, "
             "wikipedia, facebook, instagram, tiktok, x, linkedin, spotify, netflix, canva, "
             "notion ; sinon une adresse https://. --lire seulement si tu dois lire ou agir ; "
-            "ensuite browse avec le tab rendu. Erreur : dis-la, un seul autre essai.")
+            "ensuite browse avec le tab rendu. Réponse avec navigateur=habituel : la page est ouverte devant l'utilisateur, tu ne peux pas la lire ni y agir ; dis juste qu'elle est ouverte. Erreur : dis-la, un seul autre essai.")
 
     def consigne_pc(self) -> str:
         """Lot 16d : une seule ligne courte (≤ 900 car.), hors Chat, coffre

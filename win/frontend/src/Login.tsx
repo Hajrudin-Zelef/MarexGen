@@ -40,7 +40,7 @@ export default function Login({ onReussite }: LoginProps) {
         setErreur(rep?.message?.trim() || 'Mot de passe refusé.')
       }
     } catch {
-      setErreur('Connexion impossible : le pont ne répond pas.')
+      setErreur('Connexion impossible : SAM ne répond pas. Relance MarexGen.')
     } finally {
       setEnCours(false)
     }

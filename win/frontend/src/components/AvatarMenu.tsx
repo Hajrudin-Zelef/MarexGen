@@ -89,7 +89,7 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
       <div className="statut-ligne-bas">
         <div className="statut-pont">
           <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
-          <span>{relance === null ? 'Pont connecté' : `Pont relancé (tentative ${relance})`}</span>
+          <span>{relance === null ? 'SAM est prêt' : `SAM redémarre (essai ${relance})`}</span>
         </div>
         {children}
       </div>

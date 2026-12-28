@@ -8,7 +8,7 @@ RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(RACINE, "src"))
 
 import agent_chat  # noqa: E402
-from bridge_appels import INCOMPLET, avec_reprise, recuperer, recuperer_html  # noqa: E402
+from bridge_appels import ABANDON, INCOMPLET, avec_reprise, recuperer, recuperer_html  # noqa: E402
 from bridge_patches import appliquer_patches  # noqa: E402
 
 D = "｜｜DSML｜｜ "
@@ -70,9 +70,23 @@ def test_appel_vide_relance_une_fois():
     assert relance[0]["content"] == llm.appels[0][0]["content"]
 
 
-def test_deux_echecs_puis_message_habituel():
-    llm, codes, texte = _tour(VIDE, VIDE)
-    assert not codes and texte.count(INCOMPLET) == 1 and len(llm.appels) == 2
+def test_trois_echecs_puis_phrase_simple():
+    llm, codes, texte = _tour(VIDE, VIDE, VIDE)
+    assert not codes and texte == ABANDON and len(llm.appels) == 3
+    assert INCOMPLET not in texte and ".py" not in texte
+
+
+def test_relance_commentee_au_lieu_du_code():
+    """Vu sur un PC neuf : « le format du bloc était mauvais, je relance ? »."""
+    excuse = "⚠️ Le format du bloc était mauvais, l'outil n'a rien lancé. Je relance maintenant ?"
+    llm, codes, texte = _tour(VIDE, excuse, "```python\nprint(2)\n```")
+    assert "".join(c["content"] for c in codes).strip() == "print(2)"
+    assert "relance" not in texte and len(llm.appels) == 3
+
+
+def test_vraie_reponse_apres_relance_gardee():
+    llm, codes, texte = _tour(VIDE, "La capitale est Yamoussoukro.")
+    assert not codes and texte == "La capitale est Yamoussoukro." and len(llm.appels) == 2
 
 
 def test_stop_ni_relance_ni_code():

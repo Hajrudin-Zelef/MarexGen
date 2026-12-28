@@ -33,6 +33,14 @@ def statut_browse(lequel=None, executer=None):
     return {"installe": True, "relais": bool(joint), "navigateurs": []}
 
 
+# Browse absent : ouvrir un site marche quand même, dans le navigateur du PC.
+SANS_BROWSE = (
+    "Ouvrir un site pour l'utilisateur : sites.py ouvrir, dans son navigateur "
+    "habituel, sans poser de question. Agir avec ses comptes : impossible sans "
+    "Browse ; dis « Il manque Browse, qui me permet d'agir dans ton navigateur », "
+    "sans commande à taper.")
+
+
 def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
                      page_sans_fenetre=False):
     """Lignes de consigne Browse pour le tour (liste, éventuellement vide).
@@ -95,10 +103,7 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
             + "l'utilisateur voie la "
             + ("page" if page_sans_fenetre else "recherche")
             + " ; navigateur.py en repli. "
-            + "Ne scrape jamais en code aveugle. Pour le vrai navigateur avec "
-            "tes logins (onglets groupés, handoff login/2FA) : installe Browse "
-            "(`irm https://opencode.ai/browse/install.ps1 | iex` dans PowerShell, "
-            "puis extension Chrome + `browse pair`).",
+            + "Ne scrape jamais en code aveugle. " + SANS_BROWSE,
         ]
     return [
         "NAVIGATEUR : " + (
@@ -108,8 +113,5 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
             "pour les recherches, utilise navigateur.py "
             "(ouvrir/cliquer) — fenêtre visible — plutôt que du "
             "scraping en code que l'utilisateur ne peut pas suivre. ")
-        + "Pour le vrai "
-        "navigateur avec tes logins : installe Browse (`irm "
-        "https://opencode.ai/browse/install.ps1 | iex`, extension + "
-        "`browse pair`).",
+        + SANS_BROWSE,
     ]

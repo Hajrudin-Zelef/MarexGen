@@ -4,7 +4,7 @@
 Le parseur d'``agent_chat.py`` (gelé) attend un paramètre de code nommé. Le
 modèle écrit parfois le code directement dans ``<invoke name="python">``, avec
 ou sans fence, ou en HTML (``<pre><code>``), ou n'écrit rien du tout. Ici, par-dessus ce parseur : le code
-complet est récupéré, sinon le modèle est relancé UNE fois. Le code récupéré
+complet est récupéré, sinon le modèle est relancé, deux fois au plus. Le code récupéré
 suit le chemin normal (mode Plan, accords, refus) : aucun passe-droit.
 
 Filet 17-bis : le parseur gelé exécute TOUT bloc ``` et s'arrête à sa
@@ -39,6 +39,14 @@ _LANGAGE_HTML = re.compile(r"(?:language|lang)-(\w+)", re.IGNORECASE)
 _ETAPE = re.compile(r"^[ \t]*(?:<[^\n]*>)?[ \t]*# Étape\s*:", re.MULTILINE)
 RELANCE = ("Ton appel de code était mal formé : rien n'a été exécuté. Écris maintenant, sans "
            "phrase avant, le bloc ```python ... ``` complet, sans aucune balise.")
+RELANCES_MAX = 2
+# Le modèle commente parfois sa relance au lieu de réécrire le bloc : « le
+# format était mauvais, je relance ? ». L'utilisateur n'a rien à en faire.
+_EXCUSE = re.compile(
+    r"mal formé|mauvais format|format (?:du bloc|de l.appel)|n.a rien lancé"
+    r"|rien n.a été (?:exécuté|lancé)|je relance", re.IGNORECASE)
+ABANDON = ("Je n'ai pas réussi à lancer cette étape : rien n'a été fait. Renvoie ta "
+           "demande, ou choisis un autre modèle.")
 
 
 def recuperer(brut):
@@ -596,7 +604,8 @@ def avec_reprise(parseur, arret_demande=lambda: False):
 
     def run_text_llm(llm, params):
         messages = list(params.get("messages") or [])
-        for essai in range(2):
+        for essai in range(RELANCES_MAX + 1):
+            garde = []           # texte d'une relance : montré seulement s'il répond
             espion, retenue = _Espion(llm), _Retenue()
             echec, code_emis = None, False
             # Copie : le parseur ajoute sa consigne au 1er message à chaque appel.
@@ -605,14 +614,17 @@ def avec_reprise(parseur, arret_demande=lambda: False):
                 if sortie.get("type") != "message":
                     reste = retenue.vider()
                     if reste:
-                        yield {"type": "message", "content": reste}
-                    code_emis = True
+                        garde.append({"type": "message", "content": reste})
+                    yield from garde
+                    garde, code_emis = [], True
                     yield sortie
                 elif INCOMPLET in str(sortie.get("content")):
                     echec = sortie
                 else:
                     pret = retenue.ajouter(sortie.get("content") or "")
-                    if pret:
+                    if pret and essai:
+                        garde.append(dict(sortie, content=pret))
+                    elif pret:
                         yield dict(sortie, content=pret)
             brut, reste = espion.brut, retenue.vider()
             arret = arret_demande()          # flux coupé par Stop : ni code, ni relance
@@ -620,6 +632,7 @@ def avec_reprise(parseur, arret_demande=lambda: False):
             if not code_emis and not arret:
                 code = recuperer(brut) if echec else recuperer_html(brut)
             if code:
+                yield from garde
                 yield code
                 return
             # Ligne d'étape sans exécution : le code a été écrit comme du
@@ -627,7 +640,12 @@ def avec_reprise(parseur, arret_demande=lambda: False):
             rate = echec is not None or (
                 not code_emis
                 and _ETAPE.search(_sans_blocs_montres(brut)) is not None)
-            if not rate or essai or arret:
+            excuse = bool(essai) and not code_emis and _EXCUSE.search(brut) is not None
+            if (rate or excuse) and essai == RELANCES_MAX and not arret:
+                yield {"type": "message", "content": ABANDON}
+                return
+            if not (rate or excuse) or arret:
+                yield from garde
                 if reste:
                     yield {"type": "message", "content": reste}
                 if echec:

@@ -26,11 +26,12 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
   const modeChat = demande.mode === 'chat'
   const sensible = Boolean(demande.sensible)
   const elever = !sensible && (lectureSeule || modeChat)
-  const boutonRefuser = useRef<HTMLButtonElement>(null)
+  const volet = useRef<HTMLDivElement>(null)
 
-  // Focus initial sur Refuser (choix sûr) ; Échap = Refuser.
+  // Focus sur le volet, aucun bouton choisi d'avance : Entrée ou Espace tapés
+  // au moment où il s'ouvre ne refusent ni n'autorisent rien. Échap = Refuser.
   useEffect(() => {
-    boutonRefuser.current?.focus()
+    volet.current?.focus()
   }, [])
 
   function auClavier(e: React.KeyboardEvent) {
@@ -67,6 +68,8 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
   return (
     <div
       className="volet-autorisation"
+      ref={volet}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="Confirmation d’écriture"
@@ -104,7 +107,7 @@ export default function VoletAutorisation({ demande, surReponse }: VoletAutorisa
             {labelElever}
           </button>
         )}
-        <button type="button" ref={boutonRefuser} onClick={() => surReponse(false, false, false)}>
+        <button type="button" onClick={() => surReponse(false, false, false)}>
           Refuser
         </button>
       </div>

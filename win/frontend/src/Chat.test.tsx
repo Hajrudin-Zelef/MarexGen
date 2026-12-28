@@ -377,7 +377,7 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
 
     emettre('auth_erreur', { message: 'coffre indisponible : fichier absent' })
 
-    expect(await screen.findByText(/Reconnexion automatique au pont échouée/)).toBeTruthy()
+    expect(await screen.findByText(/SAM n’a pas pu redémarrer/)).toBeTruthy()
   })
 })
 
@@ -427,7 +427,7 @@ describe('(d) pont:crash → bandeau d’information (jamais muet)', () => {
 
     const bandeau = await screen.findByRole('alert')
     expect(bandeau.textContent).toContain('2')
-    expect(bandeau.textContent).toContain('relancé')
+    expect(bandeau.textContent).toContain('redémarré')
 
     fireEvent.click(screen.getByRole('button', { name: 'Fermer' }))
 
@@ -1976,11 +1976,13 @@ describe('dictée vocale (phase 2 : Hex)', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /Dicter/ })).toBeTruthy())
   })
 
-  it('Dictee : sans binaire, micro désactivé avec explication', async () => {
+  it('Dictee : sans Hex, le micro mène à la page qui l’installe', async () => {
     await connecter()
     const micro = screen.getByRole('button', { name: /Dicter/ })
-    expect(micro.getAttribute('disabled')).not.toBeNull()
     expect(micro.title).toMatch(/Hex/)
+    fireEvent.click(micro)
+    expect(await screen.findByRole('button', { name: 'Télécharger Hex' })).toBeTruthy()
+    expect(app.DicteeDemarrer).not.toHaveBeenCalled()
   })
 })
 

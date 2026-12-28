@@ -54,6 +54,7 @@ interface BarreSaisieProps {
   skillsActifs: string[]
   surSkills: (skills: string[]) => void
   dicteeDispo: boolean
+  surMicroAbsent?: () => void // Hex absent : ouvre la page qui l’installe
   dicteeEnCours: boolean
   debutDictee: number | null
   erreurDictee: string | null
@@ -475,6 +476,7 @@ export default function BarreSaisie({
   skillsActifs,
   surSkills,
   dicteeDispo,
+  surMicroAbsent,
   dicteeEnCours,
   debutDictee,
   erreurDictee,
@@ -902,7 +904,7 @@ export default function BarreSaisie({
         </select>
         <button
           type="button"
-          className={`bouton-micro${dicteeEnCours ? ' en-cours' : ''}`}
+          className={`bouton-micro${dicteeEnCours ? ' en-cours' : ''}${dicteeDispo ? '' : ' absent'}`}
           aria-label={dicteeEnCours ? 'Arrêter la dictée' : 'Dicter au micro'}
           aria-pressed={dicteeEnCours}
           title={
@@ -910,10 +912,9 @@ export default function BarreSaisie({
               ? modeAudio === 'vocal'
                 ? 'Enregistrer un vocal — SAM le transcrira lui-même'
                 : 'Dicter au micro (Hex) — la transcription s’insère dans la saisie, jamais envoyée directement'
-              : 'Dictée indisponible : installe Hex (voir Paramètres → Voix)'
+              : 'Il manque Hex, l’outil de dictée. Clique pour l’installer.'
           }
-          disabled={!dicteeDispo}
-          onClick={gererMicro}
+          onClick={dicteeDispo ? gererMicro : surMicroAbsent}
         >
           <IconeMicro />
         </button>

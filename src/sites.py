@@ -240,7 +240,7 @@ def youtube(mots):
 def _browse(args, delai):
     exe = shutil.which("browse")
     if not exe:
-        raise Erreur("Browse n'est pas installé : utilise navigateur.py")
+        raise Erreur("il manque Browse, qui sert à agir dans le navigateur de l'utilisateur")
     options = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
         r = subprocess.run([exe, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=delai, **options)
@@ -253,6 +253,24 @@ def _browse(args, delai):
         detail = (r.stderr.decode("utf-8", errors="replace").strip() or sortie).splitlines()
         raise Erreur("Browse : " + (detail[0][:200] if detail else "échec"))
     return sortie
+
+
+def _browse_present():
+    return shutil.which("browse") is not None
+
+
+def _ouvrir_habituel(url):
+    """Sans Browse : page ouverte dans le navigateur par défaut du PC."""
+    try:
+        if os.name == "nt":
+            os.startfile(url)            # url déjà contrôlée par adresse() : http(s)
+            return
+        import webbrowser
+        if webbrowser.open(url):
+            return
+    except OSError:
+        pass
+    raise Erreur("le navigateur du PC ne s'ouvre pas")
 
 
 # Sites lisibles sans compte. Les autres sites connus (messagerie, réseaux,
@@ -298,6 +316,9 @@ def ouvrir(site, mots="", lire=False, onglet=None):
         rendu = _lire_sans_fenetre(url)
         if rendu:
             return rendu
+    if not onglet and not _browse_present():
+        _ouvrir_habituel(url)
+        return {"navigateur": "habituel", "url": url}, ""
     demande = {"url": url, "waitUntil": "domcontentloaded", "timeout": ATTENTE_PAGE_MS}
     if onglet:
         demande["tab"] = int(onglet) if str(onglet).isdigit() else str(onglet)

@@ -1204,7 +1204,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:auth_erreur', (d: Record<string, unknown>) =>
         envoyer({
           type: 'erreur',
-          message: `Reconnexion automatique au pont échouée : ${propre(String(d.message ?? ''))}`,
+          message: `SAM n’a pas pu redémarrer : ${propre(String(d.message ?? ''))}`,
         }),
       ),
       souscrire('pont:crash', (d: Record<string, unknown>) => {
@@ -1559,7 +1559,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             })
             .catch((e: unknown) => {
               erreur(
-                `Sessions indisponibles : ${e instanceof Error ? e.message : 'pont injoignable'}.`,
+                `Sessions indisponibles : ${e instanceof Error ? e.message : 'SAM ne répond pas'}.`,
               )
             })
           return
@@ -1900,7 +1900,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       })
       .catch(() => {
         revenir()
-        setBulleSysteme('Réaction non enregistrée (pont injoignable)')
+        setBulleSysteme('Réaction non enregistrée : SAM ne répond pas')
       })
   }, [])
   const lireReponse = useCallback((id: string, texte: string) => {
@@ -2751,7 +2751,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 </button>
               </>
             ) : (
-              <span>Pont relancé (tentative {relance}) — la session a été rechargée automatiquement.</span>
+              <span>SAM a redémarré (essai {relance}). Ta conversation a été rechargée.</span>
             )}
             <button type="button" onClick={() => setRelance(null)}>
               Fermer
@@ -3166,6 +3166,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           erreurDictee={erreurDictee}
           modeAudio={parametres.mode_audio ?? 'dictee'}
           surDictee={basculerDictee}
+          surMicroAbsent={() => ouvrirSectionParametres('dictee')}
           surAnnulerDictee={annulerDictee}
           surDemarrerVocal={demarrerVocal}
           surVocal={envoyerVocal}

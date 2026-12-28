@@ -657,7 +657,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             <Note>
               Parler à SAM : dicte dans la barre (tu relis avant d’envoyer) ou
               envoie un vocal (SAM le transcrit lui-même). Le micro de la barre
-              reste désactivé tant qu’Hex est absent.
+              demande d’installer Hex tant qu’il est absent.
             </Note>
 
             <div className="parametres-champ">
@@ -695,11 +695,19 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               ) : dictee.disponible ? (
                 <p className="detail-contexte">Hex détecté — le micro est actif.</p>
               ) : (
-                <p className="detail-contexte">
-                  Hex non détecté — télécharge l’installeur Windows sur{' '}
-                  <code>https://anoma.ly/hex</code> puis relance l’app. En attendant,
-                  le micro reste désactivé.
-                </p>
+                <>
+                  <p className="detail-contexte">
+                    Il manque Hex, l’outil gratuit qui écrit ce que tu dis. Télécharge la
+                    version Windows, installe-la, puis relance MarexGen : le micro marchera.
+                  </p>
+                  <button
+                    type="button"
+                    className="parametres-bascule"
+                    onClick={() => void app.OuvrirLien('https://anoma.ly/hex')}
+                  >
+                    Télécharger Hex
+                  </button>
+                </>
               )}
             </div>
           </section>

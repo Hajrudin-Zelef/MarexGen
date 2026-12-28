@@ -133,9 +133,16 @@ def test_navigateur_bloque_coupe(tmp_path, monkeypatch):
         sites.ouvrir("youtube")
 
 
-def test_browse_absent(tmp_path):
-    r = lancer(["ouvrir", "gmail"], {**os.environ, "PATH": str(tmp_path)})
-    assert "pas installé" in json.loads(r.stdout)["erreur"]
+def test_browse_absent_ouvre_le_navigateur_du_pc(monkeypatch):
+    ouverts = []
+    monkeypatch.setattr(sites, "_browse_present", lambda: False)
+    monkeypatch.setattr(sites, "_ouvrir_habituel", ouverts.append)
+    resultat, texte = sites.ouvrir("youtube")
+    assert resultat == {"navigateur": "habituel", "url": "https://www.youtube.com/"}
+    assert ouverts == ["https://www.youtube.com/"] and texte == ""
+    with pytest.raises(sites.Erreur):
+        sites.ouvrir("file:///C:/x")
+    assert len(ouverts) == 1
 
 
 def test_l14d_lecture_publique_sans_fenetre(monkeypatch, tmp_path):
@@ -145,6 +152,7 @@ def test_l14d_lecture_publique_sans_fenetre(monkeypatch, tmp_path):
     rendu = {"ok": True, "texte": "Texte de la page", "titre": "T"}
     monkeypatch.setattr(page, "demander", lambda d: demandes.append(d["url"]) or rendu)
     monkeypatch.setattr(sites, "_browse", lambda args, delai: browse.append(args[0]) or '{"tab": 7}')
+    monkeypatch.setattr(sites, "_browse_present", lambda: True)
     resultat, texte = sites.ouvrir("wikipedia", "Côte d'Ivoire", lire=True)
     assert resultat["sans_fenetre"] and "Texte de la page" in texte and not browse
     sites.ouvrir("https://exemple.com/a", lire=True)

@@ -1,7 +1,8 @@
-// Premier lancement (lot 19-1) : trois étapes, un seul sujet par écran.
+// Premier lancement (lot 19-1) : quatre étapes, un seul sujet par écran.
 // 1 Bienvenue : un seul mot de passe (il sert aussi de mot de passe
 // d'application). 2 Active SAM : fichier d'activation + code, ou sa
-// propre clé (un fournisseur, un champ). 3 C'est prêt : test réel de
+// propre clé (un fournisseur, un champ). 3 Ta société : imprimée sur les
+// documents, « Plus tard » possible. 4 C'est prêt : test réel de
 // la connexion, puis Commencer. Rien n'est perdu si le test échoue :
 // le coffre est créé et la connexion faite, Commencer reste possible
 // (l'échec vient souvent du réseau du moment) et Réessayer relance
@@ -21,15 +22,22 @@ interface PremierLancementProps {
   onReussite: () => void
 }
 
-type Etape = 1 | 2 | 3
+type Etape = 1 | 2 | 3 | 4
 type Mode = 'fichier' | 'cle'
 type EtatTest = 'en-cours' | 'ok' | 'echec' | 'sans-test'
 
 const TITRES: Record<Etape, string> = {
   1: 'Bienvenue',
   2: 'Active SAM',
-  3: 'C’est prêt',
+  3: 'Ta société',
+  4: 'C’est prêt',
 }
+
+const CHAMPS_SOCIETE: Array<[string, string]> = [
+  ['nom', 'Nom de la société'],
+  ['telephone', 'Téléphone'],
+  ['adresse', 'Adresse'],
+]
 
 export default function PremierLancement({ onReussite }: PremierLancementProps) {
   const [etape, setEtape] = useState<Etape>(1)
@@ -48,6 +56,44 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
   const [fournisseurCree, setFournisseurCree] = useState('')
   const [etatTest, setEtatTest] = useState<EtatTest>('sans-test')
   const [raisonTest, setRaisonTest] = useState('')
+  const [societe, setSociete] = useState<Record<string, string>>({})
+  const [logoChoisi, setLogoChoisi] = useState(false)
+
+  async function choisirLogo() {
+    setErreur(null)
+    const r = await app.DocumentsChoisirLogo()
+    if (r.erreur) setErreur(r.erreur)
+    else if (r.reglages) setLogoChoisi(true)
+  }
+
+  async function enregistrerSociete(evenement: FormEvent) {
+    evenement.preventDefault()
+    if (enCours) return
+    setErreur(null)
+    if (!societe.nom?.trim()) {
+      setErreur('Écris le nom de ta société, ou choisis « Plus tard ».')
+      return
+    }
+    setEnCours(true)
+    try {
+      // Réglages relus : le logo choisi juste avant est déjà dedans.
+      const etat = await avecDelai(app.DocumentsLire())
+      if (!etat.reglages) {
+        setErreur(etat.erreur ?? 'Enregistrement impossible. Choisis « Plus tard ».')
+        return
+      }
+      const r = await avecDelai(app.DocumentsEnregistrer({
+        reglages: { ...etat.reglages, societe: { ...etat.reglages.societe, ...societe } },
+        annee: etat.annee,
+      }))
+      if (r.erreur) setErreur(r.erreur)
+      else setEtape(4)
+    } catch {
+      setErreur('Enregistrement impossible. Choisis « Plus tard ».')
+    } finally {
+      setEnCours(false)
+    }
+  }
 
   function allerEtape2(evenement: FormEvent) {
     evenement.preventDefault()
@@ -162,7 +208,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
         <img src={theme === 'sombre' ? logoSombre : logo}
              alt="Logo MarexGen" className="logo-login" />
         <h1>MarexGen</h1>
-        <p className="etape-login">Étape {etape} sur 3</p>
+        <p className="etape-login">Étape {etape} sur 4</p>
         <h2 className="titre-etape-login">{TITRES[etape]}</h2>
 
         {etape === 1 && (
@@ -202,7 +248,8 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
             {mode === 'fichier' ? (
               <>
                 <p className="sous-titre-login">
-                  Choisis le fichier d’activation qu’on t’a donné, puis écris son code.
+                  La personne qui t’a donné MarexGen t’a remis un fichier
+                  « Activation » et un code. Choisis le fichier, puis écris le code.
                 </p>
                 <button
                   type="button"
@@ -223,6 +270,10 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
                   onChange={(e) => setCode(e.target.value)}
                   disabled={enCours}
                 />
+                <p className="sous-titre-login">
+                  Tu ne les as pas ? Demande-les-lui : ils se créent dans son MarexGen,
+                  Paramètres, « Préparer un autre PC ».
+                </p>
               </>
             ) : (
               <>
@@ -302,6 +353,52 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
         )}
 
         {etape === 3 && (
+          <form onSubmit={enregistrerSociete}>
+            <p className="sous-titre-login">
+              Elle sera écrite sur tes devis et tes factures. Tu pourras la changer
+              dans Paramètres, Documents.
+            </p>
+            {CHAMPS_SOCIETE.map(([cle, libelle]) => (
+              <div key={cle}>
+                <label htmlFor={`champ-societe-${cle}`}>{libelle}</label>
+                <input
+                  id={`champ-societe-${cle}`}
+                  type="text"
+                  value={societe[cle] ?? ''}
+                  onChange={(e) => setSociete((s) => ({ ...s, [cle]: e.target.value }))}
+                  disabled={enCours}
+                />
+              </div>
+            ))}
+            {erreur && (
+              <p className="erreur-login" role="alert">
+                {erreur}
+              </p>
+            )}
+            <button type="submit" className="bouton-connexion" disabled={enCours}>
+              {enCours ? 'Enregistrement…' : 'Enregistrer'}
+            </button>
+            <div className="liens-etape-login">
+              <button type="button" className="lien-discret" disabled={enCours}
+                onClick={() => void choisirLogo()}>
+                {logoChoisi ? 'Logo ajouté' : 'Ajouter un logo'}
+              </button>
+              <button
+                type="button"
+                className="lien-discret"
+                disabled={enCours}
+                onClick={() => {
+                  setErreur(null)
+                  setEtape(4)
+                }}
+              >
+                Plus tard
+              </button>
+            </div>
+          </form>
+        )}
+
+        {etape === 4 && (
           <div>
             {etatTest === 'en-cours' && <RondChargement texte="Je vérifie la connexion…" />}
             {etatTest === 'ok' && (
