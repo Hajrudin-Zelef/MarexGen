@@ -140,6 +140,24 @@ def _verdict_tableur(texte):
                           _TABLEUR_LECTURE)
 
 
+# Lot 18-9 : src/prix.py — fournisseurs-lire, chercher, lire, historique
+# et calculer lisent (calculer ne fait que calculer) ; noter écrit dans
+# l'historique (volet selon le mode, comme suivi-ecrire) ;
+# fournisseurs-ecrire et oublier sont réservés à l'appli (motifs
+# protégés dans bridge_securite + clé de l'appli exigée par prix.py).
+# « chercher »/« lire » existent pour d'autres outils : le verdict est
+# lié à prix.py, jamais au seul mot.
+_RE_PRIX_PY = re.compile(r"(?<![\w-])prix\.py\b", re.IGNORECASE)
+_RE_PRIX_SHELL = re.compile(r"""(?<![\w-])prix\.py["']?\s+["']?(\S*?)["']?(?=\s|$)""", re.IGNORECASE)
+_PRIX_LECTURE = {"fournisseurs-lire", "chercher", "lire", "historique",
+                 "calculer"}
+
+
+def _verdict_prix(texte):
+    return _verdict_outil(texte, _RE_PRIX_PY, _RE_PRIX_SHELL,
+                          _PRIX_LECTURE)
+
+
 # Lot 18-3 A : src/fichiers_office.py — inspecter, lire, proposer et
 # office lisent (proposer n'écrit rien) ; modifier et annuler écrivent.
 _RE_OFFICE_PY = re.compile(r"(?<![\w-])fichiers_office\.py\b", re.IGNORECASE)
@@ -999,7 +1017,7 @@ def _sans_arguments_outils(texte):
     debuts = [0]
     for ligne in lignes:
         debuts.append(debuts[-1] + len(ligne))
-    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE | _TABLEUR_LECTURE | _OFFICE_LECTURE
+    connues = _MEDIA_COMMANDES | {"lire"} | _DOCUMENTS_LECTURE | _TABLEUR_LECTURE | _OFFICE_LECTURE | _PRIX_LECTURE
     zones = set()
     for n in ast.walk(arbre):
         if not isinstance(n, (ast.List, ast.Tuple)):
@@ -1027,7 +1045,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

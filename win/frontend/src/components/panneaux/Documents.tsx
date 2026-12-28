@@ -55,6 +55,7 @@ import type { OngletDocuments } from '../../navigation'
 import Suivi from './Suivi'
 import Tableur from './Tableur'
 import Contrats from './Contrats'
+import Prix, { type LigneDevisPrix } from './Prix'
 import SignatureCachet from './SignatureCachet'
 import EditeurModeles from './EditeurModeles'
 import PageDeGarde from './documents-dessins'
@@ -90,13 +91,14 @@ const TYPES = TYPES_DOCUMENTS
 
 // Petit menu de la page, même barre que « Mon PC ».
 type PageListe = 'nouveau' | 'liste' | 'brouillons'
-type Entree = PageListe | 'contrats' | 'suivi' | 'tableur' | 'modeles' | 'signature'
+type Entree = PageListe | 'contrats' | 'suivi' | 'prix' | 'tableur' | 'modeles' | 'signature'
 const MENU: Array<[Entree, string, string]> = [
   ['nouveau', 'Nouveau', 'nouveau'],
   ['liste', 'Documents', 'documents'],
   ['brouillons', 'Brouillons', 'brouillons'],
   ['contrats', 'Contrats', 'contrats'],
   ['suivi', 'Suivi annuel', 'annee'],
+  ['prix', 'Prix', 'prix'],
   ['tableur', 'Tableur', 'tableur'],
   ['modeles', 'Modèles', 'modeles'],
   ['signature', 'Signature', 'signature'],
@@ -343,12 +345,14 @@ export default function Documents({
   )
   const [contratsMonte, setContratsMonte] = useState(onglet === 'contrats')
   const [suiviMonte, setSuiviMonte] = useState(onglet === 'suivi')
+  const [prixMonte, setPrixMonte] = useState(onglet === 'prix')
   const [tableurMonte, setTableurMonte] = useState(onglet === 'tableur')
   const changerOnglet = (nouveau: OngletDocuments) => {
     setOnglet(nouveau)
     ecrireOnglet('documents', nouveau)
     if (nouveau === 'contrats') setContratsMonte(true)
     if (nouveau === 'suivi') setSuiviMonte(true)
+    if (nouveau === 'prix') setPrixMonte(true)
     if (nouveau === 'tableur') setTableurMonte(true)
   }
   const [demandeTableur, setDemandeTableur] = useState(false)
@@ -995,6 +999,50 @@ export default function Documents({
       return { ...d, lignes }
     })
     setPrixAVerifier([])
+  }
+
+  // Lot 18-9 : ligne venue de l'écran Prix. Elle ne contient que
+  // désignation, détail, quantité et prix de vente HT (secret :
+  // jamais l'achat, le transport, la douane ni la marge).
+  const ajouterLignePrixAuDevis = async (ligne: LigneDevisPrix) => {
+    if (typeDoc === 'devis' && vue === 'edition') {
+      setDonnees((d) => {
+        const lignes = Array.isArray(d.lignes) ? [...d.lignes] : []
+        const vide = lignes.findIndex(
+          (l) => !String(l?.designation ?? '').trim(),
+        )
+        if (vide >= 0) lignes[vide] = ligne
+        else lignes.push(ligne)
+        return { ...d, lignes }
+      })
+      changerOnglet('documents')
+      setVue('edition')
+      setMessage('Ligne ajoutée au devis : vérifie le client et les prix.')
+      return
+    }
+    // Pas de devis ouvert : un document en cours est d'abord gardé
+    // en brouillon, puis nouveau devis avec la ligne (comme
+    // nouveau('devis'), données construites avant l'ouverture).
+    if (vue === 'edition') await enregistrerBrouillon()
+    changerOnglet('documents')
+    setOccupe(true)
+    const r = await app.DocumentsOutil('formulaire', { type: 'devis' })
+    setOccupe(false)
+    if (r.erreur) {
+      setMessage(r.erreur)
+      return
+    }
+    const aujourdhui = new Date().toISOString().slice(0, 10)
+    const d = donneesNouvelles('devis', r as SchemaFormulaire, aujourdhui)
+    const lignes = Array.isArray(d.lignes) ? [...d.lignes] : []
+    const vide = lignes.findIndex(
+      (l) => !String(l?.designation ?? '').trim(),
+    )
+    if (vide >= 0) lignes[vide] = ligne
+    else lignes.push(ligne)
+    d.lignes = lignes
+    await ouvrirEdition('devis', d, '', '', null)
+    setMessage('Nouveau devis avec la ligne : vérifie le client et les prix.')
   }
 
   const demanderSam = (cle: string, libelle: string) => {
@@ -2024,7 +2072,7 @@ export default function Documents({
   const actif: Entree = onglet !== 'documents' ? onglet
     : vue === 'edition' ? entreeEdition : vue
   const aller = async (cible: Entree) => {
-    if (cible === 'contrats' || cible === 'suivi' || cible === 'tableur') {
+    if (cible === 'contrats' || cible === 'suivi' || cible === 'prix' || cible === 'tableur') {
       changerOnglet(cible)
       return
     }
@@ -2182,6 +2230,17 @@ export default function Documents({
           surPropositionTraitee={() => setPropositionSuivi(null)}
           recharger={rechargerSuivi}
         />
+        </div>
+      )}
+
+      {prixMonte && (
+        <div className="documents-onglet-contenu" hidden={onglet !== 'prix'}>
+          <Prix
+            surAjouterDevis={(ligne) => void ajouterLignePrixAuDevis(ligne)}
+            brouillonDevisId={
+              typeDoc === 'devis' && vue === 'edition' ? brouillonId : ''
+            }
+          />
         </div>
       )}
 

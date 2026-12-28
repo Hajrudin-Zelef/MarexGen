@@ -364,6 +364,8 @@ interface AppWails {
   // Lot 18-2 : volet Documents, suivi, nos produits (relais allowlisté).
   DocumentsOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
   DocumentsImporterSuivi(): Promise<Record<string, any>>
+  // Lot 18-9 : prix fournisseurs (relais allowlisté vers prix.py).
+  PrixOutil(commande: string, donnees: Record<string, unknown>): Promise<Record<string, any>>
   // Lot 18-3 A : Microsoft Office (Réglages > Documents) et accord de la
   // carte « Modifier ce fichier ? » (aucun chemin venu du frontend).
   OfficeVerifier(): Promise<Record<string, any>>
@@ -872,6 +874,13 @@ export const app: AppWails = {
       return (await bindings().DocumentsOutil(commande, donnees)) ?? { erreur: 'Documents indisponibles.' }
     } catch {
       return { erreur: "Documents indisponibles hors de l'application de bureau." }
+    }
+  },
+  PrixOutil: async (commande, donnees) => {
+    try {
+      return (await bindings().PrixOutil(commande, donnees)) ?? { erreur: 'Prix indisponibles.' }
+    } catch {
+      return { erreur: "Prix indisponibles hors de l'application de bureau." }
     }
   },
   OfficeVerifier: async () => {

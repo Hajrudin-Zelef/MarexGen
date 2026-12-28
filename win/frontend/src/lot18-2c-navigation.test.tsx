@@ -329,16 +329,16 @@ describe('point 11 : liste Documents créés en icônes seules', () => {
 })
 
 describe('petit menu de Documents', () => {
-  it('Nouveau : 11 cartes, groupes, récents ; saisie gardée en changeant de page', async () => {
+  it('Nouveau : 12 cartes, groupes, récents ; saisie gardée en changeant de page', async () => {
     brancherListe()
     rendreDocuments()
     expect(await screen.findByText('Devis exemple complet')).toBeTruthy()
-    expect(document.querySelectorAll('.doc-garde')).toHaveLength(11)
+    expect(document.querySelectorAll('.doc-garde')).toHaveLength(12)
     for (const garde of document.querySelectorAll('.doc-garde svg')) {
       expect(garde.childElementCount).toBeGreaterThan(5)
     }
     fireEvent.click(screen.getByRole('button', { name: 'Commercial' }))
-    expect(document.querySelectorAll('.doc-garde')).toHaveLength(2)
+    expect(document.querySelectorAll('.doc-garde')).toHaveLength(3)
     fireEvent.click(screen.getByRole('button', { name: 'Devis' }))
     expect(await screen.findByRole('button', { name: 'Générer' })).toBeTruthy()
     // Un tour par Contrats puis Signature : le formulaire revient.
@@ -350,6 +350,6 @@ describe('petit menu de Documents', () => {
     }
     // Depuis le formulaire, « Nouveau » revient aux cartes.
     fireEvent.click(screen.getByRole('tab', { name: 'Nouveau' }))
-    await waitFor(() => expect(document.querySelectorAll('.doc-garde')).toHaveLength(2))
+    await waitFor(() => expect(document.querySelectorAll('.doc-garde')).toHaveLength(3))
   })
 })

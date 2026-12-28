@@ -34,6 +34,8 @@ const CHEMINS: Record<string, string> = {
   brouillons: 'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',
   contrats: 'M6 3h12v18H6zM9 7h6M9 11h6M9 16.5c1.5-2 2.5-2 2.5 0s1.5 1 3.5-.5',
   annee: 'M4 20V4M4 20h16M8 16v-4M12 16V8M16 16v-6',
+  // Lot 18-9 : étiquette de prix, trait simple.
+  prix: 'M3.5 12.5V4A.5.5 0 0 1 4 3.5h8.5L21 12l-8.5 8.5zM7.5 7.5h.1',
   tableur: 'M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14',
   modeles: 'M4 4h16v5H4zM4 13h7v7H4zM15 13h5v7h-5z',
   signature: 'M4 16c3-8 6-10 6-6s-3 7-1 7 4-5 5-3 1 2 5 1M4 20h16',

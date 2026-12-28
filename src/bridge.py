@@ -3422,6 +3422,7 @@ class Pont:
             lignes.append(self.consigne_fichiers_office())
             lignes.extend(self.consignes_agenda())
             lignes.append(self.consigne_documents())
+            lignes.append(self.consigne_prix())
             lignes.append(self.consigne_tableur())
             lignes.append(self.consigne_medias())
             lignes.append(self.consigne_sites())
@@ -3620,6 +3621,36 @@ class Pont:
             "l'outil le dit, demande à l'utilisateur, jamais de TVA en "
             "double. Produit absent ou sans prix : dis-le, n'invente pas "
             "de prix. Lecture seule : aucun panier, aucune commande.")
+
+    def consigne_prix(self) -> str:
+        """Lot 18-9 : prix fournisseurs (src/prix.py). Une seule entrée
+        fixe, ≤ 900 caractères, absente en mode Chat."""
+        python = sys.executable or "python"
+        script = os.path.join(RACINE, "src", "prix.py")
+        # page.py éteint : ne pas le citer (même règle que les autres
+        # consignes) ; le prix reste « à vérifier » sur le site.
+        a_ouvrir = (
+            "\"a_ouvrir\" : page.py, puis noter lu_par:\"sam\", offre "
+            "« à vérifier ». "
+            if self.page_sans_fenetre_actif() else
+            "\"a_ouvrir\" : dis-le, prix « à vérifier » sur le site. ")
+        return (
+            "PRIX FOURNISSEURS : d'abord les sites fournisseurs réglés via "
+            "prix.py, jamais deviné. subprocess comme FICHIERS : "
+            f"[{python!r}, {script!r}, \"chercher\"], "
+            "input=json.dumps({\"mots\":…}) (JSON stdin) ; "
+            "\"fournisseurs-lire\", \"lire\" {url}, \"historique\" {mots}, "
+            "\"calculer\" {achat,…} = prix de vente. Rien trouvé : web.py "
+            "seulement alors. Montre 3 à 5 offres (prix, HT/TTC, lien, "
+            "date), laisse choisir. HT/TTC inconnu ou marge absente : UNE "
+            "question, ne choisis pas. Retenues : \"noter\" {offres}. "
+            + a_ouvrir +
+            "Secret : jamais prix d'achat, transport, "
+            "douane, marge ni bénéfice dans un document ; ligne devis : "
+            "désignation, détail, quantité, prix unitaire HT seulement. "
+            "Jamais commander ni payer. "
+            "\"fournisseurs-ecrire\"/\"oublier\" : appli seulement, "
+            "jamais toi.")
 
     def consigne_tableur(self) -> str:
         """Lot 18-2 B : Documents > Tableur (Excel). Absente en mode Chat."""

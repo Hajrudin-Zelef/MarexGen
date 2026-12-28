@@ -15,6 +15,7 @@ import {
   useListe,
 } from '../Listes'
 import { correspondRecherche } from '../../listes'
+import './documents.css'
 
 interface Props {
   surLireDocument?: (f: Fichier) => void
@@ -31,6 +32,28 @@ const CHAMPS_SOCIETE: Array<[string, string]> = [
   ['site', 'Site web'],
 ]
 
+// Lot 18-9 : sites fournisseurs (où l'on achète), marge, arrondi.
+// Ancienne appli sans le binding : erreur claire, pas d'exception.
+const prixOutil = (
+  commande: string, donnees: Record<string, unknown>,
+): Promise<Record<string, any>> =>
+  typeof app.PrixOutil === 'function'
+    ? app.PrixOutil(commande, donnees)
+    : Promise.resolve({ erreur: "Prix indisponibles dans cette version de l'application." })
+
+type SiteFournisseur = {
+  id?: string; nom: string; adresse: string; recherche: string
+  prix: string; devise: string; pays: string
+}
+
+// Saisie française ; vide reste vide (marge pas encore choisie).
+const nombreOuVide = (v: string): number | '' | null => {
+  const propre = v.replace(/[\s\u00a0\u202f]/g, '').replace(',', '.')
+  if (propre === '') return ''
+  const n = Number(propre)
+  return Number.isFinite(n) ? n : null
+}
+
 export default function ParametresDocuments({ surLireDocument }: Props) {
   const [etat, setEtat] = useState<ReglagesDocuments | null>(null)
   const [societe, setSociete] = useState<Record<string, string>>({})
@@ -46,6 +69,15 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [occupe, setOccupe] = useState(false)
   const [sites, setSites] = useState<Array<Record<string, string>>>([])
   const [messageSites, setMessageSites] = useState('')
+  // Lot 18-9 : fournisseurs, marge générale et par catégorie, arrondi.
+  const [fournisseurs, setFournisseurs] = useState<SiteFournisseur[]>([])
+  const [margeGenerale, setMargeGenerale] = useState('')
+  const [margesCategories, setMargesCategories] =
+    useState<Array<{ categorie: string; marge_pct: string }>>([])
+  const [arrondiPrix, setArrondiPrix] = useState('100')
+  const [tvaAchat, setTvaAchat] = useState('18')
+  const [messageFournisseurs, setMessageFournisseurs] = useState('')
+  const [fournisseursOccupe, setFournisseursOccupe] = useState(false)
   const [signatureOuverte, setSignatureOuverte] = useState(false)
   // Lot 18-3 A : Microsoft Office, cherché seulement au clic Vérifier.
   const [office, setOffice] = useState<string | null>(null)
@@ -104,8 +136,43 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     if (r.erreur) setMessage(r.erreur)
   }
 
+  const appliquerFournisseurs = (r: Record<string, any>) => {
+    if (Array.isArray(r.sites)) {
+      setFournisseurs(r.sites.map((site: any) => ({
+        id: site.id ?? undefined,
+        nom: String(site.nom ?? ''),
+        adresse: String(site.adresse ?? ''),
+        recherche: String(site.recherche ?? ''),
+        prix: String(site.prix ?? 'inconnu'),
+        devise: String(site.devise ?? 'XOF'),
+        pays: String(site.pays ?? ''),
+      })))
+    }
+    const reg = r.reglages ?? {}
+    setMargeGenerale(
+      typeof reg.marge_pct === 'number' ? String(reg.marge_pct) : '',
+    )
+    setMargesCategories(
+      (Array.isArray(reg.marges_categories) ? reg.marges_categories : [])
+        .map((m: any) => ({
+          categorie: String(m.categorie ?? ''),
+          marge_pct: typeof m.marge_pct === 'number' ? String(m.marge_pct) : '',
+        })),
+    )
+    setArrondiPrix(String(reg.arrondi ?? 100))
+    setTvaAchat(String(reg.tva_achat_pct ?? 18))
+    if (Array.isArray(r.avertissements) && r.avertissements.length > 0) {
+      setMessageFournisseurs(r.avertissements.join(' '))
+    }
+  }
+
   useEffect(() => {
     let vivant = true
+    void prixOutil('fournisseurs-lire', {}).then((r) => {
+      if (!vivant) return
+      if (r.erreur) setMessageFournisseurs(String(r.erreur))
+      else appliquerFournisseurs(r)
+    }).catch(() => undefined)
     void app.DocumentsLire().then((r) => {
       if (vivant) appliquer(r)
     })
@@ -206,6 +273,62 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       setSites(r.sites ?? nouveaux)
       setMessageSites('Sites enregistrés. SAM cherchera les produits dessus, en lecture seule.')
     }
+  }
+
+  const enregistrerFournisseurs = async () => {
+    const marge = nombreOuVide(margeGenerale)
+    const arrondi = nombreOuVide(arrondiPrix)
+    const tva = nombreOuVide(tvaAchat)
+    const categories = margesCategories.map((m) => ({
+      categorie: m.categorie.trim(),
+      marge_pct: nombreOuVide(m.marge_pct),
+    }))
+    if (marge === null || arrondi === null || arrondi === ''
+      || tva === null || tva === ''
+      || categories.some((m) => m.marge_pct === null)) {
+      setMessageFournisseurs('Vérifie les nombres saisis (marge, arrondi, TVA).')
+      return
+    }
+    setFournisseursOccupe(true)
+    setMessageFournisseurs('')
+    const r = await prixOutil('fournisseurs-ecrire', {
+      sites: fournisseurs.map((site) => ({
+        ...site,
+        nom: site.nom.trim(),
+        adresse: site.adresse.trim(),
+        recherche: site.recherche.trim(),
+        devise: site.devise.trim().toUpperCase(),
+        pays: site.pays.trim(),
+      })),
+      reglages: {
+        marge_pct: marge,
+        marges_categories: categories.filter((m) => m.categorie !== ''),
+        arrondi,
+        tva_achat_pct: tva,
+      },
+    })
+    setFournisseursOccupe(false)
+    if (r.erreur) setMessageFournisseurs(String(r.erreur))
+    else {
+      appliquerFournisseurs(r)
+      setMessageFournisseurs(
+        'Fournisseurs enregistrés. Cherche leurs prix dans Documents > Prix.',
+      )
+    }
+  }
+
+  const deplacerFournisseur = (index: number, sens: number) => {
+    setFournisseurs((liste) => {
+      const copie = [...liste]
+      const cible = index + sens
+      if (cible < 0 || cible >= copie.length) return liste
+      const a = copie[index]
+      const b = copie[cible]
+      if (!a || !b) return liste
+      copie[index] = b
+      copie[cible] = a
+      return copie
+    })
   }
 
   const confirmerSuppression = async () => {
@@ -623,6 +746,264 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       {messageSites && (
         <p className="parametres-note" role="status">
           {messageSites}
+        </p>
+      )}
+
+      <h4>Fournisseurs</h4>
+      <p className="parametres-note">
+        Les sites où tu achètes, pour chercher leurs prix dans
+        Documents &gt; Prix, en lecture seule : aucun panier, aucune
+        commande, aucune connexion. 20 sites au plus, dans ton ordre.
+        L’adresse de recherche est facultative : mets {'{mots}'} là où
+        les mots cherchés doivent aller.
+      </p>
+      {fournisseurs.map((site, i) => (
+        <div className="documents-site prix-site" key={site.id ?? i}>
+          <div className="parametres-champ">
+            <label className="parametres-label">Nom du fournisseur</label>
+            <input
+              type="text"
+              value={site.nom}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, nom: e.target.value } : f)),
+                )
+              }
+            />
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label">Adresse du site</label>
+            <input
+              type="text"
+              placeholder="https://…"
+              value={site.adresse}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, adresse: e.target.value } : f)),
+                )
+              }
+            />
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label">
+              Adresse de recherche (facultatif, avec {'{mots}'})
+            </label>
+            <input
+              type="text"
+              placeholder="https://…/recherche?q={mots}"
+              value={site.recherche}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, recherche: e.target.value } : f)),
+                )
+              }
+            />
+          </div>
+          <div className="documents-site-choix">
+            <label className="parametres-label">
+              Prix affichés{' '}
+              <select
+                aria-label="Prix fournisseur HT ou TTC"
+                value={site.prix}
+                onChange={(e) =>
+                  setFournisseurs((liste) =>
+                    liste.map((f, j) => (j === i ? { ...f, prix: e.target.value } : f)),
+                  )
+                }
+              >
+                <option value="ht">HT</option>
+                <option value="ttc">TTC</option>
+                <option value="inconnu">Je ne sais pas</option>
+              </select>
+            </label>
+            <label className="parametres-label">
+              Devise{' '}
+              <input
+                type="text"
+                aria-label="Devise du fournisseur"
+                list="prix-devises"
+                maxLength={8}
+                value={site.devise}
+                onChange={(e) =>
+                  setFournisseurs((liste) =>
+                    liste.map((f, j) => (j === i ? { ...f, devise: e.target.value } : f)),
+                  )
+                }
+              />
+            </label>
+            <label className="parametres-label">
+              Pays{' '}
+              <input
+                type="text"
+                aria-label="Pays du fournisseur"
+                value={site.pays}
+                onChange={(e) =>
+                  setFournisseurs((liste) =>
+                    liste.map((f, j) => (j === i ? { ...f, pays: e.target.value } : f)),
+                  )
+                }
+              />
+            </label>
+          </div>
+          <div className="documents-site-choix prix-site-actions">
+            <button
+              type="button"
+              className="parametres-bascule"
+              aria-label={`Monter ${site.nom || 'ce fournisseur'}`}
+              disabled={i === 0}
+              onClick={() => deplacerFournisseur(i, -1)}
+            >
+              Monter
+            </button>
+            <button
+              type="button"
+              className="parametres-bascule"
+              aria-label={`Descendre ${site.nom || 'ce fournisseur'}`}
+              disabled={i === fournisseurs.length - 1}
+              onClick={() => deplacerFournisseur(i, 1)}
+            >
+              Descendre
+            </button>
+            <button
+              type="button"
+              className="parametres-bascule"
+              onClick={() =>
+                setFournisseurs((liste) => liste.filter((_, j) => j !== i))
+              }
+            >
+              Retirer
+            </button>
+          </div>
+        </div>
+      ))}
+      <datalist id="prix-devises">
+        <option value="XOF" />
+        <option value="EUR" />
+        <option value="USD" />
+      </datalist>
+      <div className="parametres-champ documents-site-actions">
+        <button
+          type="button"
+          className="parametres-bascule"
+          disabled={fournisseurs.length >= 20}
+          onClick={() =>
+            setFournisseurs((liste) => [
+              ...liste,
+              {
+                nom: '', adresse: '', recherche: '',
+                prix: 'inconnu', devise: 'XOF', pays: '',
+              },
+            ])
+          }
+        >
+          Ajouter un fournisseur
+        </button>
+        {fournisseurs.length >= 20 && (
+          <span className="parametres-note">20 fournisseurs au plus.</span>
+        )}
+      </div>
+
+      <div className="prix-reglages">
+        <div className="parametres-champ">
+          <label className="parametres-label">
+            Marge générale % (vide = à choisir à chaque prix)
+          </label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={margeGenerale}
+            onChange={(e) => setMargeGenerale(e.target.value)}
+          />
+        </div>
+        <div className="parametres-champ">
+          <label className="parametres-label">Arrondi du prix de vente (FCFA)</label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={arrondiPrix}
+            onChange={(e) => setArrondiPrix(e.target.value)}
+          />
+        </div>
+        <div className="parametres-champ">
+          <label className="parametres-label">TVA achat %</label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={tvaAchat}
+            onChange={(e) => setTvaAchat(e.target.value)}
+          />
+        </div>
+      </div>
+      <p className="parametres-note">
+        Marge par catégorie (facultatif) : elle remplace la marge
+        générale pour les produits de cette catégorie.
+      </p>
+      {margesCategories.map((m, i) => (
+        <div className="documents-site-choix prix-categorie" key={i}>
+          <label className="parametres-label">
+            Catégorie{' '}
+            <input
+              type="text"
+              aria-label="Catégorie de marge"
+              value={m.categorie}
+              onChange={(e) =>
+                setMargesCategories((liste) =>
+                  liste.map((c, j) =>
+                    j === i ? { ...c, categorie: e.target.value } : c),
+                )
+              }
+            />
+          </label>
+          <label className="parametres-label">
+            Marge %{' '}
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Marge de la catégorie"
+              value={m.marge_pct}
+              onChange={(e) =>
+                setMargesCategories((liste) =>
+                  liste.map((c, j) =>
+                    j === i ? { ...c, marge_pct: e.target.value } : c),
+                )
+              }
+            />
+          </label>
+          <button
+            type="button"
+            className="parametres-bascule"
+            onClick={() =>
+              setMargesCategories((liste) => liste.filter((_, j) => j !== i))
+            }
+          >
+            Retirer
+          </button>
+        </div>
+      ))}
+      <div className="parametres-champ documents-site-actions">
+        <button
+          type="button"
+          className="parametres-bascule"
+          onClick={() =>
+            setMargesCategories((liste) => [
+              ...liste, { categorie: '', marge_pct: '' },
+            ])
+          }
+        >
+          Ajouter une catégorie
+        </button>
+        <button
+          type="button"
+          className="parametres-bascule"
+          disabled={fournisseursOccupe}
+          onClick={() => void enregistrerFournisseurs()}
+        >
+          Enregistrer les fournisseurs
+        </button>
+      </div>
+      {messageFournisseurs && (
+        <p className="parametres-note" role="status">
+          {messageFournisseurs}
         </p>
       )}
 

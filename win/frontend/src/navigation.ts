@@ -21,11 +21,11 @@ export type PageMenu =
   | 'monpc'
   | 'memoire'
 
-export type OngletDocuments = 'documents' | 'contrats' | 'suivi' | 'tableur'
+export type OngletDocuments = 'documents' | 'contrats' | 'suivi' | 'prix' | 'tableur'
 export type OngletAgenda = 'agenda' | 'taches' | 'rappels' | 'notes'
 export type OngletMemoire = 'memoire' | 'contexte' | 'corpus'
 
-export const ONGLETS_DOCUMENTS: OngletDocuments[] = ['documents', 'contrats', 'suivi', 'tableur']
+export const ONGLETS_DOCUMENTS: OngletDocuments[] = ['documents', 'contrats', 'suivi', 'prix', 'tableur']
 export const ONGLETS_AGENDA: OngletAgenda[] = ['agenda', 'taches', 'rappels', 'notes']
 export const ONGLETS_MEMOIRE: OngletMemoire[] = ['memoire', 'contexte', 'corpus']
 

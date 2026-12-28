@@ -196,7 +196,23 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      "contrats-preparer", "contrats_preparer",
                      "contrats-devis-depassement",
                      "contrats_devis_depassement",
-                     "suivi-contrats", "suivi_contrats")
+                     "suivi-contrats", "suivi_contrats",
+                     # Lot 18-9 : prix fournisseurs. SAM cherche, lit,
+                     # calcule et note via prix.py, mais ne règle pas
+                     # les fournisseurs et ne touche pas les fichiers
+                     # des données prix/ à la main (fournisseurs,
+                     # historique, taux de change gardé) : commande
+                     # d'écriture des réglages et chemins des magasins
+                     # protégés, comme suivi-contrats. « prix.py »
+                     # n'est pas visé : l'appel légitime à l'outil
+                     # passe. Pas de motif « oublier » : le mot seul
+                     # est trop générique (mémoire) ; le refus dur
+                     # vient de la clé de l'appli exigée par prix.py,
+                     # et le verdict écriture ouvre le volet.
+                     "fournisseurs-ecrire", "fournisseurs_ecrire",
+                     "prix/fournisseurs", "prix\\fournisseurs",
+                     "prix/historique", "prix\\historique",
+                     "prix/taux", "prix\\taux")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 
