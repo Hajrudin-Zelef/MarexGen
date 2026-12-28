@@ -46,6 +46,7 @@ import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import Accueil from './components/Accueil'
 import VoletAutorisation from './components/VoletAutorisation'
+import Guide, { type EtatSouris } from './components/Guide'
 import Apercu from './components/Apercu'
 import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect'
 import PresenceBulle from './components/PresenceBulle'
@@ -128,7 +129,7 @@ function propre(texte: string): string {
   return texte.replace(ANSI, '')
 }
 
-export type ModeFenetre = 'complet' | 'compact' | 'mini'
+export type ModeFenetre = 'complet' | 'compact' | 'mini' | 'guide'
 
 // Zoom du mode compact : 70 à 160 %, pas de 10, mémorisé.
 const CLE_ZOOM = 'marexgen:zoom-compact'
@@ -214,6 +215,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       setDerniereNotif('')
     }
   }
+  const [souris, setSouris] = useState<EtatSouris | null>(null)
   const [suiteProposee, setSuiteProposee] = useState(false)
   const [file, setFile] = useState(0)
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
@@ -895,6 +897,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       if (texte && !texte.includes('↳')) envoyer({ type: 'execOutput', texte: `${texte}\n` })
     }
     const desabonnements = [
+      // Message écrit dans une notification Windows : même place dans le
+      // fil que s'il venait de la barre de saisie.
+      souscrire('souris:etat', (d: Record<string, unknown>) =>
+        setSouris({ actif: d?.actif === true, etape: String(d?.etape ?? ''), fenetre: String(d?.fenetre ?? '') })),
+      souscrire('bulle:message', (d: Record<string, unknown>) => {
+        const texte = String(d?.texte ?? '')
+        if (texte) envoyer({ type: 'messageUtilisateur', texte })
+      }),
       souscrire('pont:tour_debut', (d: Record<string, unknown> = {}) => {
         texteTour.current = ''
         directMasque.current = false
@@ -2523,6 +2533,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       { duration: 200, easing: 'ease-out' },
     )
   }) // à chaque rendu : la position de départ suit la taille de la fenêtre
+
+  if (modeFenetre === 'guide') {
+    return (
+      <div className="ecran-mini mp-theme" data-theme={parametres.theme} data-palette={parametres.palette}>
+        <Guide etat={souris} enTour={enTour} autorisation={autorisation} surReponse={repondreAutorisation} />
+      </div>
+    )
+  }
 
   if (mini) {
     const etatMini = autorisation !== null ? 'accord' : enTour ? 'ecrit' : 'repos'

@@ -3,9 +3,11 @@
 package main
 
 import (
+	_ "embed"
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 
 	toast "git.sr.ht/~jackmordaunt/go-toast/v2"
 )
@@ -19,7 +21,29 @@ const guidActivation = "{7B4E9C2A-5D13-4F6B-9A8E-2C71D0F4B3A6}"
 
 type notifieurToast struct{}
 
+// Robot de SAM à gauche du texte : 96 px, 59 Ko (Windows refuse au-delà de
+// 200 Ko et ne lit pas le WebP). S'il n'anime pas le GIF, il reste fixe.
+//
+//go:embed build/windows/robot-notif.gif
+var robotGIF []byte
+
+// robotBulle : chemin du GIF sur le disque, « » s'il n'a pas pu être posé.
+var robotBulle = sync.OnceValue(func() string {
+	chemin := filepath.Join(os.TempDir(), "marexgen-robot.gif")
+	if err := os.WriteFile(chemin, robotGIF, 0o644); err != nil {
+		return ""
+	}
+	return chemin
+})
+
 func nouveauNotifieur() Notifieur { return notifieurToast{} }
+
+// pousser : toutes les bulles passent ici, avec leur champ de réponse.
+func pousser(n toast.Notification) error {
+	n.Icon = robotBulle()
+	n = avecReponse(n)
+	return n.Push()
+}
 
 func (notifieurToast) Notifier(titre, corps string) {
 	notifierToast(titre, corps, "")
@@ -34,7 +58,7 @@ func (notifieurToast) NotifierPlan(titre, corps, actionArgs string) bool {
 		AppID: "MarexGen", Title: titre, Body: corps,
 		Actions: []toast.Action{actionAnnulerPlan(actionArgs)},
 	}
-	if err := n.Push(); err != nil {
+	if err := pousser(n); err != nil {
 		log.Printf("bulle de plan : %v", err)
 		return false
 	}
@@ -54,7 +78,7 @@ func (notifieurToast) NotifierSilencieux(titre, corps, cible string) bool {
 		Audio:               toast.Silent,
 		ActivationArguments: cible,
 	}
-	if err := n.Push(); err != nil {
+	if err := pousser(n); err != nil {
 		log.Printf("bulle de présence : %v", err)
 		return false
 	}
@@ -68,7 +92,7 @@ func notifierToast(titre, corps, cible string) {
 		Body:                corps,
 		ActivationArguments: cible,
 	}
-	if err := n.Push(); err != nil {
+	if err := pousser(n); err != nil {
 		log.Printf("bulle de notification : %v", err)
 	}
 }
@@ -85,12 +109,12 @@ func (notifieurToast) NotifierAlerte(titre, corps, alerteID string) {
 		ActivationArguments: "agenda:ouvrir:" + alerteID,
 		Actions:             actionsAlerte(alerteID),
 	}
-	if err := n.Push(); err != nil {
+	if err := pousser(n); err != nil {
 		log.Printf("bulle d'alerte : %v", err)
 	}
 }
 
-func poserClicBulle(afficher func(args string)) {
+func poserClicBulle(afficher func(args, saisie string)) {
 	donnees := toast.AppData{AppID: "MarexGen", GUID: guidActivation}
 	if exe, err := os.Executable(); err == nil {
 		donnees.ActivationExe = exe
@@ -103,6 +127,12 @@ func poserClicBulle(afficher func(args string)) {
 		log.Printf("bulles : enregistrement de l'app : %v", err)
 	}
 	toast.SetActivationCallback(func(args string, data []toast.UserData) {
-		afficher(args)
+		saisie := ""
+		for _, d := range data {
+			if d.Key == champReponse {
+				saisie = d.Value
+			}
+		}
+		afficher(args, saisie)
 	})
 }

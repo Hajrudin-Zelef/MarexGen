@@ -1,0 +1,165 @@
+"""Souris de SAM : gestes, arrêts et accords, sans Windows."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+RACINE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RACINE / "src"))
+
+import bridge_autorisations as ba  # noqa: E402
+import pc  # noqa: E402
+import souris  # noqa: E402
+
+PAGE = [["Button", "Fichier", 10, 10, 60, 20], ["Button", "Envoyer", 300, 400, 80, 30],
+        ["Edit", "Rechercher", 100, 50, 200, 24], ["Edit", "Message", 100, 380, 200, 24]]
+
+
+class Main:
+    def __init__(self):
+        self.pos, self.actions, self.elements = (900, 700), [], list(PAGE)
+        self.titre, self.proc, self.adresse, self.mdp = "Notes", "notes.exe", "", False
+        self.sous_noms, self.gene, self.dessus = None, None, 7
+
+    def position(self): return self.pos
+    def placer(self, x, y):
+        self.pos = (x, y) if not self.gene else (x + self.gene, y)
+    def echap(self): return False
+    def pid(self, h): return 7
+    def sous(self, x, y): return self.dessus, self.proc
+    def devant(self): return 1, 7
+    def fenetres(self, pid): return [{"id": "1", "titre": self.titre, "processus": self.proc}]
+    def activer(self, h): pass
+    def bouton(self, droit=False): self.actions.append(("clic", self.pos))
+    def molette(self, n): self.actions.append(("molette", n))
+    def touche(self, n): self.actions.append(("touche", n))
+    def tout_selectionner(self): pass
+    def caractere(self, c): self.actions.append(("car", c))
+    def chemins(self, h, nom): return ["C:\\x\\setup.exe|fichier"]
+    def lire(self, h):
+        return {"motDePasse": self.mdp, "champs": 1, "adresse": self.adresse, "elements": self.elements}
+    def relire(self, x, y):
+        if self.sous_noms is not None:
+            return {"noms": self.sous_noms}
+        return {"noms": [e[1] for e in self.elements if e[2] <= x <= e[2] + e[4] and e[3] <= y <= e[3] + e[5]]}
+
+
+class Faux(pc.Backend):
+    main = None
+    def fenetre_cible(self, c=None): return self.main.fenetres(7)[0]
+    def fenetre_est_interdite(self, f): return pc.fenetre_interdite(f["titre"], f["processus"])
+
+
+@pytest.fixture
+def poste(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    monkeypatch.setattr(souris.time, "sleep", lambda s: None)
+    monkeypatch.setattr(souris.Souris, "_attendre_calme", lambda self, debut: None)
+    m, b = Main(), Faux()
+    b.main = m
+    def faire(*mots): return souris.executer(list(mots), b, pc, main=m)
+    faire.main, faire.dossier = m, tmp_path / "pc"
+    return faire
+
+
+def test_trajet_doux_et_exact():
+    points, duree = souris.trajet((0, 0), (1000, 400))
+    assert points[-1] == (1000, 400) and 0.3 < duree <= 0.85
+    pas = [abs(b[0] - a[0]) for a, b in zip(points, points[1:])]
+    assert max(pas) == max(pas[len(pas) // 4: -len(pas) // 4]) and pas[0] < 3 > pas[-1]
+
+
+def test_clic_apres_accord_et_bouton_sensible_a_part(poste):
+    with pytest.raises(pc.Erreur, match="demarrer"):
+        poste("cliquer", "1")
+    r = poste("demarrer", "Notes", "Ouvrir le menu")
+    assert r["elements"][0] == "1 bouton : Fichier" and "accord" in r["elements"][1]
+    poste("cliquer", "Fichier")
+    assert poste.main.actions == [("clic", (40, 20))]
+    with pytest.raises(pc.Erreur, match="valider"):
+        poste("cliquer", "2")
+    assert len(poste.main.actions) == 1
+    poste("valider", "Envoyer")
+    assert poste.main.actions[-1] == ("clic", (340, 415))
+    poste("finir", "C'est prêt")
+    etat = json.loads((poste.dossier / "souris.json").read_text("utf-8"))
+    assert etat["actif"] is False and etat["etape"] == "C'est prêt"
+    with pytest.raises(pc.Erreur):
+        poste("cliquer", "1")
+
+
+def test_ecrire_et_entree(poste):
+    poste("demarrer", "Notes", "Chercher")
+    with pytest.raises(pc.Erreur, match="où écrire"):
+        poste("ecrire", " a")
+    poste("ecrire", "devis", "--dans", "3", "--entree")
+    assert poste.main.actions[-1] == ("touche", "entree")
+    assert "".join(a[1] for a in poste.main.actions if a[0] == "car") == "devis"
+    avant = len(poste.main.actions)
+    with pytest.raises(pc.Erreur, match="envoyer"):
+        poste("ecrire", "bonjour", "--dans", "4", "--entree")
+    assert len(poste.main.actions) == avant
+
+
+def test_utilisateur_garde_la_main(poste):
+    poste("demarrer", "Notes", "Test")
+    prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
+    ordre = poste.dossier / "souris-ordre.json"
+    ordre.write_text(json.dumps({"prise": prise, "message": "plutôt l'autre", "numero": 1}), "utf-8")
+    assert poste("cliquer", "1")["message_utilisateur"] == "plutôt l'autre"
+    assert not poste.main.actions
+    poste("cliquer", "1")  # lu une seule fois
+    poste.main.gene = 40
+    poste.main.pos = (900, 700)
+    with pytest.raises(souris.SourisReprise):
+        poste("cliquer", "3")
+    assert len(poste.main.actions) == 1
+
+
+def test_stop(poste):
+    poste("demarrer", "Notes", "Test")
+    prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
+    (poste.dossier / "souris-ordre.json").write_text(json.dumps({"prise": prise, "stop": True}), "utf-8")
+    with pytest.raises(souris.SourisReprise):
+        poste("cliquer", "1")
+
+
+@pytest.mark.parametrize("changer", [
+    lambda m: setattr(m, "titre", "Ma banque"), lambda m: setattr(m, "mdp", True),
+    lambda m: setattr(m, "adresse", "https://www.paypal.com/x"), lambda m: setattr(m, "sous_noms", ["Supprimer"]),
+    lambda m: setattr(m, "dessus", 99), lambda m: setattr(m, "proc", "powershell.exe"),
+])
+def test_refus_sans_clic(poste, changer):
+    poste("demarrer", "Notes", "Test")
+    changer(poste.main)
+    with pytest.raises(pc.Erreur):
+        poste("cliquer", "1")
+        poste("voir")
+        assert False
+    if poste.main.mdp or poste.main.adresse:
+        assert len(poste.main.actions) <= 1  # vu à la lecture suivante
+    else:
+        assert not poste.main.actions
+
+
+def test_programme_dans_l_explorateur(poste):
+    poste.main.proc, poste.main.elements = "explorer.exe", [["ListItem", "setup", 10, 10, 60, 20]]
+    poste("demarrer", "Notes", "Test")
+    with pytest.raises(pc.Erreur, match="programme"):
+        poste("cliquer", "1", "--double")
+    assert not poste.main.actions
+
+
+def test_accords():
+    outil = str((RACINE / "src" / "pc.py").resolve())
+    def code(*mots):
+        return (f'import subprocess, sys\nPC = r"{outil}"\n'
+                f'r = subprocess.run([sys.executable, PC, {", ".join(map(repr, mots))}], '
+                'capture_output=True, text=True, encoding="utf-8")\nprint(r.stdout)')
+    for libre in ("voir", "cliquer", "ecrire", "finir"):
+        assert ba.analyser_action_sensible(code("souris", libre, "1")) == ("", "")
+    for accord in ("demarrer", "valider", "inconnu"):
+        assert ba.analyser_action_sensible(code("souris", accord, "1"))[0]
+    assert ba.analyser_action_sensible("import souris")[0]
+    assert ba.analyser_action_sensible("open('data/pc/souris.json', 'w')")[0]

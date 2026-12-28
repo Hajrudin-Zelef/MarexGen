@@ -1,0 +1,69 @@
+/* Petite carte « SAM tient la souris » : 460 × 214, robot de l'accueil. */
+.guide {
+  box-sizing: border-box;
+  height: 100vh;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  overflow: hidden;
+  background: var(--mp-fond, var(--fond));
+}
+.guide-haut {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+.guide .robot-bulle {
+  max-height: 100%;
+  box-sizing: border-box;
+  padding: 10px 14px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: 14.5px;
+}
+.guide .robot-bulle::before {
+  display: block;
+}
+.guide-bas {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+}
+.guide-bas input {
+  flex: 1;
+  min-width: 0;
+}
+.guide-bas input,
+.guide-bas button {
+  height: 36px;
+  box-sizing: border-box;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 12px;
+}
+.guide-bas button {
+  cursor: pointer;
+}
+.guide-bas .guide-oui {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.guide-bas .guide-stop {
+  color: #fff;
+  background: #b3403a;
+  border-color: #b3403a;
+}
+.guide-bas :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

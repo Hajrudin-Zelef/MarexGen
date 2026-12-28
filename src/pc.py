@@ -8,6 +8,7 @@
     python pc.py diagnostic
     python pc.py fermer <id|nom> [--forcer] | veille | arreter <delai> | redemarrer <delai>
     python pc.py wifi|bluetooth|avion on|off | processeur <50-100> | economie on|off
+    python pc.py souris demarrer|voir|cliquer|ecrire|defiler|touche|valider|finir (souris.py)
     python pc.py lire-presse-papiers | lire-fenetre [--fenetre <id|nom>] [--debut N]
 
 Une ligne JSON sur stdout (UTF-8), erreurs courtes en français. Aucune valeur
@@ -30,6 +31,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import rappels
+import souris
 from fichiers import Erreur
 try:
     import bridge_securite
@@ -1704,6 +1706,8 @@ def _commande_categorie(argv):
     if not argv:
         return None
     tete = argv[0].lower()
+    if tete == "souris":
+        return souris.categorie(argv)
     if len(argv) >= 2 and (tete, argv[1].lower()) in COMMANDES_B:
         return "B"
     if len(argv) >= 2 and (tete, argv[1].lower()) in COMMANDES_C:
@@ -1736,6 +1740,8 @@ def executer(argv, backend=None, maintenant=None):
     sub = args[0].lower() if args else ""
     etat = EtatJour(maintenant=maintenant)
     try:
+        if cmd == "souris":
+            return souris.executer(args, backend, sys.modules[__name__])
         if cmd == "diagnostic":
             return backend.diagnostic()
         if cmd == "son":

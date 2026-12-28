@@ -191,7 +191,10 @@ func main() {
 			runtime.Quit(ctx) // → OnShutdown actuel, inchangé
 		}
 	}
-	poserClicBulle(func(args string) {
+	poserClicBulle(func(args, saisie string) {
+		if app.ReponseBulle(args, saisie) {
+			return // écrit depuis la bulle : la fenêtre ne s'ouvre pas
+		}
 		afficher()
 		if args == "monpc" {
 			relais.Emit("monpc:ouvrir")
@@ -402,11 +405,19 @@ func main() {
 					_, _ = fmt.Fprintln(logPont, ligne)
 				})
 			}
+			app.souris = nouveauSuiviSouris(app, func() {
+				if !afficherSansFocus() {
+					if ctx := relais.contexte(); ctx != nil {
+						runtime.WindowShow(ctx)
+					}
+				}
+			})
 			surveillant.Demarrer() // lance le pont, le relance en cas de crash
 			app.Demarrer()         // relais des événements pont → frontend
 			app.demarrerRaccourci()
-			app.demarrerActualites()          // lot 17 : relevé au déverrouillage puis 10/30 min
-			app.demarrerPlansPC(stopSysteme)  // lot 16d : plans PC tenus par l'app
+			app.demarrerActualites()         // lot 17 : relevé au déverrouillage puis 10/30 min
+			app.demarrerPlansPC(stopSysteme) // lot 16d : plans PC tenus par l'app
+			app.souris.Demarrer(stopSysteme)
 			app.demarrerPresence(stopSysteme) // lot 16C : présence de SAM
 			app.rappels.demarrer(stopSysteme)
 			demarrerCollecte()

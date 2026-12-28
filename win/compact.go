@@ -21,6 +21,7 @@ const (
 	modeComplet = "complet"
 	modeCompact = "compact"
 	modeMini    = "mini"
+	modeGuide   = "guide" // SAM tient la souris : son robot, sa bulle, la saisie
 
 	largeurCompacte = 420 // panneau latéral par défaut (logique)
 	margeCompacte   = 12
@@ -28,6 +29,8 @@ const (
 	minCompactH     = 300
 	largeurMini     = 300
 	hauteurMini     = 56
+	largeurGuide    = 476
+	hauteurGuide    = 254 // barre de titre Windows comprise
 	opaciteMin      = 30
 )
 
@@ -157,6 +160,14 @@ func (a *App) entrerMode(rt FenetreRuntime, avant, mode string) {
 		op := a.opacite
 		a.mu.Unlock()
 		rt.Opacite(op)
+	case modeGuide:
+		rt.DefinirTailleMin(0, 0)
+		rt.DefinirTaille(largeurGuide, hauteurGuide)
+		if x, y, ok := placeGuide(rt, nil); ok {
+			rt.DefinirPosition(x, y)
+		}
+		rt.ToujoursDevant(true)
+		rt.Opacite(100)
 	case modeMini:
 		rt.DefinirTailleMin(0, 0) // sinon le minimum du compact bloque la barre
 		rt.DefinirTaille(largeurMini, hauteurMini)

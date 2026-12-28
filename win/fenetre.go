@@ -149,6 +149,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		a.mu.Lock()
 		a.ligneReponse = ""
 		a.ligneComplete = false
+		a.reponseBulle.Reset()
 		a.mu.Unlock()
 		if a.surTour != nil {
 			a.surTour(true)
@@ -159,7 +160,9 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		// matin (lot 9) : il tourne souvent PC inoccupé, seule la bulle
 		// de fin prévient (aucune fenêtre qui surgit à 6 h).
 		resume, _ := ev["resume_matin"].(bool)
-		if !resume && a.fenetre.estCache() && a.surAfficherCompact != nil {
+		// Message écrit dans une bulle : la fenêtre reste où elle est.
+		_, deBulle := a.tourDeBulle(ev)
+		if !resume && !deBulle && a.fenetre.estCache() && a.surAfficherCompact != nil {
 			a.surAfficherCompact()
 		}
 	case "texte_delta":
@@ -168,6 +171,9 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 			return
 		}
 		a.mu.Lock()
+		if len(a.toursBulle) > 0 && a.reponseBulle.Len() < 4000 {
+			a.reponseBulle.WriteString(texte)
+		}
 		if !a.ligneComplete {
 			a.ligneReponse += texte
 			if i := strings.IndexByte(a.ligneReponse, '\n'); i >= 0 {
@@ -183,10 +189,19 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 			a.surTour(false)
 		}
 		a.inactivite.tour(false, time.Now())
+		a.souris.finDeTour()
 		a.mu.Lock()
 		ligne := nettoyerLigne(a.ligneReponse)
+		reponse := a.reponseBulle.String()
 		a.mu.Unlock()
 		titre := "MarexGen a fini"
+		if id, deBulle := a.tourDeBulle(ev); deBulle {
+			a.oublierTourBulle(id)
+			titre = titreReponseSAM
+			if ligne = texteBulle(reponse); ligne == "" {
+				ligne = "C'est fait. Le détail est dans MarexGen."
+			}
+		}
 		if resume, _ := ev["resume_matin"].(bool); resume {
 			titre = "Ton résumé du matin est prêt"
 		}
@@ -200,6 +215,8 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 			!a.fenetre.auPremierPlan() {
 			a.alerteTelephone(ntfyTravailTermine)
 		}
+	case "erreur":
+		a.erreurBulle(ev)
 	case "autorisation_demandee":
 		if !a.fenetre.auPremierPlan() && a.notifieur != nil {
 			a.notifieur.Notifier("MarexGen attend ton accord", "")

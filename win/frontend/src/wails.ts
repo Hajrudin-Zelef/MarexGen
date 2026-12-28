@@ -228,6 +228,10 @@ interface AppWails {
   BasculerCompact(compact: boolean): Promise<void>
   CacherFenetre(): Promise<void>
   DefinirMode(mode: string): Promise<void>
+  // SAM tient la souris (petite carte « guide »).
+  SourisStop(): Promise<void>
+  SourisPause(pause: boolean): Promise<void>
+  SourisMessage(texte: string): Promise<void>
   DefinirOpacite(pourcent: number): Promise<void>
   DefinirCache(cache: boolean): Promise<void>
   EstAuto(): Promise<boolean>
@@ -511,6 +515,9 @@ export const app: AppWails = {
   BasculerCompact: (compact) => bindings().BasculerCompact(compact),
   CacherFenetre: () => bindings().CacherFenetre(),
   DefinirMode: (mode) => bindings().DefinirMode(mode),
+  SourisStop: () => bindings().SourisStop(),
+  SourisPause: (pause) => bindings().SourisPause(pause),
+  SourisMessage: (texte) => bindings().SourisMessage(texte),
   DefinirOpacite: (pourcent) => bindings().DefinirOpacite(pourcent),
   DefinirCache: (cache) => bindings().DefinirCache(cache),
   EstAuto: () => bindings().EstAuto(),

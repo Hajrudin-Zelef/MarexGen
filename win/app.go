@@ -116,6 +116,9 @@ type App struct {
 	surTour       func(enCours bool)     // posé par main : infobulle de l'icône
 	ligneReponse  string                 // 1re ligne en cours d'accumulation (protégée par mu)
 	ligneComplete bool
+	reponseBulle  strings.Builder // réponse à un message écrit dans une bulle
+	toursBulle    map[int]bool    // ses tours en attente
+	souris        *suiviSouris    // SAM tient la souris (nil hors Windows/tests)
 
 	// Mode compact (compact.go).
 	basculeMu          sync.Mutex     // sérialise BasculerCompact

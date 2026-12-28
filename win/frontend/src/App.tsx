@@ -84,7 +84,7 @@ export default function App() {
   useEffect(() => {
     try {
       return souscrire('fenetre:mode', (d: { mode?: string; opacite?: number }) => {
-        if (d?.mode === 'complet' || d?.mode === 'compact' || d?.mode === 'mini') {
+        if (d?.mode === 'complet' || d?.mode === 'compact' || d?.mode === 'mini' || d?.mode === 'guide') {
           setModeFenetre(d.mode)
         }
         if (typeof d?.opacite === 'number') setOpacite(d.opacite)

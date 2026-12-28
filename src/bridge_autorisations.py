@@ -766,7 +766,7 @@ def _verdict_page(texte):
 # Méthode .Kill() d'un processus en PowerShell, et « | % Kill ».
 _RE_KILL_METHODE = re.compile(
     r"(?i)(?:\)|\]|\$[\w:]+(?:\.\w+)*)\s*\.\s*kill\s*\(|(?:%|foreach(?:-object)?)\s+(?:-membername\s+)?kill\b")
-_RE_FICHIERS_PC = re.compile(r"(?i)\b(plans|accuses|etat)(\.json)?(\.lock)?\b")
+_RE_FICHIERS_PC = re.compile(r"(?i)\b(plans|accuses|etat|souris(?:-ordre|-vue)?)(\.json)?(\.lock)?\b")
 _RE_PC_ISOLE = re.compile(r"""['"]pc['"]|[\\/]pc[\\/]""", re.I)
 _RE_SHELL_PC_DANGER = re.compile(r"[`$;&|<>()%^\r\n]")
 
@@ -786,12 +786,12 @@ def _contournement_pc_ast(code):
     for n in ast.walk(arbre):
         if isinstance(n, ast.Import):
             for a in n.names:
-                if a.name.split(".")[0] in ("pc", "importlib", "runpy", "psutil"):
+                if a.name.split(".")[0] in ("pc", "souris", "importlib", "runpy", "psutil"):
                     return True
         elif isinstance(n, ast.ImportFrom):
             if n.module == "os" and any(a.name in ("kill", "killpg", "*") for a in n.names):
                 return True
-            if (n.module or "").split(".")[0] in ("pc", "importlib", "runpy", "psutil"):
+            if (n.module or "").split(".")[0] in ("pc", "souris", "importlib", "runpy", "psutil"):
                 return True
         elif isinstance(n, ast.Call):
             f = n.func
