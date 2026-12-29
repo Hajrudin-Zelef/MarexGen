@@ -6,7 +6,19 @@ import type { Etape, LicenceOutil, Progression, Resultat, VueOutil } from './out
 
 const ETAPES: Etape[] = ['verification', 'installation', 'controle', 'pret', '']
 
+// Lot 19-3 : même licence que MarexGen.
+export interface VerdictLicence {
+  etat: string
+  message: string
+  type: string
+  fin: string
+  numero_pc: string
+  peut_travailler: boolean
+}
+
 interface Bindings {
+  LicenceEtat(): Promise<VerdictLicence>
+  LicenceActiver(texte: string): Promise<VerdictLicence>
   Outils(): Promise<VueOutil[]>
   Installer(id: string): Promise<Resultat>
   RelierBrowse(): Promise<boolean>
@@ -40,7 +52,30 @@ const resultatVide = (id: string): Resultat => ({
   message: "Cette fenêtre n'est pas reliée à l'appli. Ouvre MarexGen-Tools depuis son fichier.",
 })
 
+const verdictInconnu = (): VerdictLicence => ({
+  etat: 'invalide',
+  message: "Cette licence n'est pas valable. Demande-en une autre.",
+  type: '',
+  fin: '',
+  numero_pc: '',
+  peut_travailler: false,
+})
+
 export const pont = {
+  async licenceEtat(): Promise<VerdictLicence> {
+    try {
+      return (await bindings()?.LicenceEtat()) ?? verdictInconnu()
+    } catch {
+      return verdictInconnu()
+    }
+  },
+  async licenceActiver(texte: string): Promise<VerdictLicence> {
+    try {
+      return (await bindings()?.LicenceActiver(texte)) ?? verdictInconnu()
+    } catch {
+      return verdictInconnu()
+    }
+  },
   async outils(): Promise<VueOutil[]> {
     return (await bindings()?.Outils()) ?? []
   },

@@ -91,6 +91,31 @@
 .robot-non .robot-bouche {
   transform: scaleY(-1);
 }
+/* Lot 19-3 : désolé — tête baissée, yeux et bouche inversés, antenne
+   faible. L'accueil MarexGen (repos) ne change pas. */
+.robot-desole .robot-tete {
+  animation: none;
+  transform: rotate(4deg) translateY(26px);
+  transition: transform 0.5s ease-out;
+}
+.robot-desole .robot-oeil {
+  transform: scaleY(-1);
+  animation: none;
+}
+.robot-desole .robot-bouche {
+  transform: scaleY(-1) translateY(18px);
+}
+.robot-desole:hover .robot-bouche {
+  transform: scaleY(-1) translateY(18px);
+}
+.robot-desole :is(.robot-antenne, .robot-code) {
+  animation-duration: 4.5s;
+  opacity: 0.35;
+}
+.robot-desole .robot-flotte {
+  animation-duration: 6s;
+}
+
 
 @keyframes robot-flotte {
   50% {

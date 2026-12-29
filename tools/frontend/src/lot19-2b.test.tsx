@@ -91,7 +91,7 @@ describe('robot guide', () => {
       enCoursId: 'filee',
     })
     expect(g.role).toBe('alert')
-    expect(g.humeur).toBe('non')
+    expect(g.humeur).toBe('desole')
     expect(g.phrase).toContain("VLC n'a pas pu se télécharger.")
     expect(g.action).toEqual({ genre: 'reessayer', libelle: 'Réessayer', id: 'vlc' })
   })
@@ -252,6 +252,14 @@ describe('les trois défauts', () => {
 function poserPont(vues: VueOutil[], surcharges: Record<string, unknown> = {}) {
   const app = {
     Outils: vi.fn(async () => vues),
+    LicenceEtat: vi.fn(async () => ({
+      etat: 'valable', message: '', type: 'vie', fin: '',
+      numero_pc: 'GD6K-H9MC-TM5B-D5ZA', peut_travailler: true,
+    })),
+    LicenceActiver: vi.fn(async () => ({
+      etat: 'valable', message: '', type: 'vie', fin: '',
+      numero_pc: 'GD6K-H9MC-TM5B-D5ZA', peut_travailler: true,
+    })),
     Installer: vi.fn(async (id: string) => ({ id, ok: true, etat: 'pret', message: 'Prêt.' })),
     RelierBrowse: vi.fn(async () => true),
     Supprimer: vi.fn(async (id: string) => ({ id, ok: true, etat: 'non-installe', message: '' })),
@@ -316,7 +324,7 @@ describe('écran habillé', () => {
     poserPont([vue({})])
     render(<App />)
     await screen.findByText('VLC')
-    fireEvent.click(screen.getByText('Licences'))
+    fireEvent.click(screen.getByText('Licences des programmes'))
     expect(await screen.findByText(/Ces 9 programmes sont faits par d'autres équipes/)).toBeTruthy()
     expect(screen.getByText(/En clair/)).toBeTruthy()
     expect(screen.getByText('Seul le texte officiel compte.')).toBeTruthy()

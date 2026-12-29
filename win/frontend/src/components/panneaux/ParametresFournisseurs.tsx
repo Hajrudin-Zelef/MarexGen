@@ -92,6 +92,11 @@ export function PreparerAutrePC() {
   const [cle, setCle] = useState('')
   const [moteur, setMoteur] = useState('')
   const [cleRecherche, setCleRecherche] = useState('')
+  // Lot 19-3 : numéro du PC de la personne + type de licence. Remplis,
+  // la licence part dans le fichier d'activation (un fichier + code) ;
+  // vides, la personne demandera sa licence à part.
+  const [numeroPC, setNumeroPC] = useState('')
+  const [typeLicence, setTypeLicence] = useState('annuelle')
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState('')
   const [resultat, setResultat] = useState<{ code: string; fichier: string } | null>(null)
@@ -123,6 +128,7 @@ export function PreparerAutrePC() {
     try {
       const r = await app.ActivationPreparer(
         nom.trim(), fournisseur, cle.trim(), moteur, cleRecherche.trim(),
+        numeroPC.trim(), numeroPC.trim() ? typeLicence : '',
       )
       if (r?.erreur || !r?.code) {
         setErreur(r?.erreur ?? 'Création refusée.')
@@ -225,6 +231,37 @@ export function PreparerAutrePC() {
           }}
           disabled={enCours}
         />
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-numero-pc">
+          Numéro de son PC (pour mettre la licence dans le fichier)
+        </label>
+        <input
+          id="activation-numero-pc"
+          value={numeroPC}
+          placeholder="XXXX-XXXX-XXXX-XXXX"
+          autoComplete="off"
+          onChange={(e) => setNumeroPC(e.target.value)}
+          disabled={enCours}
+        />
+        <p className="parametres-note">
+          Il s’affiche sur son écran au premier lancement. Sans numéro, elle
+          demandera sa licence à part.
+        </p>
+      </div>
+      <div className="parametres-champ">
+        <label className="parametres-label" htmlFor="activation-type-licence">
+          Licence
+        </label>
+        <select
+          id="activation-type-licence"
+          value={typeLicence}
+          onChange={(e) => setTypeLicence(e.target.value)}
+          disabled={enCours}
+        >
+          <option value="annuelle">Annuelle (365 jours)</option>
+          <option value="vie">À vie</option>
+        </select>
       </div>
       {erreur && (
         <p className="parametres-note" role="alert">

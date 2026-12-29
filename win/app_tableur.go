@@ -87,6 +87,15 @@ func (a *App) TableurOutil(commande string, donnees map[string]any) map[string]a
 	if !commandesTableur[commande] {
 		return map[string]any{"erreur": "commande tableur inconnue"}
 	}
+	// Lot 19-3 : ouvrir/exporter permis licence finie, enregistrer refusé.
+	categorie := "travail"
+	switch commande {
+	case "liste", "ouvrir", "exporter-pdf", "csv-lire", "brouillon-lire":
+		categorie = "lecture"
+	}
+	if refus := a.refusLicence(categorie); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	a.assurerDossiersDocuments()
 	_ = os.MkdirAll(filepath.Join(a.dossierApp, "documents", "tableurs"), 0o755)
 	if commande == "enregistrer-original" {
@@ -141,6 +150,9 @@ func (a *App) TableurOutil(commande string, donnees map[string]any) map[string]a
 // reçoit un identifiant, pas le droit d'écrire où il veut : l'original n'est
 // réécrit que par « enregistrer-original », après accord de l'utilisateur.
 func (a *App) TableurOuvrirPC() map[string]any {
+	if refus := a.refusLicence("lecture"); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	if a.dialogueDocument == nil {
 		return map[string]any{"erreur": "sélecteur de fichier indisponible"}
 	}

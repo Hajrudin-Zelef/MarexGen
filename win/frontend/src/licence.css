@@ -1,0 +1,92 @@
+/* Lot 19-3 : licence — numéro de ce PC, écran licence, Ma licence, Donner
+   une licence. Mêmes variables que Mon PC, en clair comme en sombre. */
+
+.numero-pc {
+  text-align: center;
+  padding: 14px 12px;
+  margin: 0 0 16px;
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+  background: var(--mp-teinte);
+}
+.numero-pc p { margin: 0 0 8px; }
+.numero-pc-titre,
+.numero-pc-phrase {
+  font-size: 13px;
+  color: var(--mp-texte2);
+}
+.numero-pc-valeur {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+}
+
+.licence-copier,
+.licence-registre button,
+.licence-bandeau button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord-fort);
+  border-radius: 999px;
+  padding: 5px 16px;
+  cursor: pointer;
+}
+.licence-copier:hover:not(:disabled),
+.licence-registre button:hover,
+.licence-bandeau button:hover { border-color: var(--accent); }
+.licence-copier:disabled { opacity: 0.5; cursor: default; }
+
+.licence-champ {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  resize: vertical;
+  padding: 10px 12px;
+  font: 13.5px/1.5 ui-monospace, Consolas, monospace;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord-fort);
+  border-radius: 14px;
+}
+.licence-resultat { min-height: 132px; }
+
+.licence-message { margin: 10px 0; font-size: 13.5px; }
+.licence-message.erreur { color: var(--mp-rouge); }
+
+.licence-registre { list-style: none; padding: 0; margin: 12px 0; }
+.licence-registre li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--mp-trait);
+}
+.licence-registre small {
+  display: block;
+  color: var(--mp-texte2);
+}
+.licence-registre button { flex: none; }
+
+/* Le bandeau prend sa place au-dessus de la page, sans barre de défilement. */
+.licence-cadre { display: flex; flex-direction: column; height: 100vh; }
+.licence-cadre.sans-bandeau { display: contents; }
+.licence-cadre:not(.sans-bandeau) > .ecran-chat { flex: 1; height: auto; min-height: 0; }
+.licence-bandeau {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 16px;
+  font-size: 13.5px;
+  color: var(--mp-orange);
+  background: var(--mp-orange-fond);
+}

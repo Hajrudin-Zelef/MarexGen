@@ -13,6 +13,7 @@ import { lire as lireVoixMoteur } from './voix'
 // retire tous les listeners du nom — un abonné par nom et par écran).
 vi.mock('./wails', () => ({
   app: {
+    LicenceEtat: vi.fn(), LicenceVendeurEtat: vi.fn(),
     Authentifier: vi.fn(),
     EnvoyerMessage: vi.fn(),
     Arreter: vi.fn(),
@@ -170,6 +171,12 @@ beforeEach(() => {
     }
   })
   vi.mocked(app.ListerSessions).mockResolvedValue([])
+  vi.mocked(app.LicenceVendeurEtat).mockResolvedValue({ visible: false })
+  vi.mocked(app.LicenceEtat).mockResolvedValue({
+    etat: 'valable', message: '', type: 'vie', creation: '', fin: '', numero: '',
+    identifiant: '', numero_pc: '', jours_restants: 0, avertissement: '',
+    vendeur: false, peut_travailler: true,
+  })
   vi.mocked(app.ListerModeles).mockResolvedValue(undefined)
   vi.mocked(app.CoffreExiste).mockResolvedValue(true) // scénario existant : coffre configuré → Login
   vi.mocked(app.StatutPartage).mockResolvedValue({ disponible: false, actif: false })

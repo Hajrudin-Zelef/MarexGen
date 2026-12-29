@@ -101,6 +101,9 @@ func (a *App) OfficeProposition(proposition string) map[string]any {
 // OfficeAccord écrit la preuve du clic « Modifier » (proposition + hash
 // de la carte). Le frontend ne fournit aucun chemin.
 func (a *App) OfficeAccord(proposition string, hash string) map[string]any {
+	if refus := a.refusLicence("travail"); refus != "" { // modifier : finie non
+		return map[string]any{"erreur": refus}
+	}
 	if !rePropositionOffice.MatchString(proposition) ||
 		!reHashOffice.MatchString(hash) {
 		return map[string]any{"erreur": "proposition illisible"}
@@ -218,6 +221,9 @@ func (a *App) OfficeArreterVisible(proposition string) map[string]any {
 // seul clic de l'utilisateur. Le backend exige la clé de l'appli.
 func (a *App) OfficeVisibleAction(action string,
 	proposition string) map[string]any {
+	if refus := a.refusLicence("travail"); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	if action != "enregistrer" && action != "annuler" {
 		return map[string]any{"erreur": "action inconnue"}
 	}
@@ -232,6 +238,9 @@ func (a *App) OfficeVisibleAction(action string,
 // OfficeOuvrir : bouton Ouvrir de la carte « Montre-moi » (fichier fermé).
 // Extensions Office seulement, fichier existant, sur clic utilisateur.
 func (a *App) OfficeOuvrir(chemin string) map[string]any {
+	if refus := a.refusLicence("lecture"); refus != "" { // ouvrir : finie oui
+		return map[string]any{"erreur": refus}
+	}
 	ext := strings.ToLower(filepath.Ext(chemin))
 	switch ext {
 	case ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm",

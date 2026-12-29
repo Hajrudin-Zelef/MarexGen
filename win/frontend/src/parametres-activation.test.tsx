@@ -57,7 +57,7 @@ describe('Préparer un autre PC', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continuer sans clé' }))
 
     await waitFor(() =>
-      expect(preparer).toHaveBeenCalledWith('Test', 'deepseek', 'sk-a-donner', '', ''))
+      expect(preparer).toHaveBeenCalledWith('Test', 'deepseek', 'sk-a-donner', '', '', '', ''))
     expect(await screen.findByText('ABCD1234EFGH')).toBeTruthy()
     expect(screen.getByText(/Activation-test\.marexgen/)).toBeTruthy()
     expect(screen.getByText('Donne le code autrement que le fichier.')).toBeTruthy()
@@ -76,7 +76,7 @@ describe('Préparer un autre PC', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Créer' }))
 
     await waitFor(() =>
-      expect(preparer).toHaveBeenCalledWith('Test', 'openrouter', 'sk-a-donner', 'tavily', 'tvly-test'))
+      expect(preparer).toHaveBeenCalledWith('Test', 'openrouter', 'sk-a-donner', 'tavily', 'tvly-test', '', ''))
     expect(await screen.findByText('WXYZ9876KLMN')).toBeTruthy()
     expect((screen.getByLabelText('Clé à donner') as HTMLInputElement).value).toBe('')
     expect((screen.getByLabelText('Clé de recherche web (optionnel)') as HTMLInputElement).value).toBe('')

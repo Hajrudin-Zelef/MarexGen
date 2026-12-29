@@ -848,3 +848,37 @@ func TestBrowseRelieRemarquePartie(t *testing.T) {
 		t.Fatalf("vue reliée après redémarrage : %+v", vue)
 	}
 }
+
+// Lot 19-3 : sans licence valable, Installer et Tout installer sont
+// refusés côté Go ; supprimer et ouvrir restent possibles (licence
+// finie comprise), les outils déjà installés ne sont jamais touchés.
+func TestLicenceRefuseInstaller(t *testing.T) {
+	service, _ := serviceTest(t, map[string]contenuTest{
+		"vlc": {"vlc.exe": "programme"},
+	})
+	service.RefusLicence = func() string {
+		return "Ta licence est finie depuis le 01/01/2026. Tes documents sont toujours là."
+	}
+	if r := service.Installer("vlc"); r.OK ||
+		!strings.Contains(r.Message, "finie") {
+		t.Fatalf("installer sans licence : %+v", r)
+	}
+	for _, r := range service.ToutInstaller() {
+		if r.ID == "vlc" && r.OK {
+			t.Fatalf("tout installer sans licence : %+v", r)
+		}
+	}
+	if r := service.UtiliserCopie("vlc", service.Racine); r.OK {
+		t.Fatalf("utiliser ma copie sans licence : %+v", r)
+	}
+	// Licence arrivée : l'installation repart sans relancer.
+	service.RefusLicence = func() string { return "" }
+	if r := service.Installer("vlc"); !r.OK {
+		t.Fatalf("installation après licence : %+v", r)
+	}
+	// Finie de nouveau : supprimer reste possible.
+	service.RefusLicence = func() string { return "licence finie" }
+	if r := service.Supprimer("vlc"); !r.OK {
+		t.Fatalf("suppression licence finie : %+v", r)
+	}
+}

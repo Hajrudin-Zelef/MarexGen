@@ -97,6 +97,18 @@ func (a *App) PrixOutil(commande string, donnees map[string]any) map[string]any 
 	if !commandesPrix[commande] {
 		return map[string]any{"erreur": "commande prix inconnue"}
 	}
+	// Lot 19-3 : lire/calculer permis licence finie, noter refusé,
+	// réglages fournisseurs = réglages.
+	categorie := "travail"
+	switch commande {
+	case "fournisseurs-lire", "chercher", "lire", "historique", "calculer":
+		categorie = "lecture"
+	case "fournisseurs-ecrire", "oublier":
+		categorie = "reglages"
+	}
+	if refus := a.refusLicence(categorie); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	if donnees == nil {
 		donnees = map[string]any{}
 	}

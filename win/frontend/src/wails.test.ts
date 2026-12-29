@@ -30,6 +30,9 @@ const appGo = {
   StatutDictee: vi.fn(),
   EnvoyerVocal: vi.fn(),
   CompterMemos: vi.fn(),
+  LicenceEtat: vi.fn(),
+  LicenceActiver: vi.fn(),
+  LicenceVendeurEtat: vi.fn(),
 }
 const runtime = {
   EventsOn: vi.fn(),
@@ -79,25 +82,34 @@ describe('app (bindings typés)', () => {
     appGo.PremierLancementActivation.mockResolvedValue({ nom: 'ok', fournisseur: 'deepseek' })
     appGo.PremierLancementCle.mockResolvedValue({ nom: 'ok', fournisseur: 'openrouter' })
 
-    expect(await app.ActivationPreparer('Test', 'deepseek', 'sk-x', 'tavily', 'tvly-x'))
+    expect(await app.ActivationPreparer('Test', 'deepseek', 'sk-x', 'tavily', 'tvly-x', 'GD6K-H9MC-TM5B-D5ZA', 'annuelle'))
       .toEqual({ code: 'ABCD1234EFGH', fichier: 'Activation-test.marexgen' })
-    expect(appGo.ActivationPreparer).toHaveBeenCalledWith('Test', 'deepseek', 'sk-x', 'tavily', 'tvly-x')
+    expect(appGo.ActivationPreparer).toHaveBeenCalledWith('Test', 'deepseek', 'sk-x', 'tavily', 'tvly-x', 'GD6K-H9MC-TM5B-D5ZA', 'annuelle')
     expect(await app.ActivationChoisir()).toEqual({ nom: 'Activation-test.marexgen' })
-    expect(await app.PremierLancementActivation('mdp', 'ABCD1234EFGH'))
+    expect(await app.PremierLancementActivation('mdp', 'ABCD1234EFGH', ''))
       .toEqual({ nom: 'ok', fournisseur: 'deepseek' })
-    expect(appGo.PremierLancementActivation).toHaveBeenCalledWith('mdp', 'ABCD1234EFGH')
-    expect(await app.PremierLancementCle('mdp', 'openrouter', 'sk-x'))
+    expect(appGo.PremierLancementActivation).toHaveBeenCalledWith('mdp', 'ABCD1234EFGH', '')
+    expect(await app.PremierLancementCle('mdp', 'openrouter', 'sk-x', 'MGX1-test'))
       .toEqual({ nom: 'ok', fournisseur: 'openrouter' })
-    expect(appGo.PremierLancementCle).toHaveBeenCalledWith('mdp', 'openrouter', 'sk-x')
+    expect(appGo.PremierLancementCle).toHaveBeenCalledWith('mdp', 'openrouter', 'sk-x', 'MGX1-test')
   })
 
   it('lot 19-1 : binding absent → erreur claire, pas de rejet', async () => {
     vi.stubGlobal('window', { go: { main: { App: {} } }, runtime })
 
-    expect((await app.ActivationPreparer('Test', 'deepseek', 'sk-x', '', '')).erreur).toBeTruthy()
+    expect((await app.ActivationPreparer('Test', 'deepseek', 'sk-x', '', '', '', '')).erreur).toBeTruthy()
     expect((await app.ActivationChoisir()).erreur).toBeTruthy()
-    expect((await app.PremierLancementActivation('mdp', 'CODE')).nom).toBe('erreur')
-    expect((await app.PremierLancementCle('mdp', 'deepseek', 'sk-x')).nom).toBe('erreur')
+    expect((await app.PremierLancementActivation('mdp', 'CODE', '')).nom).toBe('erreur')
+    expect((await app.PremierLancementCle('mdp', 'deepseek', 'sk-x', '')).nom).toBe('erreur')
+  })
+
+  it('lot 19-3 : bindings licence délèguent, absent = jamais valable', async () => {
+    installerRuntime()
+    appGo.LicenceEtat.mockResolvedValue({ etat: 'valable', numero_pc: 'GD6K-H9MC-TM5B-D5ZA' })
+    expect((await app.LicenceEtat()).etat).toBe('valable')
+    vi.stubGlobal('window', { go: { main: { App: {} } }, runtime })
+    expect((await app.LicenceEtat()).etat).not.toBe('valable')
+    expect((await app.LicenceVendeurEtat()).visible).toBe(false)
   })
 
   it('ListerSessions normalise le null Go (slice nil) en tableau vide', async () => {

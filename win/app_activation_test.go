@@ -91,7 +91,7 @@ func TestActivationPreparerEcritFichierEtRendCode(t *testing.T) {
 	resultat := make(chan map[string]any, 1)
 	go func() {
 		resultat <- app.ActivationPreparer("Léa / Martin", "deepseek",
-			fausseCleActivation, "tavily", "fausse-cle-recherche-1234")
+			fausseCleActivation, "tavily", "fausse-cle-recherche-1234", "", "")
 	}()
 
 	cmd := pont.attendreCommande(t)
@@ -132,7 +132,7 @@ func TestActivationPreparerAnnuleNeDemandeRienAuPont(t *testing.T) {
 	app, pont, _, _ := nouvelleAppDeTest(t)
 	app.dialogueEnregistrement = func(string) (string, error) { return "", nil }
 
-	rep := app.ActivationPreparer("Léa", "deepseek", fausseCleActivation, "", "")
+	rep := app.ActivationPreparer("Léa", "deepseek", fausseCleActivation, "", "", "", "")
 	if rep["erreur"] != "enregistrement annulé" {
 		t.Fatalf("retour = %v, veux enregistrement annulé", rep)
 	}
@@ -148,7 +148,7 @@ func TestActivationPreparerErreurPontSansFichierNiCle(t *testing.T) {
 
 	resultat := make(chan map[string]any, 1)
 	go func() {
-		resultat <- app.ActivationPreparer("Léa", "deepseek", fausseCleActivation, "", "")
+		resultat <- app.ActivationPreparer("Léa", "deepseek", fausseCleActivation, "", "", "", "")
 	}()
 	cmd := pont.attendreCommande(t)
 	// Même si le pont répétait la clé dans son message, elle est masquée.
@@ -209,7 +209,7 @@ func TestPremierLancementActivationStockeDPAPISansExposer(t *testing.T) {
 	}
 
 	resultat := make(chan map[string]any, 1)
-	go func() { resultat <- app.PremierLancementActivation("mot-de-passe-choisi", "ABCD-EFGH-IJKL") }()
+	go func() { resultat <- app.PremierLancementActivation("mot-de-passe-choisi", "ABCD-EFGH-IJKL", "") }()
 
 	cmd := pont.attendreCommande(t)
 	if cmd["name"] != "premier_lancement" || cmd["password"] != "mot-de-passe-choisi" ||
@@ -240,7 +240,7 @@ func TestPremierLancementActivationStockeDPAPISansExposer(t *testing.T) {
 	}
 	// Fichier consommé : sans nouveau choix, plus rien ne part.
 	avant := pont.compte()
-	if rep := app.PremierLancementActivation("mot-de-passe-choisi", "ABCD-EFGH-IJKL"); rep["nom"] != "erreur" {
+	if rep := app.PremierLancementActivation("mot-de-passe-choisi", "ABCD-EFGH-IJKL", ""); rep["nom"] != "erreur" {
 		t.Fatalf("second lancement sans choix = %v, veux erreur", rep)
 	}
 	if pont.compte() != avant {
@@ -254,7 +254,7 @@ func TestPremierLancementCleEtErreurPont(t *testing.T) {
 
 	resultat := make(chan map[string]any, 1)
 	go func() {
-		resultat <- app.PremierLancementCle("mot-de-passe-choisi", "deepseek", fausseCleActivation)
+		resultat <- app.PremierLancementCle("mot-de-passe-choisi", "deepseek", fausseCleActivation, "")
 	}()
 	cmd := pont.attendreCommande(t)
 	if cmd["name"] != "premier_lancement" || cmd["mode"] != "cle" ||
@@ -279,7 +279,7 @@ func TestPremierLancementCleEtErreurPont(t *testing.T) {
 
 	// Erreur du pont : message remonté, rien d'enregistré.
 	go func() {
-		resultat <- app.PremierLancementCle("mot-de-passe-choisi", "freeai", fausseCleActivation)
+		resultat <- app.PremierLancementCle("mot-de-passe-choisi", "freeai", fausseCleActivation, "")
 	}()
 	cmds := attendreCommandes(t, pont, 1, 1)
 	pont.events <- map[string]any{"name": "erreur", "id": cmds[0]["id"],
@@ -300,7 +300,7 @@ func TestPremierLancementCleEtErreurPont(t *testing.T) {
 func TestPremierLancementActivationSansFichierOuTropGros(t *testing.T) {
 	app, pont, _, _ := nouvelleAppDeTest(t)
 
-	if rep := app.PremierLancementActivation("mdp", "ABCD"); rep["nom"] != "erreur" {
+	if rep := app.PremierLancementActivation("mdp", "ABCD", ""); rep["nom"] != "erreur" {
 		t.Fatalf("sans fichier = %v, veux erreur", rep)
 	}
 	chemin := filepath.Join(t.TempDir(), "gros.marexgen")
@@ -309,7 +309,7 @@ func TestPremierLancementActivationSansFichierOuTropGros(t *testing.T) {
 	}
 	app.dialogueDocument = func(string) (string, error) { return chemin, nil }
 	app.ActivationChoisir()
-	if rep := app.PremierLancementActivation("mdp", "ABCD"); rep["nom"] != "erreur" {
+	if rep := app.PremierLancementActivation("mdp", "ABCD", ""); rep["nom"] != "erreur" {
 		t.Fatalf("fichier trop gros = %v, veux erreur", rep)
 	}
 	if pont.compte() != 0 {

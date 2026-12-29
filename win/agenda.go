@@ -87,6 +87,14 @@ func (a *App) outilAgendaNotes(script, commande string,
 	if !permises[commande] {
 		return map[string]any{"erreur": "commande inconnue"}
 	}
+	// Lot 19-3 : lire l'agenda permis licence finie, écrire refusé.
+	categorie := "travail"
+	if commande == "lister" || commande == "lire" {
+		categorie = "lecture"
+	}
+	if refus := a.refusLicence(categorie); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	brut, err := json.Marshal(donnees)
 	if err != nil {
 		return map[string]any{"erreur": "données illisibles"}
@@ -133,6 +141,9 @@ func (a *App) AgendaProposition(numero string) map[string]any {
 // agenda.py applique ; sans ce clic, rien n'est écrit.
 func (a *App) AgendaPropositionAction(numero, action string,
 	corrections map[string]any) map[string]any {
+	if refus := a.refusLicence("travail"); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	if !rePropositionAgenda.MatchString(numero) {
 		return map[string]any{"erreur": "proposition illisible"}
 	}

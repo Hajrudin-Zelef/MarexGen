@@ -228,7 +228,23 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      # par outils.py etat (lecture seule), sans nommer
                      # le fichier.
                      "outils.json", "marexgen-tools", "marexgen_tools",
-                     "marexgen tools", "marexgentools")
+                     "marexgen tools", "marexgentools",
+                     # Lot 19-3 : licence. SAM ne peut ni lire la clé
+                     # secrète, ni créer, modifier ou supprimer une
+                     # licence, ni ouvrir « Donner une licence », même
+                     # en Godmode : fichiers, dossier vendeur, script,
+                     # module et commandes du pont protégés, comme le
+                     # coffre. « licence.json » vise le fichier de
+                     # l'appli ; la page « Licences des programmes »
+                     # de Tools n'a pas de fichier de ce nom.
+                     "cle-licence.enc", "licence.json",
+                     "cle_publique.txt", "marexgen-licences",
+                     "marexgen_licences", "creer-cle-licence",
+                     "creer_cle_licence", "registre.enc",
+                     "licence_vendeur",
+                     "import licence", "from licence",
+                     "licence.py", "creer_licence", "ecrire_licence",
+                     "dechiffrer_cle_vendeur", "mgx1-")
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 

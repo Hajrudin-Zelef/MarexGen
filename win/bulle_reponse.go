@@ -90,6 +90,10 @@ func (a *App) ReponseBulle(args, saisie string) bool {
 // envoyerBulle : message écrit hors de la fenêtre normale. « texte » est ce
 // que l'écran affiche, « message » ce que SAM reçoit.
 func (a *App) envoyerBulle(message, texte string) {
+	if refus := a.refusLicence("travail"); refus != "" { // lot 19-3
+		a.bulleNonEnvoye(refus)
+		return
+	}
 	cmd := map[string]any{"name": "send", "texte": message}
 	id := a.poserID(cmd)
 	a.mu.Lock()

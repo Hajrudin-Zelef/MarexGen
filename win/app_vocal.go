@@ -36,6 +36,9 @@ type ResultatVocal struct {
 // EnvoyerVocal sauve l'audio (base64) dans dossierVocaux puis envoie un tour
 // qui demande à SAM de le transcrire avec `hex transcribe` avant de répondre.
 func (a *App) EnvoyerVocal(audioBase64, extension string, dureeSec int) ResultatVocal {
+	if refus := a.refusLicence("travail"); refus != "" { // lot 19-3 : micro
+		return ResultatVocal{Erreur: refus}
+	}
 	if !extensionsVocal[extension] {
 		return ResultatVocal{Erreur: fmt.Sprintf("format audio refusé : %q", extension)}
 	}

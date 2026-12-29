@@ -1,7 +1,7 @@
 // Lot 19-1 : premier lancement en trois étapes — Bienvenue (un seul
 // mot de passe), Active SAM (fichier + code, ou propre clé), C'est
 // prêt (test réel, Réessayer si échec, Commencer quand même possible).
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import PremierLancement from './PremierLancement'
 import { app } from './wails'
@@ -16,6 +16,12 @@ vi.mock('./wails', () => ({
     DocumentsLire: vi.fn(),
     DocumentsEnregistrer: vi.fn(),
     DocumentsChoisirLogo: vi.fn(),
+    LicenceEtat: vi.fn(async () => ({
+      etat: 'absente', message: '', type: '', creation: '', fin: '',
+      numero: '', identifiant: '', numero_pc: 'GD6K-H9MC-TM5B-D5ZA',
+      jours_restants: 0, avertissement: '', vendeur: false,
+      peut_travailler: false,
+    })),
   },
 }))
 
@@ -28,6 +34,15 @@ const tester = vi.mocked(app.FournisseurTester)
 afterEach(() => {
   cleanup()
   vi.resetAllMocks()
+})
+
+beforeEach(() => {
+  vi.mocked(app.LicenceEtat).mockResolvedValue({
+    etat: 'absente', message: '', type: '', creation: '', fin: '',
+    numero: '', identifiant: '', numero_pc: 'GD6K-H9MC-TM5B-D5ZA',
+    jours_restants: 0, avertissement: '', vendeur: false,
+    peut_travailler: false,
+  })
 })
 
 function remplir(champ: string, valeur: string): void {
@@ -52,6 +67,16 @@ function testOk() {
 }
 
 describe('PremierLancement', () => {
+  it('lot 19-3 : étape 2, numéro de ce PC en haut et champ licence', async () => {
+    render(<PremierLancement onReussite={() => {}} />)
+    etape2()
+    expect(await screen.findByText('GD6K-H9MC-TM5B-D5ZA')).toBeTruthy()
+    expect(screen.getByText(/Envoie ce numéro/)).toBeTruthy()
+    expect(screen.getByLabelText(/Licence \(si on te/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'J’ai ma propre clé' }))
+    expect(screen.getByLabelText('Ta licence')).toBeTruthy()
+  })
+
   it('étape 1 Bienvenue : un seul mot de passe, phrase de garde', () => {
     render(<PremierLancement onReussite={() => {}} />)
 
@@ -102,7 +127,7 @@ describe('PremierLancement', () => {
     remplir('Code d’activation', 'ABCD1234EFGH')
     fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
-    await waitFor(() => expect(activerFichier).toHaveBeenCalledWith('secret-unique', 'ABCD1234EFGH'))
+    await waitFor(() => expect(activerFichier).toHaveBeenCalledWith('secret-unique', 'ABCD1234EFGH', ''))
     await waitFor(() => expect(authentifier).toHaveBeenCalledWith('secret-unique'))
     await plusTard()
     expect(await screen.findByRole('heading', { name: 'C’est prêt' })).toBeTruthy()
@@ -171,7 +196,7 @@ describe('PremierLancement', () => {
     remplir('Ta clé', 'sk-test')
     fireEvent.click(screen.getByRole('button', { name: 'Activer' }))
 
-    await waitFor(() => expect(activerCle).toHaveBeenCalledWith('secret-unique', 'deepseek', 'sk-test'))
+    await waitFor(() => expect(activerCle).toHaveBeenCalledWith('secret-unique', 'deepseek', 'sk-test', ''))
     await plusTard()
     expect(await screen.findByText(/La connexion marche/)).toBeTruthy()
   })

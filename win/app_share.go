@@ -10,6 +10,9 @@ import (
 // (5 Mo max), nom proposé dérivé de la demande, chemin choisi uniquement par
 // la fenêtre Windows d'enregistrement Go.
 func (a *App) EnregistrerPartage(contenu, demande string) Resultat {
+	if refus := a.refusLicence("lecture"); refus != "" { // lot 19-3 : exporter
+		return Resultat{Erreur: refus}
+	}
 	if len(contenu) > fichiers.MaxPartageOctets {
 		return Resultat{Erreur: "contenu trop volumineux (5 Mo max)"}
 	}

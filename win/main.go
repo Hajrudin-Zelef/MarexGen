@@ -158,6 +158,7 @@ func main() {
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
 	app := NouvelleApp(pont, surveillant, relais)
+	app.activerLicenceReelle() // lot 19-3 : licence obligatoire
 	app.pythonMedia, app.scriptMedia = commandeMedia(cmdPython)
 	app.dirMedia = travailDir
 	app.envMedia = []string{"MAREXGEN_APP=" + dossierApp}

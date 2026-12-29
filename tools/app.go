@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -18,6 +19,14 @@ type App struct {
 
 	mu      sync.Mutex
 	journal []string
+	// Lot 19-3 : licence (licence.go), posée par nouvelApp.
+	licenceActive       bool
+	licenceChemin       string
+	licenceDateChemin   string
+	licenceClePublique  []byte
+	licenceNumeroPC     string
+	licenceMaintenantFn func() time.Time
+	vendeurChemin       string
 	// travail : une seule installation ou suppression à la fois.
 	travail sync.Mutex
 	liaison sync.Mutex
@@ -42,6 +51,10 @@ func nouvelApp(catalogue []outils.Outil, paquets outils.SourcePaquets, journalIn
 					evenementProgression(id, pourcent, etape))
 			}
 		},
+	}
+	app.activerLicenceReelle()
+	app.service.RefusLicence = func() string {
+		return app.refusLicence("travail")
 	}
 	app.ajouterJournal("dossier des outils : " + app.service.Racine)
 	app.ajouterJournal("état partagé : " + app.service.EtatChemin)
@@ -144,7 +157,7 @@ func evenementProgression(id string, pourcent int, etape string) map[string]any 
 	return map[string]any{"id": id, "pourcent": pourcent, "etape": etape}
 }
 
-// LicenceOutil : une ligne de la page « Licences ». Texte est le texte
+// LicenceOutil : une ligne de la page « Licences des programmes ». Texte est le texte
 // officiel complet, inchangé ; EnClair n'est qu'un résumé, seul le texte
 // officiel compte.
 type LicenceOutil struct {

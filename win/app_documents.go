@@ -128,6 +128,9 @@ func (a *App) executerDocuments(stdin []byte, args ...string) (map[string]any, e
 // DocumentsLire : réglages société/service/responsable, prochain numéro de
 // devis, types et avertissements (modèle abîmé…) pour Paramètres.
 func (a *App) DocumentsLire() map[string]any {
+	if refus := a.refusLicence("lecture"); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	a.assurerDossiersDocuments()
 	rep, _ := a.executerDocuments(nil, "reglages-lire")
 	return rep
@@ -136,6 +139,9 @@ func (a *App) DocumentsLire() map[string]any {
 // DocumentsEnregistrer : société/service/responsable + préfixe et prochain
 // numéro de devis (validés par documents.py, numéro déjà pris refusé).
 func (a *App) DocumentsEnregistrer(donnees map[string]any) map[string]any {
+	if refus := a.refusLicence("reglages"); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	brut, err := json.Marshal(donnees)
 	if err != nil {
 		return map[string]any{"erreur": "réglages illisibles"}
@@ -147,6 +153,9 @@ func (a *App) DocumentsEnregistrer(donnees map[string]any) map[string]any {
 // DocumentsVierge : « Imprimer vierge » — génère le modèle vierge Word+PDF
 // et rend le PDF enregistré pour l'aperçu (impression depuis l'aperçu).
 func (a *App) DocumentsVierge(typeDoc string) map[string]any {
+	if refus := a.refusLicence("lecture"); refus != "" { // imprimer : finie oui
+		return map[string]any{"erreur": refus}
+	}
 	a.assurerDossiersDocuments()
 	rep, _ := a.executerDocuments(nil, "vierge", typeDoc)
 	a.enregistrerDocument(rep)
@@ -349,6 +358,12 @@ func (a *App) DocumentsOutil(commande string, donnees map[string]any) map[string
 	if !commandesDocuments[commande] {
 		return map[string]any{"erreur": "commande documents inconnue"}
 	}
+	// Lot 19-3 : lire/exporter/imprimer permis licence finie ;
+	// créer ou modifier un document refusé ; modèles et signature
+	// sont des réglages.
+	if refus := a.refusLicence(categorieDocuments(commande)); refus != "" {
+		return map[string]any{"erreur": refus}
+	}
 	a.assurerDossiersDocuments()
 	args := []string{commande}
 	// Commandes à type en argument (formulaire, apercu-donnees, creer,
@@ -453,4 +468,29 @@ func (a *App) DocumentsImporterSuivi() map[string]any {
 	}
 	rep, _ := a.executerDocuments(nil, "suivi-importer-apercu", chemin)
 	return rep
+}
+
+var commandesDocumentsLecture = map[string]bool{
+	"types": true, "champs": true, "formulaire": true,
+	"apercu-donnees": true, "vierge": true, "liste": true,
+	"document-ouvrir": true, "document-miniature": true,
+	"brouillon-lire": true, "brouillons-lister": true,
+	"clients-lister": true, "sites-lire": true,
+	"produits-chercher": true, "produit-ligne": true,
+	"suivi-lire": true, "suivi-exporter": true,
+	"contrats-lister": true, "contrats-releve-info": true,
+	"signature-cachet-lire": true, "modeles-lire": true,
+	"modeles-apercu": true, "modeles-exporter": true,
+}
+
+func categorieDocuments(commande string) string {
+	if commandesDocumentsLecture[commande] {
+		return "lecture"
+	}
+	if strings.HasPrefix(commande, "modeles-") ||
+		strings.HasPrefix(commande, "signature-cachet-") ||
+		commande == "suivi-reglage" {
+		return "reglages"
+	}
+	return "travail"
 }

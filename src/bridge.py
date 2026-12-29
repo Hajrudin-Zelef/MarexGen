@@ -48,6 +48,7 @@ import tempfile
 import threading
 import time
 import _thread
+from datetime import date, datetime, timezone
 
 # ``python src/bridge.py`` : agent_chat est à la racine du dépôt, pas dans src/.
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -164,6 +165,7 @@ if RACINE not in sys.path:
 from cryptography.fernet import InvalidToken
 
 import activation
+import licence as module_licence
 import agent_chat
 from bridge_autorisations import (
     RAISON_ARTICLES, RAISON_MODIFICATION_FICHIER, RAISON_SIGNATURE, RAISON_SUPPRESSION_LISTE,
@@ -405,6 +407,17 @@ class Pont:
         self.en_attente = 0                 # tours en file ou en cours (> 0 = occupé)
         self.authentifie = False
         self._premier_lancement = None      # lot 19-1 : (empreinte, réponse)
+        # Lot 19-3 : licence. ``injection["licence"]`` = dict de
+        # configuration (vide = chemins réels, clé publique du dépôt,
+        # numéro du PC réel) ; absent = pas de garde (tests anciens,
+        # même couture que load_coffre/slots — le main réel la pose
+        # toujours, aucune variable d'environnement ne la contourne).
+        # Les tests injectent leur clé publique et leur numéro de PC.
+        self.licence_config = self.injection.get("licence")
+        self._vendeur = None                # session « Donner une licence » :
+                                            # graine + mot de passe + registre,
+                                            # mémoire seulement, jamais émis
+        self._planifiee_dite = False
         self.etat = None                    # agent_chat.Etat, créé à l'authentification
         self._env_transmis = False          # un tour a déjà pu lancer le noyau
         self.corpus_prechauffe = False      # lot 14 : corpus.db déjà lu une fois
@@ -829,6 +842,14 @@ class Pont:
 
     def traiter_commande(self, commande):
         nom = commande.get("name")
+        # Lot 19-3 : refus licence dans le pont, avant tout appel à un
+        # modèle (tableau section 6 du brief). L'écran ne fait
+        # qu'expliquer ; Go refuse aussi de son côté.
+        refus = self.refus_licence(self._categorie_commande(nom))
+        if refus:
+            self.repondre(commande, "erreur", message=refus,
+                          licence=self.verdict_licence().get("etat", ""))
+            return
         if nom == "ping":
             # Détection d'un agent gelé (lot robustesse) : réponse immédiate.
             self.repondre(commande)
@@ -907,6 +928,10 @@ class Pont:
             self.commande_activation_creer(commande)
         elif nom == "premier_lancement":
             self.commande_premier_lancement(commande)
+        elif nom in ("licence_vendeur_etat", "licence_vendeur_deverrouiller",
+                     "licence_vendeur_creer", "licence_vendeur_registre",
+                     "licence_vendeur_renouveler"):
+            self.commande_licence_vendeur(commande)
         elif nom == "navigateurs":
             self.repondre(commande, navigateurs=navigateurs_disponibles())
         elif nom == "browse_statut":
@@ -1966,6 +1991,127 @@ class Pont:
             return
         self.repondre(commande)
 
+
+    # ── licence (lot 19-3) ──
+    # Tableau section 6 : pas de licence = écran de licence seulement ;
+    # annuelle finie = ouvrir/lire/exporter/réglages oui, écrire à SAM,
+    # tâches planifiées, micro, actions, créer/modifier non. Le refus
+    # est ici (avant tout modèle) et dans Go ; l'écran explique.
+    _COMMANDES_TOUJOURS = frozenset((
+        "ping", "authenticate", "coffre_statut", "coffre_creer",
+        "premier_lancement", "activation_creer",
+        "licence_vendeur_etat", "licence_vendeur_deverrouiller",
+        "licence_vendeur_creer", "licence_vendeur_registre",
+        "licence_vendeur_renouveler",
+        "fournisseurs_cles", "recherche_cles", "nws_cle",
+        "stop", "autorisation_reponse", "continue"))
+    _COMMANDES_LECTURE = frozenset((
+        "list_sessions", "open_session", "memory_list", "memory_count",
+        "skills_list", "depenses", "navigateurs", "browse_statut",
+        "context_info", "list_models", "settings_get", "taches_lister",
+        "corpus_statut", "corpus_chercher", "rappels_lister",
+        "new_session",      # page vide : rien n'est écrit avant un envoi
+        "moteurs_statut", "fournisseurs_etat"))
+    _COMMANDES_REGLAGES = frozenset((
+        "settings_set", "set_model", "cache_statut", "cache_vider",
+        "moteur_tester", "fournisseur_tester",
+        "godmode_definir", "godmode_deverrouiller", "godmode_verrouiller",
+        "godmode_statut"))
+
+    @classmethod
+    def _categorie_commande(cls, nom):
+        if nom in cls._COMMANDES_TOUJOURS:
+            return "toujours"
+        if nom in cls._COMMANDES_LECTURE:
+            return "lecture"
+        if nom in cls._COMMANDES_REGLAGES:
+            return "reglages"
+        return "travail"    # send, compact, traduire, créer/modifier,
+                            # tâches planifiées, inconnu : fermé par défaut
+
+    def _licence_cfg(self, cle, defaut=None):
+        if isinstance(self.licence_config, dict):
+            return self.licence_config.get(cle, defaut)
+        return defaut
+
+    def _licence_maintenant(self):
+        maintenant = self._licence_cfg("maintenant")
+        if callable(maintenant):
+            return maintenant()
+        return maintenant or datetime.now(timezone.utc).astimezone()
+
+    def _licence_publique(self):
+        publique = self._licence_cfg("cle_publique")
+        if publique is not None:
+            return publique
+        return module_licence.lire_cle_publique(
+            self._licence_cfg("chemin_cle_publique"))
+
+    def _licence_numero(self):
+        numero = self._licence_cfg("numero_pc")
+        if numero:
+            return numero
+        return module_licence.numero_pc()
+
+    def verdict_licence(self):
+        """Verdict relu à chaque fois (licence.json vérifiée à chaque
+        lecture). Sans configuration (tests anciens) : valable."""
+        if self.licence_config is None:
+            return {"etat": "valable", "message": "", "type": "vie",
+                    "creation": "", "fin": "", "numero": "",
+                    "identifiant": ""}
+        try:
+            numero = self._licence_numero()
+        except module_licence.ErreurLicence as e:
+            return {"etat": "numero_introuvable", "message": str(e),
+                    "type": "", "creation": "", "fin": "", "numero": "",
+                    "identifiant": ""}
+        recente = self._licence_cfg("date_recente")
+        if recente is None:
+            recente = module_licence.lire_date_recente(
+                self._licence_cfg("chemin_date"))
+        return module_licence.verdict_fichier(
+            self._licence_publique(), numero,
+            chemin=self._licence_cfg("chemin"),
+            aujourd_hui=self._licence_maintenant(),
+            date_recente_vue=recente)
+
+    def refus_licence(self, categorie):
+        """Message de refus pour cette catégorie, ou "" si permis.
+        Une tâche déjà en cours n'est jamais interrompue par la fin
+        d'une licence : le refus se joue à la demande, pas pendant."""
+        if categorie == "toujours" or self.licence_config is None:
+            return ""
+        verdict = self.verdict_licence()
+        etat = verdict.get("etat")
+        if etat == "valable":
+            return ""
+        if etat == "finie" and categorie in ("lecture", "reglages"):
+            return ""
+        return verdict.get("message") or module_licence.MESSAGE_INVALIDE
+
+    def _dire_planifiee_refusee_une_fois(self, verdict):
+        """Tâche planifiée refusée : le dire une fois, sans répéter
+        chaque jour (marque par date de fin, dans les données)."""
+        marque = os.path.join(self.dossier_app, "licence-planifiee.json")
+        cle = verdict.get("fin") or verdict.get("etat") or ""
+        try:
+            with open(marque, encoding="utf-8") as f:
+                if json.load(f).get("dite") == cle:
+                    return
+        except Exception:
+            pass
+        try:
+            os.makedirs(self.dossier_app, exist_ok=True)
+            with open(marque, "w", encoding="utf-8") as f:
+                json.dump({"dite": cle}, f)
+        except OSError:
+            pass
+        self.emettre({"name": "erreur",
+                      "message": "Le résumé du matin n'a pas eu lieu : "
+                                 + (verdict.get("message") or
+                                    "licence finie.")})
+
     # ── activation d'un autre PC (lot 19-1) ──
     # Commandes réservées à l'appli : SAM ne peut ni créer ni lire une
     # activation (motifs protégés bridge_securite, verdict
@@ -1978,11 +2124,26 @@ class Pont:
         affiché une seule fois, contenu = base64 du fichier chiffré
         (Activation-<nom>.marexgen, écrit par Go). La clé est collée par
         celui qui prépare, jamais prise dans son coffre/ses réglages."""
+        # Lot 19-3 : numéro du PC + type → la licence voyage dans le
+        # fichier (un fichier et un code). Il faut la clé vendeur
+        # déverrouillée ; sans ces champs, ancien fichier, l'écran
+        # demandera la licence à part.
+        licence_texte = ""
+        numero = str(commande.get("numero_pc") or "").strip()
+        type_licence = str(commande.get("type_licence") or "").strip()
+        if numero or type_licence:
+            try:
+                licence_texte = self._vendeur_creer_licence(
+                    commande.get("nom"), numero, type_licence)
+            except module_licence.ErreurLicence as e:
+                self.repondre(commande, "erreur", message=str(e))
+                return
         try:
             code, contenu = activation.creer_activation(
                 commande.get("nom"), commande.get("fournisseur"),
                 commande.get("cle"), commande.get("moteur_recherche"),
-                commande.get("cle_recherche"))
+                commande.get("cle_recherche"),
+                licence_texte=licence_texte)
         except activation.ErreurActivation as e:
             self.repondre(commande, "erreur", message=str(e))
             return
@@ -2038,11 +2199,14 @@ class Pont:
                         "Demande le fichier d'origine, puis réessaie.") from None
                 donnees = activation.lire_activation(
                     contenu, commande.get("code"))
+                licence_texte = str(commande.get("licence") or "").strip() \
+                    or donnees.get("licence") or ""
                 fournisseur = donnees["fournisseur"]
                 cle = donnees["cle"]
                 moteur = donnees["moteur_recherche"]
                 cle_recherche = donnees["cle_recherche"]
             elif mode == "cle":
+                licence_texte = str(commande.get("licence") or "").strip()
                 fournisseur, cle, moteur, cle_recherche = \
                     activation.valider_choix(commande.get("fournisseur"),
                                              commande.get("cle"))
@@ -2052,6 +2216,23 @@ class Pont:
         except activation.ErreurActivation as e:
             self.repondre(commande, "erreur", message=str(e))
             return
+        # Lot 19-3 : licence fournie (fichier ou collée) vérifiée
+        # AVANT de créer le coffre : refusée, rien n'est enregistré.
+        # Absente (ancien fichier) : le coffre se crée et l'écran de
+        # licence demande la licence à part, rien n'est effacé.
+        if licence_texte and self.licence_config is not None:
+            try:
+                numero = self._licence_numero()
+            except module_licence.ErreurLicence as e:
+                self.repondre(commande, "erreur", message=str(e))
+                return
+            verdict = module_licence.analyser_licence(
+                licence_texte, self._licence_publique(), numero,
+                self._licence_maintenant())
+            if verdict["etat"] != "valable":
+                self.repondre(commande, "erreur",
+                              message=verdict["message"])
+                return
         if len(cle) >= 8:
             enregistrer_secret_connu(cle)
         if len(cle_recherche) >= 8:
@@ -2124,11 +2305,136 @@ class Pont:
         if moteur and cle_recherche:
             self.cles_moteurs[moteur] = cle_recherche
             self._nws_env_perime = True
+        licence_presente = False
+        if licence_texte and self.licence_config is not None:
+            try:
+                # PC réinstallé : une licence plus longue déjà là est gardée.
+                module_licence.verifier_remplacement(
+                    self.verdict_licence(), verdict)
+                module_licence.ecrire_licence(
+                    licence_texte, self._licence_cfg("chemin"))
+            except (OSError, module_licence.ErreurLicence):
+                pass                        # verdict relu juste après
+        if self.licence_config is not None:
+            licence_presente = self.verdict_licence()["etat"] == "valable"
         champs_rendus = {"fournisseur": fournisseur, "hote": hote,
                          "cle_appli": cle_appli, "moteur_recherche": moteur,
-                         "cle_recherche": cle_recherche}
+                         "cle_recherche": cle_recherche,
+                         "licence_presente": licence_presente}
         self._premier_lancement = (empreinte, champs_rendus)
         self.repondre_sans_masquage(commande, **champs_rendus)
+
+
+    # ── « Donner une licence » (lot 19-3, côté vendeur) ──
+    # Page visible seulement si cle-licence.enc existe ; elle s'ouvre
+    # même sans licence sur ce PC (le vendeur crée la sienne ici).
+    # Mot de passe de la clé demandé une fois par session, gardé en
+    # mémoire seulement. La clé secrète ne ressort jamais : ni
+    # réponse, ni journal, ni erreur (secrets connus = masquage).
+    def _vendeur_chemin(self):
+        return self._licence_cfg("chemin_vendeur") or \
+            module_licence.chemin_cle_vendeur()
+
+    def _registre_chemin(self):
+        return self._licence_cfg("chemin_registre") or \
+            module_licence.chemin_registre()
+
+    def commande_licence_vendeur(self, commande):
+        nom = commande.get("name")
+        visible = os.path.isfile(self._vendeur_chemin())
+        if nom == "licence_vendeur_etat":
+            self.repondre(commande, visible=visible,
+                          deverrouille=self._vendeur is not None)
+            return
+        if not visible:
+            self.repondre(commande, "erreur",
+                          message="La clé de licence est introuvable sur ce PC.")
+            return
+        if not self.authentifie:
+            self.repondre(commande, "erreur", message="non authentifié")
+            return
+        try:
+            if nom == "licence_vendeur_deverrouiller":
+                mot_de_passe = str(commande.get("password") or "")
+                graine = module_licence.dechiffrer_cle_vendeur(
+                    mot_de_passe, self._vendeur_chemin())
+                module_licence.verifier_cle_vendeur(
+                    graine, self._licence_publique())
+                registre = module_licence.lire_registre(
+                    mot_de_passe, self._registre_chemin())
+                self._vendeur = {"graine": graine,
+                                 "mot_de_passe": mot_de_passe,
+                                 "registre": registre}
+                self.repondre(commande, visible=True, deverrouille=True,
+                              registre=registre)
+            elif nom == "licence_vendeur_creer":
+                texte = self._vendeur_creer_licence(
+                    commande.get("nom"), commande.get("numero_pc"),
+                    commande.get("type_licence"))
+                self.repondre(commande, licence=texte,
+                              registre=self._vendeur["registre"])
+            elif nom == "licence_vendeur_registre":
+                self._vendeur_exiger()
+                self.repondre(commande,
+                              registre=self._vendeur["registre"])
+            elif nom == "licence_vendeur_renouveler":
+                texte = self._vendeur_renouveler(commande.get("id"))
+                self.repondre(commande, licence=texte,
+                              registre=self._vendeur["registre"])
+        except module_licence.ErreurLicence as e:
+            self.repondre(commande, "erreur", message=str(e))
+        except Exception:   # noqa : jamais de détail (secret possible)
+            self.repondre(commande, "erreur",
+                          message="La licence n'a pas pu être créée. Réessaie.")
+
+    def _vendeur_exiger(self):
+        if self._vendeur is None:
+            raise module_licence.ErreurLicence(
+                "Ouvre d'abord la page « Donner une licence » "
+                "et écris le mot de passe de ta clé.")
+        return self._vendeur
+
+    def _vendeur_creer_licence(self, nom_personne, numero, type_licence,
+                               debut=None):
+        vendeur = self._vendeur_exiger()
+        nom_personne = str(nom_personne or "").strip()
+        if not nom_personne:
+            raise module_licence.ErreurLicence(
+                "Écris le nom de la personne.")
+        numero = module_licence.valider_numero_pc(numero)
+        type_licence = str(type_licence or "").strip()
+        maintenant = self._licence_maintenant()
+        creation = maintenant.date() if isinstance(maintenant, datetime) \
+            else maintenant
+        texte = module_licence.creer_licence(
+            vendeur["graine"], numero, type_licence,
+            debut=debut, creation=creation)
+        entree = module_licence.entree_registre(
+            nom_personne, numero, type_licence, texte,
+            self._licence_publique(), creation)
+        vendeur["registre"] = [*vendeur["registre"], entree]
+        module_licence.ecrire_registre(
+            vendeur["registre"], vendeur["mot_de_passe"],
+            self._registre_chemin())
+        return texte
+
+    def _vendeur_renouveler(self, identifiant):
+        vendeur = self._vendeur_exiger()
+        entree = next((e for e in vendeur["registre"]
+                       if e.get("id") == identifiant), None)
+        if entree is None:
+            raise module_licence.ErreurLicence(
+                "Cette licence n'est pas dans le registre.")
+        if entree.get("type") == module_licence.TYPE_VIE:
+            raise module_licence.ErreurLicence(
+                "Cette licence est déjà à vie : rien à renouveler.")
+        maintenant = self._licence_maintenant()
+        aujourd_hui = maintenant.date() if isinstance(maintenant, datetime) \
+            else maintenant
+        debut = module_licence.debut_renouvellement(entree, aujourd_hui)
+        return self._vendeur_creer_licence(
+            entree.get("nom"), entree.get("numero"),
+            module_licence.TYPE_ANNUELLE, debut=debut)
 
     def commande_set_model(self, commande):
         if not self.authentifie or self.etat is None:
@@ -2368,6 +2674,12 @@ class Pont:
         résumé maintenant ») ignore l'heure, le jour et l'occupation."""
         if not self.authentifie:
             return False
+        # Lot 19-3 : tâche planifiée refusée sans licence valable,
+        # dite une fois sans répéter chaque jour.
+        if self.refus_licence("travail"):
+            if not force and self.parametres.get("resume_matin", True):
+                self._dire_planifiee_refusee_une_fois(self.verdict_licence())
+            return False
         maintenant = maintenant or bridge_resume.maintenant_local()
         if not force:
             if not self.parametres.get("resume_matin", True):
@@ -2387,6 +2699,9 @@ class Pont:
         """Thread principal : session dédiée, puis tour sans exécution de code."""
         try:
             force, maintenant = charge["force"], charge["maintenant"]
+            if self.refus_licence("travail"):
+                self._dire_planifiee_refusee_une_fois(self.verdict_licence())
+                return
             if not force and not bridge_resume.doit_lancer(self.dossier_app, maintenant):
                 return
             try:
@@ -2435,6 +2750,10 @@ class Pont:
         """Planificateur : indexation au démarrage (1re minute) puis toutes
         les 10 min ; jamais pendant une authentification."""
         if not self.corpus_dossier() or self.corpus_en_cours or self.auth_en_cours:
+            return False
+        # Lot 19-3 : sans licence, pas d'indexation de fond ; licence
+        # finie, lire les documents reste permis, l'index suit.
+        if self.refus_licence("lecture"):
             return False
         if (self.corpus_derniere is not None
                 and time.monotonic() - self.corpus_derniere < self.injection.get(
@@ -4387,7 +4706,10 @@ def main():
         from interpreter import interpreter as interprete
         return interprete
 
-    boucle(lecteur, ecrivain, {"import_interpreter": importer_interpreter})
+    # Lot 19-3 : le pont réel porte toujours la garde licence
+    # (chemins réels, clé publique du dépôt, numéro du PC réel).
+    boucle(lecteur, ecrivain, {"import_interpreter": importer_interpreter,
+                               "licence": {}})
     return 0
 
 

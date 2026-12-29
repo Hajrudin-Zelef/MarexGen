@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import App from './App'
 import { app, surDepotFichiers } from './wails'
@@ -22,7 +22,12 @@ vi.mock('./PremierLancement', () => ({
   ),
 }))
 vi.mock('./wails', () => ({
-  app: { SessionRetenue: vi.fn(), CoffreExiste: vi.fn() },
+  app: { SessionRetenue: vi.fn(), CoffreExiste: vi.fn(), LicenceEtat: vi.fn(async () => ({
+      etat: 'valable', message: '', type: 'vie', creation: '', fin: '',
+      numero: '', identifiant: '', numero_pc: 'GD6K-H9MC-TM5B-D5ZA',
+      jours_restants: 0, avertissement: '', vendeur: false,
+      peut_travailler: true,
+    })), LicenceActiver: vi.fn() },
   souscrire: vi.fn(),
   surDepotFichiers: vi.fn(() => () => undefined),
 }))
@@ -32,6 +37,15 @@ afterEach(() => {
   localStorage.clear()
   vi.resetAllMocks()
   propsChat = undefined
+})
+
+beforeEach(() => {
+  vi.mocked(app.LicenceEtat).mockResolvedValue({
+      etat: 'valable', message: '', type: 'vie', creation: '', fin: '',
+      numero: '', identifiant: '', numero_pc: 'GD6K-H9MC-TM5B-D5ZA',
+      jours_restants: 0, avertissement: '', vendeur: false,
+      peut_travailler: true,
+    })
 })
 
 describe('reprise après actualisation (reste sur la page)', () => {

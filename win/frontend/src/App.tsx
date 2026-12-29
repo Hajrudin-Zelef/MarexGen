@@ -10,7 +10,8 @@ import Login from './Login'
 import PremierLancement from './PremierLancement'
 import Chat from './Chat'
 import type { DepotFichiers, ModeFenetre } from './Chat'
-import { app, souscrire, surDepotFichiers } from './wails'
+import { app, souscrire, surDepotFichiers, type VerdictLicence } from './wails'
+import { EVENEMENT_LICENCE, EcranLicence } from './Licence'
 import { AVIS_SANS_CHEMIN, suivreGlisser, type SuiviGlisser } from './depot'
 import { paletteAmorce, themeAmorce } from './parametres'
 import { RondChargement } from './Chargement'
@@ -47,6 +48,9 @@ export default function App() {
   // fenetre:mode {mode, opacite}. Chat reste monté dans les trois modes :
   // seule la mise en page change. UN seul abonnement ici (EventsOff retire
   // tous les écouteurs d'un nom).
+  // Lot 19-3 : licence relue après connexion ; absente/invalide =
+  // écran licence seulement, finie = Chat en lecture, valable = tout.
+  const [licence, setLicence] = useState<VerdictLicence | null>(null)
   const [modeFenetre, setModeFenetre] = useState<ModeFenetre>('complet')
   const [opacite, setOpacite] = useState(100)
   // Lot 10 : glisser-déposer. UN abonnement pour toute l'app, posé dès le
@@ -155,6 +159,27 @@ export default function App() {
     }
   }, [reprise, connecte])
 
+  useEffect(() => {
+    if (!connecte) {
+      setLicence(null)
+      return
+    }
+    let vivant = true
+    // Relue à chaque activation (Paramètres) et toutes les heures ; un
+    // rappel déjà affiché reste jusqu'à ce qu'on le ferme.
+    const lire = () => void app.LicenceEtat().then((v) => {
+      if (vivant) setLicence((p) => (p && !v.avertissement && p.etat === v.etat && p.fin === v.fin ? p : v))
+    })
+    lire()
+    const minuteur = window.setInterval(lire, 3_600_000)
+    window.addEventListener(EVENEMENT_LICENCE, lire)
+    return () => {
+      vivant = false
+      window.clearInterval(minuteur)
+      window.removeEventListener(EVENEMENT_LICENCE, lire)
+    }
+  }, [connecte])
+
   if (!connecte) {
     if (sansCoffre === null) {
       return (
@@ -187,8 +212,42 @@ export default function App() {
     )
   }
 
+  if (licence === null) {
+    return (
+      <div className="ecran-login mp-theme" data-theme={themeAmorce()} data-palette={paletteAmorce()}>
+        <div className="carte-login">
+          <RondChargement texte="Préparation de MarexGen…" />
+        </div>
+      </div>
+    )
+  }
+  if (licence.etat !== 'valable' && licence.etat !== 'finie') {
+    return <EcranLicence verdict={licence} surVerdict={setLicence} />
+  }
+
+  const finie = licence.etat === 'finie'
+  const bandeau = finie || !!licence.avertissement
   return (
-    <>
+    <div className={bandeau ? 'licence-cadre' : 'licence-cadre sans-bandeau'}>
+      {bandeau && (
+        <div
+          className="licence-bandeau mp-theme"
+          data-theme={themeAmorce()}
+          data-palette={paletteAmorce()}
+          role="status"
+        >
+          <span>
+            {finie
+              ? `${licence.message} SAM ne travaille plus. Nouvelle licence : Paramètres, « Ma licence ».`
+              : licence.avertissement}
+          </span>
+          {!finie && (
+            <button type="button" onClick={() => setLicence({ ...licence, avertissement: '' })}>
+              Fermer
+            </button>
+          )}
+        </div>
+      )}
       {survolDepot && (
         <div className="voile-depot" aria-hidden="true">
           Lâche ici pour joindre
@@ -214,6 +273,6 @@ export default function App() {
           setConnecte(false)
         }}
       />
-    </>
+    </div>
   )
 }

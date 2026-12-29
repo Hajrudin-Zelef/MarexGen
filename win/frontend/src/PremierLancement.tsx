@@ -7,9 +7,10 @@
 // le coffre est créé et la connexion faite, Commencer reste possible
 // (l'échec vient souvent du réseau du moment) et Réessayer relance
 // seulement le test.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { app } from './wails'
+import { app, type VerdictLicence } from './wails'
+import { NumeroPC } from './Licence'
 import logo from './assets/logo-marexgen.png'
 import logoSombre from './assets/logo-marexgen-sombre.png'
 import { paletteAmorce, themeAmorce } from './parametres'
@@ -48,6 +49,14 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
   const [code, setCode] = useState('')
   const [fournisseur, setFournisseur] = useState(FOURNISSEURS_ACTIVATION[0]?.id ?? 'deepseek')
   const [cle, setCle] = useState('')
+  // Lot 19-3 : numéro de ce PC (étape 2, en haut) et licence donnée
+  // à part ; celle du fichier d'activation n'a rien à saisir.
+  const [licenceTexte, setLicenceTexte] = useState('')
+  const sansLicence = useRef(false)
+  const [verdictLicence, setVerdictLicence] = useState<VerdictLicence | null>(null)
+  useEffect(() => {
+    if (etape === 2) void app.LicenceEtat().then(setVerdictLicence)
+  }, [etape])
   const [erreur, setErreur] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   // Coffre déjà créé mais connexion refusée : réessayer ne recrée rien,
@@ -174,8 +183,8 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
       let idFournisseur = fournisseurCree
       if (!cree) {
         const rep = mode === 'fichier'
-          ? await avecDelai(app.PremierLancementActivation(motDePasse, code.trim()))
-          : await avecDelai(app.PremierLancementCle(motDePasse, fournisseur, cle.trim()))
+          ? await avecDelai(app.PremierLancementActivation(motDePasse, code.trim(), licenceTexte.trim()))
+          : await avecDelai(app.PremierLancementCle(motDePasse, fournisseur, cle.trim(), licenceTexte.trim()))
         if (rep?.nom !== 'ok') {
           setErreur(rep?.message?.trim() || 'Activation refusée. Vérifie le fichier et le code.')
           return
@@ -185,10 +194,17 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
         setCree(true)
         setCle('')
         setCode('')
+        sansLicence.current = rep.licence_presente === false
       }
       const auth = await avecDelai(app.Authentifier(motDePasse))
       if (auth?.nom !== 'auth_ok') {
         setErreur(auth?.message?.trim() || 'C’est créé, mais la connexion a échoué. Réessaie.')
+        return
+      }
+      if (sansLicence.current) {
+        // Sans licence, la suite serait refusée : l'écran de licence prend
+        // le relais. La société se remplit ensuite dans Paramètres.
+        onReussite()
         return
       }
       setEtape(3)
@@ -245,6 +261,7 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
 
         {etape === 2 && (
           <form onSubmit={activer}>
+            <NumeroPC verdict={verdictLicence} />
             {mode === 'fichier' ? (
               <>
                 <p className="sous-titre-login">
@@ -268,6 +285,16 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
                   autoCapitalize="characters"
                   value={code}
                   onChange={(e) => setCode(e.target.value)}
+                  disabled={enCours}
+                />
+                <label htmlFor="champ-licence">Licence (si on te l’a donnée à part)</label>
+                <textarea
+                  id="champ-licence"
+                  className="licence-champ"
+                  autoComplete="off"
+                  placeholder="MGX1-…"
+                  value={licenceTexte}
+                  onChange={(e) => setLicenceTexte(e.target.value)}
                   disabled={enCours}
                 />
                 <p className="sous-titre-login">
@@ -298,6 +325,16 @@ export default function PremierLancement({ onReussite }: PremierLancementProps) 
                   autoComplete="off"
                   value={cle}
                   onChange={(e) => setCle(e.target.value)}
+                  disabled={enCours}
+                />
+                <label htmlFor="champ-licence">Ta licence</label>
+                <textarea
+                  id="champ-licence"
+                  className="licence-champ"
+                  autoComplete="off"
+                  placeholder="MGX1-…"
+                  value={licenceTexte}
+                  onChange={(e) => setLicenceTexte(e.target.value)}
                   disabled={enCours}
                 />
               </>

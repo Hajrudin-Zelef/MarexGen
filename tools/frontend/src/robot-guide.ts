@@ -47,7 +47,7 @@ export function guideRobot(situation: SituationRobot): GuideRobot {
     const p = problemes[0]!
     return {
       phrase: p.raison,
-      humeur: 'non',
+      humeur: 'desole',
       role: 'alert',
       action: { genre: 'reessayer', libelle: 'Réessayer', id: p.id },
       problemes,
@@ -56,7 +56,7 @@ export function guideRobot(situation: SituationRobot): GuideRobot {
   if (problemes.length > 1) {
     return {
       phrase: `${problemes.length} outils ont un souci`,
-      humeur: 'non',
+      humeur: 'desole',
       role: 'alert',
       problemes,
     }
@@ -132,7 +132,7 @@ export function guideRobot(situation: SituationRobot): GuideRobot {
 
   // 6. Une partie est là, il en reste.
   return {
-    phrase: "Il en reste à installer : clique sur Tout installer, je m'occupe du reste.",
+    phrase: "Il en reste à installer\u00a0: clique sur Tout installer, je m'occupe du reste.",
     humeur: 'repos',
     role: 'status',
     action: { genre: 'tout-installer', libelle: 'Tout installer' },

@@ -4,7 +4,7 @@ import Parametres from './components/panneaux/Parametres'
 import { PARAMETRES_DEFAUT, type Parametres as ParametresType } from './parametres'
 
 vi.mock('./wails', () => ({
-  app: {
+  app: { LicenceVendeurEtat: async () => ({ visible: false }),
     MoteurStatut: vi.fn(async () => ({})),
     MoteursStatut: vi.fn(async () => ({ etat: {} })),
     ChoisirDossierCorpus: vi.fn(async () => ({})),

@@ -241,6 +241,9 @@ func (a *App) SourisPause(pause bool) {
 
 // SourisMessage : lu par SAM avant son prochain geste, dans le même tour.
 func (a *App) SourisMessage(texte string) {
+	if a.refusLicence("travail") != "" { // lot 19-3 : action SAM
+		return
+	}
 	texte = couper(strings.TrimSpace(texte), maxTexteReponse)
 	s := a.souris
 	if texte == "" || s == nil {

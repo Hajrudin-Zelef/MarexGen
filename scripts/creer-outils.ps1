@@ -51,6 +51,38 @@ function Ok {
     Write-Host "   [ok] $Message" -ForegroundColor Green
 }
 
+# Lot 19-3 : sans la vraie cle publique de licence, construction
+# refusee. Les trois copies (win, tools, src) doivent etre identiques
+# et contenir une cle Ed25519 en base64 (32 octets), pas l'emplacement
+# vide livre A_REMPLACER_PAR_LA_CLE_PUBLIQUE.
+function VerifierClePubliqueLicence {
+    param([string]$RacineProjet)
+    $contenus = @()
+    foreach ($dossier in @("win", "tools", "src")) {
+        $chemin = Join-Path $RacineProjet "$dossier\cle_publique.txt"
+        if (-not (Test-Path $chemin)) {
+            Echec "Cle publique de licence absente ($dossier\cle_publique.txt) : lancez d'abord python scripts\creer-cle-licence.py sur le PC vendeur, puis relancez. Construction refusee."
+        }
+        $contenus += (Get-Content -Raw $chemin).Trim()
+    }
+    if (($contenus[0] -ne $contenus[1]) -or ($contenus[0] -ne $contenus[2])) {
+        Echec "Les trois cle_publique.txt (win, tools, src) different : relancez python scripts\creer-cle-licence.py sur le PC vendeur. Construction refusee."
+    }
+    $valide = $false
+    if ($contenus[0] -ne "A_REMPLACER_PAR_LA_CLE_PUBLIQUE") {
+        try {
+            $valide = ([Convert]::FromBase64String($contenus[0]).Length -eq 32)
+        } catch {
+            $valide = $false
+        }
+    }
+    if (-not $valide) {
+        Echec "Cle publique de licence pas encore creee : lancez d'abord python scripts\creer-cle-licence.py sur le PC vendeur, puis relancez. Construction refusee."
+    }
+    Ok "Cle publique de licence en place (win, tools, src identiques)."
+}
+
+
 function Exec {
     param([string]$Nom, [scriptblock]$Action)
     & $Action
@@ -68,6 +100,7 @@ function TailleLisible {
 
 # -- etape 0 : chemins ---------------------------------------------------------
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+VerifierClePubliqueLicence $Racine
 $DossierTools = Join-Path $Racine "tools"
 $CheminCatalogue = Join-Path $DossierTools "outils.json"
 $DossierInstallation = Join-Path $Racine "Installation"

@@ -163,6 +163,43 @@ export interface ResultatActivationChoisir {
 // fournisseur = celui à tester à l'étape « C'est prêt ».
 export interface ReponsePremierLancement extends Reponse {
   fournisseur?: string
+  licence_presente?: boolean
+}
+
+// Lot 19-3 : licence obligatoire. etat : valable / finie / absente /
+// invalide / autre_pc / date_fausse / numero_introuvable.
+export interface VerdictLicence {
+  etat: string
+  message: string
+  type: string
+  creation: string
+  fin: string
+  numero: string
+  identifiant: string
+  numero_pc: string
+  jours_restants: number
+  avertissement: string
+  vendeur: boolean
+  peut_travailler: boolean
+}
+
+export interface EntreeRegistreLicence {
+  id: string
+  nom: string
+  numero: string
+  type: string
+  date: string
+  fin: string
+}
+
+// « Donner une licence » (vendeur) : la clé secrète et son mot de
+// passe ne reviennent jamais à l'écran.
+export interface ResultatVendeurLicence {
+  visible?: boolean
+  deverrouille?: boolean
+  licence?: string
+  registre?: EntreeRegistreLicence[]
+  erreur?: string
 }
 
 // ClesCoffre : les 3 volets du setup (Task 4) — chaînes vides = volet passé.
@@ -285,10 +322,18 @@ interface AppWails {
   // Lot 19-1 : préparer une activation (Paramètres), la choisir et
   // l'appliquer au premier lancement, ou partir d'une clé propre.
   // Un seul mot de passe : il sert aussi de mot de passe d'application.
-  ActivationPreparer(nom: string, fournisseur: string, cle: string, moteurRecherche: string, cleRecherche: string): Promise<ResultatActivationPreparer>
+  ActivationPreparer(nom: string, fournisseur: string, cle: string, moteurRecherche: string, cleRecherche: string, numeroPC: string, typeLicence: string): Promise<ResultatActivationPreparer>
   ActivationChoisir(): Promise<ResultatActivationChoisir>
-  PremierLancementActivation(motDePasse: string, code: string): Promise<ReponsePremierLancement>
-  PremierLancementCle(motDePasse: string, fournisseur: string, cle: string): Promise<ReponsePremierLancement>
+  PremierLancementActivation(motDePasse: string, code: string, licence: string): Promise<ReponsePremierLancement>
+  PremierLancementCle(motDePasse: string, fournisseur: string, cle: string, licence: string): Promise<ReponsePremierLancement>
+  // Lot 19-3 : licence, Ma licence, Donner une licence.
+  LicenceEtat(): Promise<VerdictLicence>
+  LicenceActiver(texte: string): Promise<VerdictLicence>
+  LicenceVendeurEtat(): Promise<ResultatVendeurLicence>
+  LicenceVendeurDeverrouiller(motDePasse: string): Promise<ResultatVendeurLicence>
+  LicenceVendeurCreer(nom: string, numeroPC: string, typeLicence: string): Promise<ResultatVendeurLicence>
+  LicenceVendeurRegistre(): Promise<ResultatVendeurLicence>
+  LicenceVendeurRenouveler(id: string): Promise<ResultatVendeurLicence>
   ListerNavigateurs(): Promise<void>
   BrowseStatut(): Promise<void>
   SessionRetenue(): Promise<boolean>
@@ -595,9 +640,9 @@ export const app: AppWails = {
   CoffreExiste: () => bindings().CoffreExiste(),
   // Lot 19-1 : hors Wails ou binding absent, erreur claire plutôt
   // qu'un rejet — les écrans affichent le message tel quel.
-  ActivationPreparer: async (nom, fournisseur, cle, moteurRecherche, cleRecherche) => {
+  ActivationPreparer: async (nom, fournisseur, cle, moteurRecherche, cleRecherche, numeroPC, typeLicence) => {
     try {
-      return (await bindings().ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRecherche)) ?? {}
+      return (await bindings().ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRecherche, numeroPC ?? '', typeLicence ?? '')) ?? {}
     } catch {
       return { erreur: "Création impossible : l'application ne répond pas." }
     }
@@ -609,18 +654,79 @@ export const app: AppWails = {
       return { erreur: "Choix du fichier impossible : l'application ne répond pas." }
     }
   },
-  PremierLancementActivation: async (motDePasse, code) => {
+  PremierLancementActivation: async (motDePasse, code, licence) => {
     try {
-      return (await bindings().PremierLancementActivation(motDePasse, code)) ?? { nom: 'erreur' }
+      return (await bindings().PremierLancementActivation(motDePasse, code, licence ?? '')) ?? { nom: 'erreur' }
     } catch {
       return { nom: 'erreur', message: "Activation impossible : l'application ne répond pas." }
     }
   },
-  PremierLancementCle: async (motDePasse, fournisseur, cle) => {
+  PremierLancementCle: async (motDePasse, fournisseur, cle, licence) => {
     try {
-      return (await bindings().PremierLancementCle(motDePasse, fournisseur, cle)) ?? { nom: 'erreur' }
+      return (await bindings().PremierLancementCle(motDePasse, fournisseur, cle, licence ?? '')) ?? { nom: 'erreur' }
     } catch {
       return { nom: 'erreur', message: "Création impossible : l'application ne répond pas." }
+    }
+  },
+  // Lot 19-3 : hors Wails ou binding absent, verdict prudent —
+  // jamais un faux « valable » fabriqué par l'écran.
+  LicenceEtat: async () => {
+    try {
+      return await bindings().LicenceEtat()
+    } catch {
+      return {
+        etat: 'invalide', message: "Cette licence n'est pas valable. Demande-en une autre.",
+        type: '', creation: '', fin: '', numero: '', identifiant: '',
+        numero_pc: '', jours_restants: 0, avertissement: '',
+        vendeur: false, peut_travailler: false,
+      }
+    }
+  },
+  LicenceActiver: async (texte) => {
+    try {
+      return await bindings().LicenceActiver(texte)
+    } catch {
+      return {
+        etat: 'invalide', message: "Cette licence n'est pas valable. Demande-en une autre.",
+        type: '', creation: '', fin: '', numero: '', identifiant: '',
+        numero_pc: '', jours_restants: 0, avertissement: '',
+        vendeur: false, peut_travailler: false,
+      }
+    }
+  },
+  LicenceVendeurEtat: async () => {
+    try {
+      return (await bindings().LicenceVendeurEtat()) ?? { visible: false }
+    } catch {
+      return { visible: false }
+    }
+  },
+  LicenceVendeurDeverrouiller: async (motDePasse) => {
+    try {
+      return (await bindings().LicenceVendeurDeverrouiller(motDePasse)) ?? {}
+    } catch {
+      return { erreur: "L'application ne répond pas." }
+    }
+  },
+  LicenceVendeurCreer: async (nom, numeroPC, typeLicence) => {
+    try {
+      return (await bindings().LicenceVendeurCreer(nom, numeroPC, typeLicence)) ?? {}
+    } catch {
+      return { erreur: "L'application ne répond pas." }
+    }
+  },
+  LicenceVendeurRegistre: async () => {
+    try {
+      return (await bindings().LicenceVendeurRegistre()) ?? {}
+    } catch {
+      return { erreur: "L'application ne répond pas." }
+    }
+  },
+  LicenceVendeurRenouveler: async (id) => {
+    try {
+      return (await bindings().LicenceVendeurRenouveler(id)) ?? {}
+    } catch {
+      return { erreur: "L'application ne répond pas." }
     }
   },
   ListerNavigateurs: () => bindings().ListerNavigateurs(),

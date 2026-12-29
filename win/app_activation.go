@@ -139,7 +139,7 @@ func nomActivationAssaini(nom string) string {
 // activation_creer au pont, puis écriture du fichier décodé (0600). Le
 // retour ne porte que le code à transmettre autrement et le nom du
 // fichier — jamais la clé, jamais le contenu.
-func (a *App) ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRecherche string) map[string]any {
+func (a *App) ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRecherche, numeroPC, typeLicence string) map[string]any {
 	if a.dialogueEnregistrement == nil {
 		return map[string]any{"erreur": "dialogue d'enregistrement indisponible"}
 	}
@@ -162,6 +162,9 @@ func (a *App) ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRech
 		"cle":              cle,
 		"moteur_recherche": moteurRecherche,
 		"cle_recherche":    cleRecherche,
+		// Lot 19-3 : numéro du PC + type → licence dans le fichier.
+		"numero_pc":    numeroPC,
+		"type_licence": typeLicence,
 	})
 	if rep == nil {
 		return map[string]any{"erreur": "le pont ne répond pas encore (démarrage en cours ?)"}
@@ -233,7 +236,7 @@ func (a *App) ActivationChoisir() map[string]any {
 // ActivationChoisir + code reçu → commande premier_lancement (mode
 // activation) au pont, qui crée le coffre. Le contenu part en base64 par
 // le canal IPC ; l'appli ne l'envoie nulle part ailleurs.
-func (a *App) PremierLancementActivation(motDePasse, code string) map[string]any {
+func (a *App) PremierLancementActivation(motDePasse, code, licence string) map[string]any {
 	a.mu.Lock()
 	chemin := a.cheminActivation
 	a.mu.Unlock()
@@ -251,6 +254,7 @@ func (a *App) PremierLancementActivation(motDePasse, code string) map[string]any
 		"mode":     "activation",
 		"contenu":  base64.StdEncoding.EncodeToString(contenu),
 		"code":     code,
+		"licence":  licence,
 	}, "", code)
 	if rep["nom"] == "ok" {
 		// Fichier consommé : un second premier lancement repart d'un choix.
@@ -284,13 +288,14 @@ func lireActivation(chemin string) ([]byte, string) {
 
 // PremierLancementCle (« J'ai ma propre clé ») : mot de passe choisi +
 // fournisseur + une seule clé → commande premier_lancement (mode cle).
-func (a *App) PremierLancementCle(motDePasse, fournisseur, cle string) map[string]any {
+func (a *App) PremierLancementCle(motDePasse, fournisseur, cle, licence string) map[string]any {
 	return a.premierLancement(map[string]any{
 		"name":        "premier_lancement",
 		"password":    motDePasse,
 		"mode":        "cle",
 		"fournisseur": fournisseur,
 		"cle":         cle,
+		"licence":     licence,
 	}, fournisseur, cle)
 }
 
@@ -340,5 +345,7 @@ func (a *App) premierLancement(cmd map[string]any, fournisseurSaisi, secretSaisi
 				"message": "le coffre est créé, mais la clé de recherche n'a pas pu être enregistrée sur ce PC"}
 		}
 	}
-	return map[string]any{"nom": "ok", "fournisseur": fournisseur}
+	licencePresente, _ := rep["licence_presente"].(bool)
+	return map[string]any{"nom": "ok", "fournisseur": fournisseur,
+		"licence_presente": licencePresente}
 }

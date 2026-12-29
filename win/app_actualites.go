@@ -530,6 +530,10 @@ func splitCellules(ligne string) []string {
 // à l'écran), garde le résultat ; déjà traduit = aucun appel. Échec ou
 // Arrêter : les morceaux faits sont gardés, l'original reste là.
 func (a *App) ActualitesTraduire(id string) actualites.ArticleLecture {
+	if refus := a.refusLicence("travail"); refus != "" { // appel modèle
+		return actualites.ArticleLecture{ID: id, Statut: "non-disponible",
+			Message: refus, Blocs: []actualites.BlocLecture{}}
+	}
 	if a.coffreVerrouille() {
 		return actualites.ArticleLecture{ID: id, Statut: "non-disponible",
 			Message: "Ce site ne permet pas la lecture ici.", Blocs: []actualites.BlocLecture{}}

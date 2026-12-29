@@ -457,3 +457,26 @@ button.monpc-b.danger:hover:not(:disabled) {
     padding: 18px 16px 40px;
   }
 }
+
+/* Lot 19-3 : « ffmpeg » ne touche plus la pastille « Non installé ». */
+.carte-outil h3 {
+  padding-right: 6px;
+}
+.carte-outil .monpc-pill {
+  flex: none;
+  margin-left: 8px;
+}
+
+/* Lot 19-3 : carte licence (même licence que MarexGen). */
+.licence-tools label {
+  display: block;
+  margin-top: 10px;
+}
+.licence-champ-tools {
+  width: 100%;
+  min-height: 72px;
+  resize: vertical;
+}
+.numero-pc-tools strong {
+  letter-spacing: 1px;
+}

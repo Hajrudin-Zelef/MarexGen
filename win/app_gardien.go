@@ -128,6 +128,11 @@ func (a *App) GardienChercher() gardien.Etat {
 
 // GardienAppliquer : clic « Appliquer ». Identifiants seulement.
 func (a *App) GardienAppliquer(panneID, reparationID string) gardien.ResultatReparation {
+	if refus := a.refusLicence("travail"); refus != "" { // lot 19-3 : action
+		return gardien.ResultatReparation{
+			Resultat: gardien.ResultatRienFait, Message: refus,
+			Etat: a.GardienEtat()}
+	}
 	if a.coffreVerrouille() {
 		return gardien.ResultatReparation{
 			Resultat: gardien.ResultatRienFait,

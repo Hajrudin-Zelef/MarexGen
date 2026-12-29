@@ -15,7 +15,7 @@ import {
   type Resultat,
   type VueOutil,
 } from './outils'
-import { pont } from './wails'
+import { pont, type VerdictLicence } from './wails'
 import { Fond, Ondes, Robot, RondEtat, eclats, effetsCoupes, useCascade, useEffetsMonPC } from './repris'
 import { guideRobot, type GuideRobot } from './robot-guide'
 import { libelleEtape, pourcentConnu, progressionGenerale, resumeTout, type ResumeTout } from './progression'
@@ -53,6 +53,26 @@ export default function App() {
   const [journal, setJournal] = useState<string[]>([])
   const [licences, setLicences] = useState<LicenceOutil[]>([])
   const [liaison, setLiaison] = useState<'' | 'attente' | 'non'>('')
+  // Lot 19-3 : licence relue régulièrement — dès qu'elle arrive de
+  // MarexGen, Tools la voit sans être relancé.
+  const [licence, setLicence] = useState<VerdictLicence | null>(null)
+  const [licenceTexte, setLicenceTexte] = useState('')
+  const [licenceMessage, setLicenceMessage] = useState('')
+  const [numeroCopie, setNumeroCopie] = useState(false)
+  useEffect(() => {
+    let vivant = true
+    const lire = async () => {
+      const v = await pont.licenceEtat()
+      if (vivant) setLicence(v)
+    }
+    void lire()
+    const minuteur = window.setInterval(() => void lire(), 2000)
+    return () => {
+      vivant = false
+      window.clearInterval(minuteur)
+    }
+  }, [])
+  const licenceBloque = licence !== null && licence.etat !== 'valable'
   const vuesRef = useRef<VueOutil[]>([])
   vuesRef.current = vues
   const racine = useRef<HTMLDivElement | null>(null)
@@ -216,12 +236,23 @@ export default function App() {
   const browseARelier = vues.some((v) => v.id === 'browse' && v.etat === 'a-relier')
   const enCoursId =
     vues.find((v) => enCours[v.id])?.id ?? (lot ? lot.ids[Math.min(lot.finis, lot.ids.length - 1)] : null)
-  const guide = guideRobot({
+  const guideNormal = guideRobot({
     vues,
     enCoursId: enCoursId ?? null,
     etape: enCoursId ? progressions[enCoursId]?.etape : undefined,
     problemesFermes,
   })
+  const guide: GuideRobot =
+    licence && licence.etat !== 'valable' && licence.etat !== 'finie'
+      ? {
+          phrase: "Active d'abord MarexGen, je continue tout seul après.",
+          humeur: 'desole',
+          role: 'alert',
+          problemes: [],
+        }
+      : licence?.etat === 'finie'
+        ? { phrase: licence.message, humeur: 'desole', role: 'alert', problemes: [] }
+        : guideNormal
   const noms = Object.fromEntries(vues.map((v) => [v.id, v.nom]))
   const generale = lot
     ? progressionGenerale(lot.ids, noms, lot.finis, progressions[lot.ids[lot.finis] ?? ''] ?? null)
@@ -239,7 +270,7 @@ export default function App() {
 
   const titres: Record<Page, string> = {
     outils: 'Outils de MarexGen',
-    licences: 'Licences',
+    licences: 'Licences des programmes',
     browse: 'Relier Browse à ton navigateur',
   }
 
@@ -253,7 +284,7 @@ export default function App() {
             <button
               className="monpc-b monpc-fort"
               onClick={() => void tout()}
-              disabled={unEnCours || restantes === 0}
+              disabled={unEnCours || restantes === 0 || licenceBloque}
             >
               {restantes === 0 && !browseARelier && vues.length > 0
                 ? 'Tout est installé'
@@ -279,13 +310,13 @@ export default function App() {
               </p>
               <ol className="etapes">
                 <li>
-                  Clique sur <strong>Relier mon navigateur</strong> : la page de
+                  Clique sur <strong>Relier mon navigateur</strong>&nbsp;: la page de
                   l'extension s'ouvre.
                 </li>
                 <li>
                   Dans cette page, clique sur <strong>Ajouter</strong>, puis accepte.
                 </li>
-                <li>Attends quelques secondes : cette page se ferme toute seule quand c'est relié.</li>
+                <li>Attends quelques secondes&nbsp;: cette page se ferme toute seule quand c'est relié.</li>
               </ol>
               {liaison === 'attente' && (
                 <p className="message" role="status">J'attends ton navigateur…</p>
@@ -322,11 +353,59 @@ export default function App() {
         {page === 'outils' && (
           <>
             <p className="outils-intro monpc-sous-titre">
-              Ces petits programmes aident MarexGen au quotidien : écouter ta
+              Ces petits programmes aident MarexGen au quotidien&nbsp;: écouter ta
               voix, lire tes vidéos, agir dans ton navigateur. Tout est dans ce
-              fichier. Internet sert seulement à deux choses : la voix de Hex
+              fichier. Internet sert seulement à deux choses&nbsp;: la voix de Hex
               et l'extension de Browse.
             </p>
+
+            {licenceBloque && licence && (
+              <section className="monpc-carte carte-texte monpc-lueur licence-tools">
+                <p className="outils-intro">
+                  {licence.etat === 'finie'
+                    ? licence.message
+                    : "Active d'abord MarexGen, je continue tout seul après."}
+                </p>
+                <p className="numero-pc-tools">
+                  Numéro de ce PC&nbsp;: <strong>{licence.numero_pc}</strong>{' '}
+                  <button
+                    className="monpc-b"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(licence.numero_pc).then(() => {
+                        setNumeroCopie(true)
+                        window.setTimeout(() => setNumeroCopie(false), 2000)
+                      })
+                    }}
+                  >
+                    {numeroCopie ? 'Copié' : 'Copier'}
+                  </button>
+                </p>
+                <label>
+                  Ta licence
+                  <textarea
+                    className="monpc-champ licence-champ-tools"
+                    value={licenceTexte}
+                    onChange={(e) => setLicenceTexte(e.target.value)}
+                    placeholder="MGX1-…"
+                    autoComplete="off"
+                  />
+                </label>
+                {licenceMessage && <p className="message">{licenceMessage}</p>}
+                <div className="monpc-actions">
+                  <button
+                    className="monpc-b monpc-fort"
+                    onClick={async () => {
+                      const v = await pont.licenceActiver(licenceTexte)
+                      setLicence(v)
+                      setLicenceMessage(v.etat === 'valable' ? '' : v.message)
+                      if (v.etat === 'valable') setLicenceTexte('')
+                    }}
+                  >
+                    Activer
+                  </button>
+                </div>
+              </section>
+            )}
 
             <RobotGuide
               guide={guide}
@@ -375,6 +454,7 @@ export default function App() {
                       enCours={!!enCours[vue.id]}
                       fini={!!finis[vue.id]}
                       confirmation={confirmation === vue.id}
+                      licenceBloque={licenceBloque}
                       onInstaller={() => void installer(vue.id).then(ouvrirGuide)}
                       onOuvrirDossier={async () => {
                         const resultat = await pont.ouvrirDossier(vue.id)
@@ -401,7 +481,7 @@ export default function App() {
                 {journalOuvert ? 'Masquer les détails' : 'Détails'}
               </button>
               <button className="monpc-lien" onClick={() => void ouvrirLicences()}>
-                Licences
+                Licences des programmes
               </button>
             </footer>
             {journalOuvert && (
@@ -465,7 +545,7 @@ function RobotGuide({
       <Robot humeur={guide.humeur} />
       <div className="robot-bulle" key={guide.phrase} role={guide.role}>
         <div>
-          {guide.phrase.split(' ').map((mot, i) => (
+          {guide.phrase.replace(/ :/g, '\u00a0:').split(' ').map((mot, i) => (
             <span key={i} style={{ '--m': i } as CSSProperties}>
               {mot}{' '}
             </span>
@@ -517,6 +597,7 @@ interface ProprietesCarte {
   enCours: boolean
   fini: boolean
   confirmation: boolean
+  licenceBloque: boolean
   onInstaller: () => void
   onOuvrirDossier: () => void
   onDemanderSuppression: () => void
@@ -552,7 +633,7 @@ function Carte(p: ProprietesCarte) {
       {remarque && <p className="remarque">{remarque}</p>}
       {vue.etat === 'probleme' && vue.raison && <p className="raison">{vue.raison}</p>}
       {vue.etat === 'deja-sur-pc' && (
-        <p className="message">Il est déjà sur ce PC : je n'y touche pas.</p>
+        <p className="message">Il est déjà sur ce PC&nbsp;: je n'y touche pas.</p>
       )}
       {p.message && <p className="message">{p.message}</p>}
       {(p.enCours || p.fini) && (
@@ -591,12 +672,12 @@ function Carte(p: ProprietesCarte) {
       ) : (
         <div className="actions">
           {!pret && vue.etat !== 'a-relier' && (
-            <button className="monpc-b monpc-fort" onClick={p.onInstaller} disabled={p.enCours}>
+            <button className="monpc-b monpc-fort" onClick={p.onInstaller} disabled={p.enCours || p.licenceBloque}>
               {vue.etat !== 'probleme' ? 'Installer' : vue.chemin ? 'Réinstaller' : 'Réessayer'}
             </button>
           )}
           {vue.etat === 'a-relier' && (
-            <button className="monpc-b monpc-fort" onClick={p.onGuideBrowse}>
+            <button className="monpc-b monpc-fort" onClick={p.onGuideBrowse} disabled={p.licenceBloque}>
               Terminer la liaison
             </button>
           )}
@@ -611,7 +692,7 @@ function Carte(p: ProprietesCarte) {
             </button>
           )}
           {!pret && (
-            <button className="monpc-lien" onClick={p.onUtiliserMaCopie} disabled={p.enCours}>
+            <button className="monpc-lien" onClick={p.onUtiliserMaCopie} disabled={p.enCours || p.licenceBloque}>
               Utiliser ma copie…
             </button>
           )}
@@ -646,7 +727,8 @@ function PageLicences({ licences }: { licences: LicenceOutil[] }) {
     <>
       <p className="outils-intro monpc-sous-titre">
         Ces 9 programmes sont faits par d'autres équipes. Voici ce que leur
-        licence te permet.
+        licence te permet. MarexGen ne met aucune condition sur VLC, Filee
+        et les autres programmes&nbsp;: leur licence est la leur.
       </p>
       <input
         className="monpc-champ licences-recherche"
@@ -671,7 +753,7 @@ function PageLicences({ licences }: { licences: LicenceOutil[] }) {
               </div>
               {licence.enClair && (
                 <p className="en-clair">
-                  <strong>En clair :</strong> {licence.enClair}
+                  <strong>En clair&nbsp;:</strong> {licence.enClair}
                 </p>
               )}
               <p className="seul-officiel">Seul le texte officiel compte.</p>

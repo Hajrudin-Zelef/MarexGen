@@ -32,6 +32,38 @@ function Echec {
 function Etape { param([string]$Message) Write-Host ""; Write-Host "== $Message" -ForegroundColor Cyan }
 function Ok { param([string]$Message) Write-Host "   [ok] $Message" -ForegroundColor Green }
 
+# Lot 19-3 : sans la vraie cle publique de licence, construction
+# refusee. Les trois copies (win, tools, src) doivent etre identiques
+# et contenir une cle Ed25519 en base64 (32 octets), pas l'emplacement
+# vide livre A_REMPLACER_PAR_LA_CLE_PUBLIQUE.
+function VerifierClePubliqueLicence {
+    param([string]$RacineProjet)
+    $contenus = @()
+    foreach ($dossier in @("win", "tools", "src")) {
+        $chemin = Join-Path $RacineProjet "$dossier\cle_publique.txt"
+        if (-not (Test-Path $chemin)) {
+            Echec "Cle publique de licence absente ($dossier\cle_publique.txt) : lancez d'abord python scripts\creer-cle-licence.py sur le PC vendeur, puis relancez. Construction refusee."
+        }
+        $contenus += (Get-Content -Raw $chemin).Trim()
+    }
+    if (($contenus[0] -ne $contenus[1]) -or ($contenus[0] -ne $contenus[2])) {
+        Echec "Les trois cle_publique.txt (win, tools, src) different : relancez python scripts\creer-cle-licence.py sur le PC vendeur. Construction refusee."
+    }
+    $valide = $false
+    if ($contenus[0] -ne "A_REMPLACER_PAR_LA_CLE_PUBLIQUE") {
+        try {
+            $valide = ([Convert]::FromBase64String($contenus[0]).Length -eq 32)
+        } catch {
+            $valide = $false
+        }
+    }
+    if (-not $valide) {
+        Echec "Cle publique de licence pas encore creee : lancez d'abord python scripts\creer-cle-licence.py sur le PC vendeur, puis relancez. Construction refusee."
+    }
+    Ok "Cle publique de licence en place (win, tools, src identiques)."
+}
+
+
 # Lance un script du depot dans son propre PowerShell ; arret si echec.
 function LancerScript {
     param([string]$Nom, [string]$Chemin)
@@ -48,7 +80,8 @@ function LancerScript {
 function ControlePaquet {
     param([string]$Dossier, [string]$NomPython)
     $interditsPartout = @("coffre.enc", "parametres.json", "securite.json",
-                          "prompt_systeme.txt", "memoire.txt")
+                          "prompt_systeme.txt", "memoire.txt",
+                          "cle-licence.enc", "registre.enc", "licence.json")
     $prefixesTiers = @("$NomPython\Lib\site-packages\", "ms-playwright\")
     $trouves = @()
     Get-ChildItem -Path $Dossier -Recurse -Force | ForEach-Object {
@@ -78,7 +111,7 @@ function ControlePaquet {
         Echec "controle du paquet refuse avant Inno : $($trouves.Count) element(s) interdit(s) ci-dessus."
     }
     foreach ($requis in @("MarexGen.exe", "agent_chat.py", "navigateur.py",
-                         "src\bridge.py", ".agent\skills",
+                         "src\bridge.py", "src\cle_publique.txt", ".agent\skills",
                          "$NomPython\python.exe", "ms-playwright")) {
         if (-not (Test-Path (Join-Path $Dossier $requis))) {
             Echec "controle du paquet refuse avant Inno : $requis manquant dans $Dossier."
@@ -99,6 +132,7 @@ function SignatureMicrosoftValide {
 
 # -- etape 0 : chemins -----------------------------------------------------------
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+VerifierClePubliqueLicence $Racine
 Set-Location $Racine
 $Portable = Join-Path $Racine "MarexGen-portable"
 $Installation = Join-Path $Racine "Installation"

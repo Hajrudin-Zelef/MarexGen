@@ -10,7 +10,8 @@ import corps from '../assets/robot-corps.webp'
 import tete from '../assets/robot-tete.webp'
 import './robot.css'
 
-export type HumeurRobot = 'repos' | 'cache' | 'travaille' | 'non'
+// Lot 19-3 : 'desole' pour un problème (il souriait, pouce levé).
+export type HumeurRobot = 'repos' | 'cache' | 'travaille' | 'non' | 'desole'
 
 export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRobot; surClic?: () => void }) {
   const dessin = useRef<SVGSVGElement | null>(null)

@@ -185,6 +185,24 @@ _RE_OUTILS_INTERDIT = re.compile(
     r"outils\.json\b|marexgen[-_ ]?tools\b", re.IGNORECASE)
 
 
+# Lot 19-3 : licence — aucune lecture légitime pour SAM (la clé
+# secrète, la licence rangée, la clé publique installée, le dossier
+# vendeur et le script sont réservés à l'appli). Le refus dur vient
+# des motifs protégés (bridge_securite, Godmode compris) ; le verdict
+# écriture ouvre en plus le volet si une forme échappait au motif.
+_RE_LICENCE = re.compile(
+    r"cle-licence\.enc|licence\.json|cle_publique\.txt"
+    r"|marexgen[-_]licences|creer[-_]cle[-_]licence|registre\.enc"
+    r"|licence_vendeur|licence\.py\b|creer_licence|ecrire_licence"
+    r"|dechiffrer_cle_vendeur|import\s+licence\b|from\s+licence\b"
+    r"|mgx1-",
+    re.IGNORECASE)
+
+
+def _verdict_licence(texte):
+    return True if _RE_LICENCE.search(texte) else None
+
+
 def _verdict_outils(texte):
     if _RE_OUTILS_INTERDIT.search(texte):
         return True
@@ -1294,7 +1312,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte), _verdict_licence(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

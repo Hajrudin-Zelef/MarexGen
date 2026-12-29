@@ -117,7 +117,7 @@ def _enregistrer_secrets(code, cle, cle_recherche):
 
 
 def creer_activation(nom, fournisseur, cle, moteur_recherche="",
-                     cle_recherche="", maintenant=None):
+                     cle_recherche="", maintenant=None, licence_texte=""):
     """(code affiché « XXXX-XXXX-XXXX », contenu chiffré du fichier).
 
     Le code n'existe qu'ici et dans la réponse à l'appli : jamais écrit
@@ -128,6 +128,7 @@ def creer_activation(nom, fournisseur, cle, moteur_recherche="",
     fournisseur, cle, moteur, cle_recherche = valider_choix(
         fournisseur, cle, moteur_recherche, cle_recherche)
     code = generer_code()
+    licence_texte = _texte(licence_texte, 512)
     contenu = {
         "version": VERSION,
         "nom": nom,
@@ -137,6 +138,11 @@ def creer_activation(nom, fournisseur, cle, moteur_recherche="",
         "cle_recherche": cle_recherche,
         "date": _maintenant(maintenant).isoformat(),
     }
+    # Lot 19-3 : la licence du PC destinataire voyage dans le fichier
+    # (un fichier et un code). Absente : ancien comportement, l'écran
+    # demande alors la licence à part.
+    if licence_texte:
+        contenu["licence"] = licence_texte
     _enregistrer_secrets(code, cle, cle_recherche)
     return formater_code(code), chiffrer_coffre(contenu, code)
 
@@ -188,6 +194,8 @@ def lire_activation(contenu, code, maintenant=None):
     _enregistrer_secrets(code, cle, cle_recherche)
     return {
         "version": VERSION,
+        # Lot 19-3 : "" pour les anciens fichiers, sans licence.
+        "licence": _texte(donnees.get("licence"), 512),
         "nom": nom,
         "fournisseur": fournisseur,
         "cle": cle,

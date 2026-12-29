@@ -16,6 +16,7 @@ import ParametresAlertes from './ParametresAlertes'
 import ParametresFournisseurs from './ParametresFournisseurs'
 import ParametresDocuments from './ParametresDocuments'
 import ParametresOutils from './ParametresOutils'
+import { DonnerLicence, MaLicence } from '../../Licence'
 import type { Fichier } from '../../pieces'
 import './parametres.css'
 
@@ -59,7 +60,10 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'remote', nom: 'Remote' },
   { id: 'documents', nom: 'Documents' },
   { id: 'outils', nom: 'Outils' },
+  { id: 'licence', nom: 'Ma licence' },
 ]
+// Lot 19-3 : « Donner une licence » n'apparaît que si la clé secrète
+// du vendeur est sur ce PC (réponse du pont, jamais devinée ici).
 
 function Note({ children }: { children: string }) {
   return <p className="parametres-note">{children}</p>
@@ -278,6 +282,13 @@ function SamParle({
 export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument }: ParametresProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, section, '.nav-glisse')
+  const [vendeurVisible, setVendeurVisible] = useState(false)
+  useEffect(() => {
+    void app.LicenceVendeurEtat().then((r) => setVendeurVisible(Boolean(r.visible)))
+  }, [])
+  const sections = vendeurVisible
+    ? [...SECTIONS, { id: 'donner-licence' as SectionParametres, nom: 'Donner une licence' }]
+    : SECTIONS
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -289,7 +300,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
   return (
     <div className="parametres-corps">
       <nav ref={menu} className="parametres-nav" aria-label="Sections des paramètres">
-        {SECTIONS.map((s) => (
+        {sections.map((s) => (
           <button
             key={s.id}
             type="button"
@@ -914,6 +925,18 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         )}
 
         {section === 'outils' && <ParametresOutils />}
+
+        {section === 'licence' && (
+          <section>
+            <MaLicence />
+          </section>
+        )}
+
+        {section === 'donner-licence' && vendeurVisible && (
+          <section>
+            <DonnerLicence />
+          </section>
+        )}
 
         {section === 'connecteurs' && (
           <section>

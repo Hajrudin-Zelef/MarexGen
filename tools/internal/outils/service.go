@@ -68,6 +68,10 @@ type Service struct {
 	// contrôle du programme).
 	Progression func(id string, pourcent int, etape string)
 	Maintenant  func() time.Time
+	// Lot 19-3 : licence. RefusLicence rend le message de refus
+	// ("" = permis), relu à chaque installation — dès que la licence
+	// arrive de MarexGen, Tools la voit sans être relancé.
+	RefusLicence func() string
 
 	etatMu sync.Mutex // une seule écriture de l'état à la fois
 }
@@ -204,6 +208,15 @@ type Resultat struct {
 // renommage, contrôle du programme, état. Un arrêt au milieu ne laisse
 // jamais un outil à moitié installé.
 func (s *Service) Installer(id string) Resultat {
+	// Lot 19-3 : sans licence valable, installer est refusé côté Go,
+	// pas seulement caché à l'écran. Licence finie : même refus ;
+	// ouvrir le dossier et supprimer restent possibles.
+	if s.RefusLicence != nil {
+		if refus := s.RefusLicence(); refus != "" {
+			s.progression(id, PourcentInconnu, "")
+			return Resultat{ID: id, Etat: EtatProbleme, Message: refus}
+		}
+	}
 	resultat := s.installer(id)
 	if resultat.Etat == EtatProbleme {
 		// Plus rien en cours : l'écran enlève la barre, le message dit le souci.
@@ -459,6 +472,9 @@ func (s *Service) installerBrowse(o Outil, entree EntreeIndex) Resultat {
 // personne l'ajoute (3 minutes au plus). La commande officielle rend 0
 // seulement quand le navigateur est relié. Sa sortie n'est jamais gardée.
 func (s *Service) Relier(id string) bool {
+	if s.RefusLicence != nil && s.RefusLicence() != "" {
+		return false
+	}
 	chemin := mustEtat(s).Outils[id].Chemin
 	o, ok := Trouver(s.Catalogue, id)
 	if !ok || s.Lanceur == nil || !programmeValide(chemin, o.Programme) {
@@ -682,6 +698,11 @@ func lireListe(dossier string) map[string]bool {
 // UtiliserCopie enregistre une copie déjà présente, choisie par la
 // personne. Vérifiée, jamais déplacée, jamais supprimée par nous.
 func (s *Service) UtiliserCopie(id, dossierChoisi string) Resultat {
+	if s.RefusLicence != nil {
+		if refus := s.RefusLicence(); refus != "" {
+			return Resultat{ID: id, Etat: EtatProbleme, Message: refus}
+		}
+	}
 	o, ok := Trouver(s.Catalogue, id)
 	if !ok {
 		return Resultat{ID: id, Etat: EtatProbleme, Message: "Je ne connais pas cet outil."}

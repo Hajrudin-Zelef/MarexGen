@@ -336,6 +336,8 @@ export type SectionParametres =
   | 'remote'
   | 'documents'
   | 'outils'
+  | 'licence'
+  | 'donner-licence'
 
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 

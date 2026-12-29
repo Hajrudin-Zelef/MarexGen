@@ -76,7 +76,8 @@ function VerifierSha256Python {
 function ControlePaquet {
     param([string]$Dossier, [string]$NomPython)
     $interditsPartout = @("coffre.enc", "parametres.json", "securite.json",
-                          "prompt_systeme.txt", "memoire.txt")
+                          "prompt_systeme.txt", "memoire.txt",
+                          "cle-licence.enc", "registre.enc", "licence.json")
     $prefixesTiers = @("$NomPython\Lib\site-packages\", "ms-playwright\")
     $trouves = @()
     Get-ChildItem -Path $Dossier -Recurse -Force | ForEach-Object {
@@ -162,7 +163,9 @@ if (Test-Path $cacheSrc) { Remove-Item -Recurse -Force $cacheSrc }
 Get-ChildItem (Join-Path $Racine "src") -Filter "*.py" | ForEach-Object {
     Copy-Item -Force $_.FullName $srcDest
 }
-Ok "Exe, src\*.py, agent_chat.py, navigateur.py, requirements.txt copies."
+# Lot 19-3 : la cle publique de licence voyage avec src\licence.py.
+Copy-Item -Force (Join-Path $Racine "src\cle_publique.txt") $srcDest
+Ok "Exe, src\*.py, src\cle_publique.txt, agent_chat.py, navigateur.py, requirements.txt copies."
 
 # .agent\skills en entier (SKILL.md lus au lancement ; scripts, modeles et
 # polices des skills utilises a l'activation), sauf AGENTS.md (interdit

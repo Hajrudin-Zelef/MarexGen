@@ -181,7 +181,16 @@ type App struct {
 	// Lot 19-1 : clés d'activation connues de Go, à masquer dans tout
 	// message du pont réémis au front (RAM seulement, comme motDePasse).
 	// Protégé par mu.
-	secretsMasques           []string
+	secretsMasques []string
+	// Lot 19-3 : licence (app_licence.go). Posée par main en
+	// production ; les tests injectent chemins, clé publique, numéro.
+	licenceActive            bool
+	licenceChemin            string
+	licenceDateChemin        string
+	licenceClePublique       []byte
+	licenceNumeroPC          string
+	licenceMaintenantFn      func() time.Time
+	vendeurChemin            string
 	originauxTableur         sync.Map // identifiant → fichier Excel du PC ouvert
 	cleDocumentsOnce         sync.Once
 	cleDocuments             string // voir clePourDocuments
@@ -537,6 +546,13 @@ func (a *App) appeler(cmd map[string]any) map[string]any {
 // crash attend court (le pont n'existe peut-être pas encore), les appels
 // utilisateurs gardent delaiAppel.
 func (a *App) appelerAvecDelai(cmd map[string]any, delai time.Duration) map[string]any {
+	// Lot 19-3 : refus licence côté Go, avant le pont.
+	if nom, _ := cmd["name"].(string); nom != "" {
+		if refus := a.refusLicence(categorieCommandePont(nom)); refus != "" {
+			return map[string]any{"name": "erreur", "message": refus,
+				"licence": a.verdictLicenceActuel().Etat}
+		}
+	}
 	id := a.poserID(cmd)
 	dest := make(chan map[string]any, 1)
 	a.mu.Lock()
@@ -644,6 +660,18 @@ func (a *App) poserID(cmd map[string]any) int {
 
 func (a *App) envoyer(cmd map[string]any) int {
 	id := a.poserID(cmd)
+	// Lot 19-3 : refus licence côté Go, avant le pont ; l'écran
+	// reçoit l'erreur comme une réponse du pont.
+	if nom, _ := cmd["name"].(string); nom != "" {
+		if refus := a.refusLicence(categorieCommandePont(nom)); refus != "" {
+			if a.emetteur != nil {
+				a.emetteur.Emit("pont:erreur", map[string]any{
+					"name": "erreur", "id": id, "message": refus,
+					"licence": a.verdictLicenceActuel().Etat})
+			}
+			return id
+		}
+	}
 	a.pont.Envoyer(cmd)
 	return id
 }

@@ -31,6 +31,9 @@ func (a *App) StatutDictee() StatutDicteeInfo {
 
 // DicteeDemarrer : ouvre Hex si besoin puis lance l'enregistrement.
 func (a *App) DicteeDemarrer() ResultatDictee {
+	if refus := a.refusLicence("travail"); refus != "" { // lot 19-3 : micro
+		return ResultatDictee{Erreur: refus}
+	}
 	if err := a.dicteeMoteur.Demarrer(); err != nil {
 		return ResultatDictee{Erreur: err.Error()}
 	}

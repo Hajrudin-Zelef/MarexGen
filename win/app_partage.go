@@ -96,6 +96,9 @@ func tourDe(ev map[string]any) (int, bool) {
 // partage actif est rendu tel quel (même URL, même jeton). Sans binaire :
 // {Disponible:false}, aucune erreur technique — l'UI explique.
 func (a *App) Partager() ResultatPartage {
+	if refus := a.refusLicence("travail"); refus != "" { // action SAM
+		return ResultatPartage{Disponible: true, Erreur: refus}
+	}
 	a.partageMu.Lock()
 	defer a.partageMu.Unlock()
 	if a.serveurPartage != nil {
@@ -152,6 +155,9 @@ func (a *App) StatutPartage() ResultatPartage {
 // normal puis attend son texte (deltas accumulés jusqu'à tour_fin) ou
 // l'erreur, avec delaiTour. Un seul tour téléphone à la fois.
 func (a *App) repondreTelephone(texte string) (string, error) {
+	if refus := a.refusLicence("travail"); refus != "" { // lot 19-3
+		return "", fmt.Errorf("%s", refus)
+	}
 	a.partageMu.Lock()
 	if a.tourTel != nil {
 		a.partageMu.Unlock()
