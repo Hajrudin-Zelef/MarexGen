@@ -2,7 +2,9 @@
 // Sans fenêtre Wails (tests, navigateur), les appels renvoient un état vide
 // propre au lieu de planter.
 
-import type { LicenceOutil, Resultat, VueOutil } from './outils'
+import type { Etape, LicenceOutil, Progression, Resultat, VueOutil } from './outils'
+
+const ETAPES: Etape[] = ['verification', 'installation', 'controle', 'pret', '']
 
 interface Bindings {
   Outils(): Promise<VueOutil[]>
@@ -18,6 +20,7 @@ interface Bindings {
 
 interface RuntimeWails {
   EventsOn(nom: string, rappel: (donnees: unknown) => void): void
+  BrowserOpenURL?(adresse: string): void
 }
 
 function bindings(): Bindings | null {
@@ -65,13 +68,19 @@ export const pont = {
   async licences(): Promise<LicenceOutil[]> {
     return (await bindings()?.Licences()) ?? []
   },
-  surProgression(rappel: (id: string, pourcent: number) => void): void {
+  // Événement { id, pourcent, etape } ; pourcent -1 = inconnu.
+  surProgression(rappel: (progression: Progression) => void): void {
     runtimeWails()?.EventsOn('progression', (donnees) => {
-      const d = donnees as { id?: string; pourcent?: number }
+      const d = donnees as { id?: string; pourcent?: number; etape?: string }
       if (typeof d?.id === 'string' && typeof d?.pourcent === 'number') {
-        rappel(d.id, d.pourcent)
+        const etape = ETAPES.includes(d.etape as Etape) ? (d.etape as Etape) : ''
+        rappel({ id: d.id, pourcent: d.pourcent, etape })
       }
     })
+  },
+  // Dans le navigateur de la personne, jamais dans la fenêtre de l'appli.
+  ouvrirPage(adresse: string): void {
+    if (adresse.startsWith('https://')) runtimeWails()?.BrowserOpenURL?.(adresse)
   },
   surJournal(rappel: (ligne: string) => void): void {
     runtimeWails()?.EventsOn('journal', (donnees) => {

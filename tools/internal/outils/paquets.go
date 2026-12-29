@@ -244,13 +244,23 @@ func (l *lecteurSection) Close() error               { return l.f.Close() }
 
 // VerifierPaquet contrôle l'empreinte du paquet compressé, sans rien écrire.
 func VerifierPaquet(source SourcePaquets, e EntreeIndex) error {
+	return verifierPaquetSuivi(source, e, nil)
+}
+
+// verifierPaquetSuivi : même contrôle ; progression (peut être nil) reçoit
+// les octets compressés lus, pour un pourcentage réel pendant la lecture.
+func verifierPaquetSuivi(source SourcePaquets, e EntreeIndex, progression func(lus int64)) error {
 	r, err := source.Ouvrir(e)
 	if err != nil {
 		return err
 	}
 	defer r.Close()
+	var lecteur io.Reader = r
+	if progression != nil {
+		lecteur = &lecteurCompte{r: r, vu: progression}
+	}
 	h := sha256.New()
-	if _, err := io.Copy(h, r); err != nil {
+	if _, err := io.Copy(h, lecteur); err != nil {
 		return err
 	}
 	if hex.EncodeToString(h.Sum(nil)) != e.SHA256 {

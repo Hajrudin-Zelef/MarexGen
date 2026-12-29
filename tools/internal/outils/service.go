@@ -23,6 +23,17 @@ const (
 	EtatCopie       = "copie"       // copie choisie par la personne
 )
 
+// Étapes de progression envoyées à l'écran (événement « progression » :
+// {id, pourcent, etape}). PourcentInconnu : la barre ondule sans chiffre,
+// jamais de pourcentage inventé. Étape vide : plus rien en cours (échec).
+const (
+	EtapeVerification = "verification" // place libre et empreinte du paquet
+	EtapeInstallation = "installation" // extraction, ou installateur de Hex
+	EtapeControle     = "controle"     // le programme répond
+	EtapePret         = "pret"         // terminé, pourcent 100
+	PourcentInconnu   = -1
+)
+
 // Lanceur lance un programme et attend sa fin. Sa sortie n'est jamais
 // journalisée : le code de liaison de Browse ne doit apparaître nulle part.
 type Lanceur interface {
@@ -50,9 +61,12 @@ type Service struct {
 	// Nil : contrôle d'existence et de taille seulement.
 	VerifVersion func(chemin string) error
 	// Ouvrir ouvre un programme sans attendre (Hex, au premier usage).
-	Ouvrir      func(chemin string, args ...string) error
-	Journal     func(ligne string)
-	Progression func(id string, pourcent int)
+	Ouvrir  func(chemin string, args ...string) error
+	Journal func(ligne string)
+	// Progression : étape en cours et pourcentage réel (0 à 100), ou
+	// PourcentInconnu quand il n'est pas mesurable (installateur de Hex,
+	// contrôle du programme).
+	Progression func(id string, pourcent int, etape string)
 	Maintenant  func() time.Time
 
 	etatMu sync.Mutex // une seule écriture de l'état à la fois
@@ -61,6 +75,12 @@ type Service struct {
 func (s *Service) journal(format string, args ...any) {
 	if s.Journal != nil {
 		s.Journal(fmt.Sprintf(format, args...))
+	}
+}
+
+func (s *Service) progression(id string, pourcent int, etape string) {
+	if s.Progression != nil {
+		s.Progression(id, pourcent, etape)
 	}
 }
 
@@ -122,6 +142,12 @@ func (s *Service) vue(o Outil, etat Etat) VueOutil {
 				v.Etat = EtatCopie
 			default:
 				v.Etat = EtatPret
+				if o.ID == "browse" {
+					// Relié : la remarque « il reste à le relier » du
+					// catalogue n'a plus lieu d'être (défaut du lot 19-2b).
+					// L'état vient du disque : ça tient au redémarrage.
+					v.Remarque = ""
+				}
 			}
 			v.Supprimable = entree.Origine == OrigineTools && (o.ID == "browse" || s.sousRacine(entree.Chemin))
 			return v
@@ -134,6 +160,11 @@ func (s *Service) vue(o Outil, etat Etat) VueOutil {
 	if s.Detecteur != nil {
 		if chemin, ok := s.Detecteur.Chercher(o); ok && programmeValide(chemin, o.Programme) {
 			v.Etat = EtatDejaPC
+			// La version et la taille du catalogue sont celles du paquet,
+			// pas celles de l'outil présent : on n'affiche ni l'une ni
+			// l'autre dans ce cas (défaut du lot 19-2b).
+			v.Version = ""
+			v.Place = 0
 			v.Chemin = chemin
 			v.Dossier = filepath.Dir(chemin)
 			return v
@@ -173,6 +204,15 @@ type Resultat struct {
 // renommage, contrôle du programme, état. Un arrêt au milieu ne laisse
 // jamais un outil à moitié installé.
 func (s *Service) Installer(id string) Resultat {
+	resultat := s.installer(id)
+	if resultat.Etat == EtatProbleme {
+		// Plus rien en cours : l'écran enlève la barre, le message dit le souci.
+		s.progression(id, PourcentInconnu, "")
+	}
+	return resultat
+}
+
+func (s *Service) installer(id string) Resultat {
 	o, ok := Trouver(s.Catalogue, id)
 	if !ok {
 		return Resultat{ID: id, Etat: EtatProbleme, Message: "Je ne connais pas cet outil."}
@@ -190,6 +230,9 @@ func (s *Service) Installer(id string) Resultat {
 	if !ok {
 		return echec(o.Nom+" n'est pas dans ce fichier. Demande un nouveau fichier MarexGen-Tools.", nil)
 	}
+	// Vérification : empreinte source, place libre, empreinte du paquet
+	// (pourcentage réel pendant sa lecture, mesurée ci-dessous).
+	s.progression(id, PourcentInconnu, EtapeVerification)
 	// L'empreinte du fichier de l'éditeur doit être celle du catalogue.
 	if entree.SHA256Source != o.SHA256 {
 		return echec("Ce fichier ne correspond pas à la liste des outils. Rien n'a été installé.",
@@ -206,7 +249,7 @@ func (s *Service) Installer(id string) Resultat {
 		}
 	}
 	// 2. Empreinte du paquet, avant toute écriture.
-	if err := VerifierPaquet(s.Paquets, entree); err != nil {
+	if err := verifierPaquetSuivi(s.Paquets, entree, s.suivre(o, entree, EtapeVerification)); err != nil {
 		return echec("Le paquet de "+o.Nom+" est abîmé. Rien n'a été installé ; demande un nouveau fichier MarexGen-Tools.", err)
 	}
 	s.journal("%s %s : paquet vérifié (%d octets compressés)", o.Nom, o.Version, entree.Taille)
@@ -249,14 +292,12 @@ func (s *Service) installerDossier(o Outil, entree EntreeIndex) Resultat {
 	}
 	defer os.RemoveAll(provisoire) // sans effet après le renommage réussi
 
-	if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree)); err != nil {
+	if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
 		return echec("L'installation de "+o.Nom+" s'est arrêtée en route. Rien n'a été gardé ; réessaie.", err)
 	}
-	if s.Progression != nil {
-		s.Progression(o.ID, 100)
-	}
 
-	// 4. Le programme attendu est là et répond.
+	// 4. Le programme attendu est là et répond (contrôle sans pourcentage).
+	s.progression(o.ID, PourcentInconnu, EtapeControle)
 	programme, ok := chercherProgramme(provisoire, o.Programme)
 	if !ok {
 		return echec("Le paquet de "+o.Nom+" ne contient pas le programme attendu. Rien n'a été installé.", nil)
@@ -299,6 +340,7 @@ func (s *Service) installerDossier(o Outil, entree EntreeIndex) Resultat {
 		return echec(o.Nom+" est installé, mais je n'ai pas pu l'écrire dans la liste. Réessaie.", err)
 	}
 	s.journal("%s %s installé dans %s", o.Nom, o.Version, destination)
+	s.progression(o.ID, 100, EtapePret)
 
 	return Resultat{ID: o.ID, OK: true, Etat: EtatPret, Message: o.Nom + " est prêt."}
 }
@@ -319,7 +361,7 @@ func (s *Service) installerHex(o Outil, entree EntreeIndex) Resultat {
 		return echec("Je n'arrive pas à préparer l'installation de Hex.", err)
 	}
 	defer os.RemoveAll(provisoire)
-	if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree)); err != nil {
+	if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
 		return echec("Le paquet de Hex est abîmé. Rien n'a été installé.", err)
 	}
 	installateur, ok := chercherInstallateur(provisoire)
@@ -336,10 +378,13 @@ func (s *Service) installerHex(o Outil, entree EntreeIndex) Resultat {
 	if s.Lanceur == nil {
 		return echec("Je ne peux pas lancer l'installateur de Hex depuis ici.", nil)
 	}
+	// L'installateur ne dit pas où il en est : barre ondulante, sans chiffre.
+	s.progression(o.ID, PourcentInconnu, EtapeInstallation)
 	if err := s.Lanceur.Lancer(installateur, "/SILENT", "/SP-", "/NORESTART"); err != nil {
 		return echec("L'installateur de Hex ne s'est pas terminé. Réessaie quand tu veux.", err)
 	}
-	// Hex s'installe à son emplacement normal : on le retrouve.
+	// Hex s'installe à son emplacement normal : on le retrouve (contrôle).
+	s.progression(o.ID, PourcentInconnu, EtapeControle)
 	if s.Detecteur != nil {
 		if chemin, ok := s.Detecteur.Chercher(o); ok && programmeValide(chemin, o.Programme) {
 			if err := s.ecrireEntree(o, chemin, OrigineTools); err != nil {
@@ -351,6 +396,7 @@ func (s *Service) installerHex(o Outil, entree EntreeIndex) Resultat {
 					s.journal("Hex : ouverture impossible : %v", err)
 				}
 			}
+			s.progression(o.ID, 100, EtapePret)
 			return Resultat{ID: o.ID, OK: true, Etat: EtatPret,
 				Message: "Hex est prêt. " + o.Remarque}
 		}
@@ -382,9 +428,10 @@ func (s *Service) installerBrowse(o Outil, entree EntreeIndex) Resultat {
 			return echec("Je n'arrive pas à préparer l'installation de Browse.", err)
 		}
 		defer os.RemoveAll(provisoire)
-		if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree)); err != nil {
+		if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
 			return echec("L'installation de Browse s'est arrêtée en route. Rien n'a été gardé ; réessaie.", err)
 		}
+		s.progression(o.ID, PourcentInconnu, EtapeControle)
 		programme, ok := chercherProgramme(provisoire, o.Programme)
 		if !ok {
 			return echec("Le paquet de Browse ne contient pas le programme attendu. Rien n'a été installé.", nil)
@@ -403,6 +450,7 @@ func (s *Service) installerBrowse(o Outil, entree EntreeIndex) Resultat {
 		s.journal("Browse : liaison à faire non notée : %v", err)
 	}
 	s.journal("Browse %s installé : %s", o.Version, cible)
+	s.progression(o.ID, 100, EtapePret)
 	return Resultat{ID: o.ID, OK: true, Etat: EtatARelier,
 		Message: "Browse est installé. Il reste à le relier à ton navigateur."}
 }
@@ -463,8 +511,9 @@ func (s *Service) NoterTools(chemin string) {
 	}
 }
 
-// suivre : progression en pour-cent pendant l'extraction d'un paquet.
-func (s *Service) suivre(o Outil, entree EntreeIndex) func(int64) {
+// suivre : progression en pour-cent réel pendant la lecture d'un paquet
+// (vérification de l'empreinte, puis extraction), à l'étape donnée.
+func (s *Service) suivre(o Outil, entree EntreeIndex, etape string) func(int64) {
 	dernier := -1
 	return func(lus int64) {
 		if s.Progression == nil || entree.Taille <= 0 {
@@ -472,7 +521,7 @@ func (s *Service) suivre(o Outil, entree EntreeIndex) func(int64) {
 		}
 		if pct := int(min(lus*100/entree.Taille, 100)); pct != dernier {
 			dernier = pct
-			s.Progression(o.ID, pct)
+			s.Progression(o.ID, pct, etape)
 		}
 	}
 }

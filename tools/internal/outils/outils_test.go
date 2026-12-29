@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -58,13 +59,16 @@ func catalogueTest() []Outil {
 	}
 	return []Outil{
 		{ID: "vlc", Nom: "VLC", Version: "1", Adresse: "https://example.invalid/vlc.zip",
-			SHA256: empreinte("source-vlc"), Licence: "GPLv2", Programme: "vlc.exe",
+			SHA256: empreinte("source-vlc"), Licence: "GPLv2", Editeur: "VideoLAN",
+			Source: "https://example.invalid/vlc-source", EnClair: "Gratuit.", Programme: "vlc.exe",
 			Dossier: "vlc", Coche: true, Usage: "Lit tes vidéos.", Place: 10},
 		{ID: "browse", Nom: "Browse", Version: "1", Adresse: "https://example.invalid/browse.tgz",
-			SHA256: empreinte("source-browse"), Licence: "MIT", Programme: "browse.exe",
+			SHA256: empreinte("source-browse"), Licence: "MIT", Editeur: "opencode",
+			EnClair: "Gratuit.", Programme: "browse.exe",
 			Dossier: "Browse", Coche: true, Usage: "Lit des pages.", Place: 10},
 		{ID: "mpc-hc", Nom: "MPC-HC", Version: "1", Adresse: "https://example.invalid/mpc.zip",
-			SHA256: empreinte("source-mpc"), Licence: "GPLv3", Programme: "mpc-hc64.exe",
+			SHA256: empreinte("source-mpc"), Licence: "GPLv3", Editeur: "Les auteurs de MPC-HC",
+			Source: "https://example.invalid/mpc-source", EnClair: "Gratuit.", Programme: "mpc-hc64.exe",
 			Dossier: "MPC-HC", Coche: false, Usage: "Lit tes vidéos.", Place: 10},
 	}
 }
@@ -369,6 +373,13 @@ func TestDejaPresentEtCopie(t *testing.T) {
 	if vues[0].Etat != EtatDejaPC || vues[0].Supprimable {
 		t.Fatalf("vue déjà présent : %+v", vues[0])
 	}
+	// Défaut 19-2b : ni version ni taille du paquet dans ce cas seulement.
+	if vues[0].Version != "" || vues[0].Place != 0 {
+		t.Fatalf("déjà présent avec version/taille du paquet : %+v", vues[0])
+	}
+	if vues[1].Version == "" || vues[1].Place == 0 {
+		t.Fatalf("outil non installé sans version/taille : %+v", vues[1])
+	}
 	// Tout installer le laisse tranquille.
 	resultats := service.ToutInstaller()
 	for _, r := range resultats {
@@ -382,6 +393,9 @@ func TestDejaPresentEtCopie(t *testing.T) {
 	// Utiliser ma copie : enregistrée, jamais déplacée, non supprimable.
 	if r := service.UtiliserCopie("vlc", ailleurs); !r.OK || r.Etat != EtatCopie {
 		t.Fatalf("copie : %+v", r)
+	}
+	if vue := service.Vues()[0]; vue.Version == "" || vue.Place == 0 {
+		t.Fatalf("copie sans version/taille : %+v", vue)
 	}
 	if r := service.Supprimer("vlc"); r.OK {
 		t.Fatal("copie supprimable")
@@ -491,6 +505,9 @@ func TestBrowseARelier(t *testing.T) {
 	if !service.Relier("browse") || service.Vues()[1].Etat != EtatPret {
 		t.Fatalf("pas relié : %+v", service.Vues()[1])
 	}
+	if remarque := service.Vues()[1].Remarque; strings.Contains(remarque, "relier") {
+		t.Fatalf("remarque de liaison encore là une fois relié : %q", remarque)
+	}
 }
 
 // --- Hex : option silencieuse, commande stable, fenêtre ouverte une fois ---
@@ -531,10 +548,52 @@ func TestLicencesCompletes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(catalogue) != 9 {
+		t.Fatalf("catalogue : %d outils", len(catalogue))
+	}
 	for _, o := range catalogue {
-		if len(TexteLicence(o)) < 1300 {
-			t.Errorf("%s : texte de licence absent", o.Nom)
+		// Texte officiel complet, tel quel, dans le texte rendu.
+		officiel, err := licences.ReadFile("licences/" + o.ID + ".txt")
+		if err != nil {
+			t.Errorf("%s : texte officiel absent : %v", o.Nom, err)
+			continue
 		}
+		if !strings.Contains(TexteLicence(o), string(officiel)) {
+			t.Errorf("%s : texte officiel incomplet ou modifié", o.Nom)
+		}
+		if strings.TrimSpace(o.Editeur) == "" || strings.TrimSpace(o.EnClair) == "" {
+			t.Errorf("%s : éditeur ou résumé « en clair » manquant", o.Nom)
+		}
+		if strings.HasPrefix(o.Licence, "GPL") && o.Source == "" {
+			t.Errorf("%s : GPL sans adresse du code source", o.Nom)
+		}
+	}
+}
+
+// --- catalogue : éditeur et résumé de licence obligatoires ---
+
+func TestCatalogueExigeEditeurEtEnClair(t *testing.T) {
+	for _, champ := range []string{"editeur", "en_clair"} {
+		catalogue := catalogueTest()
+		if champ == "editeur" {
+			catalogue[0].Editeur = "  "
+		} else {
+			catalogue[0].EnClair = ""
+		}
+		brut, err := json.Marshal(catalogueJSON{Outils: catalogue})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ChargerCatalogue(brut); err == nil {
+			t.Errorf("catalogue accepté sans %s", champ)
+		}
+	}
+	brut, err := json.Marshal(catalogueJSON{Outils: catalogueTest()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ChargerCatalogue(brut); err != nil {
+		t.Fatalf("catalogue complet refusé : %v", err)
 	}
 }
 
@@ -616,5 +675,176 @@ func TestEtatAtomiqueEtCatalogue(t *testing.T) {
 	}
 	if coches != 5 {
 		t.Fatalf("cochés : %d", coches)
+	}
+}
+
+// --- progression par étape (lot 19-2b) ---
+
+type evenementTest struct {
+	id       string
+	pourcent int
+	etape    string
+}
+
+func capterProgression(service *Service) *[]evenementTest {
+	evenements := &[]evenementTest{}
+	service.Progression = func(id string, pourcent int, etape string) {
+		*evenements = append(*evenements, evenementTest{id, pourcent, etape})
+	}
+	return evenements
+}
+
+// verifierOrdreEtapes : les étapes ne reviennent jamais en arrière, les
+// pourcentages sont réels (0 à 100) ou inconnus (-1), jamais inventés.
+func verifierOrdreEtapes(t *testing.T, evenements []evenementTest) {
+	t.Helper()
+	rang := map[string]int{EtapeVerification: 0, EtapeInstallation: 1, EtapeControle: 2, EtapePret: 3}
+	dernier := -1
+	for _, e := range evenements {
+		if e.pourcent < PourcentInconnu || e.pourcent > 100 {
+			t.Fatalf("pourcentage hors limites : %+v", e)
+		}
+		r, ok := rang[e.etape]
+		if !ok {
+			t.Fatalf("étape inconnue : %+v", e)
+		}
+		if r < dernier {
+			t.Fatalf("étapes dans le désordre : %+v", evenements)
+		}
+		dernier = r
+	}
+}
+
+func TestProgressionEtapesDossier(t *testing.T) {
+	gros := strings.Repeat("abcd", 100000)
+	service, _ := serviceTest(t, map[string]contenuTest{
+		"vlc": {"vlc.exe": gros, "donnees.bin": gros},
+	})
+	evenements := capterProgression(service)
+	if r := service.Installer("vlc"); !r.OK {
+		t.Fatalf("installation : %+v", r)
+	}
+	ev := *evenements
+	verifierOrdreEtapes(t, ev)
+	if len(ev) == 0 || ev[0] != (evenementTest{"vlc", PourcentInconnu, EtapeVerification}) {
+		t.Fatalf("début de progression : %+v", ev)
+	}
+	// Pourcentage réel pendant la lecture du paquet (vérification), puis
+	// pendant l'extraction (installation) ; contrôle sans chiffre.
+	vu := map[string]bool{}
+	for _, e := range ev {
+		switch e.etape {
+		case EtapeVerification, EtapeInstallation:
+			if e.pourcent >= 0 {
+				vu[e.etape] = true
+			}
+		case EtapeControle:
+			if e.pourcent != PourcentInconnu {
+				t.Fatalf("contrôle avec pourcentage inventé : %+v", e)
+			}
+			vu[e.etape] = true
+		}
+	}
+	for _, etape := range []string{EtapeVerification, EtapeInstallation, EtapeControle} {
+		if !vu[etape] {
+			t.Fatalf("étape %s absente ou sans pourcentage réel : %+v", etape, ev)
+		}
+	}
+	if dernier := ev[len(ev)-1]; dernier != (evenementTest{"vlc", 100, EtapePret}) {
+		t.Fatalf("fin de progression : %+v", ev)
+	}
+}
+
+type lanceurFonction func(chemin string, args ...string) error
+
+func (f lanceurFonction) Lancer(chemin string, args ...string) error { return f(chemin, args...) }
+
+func TestProgressionHexInconnue(t *testing.T) {
+	service, _ := serviceTest(t, map[string]contenuTest{"vlc": {"hex-setup.exe": "source-vlc"}})
+	base := t.TempDir()
+	commande := filepath.Join(base, "bin", "hex.com")
+	os.MkdirAll(filepath.Dir(commande), 0o755)
+	os.WriteFile(commande, []byte("c"), 0o755)
+	service.Catalogue[0].Installateur = true
+	service.Catalogue[0].Programme = "hex.com"
+	service.Detecteur = detecteurDouble{"vlc": commande}
+	evenements := capterProgression(service)
+	// Pendant l'installateur : étape installation, pourcentage inconnu.
+	service.Lanceur = lanceurFonction(func(string, ...string) error {
+		ev := *evenements
+		if len(ev) == 0 || ev[len(ev)-1] != (evenementTest{"vlc", PourcentInconnu, EtapeInstallation}) {
+			t.Errorf("progression pendant l'installateur : %+v", ev)
+		}
+		return nil
+	})
+	if r := service.Installer("vlc"); !r.OK || r.Etat != EtatPret {
+		t.Fatalf("hex : %+v", r)
+	}
+	ev := *evenements
+	verifierOrdreEtapes(t, ev)
+	controle := false
+	for _, e := range ev {
+		if e.etape == EtapeControle && e.pourcent == PourcentInconnu {
+			controle = true
+		}
+	}
+	if !controle {
+		t.Fatalf("contrôle sans chiffre absent : %+v", ev)
+	}
+	if dernier := ev[len(ev)-1]; dernier != (evenementTest{"vlc", 100, EtapePret}) {
+		t.Fatalf("fin de progression : %+v", ev)
+	}
+}
+
+func TestProgressionEchecEfface(t *testing.T) {
+	service, _ := serviceTest(t, map[string]contenuTest{
+		"vlc": {"vlc.exe": "programme"},
+	})
+	service.PlaceLibre = func(string) (uint64, error) { return 1, nil }
+	evenements := capterProgression(service)
+	if r := service.Installer("vlc"); r.OK {
+		t.Fatalf("installation sans place acceptée : %+v", r)
+	}
+	ev := *evenements
+	if len(ev) < 2 || ev[0].etape != EtapeVerification {
+		t.Fatalf("vérification absente : %+v", ev)
+	}
+	if dernier := ev[len(ev)-1]; dernier != (evenementTest{"vlc", PourcentInconnu, ""}) {
+		t.Fatalf("barre non effacée après échec : %+v", ev)
+	}
+}
+
+// --- défaut 19-2b n°1 : Browse relié, remarque partie, même au redémarrage ---
+
+func TestBrowseRelieRemarquePartie(t *testing.T) {
+	service, _ := serviceTest(t, map[string]contenuTest{
+		"browse": {"bin/browse.exe": "programme"},
+	})
+	maison := t.TempDir()
+	t.Setenv("USERPROFILE", maison)
+	service.Catalogue[1].Dossier = ""
+	service.Catalogue[1].Emplacement = `%USERPROFILE%\.local\bin\browse.exe`
+	service.Catalogue[1].Remarque = "Après l'installation, il reste à le relier à ton navigateur."
+	r := service.Installer("browse")
+	// Message d'installation à relier inchangé, remarque gardée tant que
+	// ce n'est pas relié.
+	if !r.OK || r.Etat != EtatARelier ||
+		r.Message != "Browse est installé. Il reste à le relier à ton navigateur." {
+		t.Fatalf("browse à relier : %+v", r)
+	}
+	if vue := service.Vues()[1]; vue.Etat != EtatARelier || !strings.Contains(vue.Remarque, "relier") {
+		t.Fatalf("vue à relier : %+v", vue)
+	}
+	service.ConfirmerLiaison("browse")
+	if vue := service.Vues()[1]; vue.Etat != EtatPret || vue.Remarque != "" {
+		t.Fatalf("vue reliée : %+v", vue)
+	}
+	// Redémarrage : même état sur disque, remarque toujours partie.
+	redemarre := &Service{
+		Catalogue: service.Catalogue, Racine: service.Racine,
+		EtatChemin: service.EtatChemin, Detecteur: detecteurDouble{},
+	}
+	if vue := redemarre.Vues()[1]; vue.Etat != EtatPret || vue.Remarque != "" {
+		t.Fatalf("vue reliée après redémarrage : %+v", vue)
 	}
 }

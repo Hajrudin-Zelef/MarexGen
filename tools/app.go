@@ -36,10 +36,10 @@ func nouvelApp(catalogue []outils.Outil, paquets outils.SourcePaquets, journalIn
 		VerifVersion: outils.VerifierVersion,
 		Ouvrir:       outils.OuvrirProgramme,
 		Journal:      app.ajouterJournal,
-		Progression: func(id string, pourcent int) {
+		Progression: func(id string, pourcent int, etape string) {
 			if app.ctx != nil {
 				runtime.EventsEmit(app.ctx, "progression",
-					map[string]any{"id": id, "pourcent": pourcent})
+					evenementProgression(id, pourcent, etape))
 			}
 		},
 	}
@@ -136,10 +136,25 @@ func (a *App) Journal() []string {
 	return append([]string{}, a.journal...)
 }
 
-// LicenceOutil : une ligne de la page « Licences ».
+// evenementProgression : le contrat de l'événement « progression » côté
+// écran. pourcent -1 : inconnu, la barre ondule sans chiffre. etape :
+// "verification", "installation", "controle", "pret", ou "" (plus rien en
+// cours, après un échec).
+func evenementProgression(id string, pourcent int, etape string) map[string]any {
+	return map[string]any{"id": id, "pourcent": pourcent, "etape": etape}
+}
+
+// LicenceOutil : une ligne de la page « Licences ». Texte est le texte
+// officiel complet, inchangé ; EnClair n'est qu'un résumé, seul le texte
+// officiel compte.
 type LicenceOutil struct {
+	ID      string `json:"id"`
 	Nom     string `json:"nom"`
 	Version string `json:"version"`
+	Editeur string `json:"editeur"`
+	Licence string `json:"licence"`
+	EnClair string `json:"enClair"`
+	Source  string `json:"source"` // adresse du code source (GPL), sinon vide
 	Texte   string `json:"texte"`
 }
 
@@ -148,7 +163,9 @@ func (a *App) Licences() []LicenceOutil {
 	licences := make([]LicenceOutil, 0, len(a.service.Catalogue))
 	for _, o := range a.service.Catalogue {
 		licences = append(licences, LicenceOutil{
-			Nom: o.Nom, Version: o.Version, Texte: outils.TexteLicence(o),
+			ID: o.ID, Nom: o.Nom, Version: o.Version, Editeur: o.Editeur,
+			Licence: o.Licence, EnClair: o.EnClair, Source: o.Source,
+			Texte: outils.TexteLicence(o),
 		})
 	}
 	return licences

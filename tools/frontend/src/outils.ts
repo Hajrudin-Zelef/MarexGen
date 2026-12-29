@@ -33,9 +33,35 @@ export interface Resultat {
 }
 
 export interface LicenceOutil {
+  id: string
   nom: string
   version: string
+  editeur: string
+  licence: string
+  enClair: string
+  source: string
   texte: string
+}
+
+// Étape d'installation envoyée par le Go avec le pourcentage réel.
+// pourcent vaut -1 quand il est inconnu : la barre ondule, sans chiffre.
+export type Etape = 'verification' | 'installation' | 'controle' | 'pret' | ''
+
+export interface Progression {
+  id: string
+  pourcent: number
+  etape: Etape
+}
+
+// Une installation ratée ne laisse rien sur le disque : le Go rend donc
+// « non installé ». L'écran garde la raison et la montre comme un problème
+// (carte, robot) jusqu'à un nouvel essai.
+export function avecEchecs(vues: VueOutil[], echecs: Record<string, string>): VueOutil[] {
+  return vues.map((v) => {
+    const raison = echecs[v.id]
+    if (!raison || estPret(v) || v.etat === 'a-relier') return v
+    return { ...v, etat: 'probleme', raison }
+  })
 }
 
 // Libellé simple de chaque état, sans mot technique.
@@ -68,6 +94,45 @@ export function placeLisible(octets: number): string {
     return `environ ${(octets / 1_000_000_000).toFixed(1).replace('.', ',')} Go`
   }
   return `environ ${Math.max(1, Math.round(octets / 1_000_000))} Mo`
+}
+
+// Ligne de détails d'une carte. « Déjà sur ce PC » : ni version ni taille,
+// ce seraient celles du paquet, pas celles de l'outil présent. Une version
+// vide ou une place à 0 (envoyées telles quelles par le Go dans ce cas)
+// ne s'affichent pas non plus.
+export function detailsCarte(vue: VueOutil): string {
+  if (vue.etat === 'deja-sur-pc') return ''
+  const morceaux: string[] = []
+  if (vue.version) morceaux.push(`Version ${vue.version}`)
+  if (vue.place > 0) morceaux.push(`${placeLisible(vue.place)} sur ton disque`)
+  return morceaux.join(' · ')
+}
+
+// La remarque de Browse (« il reste à le relier ») disparaît dès qu'il est
+// relié, et ne revient pas.
+export function remarqueVisible(vue: VueOutil): string {
+  if (vue.id === 'browse' && estPret(vue)) return ''
+  return vue.remarque
+}
+
+// Même règle pour le message laissé sur la carte de Browse.
+export function messageVisible(vue: VueOutil, message?: string): string {
+  if (!message) return ''
+  if (vue.id === 'browse' && estPret(vue)) return ''
+  return message
+}
+
+export interface GroupeOutils {
+  titre: string
+  vues: VueOutil[]
+}
+
+// Deux groupes plutôt qu'un « dans Tout installer » répété sur chaque carte.
+export function groupesOutils(vues: VueOutil[]): GroupeOutils[] {
+  return [
+    { titre: 'Conseillés', vues: vues.filter((v) => v.coche) },
+    { titre: 'Au choix', vues: vues.filter((v) => !v.coche) },
+  ].filter((g) => g.vues.length > 0)
 }
 
 // Outils que « Tout installer » doit encore installer : cochés, pas déjà là.

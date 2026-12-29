@@ -1,24 +1,53 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties } from 'react'
 import {
   aInstaller,
+  avecEchecs,
+  detailsCarte,
   estPret,
+  groupesOutils,
   libelleEtat,
-  placeLisible,
+  messageVisible,
+  remarqueVisible,
   toutInstaller,
   type LicenceOutil,
+  type Progression,
   type Resultat,
   type VueOutil,
 } from './outils'
 import { pont } from './wails'
+import { Fond, Ondes, Robot, RondEtat, eclats, effetsCoupes, useCascade, useEffetsMonPC } from './repris'
+import { guideRobot, type GuideRobot } from './robot-guide'
+import { libelleEtape, pourcentConnu, progressionGenerale, resumeTout, type ResumeTout } from './progression'
+import { lettreRepli, logoPour } from './logos'
+import { blocsLicence, estGPL, filtrerLicences } from './licences'
 
 type Page = 'outils' | 'licences' | 'browse'
 
+interface Lot {
+  ids: string[]
+  finis: number
+}
+
+function sansCle<T>(objet: Record<string, T>, cle: string): Record<string, T> {
+  if (!(cle in objet)) return objet
+  const copie = { ...objet }
+  delete copie[cle]
+  return copie
+}
+
 export default function App() {
   const [page, setPage] = useState<Page>('outils')
-  const [vues, setVues] = useState<VueOutil[]>([])
+  const [vuesGo, setVues] = useState<VueOutil[]>([])
+  const [echecs, setEchecs] = useState<Record<string, string>>({})
+  const vues = useMemo(() => avecEchecs(vuesGo, echecs), [vuesGo, echecs])
   const [messages, setMessages] = useState<Record<string, string>>({})
-  const [progressions, setProgressions] = useState<Record<string, number>>({})
+  const [progressions, setProgressions] = useState<Record<string, Progression>>({})
   const [enCours, setEnCours] = useState<Record<string, boolean>>({})
+  const [finis, setFinis] = useState<Record<string, boolean>>({})
+  const [lot, setLot] = useState<Lot | null>(null)
+  const [resume, setResume] = useState<ResumeTout | null>(null)
+  const [problemesFermes, setProblemesFermes] = useState<ReadonlySet<string>>(new Set())
   const [confirmation, setConfirmation] = useState<string | null>(null)
   const [journalOuvert, setJournalOuvert] = useState(false)
   const [journal, setJournal] = useState<string[]>([])
@@ -26,15 +55,36 @@ export default function App() {
   const [liaison, setLiaison] = useState<'' | 'attente' | 'non'>('')
   const vuesRef = useRef<VueOutil[]>([])
   vuesRef.current = vues
+  const racine = useRef<HTMLDivElement | null>(null)
+  const minuteurs = useRef<number[]>([])
+
+  const unEnCours = Object.values(enCours).some(Boolean)
+  // Fond vivant, lumière, onde, pause fenêtre cachée : les effets de Mon PC.
+  useEffetsMonPC(racine, true, unEnCours)
+  // Entrée en cascade, rejouée à chaque changement de page.
+  useCascade(racine, page)
+
+  useEffect(() => () => minuteurs.current.forEach((m) => window.clearTimeout(m)), [])
 
   const rafraichir = useCallback(async () => {
-    setVues(await pont.outils())
+    const nouvelles = await pont.outils()
+    setVues(nouvelles)
+    // Browse relié : son message disparaît et ne revient pas.
+    const browse = nouvelles.find((v) => v.id === 'browse')
+    if (browse && estPret(browse)) {
+      setMessages((m) => {
+        if (!('browse' in m)) return m
+        const copie = { ...m }
+        delete copie.browse
+        return copie
+      })
+    }
   }, [])
 
   useEffect(() => {
     void rafraichir()
-    pont.surProgression((id, pourcent) => {
-      setProgressions((p) => ({ ...p, [id]: pourcent }))
+    pont.surProgression((progression) => {
+      setProgressions((p) => ({ ...p, [progression.id]: progression }))
     })
     pont.surJournal((ligne) => {
       setJournal((j) => [...j.slice(-499), ligne])
@@ -52,33 +102,81 @@ export default function App() {
   )
 
   const ouvrirGuide = useCallback((resultat: Resultat) => {
-      // Browse copié : on ouvre la page guide. La fermer n'est pas une
-      // erreur, l'état reste « À relier ».
-      if (resultat.id === 'browse' && resultat.etat === 'a-relier') {
-        setPage('browse')
-      }
+    // Browse copié : on ouvre la page guide. La fermer n'est pas une
+    // erreur, l'état reste « À relier ».
+    if (resultat.id === 'browse' && resultat.etat === 'a-relier') {
+      setPage('browse')
+    }
   }, [])
 
   const installer = useCallback(
     async (id: string) => {
       setEnCours((c) => ({ ...c, [id]: true }))
-      setProgressions((p) => ({ ...p, [id]: 0 }))
+      setResume(null)
+      setEchecs((e) => sansCle(e, id))
+      setMessages((m) => sansCle(m, id))
+      setProgressions((p) => ({ ...p, [id]: { id, pourcent: -1, etape: 'verification' } }))
+      setProblemesFermes((f) => {
+        if (!f.has(id)) return f
+        const copie = new Set(f)
+        copie.delete(id)
+        return copie
+      })
       try {
         const resultat = await pont.installer(id)
-        await appliquerResultat(resultat)
+        if (resultat.etat === 'probleme') {
+          // La raison s'affiche une fois, comme problème, pas aussi en message.
+          setEchecs((e) => ({ ...e, [id]: resultat.message || "L'installation n'a pas marché. Réessaie." }))
+          await rafraichir()
+        } else {
+          await appliquerResultat(resultat)
+        }
+        if (resultat.ok && (resultat.etat === 'pret' || resultat.etat === 'copie')) {
+          // Barre pleine et coche 2 secondes, éclats, sans bloquer la suite.
+          setProgressions((p) => ({ ...p, [id]: { id, pourcent: 100, etape: 'pret' } }))
+          setFinis((f) => ({ ...f, [id]: true }))
+          minuteurs.current.push(
+            window.setTimeout(() => eclats(racine.current), 60),
+            window.setTimeout(() => {
+              setFinis((f) => ({ ...f, [id]: false }))
+              setProgressions((p) => {
+                const copie = { ...p }
+                delete copie[id]
+                return copie
+              })
+            }, 2000),
+          )
+        } else {
+          setProgressions((p) => {
+            const copie = { ...p }
+            delete copie[id]
+            return copie
+          })
+        }
         return resultat
       } finally {
         setEnCours((c) => ({ ...c, [id]: false }))
       }
     },
-    [appliquerResultat],
+    [appliquerResultat, rafraichir],
   )
 
   const tout = useCallback(async () => {
     // Un par un, dans l'ordre ; un échec n'arrête pas les autres.
     // La page de Browse s'ouvre à la fin, pas au milieu des autres.
-    const resultats = await toutInstaller(vuesRef.current, installer, () => {})
-    resultats.forEach(ouvrirGuide)
+    const ids = aInstaller(vuesRef.current).map((v) => v.id)
+    if (ids.length === 0) return
+    setResume(null)
+    setLot({ ids, finis: 0 })
+    try {
+      const resultats = await toutInstaller(vuesRef.current, installer, () => {
+        setLot((l) => (l ? { ...l, finis: Math.min(l.finis + 1, l.ids.length) } : l))
+      })
+      setResume(resumeTout(resultats))
+      resultats.forEach(ouvrirGuide)
+    } finally {
+      setLot(null)
+    }
   }, [installer, ouvrirGuide])
 
   const relier = useCallback(async () => {
@@ -108,160 +206,316 @@ export default function App() {
     setJournalOuvert(!journalOuvert)
   }, [journalOuvert])
 
-  if (page === 'licences') {
-    return (
-      <main className="page page-texte">
-        <button className="discret" onClick={() => setPage('outils')}>
-          ← Retour aux outils
-        </button>
-        <h1>Licences</h1>
-        <p>
-          Chaque outil vient de son éditeur, sous sa propre licence. La même
-          licence est copiée à côté de l'outil quand tu l'installes.
-        </p>
-        {licences.map((licence) => (
-          <section key={licence.nom}>
-            <h2>
-              {licence.nom} {licence.version}
-            </h2>
-            <pre>{licence.texte}</pre>
-          </section>
-        ))}
-      </main>
-    )
-  }
-
-  if (page === 'browse') {
-    return (
-      <main className="page page-texte">
-        <button className="discret" onClick={() => setPage('outils')}>
-          ← Retour aux outils
-        </button>
-        <h1>Relier Browse à ton navigateur</h1>
-        <p>
-          Browse est installé. Il reste à ajouter son extension à ton
-          navigateur. Tu peux aussi le faire plus tard.
-        </p>
-        <ol className="etapes">
-          <li>
-            Clique sur <strong>Relier mon navigateur</strong> : la page de
-            l'extension s'ouvre.
-          </li>
-          <li>
-            Dans cette page, clique sur <strong>Ajouter</strong>, puis accepte.
-          </li>
-          <li>Attends quelques secondes : cette page se ferme toute seule quand c'est relié.</li>
-        </ol>
-        {liaison === 'attente' && (
-          <p className="message" role="status">J'attends ton navigateur…</p>
-        )}
-        {liaison === 'non' && (
-          <p className="message" role="status">
-            Ce n'est pas encore relié. Vérifie que l'extension est ajoutée,
-            puis réessaie.
-          </p>
-        )}
-        <div className="actions">
-          <button className="principal" disabled={liaison === 'attente'} onClick={() => void relier()}>
-            {liaison === 'non' ? 'Réessayer' : 'Relier mon navigateur'}
-          </button>
-          <button
-            className="discret"
-            onClick={async () => {
-              await pont.confirmerLiaison('browse')
-              await rafraichir()
-              setPage('outils')
-            }}
-          >
-            C'est déjà relié
-          </button>
-        </div>
-      </main>
-    )
-  }
+  const allerCarte = useCallback((id: string) => {
+    const carte = document.getElementById(`carte-${id}`)
+    carte?.scrollIntoView({ behavior: effetsCoupes() ? 'auto' : 'smooth', block: 'center' })
+    carte?.focus({ preventScroll: true })
+  }, [])
 
   const restantes = aInstaller(vues).length
-  const unEnCours = Object.values(enCours).some(Boolean)
+  const browseARelier = vues.some((v) => v.id === 'browse' && v.etat === 'a-relier')
+  const enCoursId =
+    vues.find((v) => enCours[v.id])?.id ?? (lot ? lot.ids[Math.min(lot.finis, lot.ids.length - 1)] : null)
+  const guide = guideRobot({
+    vues,
+    enCoursId: enCoursId ?? null,
+    etape: enCoursId ? progressions[enCoursId]?.etape : undefined,
+    problemesFermes,
+  })
+  const noms = Object.fromEntries(vues.map((v) => [v.id, v.nom]))
+  const generale = lot
+    ? progressionGenerale(lot.ids, noms, lot.finis, progressions[lot.ids[lot.finis] ?? ''] ?? null)
+    : null
+
+  const actionRobot = useCallback(
+    (g: GuideRobot) => {
+      if (!g.action) return
+      if (g.action.genre === 'tout-installer') void tout()
+      else if (g.action.genre === 'relier-browse') setPage('browse')
+      else if (g.action.id) void installer(g.action.id).then(ouvrirGuide)
+    },
+    [tout, installer, ouvrirGuide],
+  )
+
+  const titres: Record<Page, string> = {
+    outils: 'Outils de MarexGen',
+    licences: 'Licences',
+    browse: 'Relier Browse à ton navigateur',
+  }
 
   return (
-    <main className="page">
-      <header className="entete">
-        <div>
-          <h1>Outils de MarexGen</h1>
-          <p>
-            Ces petits programmes aident MarexGen au quotidien : écouter ta
-            voix, lire tes vidéos, agir dans ton navigateur. Tout est dans ce
-            fichier. Internet sert seulement à deux choses : la voix de Hex
-            et l'extension de Browse.
-          </p>
+    <div ref={racine} className="mp-theme outils-racine">
+      <Fond />
+      <header className="monpc-tetiere">
+        <h1>{titres[page]}</h1>
+        <div className="monpc-fin">
+          {page === 'outils' ? (
+            <button
+              className="monpc-b monpc-fort"
+              onClick={() => void tout()}
+              disabled={unEnCours || restantes === 0}
+            >
+              {restantes === 0 && !browseARelier && vues.length > 0
+                ? 'Tout est installé'
+                : 'Tout installer'}
+            </button>
+          ) : (
+            <button className="monpc-b" onClick={() => setPage('outils')}>
+              ← Retour aux outils
+            </button>
+          )}
         </div>
-        <button
-          className="principal"
-          onClick={() => void tout()}
-          disabled={unEnCours || restantes === 0}
-        >
-          {restantes === 0 ? 'Tout est installé' : 'Tout installer'}
-        </button>
       </header>
 
-      <div className="grille">
-        {vues.map((vue) => (
-          <Carte
-            key={vue.id}
-            vue={vue}
-            message={messages[vue.id]}
-            progression={progressions[vue.id]}
-            enCours={!!enCours[vue.id]}
-            confirmation={confirmation === vue.id}
-            onInstaller={() => void installer(vue.id).then(ouvrirGuide)}
-            onOuvrirDossier={async () => {
-              const resultat = await pont.ouvrirDossier(vue.id)
-              if (resultat.message) {
-                setMessages((m) => ({ ...m, [vue.id]: resultat.message }))
-              }
-            }}
-            onDemanderSuppression={() => setConfirmation(vue.id)}
-            onAnnulerSuppression={() => setConfirmation(null)}
-            onSupprimer={() => void supprimer(vue.id)}
-            onUtiliserMaCopie={async () => {
-              const resultat = await pont.utiliserMaCopie(vue.id)
-              if (resultat.message) await appliquerResultat(resultat)
-            }}
-            onGuideBrowse={() => setPage('browse')}
-          />
-        ))}
-      </div>
+      <div key={page} className="monpc-ecran outils-page">
+        {page === 'licences' && <PageLicences licences={licences} />}
 
-      <footer className="pied">
-        <button className="discret" onClick={() => void ouvrirJournal()}>
-          {journalOuvert ? 'Masquer les détails' : 'Détails'}
-        </button>
-        <button className="discret" onClick={() => void ouvrirLicences()}>
-          Licences
-        </button>
-      </footer>
-      {journalOuvert && (
-        <div className="journal" aria-label="Journal">
-          {journal.length > 0 ? journal.join('\n') : 'Rien pour le moment.'}
-        </div>
-      )}
-    </main>
+        {page === 'browse' && (
+          <section className="monpc-pile">
+            <div className="monpc-carte carte-texte monpc-lueur">
+              <p className="outils-intro">
+                Browse est installé. Il reste à ajouter son extension à ton
+                navigateur. Tu peux aussi le faire plus tard.
+              </p>
+              <ol className="etapes">
+                <li>
+                  Clique sur <strong>Relier mon navigateur</strong> : la page de
+                  l'extension s'ouvre.
+                </li>
+                <li>
+                  Dans cette page, clique sur <strong>Ajouter</strong>, puis accepte.
+                </li>
+                <li>Attends quelques secondes : cette page se ferme toute seule quand c'est relié.</li>
+              </ol>
+              {liaison === 'attente' && (
+                <p className="message" role="status">J'attends ton navigateur…</p>
+              )}
+              {liaison === 'non' && (
+                <p className="message" role="status">
+                  Ce n'est pas encore relié. Vérifie que l'extension est ajoutée,
+                  puis réessaie.
+                </p>
+              )}
+              <div className="monpc-actions">
+                <button
+                  className="monpc-b monpc-fort"
+                  disabled={liaison === 'attente'}
+                  onClick={() => void relier()}
+                >
+                  {liaison === 'non' ? 'Réessayer' : 'Relier mon navigateur'}
+                </button>
+                <button
+                  className="monpc-lien"
+                  onClick={async () => {
+                    await pont.confirmerLiaison('browse')
+                    await rafraichir()
+                    setPage('outils')
+                  }}
+                >
+                  C'est déjà relié
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {page === 'outils' && (
+          <>
+            <p className="outils-intro monpc-sous-titre">
+              Ces petits programmes aident MarexGen au quotidien : écouter ta
+              voix, lire tes vidéos, agir dans ton navigateur. Tout est dans ce
+              fichier. Internet sert seulement à deux choses : la voix de Hex
+              et l'extension de Browse.
+            </p>
+
+            <RobotGuide
+              guide={guide}
+              onAction={() => actionRobot(guide)}
+              onReessayer={(id) => void installer(id).then(ouvrirGuide)}
+              onFermer={() =>
+                setProblemesFermes((f) => new Set([...f, ...guide.problemes.map((p) => p.id)]))
+              }
+            />
+
+            {generale && (
+              <div className="monpc-carte monpc-bandeau outils-bandeau monpc-lueur" role="status">
+                <div className="ligne">
+                  <span className="phrase">{generale.phrase}</span>
+                  {generale.pourcent !== null && <span>{generale.pourcent} %</span>}
+                </div>
+                <Barre pourcent={generale.pourcent} libelle="Installation de tous les outils" />
+              </div>
+            )}
+
+            {resume && !lot && (
+              <div className="monpc-carte monpc-bandeau outils-bandeau monpc-lueur" role="status">
+                <div className="ligne">
+                  <span className="phrase">{resume.texte}</span>
+                  {resume.aRevoir && (
+                    <span className="monpc-actions">
+                      <button className="monpc-b" onClick={() => allerCarte(resume.aRevoir!)}>
+                        Voir l'outil à revoir
+                      </button>
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {groupesOutils(vues).map((groupe) => (
+              <section key={groupe.titre} aria-label={groupe.titre}>
+                <h2 className="monpc-sous-titre groupe-titre">{groupe.titre}</h2>
+                <div className="grille monpc-pile">
+                  {groupe.vues.map((vue) => (
+                    <Carte
+                      key={vue.id}
+                      vue={vue}
+                      message={messageVisible(vue, messages[vue.id])}
+                      progression={progressions[vue.id]}
+                      enCours={!!enCours[vue.id]}
+                      fini={!!finis[vue.id]}
+                      confirmation={confirmation === vue.id}
+                      onInstaller={() => void installer(vue.id).then(ouvrirGuide)}
+                      onOuvrirDossier={async () => {
+                        const resultat = await pont.ouvrirDossier(vue.id)
+                        if (resultat.message) {
+                          setMessages((m) => ({ ...m, [vue.id]: resultat.message }))
+                        }
+                      }}
+                      onDemanderSuppression={() => setConfirmation(vue.id)}
+                      onAnnulerSuppression={() => setConfirmation(null)}
+                      onSupprimer={() => void supprimer(vue.id)}
+                      onUtiliserMaCopie={async () => {
+                        const resultat = await pont.utiliserMaCopie(vue.id)
+                        if (resultat.message) await appliquerResultat(resultat)
+                      }}
+                      onGuideBrowse={() => setPage('browse')}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+
+            <footer className="pied monpc-suite">
+              <button className="monpc-lien" onClick={() => void ouvrirJournal()}>
+                {journalOuvert ? 'Masquer les détails' : 'Détails'}
+              </button>
+              <button className="monpc-lien" onClick={() => void ouvrirLicences()}>
+                Licences
+              </button>
+            </footer>
+            {journalOuvert && (
+              <div className="journal" aria-label="Journal">
+                {journal.length > 0 ? journal.join('\n') : 'Rien pour le moment.'}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      <Ondes />
+    </div>
   )
 }
 
-function classePoint(vue: VueOutil, enCours: boolean): string {
-  if (enCours) return 'point attente'
-  if (estPret(vue)) return 'point pret'
-  if (vue.etat === 'probleme') return 'point probleme'
-  if (vue.etat === 'a-relier') return 'point attente'
-  return 'point'
+function Logo({ id, nom }: { id: string; nom: string }) {
+  const logo = logoPour(id)
+  return (
+    <span className={id === 'ffmpeg' ? 'logo-outil logo-large' : 'logo-outil'} aria-hidden="true">
+      {logo ? <img src={logo} alt="" /> : <span className="logo-lettre">{lettreRepli(nom)}</span>}
+    </span>
+  )
+}
+
+function Barre({ pourcent, libelle }: { pourcent: number | null; libelle: string }) {
+  if (pourcent === null) {
+    // Inconnu : ça ondule, sans chiffre.
+    return (
+      <div className="barre barre-inconnue" role="progressbar" aria-label={libelle}>
+        <i />
+      </div>
+    )
+  }
+  return (
+    <div
+      className="barre"
+      role="progressbar"
+      aria-valuenow={pourcent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={libelle}
+    >
+      <i style={{ width: `${pourcent}%` }} />
+    </div>
+  )
+}
+
+function RobotGuide({
+  guide,
+  onAction,
+  onReessayer,
+  onFermer,
+}: {
+  guide: GuideRobot
+  onAction: () => void
+  onReessayer: (id: string) => void
+  onFermer: () => void
+}) {
+  return (
+    <div className="robot-guide monpc-carte monpc-bandeau monpc-lueur">
+      <Robot humeur={guide.humeur} />
+      <div className="robot-bulle" key={guide.phrase} role={guide.role}>
+        <div>
+          {guide.phrase.split(' ').map((mot, i) => (
+            <span key={i} style={{ '--m': i } as CSSProperties}>
+              {mot}{' '}
+            </span>
+          ))}
+        </div>
+        {guide.problemes.length > 1 && (
+          <ul className="robot-problemes">
+            {guide.problemes.map((p) => (
+              <li key={p.id}>
+                <strong>{p.nom}</strong>
+                <div className="raison">{p.raison}</div>
+                <button className="monpc-b" onClick={() => onReessayer(p.id)}>
+                  Réessayer
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {(guide.action || guide.role === 'alert') && (
+          <div className="monpc-actions">
+            {guide.action && (
+              <button className="monpc-b monpc-fort" onClick={onAction}>
+                {guide.action.libelle}
+              </button>
+            )}
+            {guide.role === 'alert' && (
+              <button className="monpc-lien" onClick={onFermer}>
+                Fermer
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function niveauEtat(vue: VueOutil, enCours: boolean): string {
+  if (enCours || vue.etat === 'a-relier' || vue.etat === 'installation') return 'orange'
+  if (estPret(vue)) return 'vert'
+  if (vue.etat === 'probleme') return 'rouge'
+  return 'info'
 }
 
 interface ProprietesCarte {
   vue: VueOutil
-  message?: string
-  progression?: number
+  message: string
+  progression?: Progression
   enCours: boolean
+  fini: boolean
   confirmation: boolean
   onInstaller: () => void
   onOuvrirDossier: () => void
@@ -275,69 +529,198 @@ interface ProprietesCarte {
 function Carte(p: ProprietesCarte) {
   const { vue } = p
   const pret = estPret(vue)
+  const niveau = niveauEtat(vue, p.enCours)
+  const details = detailsCarte(vue)
+  const remarque = remarqueVisible(vue)
+  const connu = pourcentConnu(p.progression)
   return (
-    <article className="carte">
+    <article
+      id={`carte-${vue.id}`}
+      tabIndex={-1}
+      className={`monpc-carte carte-outil monpc-lueur monpc-penche${p.fini ? ' monpc-reussi' : ''}`}
+    >
       <div className="ligne-nom">
-        <h2>{vue.nom}</h2>
-        <span className="etat">
-          <span className={classePoint(vue, p.enCours)} aria-hidden="true" />
+        <Logo id={vue.id} nom={vue.nom} />
+        <h3>{vue.nom}</h3>
+        <span className={`monpc-pill monpc-n-${niveau}`}>
+          <span className={`monpc-pt monpc-n-${niveau}`} aria-hidden="true" />{' '}
           {p.enCours ? 'Installation…' : libelleEtat(vue)}
         </span>
       </div>
       <p className="usage">{vue.usage}</p>
-      <p className="details">
-        Version {vue.version} · {placeLisible(vue.place)} sur ton disque
-        {vue.coche ? ' · dans « Tout installer »' : ''}
-      </p>
-      {vue.remarque && <p className="remarque">{vue.remarque}</p>}
+      {details && <p className="details">{details}</p>}
+      {remarque && <p className="remarque">{remarque}</p>}
       {vue.etat === 'probleme' && vue.raison && <p className="raison">{vue.raison}</p>}
       {vue.etat === 'deja-sur-pc' && (
         <p className="message">Il est déjà sur ce PC : je n'y touche pas.</p>
       )}
       {p.message && <p className="message">{p.message}</p>}
-      {p.enCours && (
-        <div className="barre" role="progressbar" aria-valuenow={p.progression ?? 0}
-          aria-valuemin={0} aria-valuemax={100} aria-label={`Installation de ${vue.nom}`}>
-          <div style={{ width: `${p.progression ?? 0}%` }} />
+      {(p.enCours || p.fini) && (
+        <div className="etape-ligne">
+          {p.fini ? (
+            <>
+              <span className="coche">
+                <RondEtat niveau="vert" />
+              </span>
+              <span>C'est prêt</span>
+            </>
+          ) : (
+            <span>
+              {libelleEtape(p.progression?.etape ?? '')}
+              {connu !== null ? ` · ${connu} %` : ''}
+            </span>
+          )}
+          <Barre
+            pourcent={p.fini ? 100 : connu}
+            libelle={`Installation de ${vue.nom}`}
+          />
         </div>
       )}
       {p.confirmation ? (
         <div className="confirmation">
           Supprimer {vue.nom} de ce PC ? Tes fichiers à toi ne sont pas touchés.
           <div className="actions">
-            <button className="danger" onClick={p.onSupprimer}>
+            <button className="monpc-b danger" onClick={p.onSupprimer}>
               Oui, supprimer
             </button>
-            <button onClick={p.onAnnulerSuppression}>Non, le garder</button>
+            <button className="monpc-b" onClick={p.onAnnulerSuppression}>
+              Non, le garder
+            </button>
           </div>
         </div>
       ) : (
         <div className="actions">
           {!pret && vue.etat !== 'a-relier' && (
-            <button className="principal" onClick={p.onInstaller} disabled={p.enCours}>
-              {vue.etat === 'probleme' ? 'Réinstaller' : 'Installer'}
+            <button className="monpc-b monpc-fort" onClick={p.onInstaller} disabled={p.enCours}>
+              {vue.etat !== 'probleme' ? 'Installer' : vue.chemin ? 'Réinstaller' : 'Réessayer'}
             </button>
           )}
           {vue.etat === 'a-relier' && (
-            <button className="principal" onClick={p.onGuideBrowse}>
+            <button className="monpc-b monpc-fort" onClick={p.onGuideBrowse}>
               Terminer la liaison
             </button>
           )}
           {pret && vue.dossier && (
-            <button onClick={p.onOuvrirDossier}>Ouvrir le dossier</button>
+            <button className="monpc-b" onClick={p.onOuvrirDossier}>
+              Ouvrir le dossier
+            </button>
           )}
           {vue.supprimable && (
-            <button className="danger" onClick={p.onDemanderSuppression} disabled={p.enCours}>
+            <button className="monpc-b danger" onClick={p.onDemanderSuppression} disabled={p.enCours}>
               Supprimer
             </button>
           )}
           {!pret && (
-            <button className="discret" onClick={p.onUtiliserMaCopie} disabled={p.enCours}>
+            <button className="monpc-lien" onClick={p.onUtiliserMaCopie} disabled={p.enCours}>
               Utiliser ma copie…
             </button>
           )}
         </div>
       )}
     </article>
+  )
+}
+
+function PageLicences({ licences }: { licences: LicenceOutil[] }) {
+  const [recherche, setRecherche] = useState('')
+  const [ouverte, setOuverte] = useState<string | null>(null)
+  const [copie, setCopie] = useState<string | null>(null)
+  const visibles = filtrerLicences(licences, recherche)
+
+  const copier = async (licence: LicenceOutil) => {
+    try {
+      await navigator.clipboard.writeText(licence.texte)
+    } catch {
+      const zone = document.createElement('textarea')
+      zone.value = licence.texte
+      document.body.append(zone)
+      zone.select()
+      document.execCommand('copy')
+      zone.remove()
+    }
+    setCopie(licence.id)
+    window.setTimeout(() => setCopie((c) => (c === licence.id ? null : c)), 2000)
+  }
+
+  return (
+    <>
+      <p className="outils-intro monpc-sous-titre">
+        Ces 9 programmes sont faits par d'autres équipes. Voici ce que leur
+        licence te permet.
+      </p>
+      <input
+        className="monpc-champ licences-recherche"
+        type="search"
+        value={recherche}
+        onChange={(e) => setRecherche(e.target.value)}
+        placeholder="Rechercher par nom"
+        aria-label="Rechercher un outil par son nom"
+      />
+      <div className="licences-liste monpc-pile">
+        {visibles.map((licence) => {
+          const deplie = ouverte === licence.id
+          return (
+            <section key={licence.id} className="monpc-carte carte-licence monpc-lueur">
+              <div className="ligne-nom">
+                <Logo id={licence.id} nom={licence.nom} />
+                <h3>{licence.nom}</h3>
+                <span className="qui">
+                  {[licence.version, licence.editeur].filter(Boolean).join(' · ')}
+                </span>
+                {licence.licence && <span className="monpc-pill">{licence.licence}</span>}
+              </div>
+              {licence.enClair && (
+                <p className="en-clair">
+                  <strong>En clair :</strong> {licence.enClair}
+                </p>
+              )}
+              <p className="seul-officiel">Seul le texte officiel compte.</p>
+              <div className="actions">
+                <button
+                  className="monpc-b"
+                  aria-expanded={deplie}
+                  onClick={() => setOuverte(deplie ? null : licence.id)}
+                >
+                  {deplie ? 'Masquer le texte officiel' : 'Lire le texte officiel'}
+                </button>
+                <button className="monpc-b" onClick={() => void copier(licence)}>
+                  {copie === licence.id ? 'Copié' : 'Copier'}
+                </button>
+                {licence.source && (
+                  <a
+                    className="source"
+                    href={licence.source}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      pont.ouvrirPage(licence.source)
+                    }}
+                  >
+                    {estGPL(licence) ? 'Voir le code source' : "Site de l'éditeur"}
+                  </a>
+                )}
+              </div>
+              {deplie && (
+                <div className="texte-officiel">
+                  {blocsLicence(licence.texte).map((bloc, i) => {
+                    if (bloc.genre === 'titre') return <h4 key={i}>{bloc.texte}</h4>
+                    if (bloc.genre === 'liste')
+                      return (
+                        <ul key={i}>
+                          {bloc.items.map((item, j) => (
+                            <li key={j}>{item}</li>
+                          ))}
+                        </ul>
+                      )
+                    if (bloc.genre === 'brut') return <pre key={i}>{bloc.texte}</pre>
+                    return <p key={i}>{bloc.texte}</p>
+                  })}
+                </div>
+              )}
+            </section>
+          )
+        })}
+        {visibles.length === 0 && <p className="outils-intro">Aucun outil de ce nom.</p>}
+      </div>
+    </>
   )
 }

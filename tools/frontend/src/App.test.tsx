@@ -23,7 +23,7 @@ function poserPont(vues: VueOutil[], surcharges: Record<string, unknown> = {}) {
     OuvrirDossier: vi.fn(async (id: string) => ({ id, ok: true, etat: 'pret', message: '' })),
     ConfirmerLiaison: vi.fn(async () => {}),
     Journal: vi.fn(async () => ['ligne de journal']),
-    Licences: vi.fn(async () => [{ nom: 'VLC', version: '3.0.24', texte: 'Licence : GPLv2' }]),
+    Licences: vi.fn(async () => [{ id: 'vlc', nom: 'VLC', version: '3.0.24', editeur: 'VideoLAN', licence: 'GPLv2', enClair: 'Gratuit, même au travail.', source: 'https://example.invalid/src', texte: 'Licence : GPLv2' }]),
     ...surcharges,
   }
   vi.stubGlobal('go', { main: { App: app } })
@@ -81,7 +81,7 @@ describe('écran des outils', () => {
     )
     render(<App />)
     await screen.findByText('VLC')
-    fireEvent.click(screen.getByRole('button', { name: 'Tout installer' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tout installer' })[0]!)
     expect(await screen.findByText('Relier Browse à ton navigateur')).toBeTruthy()
     expect(app.Installer).toHaveBeenCalledTimes(2)
   })
@@ -94,6 +94,7 @@ describe('écran des outils', () => {
     fireEvent.click(screen.getByText('Détails'))
     expect(await screen.findByText('ligne de journal')).toBeTruthy()
     fireEvent.click(screen.getByText('Licences'))
+    fireEvent.click(await screen.findByText('Lire le texte officiel'))
     expect(await screen.findByText(/Licence : GPLv2/)).toBeTruthy()
   })
 })

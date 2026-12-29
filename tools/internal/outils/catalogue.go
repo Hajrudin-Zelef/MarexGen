@@ -17,13 +17,17 @@ import (
 
 // Outil : une entrée du catalogue (tools/outils.json, embarqué dans l'appli).
 type Outil struct {
-	ID        string `json:"id"`
-	Nom       string `json:"nom"`
-	Version   string `json:"version"`
-	Adresse   string `json:"adresse"` // adresse officielle de l'éditeur
-	SHA256    string `json:"sha256"`  // empreinte du fichier téléchargé chez l'éditeur
-	Licence   string `json:"licence"`
-	Source    string `json:"source"` // adresse du code source (logiciels GPL), sinon vide
+	ID      string `json:"id"`
+	Nom     string `json:"nom"`
+	Version string `json:"version"`
+	Adresse string `json:"adresse"` // adresse officielle de l'éditeur
+	SHA256  string `json:"sha256"`  // empreinte du fichier téléchargé chez l'éditeur
+	Licence string `json:"licence"`
+	Editeur string `json:"editeur"` // qui fait le programme (page « Licences »)
+	Source  string `json:"source"`  // adresse du code source (logiciels GPL), sinon vide
+	// EnClair : résumé fidèle de la licence en 2 ou 3 lignes, pour la page
+	// « Licences ». Seul le texte officiel (licences/<id>.txt) compte.
+	EnClair   string `json:"en_clair"`
 	Programme string `json:"programme"`
 	Dossier   string `json:"dossier"` // sous C:\Outils ; vide si Emplacement
 	// Emplacement : place normale choisie par l'éditeur (Hex, Browse), qui
@@ -53,6 +57,9 @@ func ChargerCatalogue(brut []byte) ([]Outil, error) {
 	for _, o := range c.Outils {
 		if o.ID == "" || o.Nom == "" || o.Programme == "" || o.Version == "" {
 			return nil, fmt.Errorf("catalogue : outil incomplet (%q)", o.ID)
+		}
+		if strings.TrimSpace(o.Editeur) == "" || strings.TrimSpace(o.EnClair) == "" {
+			return nil, fmt.Errorf("catalogue : éditeur ou résumé de licence manquant pour %q", o.ID)
 		}
 		if vus[o.ID] {
 			return nil, fmt.Errorf("catalogue : identifiant en double %q", o.ID)
