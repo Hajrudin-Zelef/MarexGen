@@ -23,6 +23,7 @@ import type { FournisseurEtat } from './wails'
 import ParametresFournisseurs from './components/panneaux/ParametresFournisseurs'
 import {
   FOURNISSEURS_DEFAUT,
+  MODELES_OPENROUTER,
   PARAMETRES_DEFAUT,
   hoteDe,
   libelleEtatFournisseur,
@@ -137,6 +138,20 @@ describe('cartes fournisseurs', () => {
     expect(within(carte('llamacpp')).getByText(/Même URL/)).toBeTruthy()
     expect(within(carte('strata')).getByText(/Même URL/)).toBeTruthy()
     expect(within(carte('ollama')).queryByText(/Même URL/)).toBeNull()
+  })
+
+  it('liste OpenRouter : choisir remplit le bon champ, sans test ni autre carte touchée', async () => {
+    rendre()
+    await screen.findByRole('heading', { name: 'En ligne' })
+    const or = within(carte('openrouter'))
+    const liste = or.getByLabelText('Liste OpenRouter, modèle 1') as HTMLSelectElement
+    expect(liste.options.length).toBe(MODELES_OPENROUTER.length + 1)
+    expect(new Set(MODELES_OPENROUTER.map((m) => m.id)).size).toBe(MODELES_OPENROUTER.length)
+    fireEvent.change(liste, { target: { value: 'qwen/qwen4-35b-a3b' } })
+    expect((or.getByLabelText('Modèle 1 de OpenRouter') as HTMLInputElement).value).toBe('qwen/qwen4-35b-a3b')
+    expect((or.getByLabelText('Modèle 2 de OpenRouter') as HTMLInputElement).value).toBe('')
+    expect(within(carte('deepseek')).queryByLabelText(/Liste OpenRouter/)).toBeNull()
+    expect(app.FournisseurTester).not.toHaveBeenCalled()
   })
 
   it('Tester au clic : résultat, modèle, durée et catalogue en datalist', async () => {

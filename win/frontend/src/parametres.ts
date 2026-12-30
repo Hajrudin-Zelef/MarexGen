@@ -73,6 +73,33 @@ export const FOURNISSEURS_INFO: FournisseurInfo[] = [
   { id: 'basalt', nom: 'Basalt', groupe: 'pc' },
 ]
 
+// Modèles OpenRouter proposés dans Paramètres sans passer par « Tester ».
+// Le « ~ » fait partie de l'identifiant des alias « latest » d'OpenRouter.
+export const MODELES_OPENROUTER: readonly { id: string; nom: string }[] = [
+  { id: 'deepseek/deepseek-flash-latest', nom: 'DeepSeek Flash (défaut)' },
+  { id: 'z-ai/glm-5.3-flash', nom: 'GLM 5.3 Flash (défaut)' },
+  { id: 'qwen/qwen4-35b-a3b', nom: 'Qwen4 35B A3B' },
+  { id: 'rekaai/reka-edge', nom: 'Reka Edge' },
+  { id: 'mistralai/ministral-14b-2512', nom: 'Ministral 3 14B 2512' },
+  { id: 'meta-llama/llama-4-scout', nom: 'Llama 4 Scout' },
+  { id: 'google/gemma-4-26b-a4b-it', nom: 'Gemma 4 26B A4B' },
+  { id: 'nvidia/nemotron-3.5-super-vl', nom: 'Nemotron 3.5 Super VL' },
+  { id: 'xiaomi/mimo-v2.6-flash', nom: 'MiMo V2.6 Flash' },
+  { id: 'prism-ml/ternary-bonsai-2-9b', nom: 'Ternary Bonsai 2 9B' },
+  { id: 'meta/muse-ember', nom: 'Muse Ember' },
+  { id: 'meta/muse-ember-1.1', nom: 'Muse Ember 1.1' },
+  { id: 'tencent/hy4-flash', nom: 'Hy4 flash' },
+  { id: 'thinkingmachines/inkling-2-mini', nom: 'Inkling 2 Mini' },
+  { id: 'upstage/solar-mini-4-5', nom: 'Solar Mini 4.5' },
+  { id: 'deepseek/deepseek-v4.1-flash-1214', nom: 'DeepSeek V4.1 Flash 1214' },
+  { id: 'subquadratic/subq-savant-1.5', nom: 'SubQ Savant 1.5' },
+  { id: 'mistralai/mistral-5-flash', nom: 'Mistral 5 Flash' },
+  { id: '~z-ai/glm-flash-latest', nom: 'GLM Flash Latest' },
+  { id: 'qwen/qwen3.8-flash', nom: 'Qwen3.8 Flash' },
+  { id: 'nvidia/nemotron-3.5-lightning', nom: 'Nemotron 3.5 Lightning' },
+  { id: 'openai/gpt-5-nano', nom: 'GPT-5 Nano' },
+]
+
 // Réglage d'un fournisseur (miroir du dict « fournisseurs » du pont).
 // contexte/delai : fenêtre de contexte (jetons) et délai de première
 // réponse (secondes), réglables pour les IA locales ; 0 = défaut du

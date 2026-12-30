@@ -8,7 +8,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { FournisseurEtat, ResultatTestFournisseur } from '../../wails'
-import { FOURNISSEURS_DEFAUT, FOURNISSEURS_INFO, hoteDe, libelleEtatFournisseur } from '../../parametres'
+import {
+  FOURNISSEURS_DEFAUT, FOURNISSEURS_INFO, MODELES_OPENROUTER, hoteDe, libelleEtatFournisseur,
+} from '../../parametres'
 import { FOURNISSEURS_ACTIVATION, MOTEURS_RECHERCHE } from '../../activation'
 import type { FournisseurReglage, Parametres } from '../../parametres'
 
@@ -648,6 +650,24 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
                 majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
               }
             />
+            {etat.id === 'openrouter' && (
+              <select
+                aria-label={`Liste OpenRouter, modèle ${rang}`}
+                value=""
+                onChange={(e) =>
+                  majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
+                }
+              >
+                <option value="" disabled>
+                  Choisir dans la liste…
+                </option>
+                {MODELES_OPENROUTER.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.nom}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         ))}
         {catalogue.length > 0 && (
