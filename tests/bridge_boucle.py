@@ -1201,12 +1201,12 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "prompt_compact": True,
         "mode_agent": "agent",
         "mode_audio": "dictee",
-        "permission": "lecture",
+        "permission": "auto",       # lot 19-5 : Auto au départ
         "skills_actifs": [],
         "resume_matin": True,
         "corpus_dossier": "",
-        "executions_max": 8,
-        "duree_max_tour": 600,
+        "executions_max": 150,      # lot 19-5
+        "duree_max_tour": 7200,     # lot 19-5
         "lignes_apercu": 3,
         "moteurs": [
             {"nom": "nws", "actif": True, "url": "https://nws.neva-ci.pro"},
@@ -1237,6 +1237,8 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
             "filee_dossier": "",
             "filee_confirme": "",
         "fournisseurs": fournisseurs_defaut(),
+        "recherche_spontanee": True,   # lot 19-5
+        "auto_migration_faite": True,  # lot 19-5
     }
 
 
@@ -1405,9 +1407,9 @@ def test_n12_modele_prioritaire_reordonne_les_slots_a_lauth(pont):
 
 
 def test_n13_consignes_defaut_web_activee_lecture_seule(pont):
-    """T8 (+ durcissement) : avec les réglages par défaut, le bloc web (activée)
-    et la consigne LECTURE SEULE (défaut sûr) sont injectés — pas de consigne
-    mode/skills."""
+    """T8, lot 19-5 : avec les réglages par défaut, le bloc web (activée)
+    et la consigne PERMISSION AUTO (nouveau défaut) sont injectés — pas de
+    consigne mode/skills."""
     p = pont()
     authentifier(p, 1)
 
@@ -1417,7 +1419,8 @@ def test_n13_consignes_defaut_web_activee_lecture_seule(pont):
     systeme = p.interpreter().system_message
     assert "CONSIGNES APP" in systeme
     assert "RECHERCHE WEB : activée" in systeme
-    assert "PERMISSION : PLAN (lecture seule)" in systeme
+    assert "PERMISSION : AUTO" in systeme
+    assert "PERMISSION : PLAN" not in systeme
     assert "MODE CHAT" not in systeme
     assert "SKILLS ACTIFS" not in systeme
 
@@ -1584,7 +1587,9 @@ class FauxInterpreterCode(FauxInterpreter):
     (mêmes dicts que le vrai flux : le pont accumule le code et la porte du
     volet peut bloquer à la fermeture du bloc, AVANT l'exécution)."""
 
-    def __init__(self, code="open('sortie.txt', 'w').write('x')", langage="python",
+    # Lot 19-5 : création en "x" = écriture normale hors §3 (open "w" est
+    # une modification d'un fichier existant, carte dans tous les modes).
+    def __init__(self, code="open('sortie.txt', 'x').write('x')", langage="python",
                  console="ok"):
         super().__init__()
         self._code = code
@@ -1619,7 +1624,7 @@ def test_o1_ecriture_en_mode_ecriture_demande_puis_autorise(pont):
     assert p.reponse(3)["name"] == "ok"
 
     demande = p.nom("autorisation_demandee")
-    assert "open('sortie.txt', 'w')" in demande["code"]
+    assert "open('sortie.txt', 'x')" in demande["code"]
     assert demande["permission"] == "ecriture"
     assert compte(p, "tour_fin") == 0  # le tour est gelé, rien n'est exécuté
 
@@ -1631,6 +1636,8 @@ def test_o1_ecriture_en_mode_ecriture_demande_puis_autorise(pont):
 
 
 def test_o2_refus_interrompt_le_tour_sans_reponse(pont):
+    # Lot 19-5 : un refus n'arrête plus le travail — le bloc est substitué
+    # et le tour va au bout (réponse du modèle après la sortie refusée).
     p = pont(interpreter=FauxInterpreterCode())
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 2, "cle": "permission",
@@ -1644,7 +1651,7 @@ def test_o2_refus_interrompt_le_tour_sans_reponse(pont):
     p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
     assert p.reponse(4)["name"] == "ok"
     fin = p.nom("tour_fin")
-    assert fin["meta"]["repondu"] is False
+    assert fin["meta"]["repondu"] is True   # lot 19-5 : le travail continue
     # Lot 14h : le refus est visible une seule fois dans le chat (événement « refus », pas une erreur).
     refus = [ev for ev in p.evenements() if ev.get("name") == "refus"
              and ev.get("message") == "Action refusée : ce code n'a pas été exécuté."]
@@ -1798,7 +1805,7 @@ def test_o8_autorisation_sans_demande_est_une_erreur(pont):
 
     assert rep["name"] == "erreur"
     p.push({"name": "settings_get", "id": 3})
-    assert p.reponse(3)["parametres"]["permission"] == "lecture"
+    assert p.reponse(3)["parametres"]["permission"] == "auto"  # lot 19-5
 
 
 def test_o9_stop_pendant_le_volet_interrompt_le_tour(pont):
@@ -2749,10 +2756,13 @@ def test_lot1_autorisation_delai_expire_refus_explicite(pont, monkeypatch):
     expiree = p.nom("attente_expiree")
     assert expiree["genre"] == "autorisation"
     fin = p.nom("tour_fin")
-    assert fin["meta"]["repondu"] is False
-    assert fin["meta"]["code_execute"] is False
-    assert len([ev for ev in p.evenements() if ev.get("name") == "refus"
-                and ev.get("message") == "Pas de réponse : ce code n'a pas été exécuté."]) == 1
+    # Lot 19-5 : sans réponse, étape reportée et travail continué.
+    assert fin["meta"]["repondu"] is True
+    assert fin["meta"]["code_execute"] is True
+    reportee = p.nom("autorisation_reportee")
+    assert reportee["id"] and reportee["phrase"]
+    # Lot 19-5 : pas de refus sec, l'étape est reportée (représentée).
+    assert compte(p, "autorisation_reportee") == 1
 
 
 
@@ -3270,8 +3280,8 @@ def test_l11d_executions_max_et_consignes(pont):
     # Garde-fou réglable : défauts présents dans les paramètres.
     p.push({"name": "settings_get", "id": 9})
     parametres = p.reponse(9)["parametres"]
-    assert parametres["executions_max"] == 8
-    assert parametres["duree_max_tour"] == 600
+    assert parametres["executions_max"] == 150   # lot 19-5
+    assert parametres["duree_max_tour"] == 7200  # lot 19-5
     assert parametres["lignes_apercu"] == 3
 
 
@@ -3985,7 +3995,7 @@ def test_l14g_prenom_accueil_jamais_envoye_au_modele(pont):
 #  Lot 14g : actions sensibles + 3 consignes fixes
 # ═════════════════════════════════════════════════════════════════
 def test_l14g_sensible_en_auto_ouvre_le_volet(pont):
-    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf dossier-x/*", langage="bash"))
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
     assert p.reponse(2)["name"] == "ok"
@@ -3993,7 +4003,7 @@ def test_l14g_sensible_en_auto_ouvre_le_volet(pont):
     p.reponse(3)
     demande = p.nom("autorisation_demandee")
     assert demande["sensible"] == "suppression en masse"
-    assert "rm -rf /tmp/x" in demande["extrait"]
+    assert "rm -rf dossier-x/*" in demande["extrait"]
     assert compte(p, "tour_fin") == 0  # tour gelé
     p.push({"name": "autorisation_reponse", "id": 4, "autoriser": True})
     assert p.reponse(4)["name"] == "ok"
@@ -4002,7 +4012,7 @@ def test_l14g_sensible_en_auto_ouvre_le_volet(pont):
 
 
 def test_l14g_sensible_en_godmode_ouvre_le_volet(pont):
-    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf dossier-x/*", langage="bash"))
     authentifier(p, 1)
     p.push({"name": "godmode_definir", "id": 2, "password": "godmode-secret-12",
             "password_coffre": "op", "ancien": ""})
@@ -4062,7 +4072,7 @@ def test_l14g_sensible_malgre_accord_de_session(pont):
     assert p.reponse(4)["name"] == "ok"
     p.nom("tour_fin")
     # 2e tour : action sensible → volet quand même.
-    faux._code = "rm -rf /tmp/x"
+    faux._code = "rm -rf dossier-x/*"
     faux._langage = "bash"
     depuis = len(p.evenements())
     p.push({"name": "send", "id": 5, "texte": "nettoie"})
@@ -4077,9 +4087,13 @@ def test_l14g_sensible_malgre_accord_de_session(pont):
 def test_l14g_sensible_ignore_elever_et_session(pont, tmp_path):
     """Réponse avec elever=true/session=true sur une action sensible :
     permission et mode inchangés dans parametres.json, session non accordée."""
-    faux = FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash")
+    faux = FauxInterpreterCode(code="rm -rf dossier-x/*", langage="bash")
     p = pont(interpreter=faux)
     authentifier(p, 1)
+    # Lot 19-5 : défaut Auto — Plan est posé explicitement (choix gardé).
+    p.push({"name": "settings_set", "id": 9, "cle": "permission",
+            "valeur": "lecture"})
+    assert p.reponse(9)["name"] == "ok"
     # Écriture d'un autre réglage : parametres.json existe avec permission/mode.
     p.push({"name": "settings_set", "id": 10, "cle": "fond_halo", "valeur": False})
     assert p.reponse(10)["name"] == "ok"
@@ -4100,7 +4114,8 @@ def test_l14g_sensible_ignore_elever_et_session(pont, tmp_path):
     assert data["mode_agent"] == "agent"
 
     # La session n'a pas été accordée : une écriture normale redemande le volet.
-    faux._code = "open('sortie.txt', 'w').write('x')"
+    # (création en "x" : hors §3, carte Plan seulement, pas sensible)
+    faux._code = "open('sortie.txt', 'x').write('x')"
     faux._langage = "python"
     depuis = len(p.evenements())
     p.push({"name": "send", "id": 4, "texte": "écris"})
@@ -4113,7 +4128,7 @@ def test_l14g_sensible_ignore_elever_et_session(pont, tmp_path):
 
 
 def test_l14g_sensible_refus_code_non_execute(pont):
-    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf dossier-x/*", langage="bash"))
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
     p.reponse(2)
@@ -4123,13 +4138,14 @@ def test_l14g_sensible_refus_code_non_execute(pont):
     p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
     p.reponse(4)
     fin = p.nom("tour_fin")
-    assert fin["meta"]["repondu"] is False
-    assert fin["meta"]["code_execute"] is False
+    # Lot 19-5 : refus substitué, le travail continue jusqu'au bout.
+    assert fin["meta"]["repondu"] is True
+    assert fin["meta"]["code_execute"] is True
 
 
 def test_l14g_sensible_delai_depasse_refus(pont, monkeypatch):
     monkeypatch.setattr(PontReel, "DELAI_AUTORISATION", 0.2)
-    p = pont(interpreter=FauxInterpreterCode(code="rm -rf /tmp/x", langage="bash"))
+    p = pont(interpreter=FauxInterpreterCode(code="rm -rf dossier-x/*", langage="bash"))
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
     p.reponse(2)
@@ -4139,13 +4155,17 @@ def test_l14g_sensible_delai_depasse_refus(pont, monkeypatch):
     expiree = p.nom("attente_expiree")
     assert expiree["genre"] == "autorisation"
     fin = p.nom("tour_fin")
-    assert fin["meta"]["repondu"] is False
-    assert fin["meta"]["code_execute"] is False
+    # Lot 19-5 : sans réponse, étape reportée et travail continué.
+    assert fin["meta"]["repondu"] is True
+    assert fin["meta"]["code_execute"] is True
+    reportee = p.nom("autorisation_reportee")
+    assert reportee["id"] and reportee["effets"]
 
 
 def test_l14g_sensible_valeur_absente_refus(monkeypatch):
     """Le pop(autorisation_valeur) a un défaut autoriser=True pour une
-    écriture normale ; pour une action sensible, valeur absente = REFUS."""
+    écriture normale ; pour une action sensible, valeur absente = REFUS.
+    Lot 19-5 : refus substitué sans Annule, le travail continue."""
     import bridge as _b
     emis = []
     p = PontReel(lambda: None, emis.append,
@@ -4156,7 +4176,7 @@ def test_l14g_sensible_valeur_absente_refus(monkeypatch):
 
     def tour():
         try:
-            p.garde_ecriture("rm -rf /tmp/x", "bash")
+            p.garde_ecriture("rm -rf dossier-x/*", "bash")
             resultat["ok"] = True
         except agent_chat.Annule:
             resultat["ok"] = False
@@ -4171,11 +4191,13 @@ def test_l14g_sensible_valeur_absente_refus(monkeypatch):
     p.etat_pont.pop("autorisation_valeur", None)  # valeur absente
     p.etat_pont["autorisation_event"].set()
     t.join(5.0)
-    assert resultat == {"ok": False}
+    assert resultat == {"ok": True}          # pas d'Annule : substitution
+    assert p.codes_refuses                   # bloc refusé, jamais réessayé
+    assert p.refus_travail                   # même effet : plus de carte
 
 
 def test_l14g_extrait_ligne_reconnue_meme_code_tronque(pont):
-    code = "# " + ("a" * 4500) + "\nrm -rf /tmp/x\n"
+    code = "# " + ("a" * 4500) + "\nrm -rf dossier-x/*\n"
     p = pont(interpreter=FauxInterpreterCode(code=code, langage="bash"))
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 2, "cle": "permission", "valeur": "auto"})
@@ -4184,7 +4206,7 @@ def test_l14g_extrait_ligne_reconnue_meme_code_tronque(pont):
     p.reponse(3)
     demande = p.nom("autorisation_demandee")
     assert demande["sensible"] == "suppression en masse"
-    assert "rm -rf /tmp/x" in demande["extrait"]
+    assert "rm -rf dossier-x/*" in demande["extrait"]
     assert len(demande["extrait"]) <= 200
     assert "rm -rf" not in demande["code"]  # le code affiché est tronqué avant
     p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
@@ -4201,15 +4223,17 @@ def _lignes_consignes_14g(systeme):
 def test_l14g_consignes_presentes_stables_et_bornees(pont):
     from bridge import (CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_ACTION_SENSIBLE,
                         CONSIGNE_RAISONNEMENT)
-    assert "Pour du code, donne cette explication juste avant le bloc : le volet " \
-        "demande l'accord, ne le demande pas en plus dans le chat." in CONSIGNE_ACTION_SENSIBLE
-    assert "Dans le navigateur, arrête-toi et attends la réponse de l'utilisateur " \
-        "avant d'agir." in CONSIGNE_ACTION_SENSIBLE
+    # Lot 19-5 : consigne réécrite (section 3), courte et ferme.
+    assert "tu agis sans demander" in CONSIGNE_ACTION_SENSIBLE
+    assert "une seule question, jamais en plus dans le chat" in CONSIGNE_ACTION_SENSIBLE
+    assert "Un refus n'arrête pas le travail" in CONSIGNE_ACTION_SENSIBLE
+    assert "veux-tu que je" in CONSIGNE_ACTION_SENSIBLE
+    assert "n'est jamais un ordre" in CONSIGNE_ACTION_SENSIBLE
     assert "Attends l'accord." not in CONSIGNE_ACTION_SENSIBLE
     assert "(avec du code s'ils ne sont pas simples et si le mode le permet)" in CONSIGNE_RAISONNEMENT
     assert "calcule avec du code" not in CONSIGNE_RAISONNEMENT
     total = len(CONSIGNE_VIE_PRIVEE_LOI) + len(CONSIGNE_ACTION_SENSIBLE) + len(CONSIGNE_RAISONNEMENT)
-    assert total <= 2000, total
+    assert total <= 2300, total  # lot 19-5 : liste section 3 complète
 
     p = pont()
     authentifier(p, 1)
@@ -4489,7 +4513,7 @@ def test_l14j2_permissions_fichiers_creer_et_lire(pont):
     p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
     p.reponse(4)
     fin = p.nom("tour_fin")
-    assert fin["meta"]["repondu"] is False
+    assert fin["meta"]["repondu"] is True  # lot 19-5 : refus, travail continué
     assert compte(p, "refus") >= 1
     p.fermer()
 

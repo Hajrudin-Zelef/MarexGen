@@ -15,8 +15,10 @@ export interface Parametres {
   skills_actifs: string[]
   resume_matin?: boolean // lot 9 (absent = activé)
   corpus_dossier?: string // lot 11 ('' = pas de corpus)
-  executions_max?: number // lot 11d garde-fous
-  duree_max_tour?: number // secondes
+  executions_max?: number // lot 19-5 : sécurité haute (150 étapes)
+  duree_max_tour?: number // secondes (lot 19-5 : 7200 = 2 h)
+  recherche_spontanee?: boolean // lot 19-5 : SAM cherche seul (défaut oui)
+  permission_migration?: boolean // lot 19-5 : transitoire, passage unique Plan → Auto
   lignes_apercu?: number // 0-10, défaut 3
   // Lot 14b : source unique des moteurs (ordre, interrupteurs, URLs).
   moteurs?: MoteurRecherche[]
@@ -197,12 +199,13 @@ export const PARAMETRES_DEFAUT: Parametres = {
   prompt_compact: true,
   mode_agent: 'agent',
   mode_audio: 'dictee',
-  permission: 'lecture',
+  permission: 'auto', // lot 19-5 : Auto est le mode de départ
   skills_actifs: [],
   resume_matin: true,
   corpus_dossier: '',
-  executions_max: 8,
-  duree_max_tour: 600,
+  executions_max: 150,
+  duree_max_tour: 7200,
+  recherche_spontanee: true,
   lignes_apercu: 3,
   moteurs: [
     { nom: 'nws', actif: true, url: 'https://nws.neva-ci.pro' },
@@ -343,7 +346,7 @@ export type SectionParametres =
 export type Permission = 'auto' | 'lecture' | 'ecriture'
 
 export const PERMISSIONS: Array<{ id: Permission; nom: string; description: string }> = [
-  { id: 'auto', nom: 'Auto', description: 'SAM écrit et exécute sans demander, sauf action sensible.' },
+  { id: 'auto', nom: 'Auto', description: 'SAM travaille tout seul ; il demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer.' },
   {
     id: 'lecture',
     nom: 'Plan',
@@ -410,10 +413,10 @@ export function parametresAmorce(): Parametres {
   }
 }
 
-// cyclePermission : Plan → Build → Auto → Plan (icône de la barre, Shift+Tab).
-// Le défaut est Plan (lecture seule) : Auto reste un choix explicite.
+// cyclePermission : Auto → Plan → Build → Auto (icône de la barre, Shift+Tab).
+// Lot 19-5 : Auto est le mode de départ, Plan et Build restent au même endroit.
 export function cyclePermission(permission: string): Permission {
   const index = PERMISSIONS.findIndex((p) => p.id === permission)
   const suivant = PERMISSIONS[(index + 1) % PERMISSIONS.length]
-  return suivant?.id ?? 'lecture'
+  return suivant?.id ?? 'auto'
 }

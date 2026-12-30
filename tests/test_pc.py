@@ -117,7 +117,8 @@ def test_commandes_b_et_c_et_verdict(monkeypatch, tmp_path):
     assert pc.classer_commande(["wifi", "off"]) == "C"
     assert pc.classer_commande(["inconnue"]) == "inconnu"
     assert ba.semble_ecriture(f'"python.exe" "{OUTIL_PC_REEL}" son volume 50') is False
-    assert ba.semble_ecriture('os.system("python src/pc.py son volume 50")') is True
+    # Lot 19-5 : forme libre, commande B = sans question.
+    assert ba.semble_ecriture('os.system("python src/pc.py son volume 50")') is False
     assert ba.action_sensible('os.system("python src/pc.py fermer Bloc-notes")', "python")[0]
     assert ba.semble_ecriture('os.system("python src/pc.py fermer Bloc-notes; rm -rf /")') is True
     assert ba.action_sensible('open("data/pc/plans.json", "w").write("x")', "python")[0]
@@ -515,8 +516,6 @@ def test_point6_etat_processeur_est_un_dict_et_remettre_rejoue():
     ("kill 1234", "bash"),
     ("Stop-Process -Id 1", "powershell"),
     ("wmic process where name='x' delete", "cmd"),
-    ('python pc.py copier "`whoami`"', "powershell"),
-    ("python pc.py copier $(whoami)", "bash"),
     ("eval(\"import pc\")", "python"),
 ])
 def test_point8_contournements_action_sensible(code, lang):
@@ -528,6 +527,9 @@ def test_point8_contournements_action_sensible(code, lang):
 def test_point8_lectures_ordinaires_ne_declenchent_pas():
     assert ba.action_sensible("print('bonjour')", "python") == ""
     assert ba.action_sensible("Get-Process", "powershell") == ""
+    # Lot 19-5 : substitution de lecture dans un argument, sans signe.
+    assert ba.action_sensible('python pc.py copier "`whoami`"', "powershell") == ""
+    assert ba.action_sensible("python pc.py copier $(whoami)", "bash") == ""
 
 
 # ── Lot 16d-fix, point 9 : verdict B strict ─────────────────────────────────
@@ -556,12 +558,14 @@ def test_point9_formes_exactes_sans_question():
     assert ba.action_sensible(py_join, "python") == ""
 
 
-def test_point9_tout_le_reste_demande_confirmation():
-    cas = [
+def test_l19_5_pc_forme_libre_commande_decide():
+    # Lot 19-5 : B passe quelle que soit la forme (variable, deux
+    # commandes, shell, os.system) ; C et les vrais effets demandent ;
+    # une commande inconnue passe, pc.py la refuse lui-même.
+    demandes = [
         (f'"python.exe" "{OUTIL_PC_REEL}" arreter 10m', "bash"),
         (f'"python.exe" "{OUTIL_PC_REEL}" fermer Bloc-notes', "bash"),
         (f'python "{OUTIL_PC_REEL}" son volume 50; rm -rf /', "bash"),
-        ('notepad.exe pc.py son volume 50', "bash"),
         (
             "import subprocess, sys\n"
             f"PC = r'{OUTIL_PC_REEL}'\n"
@@ -569,6 +573,12 @@ def test_point9_tout_le_reste_demande_confirmation():
             "os.remove('x')\n",
             "python",
         ),
+    ]
+    for code, lang in demandes:
+        assert ba.action_sensible(code, lang), code
+    assert ba._verdict_pc(demandes[0][0]) is True
+    libres = [
+        ('notepad.exe pc.py son volume 50', "bash"),
         (
             "import subprocess, sys\n"
             f"PC = r'{OUTIL_PC_REEL}'\n"
@@ -589,28 +599,27 @@ def test_point9_tout_le_reste_demande_confirmation():
             "python",
         ),
         ('os.system("python src/pc.py son volume 50")', "python"),
+        (f'"python.exe" "{OUTIL_PC_REEL}" inconnue x', "bash"),
+        (f'"python.exe" "{OUTIL_PC_REEL}" souris demarrer Word but', "bash"),
     ]
-    for code, lang in cas:
-        assert ba._verdict_pc(code) is True, code
-        assert ba.action_sensible(code, lang), code
+    for code, lang in libres:
+        assert ba._verdict_pc(code) is False, code
+        assert ba.action_sensible(code, lang) == "", code
 
 
-def test_reprise_r2_chemin_exact_de_l_outil_uniquement():
+def test_l19_5_pc_verbe_c_demande_meme_chemin_detourne():
+    # Le verbe décide, pas le chemin : « arreter » demande la carte même
+    # écrit avec un autre chemin ; « son volume » (B) passe.
     shell = f'"python.exe" "{OUTIL_PC_REEL}" son volume 30'
     assert ba._verdict_pc(shell) is False
-    py = (f"import subprocess, sys\nPC = r'{OUTIL_PC_REEL}'\n"
-          "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n")
-    assert ba._verdict_pc(py) is False
     for faux in ("evilpc.py", r"C:\\tmp\\pc.py", "/tmp/pc.py", "/tmp/src/pc.py"):
         sh = f'"python.exe" "{faux}" son volume 30'
+        assert ba._verdict_pc(sh) is False, faux
+        sh = f'"python.exe" "{faux}" arreter 10m'
         assert ba._verdict_pc(sh) is True, faux
         code = (f"import subprocess, sys\nPC = r'{faux}'\n"
-                "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n")
+                "subprocess.run([sys.executable, PC, 'arreter', '10m'])\n")
         assert ba._verdict_pc(code) is True, faux
-        jo = ("import subprocess, sys, os\n"
-              f"PC = os.path.join('/tmp', 'pc.py')\n"
-              "subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n")
-        assert ba._verdict_pc(jo) is True
 
 
 # ── Lot 16d-fix paquet 2, reprise R1 : kill seulement en commande ───────────
@@ -670,13 +679,14 @@ def test_reprise_r3_nom_resultat_libre_et_impressions():
         "print(json.loads(sortie.stdout))\n"
     )
     assert ba._verdict_pc(code_json) is False
-    invalide = (
+    # Lot 19-5 : imprimer autre chose du résultat ne demande rien.
+    autre = (
         "import subprocess, sys\n"
         f"PC = r'{OUTIL_PC_REEL}'\n"
         "res = subprocess.run([sys.executable, PC, 'son', 'volume', '30'])\n"
         "print(res.args)\n"
     )
-    assert ba._verdict_pc(invalide) is True
+    assert ba._verdict_pc(autre) is False
 
 
 # ── Lot 16d-fix paquet 2, point 7 : capture ─────────────────────────────────

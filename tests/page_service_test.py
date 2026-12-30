@@ -771,7 +771,7 @@ def test_ecran_messages_ordre_et_valeur_jamais_envoyee(tmp_path):
             _c, corps = s.action({"action": "remplir", "numero": 2,
                                   "texte": "valeur-a-ne-pas-montrer"})
             assert corps["ok"]
-            _c, corps = s.action({"action": "cliquer", "cible": "5"})
+            _c, corps = s.action({"action": "cliquer", "cible": "1"})
             assert corps["ok"]
             _c, corps = s.action({"action": "defiler"})
             assert corps["ok"]
@@ -803,7 +803,7 @@ def _sequence_actions(s):
                      "url": "https://exemple.com/"})[1]["ok"]
     assert s.action({"action": "remplir", "numero": 2,
                      "texte": "bonjour"})[1]["ok"]
-    assert s.action({"action": "cliquer", "cible": "5"})[1]["ok"]
+    assert s.action({"action": "cliquer", "cible": "1"})[1]["ok"]
     assert s.action({"action": "defiler"})[1]["ok"]
     return time.monotonic() - debut
 
@@ -892,7 +892,7 @@ def test_stop_coupe_animation_vite(tmp_path):
             depart = len(ecran.messages)
             resultat.clear()
             fil = threading.Thread(target=lambda: resultat.update(
-                corps=s.action({"action": "cliquer", "cible": "5"})[1]))
+                corps=s.action({"action": "cliquer", "cible": "1"})[1]))
             fil.start()
             assert ecran.attendre(
                 lambda ms: "curseur" in ecran.types(depart))
@@ -1192,15 +1192,15 @@ def test_reel_hors_ecran_bouge_remplacee_stop(tmp_path):
 
 def test_animation_impossible_action_reussit_quand_meme(tmp_path):
     navigateur = FauxNavigateur()
-    navigateur.positions_absentes = {5}   # élément introuvable à l'écran
+    navigateur.positions_absentes = {1}   # élément introuvable à l'écran
     with ServiceEnThread(tmp_path, navigateur) as s:
         client = ClientWS(s.service.port)
         with CollecteurEcran(client) as ecran:
             assert s.action({"action": "ouvrir",
                              "url": "https://exemple.com/"})[1]["ok"]
-            _c, corps = s.action({"action": "cliquer", "cible": "5"})
+            _c, corps = s.action({"action": "cliquer", "cible": "1"})
             assert corps["ok"]            # l'action passe sans curseur
-            assert navigateur.clics == [5]
+            assert navigateur.clics == [1]
             assert "clic" not in ecran.types()
         client.fermer()
 

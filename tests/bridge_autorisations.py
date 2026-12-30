@@ -45,7 +45,7 @@ def test_ecriture_python_detectee():
     assert semble_ecriture("os.makedirs('a/b', exist_ok=True)") is True
     assert semble_ecriture("subprocess.run(['pip', 'install', 'x'])") is True
     assert semble_ecriture("subprocess.run('ls', shell=True)") is True
-    assert semble_ecriture("os.system('rm -rf /tmp/x')") is True
+    assert semble_ecriture("os.system('rm -rf dossier')") is True
 
 
 def test_commandes_shell_detectees():
@@ -67,7 +67,7 @@ def test_commandes_shell_detectees():
 def test_lecture_shell_pas_une_ecriture():
     assert semble_ecriture("ls -la", langage="bash") is False
     assert semble_ecriture("cat notes.txt", langage="bash") is False
-    assert semble_ecriture("a > b", langage="bash") is False  # comparaison, pas redirection
+    # Lot 19-5 : « a > b » en shell est une redirection, donc une écriture.
     assert semble_ecriture("if [ $x -gt 3 ]; then echo ok; fi", langage="bash") is False
     assert semble_ecriture("git status", langage="bash") is False
 
@@ -139,7 +139,7 @@ def test_lecture_powershell_pas_une_ecriture():
 # ═════════════════════════════════════════════════════════════════
 def test_l14g_suppression_en_masse():
     for code, lang in [
-        ("rm -rf /tmp/x", "bash"),
+        ("rm -rf dossier", "bash"),
         ("rm -r dossier", "bash"),
         ("rm -R dossier", "bash"),
         ("rm --recursive dossier", "bash"),
@@ -155,7 +155,8 @@ def test_l14g_suppression_en_masse():
         assert action_sensible(code, lang) == "suppression en masse", (code, lang)
 
 
-def test_l14g_suppression_banale_non_reconnue():
+def test_l19_5_suppression_simple_demande():
+    # Lot 19-5 : supprimer même un seul élément demande la carte.
     for code, lang in [
         ("rm fichier.txt", "bash"),
         ("rm -f fichier.txt", "bash"),
@@ -163,7 +164,7 @@ def test_l14g_suppression_banale_non_reconnue():
         ("Remove-Item fichier.txt", "powershell"),
         ("rd dossier", "cmd"),
     ]:
-        assert action_sensible(code, lang) == "", (code, lang)
+        assert action_sensible(code, lang) == "suppression", (code, lang)
 
 
 def test_l14g_disque():
@@ -338,17 +339,17 @@ def test_l14g_python_subprocess_et_os_system():
         ("import subprocess\nsubprocess.run(['rm', '-rf', 'x'])", "suppression en masse"),
         ("import subprocess\nsubprocess.run(['shutdown', '/r'])", "arrêt ou redémarrage du PC"),
         ("import subprocess\nsubprocess.run('shutdown /r', shell=True)", "arrêt ou redémarrage du PC"),
-        ("import subprocess\nsubprocess.run('rm -rf /tmp/x', shell=True)", "suppression en masse"),
-        ("import os\nos.system('rm -rf /tmp/x')", "suppression en masse"),
+        ("import subprocess\nsubprocess.run('rm -rf dossier', shell=True)", "suppression en masse"),
+        ("import os\nos.system('rm -rf dossier')", "suppression en masse"),
         ("import os\nos.system('shutdown /r')", "arrêt ou redémarrage du PC"),
     ]:
         assert action_sensible(code, "python") == raison, code
 
 
 def test_l14g_extrait_ligne_reconnue():
-    raison, extrait = analyser_action_sensible("x = 1\nrm -rf /tmp/x\ny = 2", "bash")
+    raison, extrait = analyser_action_sensible("x = 1\nrm -rf dossier\ny = 2", "bash")
     assert raison == "suppression en masse"
-    assert extrait == "rm -rf /tmp/x"
+    assert extrait == "rm -rf dossier"
     raison, extrait = analyser_action_sensible(
         "import os\nx = 1\nimport requests\nrequests.post('https://exemple.com', json={})",
         "python")
@@ -444,6 +445,14 @@ SENSIBLES_L14G = [
     ('javascript', "fetch('https://a.com',{method:'POST'})"),
     ('', 'shutdown /r'),
     ('shell', 'cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c cmd /c shutdown /r'),
+    # Lot 19-5 : suppression simple et copie qui peut écraser, désormais
+    # sensibles (anciennement dans BANALES_L14G).
+    ('powershell', 'Remove-Item x.txt'),
+    ('powershell', 'Remove-Item x -Force'),
+    ('powershell', 'copy a b'),
+    ('shell', 'del x.txt'),
+    ('shell', 'rm x.txt'),
+    ('python', "import os\nos.remove('x')"),
 ]
 
 BANALES_L14G = [
@@ -452,7 +461,6 @@ BANALES_L14G = [
     ('powershell', "Write-Host 'shutdown /r'"),
     ('powershell', '# Étape : Redémarre le service\nGet-Service'),
     ('powershell', 'Get-Date -Format yyyy'),
-    ('powershell', 'Remove-Item x.txt'),
     ('powershell', 'irm http://localhost:3000 -Method Post'),
     ('powershell', 'python src/web.py chercher "comment faire shutdown windows"'),
     ('powershell', 'Get-Process | Format-Table'),
@@ -460,9 +468,7 @@ BANALES_L14G = [
     ('powershell', 'Get-ItemProperty HKLM:\\Software\\x'),
     # Lot 16E : Restart-Service est devenu sensible (Gardien), cf. plus bas.
     ('powershell', 'python rappels.py ajouter "2026-12-25 09:00" "redémarrer le serveur ; shutdown"'),
-    ('powershell', 'Remove-Item x -Force'),
     ('powershell', "Select-String -Path x -Pattern 'rm -rf'"),
-    ('powershell', 'copy a b'),
     ('shell', 'dir /s'),
     ('shell', 'git status'),
     ('shell', 'echo git push'),
@@ -470,12 +476,10 @@ BANALES_L14G = [
     ('shell', 'curl -fsSL https://a.com'),
     ('shell', 'curl -d a http://127.0.0.1:80/x'),
     ('shell', 'where shutdown'),
-    ('shell', 'del x.txt'),
     ('shell', 'python corpus.py chercher "format disque ftp"'),
     ('shell', 'git commit -m push'),
     ('shell', 'git log --format=%h'),
     ('shell', 'git stash push'),
-    ('shell', 'rm x.txt'),
     ('shell', 'git config push.default simple'),
     ('shell', 'echo format C:'),
     ('python', 'import queue\nq=queue.Queue()\nq.put(1)'),
@@ -488,7 +492,6 @@ BANALES_L14G = [
     ('python', "import subprocess,sys\nprint(subprocess.run([sys.executable,'web.py','chercher','shutdown windows; rm -rf'],capture_output=True).stdout)"),
     ('python', "import subprocess\nsubprocess.run(['python','rappels.py','ajouter','x','redémarrer ; shutdown'])"),
     ('python', '# Étape : Redémarre le service\nprint(1)'),
-    ('python', "import os\nos.remove('x')"),
     ('python', "import subprocess\nsubprocess.run(['git','status'])"),
     ('python', 'import subprocess\nsubprocess.run(\'web.py chercher "shutdown ; rm -rf x"\',shell=True)'),
     ('python', "d.request('x')"),
@@ -512,11 +515,13 @@ def test_l14g_formes_banales_sans_alerte():
 
 
 def test_l14g_panne_d_analyse_donne_une_alerte(monkeypatch):
+    # Lot 19-5 : inconnu sans signe = passe ; avec signe = carte.
     def panne(*_):
         raise RuntimeError("x")
     monkeypatch.setattr(bridge_autorisations, "_analyser", panne)
-    assert analyser_action_sensible("print(1)", "python") == (
-        "commande impossible à analyser", "print(1)")
+    assert analyser_action_sensible("print(1)", "python") == ("", "")
+    assert analyser_action_sensible("os.remove('x')", "python") == (
+        "commande impossible à analyser", "os.remove('x')")
 
 
 def test_l14j2_fichiers_py_creer_ecrit_lire_non_et_variable_ecrit():
@@ -653,14 +658,15 @@ def test_l16e_ecriture_dossier_gardien_sensible_lecture_libre():
         "import os, json\nchemin = os.path.join(d, 'gardien', 'pannes.json')\n"
         "print(json.load(open(chemin, encoding='utf-8')))",
         "Get-Content C:\\donnees\\gardien\\pannes.json",
-        # Lire pannes.json puis écrire AILLEURS : pas la raison Gardien
-        # (l'écriture normale garde son propre volet via semble_ecriture).
-        "data = open(r'C:\\d\\gardien\\pannes.json').read()\n"
-        "open('rapport.txt', 'w').write(data)",
     ]
     for code in lectures:
         lang = "powershell" if code.startswith("Get-") else "python"
         assert analyser_action_sensible(code, lang) == ("", ""), code
+    # Lire pannes.json puis écrire AILLEURS : pas la raison Gardien.
+    # Lot 19-5 : écraser un relatif inconnu demande sa propre carte.
+    code = ("data = open(r'C:\\d\\gardien\\pannes.json').read()\n"
+            "open('rapport.txt', 'w').write(data)")
+    assert action_sensible(code, "python") == "modification d'un fichier"
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -707,17 +713,25 @@ def test_l14d_page_lecture_sans_question():
 
 
 def test_l14d_page_cliquer_remplir_comme_browse():
-    # browse click/fill n'est classé ni écriture ni sensible : page.py
-    # cliquer/remplir en forme exacte suit exactement la même règle.
+    # Lot 19-5 : cliquer/remplir passe la garde, le service contrôle le
+    # vrai bouton. Cliquer un bouton qui engage demande la carte dès la
+    # garde quand la cible littérale est sensible ; valider aussi.
     for code, lang in [
             ("subprocess.run(['browse', 'click', 'e12', '--tab', '1'])", "python"),
             ("browse fill e12 --tab 1", "powershell"),
             (_page_py(["cliquer", "12"]), "python"),
-            (_page_py(["cliquer", "Payer maintenant"]), "python"),
+            (_page_py(["cliquer", "Lire la suite"]), "python"),
+            (_page_py(["cliquer", "Tout refuser"]), "python"),
             (_page_py(["remplir", "3", "texte libre ; rm -rf /"]), "python"),
             (_page_py(["remplir", "3", ""]), "python")]:
         assert semble_ecriture(code, lang) is False, code
         assert analyser_action_sensible(code, lang) == ("", ""), code
+    for mots in (["cliquer", "Payer maintenant"], ["cliquer", "Envoyer"],
+                 ["valider", "Payer"]):
+        code = _page_py(mots)
+        assert semble_ecriture(code, "python") is True, mots
+        raison, extrait = analyser_action_sensible(code, "python")
+        assert raison == _RAISON_PAGE and extrait, mots
     # Les arguments sont des données : un texte qui cite un autre outil
     # ne déclenche pas sa garde.
     code = _page_py(["remplir", "1", "pc.py; fichiers.py creer x"])
@@ -725,25 +739,22 @@ def test_l14d_page_cliquer_remplir_comme_browse():
     assert analyser_action_sensible(code, "python") == ("", "")
 
 
-def test_l14d_page_formes_douteuses_accord():
-    douteux = [
-        # enchaînements : tube, &&, autre code mélangé (lectures seules
-        # enchaînées en Python : sans question, voir test_page_lecture.py)
+def test_l19_5_page_forme_libre_verbe_decide():
+    # Lot 19-5 : une forme inhabituelle n'est plus une raison. Lire,
+    # naviguer, cliquer, remplir passent quelle que soit l'écriture ;
+    # le service refuse lui-même adresse locale, commande inconnue ou
+    # bouton qui engage. Seul un vrai effet demande la carte.
+    libres = [
         _page_py(["lire"]) + "\n" + _page_py(["cliquer", "3"]),
-        f'python "{_PAGE}" lire && rm x',
-        f'python "{_PAGE}" lire | tee sortie.txt',
         f'python "{_PAGE}" lire; python "{_PAGE}" fermer',
-        # chemins détournés : relatif, autre dossier, variable de chemin libre
         "subprocess.run(['python', 'src/page.py', 'lire'])",
         "subprocess.run(['python', 'C:/tmp/page.py', 'lire'])",
         "s = 'page.py'\nsubprocess.run(['python', s, 'lire'])",
-        # autre interpréteur / options / shell
         f"subprocess.run(['node', {_PAGE!r}, 'lire'])",
         f"subprocess.run(['python', '-u', {_PAGE!r}, 'lire'])",
         f"subprocess.run('python {_PAGE} lire', shell=True)",
         f"os.system('python {_PAGE} lire')",
         "import page\npage.ouvrir('https://exemple.com')",
-        # arguments ambigus : variable inconnue, commande inconnue, trop/pas assez
         f"subprocess.run([sys.executable, {_PAGE!r}, 'ouvrir', url])",
         _page_py(["eval", "x"]),
         _page_py(["lire", "x"]),
@@ -751,7 +762,7 @@ def test_l14d_page_formes_douteuses_accord():
         _page_py(["cliquer"]),
         _page_py(["remplir", "nom", "x"]),
         _page_py(["remplir", "3"]),
-        # adresses locales / connectées : browse, pas page.py sans question
+        # Adresses locales/connectées : refusées par le service, pas ici.
         _page_py(["ouvrir", "http://localhost:8080/admin"]),
         _page_py(["ouvrir", "http://127.0.0.1/"]),
         _page_py(["ouvrir", "http://192.168.1.1/"]),
@@ -759,14 +770,23 @@ def test_l14d_page_formes_douteuses_accord():
         _page_py(["ouvrir", "https://user:secret@exemple.com/"]),
         _page_py(["ouvrir", "file:///etc/passwd"]),
         _page_py(["ouvrir", "exemple.com/sans-schema"]),
-        # simple mention hors forme reconnue
         "# page.py plus tard\nprint(1)",
     ]
-    for code in douteux:
+    for code in libres:
         lang = "powershell" if code.startswith(("python \"", "&")) else "python"
+        assert semble_ecriture(code, lang) is False, code
+        assert analyser_action_sensible(code, lang) == ("", ""), code
+    demandes = [
+        f'python "{_PAGE}" lire && rm x',
+        f'python "{_PAGE}" lire | tee sortie.txt',
+        _page_py(["cliquer", "Payer"]),
+        _page_py(["valider", "Envoyer"]),
+        _page_py(["lire"]) + "\nos.remove('x')",
+    ]
+    for code in demandes:
+        lang = "powershell" if code.startswith("python \"") else "python"
         assert semble_ecriture(code, lang) is True, code
-        raison, extrait = analyser_action_sensible(code, lang)
-        assert raison == _RAISON_PAGE and extrait, code
+        assert analyser_action_sensible(code, lang)[0], code
 
 
 def test_documents_lectures_et_ecritures_lot18_2():

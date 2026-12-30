@@ -349,7 +349,11 @@ interface AppWails {
   ParametresLire(): Promise<Parametres | null>
   ParametresEcrire(cle: string, valeur: unknown): Promise<Reponse>
   ListerCompetences(): Promise<void>
-  Autoriser(autoriser: boolean, session: boolean, elever: boolean): Promise<void>
+  // Lot 19-5 : reporter = « Plus tard » (étape mise de côté, représentée à la fin).
+  Autoriser(autoriser: boolean, session: boolean, elever: boolean, reporter: boolean): Promise<void>
+  // Lot 19-5 : commandes pont reprendre_etape / recherche_spontanee_refuser.
+  ReprendreEtape(id: string): Promise<void>
+  RechercheSpontaneeRefuser(id: string): Promise<void>
   ListerDepenses(): Promise<void>
   CoffreStatut(): Promise<void>
   CreerCoffre(motDePasse: string, motDePasseApp: string, cles: ClesCoffre): Promise<Reponse>
@@ -678,7 +682,10 @@ export const app: AppWails = {
     }
   },
   ListerCompetences: () => bindings().ListerCompetences(),
-  Autoriser: (autoriser, session, elever) => bindings().Autoriser(autoriser, session, elever),
+  Autoriser: (autoriser, session, elever, reporter) =>
+    bindings().Autoriser(autoriser, session, elever, reporter === true),
+  ReprendreEtape: (id) => bindings().ReprendreEtape(id),
+  RechercheSpontaneeRefuser: (id) => bindings().RechercheSpontaneeRefuser(id),
   ListerDepenses: () => bindings().ListerDepenses(),
   CoffreStatut: () => bindings().CoffreStatut(),
   CreerCoffre: (motDePasse, motDePasseApp, cles) => bindings().CreerCoffre(motDePasse, motDePasseApp, cles),

@@ -15,9 +15,12 @@ navigateur : il se connecte à l'adresse même qu'il a contrôlée, donc ni
 redirection ni DNS qui change de réponse ne mène au réseau local.
 """
 import ipaddress
+import json
 import os
 import re
 import socket
+import time
+import unicodedata
 import urllib.parse
 
 PREFIXE_REFUS_SITE = "REFUS_SITE: "
@@ -255,3 +258,142 @@ def origine_autorisee(origine):
         return False
     hote = (morceaux.hostname or "").lower()
     return hote in ("localhost", "127.0.0.1", "::1", "wails.localhost")
+
+
+# ── Lot 19-5 : bouton qui engage (contrôle à l'action, dans le service) ──
+# Cliquer un lien, un menu, un onglet ou un bouton de lecture est libre.
+# Payer, commander, envoyer, publier, supprimer, accepter des conditions,
+# signer… demandent la carte d'accord : « cliquer » est refusé ici, seul
+# « valider » avec la preuve écrite par le pont après la carte passe.
+# Fermer un bandeau de cookies en refusant est toujours libre.
+
+def _sans_accents(texte):
+    decompose = unicodedata.normalize("NFKD", str(texte or ""))
+    return "".join(c for c in decompose
+                   if not unicodedata.combining(c)).casefold()
+
+
+_RE_COOKIES_REFUSER = re.compile(
+    r"\b(?:tout refuser|refuser tout|refuser les cookies|refuser|"
+    r"reject all|reject cookies|reject|refuse all|refuse cookies|"
+    r"decline all|decline cookies|continuer sans accepter|"
+    r"necessaires uniquement|essentiels uniquement|"
+    r"necessary only|essential only)\b")
+_BOUTONS_SENSIBLES = (
+    (r"\b(?:payer|payez|pay|checkout|passer au paiement|"
+     r"proceed to (?:payment|checkout)|regler (?:la|le|ma|mon)? ?"
+     r"(?:commande|facture|montant)?)\b",
+     "ce bouton paie ou lance le paiement"),
+    (r"\b(?:commander|commandez|passer la commande|finaliser la commande|"
+     r"place (?:an |your )?order|order now|acheter|achetez|buy now|buy)\b"
+     r"|^\s*order\s*$",
+     "ce bouton passe une commande ou un achat"),
+    (r"\b(?:envoyer|envoyez|send|soumettre|submit|publier|publiez|publish|"
+     r"poster|partager|share|transmettre)\b|^\s*post\s*$",
+     "ce bouton envoie ou publie quelque chose"),
+    (r"\b(?:supprimer|supprimez|delete|effacer|erase|vider|"
+     r"remove (?:account|file|item|all)|desactiver le compte|"
+     r"fermer le compte|close account)\b",
+     "ce bouton supprime quelque chose"),
+    (r"\b(?:accepter|acceptez|accept|agree|j'accepte|i agree)\b",
+     "ce bouton accepte des conditions"),
+    (r"\b(?:signer|signez|signature)\b|\bsign(?!\s+(?:in|up|out)\b)\b",
+     "ce bouton signe quelque chose"),
+    (r"\b(?:s'abonner|abonner|subscribe|souscrire|reserver|reserve|"
+     r"book now|transferer|transfer|virer|virement|withdraw)\b",
+     "ce bouton engage quelque chose"),
+    (r"\b(?:installer|installez|install|desinstaller|uninstall)\b",
+     "ce bouton installe ou désinstalle quelque chose"),
+    (r"\b(?:confirmer|confirmez|confirm|valider|validez|validate|"
+     r"enregistrer|enregistrez|save changes)\b|^\s*save\s*$",
+     "ce bouton confirme ou envoie le formulaire"),
+)
+_RE_HREF_SENSIBLE = re.compile(
+    r"/(?:checkout|payment|pay|order|commande|paiement|delete|supprimer|"
+    r"unsubscribe|desabonner)(?:[/?#]|$)", re.IGNORECASE)
+
+
+def bouton_sensible(libelle, genre="", href=""):
+    """Pourquoi ce clic veut la carte d'accord, « » s'il est libre.
+
+    Un long lien est un titre d'article (« Comment supprimer… »), pas un
+    ordre ; un onglet ou un champ ne se clique pas pour engager. Le vrai
+    libellé du vrai bouton est contrôlé ici, à l'action, quelle que soit
+    la forme du code qui a demandé le clic."""
+    texte = " ".join(_sans_accents(libelle).split())
+    genre = _sans_accents(genre).strip()
+    if _RE_COOKIES_REFUSER.search(texte) and not re.search(
+            r"\b(?:payer|pay|commander|order|envoyer|send)\b", texte) \
+            and not re.search(r"\b(?:accepter|accept)\b", texte.replace(
+                "sans accepter", "").replace("without accepting", "")):
+        return ""
+    if genre in ("champ", "liste", "onglet"):
+        return ""
+    if genre == "lien" and len(texte) > 40:
+        return ""
+    for motif, raison in _BOUTONS_SENSIBLES:
+        if re.search(motif, texte):
+            return raison
+    if href and genre in ("bouton", "element", "") \
+            and _RE_HREF_SENSIBLE.search(str(href)):
+        return "ce bouton mène à une action qui engage"
+    return ""
+
+
+# ── Preuve d'accord « page valider » ─────────────────────────────────────
+# Écrite par le pont après la carte d'accord (jamais par SAM : le nom est
+# protégé dans bridge_securite), consommée une seule fois par le service,
+# liée à la cible demandée et, quand le pont la connaît, à l'adresse de
+# la page. Dix minutes de validité, comme les autres preuves.
+
+def chemin_preuve_valider(donnees=None):
+    return os.path.join(dossier_page(donnees), "accord-page-valider.json")
+
+
+def ecrire_preuve_valider(cible, url="", donnees=None):
+    """Le pont appelle ceci après le oui de l'utilisateur sur la carte."""
+    dossier = dossier_page(donnees)
+    os.makedirs(dossier, exist_ok=True)
+    chemin = chemin_preuve_valider(donnees)
+    temporaire = f"{chemin}.{os.getpid()}.tmp"
+    descripteur = os.open(temporaire,
+                          os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descripteur, "w", encoding="utf-8") as fichier:
+        json.dump({"cible": str(cible or ""), "url": str(url or ""),
+                   "expire": time.time() + 600}, fichier)
+    os.replace(temporaire, chemin)
+    try:
+        os.chmod(chemin, 0o600)
+    except OSError:
+        pass
+    return chemin
+
+
+def consommer_preuve_valider(cibles, url="", donnees=None):
+    """Vrai si la preuve correspond (une des cibles, adresse si écrite) ;
+    la preuve est consommée dans tous les cas où elle existe."""
+    chemin = chemin_preuve_valider(donnees)
+    try:
+        with open(chemin, encoding="utf-8") as fichier:
+            preuve = json.load(fichier)
+    except (OSError, ValueError):
+        preuve = None
+    try:
+        os.unlink(chemin)
+    except OSError:
+        pass
+    if not isinstance(preuve, dict):
+        return False
+    try:
+        if float(preuve.get("expire") or 0) < time.time():
+            return False
+    except (TypeError, ValueError):
+        return False
+    voulue = _sans_accents(preuve.get("cible")).strip()
+    if not voulue or voulue not in {
+            _sans_accents(c).strip() for c in cibles if str(c or "").strip()}:
+        return False
+    adresse = str(preuve.get("url") or "").strip()
+    if adresse and url and adresse != str(url).strip():
+        return False
+    return True

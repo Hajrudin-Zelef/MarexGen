@@ -21,6 +21,7 @@ sinon le parseur gelé l'exécuterait comme un vrai appel.
 import ast
 import html
 import re
+import time
 
 INCOMPLET = "[Appel de code incomplet"
 _BALISE = r"(?:[｜|]+\s*DSML\s*[｜|]*\s*)?"
@@ -598,34 +599,75 @@ class _Retenue:
         return reste
 
 
+# Lot 19-5 : coupure internet / erreur passagère du modèle — attente
+# puis reprise du même appel, sans perdre le travail. Seulement si RIEN
+# n'a encore été émis pour cet essai (sinon texte ou code en double) et
+# jamais après Stop. Délais injectables en test (monkeypatch).
+DELAIS_REPRISE = (1.0, 3.0)
+_MOTS_TRANSITOIRES = ("timed out", "timeout", "connection", "connexion",
+                      "temporarily", "temporary", "overloaded", "rate limit",
+                      "429", "502", "503", "504", "eof occurred",
+                      "remote end closed", "network")
+
+
+def _erreur_transitoire(e):
+    if isinstance(e, (ConnectionError, TimeoutError)):
+        return True
+    code = getattr(e, "status_code", None) or getattr(e, "status", None)
+    if isinstance(code, int) and (code == 429 or code >= 500):
+        return True
+    nom = type(e).__name__.lower()
+    if any(m in nom for m in ("timeout", "connection", "ratelimit",
+                              "internalserver", "serviceunavailable",
+                              "apiconnection")):
+        return True
+    texte = str(e).lower()
+    return any(m in texte for m in _MOTS_TRANSITOIRES)
+
+
 def avec_reprise(parseur, arret_demande=lambda: False):
     """Enveloppe ``run_text_llm_corrige`` ; jamais deux couches, même rappelée."""
     parseur = getattr(parseur, "parseur_origine", parseur)
 
     def run_text_llm(llm, params):
         messages = list(params.get("messages") or [])
-        for essai in range(RELANCES_MAX + 1):
+        reprises = 0
+        essai = 0
+        while essai <= RELANCES_MAX:
             garde = []           # texte d'une relance : montré seulement s'il répond
             espion, retenue = _Espion(llm), _Retenue()
-            echec, code_emis = None, False
+            echec, code_emis, emis = None, False, False
             # Copie : le parseur ajoute sa consigne au 1er message à chaque appel.
             copie = dict(params, messages=[dict(m) for m in messages])
-            for sortie in parseur(espion, copie):
-                if sortie.get("type") != "message":
-                    reste = retenue.vider()
-                    if reste:
-                        garde.append({"type": "message", "content": reste})
-                    yield from garde
-                    garde, code_emis = [], True
-                    yield sortie
-                elif INCOMPLET in str(sortie.get("content")):
-                    echec = sortie
-                else:
-                    pret = retenue.ajouter(sortie.get("content") or "")
-                    if pret and essai:
-                        garde.append(dict(sortie, content=pret))
-                    elif pret:
-                        yield dict(sortie, content=pret)
+            try:
+                flux = parseur(espion, copie)
+                for sortie in flux:
+                    if sortie.get("type") != "message":
+                        reste = retenue.vider()
+                        if reste:
+                            garde.append({"type": "message", "content": reste})
+                        yield from garde
+                        garde, code_emis, emis = [], True, True
+                        yield sortie
+                    elif INCOMPLET in str(sortie.get("content")):
+                        echec = sortie
+                    else:
+                        pret = retenue.ajouter(sortie.get("content") or "")
+                        if pret and essai:
+                            garde.append(dict(sortie, content=pret))
+                        elif pret:
+                            emis = True
+                            yield dict(sortie, content=pret)
+            except Exception as e:
+                # Lot 19-5 : coupure/erreur passagère avant toute
+                # émission : attente puis même appel, travail gardé.
+                if (emis or code_emis or garde or arret_demande()
+                        or reprises >= len(DELAIS_REPRISE)
+                        or not _erreur_transitoire(e)):
+                    raise
+                time.sleep(DELAIS_REPRISE[reprises])
+                reprises += 1
+                continue
             brut, reste = espion.brut, retenue.vider()
             arret = arret_demande()          # flux coupé par Stop : ni code, ni relance
             code = None
@@ -654,6 +696,7 @@ def avec_reprise(parseur, arret_demande=lambda: False):
             avant = brut.split("<", 1)[0].strip()
             messages = messages + [{"role": "assistant", "content": avant or "…"},
                                    {"role": "user", "content": RELANCE}]
+            essai += 1
 
     run_text_llm.parseur_origine = parseur
     return run_text_llm

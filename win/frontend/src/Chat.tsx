@@ -33,6 +33,35 @@ import { viserPanne } from './gardien-cible'
 import { texteSansEtapes } from './components/Etapes'
 import { DetecteurSilence, estCommandeSlash, estStopOuMerci } from './parler'
 import type { MetaTour } from './scrollback/reducteur'
+import type { EffetAutorisation } from './components/VoletAutorisation'
+
+// Lot 19-5 : étape reportée (« Plus tard » ou volet sans réponse),
+// représentée en carte à la fin du travail.
+interface EtapeReportee { id: string; phrase: string; effets: EffetAutorisation[] }
+// Lot 19-5 : recherche spontanée de SAM, carte sur l'accueil.
+interface RechercheSpontanee {
+  id: string
+  sujet: string
+  texte: string
+  sources: Array<{ titre: string; url: string }>
+}
+
+function lireEffets(brut: unknown): EffetAutorisation[] {
+  if (!Array.isArray(brut)) return []
+  return brut.flatMap((e) => {
+    if (!e || typeof e !== 'object') return []
+    const o = e as Record<string, unknown>
+    const phrase = typeof o.phrase === 'string' ? o.phrase : ''
+    if (!phrase) return []
+    return [{
+      genre: typeof o.genre === 'string' ? o.genre : '',
+      phrase,
+      cibles: Array.isArray(o.cibles)
+        ? o.cibles.filter((c): c is string => typeof c === 'string' && c !== '')
+        : [],
+    }]
+  })
+}
 import Sidebar, { SidebarRail } from './components/Sidebar'
 import PanneauOnglets from './components/PanneauOnglets'
 import {
@@ -479,6 +508,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const skillsRef = useRef<string[]>([]) // M5 : valeur fraîche synchrone (double-clic)
   const [competences, setCompetences] = useState<Competence[] | null>(null)
   const [autorisation, setAutorisation] = useState<DemandeAutorisation | null>(null)
+  // Lot 19-5 : cartes de fin (étapes reportées), cartes accueil
+  // (recherche spontanée), bandeau de migration Plan → Auto.
+  const [etapesReportees, setEtapesReportees] = useState<EtapeReportee[]>([])
+  const [recherchesSpontanees, setRecherchesSpontanees] = useState<RechercheSpontanee[]>([])
+  const [migrationFermee, setMigrationFermee] = useState(false)
   const [depenses, setDepenses] = useState<Depenses | null>(null)
   const [coffre, setCoffre] = useState<boolean | null>(null)
   const [cache, setCache] = useState<CacheInfo | null>(null)
@@ -641,7 +675,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     if (!parametresInitialises.current) {
       parametresInitialises.current = true
       setWebSearch(Boolean(p.web_defaut))
-      setPermission(String(p.permission || 'lecture'))
+      setPermission(String(p.permission || 'auto'))
     }
   }, [])
 
@@ -724,7 +758,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           actionUtilisateur.current = true
           const p = d.parametres as Reglages
           appliquerParametres(p)
-          setPermission(String(p.permission || 'lecture'))
+          setPermission(String(p.permission || 'auto'))
           setWebSearch(Boolean(p.web_defaut))
         }
         return
@@ -1187,13 +1221,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setAutorisation({
           code: String(d.code ?? ''),
           langage: String(d.langage ?? 'python'),
-          permission: String(d.permission ?? 'lecture'),
+          permission: String(d.permission ?? 'auto'),
           mode: String(d.mode ?? 'agent'),
           ...(typeof d.phrase === 'string' && d.phrase ? { phrase: d.phrase } : {}),
           ...(typeof d.sensible === 'string' && d.sensible
             ? { sensible: d.sensible }
             : {}),
           ...(typeof d.extrait === 'string' && d.extrait ? { extrait: d.extrait } : {}),
+          ...(lireEffets(d.effets).length > 0 ? { effets: lireEffets(d.effets) } : {}),
         })
       }),
       souscrire('pont:refus', (d: Record<string, unknown>) => {
@@ -1250,6 +1285,35 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:attente_expiree', () => {
         setAutorisation(null)
         setSuiteProposee(false)
+      }),
+      // Lot 19-5 : étape mise de côté (Plus tard / sans réponse) —
+      // carte de fin, Reprendre relance cette seule étape.
+      souscrire('pont:autorisation_reportee', (d: Record<string, unknown>) => {
+        const id = String(d.id ?? '')
+        if (!id) return
+        setAutorisation(null)
+        setEtapesReportees((avant) => [
+          ...avant.filter((e) => e.id !== id),
+          { id, phrase: String(d.phrase ?? ''), effets: lireEffets(d.effets) },
+        ])
+      }),
+      // Lot 19-5 : SAM a cherché tout seul — carte courte sur l'accueil.
+      souscrire('pont:recherche_spontanee', (d: Record<string, unknown>) => {
+        const id = String(d.id ?? '')
+        if (!id) return
+        const sources = Array.isArray(d.sources)
+          ? d.sources.flatMap((src) => {
+              if (!src || typeof src !== 'object') return []
+              const o = src as Record<string, unknown>
+              const url = typeof o.url === 'string' ? o.url : ''
+              if (!/^https?:\/\//i.test(url)) return []
+              return [{ titre: typeof o.titre === 'string' && o.titre ? o.titre : url, url }]
+            })
+          : []
+        setRecherchesSpontanees((avant) => [
+          ...avant.filter((r) => r.id !== id),
+          { id, sujet: String(d.sujet ?? ''), texte: String(d.texte ?? ''), sources },
+        ])
       }),
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         directMasque.current = false
@@ -1876,6 +1940,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     erreurTourRef.current = true
     directMasque.current = true
     setDirect(null)
+    // Lot 19-5 : Stop visible répond en moins d'une seconde — le volet
+    // d'accord et la proposition de suite se ferment tout de suite.
+    setAutorisation(null)
+    setSuiteProposee(false)
     app.Arreter()
   }, [])
 
@@ -2486,8 +2554,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   )
 
   const repondreAutorisation = useCallback(
-    (autoriser: boolean, session: boolean, elever: boolean) => {
-      void app.Autoriser(autoriser, session, elever)
+    (autoriser: boolean, session: boolean, elever: boolean, reporter = false) => {
+      void app.Autoriser(autoriser, session, elever, reporter)
       setAutorisation(null) // le tour reprend (ou s'interrompt) côté pont
     },
     [],
@@ -2924,6 +2992,27 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             Mode compact
           </button>
         )}
+        {parametres.permission_migration === true && !migrationFermee && (
+          <div className="bandeau-migration" role="status">
+            <span>{'SAM travaille maintenant tout seul. Il te demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer.'}</span>
+            <button
+              type="button"
+              onClick={() => {
+                changerParametre('permission', 'lecture')
+                setMigrationFermee(true)
+              }}
+            >
+              Revenir à Plan
+            </button>
+            <button
+              type="button"
+              aria-label="Fermer"
+              onClick={() => setMigrationFermee(true)}
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {vide ? (
           <Accueil
             prenom={parametres.prenom_accueil ?? ''}
@@ -2973,6 +3062,97 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surOuvrirSection={ouvrirSectionParametres}
           />
         )}
+        {vide && recherchesSpontanees.map((r) => (
+          <div key={r.id} className="carte-spontanee">
+            <p className="carte-spontanee-texte">
+              {r.sujet ? `Tu parlais de ${r.sujet}, j’ai trouvé ceci : ` : ''}
+              {r.texte}
+            </p>
+            {r.sources.length > 0 && (
+              <ul className="carte-spontanee-sources">
+                {r.sources.map((src) => (
+                  <li key={src.url}>
+                    <a
+                      href={src.url}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        void app.OuvrirLien(src.url)
+                      }}
+                    >
+                      {src.titre}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => {
+                  setRecherchesSpontanees((avant) => avant.filter((x) => x.id !== r.id))
+                  const liens = r.sources.map((src) => src.url).join(' ')
+                  envoyerMessage(
+                    `Parlons de ${r.sujet || 'ta recherche'} : ${r.texte}${liens ? ` Sources : ${liens}` : ''}`,
+                  )
+                }}
+              >
+                En parler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecherchesSpontanees((avant) => avant.filter((x) => x.id !== r.id))
+                  void app.RechercheSpontaneeRefuser(r.id)
+                }}
+              >
+                Pas intéressé
+              </button>
+            </div>
+          </div>
+        ))}
+        {etapesReportees.map((e) => (
+          <div key={e.id} className="carte-reportee">
+            <p className="carte-reportee-texte">
+              {e.phrase || 'Une étape attend ton accord.'}
+            </p>
+            {e.effets.length > 1 && (
+              <ul className="volet-effets">
+                {e.effets.map((effet, i) => (
+                  <li key={`${effet.genre}-${i}`}>
+                    <span>{effet.phrase}</span>
+                    {effet.cibles.length > 0 && (
+                      <ul className="volet-cibles">
+                        {effet.cibles.map((cible) => (
+                          <li key={cible}><code>{cible}</code></li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => {
+                  setEtapesReportees((avant) => avant.filter((x) => x.id !== e.id))
+                  void app.ReprendreEtape(e.id)
+                }}
+              >
+                Reprendre
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setEtapesReportees((avant) => avant.filter((x) => x.id !== e.id))}
+              >
+                Laisser
+              </button>
+            </div>
+          </div>
+        ))}
         {panneau !== null && panneau !== 'parametres' && !pagePleine &&
           panneau !== 'memoire' && panneau !== 'contexte' && panneau !== 'corpus' &&
           panneau !== 'agenda' && panneau !== 'taches' && panneau !== 'rappels' && panneau !== 'notes' && (

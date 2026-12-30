@@ -6,7 +6,7 @@ import pytest
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[0:0] = [os.path.join(RACINE, "src"), RACINE]
-from bridge_autorisations import _verdict_page, analyser_action_sensible  # noqa: E402
+from bridge_autorisations import analyser_action_sensible, analyser_bloc  # noqa: E402
 
 G = os.path.join(RACINE, "src", "page.py").replace("\\", "/")
 run='subprocess.run([sys.executable, PAGE, "chercher", "deepseek.com", "V4.1 Flash"], capture_output=True, text=True, encoding="utf-8", timeout=60)'
@@ -56,6 +56,20 @@ t+f'r = {o}\nprint(r.stdout, file=open("x","w"))',
 'from subprocess import run\nimport sys\nrun = sys.exit\nprint(run([sys.executable, "%s", "lire"]).stdout[:3])'%G]
 
 
-@pytest.mark.parametrize("numero", range(len(M)))
-def test_tout_le_reste_demande_un_accord(numero):
-    assert _verdict_page(M[numero]) is True
+# Lot 19-5 : une forme inhabituelle n'est plus une raison. Seuls les
+# vrais effets demandent la carte : exécuter la sortie de la page (0, 1,
+# 16), écraser un fichier (2, 21), supprimer (9, 17), cliquer « Payer »
+# (10). Le reste passe la garde ; le service refuse lui-même adresse
+# locale, commande inconnue ou bouton qui engage, à l'action.
+DEMANDE = {0, 1, 2, 9, 10, 16, 17, 21}
+
+
+@pytest.mark.parametrize("numero", sorted(DEMANDE))
+def test_effet_reel_demande_un_accord(numero):
+    assert analyser_bloc(M[numero], "python"), M[numero]
+
+
+@pytest.mark.parametrize(
+    "numero", [n for n in range(len(M)) if n not in DEMANDE])
+def test_forme_inhabituelle_sans_effet_passe(numero):
+    assert analyser_bloc(M[numero], "python") == [], M[numero]

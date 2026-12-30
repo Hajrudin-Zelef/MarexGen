@@ -13,7 +13,7 @@ export default function Guide({ etat, enTour, autorisation, surReponse }: {
   etat: EtatSouris | null
   enTour: boolean
   autorisation: DemandeAutorisation | null
-  surReponse: (autoriser: boolean, session: boolean, elever: boolean) => void
+  surReponse: (autoriser: boolean, session: boolean, elever: boolean, reporter?: boolean) => void
 }) {
   const [texte, setTexte] = useState('')
   const saisie = useRef<HTMLInputElement | null>(null)
@@ -33,12 +33,12 @@ export default function Guide({ etat, enTour, autorisation, surReponse }: {
         <Robot humeur={actif && !autorisation ? 'travaille' : 'repos'} />
         <div className="robot-bulle" key={phrase} role="status">
           {phrase}
-          {autorisation && !question && <pre className="guide-code">{autorisation.code}</pre>}
         </div>
       </div>
       {autorisation ? (
         <div className="guide-bas">
           <button type="button" className="guide-oui" onClick={() => surReponse(true, false, false)}>Autoriser</button>
+          <button type="button" onClick={() => surReponse(false, false, false, true)}>Plus tard</button>
           <button type="button" autoFocus onClick={() => surReponse(false, false, false)}>Refuser</button>
         </div>
       ) : (

@@ -413,13 +413,14 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               </Note>
             </div>
             <Note>
-              Ces consignes sont injectées à chaque tour : en Chat, SAM répond
-              sans exécuter de code ; en Plan, il ne peut ni écrire ni
-              modifier sans le volet de confirmation ; la protection reste une
-              consigne stricte, pas une sandbox système. Le volet, lui, bloque
-              réellement l’exécution — mais sa détection est une heuristique à
-              patterns (filet, pas une analyse parfaite). La navigation vit dans
-              l’onglet Navigateur, la voix dans Voix.
+              En Auto (mode de départ), SAM travaille tout seul : naviguer,
+              créer, ouvrir et cliquer ne demandent rien. Il demande ton
+              accord seulement avant de supprimer, modifier un de tes
+              fichiers, envoyer ou payer, changer le PC ou une commande
+              masquée — « Plus tard » met l’étape de côté. En Plan, il
+              consulte et demande avant d’écrire ; en Build, il demande à
+              chaque écriture. La navigation vit dans l’onglet Navigateur,
+              la voix dans Voix.
             </Note>
 
             <div className="parametres-champ">
@@ -460,6 +461,24 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </div>
 
             <div className="parametres-champ">
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.recherche_spontanee !== false}
+                onClick={() =>
+                  surParametre('recherche_spontanee', parametres.recherche_spontanee === false)}
+              >
+                SAM cherche pour moi de temps en temps
+              </button>
+              <Note>
+                Quand SAM est libre, il reprend un sujet récent et cherche
+                s’il y a du nouveau (2 fois par jour au plus, lecture seule,
+                aucune donnée personnelle). Le résultat arrive en carte sur
+                l’accueil.
+              </Note>
+            </div>
+
+            <div className="parametres-champ">
               <span className="parametres-label">Prompt système</span>
               <button
                 type="button"
@@ -484,8 +503,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 id="executions-max"
                 type="number"
                 min={1}
-                max={100}
-                value={parametres.executions_max ?? 8}
+                max={150}
+                value={parametres.executions_max ?? 150}
                 onChange={(e) => surParametre('executions_max', Number(e.target.value))}
               />
             </div>
@@ -498,7 +517,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 type="number"
                 min={1}
                 max={120}
-                value={Math.round((parametres.duree_max_tour ?? 600) / 60)}
+                value={Math.round((parametres.duree_max_tour ?? 7200) / 60)}
                 onChange={(e) => surParametre('duree_max_tour', Number(e.target.value) * 60)}
               />
             </div>
@@ -868,9 +887,12 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             <h3>FAQ</h3>
             <h4 className="titre-fournisseur">POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?</h4>
             <Note>
-              C’est le volet de confirmation : en Build, SAM demande avant tout
-              code qui écrit ; en Plan, il propose de passer en Build.
-              La détection est une heuristique (filet, pas une analyse parfaite).
+              En Auto, SAM ne demande que pour ce qui supprime, modifie un
+              de tes fichiers, envoie, engage ou change le PC. La carte dit
+              en une phrase ce qui va se passer ; Autoriser, Plus tard
+              (étape représentée à la fin) ou Refuser — un refus n’arrête
+              pas le reste du travail. En Build, il demande avant tout code
+              qui écrit ; en Plan, il propose de passer en Build.
             </Note>
             <h4 className="titre-fournisseur">PLAN, ÇA BLOQUE QUOI ?</h4>
             <Note>

@@ -11,6 +11,8 @@ const appGo = {
   ParametresEcrire: vi.fn(),
   ListerCompetences: vi.fn(),
   Autoriser: vi.fn(),
+  ReprendreEtape: vi.fn(),
+  RechercheSpontaneeRefuser: vi.fn(),
   ListerDepenses: vi.fn(),
   CoffreStatut: vi.fn(),
   ListerNavigateurs: vi.fn(),
@@ -220,13 +222,27 @@ describe('compétences et volet (bindings lot 2)', () => {
     expect(appGo.ListerCompetences).toHaveBeenCalledOnce()
   })
 
-  it('Autoriser transmet les trois booléens au binding Go', async () => {
+  it('Autoriser transmet les quatre booléens au binding Go (reporter = Plus tard)', async () => {
     installerRuntime()
     appGo.Autoriser.mockResolvedValue(undefined)
 
-    await app.Autoriser(true, false, true)
+    await app.Autoriser(true, false, true, false)
+    await app.Autoriser(false, false, false, true)
 
-    expect(appGo.Autoriser).toHaveBeenCalledWith(true, false, true)
+    expect(appGo.Autoriser).toHaveBeenCalledWith(true, false, true, false)
+    expect(appGo.Autoriser).toHaveBeenLastCalledWith(false, false, false, true)
+  })
+
+  it('ReprendreEtape / RechercheSpontaneeRefuser délèguent l’id au binding Go', async () => {
+    installerRuntime()
+    appGo.ReprendreEtape.mockResolvedValue(undefined)
+    appGo.RechercheSpontaneeRefuser.mockResolvedValue(undefined)
+
+    await app.ReprendreEtape('etape-1')
+    await app.RechercheSpontaneeRefuser('rech-1')
+
+    expect(appGo.ReprendreEtape).toHaveBeenCalledWith('etape-1')
+    expect(appGo.RechercheSpontaneeRefuser).toHaveBeenCalledWith('rech-1')
   })
 })
 

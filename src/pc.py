@@ -1720,7 +1720,10 @@ def _commande_categorie(argv):
 
 
 def classer_commande(argv):
-    """Verdict d'autorisation : « B » (sans question), « C » (question), « inconnu »."""
+    """Verdict d'autorisation : « B » (sans question), « C » (carte
+    d'accord, lot 19-5 : fermer, veille, arrêt, radios, lire le
+    presse-papiers ou une fenêtre, souris valider), « inconnu »
+    (refusé ici même, sans carte). Souris demarrer est B : libre."""
     cat = _commande_categorie(argv)
     if cat is None:
         return "inconnu"

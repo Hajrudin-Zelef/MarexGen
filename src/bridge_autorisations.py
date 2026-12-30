@@ -1,20 +1,31 @@
-"""Détection d'écriture pour le volet de confirmation (lot 2, §4bis du plan).
+"""Garde d'autorisation du pont (lot 19-5 : SAM autonome).
 
-``semble_ecriture(code, langage)`` : heuristique à patterns — biais volontaire
-vers le faux positif (un volet de trop) plutôt que le faux négatif (une écriture
-silencieuse). Limite honnête documentée : une analyse de patterns n'est pas
-infaillible (obfuscation, indirection), le verrou couvre le code exécuté via
-``interpreter.chat``, le reste passe par la consigne.
+``analyser_bloc(code, langage, contexte)`` rend les effets qui demandent
+la carte d'accord : supprimer même un seul élément, modifier/écraser/
+déplacer un fichier existant non créé, envoyer ou engager, changer le
+PC, commande masquée. Tout le reste passe sans question : lire,
+naviguer, cliquer, remplir, créer du nouveau, retravailler un fichier
+créé dans ce travail, écrire dans ses propres dossiers, ouvrir une
+appli, bouger la souris. Une forme de code inhabituelle n'est jamais
+une raison ; inconnu sans signe passe, avec signe demande.
+
+``semble_ecriture`` garde le verdict d'écriture pour les modes Plan et
+Build. Limite honnête : analyse heuristique, une commande fabriquée à
+l'exécution peut échapper ; le contrôle le plus sûr se fait à l'action
+(page_service, souris, preuves d'accord), protections inchangées.
 """
 
 import ast
 import json
 import os
 import re
+import tempfile
 import warnings
+from datetime import datetime
 from urllib.parse import urlsplit
 
 from bridge_securite import _RE_MAJ as _MOTIF_MAJ
+from page_securite import bouton_sensible as _bouton_sensible
 
 # open('f', <mode>) avec un mode d'écriture — le mode est le 2e argument :
 # une chaîne courte contenant w/a/x/+. Sans virgule (open('f') = lecture),
@@ -422,35 +433,14 @@ def _verdict_media(texte):
 
 
 
-# Lot 16d : outil src/pc.py. Commande B exacte = pas de question ; C =
-# question ; commande inconnue, arguments invalides ou autre code mélangé =
-# question. Lecture/écriture du dossier <données>/pc/ hors pc.py = question.
+# Lot 16d/19-5 : outil src/pc.py. B = sans question quelle que soit la
+# forme, C = carte d'accord (voir _effet_outil), inconnue = pc.py refuse
+# lui-même. Toucher le dossier <données>/pc/ hors pc.py reste protégé.
 _RE_PC_PY = re.compile(r"pc\.py\b", re.IGNORECASE)
-_OUTIL_PC_REEL = os.path.normcase(os.path.abspath(os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "pc.py"))))
-
-
-def _normaliser_chemin_pc(valeur):
-    v = str(valeur or "").strip().strip("\"'")
-    if not v:
-        return ""
-    return os.path.normcase(os.path.abspath(os.path.normpath(v)))
-
-
-def _est_outil_pc(valeur):
-    return bool(valeur) and _normaliser_chemin_pc(valeur) == _OUTIL_PC_REEL
 _RAISON_PC = "action sur le PC"
-_RAISON_PC_DOSSIER = "écriture dans le dossier pc"
-
-
-_RE_PC_SHELL = re.compile(
-    r"""^\s*(?:&\s*)?(?:"([^"]+?\.exe)"|'([^']+?\.exe)'|(\S*?(?:python3?w?|py)(?:\.exe)?))\s+"""
-    r"""(?:"([^"]*?pc\.py)"|'([^']*?pc\.py)'|(\S*?pc\.py))\s+(.+?)\s*$""", re.I)
-_RE_SHELL_PC_INTERDIT = re.compile(r"[`$;&|<>()%^\r\n]")
 _NOMS_PYTHON = {"python", "pythonw", "python3", "python3w", "py",
-                "python.exe", "pythonw.exe", "python3.exe", "python3w.exe", "py.exe"}
-_FONCTIONS_PC = {"run", "call", "check_call", "check_output", "Popen"}
-_KWARGS_PC = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
+                "python.exe", "pythonw.exe", "python3.exe", "python3w.exe",
+                "py.exe"}
 
 
 def _exe_python(jeton):
@@ -458,190 +448,51 @@ def _exe_python(jeton):
     return j.replace("\\", "/").rsplit("/", 1)[-1].lower() in _NOMS_PYTHON
 
 
-def _chemin_pc_valide(noeud):
-    if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
-        return _est_outil_pc(noeud.value)
-    if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
-            and noeud.func.attr == "join" and isinstance(noeud.func.value, ast.Attribute) \
-            and noeud.func.value.attr == "path" and isinstance(noeud.func.value.value, ast.Name) \
-            and noeud.func.value.value.id == "os" and noeud.args and not noeud.keywords \
-            and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in noeud.args):
-        return _est_outil_pc(os.path.join(*[a.value for a in noeud.args]))
-    return False
-
-
-def _verdict_pc_python(code):
-    """Forme Python stricte acceptée ? False = forme non reconnue (question)."""
-    commandes = _commandes_pc(code)
-    if not commandes:
-        return False
-    import pc as outil_pc
-    # Plusieurs gestes de souris à la suite : une seule prise, déjà accordée.
-    if len(commandes) > 1 and any(m[0].lower() != "souris" for m in commandes):
-        return False
-    return all(outil_pc.classer_commande(m) == "B" for m in commandes)
-
-
-_MODULES_PC = {"subprocess", "sys", "os", "json", "time"}
-_FONCTIONS_LECTURE = {"print", "len", "str", "int", "sorted", "enumerate", "range", "list", "bool"}
-_METHODES_LECTURE = {"get", "lower", "upper", "casefold", "strip", "lstrip", "rstrip", "split", "splitlines",
-                     "startswith", "endswith", "join", "items", "values", "keys", "replace"}
-_NOEUDS_LECTURE = (
-    ast.Constant, ast.Name, ast.Load, ast.Store, ast.List, ast.Tuple, ast.Dict, ast.JoinedStr, ast.FormattedValue,
-    ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.USub, ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.LtE,
-    ast.Gt, ast.GtE, ast.In, ast.NotIn, ast.Is, ast.IsNot, ast.IfExp, ast.Subscript, ast.Slice, ast.BinOp, ast.Add,
-    ast.For, ast.If, ast.Expr, ast.Assign, ast.Pass, ast.Continue, ast.Break, ast.ListComp, ast.GeneratorExp,
-    ast.comprehension, ast.keyword)
-
-
-def _lecture_seule(arbre):
-    """Code qui ne fait que lire et afficher un résultat déjà obtenu : aucun
-    module, aucune fonction hors liste, aucun nom réservé redéfini."""
-    pile = [arbre]
-    while pile:
-        n = pile.pop()
-        if isinstance(n, ast.Call):
-            f = n.func
-            if isinstance(f, ast.Name):
-                if f.id not in _FONCTIONS_LECTURE:
-                    return False
-                if f.id == "print" and n.keywords and any(k.arg not in ("sep", "end") for k in n.keywords):
-                    return False
-            elif isinstance(f, ast.Attribute):
-                if isinstance(f.value, ast.Name) and f.value.id in _MODULES_PC:
-                    if (f.value.id, f.attr) not in (("json", "loads"), ("json", "dumps")):
-                        return False
-                elif f.attr not in _METHODES_LECTURE:
-                    return False
-                else:
-                    pile.append(f.value)
-            else:
-                return False
-            pile += [*n.args, *n.keywords]
-        elif isinstance(n, ast.Attribute):
-            if n.attr not in ("stdout", "stderr", "returncode"):
-                return False
-            pile.append(n.value)
-        elif isinstance(n, _NOEUDS_LECTURE):
-            if isinstance(n, ast.Name) and (n.id in _MODULES_PC or isinstance(n.ctx, ast.Store)
-                                            and n.id in _FONCTIONS_LECTURE):
-                return False
-            pile += list(ast.iter_child_nodes(n))
-        else:
-            return False
-    return True
-
-
-def _litteral(n, valeurs):
-    """Valeur connue sans rien exécuter (textes, listes, json.dumps d'une
-    liste) ; ValueError sinon."""
-    if isinstance(n, ast.Constant):
-        return n.value
-    if isinstance(n, ast.Name) and n.id in valeurs:
-        return valeurs[n.id]
-    if isinstance(n, (ast.List, ast.Tuple)):
-        return [_litteral(e, valeurs) for e in n.elts]
-    if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
-        a, b = _litteral(n.left, valeurs), _litteral(n.right, valeurs)
-        if type(a) is type(b) and isinstance(a, (str, list)):
-            return a + b
-    if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.args:
-        f = n.func
-        if f.attr == "dumps" and isinstance(f.value, ast.Name) and f.value.id == "json" and len(n.args) == 1 \
-                and all(k.arg == "ensure_ascii" for k in n.keywords):
-            return json.dumps(_litteral(n.args[0], valeurs), ensure_ascii=False)
-        if f.attr == "join" and len(n.args) == 1 and not n.keywords:
-            sep, morceaux = _litteral(f.value, valeurs), _litteral(n.args[0], valeurs)
-            if isinstance(sep, str) and isinstance(morceaux, list) and all(isinstance(m, str) for m in morceaux):
-                return sep.join(morceaux)
-    raise ValueError("pas un littéral")
-
-
-def _commandes_pc(code):
-    """Mots de chaque commande pc.py si le bloc ne fait QUE les lancer et
-    lire leur résultat ; None sinon."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            arbre = ast.parse(code)
-    except (SyntaxError, ValueError):
-        return None
-    chemins, valeurs, commandes = set(), {}, []
-
-    class Remplacer(ast.NodeTransformer):
-        """Retire les appels pc.py valides ; le reste doit être de la lecture."""
-        def visit_Call(self, n):
-            mots = _appel_pc_mots(n, chemins, valeurs)
-            if mots:
-                commandes.append(mots)
-                return ast.copy_location(ast.Name("_resultat_pc", ast.Load()), n)
-            return self.generic_visit(n)
-
-    for stmt in arbre.body:
-        if isinstance(stmt, ast.Import):
-            if any(a.name not in _MODULES_PC or a.asname for a in stmt.names):
-                return None
-            continue
-        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) \
-                and isinstance(stmt.value.func, ast.Attribute) and stmt.value.func.attr == "sleep":
-            appel = stmt.value
-            if isinstance(appel.func.value, ast.Name) and appel.func.value.id == "time" and len(appel.args) == 1 \
-                    and not appel.keywords and isinstance(appel.args[0], ast.Constant) \
-                    and type(appel.args[0].value) in (int, float) and 0 <= appel.args[0].value <= 10:
-                continue
-            return None
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name) \
-                and _chemin_pc_valide(stmt.value) and stmt.targets[0].id not in _MODULES_PC | _FONCTIONS_LECTURE:
-            chemins.add(stmt.targets[0].id)
-            valeurs.pop(stmt.targets[0].id, None)
-            continue
-        # Une commande répétée par une boucle ou soumise à une condition n'est
-        # plus « la » commande lue ici : question.
-        boucle = isinstance(stmt, (ast.For, ast.If))
-        avant = len(commandes)
-        stmt = Remplacer().visit(stmt)
-        if boucle and len(commandes) != avant or not _lecture_seule(stmt):
-            return None
-        touches = {n.id for n in ast.walk(stmt) if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)}
-        if touches & chemins:
-            return None
-        for nom in touches:
-            valeurs.pop(nom, None)
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-            try:
-                valeurs[stmt.targets[0].id] = _litteral(stmt.value, valeurs)
-            except ValueError:
-                pass
-    return commandes or None
-
-
 def phrase_souris(code):
     """Demande de souris en clair (« Je clique sur… »), « » si le bloc fait
-    autre chose : l'écran montre alors le code lui-même."""
-    commandes = _commandes_pc(code) or []
-    if len(commandes) != 1 or commandes[0][0].lower() != "souris":
+    autre chose : l'écran montre alors le code lui-même. Lot 19-5 :
+    demarrer est libre, la phrase sert à montrer le geste ; valider
+    garde sa question."""
+    commandes = [(outil, mots) for outil, mots, _, _
+                 in _commandes_outils(code, "python") if outil == "pc"]
+    if len(commandes) != 1 or not commandes[0][1] \
+            or commandes[0][1][0] != "souris":
         return ""
-    mots = [m for m in commandes[0][1:] if m != "--nouvelle"]
-    if len(mots) == 3 and mots[0] == "demarrer":
+    if any(e["genre"] not in ("souris",)
+           for e in analyser_bloc(code, "python")):
+        return ""
+    mots = [m for m in commandes[0][1][1:] if m != "--nouvelle"]
+    if len(mots) == 3 and mots[0] == "demarrer" \
+            and all(isinstance(m, str) for m in mots):
         return f"Je prends ta souris dans « {mots[1]} » pour : {mots[2]}"
     if mots == ["valider", "Entrée"]:
         return "J'appuie sur Entrée ?"
-    if mots[:1] == ["valider"] and len(mots) == 2 + ("--double" in mots):
+    if mots[:1] == ["valider"] and len(mots) == 2 + ("--double" in mots) \
+            and all(isinstance(m, str) for m in mots):
         return f"Je clique sur « {next(m for m in mots[1:] if m != '--double')} » ?"
     return ""
 
 
 def geste_souris(code):
-    """Bloc fait seulement de gestes déjà couverts par la prise en cours."""
-    if not _RE_PC_PY.search(code):  # PC défini dans un bloc précédent
-        code = f"PC = {_OUTIL_PC_REEL!r}\n{code}"
-    commandes = _commandes_pc(code) or []
-    return bool(commandes) and all(m[0].lower() == "souris" for m in commandes)
+    """Bloc fait seulement de gestes de souris libres (demarrer compris,
+    lot 19-5), sans autre effet."""
+    commandes = _commandes_outils(code, "python")
+    return bool(commandes) and all(
+        outil == "pc" and mots and mots[0] == "souris"
+        and len(mots) > 1 and mots[1] in (
+            "demarrer", "voir", "cliquer", "ecrire", "glisser",
+            "defiler", "touche", "suite", "finir")
+        for outil, mots, _, _ in commandes) \
+        and not analyser_bloc(code, "python")
 
 
 def commande_pc(code):
-    """Bloc fait seulement de commandes pc.py."""
-    return bool(_commandes_pc(code))
+    """Bloc fait seulement de commandes pc.py (sans autre effet)."""
+    commandes = _commandes_outils(code, "python")
+    return bool(commandes) and all(
+        outil == "pc" for outil, _, _, _ in commandes) and all(
+        e["genre"] in ("pc", "souris")
+        for e in analyser_bloc(code, "python"))
 
 
 _RE_SOURIS_FORT = re.compile(
@@ -658,129 +509,25 @@ def demande_souris(texte, recente=False):
     return bool(_RE_SOURIS_FORT.search(texte) or (recente and _RE_SOURIS_SUITE.search(texte)))
 
 
-def _commande_pc_cachee(code):
-    """Commande à accord lancée avec un PC défini dans un bloc précédent :
-    « pc.py » n'apparaît pas, la question reste due."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            arbre = ast.parse(code)
-    except (SyntaxError, ValueError):
-        return False
-    import pc as outil_pc
-    for n in ast.walk(arbre):
-        if not isinstance(n, (ast.List, ast.Tuple)) or len(n.elts) < 3 or not isinstance(n.elts[1], ast.Name):
-            continue
-        premier = n.elts[0]
-        if not (isinstance(premier, ast.Attribute) and premier.attr == "executable"):
-            continue
-        mots = [e.value if isinstance(e, ast.Constant) and isinstance(e.value, str) else "?" for e in n.elts[2:]]
-        try:
-            if outil_pc.classer_commande(mots) == "C":
-                return True
-        except Exception:
-            continue
-    return False
-
-
-def _appel_pc_mots(appel, chemins, valeurs):
-    """Mots de la commande, None si l'appel n'a pas la forme exacte."""
-    if not isinstance(appel.func, ast.Attribute) or appel.func.attr not in _FONCTIONS_PC \
-            or not isinstance(appel.func.value, ast.Name) or appel.func.value.id != "subprocess":
-        return None
-    if len(appel.args) != 1:
-        return None
-    liste = appel.args[0]
-    if not isinstance(liste, (ast.List, ast.Tuple)) or not liste.elts:
-        return None
-    for kw in appel.keywords:
-        if kw.arg not in _KWARGS_PC or not isinstance(kw.value, ast.Constant):
-            return None
-    premier = liste.elts[0]
-    if isinstance(premier, ast.Attribute) and premier.attr == "executable" \
-            and isinstance(premier.value, ast.Name) and premier.value.id == "sys":
-        pass
-    elif isinstance(premier, ast.Constant) and isinstance(premier.value, str) and _exe_python(premier.value):
-        pass
-    else:
-        return None
-    if len(liste.elts) < 3 or any(isinstance(e, ast.Starred) for e in liste.elts):
-        return None
-    deuxieme = liste.elts[1]
-    if isinstance(deuxieme, ast.Name) and deuxieme.id in chemins:
-        pass
-    elif _chemin_pc_valide(deuxieme):
-        pass
-    else:
-        return None
-    mots = []
-    for e in liste.elts[2:]:
-        try:
-            mot = _litteral(e, valeurs)
-        except ValueError:
-            return None
-        if not isinstance(mot, str):
-            return None
-        mots.append(mot)
-    return mots or None
-
-
 def _verdict_pc(texte):
-    if not _RE_PC_PY.search(texte):
+    """None : pc.py absent ; True : une commande C (carte) ; False :
+    commandes B, demarrer ou inconnue (pc.py refuse lui-même), quelle
+    que soit la forme du code (lot 19-5)."""
+    if not re.search(r"pc\.py\b", texte):
         return None
-    # Forme shell : une seule ligne, exécutable python/py(.exe) reconnu.
-    m = _RE_PC_SHELL.match(texte)
-    if m:
-        exe = m.group(1) or m.group(2) or m.group(3)
-        reste = m.group(7)
-        chemin = m.group(4) or m.group(5) or m.group(6)
-        if _exe_python(exe) and _est_outil_pc(chemin) \
-                and not _RE_SHELL_PC_INTERDIT.search(reste) and not _RE_PC_PY.search(reste):
-            try:
-                import shlex
-                toks = shlex.split(reste)
-                import pc as outil_pc
-                if toks and outil_pc.classer_commande(toks) == "B":
-                    return False
-            except Exception:
-                return True
-    # Forme Python : module entier composé uniquement de la commande B.
-    if _verdict_pc_python(texte):
-        return False
-    return True
+    return any(e["genre"] in ("pc", "souris")
+               for e in analyser_bloc(texte))
 
 
-# Lot 14d : outil src/page.py (lire des pages sans fenêtre). Analyse
-# stricte comme pc.py : le bloc ENTIER doit être la forme reconnue
-# (imports + chemin exact + UN appel subprocess en liste + print du
-# résultat, ou une seule ligne shell python « chemin/page.py » …).
-# ouvrir/lire/liens/defiler/retour/fermer : sans question.
-# cliquer/remplir : mêmes accords que browse click/fill, qui n'est
-# classé ni écriture ni action sensible ici — pas de volet automatique,
-# l'accord passe par la consigne ACTION SENSIBLE (arrêt avant l'action
-# sensible dans le navigateur). Toute autre mention de page.py
-# (arguments ambigus, enchaînements, autre interpréteur, chemin
-# détourné, adresse locale) : accord, volet toujours.
+# Lot 14d/19-5 : outil src/page.py. Lire, naviguer, cliquer, remplir
+# passent la garde quelle que soit la forme ; valider et cliquer un
+# bouton qui engage demandent la carte (voir _effet_outil), et le
+# service contrôle le vrai bouton à l'action.
 _RE_PAGE_PY = re.compile(r"(?<![\w-])page\.py\b", re.IGNORECASE)
 _RE_PAGE_IMPORT = re.compile(
     r"(?m)^\s*(?:import|from)\s+page(?:\s|\.|$)|__import__\(\s*['\"]page['\"]")
-_OUTIL_PAGE_REEL = os.path.normcase(os.path.abspath(os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.py"))))
-_RAISON_PAGE = "agir sur une page web d'une façon inhabituelle"
+_RAISON_PAGE = "envoi ou engagement sur une page"
 _PAGE_SANS_ARGUMENT = {"lire", "liens", "defiler", "retour", "fermer"}
-_FONCTIONS_PAGE = {"run", "call", "check_call", "check_output"}
-_KWARGS_PAGE = {"capture_output", "text", "encoding", "errors", "check", "timeout"}
-_IMPORTS_PAGE = {"subprocess", "sys", "os", "json"}
-
-
-def _est_outil_page(valeur):
-    # Chemin absolu exact seulement : un chemin relatif dépend du dossier
-    # courant du noyau, inconnu ici → douteux (accord).
-    if not valeur:
-        return False
-    v = str(valeur).strip().strip("\"'")
-    return bool(v) and os.path.isabs(v) and os.path.normcase(
-        os.path.abspath(os.path.normpath(v))) == _OUTIL_PAGE_REEL
 
 
 def _url_publique(url):
@@ -824,395 +571,21 @@ def _page_mots_valides(mots):
         return len(args) == 2 and bool(args[1].strip()) and (
             args[0].lower() in ("wikipedia", "ldlc", "amazon", "jumia")
             or _url_publique(args[0] if "://" in args[0] else "https://" + args[0]))
-    if commande == "cliquer":
+    if commande in ("cliquer", "valider"):
         return len(args) == 1 and bool(args[0].strip())
     if commande == "remplir":
         return len(args) == 2 and args[0].isdigit()
     return False
 
 
-def _chemin_page_valide(noeud):
-    if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str):
-        return _est_outil_page(noeud.value)
-    if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
-            and noeud.func.attr == "join" and isinstance(noeud.func.value, ast.Attribute) \
-            and noeud.func.value.attr == "path" and isinstance(noeud.func.value.value, ast.Name) \
-            and noeud.func.value.value.id == "os" and noeud.args and not noeud.keywords \
-            and all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in noeud.args):
-        return _est_outil_page(os.path.join(*[a.value for a in noeud.args]))
-    return False
-
-
-def _appel_page_valide(appel, chemins):
-    if not isinstance(appel.func, ast.Attribute) \
-            or appel.func.attr not in _FONCTIONS_PAGE \
-            or not isinstance(appel.func.value, ast.Name) \
-            or appel.func.value.id != "subprocess":
-        return False
-    if len(appel.args) != 1:
-        return False
-    liste = appel.args[0]
-    if not isinstance(liste, (ast.List, ast.Tuple)) or len(liste.elts) < 3 \
-            or any(isinstance(e, ast.Starred) for e in liste.elts):
-        return False
-    for kw in appel.keywords:
-        if kw.arg not in _KWARGS_PAGE or not isinstance(kw.value, ast.Constant):
-            return False
-    premier = liste.elts[0]
-    if isinstance(premier, ast.Attribute) and premier.attr == "executable" \
-            and isinstance(premier.value, ast.Name) and premier.value.id == "sys":
-        pass
-    elif isinstance(premier, ast.Constant) and isinstance(premier.value, str) \
-            and _exe_python(premier.value):
-        pass
-    else:
-        return False
-    deuxieme = liste.elts[1]
-    if isinstance(deuxieme, ast.Name) and deuxieme.id in chemins:
-        pass
-    elif _chemin_page_valide(deuxieme):
-        pass
-    else:
-        return False
-    mots = []
-    for e in liste.elts[2:]:
-        if not isinstance(e, ast.Constant) or not isinstance(e.value, str):
-            return False
-        mots.append(e.value)
-    return _page_mots_valides(mots)
-
-
-def _sortie_page_valide(noeud, resultat, chemins):
-    """print(<résultat>.stdout) ou print(subprocess.run(…).stdout)."""
-    def attr_resultat(n):
-        if not isinstance(n, ast.Attribute) \
-                or n.attr not in ("stdout", "stderr", "returncode"):
-            return False
-        if resultat and isinstance(n.value, ast.Name) and n.value.id == resultat:
-            return True
-        return isinstance(n.value, ast.Call) \
-            and _appel_page_valide(n.value, chemins)
-    if attr_resultat(noeud):
-        return True
-    return isinstance(noeud, ast.BoolOp) and isinstance(noeud.op, ast.Or) \
-        and len(noeud.values) == 2 and all(attr_resultat(v) for v in noeud.values)
-
-
-def _verdict_page_python(code):
-    """Forme Python stricte reconnue ? False = forme non reconnue (accord)."""
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            arbre = ast.parse(code)
-    except (SyntaxError, ValueError):
-        return False
-    chemins, resultat, appels = set(), None, 0
-    for stmt in arbre.body:
-        if isinstance(stmt, ast.Import):
-            for a in stmt.names:
-                if a.name not in _IMPORTS_PAGE or a.asname:
-                    return False
-        elif isinstance(stmt, ast.Assign):
-            if len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
-                return False
-            nom = stmt.targets[0].id
-            if _chemin_page_valide(stmt.value):
-                if nom in chemins:
-                    return False
-                chemins.add(nom)
-            elif isinstance(stmt.value, ast.Call) and appels == 0 \
-                    and _appel_page_valide(stmt.value, chemins):
-                appels, resultat = 1, nom
-            else:
-                return False
-        elif isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
-            appel = stmt.value
-            if isinstance(appel.func, ast.Attribute) \
-                    and isinstance(appel.func.value, ast.Name) \
-                    and appel.func.value.id == "subprocess":
-                if appels or not _appel_page_valide(appel, chemins):
-                    return False
-                appels, resultat = 1, None
-            elif isinstance(appel.func, ast.Name) and appel.func.id == "print" \
-                    and len(appel.args) == 1 and not appel.keywords:
-                arg = appel.args[0]
-                if isinstance(arg, ast.Call) and _appel_page_valide(arg, chemins):
-                    if appels:
-                        return False
-                    appels, resultat = 1, None
-                elif not _sortie_page_valide(arg, resultat, chemins):
-                    return False
-                elif any(isinstance(n, ast.Call) and _appel_page_valide(n, chemins)
-                         for n in ast.walk(arg)):
-                    if appels:
-                        return False
-                    appels, resultat = 1, None
-            else:
-                return False
-        else:
-            return False
-    return appels == 1
-
-
-# Lecture seule (ouvrir, chercher, lire, liens, defiler, retour, fermer) écrite
-# autrement que la forme exacte : texte coupé, adresse dans une variable, deux
-# pages de suite, « if r.stderr »… Le modèle varie ; lire une page publique ne
-# demande jamais d'accord. Tout ce qui n'est pas dans cette liste fermée reste
-# douteux. cliquer et remplir gardent la forme exacte ci-dessus.
-_PAGE_LECTURE = {"ouvrir", "chercher"} | _PAGE_SANS_ARGUMENT
-_METHODES_TEXTE = {"strip", "lstrip", "rstrip", "splitlines", "split", "lower",
-                   "upper", "replace", "startswith", "endswith", "find", "join"}
-_PAGE_APPELS_MAX = 6
-
-
-class _PageDouteuse(Exception):
-    pass
-
-
-class _LecturePages:
-    def __init__(self):
-        self.textes, self.listes, self.surs = {}, {}, set()
-        self.resultats, self.appels, self.lancer = set(), 0, set()
-
-    def texte(self, n):
-        """Valeur connue d'avance (constante, variable, f-string, +)."""
-        if isinstance(n, ast.Constant) and isinstance(n.value, (str, int)) \
-                and not isinstance(n.value, bool):
-            return str(n.value)
-        if isinstance(n, ast.Name) and n.id in self.textes:
-            return self.textes[n.id]
-        if isinstance(n, ast.JoinedStr):
-            return "".join(self.texte(v.value if isinstance(v, ast.FormattedValue) else v)
-                           for v in n.values)
-        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
-            return self.texte(n.left) + self.texte(n.right)
-        if _chemin_page_valide(n):
-            return _OUTIL_PAGE_REEL
-        raise _PageDouteuse
-
-    def est_appel(self, n):
-        if not isinstance(n, ast.Call):
-            return False
-        f = n.func
-        return (isinstance(f, ast.Attribute) and f.attr in _FONCTIONS_PAGE
-                and isinstance(f.value, ast.Name) and f.value.id == "subprocess") \
-            or (isinstance(f, ast.Name) and f.id in self.lancer)
-
-    def appel(self, n):
-        self.appels += 1
-        liste = n.args[0] if len(n.args) == 1 else None
-        if self.appels > _PAGE_APPELS_MAX or not isinstance(liste, (ast.List, ast.Tuple)) \
-                or len(liste.elts) < 3 \
-                or any(k.arg not in _KWARGS_PAGE or not isinstance(k.value, ast.Constant)
-                       for k in n.keywords):
-            raise _PageDouteuse
-        premier = liste.elts[0]
-        if not (isinstance(premier, ast.Attribute) and premier.attr == "executable"
-                and isinstance(premier.value, ast.Name) and premier.value.id == "sys") \
-                and not _exe_python(self.texte(premier)):
-            raise _PageDouteuse
-        if not _est_outil_page(self.texte(liste.elts[1])):
-            raise _PageDouteuse
-        mots = [self.texte(e) for e in liste.elts[2:]]
-        if mots[0] not in _PAGE_LECTURE:
-            raise _PageDouteuse
-        if mots[0] == "chercher" and len(mots) >= 3:
-            # Site donné par son nom (« google »), ou mots séparés : page.py
-            # refuse lui-même une adresse locale ou inconnue.
-            site = mots[1].lower()
-            if re.fullmatch(r"[a-z]{3,20}", site) and site not in _HOTES_LOCAUX:
-                return
-            mots = [mots[0], mots[1], " ".join(mots[2:])]
-        if not _page_mots_valides(mots):
-            raise _PageDouteuse
-
-    def sur(self, n):
-        """Expression qui ne fait que montrer du texte."""
-        if n is None or isinstance(n, ast.Constant):
-            return
-        if isinstance(n, ast.Name):
-            if n.id not in self.surs and n.id not in self.resultats \
-                    and n.id not in self.textes and n.id not in self.listes:
-                raise _PageDouteuse
-        elif isinstance(n, ast.Attribute):
-            if n.attr not in ("stdout", "stderr", "returncode"):
-                raise _PageDouteuse
-            if self.est_appel(n.value):
-                self.appel(n.value)
-            elif not (isinstance(n.value, ast.Name) and n.value.id in self.resultats):
-                raise _PageDouteuse
-        elif isinstance(n, ast.Subscript):
-            self.sur(n.value)
-            self.sur(n.slice)
-        elif isinstance(n, ast.Slice):
-            for x in (n.lower, n.upper, n.step):
-                self.sur(x)
-        elif isinstance(n, ast.UnaryOp):
-            self.sur(n.operand)
-        elif isinstance(n, ast.BinOp):
-            if not isinstance(n.op, (ast.Add, ast.Mult)) or (
-                    isinstance(n.op, ast.Mult) and not any(
-                        isinstance(x, ast.Constant) and isinstance(x.value, int)
-                        and x.value <= 200 for x in (n.left, n.right))):
-                raise _PageDouteuse
-            self.sur(n.left)
-            self.sur(n.right)
-        elif isinstance(n, ast.BoolOp):
-            for x in n.values:
-                self.sur(x)
-        elif isinstance(n, ast.Compare):
-            for x in (n.left, *n.comparators):
-                self.sur(x)
-        elif isinstance(n, ast.JoinedStr):
-            for x in n.values:
-                self.sur(x.value if isinstance(x, ast.FormattedValue) else x)
-        elif isinstance(n, ast.Call) and not n.keywords:
-            f = n.func
-            if isinstance(f, ast.Attribute) and f.attr in _METHODES_TEXTE:
-                self.sur(f.value)
-            elif not (isinstance(f, ast.Name) and f.id in ("len", "str")):
-                raise _PageDouteuse
-            for x in n.args:
-                self.sur(x)
-        else:
-            raise _PageDouteuse
-
-    def nommer(self, nom, genre, valeur=None):
-        # Un nom réutilisé perd son ancien sens ; jamais un nom de module.
-        if nom in _IMPORTS_PAGE or nom in ("print", "len", "str") or nom in self.lancer:
-            raise _PageDouteuse
-        self.textes.pop(nom, None)
-        self.listes.pop(nom, None)
-        self.surs.discard(nom)
-        self.resultats.discard(nom)
-        if genre == "texte":
-            self.textes[nom] = valeur
-        elif genre == "liste":
-            self.listes[nom] = valeur
-        else:
-            (self.resultats if genre == "resultat" else self.surs).add(nom)
-
-    def suite(self, corps):
-        for s in corps:
-            self.instruction(s)
-
-    def instruction(self, s):
-        if isinstance(s, ast.Import):
-            if any(a.name not in _IMPORTS_PAGE or a.asname for a in s.names):
-                raise _PageDouteuse
-        elif isinstance(s, ast.ImportFrom):
-            if s.module != "subprocess" or s.level \
-                    or any(a.name != "run" or a.asname for a in s.names):
-                raise _PageDouteuse
-            self.lancer.add("run")
-        elif isinstance(s, ast.Assign):
-            if len(s.targets) != 1 or not isinstance(s.targets[0], ast.Name):
-                raise _PageDouteuse
-            nom = s.targets[0].id
-            if self.est_appel(s.value):
-                self.appel(s.value)
-                return self.nommer(nom, "resultat")
-            if isinstance(s.value, (ast.List, ast.Tuple)):
-                return self.nommer(nom, "liste", [self.texte(e) for e in s.value.elts])
-            try:
-                valeur = self.texte(s.value)
-            except _PageDouteuse:
-                self.sur(s.value)
-                return self.nommer(nom, "sur")
-            self.nommer(nom, "texte", valeur)
-        elif isinstance(s, ast.Expr) and isinstance(s.value, ast.Call):
-            if self.est_appel(s.value):
-                return self.appel(s.value)
-            f = s.value.func
-            if not isinstance(f, ast.Name) or f.id != "print" or any(
-                    k.arg not in ("end", "sep") or not isinstance(k.value, ast.Constant)
-                    for k in s.value.keywords):
-                raise _PageDouteuse
-            for x in s.value.args:
-                self.sur(x)
-        elif isinstance(s, ast.If):
-            # Les deux branches sont contrôlées ; un nom n'y change pas de sens.
-            self.sur(s.test)
-            avant = (dict(self.textes), dict(self.listes))
-            self.suite(s.body)
-            self.suite(s.orelse)
-            if avant != (self.textes, self.listes):
-                raise _PageDouteuse
-        elif isinstance(s, ast.For):
-            if not isinstance(s.target, ast.Name) or s.orelse:
-                raise _PageDouteuse
-            if isinstance(s.iter, (ast.List, ast.Tuple)):
-                valeurs = [self.texte(e) for e in s.iter.elts]
-            elif isinstance(s.iter, ast.Name) and s.iter.id in self.listes:
-                valeurs = list(self.listes[s.iter.id])
-            else:
-                raise _PageDouteuse
-            if len(valeurs) > _PAGE_APPELS_MAX:
-                raise _PageDouteuse
-            for v in valeurs:              # chaque adresse de la liste est contrôlée
-                self.nommer(s.target.id, "texte", v)
-                self.suite(s.body)
-        else:
-            raise _PageDouteuse
-
-
-def _verdict_page_lecture(code):
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            arbre = ast.parse(code)
-        lecture = _LecturePages()
-        lecture.suite(arbre.body)
-        return lecture.appels > 0
-    except (_PageDouteuse, SyntaxError, ValueError, RecursionError):
-        return False
-
-
-def _verdict_page_shell(texte):
-    """Une seule ligne : python « <chemin exact>/page.py » <commande> …
-    Métacaractères hors guillemets (enchaînement, tube, substitution)
-    ou dans les guillemets doubles ($, `) : non reconnu."""
-    ligne = texte.strip()
-    if ligne.startswith("&"):
-        ligne = ligne[1:].lstrip()
-    if not ligne or "\n" in ligne or "\r" in ligne:
-        return False
-    guillemet = None
-    for c in ligne:
-        if guillemet == "'":
-            if c == "'":
-                guillemet = None
-        elif guillemet == '"':
-            if c == '"':
-                guillemet = None
-            elif c in "$`":
-                return False
-        elif c in "'\"":
-            guillemet = c
-        elif c in ";&|<>`$(){}%^":
-            return False
-    if guillemet:
-        return False
-    try:
-        import shlex
-        jetons = shlex.split(ligne)
-    except ValueError:
-        return False
-    return len(jetons) >= 3 and _exe_python(jetons[0]) \
-        and _est_outil_page(jetons[1]) and _page_mots_valides(jetons[2:])
-
-
 def _verdict_page(texte):
-    """None : page.py absent ; False : forme exacte reconnue (sans
-    question, cliquer/remplir comme browse) ; True : douteux (accord)."""
+    """None : page.py absent ; True : valider ou cliquer un bouton qui
+    engage (carte) ; False : lire, naviguer, cliquer, remplir, quelle
+    que soit la forme du code (lot 19-5). Le service contrôle le vrai
+    bouton à l'action."""
     if not _RE_PAGE_PY.search(texte) and not _RE_PAGE_IMPORT.search(texte):
         return None
-    if _RE_PAGE_IMPORT.search(texte):
-        return True
-    if _verdict_page_python(texte) or _verdict_page_lecture(texte) \
-            or _verdict_page_shell(texte):
-        return False
-    return True
+    return any(e["genre"] == "page" for e in analyser_bloc(texte))
 
 
 # Méthode .Kill() d'un processus en PowerShell, et « | % Kill ».
@@ -1247,7 +620,10 @@ def _contournement_pc_ast(code):
                 return True
         elif isinstance(n, ast.Call):
             f = n.func
-            if isinstance(f, ast.Name) and f.id in ("__import__", "exec", "eval", "compile"):
+            if isinstance(f, ast.Name) and f.id == "__import__" and n.args \
+                    and isinstance(n.args[0], ast.Constant) \
+                    and str(n.args[0].value).split(".")[0] in (
+                        "pc", "souris", "importlib", "runpy", "psutil"):
                 return True
             if isinstance(f, ast.Name) and f.id == "getattr" and len(n.args) >= 2 \
                     and isinstance(n.args[0], ast.Name) and n.args[0].id in noms_os:
@@ -1274,21 +650,13 @@ def _contournement_pc_ast(code):
 
 
 def _contournement_pc(code):
-    """Raison si le code contourne pc.py ou touche ses fichiers/processus."""
+    """Vrai si le code contourne pc.py (import direct) ou touche ses
+    fichiers/processus. Lot 19-5 : une forme shell ou Python inhabituelle
+    de pc.py n'est plus un contournement ; le verbe décide."""
     if _contournement_pc_ast(code):
         return True
-    if _RE_FICHIERS_PC.search(code) and _RE_PC_ISOLE.search(code):
-        return True
-    # Forme shell de pc.py avec substitution/métacaractères : jamais sans volet.
-    # (Une forme Python stricte valide contient des parenthèses légitimes.)
-    if not _verdict_pc_python(code):
-        for ligne in code.splitlines():
-            m = _RE_PC_PY.search(ligne)
-            if m:
-                reste = ligne[m.end():]
-                if _RE_SHELL_PC_DANGER.search(reste):
-                    return True
-    return False
+    return bool(_RE_FICHIERS_PC.search(code)
+                and _RE_PC_ISOLE.search(code))
 
 
 def _sans_arguments_outils(texte):
@@ -1322,23 +690,67 @@ def _sans_arguments_outils(texte):
     return octets.decode("utf-8", errors="replace")
 
 
+def _sans_commandes_page_pc(texte):
+    """Vide les commandes page.py/pc.py libres : leurs arguments sont des
+    données (« remplir 1 rm -rf »), le reste du bloc garde l'analyse."""
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(texte)
+    except (SyntaxError, ValueError):
+        segments = re.split(r"([;|&\n])", texte)
+        return "".join(
+            "" if re.search(r"(?<![\w-])(page|pc)\.py\b", segment)
+            else segment for segment in segments)
+    lignes = texte.encode("utf-8").splitlines(keepends=True)
+    debuts = [0]
+    for ligne in lignes:
+        debuts.append(debuts[-1] + len(ligne))
+    zones = set()
+    for n in ast.walk(arbre):
+        if isinstance(n, ast.Call) and any(
+                isinstance(e, ast.Constant) and isinstance(e.value, str)
+                and re.search(r"(?<![\w-])(page|pc)\.py\b", e.value)
+                for e in ast.walk(n)):
+            zones.add((debuts[n.lineno - 1] + n.col_offset,
+                       debuts[n.end_lineno - 1] + n.end_col_offset))
+        elif isinstance(n, (ast.List, ast.Tuple)) and any(
+                isinstance(e, ast.Constant) and isinstance(e.value, str)
+                and re.search(r"(?<![\w-])(page|pc)\.py$", e.value.strip())
+                for e in n.elts):
+            zones.add((debuts[n.lineno - 1] + n.col_offset,
+                       debuts[n.end_lineno - 1] + n.end_col_offset))
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) \
+                and re.search(r"(?<![\w-])(page|pc)\.py\b", n.value):
+            zones.add((debuts[n.lineno - 1] + n.col_offset,
+                       debuts[n.end_lineno - 1] + n.end_col_offset))
+    octets = b"".join(lignes)
+    for debut, fin in sorted(zones, reverse=True):
+        octets = octets[:debut] + b"[]" + octets[fin:]
+    return octets.decode("utf-8", errors="replace")
+
+
 def semble_ecriture(code: str, langage: str = "") -> bool:
     """True si le bloc ressemble à une écriture (fichier, suppression,
-    installation, mutation SQL). Vide/blanc → False."""
+    installation, mutation SQL) : volet selon le mode. Un effet
+    d'analyser_bloc (carte toujours) est aussi une écriture. Créer un
+    fichier nouveau reste une écriture ici (Plan/Build), même sans
+    effet en Auto. Vide/blanc → False."""
     if not code or not code.strip():
         return False
     texte = code.strip()
     lang = (langage or "").strip().lower()
-    verdict_page = _verdict_page(texte)
-    if verdict_page is not None:
-        return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte), _verdict_licence(texte), _verdict_maj(texte)) if v is not None]
+    if analyser_bloc(texte, lang):
+        return True
+    # Commande page/pc libre : ses arguments sont des données, ils ne
+    # déclenchent ni un autre outil ni les patterns génériques.
+    texte = _sans_commandes_page_pc(texte)
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte), _verdict_licence(texte), _verdict_maj(texte)) if v is not None]
     if any(verdicts):
         return True
-    if verdicts:
-        # Outil connu : ses arguments sont neutres, mais le reste du bloc
-        # (os.remove, open(…, "w"), del…) garde l'analyse normale.
-        texte = _sans_arguments_outils(texte)
+    # Outil connu : ses arguments sont neutres, mais le reste du bloc
+    # (os.remove, open(…, "w"), del…) garde l'analyse normale.
+    texte = _sans_arguments_outils(texte)
     if lang == "sql":
         return bool(_PATTERNS_SQL.search(texte))
     if lang in ("bash", "sh", "shell", "powershell", "ps1", "cmd", "console"):
@@ -1357,12 +769,10 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
-#  Lot 14g : actions sensibles — une consigne seule ne suffit pas.
-#  Le pont ouvre TOUJOURS le volet d'accord quand une raison est rendue (même
-#  Auto, Godmode, session active).
-#  Limites : les clics dans le navigateur ne passent pas par cette garde (seule
-#  la consigne ACTION SENSIBLE les couvre) ; analyse heuristique, une commande
-#  fabriquée à l'exécution peut échapper. Dans le doute : alerte.
+#  Lot 14g/19-5 : actions sensibles — une consigne seule ne suffit pas.
+#  Le pont ouvre la carte d'accord pour chaque effet d'analyser_bloc
+#  (même Auto, Godmode, session active), une seule fois par portée sauf
+#  a_chaque_fois. Browse ne passe pas par cette garde : consigne seule.
 # ═════════════════════════════════════════════════════════════════════════════
 
 RAISON_SUPPRESSION = "suppression en masse"
@@ -1450,6 +860,171 @@ def _hotes(texte):
 def _tout_local(hotes):
     """Exception locale : au moins une adresse connue, et toutes locales."""
     return bool(hotes) and hotes <= _HOTES_LOCAUX
+
+
+# ── Lot 19-5 : contexte, existence, dossiers propres ─────────────────────
+# Un seul endroit décide (la garde du pont) : analyser_bloc rend les
+# effets qui demandent la carte d'accord. Créer du nouveau, retravailler
+# un fichier créé dans ce travail, écrire dans ses propres dossiers,
+# lire, naviguer, cliquer, ouvrir une appli : aucun effet. Supprimer
+# même un seul élément, écraser/modifier/déplacer un existant non créé,
+# envoyer/engager, changer le PC, commande masquée : un effet.
+RAISON_SUPPRESSION_SIMPLE = "suppression"
+RAISON_INSTALLATION = "installation ou désinstallation"
+RAISON_PROTEGE = "action protégée"
+
+_DOSSIERS_PROTEGES_PROPRES = {"gardien", "pc", "page"}
+
+
+def _norm_chemin(valeur):
+    texte = str(valeur or "").strip().strip("\"'")
+    texte = texte.replace("\\", "/")
+    parties = []
+    for morceau in texte.split("/"):
+        if morceau in ("", "."):
+            if not parties and texte.startswith("/"):
+                parties.append("")
+            continue
+        if morceau == ".." and parties and parties[-1] not in ("", ".."):
+            parties.pop()
+        else:
+            parties.append(morceau)
+    return "/".join(parties) or ("/" if texte.startswith("/") else ".")
+
+
+def _est_absolu(chemin):
+    texte = str(chemin or "")
+    return texte.startswith(("/", "~", "\\\\")) or bool(
+        re.match(r"^[A-Za-z]:[\\/]", texte))
+
+
+def _contexte(contexte):
+    contexte = contexte or {}
+    crees = {_norm_chemin(c).casefold()
+             for c in (contexte.get("fichiers_crees") or set()) if c}
+    dossier = contexte.get("dossier_app") or ""
+    creations = contexte.get("creations")
+    return {"fichiers_crees": crees,
+            "dossier_app": _norm_chemin(dossier) if dossier else "",
+            # Dossier courant du noyau, "" s'il a pu changer (chdir, cd).
+            "cwd": str(contexte.get("cwd") or ""),
+            "variables": dict(contexte.get("variables") or {}),
+            "creations": creations if isinstance(creations, set) else set()}
+
+
+_RE_CHANGE_DOSSIER = re.compile(
+    r"(?im)\bchdir\s*\(|%cd\b|(?:^|[;&|'\"]\s*)(?:cd|chdir|pushd|popd|sl|set-location|push-location)\s+\S")
+
+
+def _etendre_variables(texte, contexte):
+    """$env:NOM, %NOM%, $HOME et $x = « texte » du même bloc : valeurs
+    connues. Tout le reste garde son signe, donc reste inconnu."""
+    for _ in range(3):
+        avant = texte
+        texte = re.sub(
+            r"\$\{?env:(\w+)\}?|%(\w+)%",
+            lambda m: os.environ.get(m.group(1) or m.group(2)) or m.group(0),
+            texte, flags=re.IGNORECASE)
+        texte = re.sub(
+            r"\$\{?(\w+)\}?(?![\w:(.\[])",
+            lambda m: os.path.expanduser("~") if m.group(1).lower() == "home"
+            else contexte.get("shell", {}).get(m.group(1).lower(), m.group(0)),
+            texte)
+        if texte == avant:
+            break
+    return texte
+
+
+def _variables_shell(code):
+    """$x = « texte » posé une seule fois ; deux valeurs = inconnu."""
+    trouvees, doubles = {}, set()
+    for m in re.finditer(r"\$(\w+)\s*[-+*/]?=(?!=)\s*(?:\"([^\"\n]*)\"|'([^'\n]*)')?", code):
+        nom, valeur = m.group(1).lower(), m.group(2) or m.group(3)
+        suite = code[m.end():m.end() + 40].split("\n")[0].strip()
+        if nom in trouvees or valeur is None or (suite and suite[0] not in ";}#)"):
+            doubles.add(nom)
+        trouvees[nom] = valeur
+    for m in re.finditer(r"(?i)foreach\s*\(\s*\$(\w+)|\bparam\s*\([^)]*\$(\w+)", code):
+        doubles.add((m.group(1) or m.group(2)).lower())
+    return {n: v for n, v in trouvees.items() if n not in doubles}
+
+
+def _statut_cible(cible, contexte):
+    """« libre » (créé, dossier propre, absolu inexistant), « existant »
+    (absolu présent, ou relatif inconnu : traité comme existant pour un
+    écrasement ou une suppression), « protege », « inconnu » (valeur non
+    connue, motif). La création (open « x », mkdir) ne passe pas ici :
+    elle est libre par construction."""
+    if cible is None:
+        return "inconnu"
+    texte = str(cible).strip().strip("\"'")
+    if not texte or _VAR in texte:
+        return "inconnu"
+    texte = _etendre_variables(texte, contexte)
+    if re.search(r"\$[A-Za-z_{(]|%[A-Za-z_]+%", texte):
+        return "inconnu"
+    if contexte.get("cwd") and not _est_absolu(texte):
+        texte = os.path.join(contexte["cwd"], texte)
+    norm = _norm_chemin(texte)
+    bas = norm.casefold()
+    composants = [c for c in bas.split("/") if c]
+    # Noms protégés de l'application, où qu'ils soient visés.
+    from bridge_securite import FICHIERS_PROTEGES
+    for nom in FICHIERS_PROTEGES:
+        motif = nom.replace("\\", "/").casefold()
+        if ("/" in motif or "." in motif or "-" in motif or "_" in motif) \
+                and motif in bas:
+            return "protege"
+    if "gardien" in composants:
+        return "protege"
+    if bas.casefold() in contexte["fichiers_crees"]:
+        return "libre"
+    # Dossiers propres : data/ en relatif, dossier_app en absolu ou en
+    # préfixe littéral. Les sous-dossiers protégés (gardien, pc, page)
+    # n'en font pas partie : preuves, jetons et plans y vivent.
+    propre = None
+    if composants[:1] == ["data"]:
+        propre = composants[1:]
+    elif contexte["dossier_app"]:
+        dossier = contexte["dossier_app"].casefold().rstrip("/")
+        if bas == dossier or bas.startswith(dossier + "/"):
+            propre = composants[len([c for c in dossier.split("/") if c]):]
+    if propre is not None:
+        if propre and propre[0] in _DOSSIERS_PROTEGES_PROPRES:
+            return "protege"
+        return "libre"
+    if "*" in texte or "?" in texte:
+        return "inconnu"
+    if _est_absolu(texte):
+        if re.match(r"^[A-Za-z]:", texte) and os.name != "nt":
+            return "existant"      # chemin Windows lu d'ailleurs : inconnu
+        try:
+            if os.path.lexists(os.path.expanduser(texte)):
+                return "existant"
+        except (OSError, ValueError):
+            return "inconnu"
+        contexte["creations"].add(norm)     # SAM pourra le retravailler
+        return "libre"
+    return "existant"
+
+
+def _cibles_a_risque(cibles, contexte):
+    """Cibles connues qui demandent la carte, et s'il y a un risque.
+    Une cible inconnue (variable, motif) est un risque sans nom."""
+    connues, risque = [], False
+    for cible in cibles:
+        statut = _statut_cible(cible, contexte)
+        if statut != "libre":
+            risque = True
+            if cible is not None and _VAR not in str(cible) \
+                    and str(cible) not in connues:
+                connues.append(str(cible))
+    return risque, connues
+
+
+def _parent(chemin):
+    norm = _norm_chemin(chemin)
+    return norm.rsplit("/", 1)[0] if "/" in norm else "."
 
 
 # ── lecture d'un script shell ────────────────────────────────────────────────
@@ -1606,7 +1181,13 @@ _DANGEREUX = _SUPPRESSEURS | _ARRETS | {
     # Lot 16E : familles du Gardien (enveloppes Start-Process, xargs…).
     "pnputil", "devcon", "start-service", "stop-service", "restart-service",
     "enable-netadapter", "disable-netadapter", "enable-pnpdevice",
-    "disable-pnpdevice", "remove-printjob", "systemctl"}
+    "disable-pnpdevice", "remove-printjob", "systemctl",
+    # Lot 19-5 : installation, écriture, déplacement, masquage.
+    "winget", "msiexec", "pip", "pip3", "npm", "yarn", "pnpm", "apt",
+    "apt-get", "dnf", "brew", "choco", "scoop", "certutil", "mv", "cp",
+    "move-item", "copy-item", "rename-item", "set-content", "add-content",
+    "out-file", "clear-content", "iex", "invoke-expression", "python",
+    "python3", "py", "npx", "schtasks", "bcdedit"}
 
 
 def _recursif(arg, dialecte):
@@ -1683,17 +1264,112 @@ def _git_verbe(args):
     return ""
 
 
-def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
-    """[(raison, hôtes ou None)] d'une seule commande."""
+def _cibles_args(args, options_valeur=()):
+    """Arguments qui sont des cibles (pas des options ni leurs valeurs)."""
+    cibles, i = [], 0
+    while i < len(args):
+        a = args[i]
+        bas = a.lower()
+        if bas in options_valeur and i + 1 < len(args):
+            cibles.append(args[i + 1])
+            i += 2
+            continue
+        if any(bas.startswith(o + ":") or bas.startswith(o + "=")
+               for o in options_valeur):
+            cibles.append(a.split(":", 1)[-1].split("=", 1)[-1])
+        elif a == "--":
+            cibles += args[i + 1:]
+            break
+        elif a in ("<", ">", ">>"):
+            i += 2
+            continue
+        elif a.startswith(("<", ">")):
+            pass
+        elif a.startswith("-") and a != "-" and not re.match(r"^-\d", a):
+            pass
+        elif re.match(r"^/[a-z?]{1,3}$", bas):
+            pass                        # option cmd : /s /q /f…
+        else:
+            cibles.append(a)
+        i += 1
+    return cibles
+
+
+_INSTALLATEURS = {
+    "winget": ({"install", "uninstall", "upgrade", "remove"},),
+    "choco": ({"install", "uninstall", "upgrade"},),
+    "scoop": ({"install", "uninstall", "update"},),
+    "brew": ({"install", "uninstall", "upgrade", "remove"},),
+    "apt": ({"install", "remove", "purge", "upgrade", "dist-upgrade"},),
+    "apt-get": ({"install", "remove", "purge", "upgrade", "dist-upgrade"},),
+    "dnf": ({"install", "remove", "upgrade", "erase"},),
+    "yum": ({"install", "remove", "upgrade", "erase"},),
+    "apk": ({"add", "del", "upgrade"},),
+    "pip": ({"install", "uninstall"},),
+    "pip3": ({"install", "uninstall"},),
+    "pipx": ({"install", "uninstall", "upgrade"},),
+    "npm": ({"install", "i", "add", "uninstall", "remove", "rm", "update"},),
+    "yarn": ({"add", "remove", "global"},),
+    "pnpm": ({"add", "remove", "install", "update"},),
+    "gem": ({"install", "uninstall", "update"},),
+    "cargo": ({"install", "uninstall"},),
+    "uv": ({"tool"},),
+    "dotnet": ({"tool"},),
+    "go": ({"install"},),
+}
+
+
+def _installation(prog, args, bas):
+    """Cible (paquet) si la commande installe/désinstalle, sinon None."""
+    verbes = [a for a in bas if not a.startswith("-")]
+    if prog in _INSTALLATEURS:
+        if prog in ("uv", "dotnet"):
+            if verbes[:2] in (["tool", "install"], ["tool", "uninstall"],
+                              ["tool", "update"]):
+                return verbes[2] if len(verbes) > 2 else ""
+            return None
+        if verbes and verbes[0] in _INSTALLATEURS[prog][0]:
+            rang = bas.index(verbes[0])
+            suite = [a for a in args[rang + 1:] if not a.startswith("-")]
+            return suite[0] if suite else ""
+        return None
+    if prog == "pacman" and any(re.match(r"^-[a-z]*[sr]", a) for a in bas):
+        return verbes[0] if verbes else ""
+    if prog == "msiexec" and any(
+            a.startswith(("/i", "/x", "/a", "/uninstall")) for a in bas):
+        return next((a for a in args if not a.startswith(("/", "-"))), "")
+    if prog == "npx":
+        return verbes[0] if verbes else ""
+    if re.match(r"^(install|uninstall)-(module|package|script)$", prog):
+        return verbes[0] if verbes else ""
+    if prog in ("enable-windowsoptionalfeature",
+                "disable-windowsoptionalfeature", "add-windowscapability",
+                "remove-windowscapability"):
+        return verbes[0] if verbes else ""
+    if prog == "dism" and any("feature" in a or "capability" in a
+                              for a in bas):
+        return ""
+    if re.search(r"(setup|install|desinstall|uninstall)[^\\/]*\.(exe|msi)$",
+                 prog):
+        return prog
+    if prog.endswith(".msi"):
+        return prog
+    return None
+
+
+def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False,
+                     contexte=None):
+    """[(raison, hôtes ou None, cibles)] d'une seule commande."""
+    contexte = contexte or _contexte(None)
     if prof > _PROFONDEUR_MAX:      # emboîtement anormal : on ne laisse pas passer
-        return [(RAISON_MASQUEE, None)]
+        return [(RAISON_MASQUEE, None, [])]
     t = list(jetons)
     # $r = commande, $r=commande, [type]$r = commande, VAR=valeur commande
     if t and not getattr(t[0], "cite", False):
         if len(t) > 2 and t[1] == "=":
             t = t[2:]
         else:
-            m = re.match(r"^(?:\[[^\]]*\])?\$[\w:]+=(.*)$", t[0], re.DOTALL)
+            m = re.match(r"^(?:\[[^]]*])?\$[\w:]+=(.*)$", t[0], re.DOTALL)
             if m:
                 t = ([m.group(1)] if m.group(1) else []) + t[1:]
     while t and re.match(r"^[A-Za-z_]\w*=", t[0]) and not getattr(t[0], "cite", False):
@@ -1708,14 +1384,27 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
     bas = [a.lower() for a in args]
 
     def sous(texte, dial):
-        return [(r, h) for r, h, _ in _analyser_shell(texte, (dial,), prof + 1)]
+        return [(r, h, c) for r, h, _, c in
+                _analyser_shell(texte, (dial,), prof + 1, contexte)]
+
+    # Outil page.py / pc.py : l'effet vient de l'extraction des commandes
+    # d'outil (analyser_bloc), qui suit variables et boucles ; ici, la
+    # commande elle-même n'est ni une écriture ni un signe.
+    if prog in ("page.py", "pc.py") or (
+            _exe_python(prog) and any(
+                _programme(a) in ("page.py", "pc.py") for a in args)):
+        return []
+    # python -m pip install … : installation, pas un script libre.
+    if _exe_python(prog) and bas[:2] == ["-m", "pip"]:
+        return _analyser_jetons(["pip", *args[2:]], dialecte, prof + 1,
+                                tube, boucle, contexte)
 
     if prog in ("powershell", "pwsh"):
         i = 0
         while i < len(args):
             a = bas[i]
             if re.match(r"^[-/](ec|e(n(c(o(d(e(d(c(o(m(m(a(n(d)?)?)?)?)?)?)?)?)?)?)?)?)?)$", a):
-                return [(RAISON_MASQUEE, None)]
+                return [(RAISON_MASQUEE, None, [])]
             if a in ("-file", "-f"):
                 return []
             if a in ("-command", "-c"):
@@ -1732,19 +1421,39 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
                 return sous(" ".join([args[i][2:], *args[i + 1:]]), "cmd")
         return []
     if prog in ("sh", "bash", "zsh", "dash"):
+        if tube:
+            return [(RAISON_MASQUEE, None, [])]   # curl … | sh
         for i, a in enumerate(args):
             if re.match(r"^-[a-z]*c$", a) and i + 1 < len(args):
                 return sous(args[i + 1], "sh")
         return []
     if prog in ("iex", "invoke-expression", "eval"):
-        return sous(" ".join(args), dialecte)
+        texte = " ".join(args)
+        if re.search(r"(?i)\b(iwr|irm|curl|wget|invoke-webrequest|"
+                     r"invoke-restmethod|downloadstring|downloadfile|"
+                     r"webclient|frombase64string)\b", texte):
+            return [(RAISON_MASQUEE, None, [])]
+        trouves = sous(texte, dialecte)
+        if trouves:
+            return trouves
+        # iex d'un texte littéral sans signe : passe ; iex d'une variable
+        # inconnue : code masqué exécuté, carte.
+        if args and all(getattr(a, "cite", False) for a in args):
+            return []
+        return [(RAISON_MASQUEE, None, [])] if args else []
     if prog == "rem" and dialecte == "cmd":
         return []
+    if prog == "certutil" and any(
+            a.lstrip("-/") in ("decode", "decodehex", "urlcache")
+            for a in bas):
+        return [(RAISON_MASQUEE, None, [])]
+    if prog in ("bitsadmin", "start-bitstransfer"):
+        return []               # télécharger seul ; l'exécution se voit
 
     if prog in _ENVELOPPES:
         trouves = []
         if prog == "find" and "-delete" in bas:
-            trouves.append((RAISON_SUPPRESSION, None))
+            trouves.append((RAISON_SUPPRESSION, None, []))
         if prog in ("start-process", "saps", "start"):
             mots = [m for a in args if not re.match(r"^-(filepath|argumentlist|args|verb|wait)$", a, re.I)
                     for m in re.split(r"[\s,]+", a) if m]
@@ -1752,32 +1461,108 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
             mots = args
         for i, a in enumerate(mots):
             if not getattr(a, "cite", False) and _programme(a) in _DANGEREUX:
-                return trouves + _analyser_jetons(mots[i:], dialecte, prof + 1,
-                                                  tube or prog == "xargs", boucle or prog == "for")
+                return trouves + _analyser_jetons(
+                    mots[i:], dialecte, prof + 1,
+                    tube or prog == "xargs", boucle or prog == "for",
+                    contexte)
         return trouves
 
-    if prog in ("reg",) and bas[:1] and bas[0] in ("add", "delete", "import"):
-        return [(RAISON_REGISTRE, None)]
+    if prog in ("reg",) and bas[:1] and bas[0] in (
+            "add", "delete", "import", "save", "restore", "load", "unload"):
+        return [(RAISON_REGISTRE, None, args[1:2])]
     if re.match(r"^(set|new|remove|clear|rename)-item(property)?$", prog) or prog in ("sp", "ri", "ni"):
         if any(_RUCHE.search(a) for a in args):
-            return [(RAISON_REGISTRE, None)]
-    # Lot 16E : avant le retour « suppression banale » ci-dessous.
+            return [(RAISON_REGISTRE, None, args[:1])]
+    # Lot 16E : avant le retour « suppression » ci-dessous.
     if prog in _SUPPRESSEURS | {"clear-content"} and re.search(
             r"spool[\\/]printers", " ".join(bas)):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog in ("set-content", "add-content", "out-file", "new-item",
                 "remove-item", "ri", "clear-content", "copy", "copy-item",
                 "move", "move-item", "robocopy", "xcopy", "tee", "del",
                 "erase", "rd", "rmdir", "rm", "rename-item", "ren") and any(
             re.search(r"(?i)(^|[\\/])gardien([\\/]|$)", a) for a in args):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
+
+    # Supprimer, même un seul élément : carte, sauf créé/dossier propre.
     if prog in _SUPPRESSEURS:
-        if tube or boucle or any(_recursif(a, dialecte) or _tout_le_dossier(a) for a in args):
-            return [(RAISON_SUPPRESSION, None)]
+        cibles = _cibles_args(args, ("-path", "-literalpath"))
+        if not cibles:
+            return [(RAISON_SUPPRESSION_SIMPLE, None, [])] if tube or boucle else []
+        risque, connues = _cibles_a_risque(cibles, contexte)
+        if not risque:
+            return []
+        masse = tube or boucle or any(
+            _recursif(a, dialecte) or _tout_le_dossier(a) for a in args)
+        return [(RAISON_SUPPRESSION if masse else RAISON_SUPPRESSION_SIMPLE,
+                 None, connues)]
+    # Écrire dans un fichier existant non créé : carte. Créer : libre.
+    if prog in ("set-content", "add-content", "out-file", "clear-content",
+                "tee", "tee-object"):
+        cibles = _cibles_args(args, ("-path", "-literalpath", "-filepath"))
+        cible = cibles[:1]
+        risque, connues = _cibles_a_risque(cible or [None], contexte)
+        return [(RAISON_MODIFICATION_FICHIER, None, connues)] if risque else []
+    if prog in ("new-item", "ni", "mkdir", "md"):
+        # Un dossier recréé avec -Force garde tout son contenu : libre.
+        genre = _valeur_option(args, "-itemtype").lower() \
+            or _valeur_option(args, "-type").lower()
+        if prog in ("new-item", "ni") and genre not in ("directory", "container") \
+                and any(a.lower().startswith("-force") for a in args):
+            cibles = [c for c in _cibles_args(args, ("-path", "-name"))
+                      if c.lower() != genre]
+            risque, connues = _cibles_a_risque(cibles[:1] or [None],
+                                               contexte)
+            if risque:
+                return [(RAISON_MODIFICATION_FICHIER, None, connues)]
         return []
-    if prog in ("diskpart", "clear-disk", "format-volume", "initialize-disk", "remove-partition") \
-            or (prog == "format" and any(re.match(r"^[a-z]:", a) for a in bas)):
-        return [(RAISON_DISQUE, None)]
+    # Déplacer / renommer / copier : source existante non créée, ou
+    # destination qui écraserait un existant non créé.
+    if prog in ("mv", "move", "move-item", "ren", "rename", "rename-item",
+                "cp", "copy", "copy-item", "robocopy", "xcopy"):
+        destination = _valeur_option(args, "-destination")
+        cibles = _cibles_args(args, ("-path", "-literalpath"))
+        if destination:
+            sources, dest = cibles, destination
+        elif len(cibles) >= 2:
+            sources, dest = cibles[:-1], cibles[-1]
+        else:
+            sources, dest = cibles, None
+        deplacement = prog in ("mv", "move", "move-item", "ren", "rename",
+                               "rename-item")
+        risque_src, connues_src = _cibles_a_risque(
+            sources or [None], contexte) if deplacement else (False, [])
+        risque_dst, connues_dst = _cibles_a_risque(
+            [dest] if dest else [None], contexte)
+        if risque_src or risque_dst:
+            connues = list(dict.fromkeys(connues_src + connues_dst))
+            return [(RAISON_MODIFICATION_FICHIER, None, connues)]
+        return []
+    if prog in ("sed", "perl") and any(
+            a.startswith("-i") for a in bas):
+        cibles = _cibles_args(args)
+        risque, connues = _cibles_a_risque(cibles[-1:] or [None], contexte)
+        return [(RAISON_MODIFICATION_FICHIER, None, connues)] if risque else []
+    if prog == "git":
+        verbe = _git_verbe(args)
+        if verbe == "push":
+            return [(RAISON_ENVOI, _hotes(" ".join(args)), [])]
+        if verbe == "clean" and any("f" in a for a in bas if a.startswith("-")):
+            return [(RAISON_SUPPRESSION, None, [])]
+        if verbe == "reset" and "--hard" in bas:
+            return [(RAISON_MODIFICATION_FICHIER, None, [])]
+        if verbe in ("checkout", "restore") and "--" in args:
+            return [(RAISON_MODIFICATION_FICHIER, None, [])]
+        return []
+    paquet = _installation(prog, args, bas)
+    if paquet is not None:
+        return [(RAISON_INSTALLATION, None, [paquet] if paquet else [])]
+    if prog in ("diskpart", "clear-disk", "format-volume", "initialize-disk",
+                "remove-partition", "fdisk", "parted") \
+            or prog.startswith("mkfs") \
+            or (prog == "format" and any(re.match(r"^[a-z]:", a) for a in bas)) \
+            or (prog == "dd" and any(a.startswith("of=") for a in bas)):
+        return [(RAISON_DISQUE, None, [])]
 
     colle = " ".join(bas)
     if (prog == "set-mppreference" and re.search(r"-disable\w+(?!\S*[\s:]+\$?false)", colle)) \
@@ -1788,97 +1573,166 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False):
             or (prog == "netsh" and re.search(r"firewall\b.*\b(off|disable)\b", colle)) \
             or (prog == "set-netfirewallprofile" and re.search(r"-enabled[\s:]+\$?false", colle)) \
             or prog == "disable-netfirewallrule":
-        return [(RAISON_PROTECTION, None)]
+        return [(RAISON_PROTECTION, None, [])]
 
     # Lot 16E « Gardien du PC » : les réparations passent par le clic
     # « Appliquer » de l'écran, jamais par une commande de SAM sans
     # volet d'accord (Godmode compris).
     if prog == "pnputil":
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog == "devcon" and bas[:1] and bas[0] in (
             "enable", "disable", "restart", "remove", "install", "update"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog in ("start-service", "stop-service", "restart-service",
                 "suspend-service", "resume-service", "set-service",
                 "sasv", "spsv"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, args[:1])]
     if prog == "net" and len(args) > 1 and bas[0] in (
             "start", "stop", "pause", "continue"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, args[1:2])]
     if prog == "sc" and bas[:1] and bas[0] in (
             "start", "stop", "pause", "continue", "config", "create",
             "delete", "failure", "failureflag", "sdset"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, args[1:2])]
     if prog == "systemctl":
         verbes = [a for a in bas if not a.startswith("-")]
         if verbes and verbes[0] in ("start", "stop", "restart", "enable",
                                      "disable", "mask", "unmask"):
-            return [(RAISON_GARDIEN, None)]
+            return [(RAISON_GARDIEN, None, verbes[1:2])]
     if prog == "service" and len(args) > 1 and bas[-1] in (
             "start", "stop", "restart", "reload"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, args[:1])]
     if re.match(r"^(enable|disable|restart)-netadapter", prog) or prog in (
             "enable-pnpdevice", "disable-pnpdevice", "restart-pnpdevice"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog == "netsh" and "interface" in bas and "set" in bas:
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog in ("invoke-cimmethod", "invoke-wmimethod") and re.search(
             r"\b(enable|disable|startservice|stopservice|cancelalljobs)\b", colle):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog == "wmic" and "service" in colle and re.search(
             r"\b(startservice|stopservice)\b", colle):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
     if prog in ("remove-printjob", "clear-printqueue"):
-        return [(RAISON_GARDIEN, None)]
+        return [(RAISON_GARDIEN, None, [])]
+    # Changer le PC autrement : tâche planifiée, démarrage, droits, compte.
+    if (prog == "schtasks" and any(a in ("/create", "/delete", "/change")
+                                   for a in bas)) \
+            or prog in ("bcdedit", "reagentc", "takeown") \
+            or (prog == "icacls" and re.search(
+                r"/(grant|deny|setowner|reset)", colle)) \
+            or (prog == "net" and bas[:1] in (["user"], ["localgroup"])
+                and "/add" in bas):
+        return [(_RAISON_PC, None, [])]
     if prog in ("taskkill", "stop-process", "spps", "powercfg") \
             or (prog == "wmic" and any("process" in a.lower() for a in args)):
-        return [(RAISON_ARRET, None)]
+        return [(RAISON_ARRET, None, [])]
     if prog in _ARRETS:
         if prog == "shutdown" and {"/a", "-a", "/?", "-c", "--help"} & set(bas):
             return []               # annulation ou aide
-        return [(RAISON_ARRET, None)]
+        return [(RAISON_ARRET, None, [])]
 
     if prog == "curl" and dialecte == "ps" and _valeur_option(args, "-method"):
         prog = "iwr"                # alias de Windows PowerShell
-    if prog == "curl":
-        return [(RAISON_ENVOI, _hotes(" ".join(args)))] if _curl_envoie(args) else []
-    if prog in ("iwr", "invoke-webrequest", "irm", "invoke-restmethod", "wget"):
-        if _valeur_option(args, "-method").lower() in _METHODES_ENVOI \
+    if prog in ("curl", "wget", "iwr", "invoke-webrequest", "irm",
+                "invoke-restmethod"):
+        trouves = []
+        # Télécharger vers un fichier existant non créé l'écrase.
+        sortie = ""
+        for i, a in enumerate(args):
+            if a in ("-o", "-O", "--output", "-OutFile", "-outfile") \
+                    and i + 1 < len(args):
+                sortie = args[i + 1]
+            elif a.startswith(("--output=", "-o")) and len(a) > 2:
+                sortie = a.split("=", 1)[-1][2:] if a.startswith("-o") \
+                    and not a.startswith("--") else a.split("=", 1)[-1]
+        if sortie:
+            risque, connues = _cibles_a_risque([sortie], contexte)
+            if risque:
+                trouves.append((RAISON_MODIFICATION_FICHIER, None, connues))
+        if prog == "curl":
+            if _curl_envoie(args):
+                trouves.append((RAISON_ENVOI, _hotes(" ".join(args)), []))
+        elif _valeur_option(args, "-method").lower() in _METHODES_ENVOI \
                 or any(a.startswith(("--post", "--method=")) for a in bas):
-            return [(RAISON_ENVOI, _hotes(" ".join(args)))]
-        return []
+            trouves.append((RAISON_ENVOI, _hotes(" ".join(args)), []))
+        return trouves
     if prog in ("scp", "ftp", "sftp"):
-        return [(RAISON_ENVOI, _hotes_copie(args))]
+        return [(RAISON_ENVOI, _hotes_copie(args), [])]
     if prog == "send-mailmessage":
         serveur = _valeur_option(args, "-smtpserver").lower()
-        return [(RAISON_ENVOI, {serveur} if serveur else set())]
-    if prog == "git" and _git_verbe(args) == "push":
-        return [(RAISON_ENVOI, _hotes(" ".join(args)))]
+        return [(RAISON_ENVOI, {serveur} if serveur else set(), [])]
     if prog in _PREFIXES:
-        return _analyser_jetons(args, dialecte, prof + 1, tube, boucle)
+        return _analyser_jetons(args, dialecte, prof + 1, tube, boucle,
+                                contexte)
     return []
 
 
-def _analyser_shell(texte, dialectes, prof=0):
-    """[(raison, hôtes, position)] d'un texte shell."""
+def _analyser_shell(texte, dialectes, prof=0, contexte=None):
+    """[(raison, hôtes, position, cibles)] d'un texte shell."""
+    contexte = contexte or _contexte(None)
     if prof > _PROFONDEUR_MAX:
-        return [(RAISON_MASQUEE, None, 0)]
+        return [(RAISON_MASQUEE, None, 0, [])]
     res = []
     for d in dialectes:
+        telecharges = set()
         for c in _lire_commandes(texte, d):
-            for raison, hotes in _analyser_jetons(c.jetons, d, prof, c.tube, c.boucle):
-                res.append((raison, hotes, c.pos or 0))
+            jetons = [str(j) for j in c.jetons]
+            prog = _programme(jetons[0]) if jetons else ""
+            # Téléchargé puis exécuté dans le même bloc : commande masquée.
+            if telecharges and jetons:
+                noms = {_programme(j) for j in jetons}
+                if prog in telecharges or (
+                        prog in ("sh", "bash", "zsh", "python", "python3",
+                                 "py", "powershell", "pwsh", "cmd", "iex",
+                                 "invoke-expression", "node")
+                        and noms & telecharges):
+                    res.append((RAISON_MASQUEE, None, c.pos or 0, []))
+            if c.tube and prog in ("iex", "invoke-expression", "python",
+                                   "python3", "py", "powershell", "pwsh",
+                                   "node"):
+                res.append((RAISON_MASQUEE, None, c.pos or 0, []))
+            for raison, hotes, cibles in _analyser_jetons(
+                    c.jetons, d, prof, c.tube, c.boucle, contexte):
+                res.append((raison, hotes, c.pos or 0, cibles))
+            # Redirection vers un fichier existant non créé : écrasement.
+            for i, jeton in enumerate(jetons):
+                m = re.search(r"(?<![\d\-=<>!])(>>?)([^>\s]*)$", jeton)
+                if not m or jeton in (">", ">>") and i == 0:
+                    continue
+                cible = m.group(2) or (
+                    jetons[i + 1] if i + 1 < len(jetons) else "")
+                if not cible or cible.startswith("&"):
+                    continue
+                risque, connues = _cibles_a_risque([cible], contexte)
+                if risque:
+                    res.append((RAISON_MODIFICATION_FICHIER, None,
+                                c.pos or 0, connues))
+            # Retenir les fichiers téléchargés par cette commande.
+            if prog in ("curl", "wget", "iwr", "invoke-webrequest",
+                        "certutil", "bitsadmin", "start-bitstransfer"):
+                for i, jeton in enumerate(jetons):
+                    if jeton in ("-o", "-O", "--output", "-OutFile",
+                                 "-outfile") and i + 1 < len(jetons):
+                        telecharges.add(_programme(jetons[i + 1]))
+                    elif re.match(r"^-[oO].+", jeton):
+                        telecharges.add(_programme(jeton[2:]))
+                if prog == "wget" and not telecharges:
+                    for jeton in jetons[1:]:
+                        if "://" in jeton:
+                            telecharges.add(_programme(
+                                jeton.rstrip("/").rsplit("/", 1)[-1]))
         if d == "ps":
             for m in re.finditer(r"\.Upload(File|String|Data|Values)\w*\s*\(", texte, re.I):
-                res.append((RAISON_ENVOI, _hotes(texte), m.start()))
+                res.append((RAISON_ENVOI, _hotes(texte), m.start(), []))
             for m in re.finditer(r"Win32\.Registry\]::SetValue", texte, re.I):
-                res.append((RAISON_REGISTRE, None, m.start()))
+                res.append((RAISON_REGISTRE, None, m.start(), []))
             for m in _RE_KILL_METHODE.finditer(texte):
-                res.append((RAISON_ARRET, None, m.start()))
+                res.append((RAISON_ARRET, None, m.start(), []))
             for m in re.finditer(
                     r"\.\s*(Enable|Disable|StartService|StopService)\s*\(",
                     texte, re.I):
-                res.append((RAISON_GARDIEN, None, m.start()))
+                res.append((RAISON_GARDIEN, None, m.start(), []))
     return res
 
 
@@ -1891,12 +1745,14 @@ _CLIENTS_HTTP = ("requests.", "httpx.", "aiohttp.", "http.client.", "urllib3.")
 
 
 class _LecteurPython:
-    def __init__(self, code):
+    def __init__(self, code, contexte=None):
         self.code, self.res = code, []
+        self.contexte = contexte or _contexte(None)
         with warnings.catch_warnings():
-            warnings.simplefilter("ignore")     # « C:\\temp » dans une chaîne
+            warnings.simplefilter("ignore")     # « C:\temp » dans une chaîne
             self.arbre = ast.parse(code)
         self.alias, self.valeurs, self.clients = {}, {}, set()
+        self.fonctions = {}          # f = os.remove ; f(x) vaut os.remove(x)
         noeuds = list(ast.walk(self.arbre))
         for n in noeuds:
             if isinstance(n, ast.Import):
@@ -1912,38 +1768,108 @@ class _LecteurPython:
                 self._retenir(n.target, n.value)
             elif isinstance(n, ast.withitem) and n.optional_vars is not None:
                 self._retenir(n.optional_vars, n.context_expr)
+            elif isinstance(n, ast.AugAssign):
+                self._retenir(n.target, ast.BinOp(n.target, n.op, n.value))
+            elif isinstance(n, (ast.For, ast.comprehension)):
+                # Boucle sur une liste connue : chaque valeur compte.
+                # Sinon la variable est inconnue, même posée ailleurs.
+                noms = [x.id for x in ast.walk(n.target) if isinstance(x, ast.Name)]
+                elements = [e for v in self._textes(n.iter)
+                            for e in (v if isinstance(v, list) else [_VAR])]
+                for nom in noms:
+                    self.valeurs.setdefault(nom, []).extend(
+                        ast.Constant(value=e if len(noms) == 1 else _VAR)
+                        for e in elements or [_VAR])
+            elif isinstance(n, ast.arg):
+                self.valeurs.setdefault(n.arg, []).append(ast.Constant(value=_VAR))
+            elif isinstance(n, ast.Assign):
+                for cible in n.targets:
+                    for x in ast.walk(cible):
+                        if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store):
+                            self.valeurs.setdefault(x.id, []).append(
+                                ast.Constant(value=_VAR))
         for n in noeuds:
             if isinstance(n, ast.Call):
                 self._appel(n)
-            elif isinstance(n, (ast.For, ast.While, ast.ListComp)):
-                self._boucle(n)
 
     def _retenir(self, cible, valeur):
+        if isinstance(cible, (ast.Tuple, ast.List)):
+            for x in ast.walk(cible):       # p, q = f() : inconnus tous les deux
+                if isinstance(x, ast.Name):
+                    self.valeurs.setdefault(x.id, []).append(ast.Constant(value=_VAR))
+            return
         nom = self._nom(cible)
         if not nom:
             return
         if isinstance(valeur, ast.Call) and self._nom(valeur.func).startswith(_CLIENTS_HTTP):
             self.clients.add(nom)
+        fonction = self._fonction(valeur)
+        if fonction:
+            self.fonctions[nom] = fonction
         # Plusieurs valeurs possibles : toutes sont gardées.
         self.valeurs.setdefault(nom, []).append(valeur)
 
+    def _fonction(self, noeud):
+        """Nom canonique d'une fonction désignée sans l'appeler :
+        os.remove, getattr(os, « remove »), __import__(« os »).remove."""
+        if isinstance(noeud, ast.Name):
+            return self._nom(noeud)
+        if isinstance(noeud, ast.Attribute) and isinstance(
+                noeud.value, (ast.Name, ast.Attribute)):
+            return self._nom(noeud)
+        if isinstance(noeud, ast.Call) and self._nom(noeud.func) == "getattr" \
+                and len(noeud.args) >= 2:
+            base = self._fonction(noeud.args[0]) or self._nom(noeud.args[0])
+            attr = self._textes(noeud.args[1])[0]
+            if base and isinstance(attr, str) and _VAR not in attr:
+                return f"{base}.{attr}"
+        if isinstance(noeud, ast.Attribute) and isinstance(noeud.value, ast.Call) \
+                and self._nom(noeud.value.func) == "__import__" \
+                and noeud.value.args:
+            module = self._textes(noeud.value.args[0])[0]
+            if isinstance(module, str) and _VAR not in module:
+                return f"{module}.{noeud.attr}"
+        return ""
+
     def _nom(self, noeud):
         if isinstance(noeud, ast.Name):
-            return self.alias.get(noeud.id, noeud.id)
+            return self.fonctions.get(noeud.id,
+                                      self.alias.get(noeud.id, noeud.id))
         if isinstance(noeud, ast.Attribute):
+            if isinstance(noeud.value, ast.Call):
+                fonction = self._fonction(noeud)
+                if fonction:
+                    return fonction
             base = self._nom(noeud.value)
             return f"{base}.{noeud.attr}" if base else f"?.{noeud.attr}"
+        if isinstance(noeud, ast.Call):
+            return self._fonction(noeud)
         return ""
 
     def _textes(self, noeud, prof=0):
-        """Valeurs possibles d'une expression : str ou liste de str."""
-        if noeud is None or prof > 5:
+        """Valeurs possibles d'une expression : str ou liste de str.
+        Variables, boucles sur liste connue et f-strings à valeurs
+        connues sont suivies ; le reste vaut _VAR."""
+        if noeud is None or prof > 10:
             return [_VAR]
         if isinstance(noeud, ast.Constant):
             return [noeud.value if isinstance(noeud.value, str) else str(noeud.value)]
         if isinstance(noeud, ast.JoinedStr):
-            return ["".join(v.value if isinstance(v, ast.Constant) else _VAR for v in noeud.values)]
-        if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, (ast.Add, ast.Mod)):
+            morceaux = [""]
+            for v in noeud.values:
+                format_date = self._textes(v.format_spec, prof + 1)[0] \
+                    if isinstance(v, ast.FormattedValue) and v.format_spec else ""
+                if format_date and self._est_date(v.value):
+                    valeurs = [datetime.now().strftime(format_date)]
+                else:
+                    valeurs = self._textes(
+                        v.value if isinstance(v, ast.FormattedValue) else v,
+                        prof + 1)
+                morceaux = [m + (x if isinstance(x, str) else _VAR)
+                            for m in morceaux[:4] for x in valeurs[:4]]
+            return morceaux
+        if isinstance(noeud, ast.BinOp) and isinstance(
+                noeud.op, (ast.Add, ast.Mod, ast.Div)):
             res = []
             for g in self._textes(noeud.left, prof + 1)[:4]:
                 if isinstance(noeud.op, ast.Mod):
@@ -1954,6 +1880,9 @@ class _LecteurPython:
                         res.append(g + d)
                     elif isinstance(g, list):
                         res.append(g + [_VAR])
+                    elif isinstance(noeud.op, ast.Div):
+                        res.append(g.rstrip("/") + "/" +
+                                   (d if isinstance(d, str) else _VAR))
                     else:
                         res.append(g + (d if isinstance(d, str) else _VAR))
             return res
@@ -1963,21 +1892,128 @@ class _LecteurPython:
                 v = self._textes(e, prof + 1)[0]
                 jetons.append(v if isinstance(v, str) else _VAR)
             return [jetons]
-        if isinstance(noeud, ast.Call) and isinstance(noeud.func, ast.Attribute) \
-                and noeud.func.attr in ("format", "strip", "split"):
-            res = []
-            for v in self._textes(noeud.func.value, prof + 1):
-                if isinstance(v, str):
-                    v = re.sub(r"\{[^{}]*\}", _VAR, v) if noeud.func.attr == "format" else v
-                    res.append(v)
-            return res or [_VAR]
+        if isinstance(noeud, ast.IfExp):
+            return (self._textes(noeud.body, prof + 1)
+                    + self._textes(noeud.orelse, prof + 1))[:8]
+        if isinstance(noeud, ast.Call):
+            nom = self._nom(noeud.func)
+            attr = noeud.func.attr if isinstance(noeud.func, ast.Attribute) else ""
+            if nom in ("Path.home", "pathlib.Path.home"):
+                return [os.path.expanduser("~")]
+            if nom in ("os.getcwd", "Path.cwd", "pathlib.Path.cwd"):
+                return [self.contexte["cwd"] or _VAR]
+            if nom == "tempfile.gettempdir":
+                return [tempfile.gettempdir()]
+            if nom in ("tempfile.mkdtemp", "tempfile.mktemp",
+                       "tempfile.TemporaryDirectory"):
+                return [os.path.join(tempfile.gettempdir(), "marexgen-provisoire")]
+            if nom in ("os.getenv", "os.environ.get") and len(noeud.args) == 1:
+                cle = self._textes(noeud.args[0], prof + 1)[0]
+                return [os.environ.get(cle) or _VAR] if isinstance(cle, str) else [_VAR]
+            if nom in ("os.path.expanduser", "os.path.expandvars"):
+                fonction = getattr(os.path, nom.rsplit(".", 1)[1])
+                return [fonction(v) if isinstance(v, str) else _VAR
+                        for v in self._textes(self._arg(noeud, 0, "path"), prof + 1)]
+            if nom in ("os.path.abspath", "os.path.normpath", "os.path.realpath") \
+                    and noeud.args:
+                return self._textes(noeud.args[0], prof + 1)
+            if nom in ("os.path.dirname", "os.path.basename") and noeud.args:
+                rang = 0 if nom.endswith("dirname") else -1
+                return [(_parent(v) if rang == 0 else _norm_chemin(v).rsplit("/", 1)[-1])
+                        if isinstance(v, str) and _VAR not in v else _VAR
+                        for v in self._textes(noeud.args[0], prof + 1)]
+            if attr in ("expanduser", "resolve", "absolute", "as_posix") and not noeud.args:
+                return [os.path.expanduser(v) if isinstance(v, str) else _VAR
+                        for v in self._textes(noeud.func.value, prof + 1)]
+            if attr == "strftime" or nom == "time.strftime":
+                gabarit = self._textes(self._arg(noeud, 0, "format"), prof + 1)[0]
+                if isinstance(gabarit, str) and _VAR not in gabarit and (
+                        nom == "time.strftime" or self._est_date(noeud.func.value)):
+                    return [datetime.now().strftime(gabarit)]
+                return [_VAR]
+            if nom.rsplit(".", 1)[-1] == "ExcelWriter" and noeud.args:
+                return self._textes(noeud.args[0], prof + 1)
+            if nom == "str" and noeud.args and self._est_date(noeud.args[0]):
+                return [datetime.now().strftime("%Y-%m-%d")]
+            if nom in ("str", "os.fspath") and noeud.args:
+                return self._textes(noeud.args[0], prof + 1)
+            if nom in ("os.path.join", "pathlib.Path", "Path") \
+                    or attr == "joinpath":
+                if not noeud.args and attr != "joinpath":
+                    return [self.contexte["cwd"] or _VAR]
+                morceaux = [""]
+                base = [noeud.func.value] if attr == "joinpath" else []
+                for arg in base + noeud.args:
+                    valeurs = self._textes(arg, prof + 1)
+                    morceaux = [
+                        (m.rstrip("/") + "/" + x) if m and not _est_absolu(x) else x
+                        for m in morceaux[:4]
+                        for x in (v if isinstance(v, str) else _VAR
+                                  for v in valeurs[:4])]
+                return morceaux or [_VAR]
+            if isinstance(noeud.func, ast.Attribute) \
+                    and noeud.func.attr in ("format", "strip", "split",
+                                            "join"):
+                if noeud.func.attr == "join" and noeud.args:
+                    separateurs = self._textes(noeud.func.value, prof + 1)
+                    listes = self._textes(noeud.args[0], prof + 1)
+                    return [s.join(x) for s in separateurs
+                            if isinstance(s, str) for x in listes
+                            if isinstance(x, list)] or [_VAR]
+                res = []
+                for v in self._textes(noeud.func.value, prof + 1):
+                    if isinstance(v, str):
+                        v = re.sub(r"\{[^{}]*\}", _VAR, v) \
+                            if noeud.func.attr == "format" else v
+                        res.append(v)
+                return res or [_VAR]
+        if isinstance(noeud, ast.Subscript):
+            if self._nom(noeud.value) == "os.environ":
+                cle = self._textes(noeud.slice, prof + 1)[0]
+                return [os.environ.get(cle) or _VAR] if isinstance(cle, str) else [_VAR]
+            if isinstance(noeud.value, ast.Call) \
+                    and self._nom(noeud.value.func) == "tempfile.mkstemp":
+                return [os.path.join(tempfile.gettempdir(), "marexgen-provisoire")]
+            return [_VAR]
+        if isinstance(noeud, ast.Attribute) and noeud.attr in ("parent", "name") \
+                and self._est_path(noeud.value):
+            return [(_parent(v) if noeud.attr == "parent"
+                     else _norm_chemin(v).rsplit("/", 1)[-1])
+                    if isinstance(v, str) and _VAR not in v else _VAR
+                    for v in self._textes(noeud.value, prof + 1)]
         if isinstance(noeud, (ast.Name, ast.Attribute)):
-            connus = self.valeurs.get(self._nom(noeud), [])
+            nom = self._nom(noeud)
+            if nom not in self.valeurs and nom in self.contexte["variables"]:
+                return list(self.contexte["variables"][nom])    # bloc précédent
+            connus = self.valeurs.get(nom, [])
             return [t for v in connus for t in self._textes(v, prof + 1)] or [_VAR]
         return [_VAR]
 
-    def _noter(self, raison, noeud, hotes=None):
-        self.res.append((raison, hotes, noeud))
+    def _est_date(self, noeud, prof=0):
+        """datetime.now(), date.today()… directement ou par une variable."""
+        if isinstance(noeud, ast.Call):
+            return self._nom(noeud.func).rsplit(".", 1)[-1] in ("now", "today", "utcnow") \
+                and not noeud.keywords
+        if isinstance(noeud, ast.Name) and prof < 3:
+            valeurs = self.valeurs.get(noeud.id, [])
+            return bool(valeurs) and all(self._est_date(v, prof + 1) for v in valeurs)
+        return False
+
+    def variables(self):
+        """Textes sûrs posés par ce bloc, et noms devenus inconnus : le
+        noyau garde ses variables d'un bloc à l'autre."""
+        connues, inconnues = {}, set()
+        for nom, valeurs in self.valeurs.items():
+            textes = [t for v in valeurs for t in self._textes(v)]
+            if textes and len(textes) <= 4 and all(
+                    isinstance(t, str) and _VAR not in t for t in textes):
+                connues[nom] = textes
+            else:
+                inconnues.add(nom)
+        return connues, inconnues
+
+    def _noter(self, raison, noeud, hotes=None, cibles=()):
+        self.res.append((raison, hotes, noeud, list(cibles)))
 
     def _arg(self, n, rang, *noms):
         for kw in n.keywords:
@@ -1992,23 +2028,116 @@ class _LecteurPython:
             return {_VAR}
         return _hotes(self._textes(noeud)[0]) or {_VAR}
 
-    def _boucle(self, n):
-        for m in ast.walk(n):
-            if isinstance(m, ast.Call):
-                nom = self._nom(m.func)
-                if nom in ("os.remove", "os.unlink", "os.rmdir") or nom.endswith(".unlink"):
-                    self._noter(RAISON_SUPPRESSION, m)
-                    return
+    def _risque(self, noeuds):
+        """(risque, cibles connues) pour des expressions de chemin."""
+        cibles = []
+        for noeud in noeuds:
+            if noeud is None:
+                cibles.append(None)
+                continue
+            valeurs = [v for v in self._textes(noeud)
+                       if isinstance(v, str)]
+            cibles += valeurs or [None]
+        return _cibles_a_risque(cibles, self.contexte)
+
+    def _noter_cible(self, raison, n, noeuds):
+        risque, connues = self._risque(noeuds)
+        if risque:
+            self._noter(raison, n, cibles=connues)
+        return risque
+
+    def _est_path(self, noeud, prof=0):
+        if prof > 4:
+            return False
+        if isinstance(noeud, ast.Call):
+            return self._nom(noeud.func) in (
+                "Path", "pathlib.Path", "Path.home", "pathlib.Path.home",
+                "Path.cwd", "pathlib.Path.cwd") \
+                or isinstance(noeud.func, ast.Attribute) and noeud.func.attr in (
+                    "expanduser", "resolve", "absolute", "joinpath") \
+                and self._est_path(noeud.func.value, prof + 1)
+        if isinstance(noeud, ast.Attribute) and noeud.attr == "parent":
+            return self._est_path(noeud.value, prof + 1)
+        if isinstance(noeud, ast.BinOp) and isinstance(noeud.op, ast.Div):
+            return True
+        if isinstance(noeud, ast.Name):
+            return any(self._est_path(v, prof + 1)
+                       for v in self.valeurs.get(noeud.id, []))
+        return False
 
     def _appel(self, n):
         nom = self._nom(n.func)
         base, _, attr = nom.rpartition(".")
-        if nom == "shutil.rmtree":
-            self._noter(RAISON_SUPPRESSION, n)
+        if not nom and isinstance(n.func, ast.Call) \
+                and self._nom(n.func.func) in ("getattr", "__import__"):
+            # getattr(os, nom_inconnu)(…) : fonction masquée exécutée.
+            self._noter(RAISON_MASQUEE, n)
+            return
+        # Supprimer, même un seul élément.
+        if nom in ("os.remove", "os.unlink", "os.rmdir", "os.removedirs",
+                   "shutil.rmtree", "send2trash.send2trash", "send2trash") \
+                or attr in ("unlink", "rmdir") and base:
+            cible = self._arg(n, 0, "path", "paths") if nom.startswith(
+                ("os.", "shutil.", "send2trash")) else n.func.value
+            masse = nom in ("shutil.rmtree", "os.removedirs")
+            self._noter_cible(
+                RAISON_SUPPRESSION if masse else RAISON_SUPPRESSION_SIMPLE,
+                n, [cible])
+        elif nom in ("os.rename", "os.replace", "os.renames", "shutil.move") \
+                or attr in ("rename", "replace") and base \
+                and self._est_path(n.func.value):
+            if nom.startswith(("os.", "shutil.")):
+                source = self._arg(n, 0, "src")
+                dest = self._arg(n, 1, "dst", "dest")
+            else:
+                source, dest = n.func.value, self._arg(n, 0, "target")
+            risque_src, connues_src = self._risque([source])
+            risque_dst, connues_dst = self._risque([dest])
+            if risque_src or risque_dst:
+                self._noter(RAISON_MODIFICATION_FICHIER, n,
+                            cibles=list(dict.fromkeys(
+                                connues_src + connues_dst)))
+        elif nom in ("shutil.copy", "shutil.copy2", "shutil.copyfile",
+                     "shutil.copytree", "shutil.unpack_archive"):
+            dest = self._arg(n, 1, "dst", "dest", "extract_dir")
+            self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [dest])
+        elif nom in ("open", "io.open", "os.fdopen") \
+                or attr == "open" and base and self._est_path(n.func.value):
+            self._ouverture(n, nom)
+        elif nom == "os.open":
+            cible = self._arg(n, 0, "path")
+            drapeaux = ast.get_source_segment(self.code, n) or ""
+            if "O_EXCL" in drapeaux and "O_TRUNC" not in drapeaux:
+                pass                    # création exclusive : libre
+            elif re.search(r"O_(WRONLY|RDWR|APPEND|TRUNC|CREAT)", drapeaux):
+                self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [cible])
+            elif len(n.args) > 1 and not isinstance(n.args[1], ast.Constant):
+                self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [cible])
+        elif attr in ("write_text", "write_bytes") and base:
+            self._noter_cible(RAISON_MODIFICATION_FICHIER, n,
+                              [n.func.value])
+        elif attr in ("to_csv", "to_excel", "to_json", "to_parquet",
+                      "save", "savefig") and base:
+            cible = self._arg(n, 0, "path_or_buf", "excel_writer", "fp",
+                              "fname", "filename")
+            if cible is not None:
+                self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [cible])
+        elif nom in ("zipfile.ZipFile", "tarfile.open"):
+            if any(c in str(m) for m in self._textes(self._arg(n, 1, "mode"))
+                   for c in "wa") and self._arg(n, 1, "mode") is not None:
+                self._noter_cible(RAISON_MODIFICATION_FICHIER, n,
+                                  [self._arg(n, 0, "file", "name")])
+        elif nom in ("cv2.imwrite", "imageio.imwrite"):
+            self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [self._arg(n, 0, "filename")])
+        elif nom == "urllib.request.urlretrieve" and self._arg(n, 1, "filename"):
+            self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [self._arg(n, 1, "filename")])
+        elif nom == "os.truncate":
+            self._noter_cible(RAISON_MODIFICATION_FICHIER, n,
+                              [self._arg(n, 0, "path")])
         elif base in ("winreg", "_winreg") and re.match(r"(Set|Create|Delete|Load|Restore)", attr):
             self._noter(RAISON_REGISTRE, n)
-        elif nom in ("exec", "eval") and "b64decode" in self.code:
-            self._noter(RAISON_MASQUEE, n)
+        elif nom in ("exec", "eval", "compile"):
+            self._executer_code(n)
         elif nom in ("smtplib.SMTP", "smtplib.SMTP_SSL"):
             hote = self._arg(n, 0, "host")
             self._noter(RAISON_ENVOI, n, {self._textes(hote)[0].lower()
@@ -2023,10 +2152,56 @@ class _LecteurPython:
             if (data is not None and not (isinstance(data, ast.Constant) and data.value is None)) \
                     or (isinstance(methode, str) and methode.lower() in _METHODES_ENVOI):
                 self._noter(RAISON_ENVOI, n, self._hotes_de(self._arg(n, 0, "url")))
-        elif nom in _LANCEURS:
+        elif nom in _LANCEURS or nom in ("os.startfile",):
             self._lancer(n, nom)
         else:
             self._http(n, nom, base, attr)
+
+    def _ouverture(self, n, nom):
+        """open(cible, mode) : « x » crée (libre), « r » lit, le reste
+        écrase ou modifie un existant non créé (carte)."""
+        if nom in ("open", "io.open"):
+            cible = self._arg(n, 0, "file")
+            mode_noeud = self._arg(n, 1, "mode")
+        elif nom == "os.fdopen":
+            return
+        else:                           # Path(…).open(mode)
+            cible = n.func.value
+            mode_noeud = self._arg(n, 0, "mode")
+        if mode_noeud is None:
+            return                      # lecture par défaut
+        modes = [m for m in self._textes(mode_noeud) if isinstance(m, str)]
+        if modes and all(_VAR not in m and not any(c in m for c in "wa+")
+                         for m in modes):
+            return                      # lecture ou création exclusive
+        self._noter_cible(RAISON_MODIFICATION_FICHIER, n, [cible])
+
+    def _executer_code(self, n):
+        """exec/eval : code littéral sans signe = libre ; code encodé,
+        téléchargé, lu d'une page ou inconnu = commande masquée. Un code
+        littéral avec signe garde le signe (suppression, envoi…)."""
+        arg = self._arg(n, 0)
+        source = ast.get_source_segment(self.code, arg) or "" if arg else ""
+        if re.search(r"b64decode|fromhex|codecs\.decode|bytes\.decode|"
+                     r"\.stdout|\.text\b|urlopen|requests\.|read\(\)",
+                     source):
+            self._noter(RAISON_MASQUEE, n)
+            return
+        valeurs = [v for v in self._textes(arg) if isinstance(v, str)]
+        if not valeurs or any(_VAR in v for v in valeurs):
+            self._noter(RAISON_MASQUEE, n)
+            return
+        for valeur in valeurs:
+            if _contournement_pc(valeur):
+                self._noter(_RAISON_PC, n)
+            try:
+                lecteur = _LecteurPython(valeur, self.contexte)
+                for raison, hotes, _, cibles in lecteur.res:
+                    self._noter(raison, n, hotes, cibles)
+            except (SyntaxError, ValueError, RecursionError):
+                for raison, hotes, _, cibles in _analyser_shell(
+                        valeur, ("cmd", "sh"), 0, self.contexte):
+                    self._noter(raison, n, hotes, cibles)
 
     def _http(self, n, nom, base, attr):
         client = nom.startswith(_CLIENTS_HTTP) or base in self.clients \
@@ -2048,14 +2223,23 @@ class _LecteurPython:
             candidats = self._textes(ast.List(elts=list(n.args), ctx=ast.Load()))
         else:
             candidats = self._textes(self._arg(n, 0, "args", "cmd", "command"))
+        arg_commande = self._arg(n, 0, "args", "cmd", "command")
+        source = ast.get_source_segment(self.code, arg_commande) or ""
+        if re.search(r"\.stdout|\.text\b|\.read\(\)", source) and any(
+                v == _VAR for v in candidats):
+            # Exécuter ce qu'une page ou un programme vient de rendre :
+            # téléchargé puis exécuté, commande masquée.
+            self._noter(RAISON_MASQUEE, n)
+            return
         for v in candidats:
             if isinstance(v, str):
-                trouves = [(r, h) for r, h, _ in _analyser_shell(v, ("cmd", "sh"))]
+                trouves = [(r, h, c) for r, h, _, c in _analyser_shell(
+                    v, ("cmd", "sh"), 0, self.contexte)]
             else:
                 # Liste : seuls le programme et ses options comptent.
-                trouves = _analyser_jetons(v, "sh")
-            for raison, hotes in trouves:
-                self._noter(raison, n, hotes)
+                trouves = _analyser_jetons(v, "sh", contexte=self.contexte)
+            for raison, hotes, cibles in trouves:
+                self._noter(raison, n, hotes, cibles)
 
 
 def _lignes_magiques(code):
@@ -2080,41 +2264,75 @@ def _ligne_a(texte, pos):
     return texte[debut:fin if fin >= 0 else len(texte)].strip()
 
 
-def _analyser(code, lang):
-    """[(raison, hôtes, extrait)]"""
+def _analyser(code, lang, contexte=None):
+    """[(raison, hôtes, extrait, cibles)]"""
+    contexte = contexte or _contexte(None)
     if lang in _DIALECTES:
-        return [(r, h, _ligne_a(code, p)) for r, h, p in _analyser_shell(code, _DIALECTES[lang])]
+        return [(r, h, _ligne_a(code, p), c)
+                for r, h, p, c in _analyser_shell(
+                    code, _DIALECTES[lang], 0, contexte)]
     if lang in ("javascript", "js", "node", "typescript", "ts"):
-        res = [(RAISON_SUPPRESSION, None, _ligne_a(code, m.start()))
-               for m in re.finditer(r"\brecursive\s*:\s*true[^\n]*", code)
-               if re.search(r"\brm(dir)?(Sync)?\s*\(", _ligne_a(code, m.start()))]
-        res += [(RAISON_ENVOI, _hotes(code), _ligne_a(code, m.start()))
+        res = []
+        for m in re.finditer(
+                r"\b(rm|rmdir|unlink|writeFile|rename|copyFile)(Sync)?\s*"
+                r"\(\s*(['\"`])(.*?)\3", code):
+            verbe, cible = m.group(1), m.group(4)
+            risque, connues = _cibles_a_risque([cible], contexte)
+            if not risque:
+                continue
+            raison = RAISON_SUPPRESSION_SIMPLE if verbe in (
+                "rm", "rmdir", "unlink") else RAISON_MODIFICATION_FICHIER
+            if verbe in ("rm", "rmdir") and "recursive" in _ligne_a(
+                    code, m.start()):
+                raison = RAISON_SUPPRESSION
+            res.append((raison, None, _ligne_a(code, m.start()), connues))
+        res += [(RAISON_ENVOI, _hotes(code), _ligne_a(code, m.start()), [])
                 for m in re.finditer(r"""\bmethod\s*:\s*['"](post|put|patch|delete)|\baxios\.(post|put|patch|delete)\b""",
                                      code, re.I)]
         for m in re.finditer(r"""\bexec(?:Sync)?\(\s*(['"`])(.*?)\1""", code):
-            res += [(r, h, _ligne_a(code, m.start()))
-                    for r, h, _ in _analyser_shell(m.group(2), ("cmd", "sh"))]
+            res += [(r, h, _ligne_a(code, m.start()), c)
+                    for r, h, _, c in _analyser_shell(
+                        m.group(2), ("cmd", "sh"), 0, contexte)]
+        return res
+    if lang == "sql":
+        res = []
+        for m in re.finditer(r"(?i)\b(drop|delete|truncate|update)\b", code):
+            raison = RAISON_MODIFICATION_FICHIER if m.group(1).lower() \
+                == "update" else RAISON_SUPPRESSION_SIMPLE
+            res.append((raison, None, _ligne_a(code, m.start()), []))
         return res
     if lang and not lang.startswith("py"):
-        return []
+        # Autre langage : signes explicites seulement, sinon libre.
+        res = []
+        for motif, raison in (
+                (r"\b(remove|unlink|rmdir|DeleteFile|os\.Remove)\s*\(",
+                 RAISON_SUPPRESSION_SIMPLE),
+                (r"\b(writeFileSync|writeFile|os\.WriteFile)\s*\(",
+                 RAISON_MODIFICATION_FICHIER),
+                (r"\b(winget|msiexec)\b[^\n]*\b(install|uninstall)\b",
+                 RAISON_INSTALLATION)):
+            for m in re.finditer(motif, code, re.I):
+                res.append((raison, None, _ligne_a(code, m.start()), []))
+        return res
     try:
-        lecteur, shells = _LecteurPython(code), []
+        lecteur, shells = _LecteurPython(code, contexte), []
     except (SyntaxError, ValueError):
         python, shells = _lignes_magiques(code)
         try:
-            lecteur = _LecteurPython(python)
+            lecteur = _LecteurPython(python, contexte)
         except (SyntaxError, ValueError):
             lecteur = None          # Python invalide : ne s'exécutera pas
     if not lang:                    # langage inconnu : « shutdown /r » est aussi du Python valide
         shells = [(code, "shell"), (code, "powershell")]
     res = []
     for texte, dial in shells:
-        res += [(r, h, _ligne_a(texte, p))
-                for r, h, p in _analyser_shell(texte, _DIALECTES.get(dial, ("cmd", "sh")))]
+        res += [(r, h, _ligne_a(texte, p), c)
+                for r, h, p, c in _analyser_shell(
+                    texte, _DIALECTES.get(dial, ("cmd", "sh")), 0, contexte)]
     if lecteur is not None:
-        for raison, hotes, noeud in lecteur.res:
+        for raison, hotes, noeud, cibles in lecteur.res:
             source = ast.get_source_segment(lecteur.code, noeud) or ""
-            res.append((raison, hotes, " ".join(source.split())))
+            res.append((raison, hotes, " ".join(source.split()), cibles))
     return res
 
 
@@ -2213,81 +2431,689 @@ def _ecriture_dossier_gardien(code):
     return ""
 
 
-def analyser_action_sensible(code, langage=""):
-    """(raison, extrait) du premier cas sensible, sinon ("", "")."""
+
+# ── Lot 19-5 : commandes d'outil page.py / pc.py, quelle que soit la forme ─
+# Variables, boucles et f-strings à valeurs connues sont suivies. Une forme
+# inhabituelle n'est jamais une raison de demander : seul le verbe compte
+# (page valider, cliquer un bouton qui engage, pc C, souris valider).
+# Cliquer/remplir passe la garde ; le service contrôle le vrai bouton.
+
+_VERBES_PAGE = {"ouvrir", "chercher", "lire", "liens", "cliquer", "valider",
+                "remplir", "defiler", "retour", "fermer", "stop"}
+_VERBES_PC = {"son", "ecran", "fenetres", "lancer", "capture", "copier",
+              "minuteur", "verrouiller", "diagnostic", "remettre",
+              "annuler", "fermer", "veille", "arreter", "redemarrer",
+              "wifi", "bluetooth", "avion", "processeur", "economie",
+              "lire-presse-papiers", "lire-fenetre", "souris"}
+
+
+def _mots_outil_dans_jetons(jetons):
+    """(outil, mots) si les jetons lancent page.py ou pc.py."""
+    for i, jeton in enumerate(jetons):
+        if not isinstance(jeton, str):
+            continue
+        programme = _programme(jeton)
+        if programme.endswith(("page.py", "pc.py")):
+            outil = "page" if programme.endswith("page.py") else "pc"
+            return outil, list(jetons[i + 1:])
+    return None
+
+
+def _commandes_outil_texte(texte):
+    """Commandes page/pc dans un texte shell ou une chaîne de commande."""
+    sortie = []
+    for dialecte in ("ps", "cmd", "sh"):
+        for c in _lire_commandes(texte, dialecte):
+            trouve = _mots_outil_dans_jetons([str(j) for j in c.jetons])
+            if trouve:
+                sortie.append((trouve[0], trouve[1],
+                               _ligne_a(texte, c.pos or 0), c.pos or 0))
+    # Forme simple sans shell : « page.py valider Payer » dans une chaîne.
+    if not sortie:
+        m = re.search(r"(?<![\w-])(page|pc)\.py\s+(\S+)(?:\s+([^\n;|&]+))?",
+                      texte)
+        if m:
+            reste = (m.group(3) or "").strip().strip("\"'")
+            mots = [m.group(2)] + ([reste] if reste else [])
+            sortie.append((m.group(1), mots,
+                           _ligne_a(texte, m.start()), m.start()))
+    # Dédoublonner les dialectes qui lisent la même commande.
+    vues, uniques = set(), []
+    for outil, mots, extrait, pos in sortie:
+        cle = (outil, tuple(mots))
+        if cle not in vues:
+            vues.add(cle)
+            uniques.append((outil, mots, extrait, pos))
+    return uniques
+
+
+class _ExtracteurOutils:
+    """Suit les valeurs connues d'un bloc Python et relève chaque commande
+    page.py/pc.py lancée, quelle que soit son écriture."""
+
+    def __init__(self, code):
+        self.code = code
+        self.commandes = []
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            self.arbre = ast.parse(code)
+        self.valeurs = {}
+        self._suite(self.arbre.body, {})
+
+    def _resoudre(self, noeud, env, prof=0):
+        """Valeurs possibles : str, liste, ou None (inconnue)."""
+        if noeud is None or prof > 6:
+            return [None]
+        if isinstance(noeud, ast.Constant):
+            return [noeud.value if isinstance(noeud.value, str)
+                    else str(noeud.value)]
+        if isinstance(noeud, ast.Name):
+            if noeud.id in env:
+                return list(env[noeud.id])
+            return list(self.valeurs.get(noeud.id, [None]))
+        if isinstance(noeud, ast.JoinedStr):
+            morceaux = [""]
+            for v in noeud.values:
+                valeurs = self._resoudre(
+                    v.value if isinstance(v, ast.FormattedValue) else v,
+                    env, prof + 1)
+                morceaux = [m + x if isinstance(m, str)
+                            and isinstance(x, str) else None
+                            for m in morceaux[:4] for x in valeurs[:4]]
+            return morceaux
+        if isinstance(noeud, ast.BinOp) and isinstance(
+                noeud.op, (ast.Add, ast.Div)):
+            sortie = []
+            for g in self._resoudre(noeud.left, env, prof + 1)[:4]:
+                for d in self._resoudre(noeud.right, env, prof + 1)[:4]:
+                    if isinstance(g, list) and isinstance(d, list):
+                        sortie.append(g + d)
+                    elif isinstance(g, str) and isinstance(d, str):
+                        sortie.append(g.rstrip("/") + "/" + d
+                                      if isinstance(noeud.op, ast.Div)
+                                      else g + d)
+                    else:
+                        sortie.append(None)
+            return sortie or [None]
+        if isinstance(noeud, (ast.List, ast.Tuple)):
+            listes = [[]]
+            for element in noeud.elts:
+                if isinstance(element, ast.Starred):
+                    valeurs = self._resoudre(element.value, env, prof + 1)
+                    listes = [l + v if isinstance(v, list) else None
+                              for l in listes[:4] for v in valeurs[:4]]
+                    continue
+                valeurs = self._resoudre(element, env, prof + 1)
+                listes = [l + [v] if l is not None else None
+                          for l in listes[:4] for v in valeurs[:4]]
+            return listes
+        if isinstance(noeud, ast.IfExp):
+            return (self._resoudre(noeud.body, env, prof + 1)
+                    + self._resoudre(noeud.orelse, env, prof + 1))[:8]
+        if isinstance(noeud, ast.Subscript):
+            listes = self._resoudre(noeud.value, env, prof + 1)
+            indices = self._resoudre(noeud.slice, env, prof + 1)
+            sortie = []
+            for liste in listes:
+                for indice in indices:
+                    try:
+                        sortie.append(liste[int(indice)])
+                    except (TypeError, ValueError, IndexError):
+                        sortie.append(None)
+            return sortie or [None]
+        if isinstance(noeud, ast.Call):
+            fonction = noeud.func
+            nom = fonction.id if isinstance(fonction, ast.Name) else \
+                fonction.attr if isinstance(fonction, ast.Attribute) else ""
+            if nom in ("str", "Path") and noeud.args:
+                return self._resoudre(noeud.args[0], env, prof + 1)
+            if nom == "join" and noeud.args:
+                if isinstance(fonction, ast.Attribute) \
+                        and isinstance(fonction.value, ast.Attribute) \
+                        and fonction.value.attr == "path":
+                    morceaux = [""]
+                    for arg in noeud.args:
+                        valeurs = self._resoudre(arg, env, prof + 1)
+                        morceaux = [
+                            (m.rstrip("/") + "/" + v) if m and v else v
+                            for m in morceaux[:4] for v in valeurs[:4]]
+                    return morceaux
+                separateurs = self._resoudre(fonction.value, env, prof + 1) \
+                    if isinstance(fonction, ast.Attribute) else [None]
+                listes = self._resoudre(noeud.args[0], env, prof + 1)
+                return [s.join(x) for s in separateurs if isinstance(s, str)
+                        for x in listes if isinstance(x, list)
+                        and all(isinstance(e, str) for e in x)] or [None]
+            if nom == "format" and isinstance(fonction, ast.Attribute):
+                modeles = self._resoudre(fonction.value, env, prof + 1)
+                sortie = []
+                for modele in modeles:
+                    if not isinstance(modele, str):
+                        sortie.append(None)
+                        continue
+                    texte = modele
+                    for arg in noeud.args:
+                        valeurs = self._resoudre(arg, env, prof + 1)
+                        texte = re.sub(r"\{[^{}]*\}",
+                                       valeurs[0] if valeurs
+                                       and isinstance(valeurs[0], str)
+                                       else "", texte, count=1)
+                    sortie.append(texte)
+                return sortie
+        return [None]
+
+    def _relever(self, valeur, extrait, pos):
+        if isinstance(valeur, list):
+            trouve = _mots_outil_dans_jetons(valeur)
+            if trouve:
+                self.commandes.append(
+                    (trouve[0], trouve[1], extrait, pos))
+        elif isinstance(valeur, str) and re.search(
+                r"(?<![\w-])(page|pc)\.py\b", valeur):
+            for outil, mots, _, _ in _commandes_outil_texte(valeur):
+                self.commandes.append((outil, mots, extrait, pos))
+
+    def _suite(self, corps, env):
+        for instruction in corps:
+            self._instruction(instruction, env)
+
+    def _instruction(self, n, env):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 \
+                and isinstance(n.targets[0], ast.Name):
+            self._visiter(n.value, env)
+            self.valeurs[n.targets[0].id] = self._resoudre(n.value, env)
+            return
+        if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) \
+                and n.value is not None:
+            self._visiter(n.value, env)
+            self.valeurs[n.target.id] = self._resoudre(n.value, env)
+            return
+        if isinstance(n, ast.For):
+            self._visiter(n.iter, env)
+            valeurs = []
+            for valeur in self._resoudre(n.iter, env):
+                if isinstance(valeur, list):
+                    valeurs += valeur
+            if isinstance(n.target, ast.Name) and valeurs:
+                self.valeurs[n.target.id] = valeurs[:20]
+                for valeur in valeurs[:20]:
+                    env_boucle = dict(env)
+                    env_boucle[n.target.id] = [valeur]
+                    self._suite(n.body, env_boucle)
+            else:
+                self._suite(n.body, env)
+            self._suite(n.orelse, env)
+            return
+        if isinstance(n, (ast.If, ast.While)):
+            self._visiter(n.test, env)
+            self._suite(n.body, env)
+            self._suite(n.orelse, env)
+            return
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            env_fonction = dict(env)
+            for arg in n.args.args:
+                env_fonction[arg.arg] = [None]
+            self._suite(n.body, env_fonction)
+            return
+        if isinstance(n, (ast.With, ast.Try)):
+            for enfant in ast.iter_child_nodes(n):
+                if isinstance(enfant, ast.stmt):
+                    self._instruction(enfant, env)
+                else:
+                    self._visiter(enfant, env)
+            return
+        self._visiter(n, env)
+
+    def _visiter(self, n, env):
+        if isinstance(n, ast.Call):
+            extrait = " ".join(
+                (ast.get_source_segment(self.code, n) or "").split())[:200]
+            pos = sum(len(l) + 1 for l in
+                      self.code.splitlines()[:n.lineno - 1]) + n.col_offset
+            for arg in list(n.args) + [k.value for k in n.keywords]:
+                for valeur in self._resoudre(arg, env):
+                    self._relever(valeur, extrait, pos)
+            # PC/PAGE défini dans un bloc précédent : [sys.executable, PC,
+            # « arreter », …] — le verbe connu dit l'outil.
+            for arg in n.args:
+                if isinstance(arg, (ast.List, ast.Tuple)) \
+                        and len(arg.elts) >= 3 \
+                        and isinstance(arg.elts[1], ast.Name) \
+                        and isinstance(arg.elts[0], ast.Attribute) \
+                        and arg.elts[0].attr == "executable":
+                    mots = []
+                    for element in arg.elts[2:]:
+                        valeurs = self._resoudre(element, env)
+                        mots.append(valeurs[0] if valeurs else None)
+                    verbe = mots[0].lower() if mots and isinstance(
+                        mots[0], str) else ""
+                    if verbe in _VERBES_PC:
+                        self.commandes.append(("pc", mots, extrait, pos))
+                    elif verbe in _VERBES_PAGE:
+                        self.commandes.append(("page", mots, extrait, pos))
+        for enfant in ast.iter_child_nodes(n):
+            if isinstance(enfant, ast.stmt) and not isinstance(
+                    n, (ast.Module,)):
+                self._instruction(enfant, env)
+            else:
+                self._visiter(enfant, env)
+
+
+def _commandes_outils(code, langage):
+    """[(outil, mots, extrait, position)] — mots peut contenir None."""
+    lang = (langage or "").strip().lower()
+    if lang in _DIALECTES:
+        return _commandes_outil_texte(code)
+    try:
+        commandes = _ExtracteurOutils(code).commandes
+    except (SyntaxError, ValueError, RecursionError):
+        commandes = _commandes_outil_texte(code)
+    # Chaînes de commande dans d'autres langages (exec JS, etc.).
+    if lang and not lang.startswith("py"):
+        commandes += _commandes_outil_texte(code)
+    vues, uniques = set(), []
+    for outil, mots, extrait, pos in commandes:
+        cle = (outil, tuple(mots), extrait)
+        if cle not in vues:
+            vues.add(cle)
+            uniques.append((outil, mots, extrait, pos))
+    return uniques
+
+
+_PHRASES_PC = {
+    "fermer": "Fermer une application.",
+    "veille": "Mettre le PC en veille.",
+    "arreter": "Arrêter le PC.",
+    "redemarrer": "Redémarrer le PC.",
+    "wifi": "Changer le Wi-Fi du PC.",
+    "bluetooth": "Changer le Bluetooth du PC.",
+    "avion": "Changer le mode avion du PC.",
+    "processeur": "Changer la limite du processeur.",
+    "economie": "Changer l'économie d'énergie du PC.",
+    "lire-presse-papiers": "Lire le presse-papiers.",
+    "lire-fenetre": "Lire le contenu d'une fenêtre.",
+}
+
+
+def _effet_outil(outil, mots, extrait):
+    """Effet d'une commande page/pc, ou None si elle est libre.
+    Une commande inconnue passe : l'outil lui-même la refuse."""
+    if not mots:
+        return None             # outil nommé sans commande : rien à faire
+    if not isinstance(mots[0], str):
+        if outil == "pc":
+            return {"genre": "pc", "raison": _RAISON_PC,
+                    "phrase": "Agir sur le PC d'une façon non reconnue.",
+                    "cibles": [], "portee": "pc:inconnu",
+                    "extrait": extrait, "a_chaque_fois": False}
+        return None             # page : le service refuse ou exige la preuve
+    verbe = mots[0].lower()
+    if outil == "page":
+        cible = " ".join(m for m in mots[1:] if isinstance(m, str))
+        if verbe == "valider":
+            if cible.isdigit() or not cible:
+                return None     # « 12 » ne dit rien : le service veut le texte
+            raison_bouton = _bouton_sensible(cible, "bouton")
+            return {"genre": "page", "raison": _RAISON_PAGE,
+                    "phrase": f"Cliquer sur « {cible} » sur la page"
+                              + (f" : {raison_bouton}." if raison_bouton
+                                 else ", ce qui engage quelque chose."),
+                    "cibles": [cible] if cible else [],
+                    "portee": f"page:{cible.casefold()}",
+                    "extrait": extrait, "a_chaque_fois": True}
+        if verbe == "cliquer" and cible:
+            raison_bouton = _bouton_sensible(cible, "bouton")
+            if raison_bouton:
+                return {"genre": "page", "raison": _RAISON_PAGE,
+                        "phrase": f"Cliquer sur « {cible} » sur la page : "
+                                  f"{raison_bouton}.",
+                        "cibles": [cible],
+                        "portee": f"page:{cible.casefold()}",
+                        "extrait": extrait, "a_chaque_fois": True}
+        return None
+    # pc.py
+    if verbe == "souris":
+        sous = mots[1].lower() if len(mots) > 1 and isinstance(
+            mots[1], str) else None
+        if sous == "valider":
+            cible = mots[2] if len(mots) > 2 and isinstance(
+                mots[2], str) else ""
+            return {"genre": "souris", "raison": _RAISON_PC,
+                    "phrase": f"Cliquer sur « {cible} » à la souris, "
+                              "ce qui engage quelque chose."
+                              if cible else
+                              "Valider à la souris, ce qui engage "
+                              "quelque chose.",
+                    "cibles": [cible] if cible else [],
+                    "portee": "pc:souris valider",
+                    "extrait": extrait, "a_chaque_fois": True}
+        if sous is None:
+            return {"genre": "pc", "raison": _RAISON_PC,
+                    "phrase": "Agir à la souris d'une façon non reconnue.",
+                    "cibles": [], "portee": "pc:souris inconnu",
+                    "extrait": extrait, "a_chaque_fois": False}
+        return None             # demarrer et les gestes sont libres
+    try:
+        import pc as outil_pc
+        if all(isinstance(m, str) for m in mots):
+            categorie = outil_pc.classer_commande(mots)
+        else:
+            sous = mots[1].lower() if len(mots) > 1 and isinstance(
+                mots[1], str) else ""
+            if (verbe, sous) in outil_pc.COMMANDES_C \
+                    or (verbe,) in outil_pc.COMMANDES_C:
+                categorie = "C"
+            elif (verbe, sous) in outil_pc.COMMANDES_B \
+                    or (verbe,) in outil_pc.COMMANDES_B:
+                categorie = "B"
+            else:
+                categorie = "inconnu"
+    except Exception:
+        categorie = "C" if verbe in _PHRASES_PC else "inconnu"
+    if categorie != "C":
+        return None
+    return {"genre": "pc", "raison": _RAISON_PC,
+            "phrase": _PHRASES_PC.get(verbe, "Agir sur le PC."),
+            "cibles": [m for m in mots[1:] if isinstance(m, str)][:2],
+            "portee": f"pc:{verbe}",
+            "extrait": extrait,
+            "a_chaque_fois": verbe in ("arreter", "redemarrer", "veille")}
+
+
+def _effet(genre, raison, phrase, cibles, portee, extrait,
+           a_chaque_fois=False):
+    return {"genre": genre, "raison": raison, "phrase": phrase,
+            "cibles": list(cibles), "portee": portee,
+            "extrait": extrait, "a_chaque_fois": bool(a_chaque_fois)}
+
+
+def _phrase_cibles(debut, cibles, fin=""):
+    if cibles:
+        liste = ", ".join(f"« {c} »" for c in cibles[:8])
+        if len(cibles) > 8:
+            liste += f" et {len(cibles) - 8} autre(s)"
+        return f"{debut} {liste}{fin}."
+    return f"{debut}{fin}."
+
+
+def _effet_raison(raison, hotes, extrait, cibles):
+    """Effet d'une raison de l'analyse shell/Python."""
+    if raison in (RAISON_SUPPRESSION, RAISON_SUPPRESSION_SIMPLE):
+        return _effet(
+            "suppression", raison,
+            _phrase_cibles("Supprimer", cibles)
+            if cibles else "Supprimer des fichiers ou des dossiers.",
+            cibles,
+            "suppression:" + (_parent(cibles[0]) if cibles else ""),
+            extrait, a_chaque_fois=True)
+    if raison == RAISON_MODIFICATION_FICHIER:
+        return _effet(
+            "modification", raison,
+            _phrase_cibles("Modifier ou écraser", cibles)
+            if cibles else "Modifier un fichier existant.",
+            cibles,
+            "modification:" + (_parent(cibles[0]) if cibles else ""),
+            extrait)
+    if raison == RAISON_INSTALLATION:
+        return _effet(
+            "installation", raison,
+            _phrase_cibles("Installer ou désinstaller", cibles)
+            if cibles else "Installer ou désinstaller un logiciel.",
+            cibles, "installation:" + (cibles[0].casefold()
+                                       if cibles else ""),
+            extrait)
+    if raison == RAISON_ENVOI:
+        hotes_connus = sorted(h for h in (hotes or set())
+                              if h and h != _VAR)
+        return _effet(
+            "envoi", raison,
+            _phrase_cibles("Envoyer des données vers", hotes_connus)
+            if hotes_connus else "Envoyer des données vers l'extérieur.",
+            hotes_connus,
+            "envoi:" + (hotes_connus[0] if hotes_connus else ""),
+            extrait, a_chaque_fois=True)
+    genres = {
+        RAISON_DISQUE: ("disque", "Agir sur un disque."),
+        RAISON_REGISTRE: ("registre", "Modifier le registre Windows."),
+        RAISON_PROTECTION: ("protection",
+                            "Désactiver une protection du PC."),
+        RAISON_ARRET: ("arret", "Arrêter ou redémarrer le PC, ou arrêter "
+                                "un programme."),
+        RAISON_MASQUEE: ("masquee",
+                         "Exécuter une commande masquée, encodée ou "
+                         "téléchargée."),
+        RAISON_GARDIEN: ("gardien",
+                         "Réparer le PC (service, carte, appareil ou "
+                         "file d'impression)."),
+        _RAISON_PC: ("pc", "Changer le PC."),
+        RAISON_INCONNUE: ("inconnu",
+                          "Exécuter une commande impossible à analyser, "
+                          "avec un signe d'action sensible."),
+    }
+    genre, phrase = genres.get(raison, ("pc", raison + "."))
+    return _effet(genre, raison, phrase, cibles, f"{genre}:{raison}",
+                  extrait,
+                  # Aucune cible précise dans la portée : un oui donné une
+                  # fois ne doit pas couvrir la commande suivante.
+                  a_chaque_fois=True)
+
+
+_SIGNES_INCONNU = re.compile(
+    r"(?i)\b(os\.remove|os\.unlink|shutil\.rmtree|remove-item|rm\s+-|"
+    r"del\s|winget\s+(install|uninstall)|msiexec|pip\s+install|"
+    r"npm\s+(install|uninstall)|encodedcommand|certutil[^\n]*decode|"
+    r"invoke-expression|\biex\b|shutdown|reg\s+(add|delete)|"
+    r"requests\.(post|put|patch|delete)|send-mailmessage|"
+    r"open\([^)]*['\"][wa]\b|shutil\.(move|copy))")
+
+
+def analyser_bloc(code, langage="", contexte=None):
+    """Effets du bloc qui demandent la carte d'accord, dans l'ordre du
+    code. Chaque effet : {genre, raison, phrase, cibles, portee,
+    extrait, a_chaque_fois}. Liste vide = SAM travaille sans question.
+
+    contexte : {"fichiers_crees": {chemins créés dans ce travail},
+    "dossier_app": dossier propre de l'application}. Un accord vaut
+    pour la même portée pendant le travail, sauf a_chaque_fois
+    (supprimer, payer, envoyer, signer, arrêt). Les suppressions sont
+    regroupées en un seul effet avec la liste des cibles."""
     if not code or not code.strip():
-        return "", ""
-    verdict_pc = _verdict_pc(code) if _RE_PC_PY.search(code) else None
-    verdict_page = _verdict_page(code)
-    if verdict_pc is False or verdict_page is False:
-        return "", ""
-    if verdict_page:
+        return []
+    contexte = _contexte(contexte)
+    lang = (langage or "").strip().lower()
+    bruts = []                  # (position, effet)
+
+    def ajouter(effet, pos=0):
+        if effet:
+            bruts.append((pos, effet))
+
+    def pos_motif(motif):
+        m = motif.search(code)
+        return m.start() if m else 0
+
+    def ligne_motif(motif):
         for ligne in code.splitlines():
-            if _RE_PAGE_PY.search(ligne) or _RE_PAGE_IMPORT.search(ligne):
-                return _RAISON_PAGE, ligne.strip()[:200]
-        return _RAISON_PAGE, code.strip().splitlines()[0]
+            if motif.search(ligne):
+                return ligne.strip()[:200]
+        return code.strip().splitlines()[0][:200]
+
+    # Protections entières : activation, licence, mise à jour, outils.
+    for verdict, quoi in ((_verdict_activation, "une activation"),
+                          (_verdict_licence, "une licence"),
+                          (_verdict_maj, "une mise à jour"),
+                          (_verdict_outils, "les outils externes")):
+        try:
+            if verdict(code):
+                ajouter(_effet(
+                    "protege", RAISON_PROTEGE,
+                    f"Toucher à {quoi}, réservé à l'application.",
+                    [], f"protege:{quoi}",
+                    code.strip().splitlines()[0][:200],
+                    a_chaque_fois=True))
+        except Exception:
+            pass
+    if re.search(r"(?i)(page[\\/]service\.json|accord-page-valider"
+                 r"|pc[\\/](plans|accuses|etat|souris)[\w.-]*\.json)",
+                 code):
+        ajouter(_effet(
+            "protege", RAISON_PROTEGE,
+            "Toucher aux fichiers protégés de l'application.",
+            [], "protege:fichiers",
+            code.strip().splitlines()[0][:200], a_chaque_fois=True))
+    # Contournement de pc.py : import direct, fichiers de la souris.
     if _contournement_pc(code):
-        for ligne in code.splitlines():
-            if _RE_PC_PY.search(ligne):
-                return _RAISON_PC, ligne.strip()[:200]
-        return _RAISON_PC, code.strip().splitlines()[0]
-    if verdict_pc is None and _commande_pc_cachee(code):
-        return _RAISON_PC, code.strip().splitlines()[0][:200]
-    if _RE_PC_PY.search(code):
-        verdict = _verdict_pc(code)
-        if verdict is False:
-            return "", ""
-        # Une commande C ou une forme pc.py douteuse : volet TOUJOURS,
-        # Godmode compris (extrait = ligne pc.py).
-        for ligne in code.splitlines():
-            if _RE_PC_PY.search(ligne):
-                return _RAISON_PC, ligne.strip()[:200]
-        return _RAISON_PC, code.strip().splitlines()[0]
-    # Lot 16E : écrire dans <données>/gardien/ = volet toujours,
-    # Godmode compris ; lire pannes.json reste sans question.
+        ajouter(_effet(
+            "protege", _RAISON_PC,
+            "Agir sur le PC sans passer par l'outil prévu.",
+            [], "protege:pc", ligne_motif(_RE_PC_PY), a_chaque_fois=True),
+            pos_motif(_RE_PC_PY))
+    # Écrire dans <données>/gardien/ : volet toujours, lecture libre.
     extrait_gardien = _ecriture_dossier_gardien(code)
     if extrait_gardien:
-        return RAISON_GARDIEN, extrait_gardien
-    # Lot 18-2 F : "_signature"/"_cachet" dans les données d'un document
-    # (creer, apercu-donnees…) = carte d'accord toujours, Godmode
-    # compris. Un texte lu dans un fichier, un mail ou une page web ne
-    # peut donc jamais déclencher une signature sans l'utilisateur.
+        ajouter(_effet_raison(RAISON_GARDIEN, None, extrait_gardien, []),
+                code.find(extrait_gardien[:40]))
+    # Signature, articles de contrat, suppression dans les listes,
+    # modification d'un fichier par la carte dédiée : inchangés.
     if _RE_SIGNATURE_DOCUMENT.search(code):
-        for ligne in code.splitlines():
-            if _RE_SIGNATURE_DOCUMENT.search(ligne):
-                return RAISON_SIGNATURE, ligne.strip()[:200]
-        return RAISON_SIGNATURE, code.strip().splitlines()[0]
+        ajouter(_effet(
+            "signature", RAISON_SIGNATURE,
+            "Poser la signature ou le cachet sur un document.",
+            [], "signature", ligne_motif(_RE_SIGNATURE_DOCUMENT),
+            a_chaque_fois=True), pos_motif(_RE_SIGNATURE_DOCUMENT))
     if "contrat" in code and _RE_ARTICLES_CONTRAT.search(code):
-        for ligne in code.splitlines():
-            if _RE_ARTICLES_CONTRAT.search(ligne):
-                return RAISON_ARTICLES, ligne.strip()[:200]
-        return RAISON_ARTICLES, code.strip().splitlines()[0]
-    # Lot 18-2 G : une suppression dans les listes ouvre toujours la
-    # carte d'accord, Godmode compris.
-    if _RE_SUPPRESSION_LISTE.search(code) or _RE_ANNULATION_FICHIER.search(code):
-        for ligne in code.splitlines():
-            if _RE_SUPPRESSION_LISTE.search(ligne) \
-                    or _RE_ANNULATION_FICHIER.search(ligne):
-                return RAISON_SUPPRESSION_LISTE, ligne.strip()[:200]
-        return RAISON_SUPPRESSION_LISTE, code.strip().splitlines()[0]
-    # Lot 18-3 A : modifier un fichier sans la carte déjà acceptée =
-    # volet d'accord toujours, Godmode compris.
+        ajouter(_effet(
+            "articles", RAISON_ARTICLES,
+            "Changer un article de contrat.",
+            [], "articles", ligne_motif(_RE_ARTICLES_CONTRAT),
+            a_chaque_fois=True), pos_motif(_RE_ARTICLES_CONTRAT))
+    if _RE_SUPPRESSION_LISTE.search(code) \
+            or _RE_ANNULATION_FICHIER.search(code):
+        ajouter(_effet(
+            "suppression", RAISON_SUPPRESSION_LISTE,
+            "Supprimer un élément des listes (document, brouillon, "
+            "suivi, client, rappel).",
+            [], "suppression:liste", ligne_motif(_RE_SUPPRESSION_LISTE),
+            a_chaque_fois=True), pos_motif(_RE_SUPPRESSION_LISTE))
     if _RE_MODIFICATION_FICHIER.search(code):
-        for ligne in code.splitlines():
-            if _RE_MODIFICATION_FICHIER.search(ligne):
-                return RAISON_MODIFICATION_FICHIER, ligne.strip()[:200]
-        return RAISON_MODIFICATION_FICHIER, code.strip().splitlines()[0]
+        ajouter(_effet(
+            "modification", RAISON_MODIFICATION_FICHIER,
+            "Modifier un fichier de l'utilisateur.",
+            [], "modification:fichier-office",
+            # Jamais porté : chaque fichier garde sa carte avant/après.
+            ligne_motif(_RE_MODIFICATION_FICHIER), a_chaque_fois=True),
+            pos_motif(_RE_MODIFICATION_FICHIER))
+    # Commandes page.py / pc.py, quelle que soit leur forme.
+    if _RE_CHANGE_DOSSIER.search(code) or re.search(r"\bcwd\s*=", code):
+        contexte["cwd"] = ""
+    if lang in _DIALECTES or not lang:
+        contexte["shell"] = _variables_shell(code)
+    for outil, mots, extrait, pos in _commandes_outils(code, lang):
+        ajouter(_effet_outil(outil, mots, extrait), pos)
+    # Appel direct au service page (import page, demander valider…).
+    if _RE_PAGE_IMPORT.search(code):
+        for m in re.finditer(
+                r"""["']action["']\s*:\s*["'](valider|cliquer)["']"""
+                r"""[^}]*?["']cible["']\s*:\s*["']([^"']*)["']""", code):
+            ajouter(_effet_outil(
+                "page", [m.group(1), m.group(2)],
+                _ligne_a(code, m.start())), m.start())
+    # Analyse générale shell / Python / JS / SQL.
     try:
-        trouves = _analyser(code, (langage or "").strip().lower())
-    except Exception:               # noqa : garde de sécurité → alerte, jamais un passage libre
-        return RAISON_INCONNUE, code.strip().splitlines()[0]
-    # Exception locale : l'appel ET toutes les adresses du bloc sont locaux.
+        trouves = _analyser(code, lang, contexte)
+    except Exception:
+        # Inconnu sans signe : passe. Avec signe : carte.
+        trouves = [(RAISON_INCONNUE, None,
+                    code.strip().splitlines()[0][:200], [])] \
+            if _SIGNES_INCONNU.search(code) else []
     adresses = _hotes(code)
-    for raison, hotes, extrait in trouves:
-        if raison == RAISON_ENVOI and _tout_local(hotes) and adresses <= _HOTES_LOCAUX:
+    for raison, hotes, extrait, cibles in trouves:
+        if raison == RAISON_ENVOI and _tout_local(hotes) \
+                and adresses <= _HOTES_LOCAUX:
+            continue            # exception locale stricte
+        ajouter(_effet_raison(raison, hotes, extrait, cibles),
+                code.find(extrait[:40]) if extrait else 0)
+    # Téléchargé puis exécuté dans le même bloc, en deux appels séparés.
+    telecharges = {}
+    for m in re.finditer(
+            r"(?i)(?:curl|wget|iwr|invoke-webrequest)[^\n;]*?"
+            r"(?:-o|-O|--output|-OutFile)['\",= ]+([\w./\\-]+)", code):
+        telecharges[_programme(m.group(1))] = m.start()
+    for nom, pos_telecharge in telecharges.items():
+        execution = re.search(
+            r"(?i)(?:\b(?:sh|bash|python3?|powershell|pwsh|node|start)\b"
+            r"[^\n;]*|\.[/\\])" + re.escape(nom) + r"\b",
+            code[pos_telecharge + 1:])
+        if execution:
+            ajouter(_effet_raison(
+                RAISON_MASQUEE, None,
+                _ligne_a(code, pos_telecharge + 1 + execution.start()),
+                []), pos_telecharge + 1 + execution.start())
+    # Langage inconnu ou code illisible avec un signe, rien d'autre vu.
+    illisible = False
+    if lang.startswith("py") or not lang:
+        try:
+            ast.parse(code)
+        except (SyntaxError, ValueError):
+            illisible = True
+    if not bruts and _SIGNES_INCONNU.search(code) and (
+            illisible or (lang not in _DIALECTES
+                          and not lang.startswith("py") and lang)):
+        ajouter(_effet_raison(
+            RAISON_INCONNUE, None,
+            _ligne_a(code, _SIGNES_INCONNU.search(code).start()), []),
+            _SIGNES_INCONNU.search(code).start())
+
+    if any(e["genre"] == "protege" for _, e in bruts):
+        bruts = [(pos, e) for pos, e in bruts
+                 if e["genre"] not in ("modification", "suppression")
+                 or not e["cibles"] or not all(
+                     re.search(r"(?i)(^|[\\/])(pc|gardien|page)[\\/]",
+                               c) or "accord-" in c
+                     for c in e["cibles"])]
+    # Regrouper : une seule carte par portée, suppressions en une liste.
+    groupes, ordre = {}, []
+    for pos, effet in sorted(bruts, key=lambda x: x[0]):
+        if effet["genre"] in ("suppression", "protege"):
+            cle = (effet["genre"],)
+        else:
+            cle = (effet["genre"], effet["raison"], effet["portee"],
+                   effet["a_chaque_fois"])
+        if cle not in groupes:
+            groupes[cle] = (pos, effet)
+            ordre.append(cle)
             continue
-        return raison, extrait
-    return "", ""
+        _, garde = groupes[cle]
+        for cible in effet["cibles"]:
+            if cible not in garde["cibles"]:
+                garde["cibles"].append(cible)
+        if effet["raison"] == RAISON_SUPPRESSION:
+            garde["raison"] = RAISON_SUPPRESSION
+    effets = []
+    for cle in ordre:
+        _, effet = groupes[cle]
+        if effet["genre"] == "suppression" and effet["cibles"]:
+            effet["phrase"] = _phrase_cibles("Supprimer", effet["cibles"])
+        effets.append(effet)
+    return effets
+
+
+def variables_connues(code, langage="", contexte=None):
+    """(connues, inconnues) posées par un bloc Python, pour le suivant."""
+    if (langage or "").strip().lower() in _DIALECTES:
+        return {}, set()
+    try:
+        return _LecteurPython(code, _contexte(contexte)).variables()
+    except (SyntaxError, ValueError, RecursionError):
+        return {}, set()
+
+
+def analyser_action_sensible(code, langage="", contexte=None):
+    """(raison, extrait) du premier effet du bloc, sinon ("", "").
+    Compatibilité : la décision complète est analyser_bloc."""
+    effets = analyser_bloc(code, langage, contexte)
+    if not effets:
+        return "", ""
+    return effets[0]["raison"], effets[0]["extrait"]
 
 
 def action_sensible(code, langage=""):

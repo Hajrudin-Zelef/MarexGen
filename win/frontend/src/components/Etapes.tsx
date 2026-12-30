@@ -246,7 +246,7 @@ export function LigneEtape({ etape, lignesApercu }: { etape: Etape; lignesApercu
       ? etape.sortie.replace(/\n$/, '').split('\n').slice(-lignesApercu)
       : []
   return (
-    <div className="etape">
+    <div className="etape" aria-live={etape.enCours ? 'polite' : undefined}>
       <button
         type="button"
         className="etape-ligne"

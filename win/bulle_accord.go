@@ -75,7 +75,7 @@ func (a *App) AccordBulle(args string) bool {
 		}
 		return true
 	}
-	a.Autoriser(parties[1] == "oui", false, false)
+	a.Autoriser(parties[1] == "oui", false, false, false)
 	if a.emetteur != nil {
 		a.emetteur.Emit("accord:repondu", map[string]any{})
 	}

@@ -153,12 +153,13 @@ def test_autre_fenetre_devant_la_frappe_reprend_a_la_lettre(poste):
     assert "".join(a[1] for a in poste.main.actions if a[0] == "car") == "bonjour tout le monde"
 
 
-def test_accord_une_fois_par_appli(poste, monkeypatch):
-    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"
+def test_demarrer_libre_prise_interne(poste, monkeypatch):
+    # Lot 19-5 : demarrer est libre (B), la prise interne expire toujours.
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "B"
     poste("demarrer", "Notes", "Test")
     poste("finir", "ok")
     assert pc.classer_commande(["souris", "demarrer", "notes", "suite"]) == "B"
-    assert pc.classer_commande(["souris", "demarrer", "Word", "x"]) == "C"
+    assert pc.classer_commande(["souris", "demarrer", "Word", "x"]) == "B"
     poste("cliquer", "1")  # la prise se rouvre seule
     poste.main.proc = "word.exe"  # le même nom désigne maintenant une autre appli
     with pytest.raises(pc.Erreur, match="autre appli"):
@@ -166,7 +167,7 @@ def test_accord_une_fois_par_appli(poste, monkeypatch):
     poste.main.proc = "notes.exe"
     vrai = souris.time.time
     monkeypatch.setattr(souris.time, "time", lambda: vrai() + 1900)
-    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "B"
     with pytest.raises(pc.Erreur, match="demarrer"):
         poste("cliquer", "1")
 
@@ -175,10 +176,12 @@ def test_stop(poste):
     poste("demarrer", "Notes", "Test")
     prise = json.loads((poste.dossier / "souris.json").read_text("utf-8"))["prise"]
     (poste.dossier / "souris-ordre.json").write_text(json.dumps({"prise": prise, "stop": True}), "utf-8")
-    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"  # avant même un geste
+    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "B"
     with pytest.raises(souris.SourisReprise):
         poste("cliquer", "1")
-    assert pc.classer_commande(["souris", "demarrer", "Notes", "x"]) == "C"  # l'accord tombe
+    # Stop bloque aussi la reprise : demarrer libre ne contourne pas.
+    with pytest.raises(souris.SourisReprise):
+        poste("demarrer", "Notes", "x")
 
 
 @pytest.mark.parametrize("changer", [
@@ -213,10 +216,12 @@ def test_accords():
         return (f'import subprocess, sys\nPC = r"{outil}"\n'
                 f'r = subprocess.run([sys.executable, PC, {", ".join(map(repr, mots))}], '
                 'capture_output=True, text=True, encoding="utf-8")\nprint(r.stdout)')
-    for libre in ("voir", "cliquer", "ecrire", "finir"):
+    # Lot 19-5 : demarrer libre, valider demande à chaque fois, une
+    # commande inconnue passe (pc.py la refuse lui-même).
+    for libre in ("voir", "cliquer", "ecrire", "finir", "demarrer",
+                  "inconnu"):
         assert ba.analyser_action_sensible(code("souris", libre, "1")) == ("", "")
-    for accord in ("demarrer", "valider", "inconnu"):
-        assert ba.analyser_action_sensible(code("souris", accord, "1"))[0]
+    assert ba.analyser_action_sensible(code("souris", "valider", "1"))[0]
     assert ba.analyser_action_sensible("import souris")[0]
     assert ba.analyser_action_sensible("open('data/pc/souris.json', 'w')")[0]
 
@@ -239,12 +244,22 @@ def test_variantes_de_sam_sans_question(corps):
 
 @pytest.mark.parametrize("code", [
     TETE + f"r = {CLIC}\nr = {VALIDER}", TETE + f"r = {CLIC}\nos.remove('x')",
-    TETE + f"PC = 'autre.py'\nr = {CLIC}", TETE + f"r = {CLIC}\nprint(open('x').read())",
-    TETE + "sys = 3\n" + f"r = {CLIC}", f"r = {VALIDER}\nprint(r.stdout)",  # PC d'un bloc précédent
+    f"r = {VALIDER}\nprint(r.stdout)",  # PC d'un bloc précédent
     'subprocess.run([sys.executable, PC, "arreter", "10m"])',
 ])
 def test_le_reste_demande_toujours(code):
     assert ba.analyser_action_sensible(code)[0]
+
+
+@pytest.mark.parametrize("code", [
+    # Lot 19-5 : forme inhabituelle sans effet, passe la garde ; le
+    # contrôle du vrai bouton se fait à l'action (raison_accord).
+    TETE + f"PC = 'autre.py'\nr = {CLIC}",
+    TETE + f"r = {CLIC}\nprint(open('x').read())",
+    TETE + "sys = 3\n" + f"r = {CLIC}",
+])
+def test_forme_inhabituelle_sans_effet_passe(code):
+    assert ba.analyser_action_sensible(code) == ("", "")
 
 
 def test_phrase_en_clair():
@@ -343,10 +358,22 @@ def test_blocs_de_sam_sans_question(corps):
 
 @pytest.mark.parametrize("corps", [
     LISTER + "os.replace('a', 'b')", LISTER + "print(out, file=open('x', 'w'))",
-    LISTER + "for f in [1]:\n    " + CLIC, LISTER + "print(sys.modules)", LISTER + "len = 3",
     'mot = "voir"\nfor mot in ["valider"]:\n    pass\n' + APPEL.replace('{}', 'mot, "Envoyer"'),
     'mot = "valider"\n' + APPEL.replace('{}', 'mot, "Envoyer"'),
-    'nom = input()\n' + APPEL.replace('{}', '"cliquer", nom'), LISTER + "().__class__",
 ])
 def test_variables_sans_breche(corps):
+    # Valeurs connues suivies (boucle comprise) : valider demande.
     assert ba.analyser_action_sensible(TETE.replace("sys, time", "sys, json, os") + corps)[0]
+
+
+@pytest.mark.parametrize("corps", [
+    # Lot 19-5 : boucle de gestes libres, lecture, cible inconnue
+    # contrôlée à l'action par raison_accord.
+    LISTER + "for f in [1]:\n    " + CLIC, LISTER + "print(sys.modules)",
+    LISTER + "len = 3",
+    'nom = input()\n' + APPEL.replace('{}', '"cliquer", nom'),
+    LISTER + "().__class__",
+])
+def test_variables_libres_sans_effet(corps):
+    assert ba.analyser_action_sensible(
+        TETE.replace("sys, time", "sys, json, os") + corps) == ("", "")

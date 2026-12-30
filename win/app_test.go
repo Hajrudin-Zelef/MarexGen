@@ -516,7 +516,7 @@ func TestMethodesEnvoiSec(t *testing.T) {
 		{"BrowseStatut", app.BrowseStatut, map[string]any{"name": "browse_statut"}},
 		{"CompterMemos", func() { app.CompterMemos("abc") },
 			map[string]any{"name": "memory_count", "session": "abc"}}, {"CoffreStatut", app.CoffreStatut, map[string]any{"name": "coffre_statut"}},
-		{"Autoriser", func() { app.Autoriser(true, false, true) },
+		{"Autoriser", func() { app.Autoriser(true, false, true, false) },
 			map[string]any{"name": "autorisation_reponse", "autoriser": true,
 				"session": false, "elever": true}},
 		{"ChoisirModele", func() { app.ChoisirModele(2) }, map[string]any{"name": "set_model", "index": 2}},
@@ -693,11 +693,10 @@ func TestFermerTermineLeRelaisSansFermerLeCanal(t *testing.T) {
 	}
 }
 
-// TestParametresDefautLecture : un stockage vide/absent donne la permission la
-// plus restrictive (défaut sûr), jamais auto.
-func TestParametresDefautLecture(t *testing.T) {
-	if got := parametresDefaut().Permission; got != "lecture" {
-		t.Fatalf("parametresDefaut().Permission = %q, veux lecture", got)
+// TestParametresDefautAuto : lot 19-5, Auto au départ.
+func TestParametresDefautAuto(t *testing.T) {
+	if got := parametresDefaut().Permission; got != "auto" {
+		t.Fatalf("parametresDefaut().Permission = %q, veux auto", got)
 	}
 }
 
@@ -734,7 +733,7 @@ func TestParametresLireParseLaReponse(t *testing.T) {
 			WebDefaut: false, ModeAgent: "chat", Permission: "lecture",
 			SkillsActifs: []string{"code-review", "tdd-workflow"},
 			ResumeMatin:  false, CorpusDossier: `C:\Users\SAV MEDIATEC\Documents`,
-			ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
+			ExecutionsMax: 150, DureeMaxTour: 7200, LignesApercu: 3, RechercheSpontanee: true,
 			NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
 		}
 		if !reflect.DeepEqual(p, veu) {

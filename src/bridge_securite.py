@@ -147,6 +147,11 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      # pas : seul le pont l'écrit après la carte.
                      "document-miniature", "document_miniature",
                      "accord-suppression", "accord-articles",
+                     # Lot 19-5 : preuve d'accord « page valider »
+                     # (payer/envoyer/supprimer sur une page) : seul le
+                     # pont l'écrit après la carte, le service la
+                     # consomme une fois.
+                     "accord-page-valider",
                      # Lot 18-3 A : même règle pour la preuve d'accord
                      # de modification d'un fichier (carte Modifier).
                      "accord-modification", "propositions-fichiers",

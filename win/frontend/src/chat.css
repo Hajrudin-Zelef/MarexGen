@@ -3303,3 +3303,25 @@
   background: var(--accent);
   vertical-align: middle;
 }
+
+/* ── lot 19-5 : volet phrase simple, effets, cartes, bandeau migration ── */
+.volet-raison { font-size: 11.5px; color: var(--texte-secondaire); }
+.volet-effets { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.volet-cibles { margin: 2px 0 0; padding-left: 16px; font-family: var(--police-mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.volet-details summary { cursor: pointer; font-size: 11.5px; color: var(--texte-secondaire); }
+.volet-details .volet-extrait, .volet-details .volet-code { margin-top: 6px; }
+.bandeau-migration, .carte-spontanee, .carte-reportee {
+  max-width: 760px; margin: 8px auto; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 10px; font-size: 13px; color: var(--texte);
+  background: var(--surface); border: 1px solid var(--bordure);
+  border-radius: 12px; padding: 12px 14px;
+}
+.bandeau-migration span { flex: 1 1 320px; }
+.carte-spontanee, .carte-reportee { flex-direction: column; align-items: stretch; }
+.carte-spontanee-texte, .carte-reportee-texte { margin: 0; line-height: 1.45; }
+.carte-spontanee-sources { margin: 0; padding-left: 18px; font-size: 12px; }
+.bandeau-migration button {
+  font: inherit; font-size: 12px; border-radius: 7px; padding: 6px 10px;
+  cursor: pointer; background: var(--surface-elevee); color: var(--texte);
+  border: 1px solid var(--bordure);
+}

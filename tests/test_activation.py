@@ -222,7 +222,7 @@ def test_chaque_fournisseur_premier_et_suivant(
     # Paramètres : choisi seul actif + prioritaire, moteur seul actif.
     parametres = json.loads(
         (tmp_path / "nouveau" / "parametres.json").read_text("utf-8"))
-    assert parametres["permission"] == "ecriture"      # mode Build au départ
+    assert parametres["permission"] == "auto"      # lot 19-5 : Auto au départ
     actifs = [f for f, e in parametres["fournisseurs"].items() if e["actif"]]
     assert actifs == [fournisseur]
     assert parametres["modele_prioritaire"] == \

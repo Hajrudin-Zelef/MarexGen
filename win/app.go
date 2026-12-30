@@ -334,6 +334,9 @@ type Parametres struct {
 	OfficeFichierOuvert string `json:"office_fichier_ouvert"`
 	FileeDossier        string `json:"filee_dossier"`
 	FileeConfirme       string `json:"filee_confirme"`
+	// Lot 19-5 : recherche spontanée + passage unique Plan -> Auto.
+	RechercheSpontanee  bool `json:"recherche_spontanee"`
+	PermissionMigration bool `json:"permission_migration,omitempty"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -341,8 +344,8 @@ type Parametres struct {
 func parametresDefaut() Parametres {
 	return Parametres{
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
-		ModeAgent: "agent", Permission: "lecture", SkillsActifs: []string{},
-		ResumeMatin: true, ExecutionsMax: 8, DureeMaxTour: 600, LignesApercu: 3,
+		ModeAgent: "agent", Permission: "auto", SkillsActifs: []string{},
+		ResumeMatin: true, ExecutionsMax: 150, DureeMaxTour: 7200, LignesApercu: 3, RechercheSpontanee: true,
 		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
 	}
 }
@@ -1049,12 +1052,23 @@ func (a *App) CompterMemos(id string) {
 // autorisation_reponse {autoriser, session, elever} — elever=true demande en
 // plus le passage en Écriture/Agent. Envoi sec, la reprise du tour arrive en
 // pont:tour_fin (ou pont:ligne_propre « refusée » puis tour_fin).
-func (a *App) Autoriser(autoriser, session, elever bool) {
+func (a *App) Autoriser(autoriser, session, elever, reporter bool) {
 	a.fermerAccord()
 	a.envoyer(map[string]any{
 		"name":      "autorisation_reponse",
 		"autoriser": autoriser, "session": session, "elever": elever,
+		"reporter": reporter,
 	})
+}
+
+// ReprendreEtape relance une étape mise de côté (lot 19-5).
+func (a *App) ReprendreEtape(id string) {
+	a.envoyer(map[string]any{"name": "reprendre_etape", "id": id})
+}
+
+// RechercheSpontaneeRefuser retire une carte et son sujet (lot 19-5).
+func (a *App) RechercheSpontaneeRefuser(id string) {
+	a.envoyer(map[string]any{"name": "recherche_spontanee_refuser", "id": id})
 }
 
 // ── tâches + résumé du matin (lot 9) ─────────────────────────────────────────
@@ -1219,6 +1233,21 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["resume_matin"].(bool); ok {
 		p.ResumeMatin = v
+	}
+	if v, ok := d["recherche_spontanee"].(bool); ok {
+		p.RechercheSpontanee = v
+	}
+	if v, ok := d["permission_migration"].(bool); ok {
+		p.PermissionMigration = v
+	}
+	if v, ok := d["executions_max"].(float64); ok && v > 0 {
+		p.ExecutionsMax = int(v)
+	}
+	if v, ok := d["duree_max_tour"].(float64); ok && v > 0 {
+		p.DureeMaxTour = int(v)
+	}
+	if v, ok := d["lignes_apercu"].(float64); ok && v > 0 {
+		p.LignesApercu = int(v)
 	}
 	if v, ok := d["navigateur_direct"].(bool); ok {
 		p.NavigateurDirect = v

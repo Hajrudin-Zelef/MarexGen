@@ -60,6 +60,8 @@ CLES = (
     "filee_dossier",
     "filee_confirme",
     "fournisseurs",
+    "recherche_spontanee",
+    "auto_migration_faite",
 )
 
 RELAIS_MODES = ("relais", "arret")
@@ -170,12 +172,12 @@ def parametres_defaut() -> dict:
         "prompt_compact": True,
         "mode_agent": "agent",
         "mode_audio": "dictee",
-        "permission": "lecture",
+        "permission": "auto",       # lot 19-5 : Auto est le mode de départ
         "skills_actifs": [],
         "resume_matin": True,
         "corpus_dossier": "",
-        "executions_max": 8,
-        "duree_max_tour": 600,
+        "executions_max": 150,      # lot 19-5 : sécurité haute, pas un garde-fou court
+        "duree_max_tour": 7200,     # lot 19-5 : 2 h par demande
         "lignes_apercu": 3,
         "moteurs": _moteurs_defauts(),
         "cache_actif": True,
@@ -199,6 +201,11 @@ def parametres_defaut() -> dict:
         "filee_dossier": "",
         "filee_confirme": "",
         "fournisseurs": bridge_fournisseurs.fournisseurs_defaut(),
+        # Lot 19-5 : recherche spontanée activée au départ (partie D).
+        "recherche_spontanee": True,
+        # Lot 19-5 : nouvelle installation déjà en Auto, rien à migrer ;
+        # un ancien fichier en Plan sans cette clé migre une seule fois.
+        "auto_migration_faite": True,
     }
 
 
@@ -272,9 +279,27 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
             return defauts[cle]
         return max(mini, min(maxi, int(v)))
 
-    return {
-        "executions_max": _entier("executions_max", 1, 100),
-        "duree_max_tour": _entier("duree_max_tour", 30, 86400),
+    # Lot 19-5 : anciens défauts jamais changés à la main (8 / 600)
+    # passent aux nouvelles valeurs ; toute autre valeur est un choix.
+    a_migrer = brut.get("auto_migration_faite") is not True
+    executions_max = _entier("executions_max", 1, 10000)
+    if a_migrer and executions_max == 8:
+        executions_max = 150
+    duree_max_tour = _entier("duree_max_tour", 30, 86400)
+    if a_migrer and duree_max_tour == 600:
+        duree_max_tour = 7200
+    # Lot 19-5 : passage unique Plan -> Auto. Un ancien fichier en
+    # "lecture" sans auto_migration_faite migre, avec le drapeau
+    # transitoire permission_migration (à montrer une fois, jamais
+    # persisté : ecrire le retire). Ensuite le choix de l'utilisateur,
+    # Plan compris, n'est plus jamais changé.
+    permission = _choix(brut.get("permission"), PERMISSIONS, defauts["permission"])
+    migration = permission == "lecture" and a_migrer
+    if migration:
+        permission = "auto"
+    valeurs = {
+        "executions_max": executions_max,
+        "duree_max_tour": duree_max_tour,
         "lignes_apercu": _entier("lignes_apercu", 0, 10),
         "moteurs": _moteurs(brut, defauts),
         "cache_actif": brut.get("cache_actif") if isinstance(brut.get("cache_actif"), bool) else defauts["cache_actif"],
@@ -304,11 +329,16 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "navigateur": _choix(brut.get("navigateur"), NAVIGATEURS, defauts["navigateur"]),
         "mode_agent": _choix(brut.get("mode_agent"), MODES_AGENT, defauts["mode_agent"]),
         "mode_audio": _choix(brut.get("mode_audio"), MODES_AUDIO, defauts["mode_audio"]),
-        "permission": _choix(brut.get("permission"), PERMISSIONS, defauts["permission"]),
+        "permission": permission,
         "skills_actifs": _skills(brut.get("skills_actifs"), skills),
         "resume_matin": resume,
         "corpus_dossier": corpus_dossier,
+        "recherche_spontanee": brut.get("recherche_spontanee") if isinstance(brut.get("recherche_spontanee"), bool) else defauts["recherche_spontanee"],
+        "auto_migration_faite": True,
     }
+    if migration:
+        valeurs["permission_migration"] = True
+    return valeurs
 
 
 class Parametres:
@@ -327,11 +357,22 @@ class Parametres:
             # ValueError couvre JSONDecodeError ET UnicodeDecodeError : un
             # fichier d'octets invalides ne doit jamais faire tomber le pont.
             return parametres_defaut()
-        return valider_parametres(brut, skills=skills)
+        valeurs = valider_parametres(brut, skills=skills)
+        if valeurs.get("permission_migration"):
+            # Persister tout de suite auto_migration_faite (et Auto) :
+            # le drapeau transitoire reste dans le dict rendu, à montrer
+            # une fois, mais le fichier ne remigrera plus. Un échec
+            # d'écriture ne doit pas empêcher de lire les paramètres.
+            try:
+                self.ecrire(valeurs)
+            except OSError:
+                pass
+        return valeurs
 
     def ecrire(self, valeurs: dict) -> dict:
         """Valide puis écrit atomiquement ; retourne le dict réellement écrit."""
         valides = valider_parametres(valeurs)
+        valides.pop("permission_migration", None)  # transitoire, jamais en dur
         dossier = os.path.dirname(self.chemin)
         if dossier:
             os.makedirs(dossier, exist_ok=True)

@@ -46,9 +46,19 @@ PERIODE_THROTTLE = 0.05      # fenêtre de 50 ms → max 20 événements/s (Revi
 DELAI_CONTINUER = 600.0      # 10 min ; injectable en test (monkeypatch)
 
 _EMETTEUR = None             # callback du pont, installé par appliquer_patches
-_GARDE_ECRITURE = None       # garde du volet (lot 2, §4bis) : (code, langage) -> None,
-                             # lève agent_chat.Annule() si l'utilisateur refuse
+_GARDE_ECRITURE = None       # garde du volet (lot 2, §4bis) : (code, langage) -> None.
+                             # Lot 19-5 : un refus ne lève plus Annule, le pont
+                             # substitue l'exécution (computer.run) et le travail
+                             # continue ; Annule reste pour Stop/refus définitifs.
+_SUIVI_SORTIE = None         # lot 19-5 : (texte console) -> None, suivi de progrès
 _THROTTLES_ACTIFS = weakref.WeakSet()   # purge des minuteurs à desappliquer()
+
+
+def fixer_suivi_sortie(fonction):
+    """Installe (ou retire avec None) le suivi des sorties console du tour
+    (lot 19-5 : absence de progrès, hash des sorties)."""
+    global _SUIVI_SORTIE
+    _SUIVI_SORTIE = fonction
 
 
 def fixer_garde(fonction):
@@ -160,6 +170,7 @@ class RenduBrut(Rendu):
         super().__init__(sortie, etat)
         self.delta_texte = ThrottleTexte(sortie.ecrire)
         self.code_en_cours = ""      # bloc de code accumulé (volet, lot 2)
+        self.console_en_cours = ""   # lot 19-5 : sortie accumulée (suivi progrès)
         self.code_langage = "python"
         emetteur = _EMETTEUR
         if emetteur is not None:
@@ -210,6 +221,13 @@ class RenduBrut(Rendu):
             self.etat.set_phase("exec")
         elif genre == "console":
             self.delta_exec.vider()
+            suivi, texte = _SUIVI_SORTIE, self.console_en_cours
+            self.console_en_cours = ""
+            if suivi is not None:
+                try:
+                    suivi(texte)
+                except Exception:
+                    pass            # le suivi ne casse jamais le tour
             self.etat.set_phase("attente")
 
     # --- écriture du contenu (contrat de la mère, en brut) ---
@@ -234,6 +252,7 @@ class RenduBrut(Rendu):
             self.code_en_cours += texte
             self.delta_texte.ajouter(texte)
         elif genre == "console":
+            self.console_en_cours += texte
             self.delta_exec.ajouter(texte)
 
     def terminer(self):
@@ -286,8 +305,11 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     }
 
     def proposer_suite_pont():
-        if etat_pont.get("arret_demande"):
+        if etat_pont.get("arret_demande") and not etat_pont.get("plafond_suite"):
             return False  # lot 11d : arrêt demandé, synthèse à la place
+        # Lot 19-5 : plafond atteint — proposer Continuer malgré le
+        # garde-fou, une seule fois par plafond.
+        etat_pont.pop("plafond_suite", None)
         evenement = etat_pont.get("continuer_event")
         if evenement is None:
             emettre({"name": "suite_proposee"})
@@ -297,7 +319,12 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         # sans que l'utilisateur l'ait vue.
         evenement.clear()
         etat_pont.pop("continuer_valeur", None)
-        emettre({"name": "suite_proposee"})
+        # Lot 19-5 : plafond atteint — le résumé factuel du pont voyage
+        # avec la proposition ; la reprise remet les compteurs à zéro.
+        proposition = {"name": "suite_proposee"}
+        if etat_pont.get("suite_resume"):
+            proposition["resume"] = etat_pont["suite_resume"]
+        emettre(proposition)
         if not evenement.wait(timeout=DELAI_CONTINUER):
             # Délai dépassé : on ne continue pas, et l'UI ferme ses boutons.
             evenement.clear()
@@ -305,10 +332,18 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
             return False
         valeur = etat_pont.get("continuer_valeur", True)
         evenement.clear()                   # consommé : un tour suivant rebloquera
+        if valeur:
+            sur_continuer = etat_pont.get("sur_continuer")
+            if callable(sur_continuer):
+                try:
+                    sur_continuer()
+                except Exception:
+                    pass
         return bool(valeur)
 
     _EMETTEUR = emettre
     _GARDE_ECRITURE = None               # le pont l'installe après les patches
+    _SUIVI_SORTIE = None                 # idem (lot 19-5)
     agent_chat.Rendu = RenduBrut
     agent_chat.proposer_suite = proposer_suite_pont
     agent_chat.Surveillant = SurveillantPont
@@ -521,7 +556,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
     restaurer_modeles = appliquer_modeles(agent_chat)   # slug OpenRouter 1214 + tarif
 
     def desappliquer():
-        global _EMETTEUR, _GARDE_ECRITURE
+        global _EMETTEUR, _GARDE_ECRITURE, _SUIVI_SORTIE
         for throttle in list(_THROTTLES_ACTIFS):
             throttle.annuler()              # fermeture sûre : pas d'émission après coup
         for nom, original in originaux.items():
@@ -529,5 +564,6 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         restaurer_modeles()
         _EMETTEUR = None
         _GARDE_ECRITURE = None
+        _SUIVI_SORTIE = None
 
     return {"desappliquer": desappliquer}

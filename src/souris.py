@@ -1,14 +1,14 @@
 """Souris de SAM : il voit les boutons d'une appli, glisse jusqu'à eux et clique,
 sous les yeux de l'utilisateur. Appelé par pc.py (« pc.py souris … »).
 
-    souris demarrer <appli|id> <but> [--nouvelle]   accord demandé une fois par appli
+    souris demarrer <appli|id> <but> [--nouvelle]   libre (lot 19-5)
     souris voir [--cherche MOT]       éléments cliquables, numérotés
     souris cliquer <n|nom> [--double|--droit]
     souris ecrire <texte> [--dans <n|nom>] [--entree]
     souris glisser <n|fenetre> X1,Y1 X2,Y2   sélectionner, rogner (en % de l'élément)
     souris defiler haut|bas | touche echap|entree
     souris suite [["cliquer","Fichier"],["finir","C'est fait"]]   gestes enchaînés
-    souris valider <nom exact> [--double]  accord demandé : envoyer, supprimer, payer…
+    souris valider <nom exact> [--double]  accord à chaque fois : envoyer, supprimer, payer…
     souris finir <message>
 
 L'accord vaut pour l'appli, 30 minutes après le dernier geste (2 h au plus).
@@ -41,7 +41,7 @@ MAX_ELEMENTS = 120
 MAX_SAISIE = 4000
 MAX_SUITE = 12
 ACTIONS = ("voir", "cliquer", "ecrire", "glisser", "defiler", "touche", "suite", "finir")
-AVEC_ACCORD = ("demarrer", "valider")
+AVEC_ACCORD = ("valider",)
 
 # Écrire ou cliquer là-dedans, c'est lancer des commandes sans la carte d'accord.
 _PROCESSUS_REFUSES = {
@@ -89,6 +89,23 @@ def _etat(noyau):
     return etat
 
 
+def nouveau_tour():
+    """Nouvelle demande de l'utilisateur : le Stop de la demande d'avant ne
+    vaut plus (sinon SAM ne reprendrait plus jamais la souris)."""
+    import pc as noyau
+    try:
+        dossier = noyau.dossier_pc()
+        chemin = os.path.join(dossier, "souris.json")
+        etat = noyau._lire_json(chemin, {}) or {}
+        ordre = noyau._lire_json(os.path.join(dossier, "souris-ordre.json"), {}) or {}
+        stop = ordre.get("stop") and ordre.get("prise") == etat.get("prise")
+        if etat and (stop or etat.get("arrete")):
+            etat.update(arrete=False, prise="", actif=False, accords={})
+            noyau._ecrire_atomique(chemin, etat)
+    except Exception:
+        pass                            # la souris reste arrêtée, le tour continue
+
+
 def _appli_accordee(etat, nom, marge=0):
     """Processus déjà accordé sous ce nom, « » sinon."""
     for processus, a in (etat.get("accords") or {}).items():
@@ -98,12 +115,14 @@ def _appli_accordee(etat, nom, marge=0):
 
 
 def categorie(mots):
-    """B = sans question. Reprendre une appli déjà accordée en fait partie ;
-    pc.py refait le même contrôle et refuse si la fenêtre est d'une autre appli."""
+    """B = sans question, C = carte d'accord. Lot 19-5 : prendre la
+    souris dans une appli (demarrer), voir, cliquer, écrire sont libres ;
+    seul « valider » (envoyer, supprimer, payer…) demande, à chaque fois.
+    Les refus durs (banque, mot de passe, console…) restent dans
+    demarrer/voir/cliquer, à l'action."""
     sous = mots[1].lower() if len(mots) > 1 else ""
-    if sous == "demarrer" and len(mots) > 2:
-        import pc as noyau
-        return "B" if _appli_accordee(_etat(noyau), mots[2], marge=20) else "C"
+    if sous == "demarrer":
+        return "B"
     return "B" if sous in ACTIONS else "C" if sous in AVEC_ACCORD else None
 
 
@@ -583,7 +602,7 @@ class Souris:
             self.dire(etape)
 
     def _reprise(self):
-        self._fermer("Je te rends la souris", accords={})
+        self._fermer("Je te rends la souris", accords={}, arrete=True)
         raise SourisReprise("l'utilisateur a arrêté la souris : ne la reprends pas, demande-lui la suite")
 
     def _devant(self):
@@ -823,6 +842,8 @@ class Souris:
         if len(args) != 2:
             raise Erreur("souris demarrer <appli|id> <but> [--nouvelle]")
         nom, but = self.n._valider_nom(args[0], "fenêtre"), self.n._valider_texte(args[1], 200)
+        if self._ordre().get("stop") or self.s.get("arrete"):   # levé par nouveau_tour
+            raise SourisReprise("l'utilisateur a arrêté la souris : ne la reprends pas, demande-lui la suite")
         self.m.preparer()
         maintenant = time.time()
         accords = {p: a for p, a in (self.s.get("accords") or {}).items() if a.get("jusqua", 0) > maintenant}

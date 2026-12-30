@@ -5,6 +5,8 @@ la voit en direct dans l'application (écran du service page_service).
     python src/page.py lire
     python src/page.py liens
     python src/page.py cliquer <n° ou texte>
+    python src/page.py valider <n° ou texte>  (bouton qui engage :
+        payer, envoyer, supprimer… accord de l'utilisateur d'abord)
     python src/page.py remplir <n°> <texte>
     python src/page.py defiler
     python src/page.py retour
@@ -35,7 +37,8 @@ import page_securite as secu
 
 USAGE = ("Usage : page.py ouvrir <url> | "
          "chercher <site> <mots> | lire | liens | "
-         "cliquer <n° ou texte> | remplir <n°> <texte> | defiler | "
+         "cliquer <n° ou texte> | valider <n° ou texte> | "
+         "remplir <n°> <texte> | defiler | "
          "retour | fermer | stop")
 
 
@@ -211,11 +214,11 @@ def main(argv):
             print(USAGE)
             return 2
         demande = {"action": commande}
-    elif commande == "cliquer":
+    elif commande in ("cliquer", "valider"):
         if not reste:
             print(USAGE)
             return 2
-        demande = {"action": "cliquer", "cible": " ".join(reste)}
+        demande = {"action": commande, "cible": " ".join(reste)}
     elif commande == "remplir":
         if len(reste) < 2 or not reste[0].isdigit():
             print(USAGE)

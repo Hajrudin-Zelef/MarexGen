@@ -62,6 +62,8 @@ vi.mock('./wails', () => ({
     Compacter: vi.fn(),
     ListerCompetences: vi.fn(),
     Autoriser: vi.fn(),
+    ReprendreEtape: vi.fn(),
+    RechercheSpontaneeRefuser: vi.fn(),
     ListerDepenses: vi.fn(),
     CoffreStatut: vi.fn(),
     CreerCoffre: vi.fn(),
@@ -953,14 +955,18 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     expect(screen.queryByLabelText('Recherche web désactivée')).toBeNull()
   })
 
-  it('icône Permissions : Plan (défaut) → Build → Auto → Plan, persisté', async () => {
+  it('icône Permissions : Auto (défaut lot 19-5) → Plan → Build → Auto, persisté', async () => {
     await connecter()
 
-    // Plan (défaut) : le bouclier est toujours là, libellé « Plan »
-    expect(screen.getByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+    // Auto (défaut) : le bouclier est toujours là, libellé « Auto »
+    expect(screen.getByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const menu = () => document.querySelector('.menu-plus') as HTMLElement
-    expect(within(menu()).getByText('Plan')).toBeTruthy()
+    expect(within(menu()).getByText('Auto')).toBeTruthy()
+
+    fireEvent.click(within(menu()).getByText('Permission'))
+    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
 
     fireEvent.click(within(menu()).getByText('Permission'))
     expect((await screen.findByRole('button', { name: 'Permissions : Build' })).className).toContain('ecriture')
@@ -969,10 +975,6 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     fireEvent.click(within(menu()).getByText('Permission'))
     expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
-
-    fireEvent.click(within(menu()).getByText('Permission'))
-    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
   })
 
   it('section Agent : mode et permission persistés ; recherche web en Navigateur', async () => {
@@ -1103,7 +1105,7 @@ describe('volet de confirmation d’écriture (T17)', () => {
 
     fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser une fois' }))
 
-    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false, false)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
   })
 
@@ -1116,7 +1118,7 @@ describe('volet de confirmation d’écriture (T17)', () => {
     const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
     fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser cette session' }))
 
-    expect(app.Autoriser).toHaveBeenCalledWith(true, true, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(true, true, false, false)
   })
 
   it('en Plan : Passer en Build et autoriser (elever)', async () => {
@@ -1129,7 +1131,7 @@ describe('volet de confirmation d’écriture (T17)', () => {
     expect(volet.textContent).toContain('Plan')
     fireEvent.click(within(volet).getByRole('button', { name: 'Passer en Build et autoriser' }))
 
-    expect(app.Autoriser).toHaveBeenCalledWith(true, false, true)
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, true, false)
   })
 
   it('Refuser bloque sans élever, le refus reste visible', async () => {
@@ -1142,7 +1144,7 @@ describe('volet de confirmation d’écriture (T17)', () => {
     const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
     fireEvent.click(within(volet).getByRole('button', { name: 'Refuser' }))
 
-    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false, false)
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
 
     // le pont écrit le refus dans le transcript (ligne_propre → console)
@@ -1272,7 +1274,7 @@ describe('volet : navigation clavier et détails (revue lot 2)', () => {
 
     fireEvent.keyDown(volet, { key: 'Escape' })
 
-    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false, false)
   })
 
   it('en lecture seule : Autoriser une fois sans élever, et Autoriser cette session', async () => {
@@ -1288,7 +1290,7 @@ describe('volet : navigation clavier et détails (revue lot 2)', () => {
     const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
 
     fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser une fois' }))
-    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false, false)
 
     emettre('autorisation_demandee', {
       code: 'rm x',
@@ -1298,7 +1300,7 @@ describe('volet : navigation clavier et détails (revue lot 2)', () => {
     })
     const volet2 = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
     fireEvent.click(within(volet2).getByRole('button', { name: 'Autoriser cette session' }))
-    expect(app.Autoriser).toHaveBeenCalledWith(true, true, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(true, true, false, false)
   })
 })
 
@@ -3821,6 +3823,7 @@ describe('lot 14f : nouvel accueil, nouvelle barre, halo', () => {
   })
 
   it('bouclier toujours visible en lecture seule ; Godmode le signale', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, permission: 'lecture' })
     await connecter()
     expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
     emettre('godmode', { actif: true, attente: false })
@@ -3897,20 +3900,20 @@ describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
     expect(parId.ecriture?.nom).toBe('Build')
     expect(parId.ecriture?.description).toBe('SAM écrit, avec ton accord à chaque fois.')
     expect(parId.auto?.nom).toBe('Auto')
-    expect(parId.auto?.description).toBe('SAM écrit et exécute sans demander, sauf action sensible.')
+    expect(parId.auto?.description).toBe('SAM travaille tout seul ; il demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer.')
   })
 
   it('infobulle du bouclier : description + « (Shift+Tab) » à la fin, pas dans aria-label', async () => {
     await connecter()
-    const bouclier = await screen.findByRole('button', { name: 'Permissions : Plan' })
+    const bouclier = await screen.findByRole('button', { name: 'Permissions : Auto' })
     expect(bouclier.getAttribute('title')).toBe(
-      "Lecture seule : SAM consulte, et demande ton accord avant d'écrire. (Shift+Tab)",
+      'SAM travaille tout seul ; il demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer. (Shift+Tab)',
     )
-    expect(bouclier.getAttribute('aria-label')).toBe('Permissions : Plan')
+    expect(bouclier.getAttribute('aria-label')).toBe('Permissions : Auto')
     expect(bouclier.getAttribute('aria-label')).not.toContain('Shift+Tab')
   })
 
-  it('Shift+Tab 3 fois : Plan → Build → Auto → Plan, texte et curseur gardés', async () => {
+  it('Shift+Tab 3 fois : Auto → Plan → Build → Auto, texte et curseur gardés', async () => {
     await connecter()
     const champ = screen.getByLabelText('Message') as HTMLTextAreaElement
     fireEvent.change(champ, { target: { value: 'brouillon en cours' } })
@@ -3918,21 +3921,21 @@ describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
     champ.setSelectionRange(7, 7)
 
     expect(fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })).toBe(false) // preventDefault
-    expect(await screen.findByRole('button', { name: 'Permissions : Build' })).toBeTruthy()
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
+    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
     expect(champ.value).toBe('brouillon en cours')
     expect(champ.selectionStart).toBe(7)
     expect(champ.selectionEnd).toBe(7)
 
     fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })
-    expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
+    expect(await screen.findByRole('button', { name: 'Permissions : Build' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'ecriture'))
     expect(champ.value).toBe('brouillon en cours')
     expect(champ.selectionStart).toBe(7)
 
     fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })
-    expect(await screen.findByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'lecture'))
+    expect(await screen.findByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith('permission', 'auto'))
     expect(champ.value).toBe('brouillon en cours')
     expect(champ.selectionEnd).toBe(7)
   })
@@ -3944,7 +3947,7 @@ describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
     // Touche maintenue (repeat) : avalée, aucun changement en plus.
     expect(fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true, repeat: true })).toBe(false)
     expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', expect.anything())
-    expect(screen.getByRole('button', { name: 'Permissions : Plan' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Permissions : Auto' })).toBeTruthy()
 
     // Tab seul : rien (pas de preventDefault, pas de cycle).
     expect(fireEvent.keyDown(champ, { key: 'Tab' })).toBe(true)
@@ -3955,7 +3958,7 @@ describe('lot 14g : modes Plan, Build, Auto et Shift+Tab', () => {
     const mdp = await screen.findByPlaceholderText('Mot de passe Godmode')
     expect(fireEvent.keyDown(mdp, { key: 'Tab', shiftKey: true })).toBe(true)
     expect(app.ParametresEcrire).not.toHaveBeenCalledWith('permission', expect.anything())
-    expect(screen.getByRole('button', { name: /Permissions : Plan/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Permissions : Auto/ })).toBeTruthy()
     emettre('godmode', { actif: false, attente: false })
   })
 })
@@ -3968,20 +3971,20 @@ describe('barre : indicateur de mode au-dessus de la barre', () => {
   it('les 3 libellés et leur classe de couleur (Plan jaune, Build bleu, Auto vert)', async () => {
     await connecter()
     const plan = screen.getByRole('status')
-    expect(plan.textContent).toContain('Mode Plan')
+    expect(plan.textContent).toContain('Mode Auto')
     expect(plan.className).toContain('indicateur-mode')
-    expect(plan.className).toContain('lecture')
+    expect(plan.className).toContain('auto')
     expect(plan.querySelector('.point-mode')).toBeTruthy()
     expect(plan.tagName).not.toBe('BUTTON') // non cliquable
 
-    // Build (clic sur le bouclier)
+    // Plan (clic sur le bouclier)
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Auto' }))
+    expect(await screen.findByText('Mode Plan')).toBeTruthy()
+    expect(indicateur().className).toContain('lecture')
+    // Build (clic suivant)
     fireEvent.click(screen.getByRole('button', { name: 'Permissions : Plan' }))
     expect(await screen.findByText('Mode Build')).toBeTruthy()
     expect(indicateur().className).toContain('ecriture')
-    // Auto (clic suivant)
-    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Build' }))
-    expect(await screen.findByText('Mode Auto')).toBeTruthy()
-    expect(indicateur().className).toContain('auto')
   })
 
   it('changement par Shift+Tab : texte coloré 1,5 s puis redevenu discret', async () => {
@@ -3990,7 +3993,7 @@ describe('barre : indicateur de mode au-dessus de la barre', () => {
     vi.useFakeTimers()
     try {
       fireEvent.keyDown(champ, { key: 'Tab', shiftKey: true })
-      expect(indicateur().textContent).toContain('Mode Build')
+      expect(indicateur().textContent).toContain('Mode Plan')
       expect(indicateur().className).toContain('en-change')
       act(() => vi.advanceTimersByTime(1499))
       expect(indicateur().className).toContain('en-change')
@@ -4003,23 +4006,23 @@ describe('barre : indicateur de mode au-dessus de la barre', () => {
 
   it('changement par clic sur le bouclier et par le menu + : classe en-change présente', async () => {
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Plan' }))
-    expect(indicateur().textContent).toContain('Mode Build')
+    fireEvent.click(screen.getByRole('button', { name: 'Permissions : Auto' }))
+    expect(indicateur().textContent).toContain('Mode Plan')
     expect(indicateur().className).toContain('en-change')
 
     // Stabiliser (le timeout précédent se termine), puis menu +
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const menu = document.querySelector('.menu-plus') as HTMLElement
     fireEvent.click(within(menu).getByText('Permission'))
-    expect(indicateur().textContent).toContain('Mode Auto')
+    expect(indicateur().textContent).toContain('Mode Build')
     expect(indicateur().className).toContain('en-change')
   })
 
-  it('Godmode actif : « Mode Plan · Godmode »', async () => {
+  it('Godmode actif : « Mode Auto · Godmode »', async () => {
     await connecter()
-    expect(screen.getByText('Mode Plan')).toBeTruthy()
+    expect(screen.getByText('Mode Auto')).toBeTruthy()
     emettre('godmode', { actif: true, attente: false })
-    expect(await screen.findByText('Mode Plan · Godmode')).toBeTruthy()
+    expect(await screen.findByText('Mode Auto · Godmode')).toBeTruthy()
   })
 })
 
@@ -4043,8 +4046,9 @@ describe('lot 14g : volet action sensible', () => {
     expect(volet.textContent).not.toContain('SAM veut écrire')
     expect(within(volet).queryByRole('button', { name: 'Autoriser cette session' })).toBeNull()
     expect(within(volet).queryByRole('button', { name: /Passer en/ })).toBeNull()
-    fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser une fois' }))
-    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false)
+    expect(within(volet).getByText('Détails')).toBeTruthy()
+    fireEvent.click(within(volet).getByRole('button', { name: 'Autoriser' }))
+    expect(app.Autoriser).toHaveBeenCalledWith(true, false, false, false)
   })
 
   it('même en Plan, une action sensible masque l’élévation et garde Refuser', async () => {
@@ -4056,7 +4060,7 @@ describe('lot 14g : volet action sensible', () => {
     expect(volet.textContent).not.toContain('SAM veut écrire')
     expect(within(volet).queryByRole('button', { name: /Passer en/ })).toBeNull()
     fireEvent.click(within(volet).getByRole('button', { name: 'Refuser' }))
-    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false)
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false, false)
   })
 })
 
@@ -6253,5 +6257,159 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     const memoire = await screen.findByRole('dialog', { name: 'Mémoire' })
     expect(within(memoire).getByRole('tab', { name: 'Corpus' }).getAttribute('aria-selected')).toBe('true')
+  })
+})
+
+describe('lot 19-5 : SAM autonome (front)', () => {
+  it('défauts : Auto, 150 étapes, 2 h, recherche spontanée activée', () => {
+    expect(PARAMETRES_DEFAUT.permission).toBe('auto')
+    expect(PARAMETRES_DEFAUT.executions_max).toBe(150)
+    expect(PARAMETRES_DEFAUT.duree_max_tour).toBe(7200)
+    expect(PARAMETRES_DEFAUT.recherche_spontanee).toBe(true)
+  })
+
+  const EFFETS = {
+    code: "os.remove('a.txt')",
+    langage: 'python',
+    permission: 'auto',
+    mode: 'agent',
+    phrase: 'SAM veut supprimer 2 fichiers.',
+    sensible: 'suppression',
+    effets: [{
+      genre: 'supprimer',
+      phrase: 'Supprimer ces fichiers',
+      cibles: ['C:/docs/a.txt', 'C:/docs/b.txt'],
+    }],
+  }
+
+  it('volet effets §3 : phrase simple, liste, code replié, pas de session', async () => {
+    vi.mocked(app.Autoriser).mockResolvedValue(undefined)
+    await connecter()
+    emettre('tour_debut')
+    emettre('autorisation_demandee', EFFETS)
+    const volet = await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    // Une seule action : la phrase dit tout, une seule fois.
+    expect(volet.textContent?.split('SAM veut supprimer 2 fichiers.')).toHaveLength(2)
+    expect(volet.textContent).not.toContain('Supprimer ces fichiers')
+    const details = volet.querySelector('details.volet-details') as HTMLDetailsElement
+    expect(details).toBeTruthy()
+    expect(details.open).toBe(false)
+    expect(details.textContent).toContain("os.remove('a.txt')")
+    expect(within(volet).queryByRole('button', { name: 'Autoriser cette session' })).toBeNull()
+    expect(within(volet).queryByRole('button', { name: /Passer en/ })).toBeNull()
+    expect(within(volet).getByRole('button', { name: 'Autoriser' })).toBeTruthy()
+    expect(within(volet).getByRole('button', { name: 'Refuser' })).toBeTruthy()
+    fireEvent.click(within(volet).getByRole('button', { name: 'Plus tard' }))
+    expect(app.Autoriser).toHaveBeenCalledWith(false, false, false, true)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
+  })
+
+  it('autorisation_reportee : carte de fin, Reprendre relance, Laisser range', async () => {
+    vi.mocked(app.ReprendreEtape).mockResolvedValue(undefined)
+    await connecter()
+    emettre('autorisation_reportee', {
+      id: 'etape-1',
+      phrase: 'SAM veut supprimer 1 fichier.',
+      effets: [{ genre: 'supprimer', phrase: 'Supprimer ce fichier', cibles: ['C:/docs/a.txt'] }],
+    })
+    const carte = await screen.findByText('SAM veut supprimer 1 fichier.')
+    expect(carte.closest('.carte-reportee')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reprendre' }))
+    expect(app.ReprendreEtape).toHaveBeenCalledWith('etape-1')
+    await waitFor(() => expect(screen.queryByText('SAM veut supprimer 1 fichier.')).toBeNull())
+
+    emettre('autorisation_reportee', { id: 'etape-2', phrase: 'Autre étape reportée.', effets: [] })
+    await screen.findByText('Autre étape reportée.')
+    fireEvent.click(screen.getByRole('button', { name: 'Laisser' }))
+    await waitFor(() => expect(screen.queryByText('Autre étape reportée.')).toBeNull())
+    expect(app.ReprendreEtape).toHaveBeenCalledTimes(1)
+  })
+
+  it('recherche_spontanee : carte accueil, En parler envoie, Pas intéressé refuse', async () => {
+    vi.mocked(app.RechercheSpontaneeRefuser).mockResolvedValue(undefined)
+    await connecter()
+    emettre('recherche_spontanee', {
+      id: 'rech-1',
+      sujet: 'les onduleurs',
+      texte: 'Un nouveau modèle est sorti.',
+      sources: [{ titre: 'Source exemple', url: 'https://exemple.com/article' }],
+    })
+    const carte = (await screen.findByText(/Tu parlais de les onduleurs/)).closest('.carte-spontanee') as HTMLElement
+    expect(carte.textContent).toContain('Un nouveau modèle est sorti.')
+    expect(within(carte).getByRole('link', { name: 'Source exemple' }).getAttribute('href'))
+      .toBe('https://exemple.com/article')
+    fireEvent.click(within(carte).getByRole('button', { name: 'En parler' }))
+    await waitFor(() => expect(app.EnvoyerMessage).toHaveBeenCalled())
+    expect(String(vi.mocked(app.EnvoyerMessage).mock.calls.at(-1)?.[0])).toContain('les onduleurs')
+    await waitFor(() => expect(document.querySelector('.carte-spontanee')).toBeNull())
+
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    emettre('recherche_spontanee', {
+      id: 'rech-2', sujet: 'les prix', texte: 'Ça a baissé.', sources: [],
+    })
+    // La carte ne vit que sur l'accueil : la conversation est ouverte,
+    // elle attendra le retour à l'accueil (pas d'affichage ici).
+    expect(document.querySelector('.carte-spontanee')).toBeNull()
+  })
+
+  it('recherche_spontanee : Pas intéressé appelle le refus et retire la carte', async () => {
+    vi.mocked(app.RechercheSpontaneeRefuser).mockResolvedValue(undefined)
+    await connecter()
+    emettre('recherche_spontanee', {
+      id: 'rech-3', sujet: 'les disques', texte: 'Nouveau prix.', sources: [],
+    })
+    await screen.findByText(/Tu parlais de les disques/)
+    fireEvent.click(screen.getByRole('button', { name: 'Pas intéressé' }))
+    expect(app.RechercheSpontaneeRefuser).toHaveBeenCalledWith('rech-3')
+    await waitFor(() => expect(document.querySelector('.carte-spontanee')).toBeNull())
+  })
+
+  it('migration Plan → Auto : phrase exacte et Revenir à Plan', async () => {
+    vi.mocked(app.ParametresLire).mockResolvedValue({
+      ...PARAMETRES_DEFAUT, permission: 'auto', permission_migration: true,
+    })
+    await connecter()
+    const bandeau = await screen.findByText(
+      'SAM travaille maintenant tout seul. Il te demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer.',
+    )
+    expect(bandeau.closest('.bandeau-migration')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir à Plan' }))
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('permission', 'lecture'))
+    await waitFor(() => expect(document.querySelector('.bandeau-migration')).toBeNull())
+  })
+
+  it('Paramètres Agent : case recherche spontanée activée, limites 150 / 120 min', async () => {
+    await connecter()
+    fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
+    fireEvent.click(await screen.findByText('Paramètres'))
+    const panneau = document.querySelector('.modale-carte') as HTMLElement
+    fireEvent.click(within(panneau).getByRole('button', { name: 'Agent' }))
+    const caseRecherche = within(panneau).getByRole('button', {
+      name: 'SAM cherche pour moi de temps en temps',
+    })
+    expect(caseRecherche.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(caseRecherche)
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('recherche_spontanee', false))
+    expect((within(panneau).getByLabelText(/Exécutions de code max/) as HTMLInputElement).value)
+      .toBe('150')
+    expect((within(panneau).getByLabelText(/Durée max/) as HTMLInputElement).value).toBe('120')
+    // Plan / Build / Auto toujours à la même place
+    for (const nom of ['Plan', 'Build', 'Auto']) {
+      expect(within(panneau).getByRole('button', { name: nom })).toBeTruthy()
+    }
+  })
+
+  it('Stop pendant le volet : fermé aussitôt, sans attendre la fin du tour', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('autorisation_demandee', EFFETS)
+    await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
+    fireEvent.click(screen.getByRole('button', { name: 'Arrêter' }))
+    expect(app.Arreter).toHaveBeenCalled()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
   })
 })

@@ -88,6 +88,8 @@ def test_valeurs_valides_conservees():
             "palette": "violet",
             "mode_agent": "chat",
             "permission": "lecture",
+            # Lot 19-5 : choix Plan fait après la migration unique, gardé.
+            "auto_migration_faite": True,
             "web_defaut": False,
             "modele_prioritaire": "deepseek-chat",
         }
@@ -106,8 +108,8 @@ def test_valeurs_valides_conservees():
         "skills_actifs": [],
         "resume_matin": True,
         "corpus_dossier": "",
-        "executions_max": 8,
-        "duree_max_tour": 600,
+        "executions_max": 150,  # lot 19-5
+        "duree_max_tour": 7200,  # lot 19-5
         "lignes_apercu": 3,
         "moteurs": [
             {"nom": "nws", "actif": True, "url": "https://nws.neva-ci.pro"},
@@ -138,6 +140,8 @@ def test_valeurs_valides_conservees():
             "filee_dossier": "",
             "filee_confirme": "",
         "fournisseurs": fournisseurs_defaut(),
+        "recherche_spontanee": True,   # lot 19-5
+        "auto_migration_faite": True,  # lot 19-5
     }
 
 

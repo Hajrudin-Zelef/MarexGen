@@ -14,6 +14,7 @@ Protocole (contrat figé, les autres parties s'y branchent) :
 - POST /action, en-tête X-Jeton, JSON {action, ...}
   -> JSON {ok, texte, url, titre, elements, ecran}. Jeton faux : 403,
   rien n'est fait. Actions : ouvrir{url}, lire, liens, cliquer{cible},
+  valider{cible} (bouton qui engage, preuve d'accord exigée),
   remplir{numero, texte}, defiler, retour, fermer, stop, etat,
   clic{x, y} (coordonnées normalisées 0..1). Délai 20 s par action ;
   stop coupe l'action en cours ; fermer ferme le navigateur PUIS le
@@ -1625,12 +1626,40 @@ class ServicePage:
             page = await nav.instantane()
             await self._verifier_refus(page)
             return formater_liens(page), page
-        if action == "cliquer":
+        if action in ("cliquer", "valider"):
             cible = str(demande.get("cible") or "").strip()
             page = await nav.instantane()
             numero = self._resoudre_cible(cible, page)
-            libelle = next((e.get("libelle") for e in page["elements"]
-                            if e["n"] == numero), "")
+            element = next((e for e in page["elements"]
+                            if e["n"] == numero), {})
+            libelle = element.get("libelle") or ""
+            # Lot 19-5, contrôle à l'action : le vrai bouton visé décide.
+            # « cliquer » sur un bouton qui engage (payer, envoyer,
+            # supprimer, accepter…) est refusé ici, quelle que soit la
+            # forme du code ; « valider » exige la preuve d'accord écrite
+            # par le pont après la carte, consommée une fois. Refuser les
+            # cookies reste un clic libre.
+            raison_bouton = secu.bouton_sensible(
+                libelle, element.get("genre"), element.get("href"))
+            if action == "valider" and cible.isdigit():
+                raise ErreurPage(
+                    f"Écris le texte du bouton : page.py valider \"{libelle}\".")
+            # Un seul oui suffit : « cliquer "Payer" » a déjà montré la carte.
+            accord = (action == "valider" or bool(raison_bouton)) \
+                and secu.consommer_preuve_valider(
+                    [cible, libelle],
+                    url=nav.url_actuelle() or page.get("url") or "",
+                    donnees=self.donnees)
+            if action == "cliquer" and raison_bouton and not accord:
+                raise ErreurPage(
+                    f"Bouton [{numero}] « {libelle} » refusé : "
+                    f"{raison_bouton}. Demande l'accord de l'utilisateur, "
+                    f"puis utilise page.py valider \"{libelle}\".")
+            if action == "valider" and not accord:
+                raise ErreurPage(
+                    f"Bouton [{numero}] « {libelle} » refusé : accord de "
+                    "l'utilisateur absent ou déjà utilisé. La carte "
+                    "d'accord doit d'abord être acceptée.")
             ecran = self._ecran_present()
             if ecran:
                 debut = time.monotonic()

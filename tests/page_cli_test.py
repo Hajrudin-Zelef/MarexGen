@@ -45,8 +45,12 @@ def test_flux_complet(tmp_path):
         assert s.navigateur.remplis == [(2, "bonjour le monde")]
         r = lancer(tmp_path, "liens")
         assert r.returncode == 0 and "Articles" in r.stdout
+        # Lot 19-5 : « Envoyer » est arrêté à l'action, valider sans
+        # preuve d'accord aussi.
         r = lancer(tmp_path, "cliquer", "5")
-        assert r.returncode == 0
+        assert r.returncode == 1 and "valider" in r.stdout
+        r = lancer(tmp_path, "valider", "Envoyer")
+        assert r.returncode == 1
         r = lancer(tmp_path, "fermer")
         assert r.returncode == 0
 
