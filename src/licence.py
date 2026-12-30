@@ -442,8 +442,9 @@ def lire_date_recente(chemin=None):
         if brut is None:
             return None
     try:
-        return datetime.fromisoformat(brut.decode("utf-8").strip())
-    except (ValueError, UnicodeDecodeError):
+        # 1re ligne : date retenue. La 2e (saut en attente) ne sert qu'à Go.
+        return datetime.fromisoformat(brut.decode("utf-8").split()[0])
+    except (ValueError, IndexError):
         return None
 
 

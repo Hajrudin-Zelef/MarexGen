@@ -414,3 +414,21 @@ def test_sam_refuse_licence(code):
     # comme le coffre : bridge_securite refuse avant tout accord).
     assert semble_ecriture(code, "python")
     assert code_touche_fichier_protege(code)
+
+
+def test_date_recente_avec_saut_en_attente(tmp_path, monkeypatch):
+    """Go ajoute une 2e ligne (saut en attente) : la date retenue reste lue."""
+    from datetime import datetime, timezone
+    import licence as module
+    monkeypatch.setattr(module, "_dechiffrer_dpapi", lambda brut: brut)
+    fichier = tmp_path / "date"
+    retenue = datetime(2027, 1, 15, 12, tzinfo=timezone.utc)
+    for texte, attendu in (
+            ("2027-01-15T12:00:00Z", retenue),
+            ("2027-01-15T12:00:00Z\n2099-01-01T12:00:00Z", retenue),
+            ("  \n", None), ("abîmé", None)):
+        fichier.write_text(texte, encoding="utf-8")
+        assert module.lire_date_recente(str(fichier)) == attendu, texte
+    # Rien de confirmé encore : date zéro de Go, jamais un blocage.
+    fichier.write_text("0001-01-01T00:00:00Z\n2027-01-15T12:00:00Z")
+    assert module.lire_date_recente(str(fichier)) < retenue
