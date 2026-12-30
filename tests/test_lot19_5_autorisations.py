@@ -338,3 +338,28 @@ def test_documents_de_l_utilisateur_chez_marexgen(tmp_path):
         f"open({str(devis.parent / 'neuf.docx')!r}, 'w').write('x')", "python", contexte)
     assert not analyser_bloc(
         f"open({str(tmp_path / 'provisoire.txt')!r}, 'w').write('x')", "python", contexte)
+
+
+def test_dossier_de_donnees_entier_et_net_powershell(tmp_path):
+    app = tmp_path / "MarexGen"
+    (app / "fichiers").mkdir(parents=True)
+    devis = app / "fichiers" / "devis.docx"
+    devis.write_text("x")
+    ctx = {"dossier_app": str(app), "fichiers_crees": set(), "cwd": str(app)}
+    for code, langage in (
+            (f'import shutil; shutil.rmtree(r"{app}")', "python"),
+            (f'import os; os.remove(r"{devis}")', "python"),
+            (f'Remove-Item "{app}" -Recurse', "powershell"),
+            (f'Remove-Item "{app}/*" -Recurse', "powershell"),
+            (f'[IO.File]::Delete("{devis}")', "powershell"),
+            (f'(Get-Item "{devis}").Delete()', "powershell"),
+            (f'[IO.File]::WriteAllText("{devis}","")', "powershell"),
+            ("Clear-RecycleBin -Force", "powershell")):
+        assert analyser_bloc(code, langage, dict(ctx)), code
+    assert analyser_bloc('import shutil; shutil.rmtree("data")', "python",
+                         dict(ctx, cwd=""))
+    for code in (f'[IO.File]::ReadAllText("{devis}")',
+                 f'[IO.File]::WriteAllText("{app}/fichiers/neuf.txt","x")'):
+        assert not analyser_bloc(code, "powershell", dict(ctx)), code
+    assert not analyser_bloc(f'import os; os.remove(r"{devis}")', "python",
+                             dict(ctx, fichiers_crees={str(devis)}))

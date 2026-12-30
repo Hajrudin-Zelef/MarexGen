@@ -878,7 +878,7 @@ RAISON_PROTEGE = "action protégée"
 
 _DOSSIERS_PROTEGES_PROPRES = {"gardien", "pc", "page"}
 _DOSSIERS_UTILISATEUR = {"documents", "suivi", "rag", "agenda", "notes", "tableur", "sessions",
-                         "memoires", "corpus", "actualites", "modeles"}
+                         "fichiers", "photos", "memoires", "corpus", "actualites", "modeles"}
 
 
 def _existe(texte):
@@ -1007,6 +1007,10 @@ def _statut_cible(cible, contexte):
     if propre is not None:
         if propre and propre[0] in _DOSSIERS_PROTEGES_PROPRES:
             return "protege"
+        # Le dossier de données entier, ou tout ce qu'il contient : jamais
+        # libre, il porte les documents, l'agenda et les réglages.
+        if not propre or any(c in propre[0] for c in "*?["):
+            return "existant"
         # Devis, rendez-vous, notes, discussions : rangés chez MarexGen,
         # mais à l'utilisateur. Les effacer ou les écraser se demande.
         if propre and propre[0] in _DOSSIERS_UTILISATEUR and _existe(texte):
@@ -1503,6 +1507,8 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False,
             re.search(r"(?i)(^|[\\/])gardien([\\/]|$)", a) for a in args):
         return [(RAISON_GARDIEN, None, [])]
 
+    if prog == "clear-recyclebin":
+        return [(RAISON_SUPPRESSION, None, [])]
     # Supprimer, même un seul élément : carte, sauf créé/dossier propre.
     if prog in _SUPPRESSEURS:
         cibles = _cibles_args(args, ("-path", "-literalpath"))
@@ -1687,6 +1693,31 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False,
     return []
 
 
+# PowerShell sans commande : [IO.File]::Delete(…), $_.Delete(), WriteAllText(…).
+_RE_NET_FICHIER = re.compile(
+    r"\[(?:System\.)?IO\.(?:File|Directory)\]\s*::\s*"
+    r"(Delete|Move|Replace|Copy|WriteAll\w+|AppendAll\w+|Create|CreateText|OpenWrite)"
+    r"\s*\(\s*(?:\"([^\"\n]*)\"|'([^'\n]*)')?(?:\s*,\s*(?:\"([^\"\n]*)\"|'([^'\n]*)'))?",
+    re.IGNORECASE)
+_RE_NET_DELETE = re.compile(r"(?<!:)\.\s*Delete\s*\(", re.IGNORECASE)
+
+
+def _effets_fichiers_net(texte, contexte):
+    res = []
+    for m in _RE_NET_FICHIER.finditer(texte):
+        verbe = m.group(1).lower()
+        source, dest = m.group(2) or m.group(3), m.group(4) or m.group(5)
+        cibles = [dest] if verbe == "copy" else \
+            [source, dest] if verbe in ("move", "replace") else [source]
+        risque, connues = _cibles_a_risque(cibles, contexte)
+        if risque:
+            res.append((RAISON_SUPPRESSION_SIMPLE if verbe == "delete"
+                        else RAISON_MODIFICATION_FICHIER, None, m.start(), connues))
+    for m in _RE_NET_DELETE.finditer(texte):
+        res.append((RAISON_SUPPRESSION_SIMPLE, None, m.start(), []))
+    return res
+
+
 def _analyser_shell(texte, dialectes, prof=0, contexte=None):
     """[(raison, hôtes, position, cibles)] d'un texte shell."""
     contexte = contexte or _contexte(None)
@@ -1748,6 +1779,7 @@ def _analyser_shell(texte, dialectes, prof=0, contexte=None):
                 res.append((RAISON_REGISTRE, None, m.start(), []))
             for m in _RE_KILL_METHODE.finditer(texte):
                 res.append((RAISON_ARRET, None, m.start(), []))
+            res.extend(_effets_fichiers_net(texte, contexte))
             for m in re.finditer(
                     r"\.\s*(Enable|Disable|StartService|StopService)\s*\(",
                     texte, re.I):
