@@ -877,6 +877,18 @@ RAISON_INSTALLATION = "installation ou désinstallation"
 RAISON_PROTEGE = "action protégée"
 
 _DOSSIERS_PROTEGES_PROPRES = {"gardien", "pc", "page"}
+_DOSSIERS_UTILISATEUR = {"documents", "suivi", "rag", "agenda", "notes", "tableur", "sessions",
+                         "memoires", "corpus", "actualites", "modeles"}
+
+
+def _existe(texte):
+    """Présent, ou impossible à savoir (motif, autre dossier courant)."""
+    if any(c in texte for c in "*?[") or not _est_absolu(texte):
+        return True
+    try:
+        return os.path.lexists(os.path.expanduser(texte))
+    except (OSError, ValueError):
+        return True
 
 
 def _norm_chemin(valeur):
@@ -995,6 +1007,10 @@ def _statut_cible(cible, contexte):
     if propre is not None:
         if propre and propre[0] in _DOSSIERS_PROTEGES_PROPRES:
             return "protege"
+        # Devis, rendez-vous, notes, discussions : rangés chez MarexGen,
+        # mais à l'utilisateur. Les effacer ou les écraser se demande.
+        if propre and propre[0] in _DOSSIERS_UTILISATEUR and _existe(texte):
+            return "existant"
         return "libre"
     if "*" in texte or "?" in texte:
         return "inconnu"

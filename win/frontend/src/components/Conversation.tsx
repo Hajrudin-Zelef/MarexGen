@@ -7,9 +7,10 @@
 // l'utilisateur, réponse SAM sans bulle, appels repliables (code/sortie, en-tête
 // corpus), ligne TÂCHE PROPOSÉE masquée à l'affichage, liens → navigateur
 // par défaut, cartes ```carte, actions Copier/Relancer sous les réponses.
-import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { flushSync } from 'react-dom'
 import AutoFollow, { type ApiDefilement } from '../scrollback/AutoFollow'
 import MesDemandes, { libellesDemandes } from './MesDemandes'
 import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
@@ -957,11 +958,16 @@ function classeActivite(bloc: Bloc): string {
   return 'bloc-suite'
 }
 
+// Une longue discussion n'affiche d'abord que sa fin : 200 échanges mis en
+// page d'un coup figeaient l'écran près d'une seconde. Le reste vient en
+// remontant, sans déplacer ce qu'on lit.
+const ITEMS_PAR_PAGE = 30
+
 export default function Conversation({
   etat,
   envoyer,
   enTour,
-  surChoix,
+  surChoix: surChoixActuel,
   choixActifs = true,
   choixBloques = false,
   surRelancer,
@@ -989,6 +995,11 @@ export default function Conversation({
   surOuvrirSection,
 }: ConversationProps) {
   const blocs = etat.blocs
+  // Référence stable : surChoix change à chaque début et fin de tour, et
+  // toutes les réponses déjà figées se remettaient en page pour rien.
+  const surChoixRef = useRef(surChoixActuel)
+  surChoixRef.current = surChoixActuel
+  const surChoix = useCallback((texte: string) => surChoixRef.current?.(texte), [])
   const clesReactions = useMemo(() => clesReaction(blocs), [blocs])
   const zoneDefilement = useRef<HTMLDivElement>(null)
   const apiDefilement = useRef<ApiDefilement | null>(null)
@@ -998,11 +1009,18 @@ export default function Conversation({
     if (minuteurSurlignage.current !== null) window.clearTimeout(minuteurSurlignage.current)
   }, [])
   const demandes = useMemo(() => libellesDemandes(blocs), [blocs])
+  // Premier élément affiché. null = pas encore choisi pour cette discussion.
+  const [debutChoisi, setDebut] = useState<number | null>(null)
   const surAllerDemande = useCallback((id: string, _index: number, dernier: boolean) => {
     const zone = zoneDefilement.current
     if (!zone) return
-    const cible = Array.from(zone.querySelectorAll<HTMLElement>('[data-demande-id]'))
+    const chercher = () => Array.from(zone.querySelectorAll<HTMLElement>('[data-demande-id]'))
       .find((n) => n.dataset.demandeId === id)
+    let cible = chercher()
+    if (!cible) {
+      flushSync(() => setDebut(0))
+      cible = chercher()
+    }
     if (!cible) return
     const dejaEnBas = apiDefilement.current?.estAuBas() ?? true
     if (!(dernier && dejaEnBas)) envoyer({ type: 'utilisateurRemonte' })
@@ -1074,6 +1092,39 @@ export default function Conversation({
       items.push({ genre: 'bloc', bloc, index: i })
     }
   }
+
+  // Autre discussion (ou discussion raccourcie) : on repart de la fin.
+  const premier = blocs[0]
+  const cleDiscussion = premier ? `${premier.id}|${premier.contenu.slice(0, 200)}` : ''
+  const suivi = useRef({ cle: '', nombre: 0, debut: 0 })
+  if (suivi.current.cle !== cleDiscussion || items.length < suivi.current.nombre) {
+    suivi.current = { cle: cleDiscussion, nombre: items.length,
+      debut: Math.max(0, items.length - ITEMS_PAR_PAGE) }
+  } else {
+    suivi.current.nombre = items.length
+    if (debutChoisi !== null) suivi.current.debut = Math.min(suivi.current.debut, debutChoisi)
+  }
+  const debut = suivi.current.debut
+  useEffect(() => { setDebut(null) }, [cleDiscussion])
+  const hauteurAvant = useRef<{ hauteur: number; haut: number } | null>(null)
+  const voirAvant = useCallback(() => {
+    const zone = zoneDefilement.current
+    if (zone) hauteurAvant.current = { hauteur: zone.scrollHeight, haut: zone.scrollTop }
+    setDebut(Math.max(0, suivi.current.debut - ITEMS_PAR_PAGE))
+  }, [])
+  useLayoutEffect(() => {
+    const zone = zoneDefilement.current
+    const avant = hauteurAvant.current
+    hauteurAvant.current = null
+    if (zone && avant) zone.scrollTop = zone.scrollHeight - avant.hauteur + avant.haut
+  }, [debut])
+  useEffect(() => {
+    const zone = zoneDefilement.current
+    if (!zone || debut === 0) return
+    const surDefilement = () => { if (zone.scrollTop < 300) voirAvant() }
+    zone.addEventListener('scroll', surDefilement, { passive: true })
+    return () => zone.removeEventListener('scroll', surDefilement)
+  }, [debut, voirAvant])
 
   // Dernier méta, pas dernier bloc : un statut peut arriver après l'arrêt.
   const dernierArrete = [...blocs].reverse().find((b) => b.genre === 'meta')?.arrete === true
@@ -1267,7 +1318,13 @@ export default function Conversation({
     <div className="conversation">
       <AutoFollow etat={etat} envoyer={envoyer} zoneRef={zoneDefilement} apiRef={apiDefilement}>
         <div className={`flux${enTour ? ' en-generation' : ''}`}>
-          {items.map((item, rang) => {
+          {debut > 0 && (
+            <button type="button" className="voir-avant" onClick={voirAvant}>
+              Voir les messages précédents
+            </button>
+          )}
+          {items.slice(debut).map((item, decalage) => {
+              const rang = debut + decalage
               if (item.genre === 'groupe') {
                 const messageApres = items
                   .slice(rang + 1)

@@ -68,6 +68,9 @@ function MesDemandes({ demandes, compact = false, zoneRef, surAller }: MesDemand
     return () => document.removeEventListener('keydown', surEchap, true)
   }, [ouvert])
 
+  const demandesRef = useRef(demandes)
+  demandesRef.current = demandes
+
   const majOffsets = useCallback(() => {
     const el = zoneRef.current
     if (!el) return
@@ -82,6 +85,7 @@ function MesDemandes({ demandes, compact = false, zoneRef, surAller }: MesDemand
   const majVisible = useCallback(() => {
     const el = zoneRef.current
     if (!el) return
+    if (el.querySelectorAll('[data-demande-id]').length !== offsets.current.length) majOffsets()
     const seuil = el.scrollTop + 70
     const liste = offsets.current
     let idx = 0
@@ -98,8 +102,11 @@ function MesDemandes({ demandes, compact = false, zoneRef, surAller }: MesDemand
         }
       }
     }
-    setVisible((avant) => (avant === idx ? avant : idx))
-  }, [zoneRef])
+    // Les plus anciennes peuvent ne pas être affichées : rang par identifiant.
+    const rang = demandesRef.current.findIndex((d) => d.id === liste[idx]?.id)
+    const vu = rang < 0 ? idx : rang
+    setVisible((avant) => (avant === vu ? avant : vu))
+  }, [zoneRef, majOffsets])
 
   useEffect(() => {
     const el = zoneRef.current

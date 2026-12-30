@@ -103,13 +103,31 @@ button:active {
 }
 
 /* ── pastille d'état : respiration discrète quand tout va bien ── */
+/* transform et opacity seulement : la carte graphique s'en charge, une
+   ombre animée redessinerait la zone à chaque image. */
 @keyframes respiration {
-  0%, 100% { box-shadow: 0 0 0 0 rgb(26 127 55 / 45%); }
-  50% { box-shadow: 0 0 0 4px rgb(26 127 55 / 0%); }
+  0% { opacity: 0.45; transform: scale(1); }
+  50%, 100% { opacity: 0; transform: scale(2.1); }
 }
 
-.pastille:not(.alerte) {
+.pastille:not(.alerte) { position: relative; }
+.pastille:not(.alerte)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgb(26 127 55);
   animation: respiration 2.4s ease-out infinite;
+}
+
+/* ── repos (repos.ts) : les décors se figent, jamais ce qui dit que ça
+   travaille (chargement, étape en cours, SAM au travail) ── */
+.au-repos .pastille::after,
+.au-repos .logo-anime::after,
+.au-repos .monpc-fond i,
+.au-repos .robot:not(.robot-travaille),
+.au-repos .robot:not(.robot-travaille) * {
+  animation-play-state: paused;
 }
 
 /* ── login : entrée en scène ── */

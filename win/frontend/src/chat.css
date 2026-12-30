@@ -3325,3 +3325,10 @@
   cursor: pointer; background: var(--surface-elevee); color: var(--texte);
   border: 1px solid var(--bordure);
 }
+
+/* ── longue discussion : la suite vient en remontant ── */
+.voir-avant {
+  align-self: center; margin: 4px auto 12px; padding: 6px 12px; font: inherit; font-size: 12px;
+  color: var(--texte-secondaire); background: var(--surface); border: 1px solid var(--bordure);
+  border-radius: 8px; cursor: pointer;
+}

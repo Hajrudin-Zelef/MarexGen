@@ -322,3 +322,19 @@ def test_page_py_valider_usage():
     assert "valider" in page.USAGE
     assert page.main(["valider"]) == 2
     assert page.main(["inconnue"]) == 2
+
+
+def test_documents_de_l_utilisateur_chez_marexgen(tmp_path):
+    """Un devis rangé dans le dossier de l'appli reste à l'utilisateur."""
+    devis = tmp_path / "documents" / "devis.docx"
+    devis.parent.mkdir()
+    devis.write_text("à moi")
+    contexte = {"dossier_app": str(tmp_path), "cwd": str(tmp_path)}
+    for code in (f"import os; os.remove({str(devis)!r})",
+                 f"open({str(devis)!r}, 'w').write('x')",
+                 f"import shutil; shutil.rmtree({str(devis.parent)!r})"):
+        assert analyser_bloc(code, "python", contexte), code
+    assert not analyser_bloc(
+        f"open({str(devis.parent / 'neuf.docx')!r}, 'w').write('x')", "python", contexte)
+    assert not analyser_bloc(
+        f"open({str(tmp_path / 'provisoire.txt')!r}, 'w').write('x')", "python", contexte)

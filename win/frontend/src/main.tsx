@@ -12,6 +12,9 @@ import './effets.css'
 import App from './App'
 import './refonte.css'
 import { app } from './wails'
+import { installerRepos } from './repos'
+
+installerRepos()
 
 // Icône de notification : signaler focus/visibilité à l'App Go, qui décide
 // des bulles Windows (seulement si la fenêtre est cachée ou sans focus).

@@ -66,7 +66,7 @@ def test_traduire_apres_stop_et_reflexion_separee():
     from types import SimpleNamespace as N
     import bridge
     reponses = []
-    pont = N(authentifie=True, etat=N(annule=threading.Event()),
+    pont = N(module_allume=lambda _n: True, authentifie=True, etat=N(annule=threading.Event()),
              etat_pont={"raisonnement_tour": {"texte": "a"}},
              repondre=lambda c, n=None, **k: reponses.append((n, k)))
     pont.etat.annule.set()
