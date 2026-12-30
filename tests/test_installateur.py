@@ -1,8 +1,9 @@
-"""Contrôle statique de l'installateur (lot 19-1, brief sections 3-4 et 8).
+"""Contrôle statique de l'installateur (lots 19-1 et 19-6).
 
 Aucun Windows ni Inno Setup ici : on vérifie le texte des scripts et du
 .iss — ASCII pur, pas de droits administrateur, données de l'utilisateur
 jamais touchées, contrôle du paquet présent, WebView2, AppId fixe.
+La page Choix du lot 19-6 est couverte par test_lot19_6_installateur.py.
 """
 
 import re
@@ -54,7 +55,7 @@ def test_assembler_skills_et_lancement():
     assert ".agent\\skills" in texte
     assert "SKILL.md" in texte
     for requis in ("MarexGen.exe", "agent_chat.py", "navigateur.py",
-                   "src\\bridge.py", "ms-playwright"):
+                   "src\\bridge.py", "modules.json"):
         assert requis in texte
 
 
@@ -94,8 +95,9 @@ def test_assembler_compilation_et_allegement():
     assert 'Join-Path $site "pip"' in texte
     assert "pip-*.dist-info" in texte
     assert "unchecked-hash" in texte     # dates arrondies par Inno Setup
-    # Chromium reste dans le paquet.
-    assert "playwright install chromium" in texte
+    # Lot 19-6 : Chromium n'est plus collé dans le paquet.
+    assert "playwright install chromium" not in texte
+    assert "ms-playwright" in texte      # retiré/refusé, jamais embarqué
 
 
 def test_controle_paquet_bloquant_dans_les_deux_scripts():
@@ -157,12 +159,14 @@ def test_iss_64_bits_et_windows_minimum():
     assert "MinVersion=10.0.17763" in texte
 
 
-def test_iss_francais_sans_choix_inutiles():
+def test_iss_francais_pages_classiques():
+    # Lot 19-6 : Bienvenue, Conditions, Dossier, Choix, Prêt, Fin.
     texte = lire(ISS)
     assert "compiler:Languages\\French.isl" in texte
-    assert "DisableDirPage=yes" in texte
+    assert "DisableWelcomePage=no" in texte
+    assert "DisableDirPage=no" in texte
     assert "DisableProgramGroupPage=yes" in texte
-    assert "LicenseFile" not in texte
+    assert "LicenseFile=conditions.txt" in texte
     assert "[Components]" not in texte
     assert "Ouvrir MarexGen" in texte
     assert "postinstall" in texte
@@ -213,9 +217,14 @@ def test_iss_mise_a_jour_sans_melange():
     assert "CloseApplications=no" in texte
     assert "AttendreFermeture()" in texte and "MB_RETRYCANCEL" in texte
     assert "[InstallDelete]" in texte
-    for element in ("{app}\\src", "{app}\\.agent", "{app}\\ms-playwright",
+    for element in ("{app}\\src", "{app}\\.agent", "{app}\\modules.json",
                     "{app}\\python-embarqu*"):
         assert element in texte
+    # Lot 19-6 : l'installateur ne retire jamais Chromium (un Chromium
+    # déjà là reste, mise à jour silencieuse comprise).
+    bloc = sans_commentaires_iss(texte).split(
+        "[InstallDelete]", 1)[1].split("\n[", 1)[0]
+    assert "ms-playwright" not in bloc
 
 
 def test_iss_donnees_jamais_touchees():
@@ -235,7 +244,9 @@ def test_iss_donnees_jamais_touchees():
 
 def test_iss_place_disque_et_aucune_securite_modifiee():
     texte = sans_commentaires_iss(lire(ISS))
-    assert "GetSpaceOnDisk64(ExpandConstant('{localappdata}'), Libre, Total)" in texte
+    # Place vérifiée sur le disque du dossier choisi (lot 19-6).
+    assert "GetSpaceOnDisk64(Disque, Libre, Total)" in texte
+    assert "ExtractFileDrive(WizardDirValue)" in texte
     assert "PrepareToInstall" in texte
     for interdit in ("netsh", "Add-MpPreference", "ExclusionPath",
                      "firewall", "pare-feu"):

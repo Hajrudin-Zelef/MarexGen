@@ -311,7 +311,9 @@ func main() {
 	var stopSystemeOnce sync.Once
 	// Lot 18-2 E : collecte système + Gardien démarrés dans OnStartup,
 	// après l'affichage de la fenêtre (ils ne la servent pas).
-	demarrerCollecte := func() {
+	// Lot 19-6 : le canal d'arrêt vient du module Mon PC (allumé ou
+	// éteint dans Paramètres > Modules), plus du seul arrêt de l'app.
+	demarrerCollecte := func(stop <-chan struct{}) {
 		if source := systeme.NouvelleSource(); source != nil {
 			collecteur := systeme.NouveauCollecteur(source, filepath.Join(dossierApp, "systeme"),
 				func(titre, corps string) { app.notifieur.Notifier(titre, corps) })
@@ -333,10 +335,10 @@ func main() {
 			app.monPCMu.Lock()
 			app.collecteurSysteme = collecteur
 			app.monPCMu.Unlock()
-			collecteur.Demarrer(stopSysteme)
+			collecteur.Demarrer(stop)
 			// Lot 16E : surveillance légère du Gardien (2 min, Go pur),
 			// même canal d'arrêt que la collecte système.
-			app.demarrerGardien(stopSysteme)
+			app.demarrerGardien(stop)
 		}
 	}
 	// Lot 14n : « Parler à SAM » — cachée : petite barre mini sans voler
@@ -435,12 +437,14 @@ func main() {
 			app.Demarrer()          // relais des événements pont → frontend
 			app.demarrerMiseAJour() // lot 19-4 : reprise, santé, vérif silencieuse
 			app.demarrerRaccourci()
-			app.demarrerActualites()         // lot 17 : relevé au déverrouillage puis 10/30 min
-			app.demarrerPlansPC(stopSysteme) // lot 16d : plans PC tenus par l'app
 			app.souris.Demarrer(stopSysteme)
 			app.demarrerPresence(stopSysteme) // lot 16C : présence de SAM
-			app.rappels.demarrer(stopSysteme)
-			demarrerCollecte()
+			// Lot 19-6 : actualités (lot 17), plans PC (lot 16d),
+			// rappels/agenda (lots 12/18-4) et collecte+Gardien ne
+			// démarrent que si leur module est allumé, et s'arrêtent
+			// dès qu'on l'éteint dans Paramètres > Modules.
+			app.enregistrerFondModules(stopSysteme,
+				app.demarreursFondModules(demarrerCollecte))
 			go app.surveillerInactivite(stopSysteme)
 			demarrerTray(actionsTray{
 				afficher:  afficher,

@@ -36,6 +36,7 @@ import type {
 import { REGLAGES_PRESENCE_DEFAUT, normaliserReglagesPresence } from './presence'
 import type { ReglagesPresence } from './presence'
 import type { OutilEtat } from './outils'
+import { ETAT_MODULES_VIDE, type EtatModules } from './modules'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
 export interface InfoFichier {
@@ -64,6 +65,23 @@ export interface ApercuFichier {
 export interface ResultatFichier {
   valeur?: string
   erreur?: string
+}
+
+// Lot 19-6 : carte « J'installe tes applis : 2 sur 5 » (app_outils.go).
+export interface CarteApplisChoisies {
+  visible: boolean
+  titre: string
+  faites: number
+  total: number
+  restantes: string[]
+  noms_restantes: string[]
+  message: string
+  peut_reprendre: boolean
+}
+
+export const CARTE_APPLIS_VIDE: CarteApplisChoisies = {
+  visible: false, titre: '', faites: 0, total: 0,
+  restantes: [], noms_restantes: [], message: '', peut_reprendre: false,
 }
 
 // Lot 18-1 : documents professionnels (bindings Documents*, app_documents.go).
@@ -396,6 +414,13 @@ interface AppWails {
   // MarexGen-Tools (nom fermé, résolution côté Go, aucun chemin ici).
   OutilsEtat(): Promise<{ outils: OutilEtat[]; erreur?: string }>
   OuvrirMarexGenTools(): Promise<{ valeur?: string; erreur?: string }>
+  // Lot 19-6 : modules au choix (liste unique côté Go) et carte des
+  // applis choisies à l'installation.
+  ModulesEtat(): Promise<EtatModules>
+  ModuleDefinir(id: string, allume: boolean): Promise<EtatModules>
+  ChromiumAnnuler(): Promise<EtatModules>
+  ApplisChoisiesCarte(): Promise<CarteApplisChoisies>
+  LancerApplisChoisies(reprise: boolean): Promise<CarteApplisChoisies>
   EnvoyerVocal(audioBase64: string, extension: string, dureeSec: number): Promise<ResultatVocal>
   CompterMemos(id: string): Promise<void>
   ListerTaches(): Promise<void>
@@ -736,7 +761,15 @@ export const app: AppWails = {
   },
   LicenceActiver: async (texte) => {
     try {
-      return await bindings().LicenceActiver(texte)
+      const verdict = await bindings().LicenceActiver(texte)
+      if (verdict.etat === 'valable') {
+        // Lot 19-6 : licence mise, les applis choisies à
+        // l'installation partent maintenant (sans reposer la question).
+        try {
+          void bindings().LancerApplisChoisies(false)
+        } catch { /* ancienne appli : rien à lancer */ }
+      }
+      return verdict
     } catch {
       return {
         etat: 'invalide', message: "Cette licence n'est pas valable. Demande-en une autre.",
@@ -880,6 +913,48 @@ export const app: AppWails = {
         erreur:
           "Demande le fichier MarexGen-Tools à la personne qui t'a donné MarexGen.",
       }
+    }
+  },
+  // Lot 19-6 : hors Wails ou ancienne appli, tout allumé (aucun module
+  // ne disparaît) et pas de carte d'applis.
+  ModulesEtat: async () => {
+    try {
+      const r = await bindings().ModulesEtat()
+      return r && Array.isArray(r.modules) ? r : ETAT_MODULES_VIDE
+    } catch {
+      return ETAT_MODULES_VIDE
+    }
+  },
+  ModuleDefinir: async (id, allume) => {
+    try {
+      const r = await bindings().ModuleDefinir(id, allume)
+      return r && Array.isArray(r.modules) ? r : ETAT_MODULES_VIDE
+    } catch {
+      return { ...ETAT_MODULES_VIDE, erreur: "L'application ne répond pas." }
+    }
+  },
+  ChromiumAnnuler: async () => {
+    try {
+      const r = await bindings().ChromiumAnnuler()
+      return r && Array.isArray(r.modules) ? r : ETAT_MODULES_VIDE
+    } catch {
+      return ETAT_MODULES_VIDE
+    }
+  },
+  ApplisChoisiesCarte: async () => {
+    try {
+      const r = await bindings().ApplisChoisiesCarte()
+      return r && typeof r.visible === 'boolean' ? r : CARTE_APPLIS_VIDE
+    } catch {
+      return CARTE_APPLIS_VIDE
+    }
+  },
+  LancerApplisChoisies: async (reprise) => {
+    try {
+      const r = await bindings().LancerApplisChoisies(reprise)
+      return r && typeof r.visible === 'boolean' ? r : CARTE_APPLIS_VIDE
+    } catch {
+      return CARTE_APPLIS_VIDE
     }
   },
   EnvoyerVocal: (audioBase64, extension, dureeSec) => bindings().EnvoyerVocal(audioBase64, extension, dureeSec),

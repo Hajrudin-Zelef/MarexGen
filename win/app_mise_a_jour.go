@@ -644,10 +644,60 @@ func (a *App) majSauverEtat(maj func(*etatMAJFichier)) {
 	}
 }
 
+// empreinteComposantsLourds : même formule que
+// scripts/commun-version.ps1. nomChromium vide = nouvelle formule
+// (lot 19-6, sans Chromium) ; rempli = ancienne formule des PC
+// installés avant ce lot.
+func empreinteComposantsLourds(requirements []byte, nomChromium string) string {
+	entete := "python=3.12.10\n"
+	if nomChromium != "" {
+		entete += "chromium=" + nomChromium + "\n"
+	}
+	somme := sha256.Sum256(append([]byte(entete), requirements...))
+	return hex.EncodeToString(somme[:])
+}
+
+// ancienneEmpreinteAcceptee : transition lot 19-6. Un PC d'avant a
+// l'ancienne empreinte (avec chromium) dans composants-lourds.txt :
+// jamais égale à la nouvelle du manifeste, il téléchargerait
+// l'installateur complet une fois pour rien. On accepte le léger si
+// l'ancienne empreinte correspond au Python/requirements.txt du PC
+// (nom du dossier chromium-* dans ms-playwright, requirements.txt à
+// côté de l'exe) ET si ce requirements.txt donne déjà la nouvelle
+// empreinte du manifeste (Python inchangé). Sinon : complet, le
+// choix sûr.
+func ancienneEmpreinteAcceptee(dossierExe, empreinteLocale, empreinteManifeste string) bool {
+	if empreinteLocale == "" || empreinteManifeste == "" {
+		return false
+	}
+	requirements, err := os.ReadFile(filepath.Join(dossierExe, "requirements.txt"))
+	if err != nil {
+		return false
+	}
+	if empreinteComposantsLourds(requirements, "") != empreinteManifeste {
+		return false // requirements changé : Python à refaire, complet
+	}
+	entrees, err := os.ReadDir(filepath.Join(dossierExe, "ms-playwright"))
+	if err != nil {
+		return false
+	}
+	for _, entree := range entrees {
+		if entree.IsDir() && strings.HasPrefix(entree.Name(), "chromium-") &&
+			empreinteComposantsLourds(requirements, entree.Name()) == empreinteLocale {
+			return true
+		}
+	}
+	return false
+}
+
 // majInstallateurChoisi : nom + entrée du manifeste selon l'empreinte.
 func (a *App) majInstallateurChoisi(m *manifesteMAJ) (fichierMAJ, bool, bool) {
-	nom, complet := choixInstallateur(
-		empreinteLourdsLocale(a.majDossierExe()), m.ComposantsLourds)
+	dossierExe := a.majDossierExe()
+	locale := empreinteLourdsLocale(dossierExe)
+	nom, complet := choixInstallateur(locale, m.ComposantsLourds)
+	if complet && ancienneEmpreinteAcceptee(dossierExe, locale, m.ComposantsLourds) {
+		nom, complet = nomInstallateurLeg, false
+	}
 	fichier, ok := m.fichier(nom)
 	return fichier, complet, ok
 }
@@ -1215,7 +1265,7 @@ var dossiersLourdsMAJ = map[string]bool{
 var elementsProgrammeMAJ = map[string]bool{
 	"marexgen.exe": true, "marexgen-tools.exe": true, "agent_chat.py": true,
 	"navigateur.py": true, "setup_coffre.py": true, "requirements.txt": true,
-	"version": true, "composants-lourds.txt": true, "src": true, ".agent": true,
+	"version": true, "modules.json": true, "composants-lourds.txt": true, "src": true, ".agent": true,
 	"unins000.exe": true, "unins000.dat": true,
 }
 

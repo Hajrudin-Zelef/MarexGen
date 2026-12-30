@@ -35,6 +35,7 @@ interface SidebarProps {
   retardAgenda?: number // point 12 : nombre de rappels échus
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
   attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte — Actualités ou Mon PC — SAM attend)
+  modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
 }
 
 
@@ -196,6 +197,7 @@ export default function Sidebar({
   retardAgenda = 0,
   attenteReponse = false,
   majPrete = false,
+  modulesEteints = [],
 }: SidebarProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, pageActive, '.nav-glisse')
@@ -235,7 +237,7 @@ export default function Sidebar({
           Accueil
           {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
         </button>
-        {NAV.map((entree) => (
+        {NAV.filter((entree) => !modulesEteints.includes(entree.cible)).map((entree) => (
           <button
             key={entree.cible}
             type="button"
@@ -314,6 +316,7 @@ export function SidebarRail({
   nouveautesActu = 0,
   retardAgenda = 0,
   attenteReponse = false,
+  modulesEteints = [],
 }: {
   pageActive: PageMenu
   surPage: (page: PageMenu) => void
@@ -321,6 +324,7 @@ export function SidebarRail({
   nouveautesActu?: number
   retardAgenda?: number
   attenteReponse?: boolean
+  modulesEteints?: string[] // lot 19-6 : petite barre, mêmes absences
 }) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, pageActive, '.nav-glisse')
@@ -347,7 +351,7 @@ export function SidebarRail({
           <Icone chemins={ICONES.accueil ?? []} />
           {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
         </button>
-        {NAV.map((entree) => (
+        {NAV.filter((entree) => !modulesEteints.includes(entree.cible)).map((entree) => (
           <button
             key={entree.cible}
             type="button"

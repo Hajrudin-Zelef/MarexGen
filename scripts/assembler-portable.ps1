@@ -6,7 +6,9 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\assembler-portable.ps1
 #
 # Produit un dossier autonome (MarexGen-portable\) : exe, pont Python,
-# .agent\skills, Python 3.12.10 embarque, Chromium embarque. Le PC
+# .agent\skills, Python 3.12.10 embarque. Chromium n'est plus colle
+# dans le paquet (lot 19-6) : il se telecharge seulement si la personne
+# le choisit a l'installation. Le PC
 # destinataire n'a besoin d'aucun outil : double-clic sur MarexGen.exe.
 # Ce dossier est aussi la matiere premiere de l'installateur
 # (scripts\creer-installateur.ps1).
@@ -69,16 +71,19 @@ function VerifierSha256Python {
 # donnee personnelle ni fichier prive ne doit partir dans le bundle.
 # - Partout, y compris dans les modules tiers et Chromium : coffre,
 #   reglages, memoire, prompt personnel.
-# - Hors modules tiers (site-packages) et hors Chromium (ms-playwright),
-#   qui ont leurs propres dossiers "data"/journaux legitimes : en plus
-#   data\, .git\, Docs Prive, *.log et AGENTS.md.
+# - Hors modules tiers (site-packages), qui ont leurs propres dossiers
+#   "data"/journaux legitimes : en plus data\, .git\, Docs Prive,
+#   *.log et AGENTS.md.
+# - ms-playwright present = refus (lot 19-6) : Chromium ne doit plus
+#   etre colle dans le paquet, l'installateur deviendrait gros pour
+#   tout le monde.
 # Un seul element trouve : arret avec erreur, liste affichee.
 function ControlePaquet {
     param([string]$Dossier, [string]$NomPython)
     $interditsPartout = @("coffre.enc", "parametres.json", "securite.json",
                           "prompt_systeme.txt", "memoire.txt",
                           "cle-licence.enc", "registre.enc", "licence.json")
-    $prefixesTiers = @("$NomPython\Lib\site-packages\", "ms-playwright\")
+    $prefixesTiers = @("$NomPython\Lib\site-packages\")
     $trouves = @()
     Get-ChildItem -Path $Dossier -Recurse -Force | ForEach-Object {
         $relatif = $_.FullName.Substring($Dossier.Length).TrimStart("\")
@@ -107,10 +112,13 @@ function ControlePaquet {
         Echec "controle du paquet refuse : $($trouves.Count) element(s) interdit(s) ci-dessus. Rien ne doit partir avec des donnees personnelles."
     }
     # Presence de tout ce que l'appli lit au lancement.
+    if (Test-Path (Join-Path $Dossier "ms-playwright")) {
+        Echec "controle du paquet refuse : ms-playwright dans le paquet. Chromium n'est plus colle dans l'installateur (lot 19-6), il se telecharge seulement si la personne le choisit."
+    }
     foreach ($requis in @("MarexGen.exe", "agent_chat.py", "navigateur.py",
-                         "VERSION", "composants-lourds.txt",
+                         "VERSION", "composants-lourds.txt", "modules.json",
                          "src\bridge.py", ".agent\skills",
-                         "$NomPython\python.exe", "ms-playwright")) {
+                         "$NomPython\python.exe")) {
         if (-not (Test-Path (Join-Path $Dossier $requis))) {
             Echec "controle du paquet refuse : $requis manquant dans $Dossier."
         }
@@ -137,7 +145,8 @@ $exeSource = Join-Path $Racine "win\build\bin\MarexGen.exe"
 if (-not (Test-Path $exeSource)) {
     Echec "MarexGen.exe absent ($exeSource). Lancez d'abord scripts\build-windows.ps1."
 }
-foreach ($f in @("agent_chat.py", "navigateur.py", "requirements.txt")) {
+foreach ($f in @("agent_chat.py", "navigateur.py", "requirements.txt",
+                 "modules.json")) {
     if (-not (Test-Path (Join-Path $Racine $f))) { Echec "$f absent a la racine." }
 }
 if (-not (Test-Path (Join-Path $Racine "src\bridge.py"))) { Echec "src\bridge.py absent." }
@@ -156,6 +165,9 @@ Copy-Item -Force (Join-Path $Racine "agent_chat.py") $DossierSortie
 Copy-Item -Force (Join-Path $Racine "navigateur.py") $DossierSortie
 Copy-Item -Force (Join-Path $Racine "requirements.txt") $DossierSortie
 Copy-Item -Force (Join-Path $Racine "VERSION") $DossierSortie
+# Lot 19-6 : la liste unique des modules, lue par l'installateur, le
+# Go, le pont et l'ecran. Elle voyage a cote de l'exe, comme VERSION.
+Copy-Item -Force (Join-Path $Racine "modules.json") $DossierSortie
 $srcDest = Join-Path $DossierSortie "src"
 New-Item -ItemType Directory -Force -Path $srcDest | Out-Null
 # Repartir propre : un module supprime du depot ne doit pas survivre
@@ -169,7 +181,7 @@ Get-ChildItem (Join-Path $Racine "src") -Filter "*.py" | ForEach-Object {
 }
 # Lot 19-3 : la cle publique de licence voyage avec src\licence.py.
 Copy-Item -Force (Join-Path $Racine "src\cle_publique.txt") $srcDest
-Ok "Exe, src\*.py, src\cle_publique.txt, agent_chat.py, navigateur.py, requirements.txt copies."
+Ok "Exe, src\*.py, src\cle_publique.txt, agent_chat.py, navigateur.py, requirements.txt, modules.json copies."
 
 # .agent\skills en entier (SKILL.md lus au lancement ; scripts, modeles et
 # polices des skills utilises a l'activation), sauf AGENTS.md (interdit
@@ -262,16 +274,22 @@ Set-Content -Path (Join-Path $site "sitecustomize.py") -Encoding ascii -Value @(
     "        pass")
 Ok "Dependances installees dans $site"
 
-# -- etape 5 : Chromium portable ----------------------------------------------
-Etape "5/10 - Chromium pour Playwright (ms-playwright)"
+# -- etape 5 : Chromium, plus colle dans le paquet (lot 19-6) -----------------
+Etape "5/10 - Chromium : plus dans le paquet"
+# Avant ce lot, ms-playwright etait telecharge ici et colle dans
+# l'installateur pour tout le monde. Maintenant il se telecharge
+# seulement si la personne le choisit a l'installation (ou plus tard
+# dans Parametres -> Modules). Un ancien dossier d'assemblage peut
+# encore le contenir : on le retire et on dit la place gagnee.
 $playwright = Join-Path $DossierSortie "ms-playwright"
-New-Item -ItemType Directory -Force -Path $playwright | Out-Null
-$env:PLAYWRIGHT_BROWSERS_PATH = $playwright
-Exec "playwright install chromium" { & $python -m playwright install chromium }
-if (-not (Get-ChildItem $playwright -Directory -Filter "chromium-*" -ErrorAction SilentlyContinue)) {
-    Echec "Chromium absent dans $playwright apres installation."
+if (Test-Path $playwright) {
+    $tailleChromium = (Get-ChildItem $playwright -Recurse -File |
+        Measure-Object -Property Length -Sum).Sum
+    Remove-Item -Recurse -Force $playwright
+    Ok "Ancien ms-playwright retire du paquet : $([math]::Round($tailleChromium / 1048576, 1)) Mo de moins a coller dans l'installateur."
+} else {
+    Ok "Pas de ms-playwright dans le paquet : l'installateur reste petit pour tout le monde."
 }
-Ok "Chromium embarque dans $playwright"
 
 # -- etape 6 : smoke test Python ----------------------------------------------
 Etape "6/10 - Smoke test des dependances"
@@ -379,6 +397,7 @@ Write-Host ""
 Write-Host "Bundle pret : $DossierSortie" -ForegroundColor White
 Write-Host "  - Copiez le dossier sur le PC destinataire et double-cliquez MarexGen.exe." -ForegroundColor White
 Write-Host "  - Aucun Python/Go/Node requis sur la cible ; donnees dans %APPDATA%\MarexGen." -ForegroundColor White
+Write-Host "  - Chromium n'est pas dans le paquet : il se telecharge seulement si la personne le choisit." -ForegroundColor White
 Write-Host "  - Premier lancement : creation du coffre dans l'UI + saisie des cles API." -ForegroundColor White
 Write-Host "  - Reassemblez apres chaque nouveau build pour mettre a jour." -ForegroundColor White
 Write-Host "  - Installateur en un fichier : scripts\creer-installateur.ps1" -ForegroundColor White

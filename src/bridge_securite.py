@@ -250,6 +250,14 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      "import licence", "from licence",
                      "licence.py", "creer_licence", "ecrire_licence",
                      "dechiffrer_cle_vendeur", "mgx1-",
+                     # Lot 19-6 : choix d'installation et modules. SAM
+                     # ne lit ni n'écrit le fichier de choix, n'allume
+                     # ni n'éteint un module, même en Godmode : c'est
+                     # le clic de l'utilisateur dans Paramètres >
+                     # Modules. Le pont lit le fichier lui-même
+                     # (src/modules.py), jamais par du code de SAM.
+                     "choix-installation", "choix_installation",
+                     "applis_a_installer",
                      # Lot 19-4 : mises à jour. SAM ne peut ni publier,
                      # ni signer, ni lancer ou fabriquer une mise à
                      # jour, ni modifier la version ou l'état, même en

@@ -16,6 +16,8 @@ import ParametresAlertes from './ParametresAlertes'
 import ParametresFournisseurs from './ParametresFournisseurs'
 import ParametresDocuments from './ParametresDocuments'
 import ParametresOutils from './ParametresOutils'
+import ParametresModules from './ParametresModules'
+import type { EtatModules } from '../../modules'
 import ParametresMiseAJour from './ParametresMiseAJour'
 import { DonnerLicence, MaLicence } from '../../Licence'
 import type { Fichier } from '../../pieces'
@@ -40,10 +42,15 @@ interface ParametresProps {
   section: SectionParametres
   surSection: (section: SectionParametres) => void
   surLireDocument?: (f: Fichier) => void
+  // Lot 19-6 : modules au choix (état tenu par Chat, binding Go).
+  etatModules?: EtatModules | null
+  surEtatModules?: (etat: EtatModules) => void
+  modulesEteints?: string[]
 }
 
 const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'apparence', nom: 'Apparence' },
+  { id: 'modules', nom: 'Modules' },
   { id: 'agent', nom: 'Agent' },
   { id: 'navigateur', nom: 'Navigateur' },
   { id: 'recherche', nom: 'Recherche web' },
@@ -281,16 +288,27 @@ function SamParle({
   )
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument, etatModules = null, surEtatModules, modulesEteints = [] }: ParametresProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, section, '.nav-glisse')
   const [vendeurVisible, setVendeurVisible] = useState(false)
   useEffect(() => {
     void app.LicenceVendeurEtat().then((r) => setVendeurVisible(Boolean(r.visible)))
   }, [])
-  const sections = vendeurVisible
+  // Lot 19-6 : onglets des modules éteints absents (Alertes = Agenda).
+  const sectionModule: Partial<Record<SectionParametres, string>> = {
+    actualites: 'actualites',
+    monpc: 'monpc',
+    documents: 'documents',
+    alertes: 'agenda',
+  }
+  const sections = (vendeurVisible
     ? [...SECTIONS, { id: 'donner-licence' as SectionParametres, nom: 'Donner une licence' }]
     : SECTIONS
+  ).filter((s) => {
+    const module = sectionModule[s.id]
+    return !module || !modulesEteints.includes(module)
+  })
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -949,6 +967,13 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         )}
 
         {section === 'outils' && <ParametresOutils />}
+
+        {section === 'modules' && (
+          <ParametresModules
+            etat={etatModules}
+            surEtat={(e) => surEtatModules?.(e)}
+          />
+        )}
 
         {section === 'licence' && (
           <section>

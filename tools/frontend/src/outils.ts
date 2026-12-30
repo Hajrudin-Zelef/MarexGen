@@ -245,3 +245,51 @@ export function ligneAutoMaj(vue: VueOutil): string {
 export function aMettreAJour(vues: VueOutil[]): VueOutil[] {
   return vues.filter((v) => actionCarte(v) === 'mettre-a-jour')
 }
+
+// Lot 19-6 : applis choisies dans l'installateur. Le Go relit le
+// fichier de choix ; faites est réel (choisies moins restantes).
+export interface EtatChoix {
+  present: boolean
+  total: number
+  faites: number
+  restantes: string[]
+}
+
+export interface ResultatChoix {
+  total: number
+  faites: number
+  restantes: string[]
+  resultats: Resultat[]
+  message: string
+}
+
+export const etatChoixVide: EtatChoix = {
+  present: false,
+  total: 0,
+  faites: 0,
+  restantes: [],
+}
+
+// Le bandeau, mêmes mots que la carte dans MarexGen.
+export function titreChoix(etat: EtatChoix): string {
+  return `J'installe tes applis : ${etat.faites} sur ${etat.total}`
+}
+
+// Démarrage automatique : licence valable seulement, applis en
+// attente, un seul passage par ouverture de la fenêtre — après un
+// échec (pas d'internet), la reprise passe par le bouton, pas par
+// une boucle.
+export function doitLancerChoix(
+  licenceValable: boolean,
+  etat: EtatChoix,
+  dejaTente: boolean,
+  enCours: boolean,
+): boolean {
+  return (
+    licenceValable &&
+    etat.present &&
+    etat.restantes.length > 0 &&
+    !dejaTente &&
+    !enCours
+  )
+}

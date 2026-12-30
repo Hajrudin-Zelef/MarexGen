@@ -851,3 +851,50 @@ func TestRepriseApresCoupureRemetAncienneMAJ(t *testing.T) {
 		t.Fatal("état bloqué")
 	}
 }
+
+// Lot 19-6 : transition d'empreinte. Un PC d'avant a l'ancienne
+// empreinte (avec chromium) : léger accepté si elle correspond au
+// requirements.txt du PC et si Python n'a pas changé, complet sinon.
+func TestAncienneEmpreinteAcceptee(t *testing.T) {
+	dossier := t.TempDir()
+	requirements := []byte("playwright==1.49.0\n")
+	if err := os.WriteFile(filepath.Join(dossier, "requirements.txt"),
+		requirements, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dossier, "ms-playwright", "chromium-1148"),
+		0o755); err != nil {
+		t.Fatal(err)
+	}
+	ancienne := empreinteComposantsLourds(requirements, "chromium-1148")
+	nouvelle := empreinteComposantsLourds(requirements, "")
+	if ancienne == nouvelle {
+		t.Fatal("les deux formules donnent la même empreinte")
+	}
+	// PC d'avant, Python inchangé : léger, pas de complet pour rien.
+	if !ancienneEmpreinteAcceptee(dossier, ancienne, nouvelle) {
+		t.Fatal("ancienne empreinte refusée alors que Python est inchangé")
+	}
+	// Requirements changé dans la nouvelle version : complet.
+	autre := empreinteComposantsLourds([]byte("playwright==1.50.0\n"), "")
+	if ancienneEmpreinteAcceptee(dossier, ancienne, autre) {
+		t.Fatal("léger accepté alors que requirements a changé")
+	}
+	// Empreinte locale qui ne correspond pas au PC : complet.
+	if ancienneEmpreinteAcceptee(dossier,
+		empreinteComposantsLourds(requirements, "chromium-9999"), nouvelle) {
+		t.Fatal("léger accepté avec un autre Chromium")
+	}
+	// Sans dossier chromium (retiré) : pas de preuve, complet.
+	if err := os.RemoveAll(filepath.Join(dossier, "ms-playwright")); err != nil {
+		t.Fatal(err)
+	}
+	if ancienneEmpreinteAcceptee(dossier, ancienne, nouvelle) {
+		t.Fatal("léger accepté sans dossier chromium")
+	}
+	// Nouvelle empreinte déjà là : choixInstallateur inchangé.
+	if nom, complet := choixInstallateur(nouvelle, nouvelle); complet ||
+		nom != nomInstallateurLeg {
+		t.Fatalf("nouvelle empreinte : %s complet=%v", nom, complet)
+	}
+}

@@ -208,7 +208,10 @@ _RE_LICENCE = re.compile(
     r"|marexgen[-_]licences|creer[-_]cle[-_]licence|registre\.enc"
     r"|licence_vendeur|licence\.py\b|creer_licence|ecrire_licence"
     r"|dechiffrer_cle_vendeur|import\s+licence\b|from\s+licence\b"
-    r"|mgx1-",
+    r"|mgx1-"
+    # Lot 19-6 : choix d'installation et modules, même protection
+    # que la licence (ni lecture ni écriture pour SAM, Godmode compris).
+    r"|choix[-_]installation|applis_a_installer",
     re.IGNORECASE)
 
 

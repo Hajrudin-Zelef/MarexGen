@@ -1,0 +1,43 @@
+﻿PROJET — texte à relire et à valider avant publication.
+
+Conditions d'utilisation de MarexGen
+
+1. Ta licence
+
+Une licence sert à une personne, sur un seul ordinateur, chez toi ou
+au travail.
+Ta licence est annuelle ou à vie, selon celle que tu as achetée.
+Elle est pour toi : ne la donne pas et ne la vends pas à quelqu'un
+d'autre.
+
+2. Tes données
+
+Tes documents, tes discussions et tes réglages sont gardés sur ton
+ordinateur. Pour te répondre, SAM utilise le service d'intelligence
+artificielle choisi dans les réglages : ton message, et ce que SAM lit
+pour y répondre (un document, une page, une image), sont envoyés à ce
+service, qui a ses propres règles. Ses recherches partent aussi sur
+internet. Pense à garder une copie de ce qui compte pour toi : si ton
+ordinateur tombe en panne, MarexGen ne pourra pas retrouver tes
+fichiers à ta place.
+
+3. SAM peut se tromper
+
+SAM, l'assistant de MarexGen, peut faire des erreurs : un chiffre
+faux, une phrase mal comprise, un fichier mal rangé. Relis toujours
+ce qui compte avant de l'envoyer ou de t'en servir, surtout les
+devis, les prix et les documents importants. Tu restes responsable
+de ce que tu envoies et de ce que tu signes.
+
+4. Les logiciels d'autres éditeurs
+
+MarexGen peut te proposer d'installer des logiciels faits par
+d'autres éditeurs. Chacun garde sa propre licence, que MarexGen-Tools
+te montre en français simple avant l'installation. Si tu ne veux pas
+d'un de ces logiciels, ne l'installe pas : MarexGen marche sans lui.
+
+5. En résumé
+
+Un ordinateur, ta licence, tes fichiers chez toi, et un assistant
+qui t'aide mais que tu dois relire. Si ces conditions ne te
+conviennent pas, n'installe pas MarexGen.

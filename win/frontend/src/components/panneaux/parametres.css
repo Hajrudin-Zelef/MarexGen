@@ -306,3 +306,58 @@
   transition: width 0.25s ease;
 }
 .maj-case { font-size: 12.5px; cursor: pointer; }
+
+/* Lot 19-6 : Paramètres > Modules. Liste sobre, aucun trait à gauche. */
+.modules-liste {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.modules-ligne {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface);
+}
+.modules-texte {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.modules-nom { font-weight: 700; }
+.modules-place { font-weight: 400; color: var(--texte-secondaire); }
+.modules-phrase { font-size: 13px; }
+.modules-contient { font-size: 12px; opacity: 0.75; }
+.modules-interrupteur { flex: none; }
+.modules-chromium,
+.modules-confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.modules-barre {
+  display: inline-block;
+  width: 180px;
+  height: 8px;
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-elevee);
+}
+.modules-barre > span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.3s ease;
+}

@@ -8,7 +8,9 @@
 # etiquette "outils" : seuls les nouveaux partent, jamais les memes deux
 # fois. Ceux deja publies sont repris du dernier manifeste SIGNE.
 #
-# Verifie VERSION augmentee et depot propre, construit leger + complet
+# Refuse de publier tant que les conditions d'utilisation sont marquees
+# PROJET (lot 19-6). Verifie VERSION augmentee et depot propre,
+# construit leger + complet
 # + paquets outils, demande les nouveautes puis le mot de passe de la
 # cle (invisible, jamais en argument), cree mise-a-jour.json, le signe
 # (scripts\signer-mise-a-jour.py), reverifie tout avec la cle publique,
@@ -70,6 +72,20 @@ $Installation = Join-Path $Racine "Installation"
 $Publication = Join-Path $Installation "publication"
 New-Item -ItemType Directory -Force -Path $Publication | Out-Null
 Etape "0/7 - Version a publier : $VersionApp"
+
+# Conditions d'utilisation : tant que la premiere ligne dit PROJET, le
+# texte n'est pas valide et rien ne part (lot 19-6). Controle avant
+# tout le reste, meme avec -SansConstruction.
+$cheminConditions = Join-Path $PSScriptRoot "installateur\conditions.txt"
+if (-not (Test-Path $cheminConditions)) {
+    Echec "scripts\installateur\conditions.txt absent : publication refusee."
+}
+$premiereLigneConditions = (Get-Content -Encoding UTF8 $cheminConditions |
+    Where-Object { $_.Trim() -ne "" } | Select-Object -First 1)
+if ($premiereLigneConditions -match "PROJET") {
+    Echec "les conditions d'utilisation sont encore marquees PROJET (scripts\installateur\conditions.txt, premiere ligne). Relisez et validez le texte, retirez la mention PROJET, puis relancez. Publication refusee, rien n'est parti."
+}
+Ok "Conditions d'utilisation validees (plus de mention PROJET)."
 
 # -- etape 1 : depot propre + VERSION augmentee --------------------------------
 Etape "1/7 - Depot propre et version augmentee"
@@ -199,6 +215,16 @@ $empreinte = EmpreinteComposantsLourds $Racine $portable
 $empreintePosee = (Get-Content -Raw (Join-Path $portable "composants-lourds.txt")).Trim()
 if ($empreinte -ne $empreintePosee) {
     Echec "empreinte des composants lourds differente de celle du paquet : relancez sans -SansConstruction."
+}
+# Transition lot 19-6 : l'empreinte ne tient plus compte de Chromium,
+# donc elle change meme si Python n'a pas bouge. Les PC installes
+# avant ce lot ont l'ancienne empreinte : ils telechargeront
+# l'installateur complet une fois (sans Chromium dedans), sauf si
+# l'appli accepte aussi l'ancienne empreinte. On le dit avant l'envoi.
+if ($dernier -and ([string]$dernier.composants_lourds -ne $empreinte)) {
+    Write-Host "   [attention] Empreinte des composants lourds differente de la derniere publication." -ForegroundColor Yellow
+    Write-Host "   Les PC deja installes peuvent telecharger l'installateur complet une fois." -ForegroundColor Yellow
+    Write-Host "   Depuis le lot 19-6, Chromium n'est plus dans l'installateur : ce complet reste borne." -ForegroundColor Yellow
 }
 $fichiersJson = @()
 $nomsPrincipaux = @("MarexGen-Mise-a-jour.exe", "MarexGen-Installation.exe")

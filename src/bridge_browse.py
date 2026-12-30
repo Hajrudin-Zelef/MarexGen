@@ -89,7 +89,7 @@ def _commande_browse(chemin_browse):
 
 def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
                      page_sans_fenetre=False, chemin_browse=None,
-                     chemin_navigateur=None):
+                     chemin_navigateur=None, chromium=True):
     """Lignes de consigne Browse pour le tour (liste, éventuellement vide).
 
     Lot 14d : ``page_sans_fenetre`` actif → Browse ne sert qu'aux cas
@@ -97,7 +97,10 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
     refus page.py) ; lire une page publique passe par page.py (consigne
     PAGE du pont). Éteint : textes inchangés.
     Lot 19-2 : ``chemin_browse`` hors PATH → chemin complet dans les
-    commandes ; navigateur.py toujours en chemin complet + exemple."""
+    commandes ; navigateur.py toujours en chemin complet + exemple.
+    Lot 19-6 : ``chromium`` faux (module éteint ou pas téléchargé) →
+    navigateur.py n'est plus cité ; Browse, ou Playwright avec Edge ou
+    Chrome ; aucun des trois, la carte Allumer de Chromium."""
     if not web_defaut:
         return []
     browse = browse or {}
@@ -151,6 +154,8 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
         ]
     if navigateur in CANAUX:
         nom = "Chrome" if navigateur == "chrome" else "Edge"
+        repli = (" ; repli : " + exemple + ". " if chromium else
+                 " ; aucun navigateur de secours sur ce PC. ")
         return [
             "NAVIGATEUR : Browse non installé ou non appairé — " + cas
             + "pilote " + nom
@@ -158,8 +163,20 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
             + CANAUX[navigateur] + "', headless=False) pour que "
             + "l'utilisateur voie la "
             + ("page" if page_sans_fenetre else "recherche")
-            + " ; repli : " + exemple + ". "
+            + repli
             + "Ne scrape jamais en code aveugle. " + SANS_BROWSE,
+        ]
+    if not chromium:
+        return [
+            "NAVIGATEUR : " + cas
+            + "aucun navigateur de secours sur ce PC (Chromium pas "
+            "installé, ni Edge ni Chrome trouvés). On te demande "
+            "d'ouvrir une page ou d'agir dans un navigateur : dis "
+            "« Il manque Chromium, le navigateur de secours. », puis "
+            "une ligne seule :::carte {\"type\":\"module-eteint\","
+            "\"module\":\"chromium\",\"nom\":\"Chromium\"} ::: "
+            "(bouton Allumer, qui le télécharge). Tu ne le télécharges "
+            "pas toi-même. " + SANS_BROWSE,
         ]
     return [
         "NAVIGATEUR : " + (

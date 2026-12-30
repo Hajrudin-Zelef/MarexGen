@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -270,6 +271,23 @@ type App struct {
 	// app_presence.go).
 	presenceMu     sync.Mutex
 	moteurPresence *presence.Moteur
+
+	// Lot 19-6 : modules au choix (app_modules.go). Chemins et dev
+	// injectables (tests) ; posés par main en production.
+	modulesMu              sync.Mutex
+	modulesCheminListe     string
+	modulesCheminChoix     string
+	modulesDossierExe      string
+	modulesDossierChromium string
+	modulesDevForce        *bool
+	fondDemarreurs         map[string]func() func()
+	fondEnCours            map[string]func()
+	fondMu                 sync.Mutex
+	chromiumEnCours        bool
+	chromiumPourcent       int
+	chromiumErreur         string
+	chromiumAnnulerFn      func()
+	chromiumCommandeFn     func(ctx context.Context, dossier string, ligne func(string)) error
 
 	ferme      chan struct{} // fermé par Fermer : fin du relais
 	fermeOnce  sync.Once

@@ -13,7 +13,9 @@
 // la valeur de retour (idem mémoire/contexte/compact/set_model/send).
 import { useLayoutEffect, useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { app, souscrire } from './wails'
-import type { EtatMiseAJour } from './wails'
+import type { CarteApplisChoisies, EtatMiseAJour } from './wails'
+import { modulesEteints as listeModulesEteints, type EtatModules } from './modules'
+import { EVENEMENT_LICENCE } from './Licence'
 import { ETAT_MAJ_VIDE, formaterTailleMAJ, lireEtatMAJ } from './mise-a-jour'
 import type { SessionInfo } from './wails'
 import type { Parametres as Reglages } from './parametres'
@@ -283,6 +285,51 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // notifications, résumé du matin, liens du chat, commandes SAM et
   // aide ouvrent tous le bon onglet par ici.
   const [pageMenu, setPageMenu] = useState<PageMenu>('accueil')
+  // Lot 19-6 : modules au choix. État tenu par Go (modules.json liste
+  // unique), relu au démarrage et à chaque modules:maj. Inconnu = tout
+  // allumé. La carte des applis choisies suit la même mécanique.
+  const [etatModules, setEtatModules] = useState<EtatModules | null>(null)
+  const modulesEteints = listeModulesEteints(etatModules)
+  const modulesEteintsRef = useRef<string[]>([])
+  modulesEteintsRef.current = modulesEteints
+  const [carteApplis, setCarteApplis] = useState<CarteApplisChoisies | null>(null)
+  useEffect(() => {
+    let vivant = true
+    void app.ModulesEtat().then((e) => { if (vivant) setEtatModules(e) })
+      .catch(() => undefined)
+    // Applis choisies à l'installation : licence valable = Tools part
+    // tout seul (une fois par session, côté Go) ; la carte le dit.
+    void app.LancerApplisChoisies(false).then((c) => { if (vivant) setCarteApplis(c) })
+      .catch(() => undefined)
+    let desabonner: (() => void) | undefined
+    try {
+      desabonner = souscrire('modules:maj', (e: EtatModules) => {
+        if (e && Array.isArray(e.modules)) setEtatModules(e)
+      })
+    } catch { /* hors WebView2 (tests) */ }
+    // Licence activée depuis Paramètres > Ma licence : les applis
+    // choisies partent et la carte apparaît sans redémarrer.
+    const surLicence = () => {
+      void app.LancerApplisChoisies(false).then((c) => { if (vivant) setCarteApplis(c) })
+        .catch(() => undefined)
+    }
+    window.addEventListener(EVENEMENT_LICENCE, surLicence)
+    return () => {
+      vivant = false
+      desabonner?.()
+      window.removeEventListener(EVENEMENT_LICENCE, surLicence)
+    }
+  }, [])
+  // Sondage de la carte des applis pendant l'installation (~2 s) ;
+  // arrêté dès qu'elle n'est plus visible.
+  const carteApplisVisible = carteApplis?.visible === true
+  useEffect(() => {
+    if (!carteApplisVisible) return
+    const minuteur = window.setInterval(() => {
+      void app.ApplisChoisiesCarte().then(setCarteApplis).catch(() => undefined)
+    }, 2000)
+    return () => window.clearInterval(minuteur)
+  }, [carteApplisVisible])
   const [ongletAgenda, setOngletAgenda] = useState<OngletAgenda>(() =>
     lireOnglet('agenda', ONGLETS_AGENDA, 'agenda'),
   )
@@ -301,6 +348,19 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setMemoireMontee(true)
   }
   const ouvrirVolet = useCallback((volet: Panneau) => {
+    // Lot 19-6 : un module éteint n'a pas de page (menu, raccourcis,
+    // notifications, liens du chat passent tous par ici).
+    const moduleDuVolet: Partial<Record<Exclude<Panneau, null>, string>> = {
+      documents: 'documents',
+      agenda: 'agenda', taches: 'agenda', rappels: 'agenda', notes: 'agenda',
+      actualites: 'actualites', monpc: 'monpc',
+    }
+    if (volet && moduleDuVolet[volet] &&
+        modulesEteintsRef.current.includes(moduleDuVolet[volet] as string)) {
+      setPageMenu('accueil')
+      setPanneau(null)
+      return
+    }
     if (volet === 'agenda' || volet === 'taches' || volet === 'rappels' || volet === 'notes') {
       setOngletAgenda(volet)
       ecrireOnglet('agenda', volet)
@@ -328,6 +388,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     [ongletAgenda, ongletMemoire, ouvrirVolet],
   )
   const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
+  useEffect(() => {
+    const moduleDeSection: Partial<Record<SectionParametres, string>> = {
+      actualites: 'actualites', monpc: 'monpc',
+      documents: 'documents', alertes: 'agenda',
+    }
+    const module = moduleDeSection[sectionParametres]
+    if (module && modulesEteints.includes(module)) {
+      setSectionParametres('modules')
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etatModules])
   // Historique des sections visitées (pile bornée) : Retour revient à la
   // précédente sans toucher à la disposition en onglets.
   const [historiqueSections, setHistoriqueSections] = useState<SectionParametres[]>([])
@@ -2681,7 +2752,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   // Montrée dans le chat, ou au-dessus d'une page pleine (« Reporter »
   // depuis la bulle Windows ouvre l'Agenda).
-  const banniereAlertes = alertesAgenda.length > 0 && (
+  const banniereAlertes = alertesAgenda.length > 0 && !modulesEteints.includes('agenda') && (
           <div className="proposition-tache" role="status">
             {alertesAgenda.slice(0, 3).map((a) => (
               <div key={a.id}>
@@ -2804,6 +2875,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           attenteReponse={pagePleine &&
             (autorisation !== null || suiteProposee || godmodeAttente)}
           majPrete={etatMaj.pastille}
+          modulesEteints={modulesEteints}
         />
       )}
       {sidebarCachee && !compact && (
@@ -2812,7 +2884,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             : actuEtat.nouveautes}
           retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
           attenteReponse={pagePleine &&
-            (autorisation !== null || suiteProposee || godmodeAttente)} />
+            (autorisation !== null || suiteProposee || godmodeAttente)}
+          modulesEteints={modulesEteints} />
       )}
       <main
         className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${pagePleine ? ' page-pleine-affichee' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
@@ -3013,9 +3086,32 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </button>
           </div>
         )}
+        {carteApplis?.visible && (
+          <div className="carte-spontanee carte-applis" role="status">
+            <p className="carte-spontanee-texte">
+              <strong>{carteApplis.titre}</strong>
+            </p>
+            <p className="carte-spontanee-texte">{carteApplis.message}</p>
+            {carteApplis.peut_reprendre && (
+              <div className="volet-boutons">
+                <button
+                  type="button"
+                  className="bouton-continuer"
+                  onClick={() => {
+                    void app.LancerApplisChoisies(true)
+                      .then(setCarteApplis).catch(() => undefined)
+                  }}
+                >
+                  Installer maintenant
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {vide ? (
           <Accueil
             prenom={parametres.prenom_accueil ?? ''}
+            modulesEteints={modulesEteints}
             surRaccourci={(texte) => {
               setTexteSaisi(texte)
               window.requestAnimationFrame(() => {
@@ -3280,6 +3376,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 section={sectionParametres}
                 surSection={(section) => allerSection(section)}
                 surLireDocument={ouvrirApercu}
+                etatModules={etatModules}
+                surEtatModules={setEtatModules}
+                modulesEteints={modulesEteints}
               />
             </div>
           </div>

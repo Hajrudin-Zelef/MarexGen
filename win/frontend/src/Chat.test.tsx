@@ -149,6 +149,28 @@ vi.mock('./wails', () => ({
     ActualitesEtat: vi.fn(async () => null),
     ActualitesMarquerVues: vi.fn(async () => ({})),
     ActualitesActualiser: vi.fn(async () => ({})),
+    // Lot 19-6 : modules au choix + applis choisies. Défaut = tout
+    // allumé, aucune carte d'applis (scénarios existants inchangés).
+    ModulesEtat: vi.fn(async () => ({
+      modules: [], profil: 'complet', dev: false, rappels_a_venir: 0,
+      chromium: { present: false, taille: 0, telechargement: false, pourcent: 0 },
+    })),
+    ModuleDefinir: vi.fn(async () => ({
+      modules: [], profil: 'personnaliser', dev: false, rappels_a_venir: 0,
+      chromium: { present: false, taille: 0, telechargement: false, pourcent: 0 },
+    })),
+    ChromiumAnnuler: vi.fn(async () => ({
+      modules: [], profil: 'personnaliser', dev: false, rappels_a_venir: 0,
+      chromium: { present: false, taille: 0, telechargement: false, pourcent: 0 },
+    })),
+    ApplisChoisiesCarte: vi.fn(async () => ({
+      visible: false, titre: '', faites: 0, total: 0,
+      restantes: [], noms_restantes: [], message: '', peut_reprendre: false,
+    })),
+    LancerApplisChoisies: vi.fn(async () => ({
+      visible: false, titre: '', faites: 0, total: 0,
+      restantes: [], noms_restantes: [], message: '', peut_reprendre: false,
+    })),
   },
   souscrire: vi.fn(),
   surDepotFichiers: vi.fn(),

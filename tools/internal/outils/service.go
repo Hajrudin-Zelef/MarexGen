@@ -54,6 +54,9 @@ type Service struct {
 	Racine     string // C:\Outils, ou le repli %LOCALAPPDATA%\Programs\Outils
 	EtatChemin string // %LOCALAPPDATA%\MarexGen\outils.json
 	Paquets    SourcePaquets
+	// Lot 19-6 : choix de l'installateur (choix.go). Vide = à côté
+	// de l'état partagé, choix-installation.json.
+	ChoixChemin string
 
 	// PlaceLibre renvoie les octets libres du disque qui porte dossier.
 	PlaceLibre func(dossier string) (uint64, error)

@@ -12,6 +12,7 @@ export interface RaccourciAccueil {
   libelle: string
   detail: string
   texte: string
+  module?: string // lot 19-6 : carte absente si le module est éteint
 }
 
 // Lot 14h : 4 cartes de l'accueil (titre + une ligne d'explication) ; textes
@@ -19,7 +20,7 @@ export interface RaccourciAccueil {
 export const RACCOURCIS_ACCUEIL: RaccourciAccueil[] = [
   { icone: 'verif', libelle: 'Chercher dans mes documents', detail: 'Trouver une réponse dans le corpus', texte: 'Cherche dans mes documents : ' },
   { icone: 'applis', libelle: 'Comparer des produits', detail: 'Prix, caractéristiques, photos', texte: 'Compare ces produits : ' },
-  { icone: 'tout', libelle: 'État de mon PC', detail: 'Disque, mémoire, services', texte: "Quel est l'état de mon PC ?" },
+  { icone: 'tout', libelle: 'État de mon PC', detail: 'Disque, mémoire, services', texte: "Quel est l'état de mon PC ?", module: 'monpc' },
   { icone: 'monde', libelle: 'Naviguer vers…', detail: 'Ouvrir une page avec le navigateur', texte: 'Naviguer vers ' },
 ]
 
@@ -30,9 +31,10 @@ export function salutation(heure: number, prenom: string): string {
   return p ? `${base}, ${p}` : base
 }
 
-export default function Accueil({ prenom, surRaccourci }: {
+export default function Accueil({ prenom, surRaccourci, modulesEteints = [] }: {
   prenom: string
   surRaccourci: (texte: string) => void
+  modulesEteints?: string[]
 }) {
   const heure = new Date().getHours()
   return (
@@ -40,7 +42,9 @@ export default function Accueil({ prenom, surRaccourci }: {
       <RobotAccueil />
       <h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>
       <div className="grille-cartes">
-        {RACCOURCIS_ACCUEIL.map((raccourci) => (
+        {RACCOURCIS_ACCUEIL.filter(
+          (r) => !r.module || !modulesEteints.includes(r.module),
+        ).map((raccourci) => (
           <button
             key={raccourci.libelle}
             type="button"

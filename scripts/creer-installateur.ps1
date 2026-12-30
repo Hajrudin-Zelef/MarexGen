@@ -5,11 +5,16 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\creer-installateur.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\creer-installateur.ps1 -SansConstruction
 #
-# Enchaine : construction (build-windows.ps1, sauf -SansConstruction),
-# dossier autonome (assembler-portable.ps1, controle du contenu inclus),
-# bootstrapper WebView2 officiel Microsoft (signature verifiee), nouveau
-# controle du contenu, puis Inno Setup. Affiche chemin, taille et
-# SHA-256 de l'installateur produit. Relancable.
+# Enchaine : liste des choix generee depuis modules.json (racine) et
+# tools\outils.json (lot 19-6, une seule liste pour l'installateur, le
+# Go, le pont et l'ecran), construction (build-windows.ps1, sauf
+# -SansConstruction), dossier autonome (assembler-portable.ps1,
+# controle du contenu inclus), bootstrapper WebView2 officiel
+# Microsoft (signature verifiee), nouveau controle du contenu, puis
+# Inno Setup. Chromium n'est plus colle dans l'installateur : il se
+# telecharge seulement si la personne le choisit. Affiche chemin,
+# taille (avant/apres si un ancien installateur etait la) et SHA-256
+# de l'installateur produit. Relancable.
 #
 # ASCII pur, comme les autres scripts (PowerShell 5.1 sans BOM).
 
@@ -77,14 +82,15 @@ function LancerScript {
 
 # Recontrole du contenu du paquet, avant Inno (meme liste que le controle
 # final d'assembler-portable.ps1 : aucune donnee personnelle ne part).
-# Hors modules tiers et hors Chromium pour data\, .git\, Docs Prive,
-# *.log et AGENTS.md, qui y ont des homonymes legitimes.
+# Hors modules tiers pour data\, .git\, Docs Prive, *.log et
+# AGENTS.md, qui y ont des homonymes legitimes. ms-playwright present
+# = refus (lot 19-6) : Chromium ne doit plus etre colle.
 function ControlePaquet {
     param([string]$Dossier, [string]$NomPython)
     $interditsPartout = @("coffre.enc", "parametres.json", "securite.json",
                           "prompt_systeme.txt", "memoire.txt",
                           "cle-licence.enc", "registre.enc", "licence.json")
-    $prefixesTiers = @("$NomPython\Lib\site-packages\", "ms-playwright\")
+    $prefixesTiers = @("$NomPython\Lib\site-packages\")
     $trouves = @()
     Get-ChildItem -Path $Dossier -Recurse -Force | ForEach-Object {
         $relatif = $_.FullName.Substring($Dossier.Length).TrimStart("\")
@@ -112,10 +118,14 @@ function ControlePaquet {
         $trouves | ForEach-Object { Write-Host "     - $_" -ForegroundColor Red }
         Echec "controle du paquet refuse avant Inno : $($trouves.Count) element(s) interdit(s) ci-dessus."
     }
+    if (Test-Path (Join-Path $Dossier "ms-playwright")) {
+        Echec "controle du paquet refuse avant Inno : ms-playwright dans le paquet. Chromium n'est plus colle dans l'installateur (lot 19-6)."
+    }
     foreach ($requis in @("MarexGen.exe", "MarexGen-Tools.exe", "VERSION",
-                         "composants-lourds.txt", "agent_chat.py", "navigateur.py",
+                         "composants-lourds.txt", "modules.json",
+                         "agent_chat.py", "navigateur.py",
                          "src\bridge.py", "src\cle_publique.txt", ".agent\skills",
-                         "$NomPython\python.exe", "ms-playwright")) {
+                         "$NomPython\python.exe")) {
         if (-not (Test-Path (Join-Path $Dossier $requis))) {
             Echec "controle du paquet refuse avant Inno : $requis manquant dans $Dossier."
         }
@@ -131,6 +141,153 @@ function SignatureMicrosoftValide {
     if ($signature.Status -ne "Valid") { return $false }
     if ($null -eq $signature.SignerCertificate) { return $false }
     return ($signature.SignerCertificate.Subject -like "*Microsoft Corporation*")
+}
+
+# -- liste des choix de l'installateur (lot 19-6) ----------------------------
+# Une seule liste : modules.json a la racine (fonctions + Chromium) et
+# tools\outils.json (applis externes). Ce script les lit et genere deux
+# fichiers que MarexGen.iss inclut, dans Installation\cache :
+#   choix-code.iss     les lignes de la page Choix (donnees Pascal) ;
+#   choix-fichiers.iss les icones .bmp en dontcopy (extraites a
+#                      l'execution, une par ligne et par echelle).
+# Rien n'est recopie a la main dans le .iss : changer modules.json ou
+# outils.json suffit, la fabrication suivante suit.
+
+function EchapperPascal {
+    param([string]$Texte)
+    return $Texte.Replace("'", "''")
+}
+
+# Place d'une ligne, en octets. modules.json et outils.json donnent un
+# nombre d'octets ; une chaine "180 Mo" / "1,2 Go" est aussi acceptee.
+function LirePlaceOctets {
+    param($Valeur, [string]$Id)
+    if ($null -eq $Valeur) {
+        Echec "place absente pour '$Id' dans la liste des choix."
+    }
+    if ($Valeur -is [string]) {
+        $texte = $Valeur.Trim().Replace(",", ".")
+        if ($texte -match "^([0-9]+(\.[0-9]+)?)\s*(o|ko|mo|go)?$") {
+            $nombre = [double]$Matches[1]
+            $unite = $Matches[3]
+            if ($unite -eq "ko") { return [int64]($nombre * 1024) }
+            if ($unite -eq "mo") { return [int64]($nombre * 1048576) }
+            if ($unite -eq "go") { return [int64]($nombre * 1073741824) }
+            return [int64]$nombre
+        }
+        Echec "place illisible pour '$Id' : '$Valeur' (nombre d'octets attendu)."
+    }
+    return [int64]$Valeur
+}
+
+# Place affichee a droite de la ligne : "inclus" si presque rien (les
+# fonctions sont dans l'exe), sinon Mo ou Go, virgule francaise.
+function FormaterPlace {
+    param([int64]$Octets)
+    if ($Octets -lt 524288) { return "inclus" }
+    if ($Octets -ge 1073741824) {
+        $go = [math]::Round($Octets / 1073741824, 1)
+        return (($go.ToString("0.0",
+            [System.Globalization.CultureInfo]::InvariantCulture)).Replace(".", ",") + " Go")
+    }
+    $mo = [math]::Round($Octets / 1048576)
+    if ($mo -lt 1) { $mo = 1 }
+    return "$mo Mo"
+}
+
+function GenererChoixInstallateur {
+    param([string]$RacineProjet, [string]$DossierCache)
+    $cheminModules = Join-Path $RacineProjet "modules.json"
+    if (-not (Test-Path $cheminModules)) {
+        Echec "modules.json absent a la racine : c'est la liste unique des modules (lot 19-6), l'installateur ne peut pas etre fabrique sans elle."
+    }
+    $cheminOutils = Join-Path $RacineProjet "tools\outils.json"
+    if (-not (Test-Path $cheminOutils)) {
+        Echec "tools\outils.json absent : liste des applis externes introuvable."
+    }
+    $dossierIcones = Join-Path $PSScriptRoot "installateur\icones"
+    $modules = (Get-Content -Raw -Encoding UTF8 $cheminModules |
+        ConvertFrom-Json).modules
+    $outils = (Get-Content -Raw -Encoding UTF8 $cheminOutils |
+        ConvertFrom-Json).outils
+    if (-not $modules) { Echec "modules.json illisible : cle 'modules' absente." }
+    if (-not $outils) { Echec "tools\outils.json illisible : cle 'outils' absente." }
+    $idsModules = @($modules | ForEach-Object { [string]$_.id })
+    foreach ($attendu in @("documents", "agenda", "actualites", "monpc", "chromium")) {
+        if ($idsModules -notcontains $attendu) {
+            Echec "modules.json incomplet : module '$attendu' absent (lot 19-6)."
+        }
+    }
+    # Lignes : fonctions d'abord (groupe 0), applis ensuite (groupe 1).
+    $lignes = @()
+    foreach ($module in @($modules)) {
+        $lignes += [ordered]@{
+            Id = [string]$module.id; Nom = [string]$module.nom
+            Phrase = [string]$module.phrase; Groupe = 0
+            Place = (LirePlaceOctets $module.place ([string]$module.id))
+            Defaut = $true
+        }
+    }
+    foreach ($outil in @($outils)) {
+        $lignes += [ordered]@{
+            Id = [string]$outil.id; Nom = [string]$outil.nom
+            Phrase = [string]$outil.usage; Groupe = 1
+            Place = (LirePlaceOctets $outil.place ([string]$outil.id))
+            Defaut = [bool]$outil.coche
+        }
+    }
+    foreach ($ligne in $lignes) {
+        if ($ligne.Id -notmatch "^[a-z0-9][a-z0-9-]*$") {
+            Echec "identifiant illisible dans la liste des choix : '$($ligne.Id)'."
+        }
+        if (($ligne.Nom -eq "") -or ($ligne.Phrase -eq "")) {
+            Echec "nom ou phrase absent pour '$($ligne.Id)' dans la liste des choix."
+        }
+        foreach ($taille in @(20, 25, 30, 40)) {
+            $icone = Join-Path $dossierIcones "$($ligne.Id)-$taille.bmp"
+            if (-not (Test-Path $icone)) {
+                Echec "icone absente pour la ligne '$($ligne.Id)' : $icone (relancez scripts\installateur\icones\generer-icones.py)."
+            }
+        }
+    }
+    $code = @()
+    $code += "// Genere par creer-installateur.ps1 depuis modules.json et"
+    $code += "// tools\outils.json (lot 19-6). Ne pas modifier a la main."
+    $code += "const"
+    $code += "  NbLignesChoix = $($lignes.Count);"
+    $code += ""
+    $code += "procedure RemplirLignesChoix();"
+    $code += "begin"
+    $code += "  SetArrayLength(LignesChoix, NbLignesChoix);"
+    for ($i = 0; $i -lt $lignes.Count; $i++) {
+        $ligne = $lignes[$i]
+        $defaut = "False"
+        if ($ligne.Defaut) { $defaut = "True" }
+        $code += "  LignesChoix[$i].Id := '$(EchapperPascal $ligne.Id)';"
+        $code += "  LignesChoix[$i].Nom := '$(EchapperPascal $ligne.Nom)';"
+        $code += "  LignesChoix[$i].Phrase := '$(EchapperPascal $ligne.Phrase)';"
+        $code += "  LignesChoix[$i].PlaceTexte := '$(FormaterPlace $ligne.Place)';"
+        $code += "  LignesChoix[$i].PlaceOctets := $($ligne.Place);"
+        $code += "  LignesChoix[$i].Groupe := $($ligne.Groupe);"
+        $code += "  LignesChoix[$i].DefautComplet := $defaut;"
+        $code += "  LignesChoix[$i].Icone := '$(EchapperPascal $ligne.Id)';"
+    }
+    $code += "end;"
+    $fichiers = @()
+    $fichiers += "; Genere par creer-installateur.ps1 (lot 19-6) : icones de la"
+    $fichiers += "; page Choix, extraites seulement a l'execution (dontcopy)."
+    foreach ($ligne in $lignes) {
+        foreach ($taille in @(20, 25, 30, 40)) {
+            $icone = Join-Path $dossierIcones "$($ligne.Id)-$taille.bmp"
+            $fichiers += "Source: `"$icone`"; DestDir: `"{tmp}`"; Flags: dontcopy"
+        }
+    }
+    # UTF-8 avec BOM : Inno Setup lit ainsi les accents.
+    Set-Content -Path (Join-Path $DossierCache "choix-code.iss") `
+        -Encoding utf8 -Value $code
+    Set-Content -Path (Join-Path $DossierCache "choix-fichiers.iss") `
+        -Encoding utf8 -Value $fichiers
+    Ok "Liste des choix generee : $($lignes.Count) lignes ($($idsModules.Count) modules, $(@($outils).Count) applis), icones verifiees."
 }
 
 # -- etape 0 : chemins -----------------------------------------------------------
@@ -149,7 +306,19 @@ $NomPython = "python-embarqu$([char]0xE9)"   # nom exact exige par win/main.go
 Etape "0/6 - Racine : $Racine"
 if (-not (Test-Path $Iss)) { Echec "scripts\installateur\MarexGen.iss absent." }
 if (-not (Test-Path $Icone)) { Echec "win\build\windows\icon.ico absent." }
+$Conditions = Join-Path $PSScriptRoot "installateur\conditions.txt"
+if (-not (Test-Path $Conditions)) {
+    Echec "scripts\installateur\conditions.txt absent : page Conditions impossible."
+}
 New-Item -ItemType Directory -Force -Path $Cache | Out-Null
+# Liste des choix tout de suite : si modules.json ou une icone manque,
+# on le sait avant la longue construction, pas apres.
+GenererChoixInstallateur $Racine $Cache
+$premiereLigne = (Get-Content -Encoding UTF8 $Conditions |
+    Where-Object { $_.Trim() -ne "" } | Select-Object -First 1)
+if ($premiereLigne -match "PROJET") {
+    Write-Host "   [attention] conditions.txt est encore marque PROJET : fabrication possible, mais publier.ps1 refusera de publier." -ForegroundColor Yellow
+}
 
 # -- etape 1 : construction --------------------------------------------------------
 if ($SansConstruction) {
@@ -242,13 +411,15 @@ if (-not $Iscc) {
 }
 Ok "ISCC : $Iscc"
 
-# Dossier leger : le portable sans Python embarque ni Chromium.
+# Dossier leger : le portable sans Python embarque. Chromium n'est
+# dans aucun des deux (lot 19-6) : le complet contient Python, le
+# leger ne contient que l'appli.
 $PortableLeger = Join-Path $Racine "MarexGen-portable-leger"
 if (-not $CompletSeul) {
     if (Test-Path $PortableLeger) { Remove-Item -Recurse -Force $PortableLeger }
     New-Item -ItemType Directory -Force -Path $PortableLeger | Out-Null
     Get-ChildItem $Portable -Force | Where-Object {
-        ($_.Name -ne $NomPython) -and ($_.Name -ne "ms-playwright")
+        $_.Name -ne $NomPython
     } | ForEach-Object { Copy-Item -Recurse -Force $_.FullName $PortableLeger }
     foreach ($requisLeger in @("MarexGen.exe", "MarexGen-Tools.exe", "VERSION",
                                "composants-lourds.txt", "src\bridge.py")) {
@@ -260,7 +431,7 @@ if (-not $CompletSeul) {
         (Test-Path (Join-Path $PortableLeger "ms-playwright"))) {
         Echec "dossier leger refuse : Python ou Chromium dedans."
     }
-    Ok "Dossier leger pret (sans Python ni Chromium)."
+    Ok "Dossier leger pret (sans Python, Chromium dans aucun des deux)."
 }
 
 # Une variante : ne reconstruit pas si rien n'a change (empreinte de
@@ -274,7 +445,9 @@ function FabriquerInstallateur {
         Measure-Object -Property Length -Sum).Sum
     $graine = "$VersionApp|$NomSortie|$tailleSource|" +
         (Get-FileHash (Join-Path $DossierSource "MarexGen.exe") -Algorithm SHA256).Hash +
-        (Get-FileHash $Iss -Algorithm SHA256).Hash
+        (Get-FileHash $Iss -Algorithm SHA256).Hash +
+        (Get-FileHash (Join-Path $Cache "choix-code.iss") -Algorithm SHA256).Hash +
+        (Get-FileHash $Conditions -Algorithm SHA256).Hash
     $shaGraine = [System.Security.Cryptography.SHA256]::Create()
     try {
         $empreinte = ([System.BitConverter]::ToString(
@@ -291,6 +464,7 @@ function FabriquerInstallateur {
         "/DSortie=$Installation",
         "/DIcone=$Icone",
         "/DTailleRequiseMo=$RequisMoVariante",
+        "/DTaillePaquetMo=$([int64][math]::Ceiling($tailleSource / 1048576))",
         "/DVersionApp=$VersionApp",
         "/DNomSortie=$NomSortie"
     )
@@ -307,6 +481,13 @@ function FabriquerInstallateur {
     Ok "$NomSortie.exe fabrique."
 }
 
+$taillesAvant = @{}
+foreach ($nomAvant in @("MarexGen-Installation", "MarexGen-Mise-a-jour")) {
+    $cheminAvant = Join-Path $Installation "$nomAvant.exe"
+    if (Test-Path $cheminAvant) {
+        $taillesAvant[$nomAvant] = (Get-Item $cheminAvant).Length
+    }
+}
 if (-not $LegerSeul) {
     FabriquerInstallateur "MarexGen-Installation" $Portable $RequisMo $false
 }
@@ -328,7 +509,13 @@ foreach ($nomResultat in @("MarexGen-Installation", "MarexGen-Mise-a-jour")) {
         Write-Host "Installateur pret : $cheminResultat" -ForegroundColor White
         Write-Host "  Version $VersionApp ; taille : $([math]::Round($fichierResultat.Length / 1048576, 1)) Mo ($($fichierResultat.Length) octets)"
         Write-Host "SHA256: $shaResultat"
+        if ($taillesAvant.ContainsKey($nomResultat)) {
+            $avantMo = [math]::Round($taillesAvant[$nomResultat] / 1048576, 1)
+            $apresMo = [math]::Round($fichierResultat.Length / 1048576, 1)
+            Write-Host "  Taille avant : $avantMo Mo ; apres : $apresMo Mo."
+        }
     }
 }
-Write-Host "  Complet : a donner tel quel (double-clic, Installer, Terminer)." -ForegroundColor White
+Write-Host "  Complet : a donner tel quel (Suivant jusqu'au bout, ou choix des fonctions et applis)." -ForegroundColor White
+Write-Host "  Chromium n'est dans aucun installateur : il se telecharge seulement si la personne le choisit." -ForegroundColor White
 Write-Host "  Leger : pour les mises a jour, publie par scripts\publier.ps1." -ForegroundColor White

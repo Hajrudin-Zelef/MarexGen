@@ -322,6 +322,7 @@ export const NAVIGATEURS: NavigateurInfo[] = [
 
 export type SectionParametres =
   | 'apparence'
+  | 'modules'
   | 'agent'
   | 'navigateur'
   | 'recherche'

@@ -30,6 +30,7 @@ import { app } from '../wails'
 import { Carte } from './Cartes'
 import { carteValide, decouperCartes, masquerLigneSources } from '../reponse'
 import { carteAideDe } from '../outils'
+import { carteModuleEteintDe } from '../modules'
 import { LECTURE_DIRECTE, texteALire, type EtatVoix } from '../voix'
 export { masquerLigneSources } from '../reponse'
 import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
@@ -297,6 +298,45 @@ function CarteAide({ source, surOuvrirSection }: {
   )
 }
 
+// Lot 19-6 : carte « module éteint » de SAM, même forme que la carte
+// outil-manquant. Le texte de SAM dit la phrase ; le bouton Allumer est
+// le clic de l'utilisateur (SAM n'allume rien lui-même).
+function CarteModuleEteint({ source }: { source: string }) {
+  const carte = carteModuleEteintDe(source)
+  const [etat, setEtat] = useState<'eteint' | 'encours' | 'allume' | 'erreur'>('eteint')
+  if (!carte) return null
+  const allumer = () => {
+    setEtat('encours')
+    void app
+      .ModuleDefinir(carte.module, true)
+      .then((r) => {
+        const module = r.modules.find((m) => m.id === carte.module)
+        setEtat(!r.erreur && module?.allume ? 'allume' : 'erreur')
+      })
+      .catch(() => setEtat('erreur'))
+  }
+  return (
+    <div className="carte carte-aide">
+      <div className="carte-titre">{carte.nom}</div>
+      <p>Le module {carte.nom} est éteint.</p>
+      {etat === 'allume' ? (
+        <p role="status">
+          {carte.module === 'chromium'
+            ? 'Chromium se télécharge : suis la barre dans Paramètres > Modules.'
+            : `Module ${carte.nom} allumé. Redemande-moi.`}
+        </p>
+      ) : (
+        <button type="button" disabled={etat === 'encours'} onClick={allumer}>
+          {etat === 'encours' ? 'J’allume…' : 'Allumer'}
+        </button>
+      )}
+      {etat === 'erreur' && (
+        <p role="alert">Je n'ai pas pu l'allumer. Essaie dans Paramètres &gt; Modules.</p>
+      )}
+    </div>
+  )
+}
+
 const SegmentsAssistant = memo(function SegmentsAssistant({
   contenu,
   masquerSources = false,
@@ -319,6 +359,8 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
           estCarteVoix(segment.contenu) ? null :
           carteAideDe(segment.contenu) ? (
             <CarteAide key={i} source={segment.contenu} surOuvrirSection={surOuvrirSection} />
+          ) : carteModuleEteintDe(segment.contenu) ? (
+            <CarteModuleEteint key={i} source={segment.contenu} />
           ) : numeroPropositionAgenda(segment.contenu) ? (
             <CarteAgenda key={i} source={segment.contenu} />
           ) : carteModifierFichierDe(segment.contenu) ? (

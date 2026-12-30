@@ -2,7 +2,16 @@
 // Sans fenêtre Wails (tests, navigateur), les appels renvoient un état vide
 // propre au lieu de planter.
 
-import type { Etape, LicenceOutil, Progression, Resultat, VueOutil } from './outils'
+import {
+  etatChoixVide,
+  type EtatChoix,
+  type Etape,
+  type LicenceOutil,
+  type Progression,
+  type Resultat,
+  type ResultatChoix,
+  type VueOutil,
+} from './outils'
 
 const ETAPES: Etape[] = ['telechargement', 'verification', 'installation', 'controle', 'pret', '']
 
@@ -32,6 +41,9 @@ interface Bindings {
   ConfirmerLiaison(id: string): Promise<void>
   Journal(): Promise<string[]>
   Licences(): Promise<LicenceOutil[]>
+  // Lot 19-6.
+  ApplisChoisies(): Promise<EtatChoix>
+  InstallerApplisChoisies(): Promise<ResultatChoix>
 }
 
 interface RuntimeWails {
@@ -127,6 +139,27 @@ export const pont = {
   },
   async licences(): Promise<LicenceOutil[]> {
     return (await bindings()?.Licences()) ?? []
+  },
+  // Lot 19-6 : applis choisies dans l'installateur. État relu dans
+  // le fichier de choix ; l'installation ne repose pas la question
+  // (déjà dit oui), et le Go refuse sans licence valable.
+  async applisChoisies(): Promise<EtatChoix> {
+    try {
+      return (await bindings()?.ApplisChoisies?.()) ?? etatChoixVide
+    } catch {
+      return etatChoixVide
+    }
+  },
+  async installerApplisChoisies(): Promise<ResultatChoix> {
+    return (
+      (await bindings()?.InstallerApplisChoisies?.()) ?? {
+        total: 0,
+        faites: 0,
+        restantes: [],
+        resultats: [],
+        message: '',
+      }
+    )
   },
   // Événement { id, pourcent, etape } ; pourcent -1 = inconnu.
   surProgression(rappel: (progression: Progression) => void): void {

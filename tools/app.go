@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"time"
 
@@ -58,6 +59,11 @@ func nouvelApp(catalogue []outils.Outil, paquets outils.SourcePaquets, journalIn
 	}
 	app.ajouterJournal("dossier des outils : " + app.service.Racine)
 	app.ajouterJournal("état partagé : " + app.service.EtatChemin)
+	if choix := app.service.EtatApplisChoisies(); choix.Present {
+		app.ajouterJournal("applis choisies : " +
+			strconv.Itoa(choix.Faites) + " sur " + strconv.Itoa(choix.Total) +
+			", " + strconv.Itoa(len(choix.Restantes)) + " à installer")
+	}
 	return app
 }
 
@@ -116,6 +122,24 @@ func (a *App) TelechargerInstaller(id, versionAffichee string, tailleAffichee in
 	a.travail.Lock()
 	defer a.travail.Unlock()
 	return a.service.TelechargerInstaller(id, versionAffichee, tailleAffichee)
+}
+
+// ApplisChoisies : où en sont les applis choisies dans
+// l'installateur (lot 19-6), relu dans le fichier de choix.
+func (a *App) ApplisChoisies() outils.EtatChoix {
+	return a.service.EtatApplisChoisies()
+}
+
+// InstallerApplisChoisies pose les applis choisies encore en
+// attente, sans reposer la question (déjà dit oui dans
+// l'installateur). L'écran l'appelle dès que la licence est valable,
+// et au clic « réessayer » ; sans licence, le Go refuse et rien ne
+// s'installe.
+func (a *App) InstallerApplisChoisies() outils.ResultatChoix {
+	a.preparerMAJ()
+	a.travail.Lock()
+	defer a.travail.Unlock()
+	return a.service.InstallerApplisChoisies()
 }
 
 // Supprimer enlève un outil installé par MarexGen-Tools (confirmation côté écran).

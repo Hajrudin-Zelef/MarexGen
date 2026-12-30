@@ -6,6 +6,7 @@ import {
   actionCarte,
   avecEchecs,
   detailsCarte,
+  doitLancerChoix,
   estPret,
   groupesOutils,
   libelleEtat,
@@ -15,7 +16,9 @@ import {
   messageVisible,
   remarqueVisible,
   tailleTelechargement,
+  titreChoix,
   toutInstaller,
+  type EtatChoix,
   type LicenceOutil,
   type Progression,
   type Resultat,
@@ -79,11 +82,19 @@ export default function App() {
   const [versionApp, setVersionApp] = useState('')
   const [confirmationTelechargement, setConfirmationTelechargement] =
     useState<ConfirmationTelechargement | null>(null)
+  // Lot 19-6 : applis choisies dans l'installateur, relues dans le
+  // fichier de choix (progression réelle du bandeau).
+  const [choix, setChoix] = useState<EtatChoix | null>(null)
+  const [choixEnCours, setChoixEnCours] = useState(false)
+  const [choixTente, setChoixTente] = useState(false)
+  const [choixMessage, setChoixMessage] = useState('')
   useEffect(() => {
     let vivant = true
     const lire = async () => {
       const v = await pont.licenceEtat()
       if (vivant) setLicence(v)
+      const c = await pont.applisChoisies()
+      if (vivant) setChoix(c)
     }
     void lire()
     const minuteur = window.setInterval(() => void lire(), 2000)
@@ -266,6 +277,63 @@ export default function App() {
       setLot(null)
     }
   }, [installer, ouvrirGuide])
+
+  // Lot 19-6 : les applis choisies s'installent sans reposer la
+  // question (déjà dit oui dans l'installateur). Un échec n'arrête
+  // pas les autres ; ce qui reste est « à installer », reprise au
+  // bouton du bandeau ou à la prochaine ouverture.
+  const lancerChoix = useCallback(async () => {
+    setChoixTente(true)
+    setChoixEnCours(true)
+    setChoixMessage('')
+    const restantes = choix?.restantes ?? []
+    setEnCours((c) => {
+      const copie = { ...c }
+      restantes.forEach((id) => {
+        copie[id] = true
+      })
+      return copie
+    })
+    try {
+      const bilan = await pont.installerApplisChoisies()
+      setChoix({
+        present: bilan.total > 0,
+        total: bilan.total,
+        faites: bilan.faites,
+        restantes: bilan.restantes,
+      })
+      setChoixMessage(bilan.message)
+      bilan.resultats.forEach((resultat) => {
+        if (resultat.etat === 'probleme') {
+          setEchecs((e) => ({ ...e, [resultat.id]: resultat.message }))
+        } else if (resultat.message) {
+          setMessages((m) => ({ ...m, [resultat.id]: resultat.message }))
+        }
+        ouvrirGuide(resultat)
+      })
+      await rafraichir()
+    } finally {
+      setEnCours((c) => {
+        const copie = { ...c }
+        restantes.forEach((id) => {
+          copie[id] = false
+        })
+        return copie
+      })
+      setChoixEnCours(false)
+    }
+  }, [choix, ouvrirGuide, rafraichir])
+
+  // Après la licence seulement : dès qu'elle est valable et qu'il
+  // reste des applis choisies, un passage part tout seul.
+  useEffect(() => {
+    if (
+      choix &&
+      doitLancerChoix(licence?.etat === 'valable', choix, choixTente, choixEnCours)
+    ) {
+      void lancerChoix()
+    }
+  }, [licence, choix, choixTente, choixEnCours, lancerChoix])
 
   const toutMettreAJour = useCallback(async () => {
     // Un par un, dans l'ordre ; un échec n'arrête pas les autres.
@@ -469,10 +537,11 @@ export default function App() {
           <>
             <p className="outils-intro monpc-sous-titre">
               Ces petits programmes aident MarexGen au quotidien&nbsp;: écouter ta
-              voix, lire tes vidéos, agir dans ton navigateur. Au démarrage, je
-              regarde en silence si des mises à jour existent&nbsp;: rien ne se
-              télécharge ni ne s'installe sans ton clic. Internet sert aussi à
-              la voix de Hex et à l'extension de Browse.
+              voix, lire tes vidéos, agir dans ton navigateur. Les applis que tu
+              as choisies à l'installation se posent toutes seules dès que ta
+              licence est là&nbsp;; le reste attend ton clic. Au démarrage, je
+              regarde aussi en silence si des mises à jour existent. Internet
+              sert aussi à la voix de Hex et à l'extension de Browse.
             </p>
 
             {licenceBloque && licence && (
@@ -529,6 +598,38 @@ export default function App() {
                 setProblemesFermes((f) => new Set([...f, ...guide.problemes.map((p) => p.id)]))
               }
             />
+
+            {choix && choix.present && choix.total > 0 &&
+              (choix.restantes.length > 0 || choixEnCours) && (
+                <div className="monpc-carte monpc-bandeau outils-bandeau monpc-lueur" role="status">
+                  <div className="ligne">
+                    <span className="phrase">{titreChoix(choix)}</span>
+                    {choix.restantes.length > 0 && !choixEnCours && choixTente &&
+                      !licenceBloque && (
+                        <span className="monpc-actions">
+                          <button
+                            className="monpc-b monpc-fort"
+                            onClick={() => void lancerChoix()}
+                          >
+                            Installer les applis restantes
+                          </button>
+                        </span>
+                      )}
+                  </div>
+                  <Barre
+                    pourcent={Math.round((choix.faites / choix.total) * 100)}
+                    libelle="Applis choisies installées"
+                  />
+                  <p className="message">
+                    {choixEnCours
+                      ? 'Je pose les applis que tu as choisies à l’installation, sans te reposer la question.'
+                      : choixMessage ||
+                        (licenceBloque
+                          ? 'Elles s’installeront dès que ta licence sera là.'
+                          : 'Elles restent à installer. Sans internet, MarexGen marche quand même ; clique pour réessayer.')}
+                  </p>
+                </div>
+              )}
 
             {generale && (
               <div className="monpc-carte monpc-bandeau outils-bandeau monpc-lueur" role="status">
