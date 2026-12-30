@@ -364,25 +364,87 @@ func ecrireAtomiqueLicence(chemin string, contenu []byte) error {
 	return os.Rename(tmp, chemin)
 }
 
+// Un saut en avant de plus de sautSuspect n'est retenu que si l'horloge
+// le confirme encore attenteSaut plus tard : une date fausse un soir,
+// puis corrigée, ne bloque pas la licence.
+const (
+	sautSuspect = 7 * 24 * time.Hour
+	attenteSaut = 3 * 24 * time.Hour
+	oubliSaut   = 60 * 24 * time.Hour
+)
+
+// lireDatesVues : date retenue, puis saut en attente (2e ligne, facultative).
+func (a *App) lireDatesVues() (recente, attente time.Time) {
+	brut, err := os.ReadFile(a.licenceDateChemin)
+	if err != nil || len(brut) == 0 {
+		return
+	}
+	clair, err := dechiffrerDPAPI(brut)
+	if err != nil {
+		return
+	}
+	lignes := strings.Fields(string(clair))
+	if len(lignes) > 0 {
+		recente, _ = time.Parse(time.RFC3339, lignes[0])
+	}
+	if len(lignes) > 1 {
+		attente, _ = time.Parse(time.RFC3339, lignes[1])
+	}
+	return
+}
+
+func (a *App) ecrireDatesVues(recente, attente time.Time) {
+	texte := recente.Format(time.RFC3339)
+	if !attente.IsZero() {
+		texte += "\n" + attente.Format(time.RFC3339)
+	}
+	if chiffre, err := chiffrerDPAPI([]byte(texte)); err == nil {
+		_ = ecrireAtomiqueLicence(a.licenceDateChemin, chiffre)
+	}
+}
+
 // dateRecenteVue : date la plus récente déjà vue, protégée par DPAPI.
 // Met à jour si l'horloge a avancé (au plus une écriture par heure).
+// Zéro : rien de confirmé, donc rien à comparer.
 func (a *App) dateRecenteVue(maintenant time.Time) time.Time {
-	var recente time.Time
-	if brut, err := os.ReadFile(a.licenceDateChemin); err == nil && len(brut) > 0 {
-		if clair, err := dechiffrerDPAPI(brut); err == nil {
-			recente, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(clair)))
+	recente, attente := a.lireDatesVues()
+	avance := maintenant.Sub(recente)
+	if recente.IsZero() || avance > sautSuspect {
+		depuis := maintenant.Sub(attente)
+		switch {
+		case attente.IsZero() || depuis < 0 || depuis > oubliSaut:
+			a.ecrireDatesVues(recente, maintenant)
+		case depuis >= attenteSaut:
+			a.ecrireDatesVues(maintenant, time.Time{})
+			return maintenant
 		}
+		return recente
 	}
-	if maintenant.After(recente) && maintenant.Sub(recente) > time.Hour {
-		if chiffre, err := chiffrerDPAPI(
-			[]byte(maintenant.Format(time.RFC3339))); err == nil {
-			_ = ecrireAtomiqueLicence(a.licenceDateChemin, chiffre)
-		}
-		if recente.IsZero() {
-			return time.Time{} // première vue : rien à comparer
-		}
+	if avance > time.Hour {
+		a.ecrireDatesVues(maintenant, time.Time{})
 	}
 	return recente
+}
+
+// licenceProuveDate : une licence signée ces jours-ci, plus neuve que celle
+// déjà rangée, prouve que l'horloge est bonne et que la date retenue est
+// fausse. Recoller une ancienne licence ne prouve rien.
+func (a *App) licenceProuveDate(nouveau VerdictLicence, numero string,
+	maintenant time.Time) bool {
+	creation, err := time.Parse("2006-01-02", nouveau.Creation)
+	if err != nil {
+		return false
+	}
+	if age := maintenant.Sub(creation); age < -24*time.Hour || age > 72*time.Hour {
+		return false
+	}
+	fichier, present, lisible := a.lireFichierLicence()
+	if !present || !lisible {
+		return true
+	}
+	ancien := analyserLicence(fichier.Licence, a.licencePublique(), numero,
+		maintenant, time.Time{})
+	return nouveau.Creation > ancien.Creation
 }
 
 // verdictLicenceActuel : relu à chaque fois, jamais mis en cache —
@@ -442,6 +504,11 @@ func (a *App) LicenceActiver(texte string) VerdictLicence {
 	}
 	nouveau := analyserLicence(texte, a.licencePublique(), numero,
 		maintenant, a.dateRecenteVue(maintenant))
+	if nouveau.Etat == "date_fausse" && a.licenceProuveDate(nouveau, numero, maintenant) {
+		a.ecrireDatesVues(maintenant, time.Time{})
+		nouveau = analyserLicence(texte, a.licencePublique(), numero,
+			maintenant, maintenant)
+	}
 	nouveau.NumeroPC, nouveau.Vendeur = numero, a.vendeurVisible()
 	if nouveau.Etat != "valable" {
 		return nouveau

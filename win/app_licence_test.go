@@ -251,3 +251,51 @@ func TestActiverRemplacementEtAvertissement(t *testing.T) {
 		t.Errorf("fichier modifié accepté : %+v", v)
 	}
 }
+
+func TestLicenceHorlogeAvancee(t *testing.T) {
+	publique, privee, _ := ed25519.GenerateKey(nil)
+	jour := 24 * time.Hour
+	debut := time.Date(2027, 1, 15, 12, 0, 0, 0, time.UTC)
+	heure := debut
+	app := appLicenceTest(t, publique, debut)
+	app.licenceMaintenantFn = func() time.Time { return heure }
+	texte := creerLicenceTest(t, privee, numeroTest, "annuelle", debut,
+		debut.AddDate(0, 0, 365))
+	etat := func(quand time.Time, attendu string) {
+		t.Helper()
+		heure = quand
+		if v := app.verdictLicenceActuel(); v.Etat != attendu {
+			t.Fatalf("%s : %q, attendu %q", quand.Format(time.RFC3339), v.Etat, attendu)
+		}
+	}
+	if v := app.LicenceActiver(texte); v.Etat != "valable" {
+		t.Fatalf("activation : %+v", v)
+	}
+	for i := 0; i <= 5; i++ {
+		etat(debut.Add(time.Duration(i)*jour), "valable")
+	}
+	// Horloge fausse un soir, puis corrigée : rien ne bloque.
+	etat(time.Date(2099, 1, 1, 12, 0, 0, 0, time.UTC), "finie")
+	etat(debut.Add(6*jour), "valable")
+	// Vrai recul : toujours bloqué.
+	etat(debut.Add(2*jour), "date_fausse")
+	// PC éteint 40 jours : la vraie date est retenue après confirmation.
+	etat(debut.Add(46*jour), "valable")
+	etat(debut.Add(49*jour), "valable")
+	etat(debut.Add(20*jour), "date_fausse")
+	// Horloge fausse plusieurs jours : bloqué, la même licence ne débloque
+	// pas, une licence neuve oui.
+	faux := time.Date(2099, 1, 1, 12, 0, 0, 0, time.UTC)
+	etat(faux, "finie")
+	etat(faux.Add(3*jour), "finie")
+	etat(debut.Add(50*jour), "date_fausse")
+	if v := app.LicenceActiver(texte); v.Etat != "date_fausse" {
+		t.Fatalf("même licence : %+v", v)
+	}
+	neuve := creerLicenceTest(t, privee, numeroTest, "annuelle", heure,
+		heure.AddDate(0, 0, 365))
+	if v := app.LicenceActiver(neuve); v.Etat != "valable" {
+		t.Fatalf("licence neuve : %+v", v)
+	}
+	etat(debut.Add(51*jour), "valable")
+}
