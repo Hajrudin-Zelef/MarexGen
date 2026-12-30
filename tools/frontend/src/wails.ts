@@ -4,7 +4,7 @@
 
 import type { Etape, LicenceOutil, Progression, Resultat, VueOutil } from './outils'
 
-const ETAPES: Etape[] = ['verification', 'installation', 'controle', 'pret', '']
+const ETAPES: Etape[] = ['telechargement', 'verification', 'installation', 'controle', 'pret', '']
 
 // Lot 19-3 : même licence que MarexGen.
 export interface VerdictLicence {
@@ -21,6 +21,10 @@ interface Bindings {
   LicenceActiver(texte: string): Promise<VerdictLicence>
   Outils(): Promise<VueOutil[]>
   Installer(id: string): Promise<Resultat>
+  // Lot 19-4.
+  VersionApp(): Promise<string>
+  VerifierMisesAJour(): Promise<boolean>
+  TelechargerInstaller(id: string, version: string, taille: number): Promise<Resultat>
   RelierBrowse(): Promise<boolean>
   Supprimer(id: string): Promise<Resultat>
   UtiliserMaCopie(id: string): Promise<Resultat>
@@ -81,6 +85,27 @@ export const pont = {
   },
   async installer(id: string): Promise<Resultat> {
     return (await bindings()?.Installer(id)) ?? resultatVide(id)
+  },
+  // Lot 19-4 : version affichée, vérification silencieuse à
+  // l'ouverture (pas d'internet : false, silence), téléchargement
+  // d'un paquet absent ou d'une mise à jour. version/taille sont ce
+  // que la carte montrait au clic.
+  async versionApp(): Promise<string> {
+    try {
+      return (await bindings()?.VersionApp?.()) ?? ''
+    } catch {
+      return ''
+    }
+  },
+  async verifierMisesAJour(): Promise<boolean> {
+    try {
+      return (await bindings()?.VerifierMisesAJour?.()) ?? false
+    } catch {
+      return false
+    }
+  },
+  async telechargerInstaller(id: string, version: string, taille: number): Promise<Resultat> {
+    return (await bindings()?.TelechargerInstaller?.(id, version, taille)) ?? resultatVide(id)
   },
   async supprimer(id: string): Promise<Resultat> {
     return (await bindings()?.Supprimer(id)) ?? resultatVide(id)

@@ -257,12 +257,14 @@ def test_images_une_execution_et_echec(monkeypatch, capsys):
     appels = []
 
     class R:
-        stdout = 'bruit\n{"A": "https://a.com/i.jpg", "B": "http://b.com/i.jpg"}\n'
-    monkeypatch.setattr(images.subprocess, "run", lambda *a, **k: appels.append(a) or R)
+        stdout = b'bruit\n{"A": "https://a.com/i.jpg", "B": "http://b.com/i.jpg"}\n'
+    # Lot 19-4 : browse lancé par browse_appel (fichier provisoire).
+    monkeypatch.setattr(images.browse_appel, "lancer",
+                        lambda *a, **k: appels.append(a) or R)
     images.main([json.dumps([{"nom": n, "url_fiche": ""} for n in "ABC"])])
     assert len(appels) == 1
     assert capsys.readouterr().out == "A → https://a.com/i.jpg\nB → (aucune)\nC → (aucune)\n"
-    monkeypatch.setattr(images.subprocess, "run", lambda *a, **k: 1 / 0)
+    monkeypatch.setattr(images.browse_appel, "lancer", lambda *a, **k: 1 / 0)
     images.main([json.dumps([{"nom": "A"}])])
     assert capsys.readouterr().out == "A → (aucune)\n"
     assert images.main(["[]"]) == 0 and images.main([]) == 0

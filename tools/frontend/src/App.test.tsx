@@ -25,6 +25,9 @@ function poserPont(vues: VueOutil[], surcharges: Record<string, unknown> = {}) {
       numero_pc: 'GD6K-H9MC-TM5B-D5ZA', peut_travailler: true,
     })),
     Installer: vi.fn(async (id: string) => ({ id, ok: true, etat: 'pret', message: 'Prêt.' })),
+    VersionApp: vi.fn(async () => '1.0.0'),
+    VerifierMisesAJour: vi.fn(async () => true),
+    TelechargerInstaller: vi.fn(async (id: string) => ({ id, ok: true, etat: 'pret', message: 'Prêt.' })),
     RelierBrowse: vi.fn(async () => true),
     Supprimer: vi.fn(async (id: string) => ({ id, ok: true, etat: 'non-installe', message: 'Supprimé.' })),
     UtiliserMaCopie: vi.fn(async (id: string) => ({ id, ok: true, etat: 'copie', message: 'Noté.' })),
@@ -116,8 +119,16 @@ describe('licence (lot 19-3)', () => {
         peut_travailler: false,
       })),
     })
-    render(<App />)
-    expect(await screen.findByText(/Active d'abord MarexGen/)).toBeTruthy()
+    const { container } = render(<App />)
+    // Défaut 3 (lot 19-4) : la phrase une seule fois, dans la bulle du
+    // robot (mots en spans, d'où le texte complet), et pas de bouton
+    // Fermer dans cette bulle.
+    await waitFor(() =>
+      expect(container.textContent).toContain("Active d'abord MarexGen"),
+    )
+    const occurrences = (container.textContent ?? '').split("Active d'abord MarexGen").length - 1
+    expect(occurrences).toBe(1)
+    expect(screen.queryByRole('button', { name: 'Fermer' })).toBeNull()
     expect(screen.getByText('GD6K-H9MC-TM5B-D5ZA')).toBeTruthy()
     expect(screen.getByLabelText('Ta licence')).toBeTruthy()
     const installer = screen.getByRole('button', { name: 'Installer' })
@@ -134,9 +145,78 @@ describe('licence (lot 19-3)', () => {
         numero_pc: 'GD6K-H9MC-TM5B-D5ZA', peut_travailler: false,
       })),
     })
-    render(<App />)
-    expect((await screen.findAllByText(/finie depuis/)).length).toBeGreaterThan(0)
+    const { container } = render(<App />)
+    // Message une seule fois, dans la bulle du robot (défaut 3).
+    await waitFor(() => expect(container.textContent).toContain('finie depuis'))
+    expect((container.textContent ?? '').split('finie depuis').length - 1).toBe(1)
+    expect(screen.queryByRole('button', { name: 'Fermer' })).toBeNull()
     expect((screen.getByRole('button', { name: 'Installer' }) as HTMLButtonElement).disabled).toBe(true)
     expect((screen.getByRole('button', { name: 'Supprimer' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+})
+
+describe('téléchargement et mises à jour (lot 19-4)', () => {
+  it('paquet absent : Télécharger et installer avec la taille, version affichée', async () => {
+    const app = poserPont([
+      vue({
+        paquetPresent: false, distantVersion: '3.0.25', distantTaille: 147_000_000,
+      }),
+    ])
+    render(<App />)
+    const bouton = await screen.findByRole('button', {
+      name: 'Télécharger et installer (147 Mo)',
+    })
+    expect(screen.getByText('Version 3.0.25 à télécharger.')).toBeTruthy()
+    expect(await screen.findByText('MarexGen-Tools 1.0.0')).toBeTruthy()
+    fireEvent.click(bouton)
+    await waitFor(() =>
+      expect(app.TelechargerInstaller).toHaveBeenCalledWith('vlc', '3.0.25', 147_000_000),
+    )
+    expect(app.Installer).not.toHaveBeenCalled()
+  })
+
+  it('taille pas encore connue : confirmation avec la taille avant de télécharger', async () => {
+    const telecharger = vi.fn(async (id: string, version: string, _taille: number) =>
+      version === ''
+        ? { id, ok: false, etat: 'a-confirmer', message: '', version: '3.0.25', taille: 147_000_000 }
+        : { id, ok: true, etat: 'pret', message: 'VLC est prêt.' },
+    )
+    poserPont([vue({ paquetPresent: false })], { TelechargerInstaller: telecharger })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Télécharger et installer' }))
+    expect(await screen.findByText(/Télécharger et installer VLC 3\.0\.25 \(147 Mo\)/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Oui, télécharger' }))
+    await waitFor(() =>
+      expect(telecharger).toHaveBeenLastCalledWith('vlc', '3.0.25', 147_000_000),
+    )
+  })
+
+  it('mise à jour sur la carte et Tout mettre à jour ; Hex sans bouton', async () => {
+    const app = poserPont([
+      vue({
+        etat: 'pret', origine: 'tools', versionInstallee: '3.0.24',
+        majVersion: '3.0.25', majTaille: 147_000_000, supprimable: true,
+        dossier: 'C:\\Outils\\vlc',
+      }),
+      vue({
+        id: 'hex', nom: 'Hex', etat: 'pret', autoMaj: true, origine: 'tools',
+        versionInstallee: '3.9.1', distantVersion: '4.0.0', distantTaille: 30_000_000,
+      }),
+      vue({
+        id: 'browse', nom: 'Browse', etat: 'pret', autoMaj: true, origine: 'tools',
+        versionInstallee: '0.5.2', distantVersion: '0.6.0', distantTaille: 5_000_000,
+      }),
+    ])
+    render(<App />)
+    expect(await screen.findByText(/Version 3\.0\.25 prête à installer \(147 Mo\)/)).toBeTruthy()
+    expect(screen.getByText('Hex se met à jour tout seul.')).toBeTruthy()
+    expect(screen.getByText('Browse se met à jour tout seul.')).toBeTruthy()
+    // Un seul bouton Mettre à jour (VLC), aucun pour Hex/Browse.
+    expect(screen.getAllByRole('button', { name: 'Mettre à jour' })).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Tout mettre à jour' }))
+    await waitFor(() =>
+      expect(app.TelechargerInstaller).toHaveBeenCalledWith('vlc', '3.0.25', 147_000_000),
+    )
+    expect(app.TelechargerInstaller).toHaveBeenCalledTimes(1)
   })
 })

@@ -24,7 +24,8 @@
 # ErrorActionPreference=Stop, elle arreterait PowerShell 5.1.
 
 param(
-    [string[]]$Sans = @()
+    [string[]]$Sans = @(),
+    [switch]$LegerSeul
 )
 
 $ErrorActionPreference = "Stop"
@@ -101,6 +102,8 @@ function TailleLisible {
 # -- etape 0 : chemins ---------------------------------------------------------
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 VerifierClePubliqueLicence $Racine
+. (Join-Path $PSScriptRoot "commun-version.ps1")
+$VersionApp = LireVersionMarexGen $Racine
 $DossierTools = Join-Path $Racine "tools"
 $CheminCatalogue = Join-Path $DossierTools "outils.json"
 $DossierInstallation = Join-Path $Racine "Installation"
@@ -132,7 +135,7 @@ foreach ($outilCatalogue in $listeOutils) {
         $outilsRetenus += $outilCatalogue
     }
 }
-if ($outilsRetenus.Count -eq 0) { Echec "Aucun outil retenu : verifiez l'option -Sans." }
+if (($outilsRetenus.Count -eq 0) -and (-not $LegerSeul)) { Echec "Aucun outil retenu : verifiez l'option -Sans." }
 
 # -- etape 1 : Go present ? ----------------------------------------------------
 Etape "1/6 - Verification de Go"
@@ -143,6 +146,9 @@ $versionGo = go version
 if ($LASTEXITCODE -ne 0) { Echec "Go est present mais 'go version' a echoue." }
 Ok "$versionGo"
 
+# -LegerSeul (lot 19-4) : appli sans paquets seulement, aucun
+# telechargement. Posee par les installateurs dans le dossier appli.
+if (-not $LegerSeul) {
 # -- etape 2 : petit programme de paquets --------------------------------------
 Etape "2/6 - Construction du programme de paquets (tools\cmd\paquets)"
 $exePaquets = Join-Path $DossierInstallation "paquets.exe"
@@ -195,6 +201,8 @@ foreach ($outil in $outilsRetenus) {
     $argumentsPaquets += ("{0}={1}" -f $outil.id, $fichierPaquet)
 }
 
+} # fin -not $LegerSeul (etapes paquets)
+
 # -- etape 4 : ecran (frontend) ------------------------------------------------
 Etape "4/6 - Ecran (tools\frontend : npm ci + npm run build)"
 if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
@@ -219,7 +227,7 @@ try {
     New-Item -ItemType Directory -Path $dossierIcone -Force | Out-Null
     Copy-Item (Join-Path $Racine "win\build\windows\icon.ico") (Join-Path $dossierIcone "icon.ico") -Force
     if (Get-Command wails -ErrorAction SilentlyContinue) {
-        Exec "wails build" { wails build -s -m -skipbindings }
+        Exec "wails build" { wails build -s -m -skipbindings -ldflags "-X main.versionApp=$VersionApp" }
         $exeWails = Join-Path $DossierTools "build\bin\MarexGen-Tools.exe"
         if (-not (Test-Path $exeWails)) {
             Echec "wails build termine mais $exeWails est introuvable."
@@ -228,13 +236,23 @@ try {
     } else {
         Write-Host "   CLI Wails absente : go build avec les tags desktop,production (meme resultat)."
         Exec "go build appli" {
-            go build -tags "desktop,production" -ldflags "-s -w -H windowsgui" -o $exeSansPaquets .
+            go build -tags "desktop,production" -ldflags "-s -w -H windowsgui -X main.versionApp=$VersionApp" -o $exeSansPaquets .
         }
     }
 } finally {
     Pop-Location
 }
 Ok "Appli sans paquets : $exeSansPaquets ($(TailleLisible (Get-Item $exeSansPaquets).Length))"
+
+if ($LegerSeul) {
+    $exeLeger = Join-Path $DossierInstallation "MarexGen-Tools-leger.exe"
+    Copy-Item $exeSansPaquets $exeLeger -Force
+    Write-Host ""
+    Write-Host "Tools leger pret : $exeLeger" -ForegroundColor Green
+    Write-Host "  Taille : $(TailleLisible (Get-Item $exeLeger).Length) ; version $VersionApp."
+    Write-Host "  Sans paquets : les outils se telechargent un par un, avec accord."
+    exit 0
+}
 
 # -- etape 6 : collage des paquets + verification ------------------------------
 Etape "6/6 - Collage des paquets a la fin de l'exe"

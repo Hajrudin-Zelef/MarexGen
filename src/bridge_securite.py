@@ -244,7 +244,44 @@ FICHIERS_PROTEGES = ("coffre.enc", "securite.json", "prompt_systeme.txt", ".env"
                      "licence_vendeur",
                      "import licence", "from licence",
                      "licence.py", "creer_licence", "ecrire_licence",
-                     "dechiffrer_cle_vendeur", "mgx1-")
+                     "dechiffrer_cle_vendeur", "mgx1-",
+                     # Lot 19-4 : mises à jour. SAM ne peut ni publier,
+                     # ni signer, ni lancer ou fabriquer une mise à
+                     # jour, ni modifier la version ou l'état, même en
+                     # Godmode : script de publication, fichiers signés,
+                     # installateurs, état, ancienne version gardée et
+                     # préfixe de signature protégés, comme la licence
+                     # (la clé secrète l'est déjà ci-dessus). Noms de
+                     # fichiers et de commandes seulement : la phrase
+                     # « mise à jour » (devis, rapports) n'est jamais
+                     # visée ; le fichier VERSION l'est par _RE_MAJ.
+                     "publier.ps1", "scripts/publier", "scripts\\publier",
+                     "mise-a-jour.json", "mise-a-jour.sig",
+                     "mise_a_jour.json", "mise_a_jour.sig",
+                     "mise-a-jour-etat", "etat-mise-a-jour",
+                     "mise_a_jour_etat", "etat_mise_a_jour",
+                     "marexgen-mise-a-jour", "marexgen_mise_a_jour",
+                     "marexgen-installation", "marexgen_installation",
+                     "marexgen-maj-v1", "marexgen_maj_v1",
+                     "signer-mise-a-jour", "signer_mise_a_jour",
+                     "publier-mise-a-jour", "publier_mise_a_jour",
+                     # Option interne de l'ancien exe qui applique la
+                     # mise à jour, marqueur de santé, dossier provisoire
+                     # et empreinte des composants lourds.
+                     "appliquer-maj", "appliquer_maj", "reprendre-maj",
+                     "maj-saine",
+                     ".tmp-maj", "composants-lourds")
+# Lot 19-4 : formes que les noms exacts ci-dessus ne couvrent pas. Toujours
+# un fichier ou une commande de MarexGen : une colonne « Version » dans un
+# tableau, ou l'adresse d'une page web « /mise-a-jour/ », doivent passer.
+_RE_MAJ = re.compile(
+    r"mise[-_]a[-_]jour(?:[-_][\w-]+)?\.(?:json|sig|exe|ps1|tmp|part)\b"
+    r"|marexgen[^\n'\"]{0,80}[/\\]+version(?:[-_]precedente)?(?![\w.-])"
+    r"|\bgh\s+release\s+(?:create|upload|edit|delete)\b"
+    r"|(?:open|path|copy|move|remove|unlink)\(\s*r?['\"]version['\"]"
+    r"|\bset-content\s+(?:-path\s+)?['\"]?version\b(?![.\w-])"
+    r"|(?:applique|reprendre)r?[-_]maj\b",
+    re.IGNORECASE)
 # Valeurs exactes de secrets connus (clé de recherche web, lot 13).
 SECRETS_CONNUS = []
 
@@ -257,6 +294,8 @@ def enregistrer_secret_connu(valeur):
 def code_touche_fichier_protege(code):
     bas = code.lower()
     if any(nom in bas for nom in FICHIERS_PROTEGES):
+        return True
+    if _RE_MAJ.search(bas):
         return True
     if re.search(r"os\.environ\s*(?:\)|$|\n|;)", bas) or "dict(os.environ" in bas \
             or "os.environ.items" in bas or re.search(r"(?m)^\s*set\s*$", bas):

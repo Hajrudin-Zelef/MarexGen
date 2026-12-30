@@ -13,6 +13,8 @@
 // la valeur de retour (idem mémoire/contexte/compact/set_model/send).
 import { useLayoutEffect, useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { app, souscrire } from './wails'
+import type { EtatMiseAJour } from './wails'
+import { ETAT_MAJ_VIDE, formaterTailleMAJ, lireEtatMAJ } from './mise-a-jour'
 import type { SessionInfo } from './wails'
 import type { Parametres as Reglages } from './parametres'
 import {
@@ -173,6 +175,30 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
+  // Lot 19-4 : mise à jour — état tenu par Go (pastille, bandeau,
+  // message « MarexGen est à jour » une fois). Aucun clic = rien.
+  const [etatMaj, setEtatMaj] = useState<EtatMiseAJour>(ETAT_MAJ_VIDE)
+  useEffect(() => {
+    let vivant = true
+    const relire = () => void lireEtatMAJ().then((e) => {
+      if (vivant) setEtatMaj(e)
+    })
+    relire()
+    let desabonner: (() => void) | undefined
+    try {
+      desabonner = souscrire('maj:etat', (d: EtatMiseAJour) => {
+        if (vivant && d) setEtatMaj({ ...ETAT_MAJ_VIDE, ...d })
+      })
+    } catch {
+      desabonner = undefined // hors WebView2 (tests)
+    }
+    const minuteur = window.setInterval(relire, 60_000)
+    return () => {
+      vivant = false
+      desabonner?.()
+      window.clearInterval(minuteur)
+    }
+  }, [])
   const [ouvrirLiensSignal, setOuvrirLiensSignal] = useState(0)
   // Lot 14c : navigateur en direct — état éphémère du tour, jamais dans le
   // scrollback, la session ni le transcript rechargé.
@@ -2709,6 +2735,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             : actuEtat.nouveautes}
           attenteReponse={pagePleine &&
             (autorisation !== null || suiteProposee || godmodeAttente)}
+          majPrete={etatMaj.pastille}
         />
       )}
       {sidebarCachee && !compact && (
@@ -2734,6 +2761,85 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           aria-hidden={pagePleine || undefined}
         >
         <Fond />
+        {etatMaj.message_a_jour && (
+          <div className="bandeau-maj" role="status">
+            <span className="bandeau-maj-texte">
+              {etatMaj.message_a_jour}
+              {(etatMaj.nouveautes_montrees ?? []).length > 0 &&
+                ` Nouveautés : ${(etatMaj.nouveautes_montrees ?? []).join(' ')}`}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof app.MiseAJourNouveautesVues === 'function') {
+                  void app.MiseAJourNouveautesVues().then(setEtatMaj)
+                }
+              }}
+            >
+              Fermer
+            </button>
+          </div>
+        )}
+        {etatMaj.bandeau && (
+          <div className="bandeau-maj" role="status">
+            <span className="bandeau-maj-texte">
+              Une mise à jour est prête
+              {etatMaj.taille > 0 ? ` (${formaterTailleMAJ(etatMaj.taille)})` : ''}
+              {etatMaj.telechargement
+                ? ` — téléchargement ${formaterTailleMAJ(etatMaj.recu)}…`
+                : ''}
+              {etatMaj.erreur ? ` ${etatMaj.erreur}` : ''}
+            </span>
+            <button type="button" onClick={() => ouvrirSectionParametres('mises-a-jour')}>
+              Voir
+            </button>
+            {etatMaj.telechargement ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof app.MiseAJourAnnuler === 'function') {
+                    void app.MiseAJourAnnuler().then(setEtatMaj)
+                  }
+                }}
+              >
+                Annuler
+              </button>
+            ) : etatMaj.sam_en_cours && !etatMaj.attente_sam ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof app.MiseAJourAppliquer === 'function') {
+                    void app.MiseAJourAppliquer(true).then(setEtatMaj)
+                  }
+                }}
+              >
+                Attendre la fin, puis mettre à jour
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={etatMaj.attente_sam}
+                onClick={() => {
+                  if (typeof app.MiseAJourAppliquer === 'function') {
+                    void app.MiseAJourAppliquer(false).then(setEtatMaj)
+                  }
+                }}
+              >
+                {etatMaj.attente_sam ? 'Après le travail de SAM…' : 'Mettre à jour'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof app.MiseAJourPlusTard === 'function') {
+                  void app.MiseAJourPlusTard().then(setEtatMaj)
+                }
+              }}
+            >
+              Plus tard
+            </button>
+          </div>
+        )}
         {relance !== null && (
           <div className="bandeau-crash" role="alert">
             {pontEpuise ? (

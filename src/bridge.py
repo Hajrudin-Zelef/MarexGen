@@ -132,7 +132,15 @@ CONSIGNE_MOTS_SIMPLES = (
     "(hex, browse, vlc, filee, ffmpeg, mpc-hc, wordcraft, gridcraft, "
     "pdfcraft) : l'appli affiche un bouton vers Paramètres > Outils. "
     "Tu ne lances jamais l'outil d'installation des outils, tu n'écris "
-    "jamais leur état, tu ne télécharges rien.")
+    "jamais leur état, tu ne télécharges rien. "
+    # Lot 19-4 : version et mise à jour prête, lecture seulement avec
+    # ce que l'appli donne (bandeau, Paramètres > Mises à jour) ;
+    # jamais chercher, télécharger, installer, publier ni signer une
+    # mise à jour, jamais modifier la version ni son état.
+    "Version de MarexGen ou mise à jour prête : dis seulement ce que "
+    "l'appli t'a donné (bandeau, Paramètres > Mises à jour) ; tu ne "
+    "cherches, télécharges, installes, publies ni signes jamais une "
+    "mise à jour, et tu ne modifies ni la version ni son état.")
 
 # Lot 16A B3 : format de réponse lisible, une ligne, tous les modes.
 # Lot 16d-bis : même plan que Copilot (demande du 2026-12-25).

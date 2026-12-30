@@ -183,6 +183,41 @@ export interface VerdictLicence {
   peut_travailler: boolean
 }
 
+// Lot 19-4 : mise à jour (miroir de EtatMiseAJour, app_mise_a_jour.go).
+export interface EtatMiseAJour {
+  version_actuelle: string
+  installee: boolean
+  licence_ok: boolean
+  prevenir: boolean
+  disponible: boolean
+  version_disponible: string
+  date: string
+  nouveautes: string[]
+  taille: number
+  complet: boolean
+  prete: boolean
+  telechargement: boolean
+  recu: number
+  sam_en_cours: boolean
+  attente_sam: boolean
+  bandeau: boolean
+  pastille: boolean
+  ecartee: boolean
+  message: string
+  erreur: string
+  message_a_jour: string
+  nouveautes_montrees: string[] | null
+}
+
+export const ETAT_MAJ_VIDE: EtatMiseAJour = {
+  version_actuelle: '', installee: false, licence_ok: false, prevenir: true,
+  disponible: false, version_disponible: '', date: '', nouveautes: [],
+  taille: 0, complet: false, prete: false, telechargement: false, recu: 0,
+  sam_en_cours: false, attente_sam: false, bandeau: false, pastille: false,
+  ecartee: false, message: '', erreur: '', message_a_jour: '',
+  nouveautes_montrees: null,
+}
+
 export interface EntreeRegistreLicence {
   id: string
   nom: string
@@ -334,6 +369,16 @@ interface AppWails {
   LicenceVendeurCreer(nom: string, numeroPC: string, typeLicence: string): Promise<ResultatVendeurLicence>
   LicenceVendeurRegistre(): Promise<ResultatVendeurLicence>
   LicenceVendeurRenouveler(id: string): Promise<ResultatVendeurLicence>
+  // Lot 19-4 : mise à jour — état, chercher, télécharger, appliquer.
+  MiseAJourEtat(): Promise<EtatMiseAJour>
+  MiseAJourChercher(): Promise<EtatMiseAJour>
+  MiseAJourTelecharger(): Promise<EtatMiseAJour>
+  MiseAJourAnnuler(): Promise<EtatMiseAJour>
+  MiseAJourAppliquer(attendreSAM: boolean): Promise<EtatMiseAJour>
+  MiseAJourPlusTard(): Promise<EtatMiseAJour>
+  MiseAJourPrevenir(prevenir: boolean): Promise<EtatMiseAJour>
+  MiseAJourNouveautesVues(): Promise<EtatMiseAJour>
+  MiseAJourFenetrePrete(): Promise<void>
   ListerNavigateurs(): Promise<void>
   BrowseStatut(): Promise<void>
   SessionRetenue(): Promise<boolean>
@@ -727,6 +772,71 @@ export const app: AppWails = {
       return (await bindings().LicenceVendeurRenouveler(id)) ?? {}
     } catch {
       return { erreur: "L'application ne répond pas." }
+    }
+  },
+  // Lot 19-4 : hors Wails ou ancienne appli, état vide prudent —
+  // aucune mise à jour inventée, aucun bandeau fabriqué par l'écran.
+  MiseAJourEtat: async () => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourEtat()) }
+    } catch {
+      return ETAT_MAJ_VIDE
+    }
+  },
+  MiseAJourChercher: async () => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourChercher()) }
+    } catch {
+      return { ...ETAT_MAJ_VIDE, erreur: "L'application ne répond pas." }
+    }
+  },
+  MiseAJourTelecharger: async () => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourTelecharger()) }
+    } catch {
+      return { ...ETAT_MAJ_VIDE, erreur: "L'application ne répond pas." }
+    }
+  },
+  MiseAJourAnnuler: async () => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourAnnuler()) }
+    } catch {
+      return ETAT_MAJ_VIDE
+    }
+  },
+  MiseAJourAppliquer: async (attendreSAM) => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourAppliquer(attendreSAM)) }
+    } catch {
+      return { ...ETAT_MAJ_VIDE, erreur: "L'application ne répond pas." }
+    }
+  },
+  MiseAJourPlusTard: async () => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourPlusTard()) }
+    } catch {
+      return ETAT_MAJ_VIDE
+    }
+  },
+  MiseAJourPrevenir: async (prevenir) => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourPrevenir(prevenir)) }
+    } catch {
+      return ETAT_MAJ_VIDE
+    }
+  },
+  MiseAJourNouveautesVues: async () => {
+    try {
+      return { ...ETAT_MAJ_VIDE, ...(await bindings().MiseAJourNouveautesVues()) }
+    } catch {
+      return ETAT_MAJ_VIDE
+    }
+  },
+  MiseAJourFenetrePrete: async () => {
+    try {
+      await bindings().MiseAJourFenetrePrete()
+    } catch {
+      // Hors Wails : rien à déclarer.
     }
   },
   ListerNavigateurs: () => bindings().ListerNavigateurs(),

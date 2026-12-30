@@ -86,6 +86,8 @@ function Exec {
 # -- etape 0 : racine du projet -----------------------------------------------
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 VerifierClePubliqueLicence $Racine
+. (Join-Path $PSScriptRoot "commun-version.ps1")
+$VersionApp = LireVersionMarexGen $Racine
 Set-Location $Racine
 Etape "0/8 - Racine du projet : $Racine"
 
@@ -198,7 +200,7 @@ Push-Location (Join-Path $Racine "win")
 try {
     # wails build pose les tags desktop,production (build reel -- sans eux, le
     # binaire n'est qu'un stub qui refuse de demarrer, comportement Wails v2).
-    Exec "wails build" { wails build }
+    Exec "wails build" { wails build -ldflags "-X main.versionApp=$VersionApp" }
 } finally {
     Pop-Location
 }

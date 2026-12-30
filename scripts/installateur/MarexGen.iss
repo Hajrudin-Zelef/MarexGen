@@ -35,8 +35,14 @@
   #define TailleRequiseMo 1500
 #endif
 
-; Version lue dans l'exe du dossier portable (jamais ecrite a la main).
+; Version : define VersionApp passe par creer-installateur.ps1 depuis le
+; fichier VERSION racine (lot 19-4) ; sinon lue dans l'exe portable.
+#ifndef VersionApp
 #define VersionApp GetVersionNumbersString(AddBackslash(DossierPortable) + "MarexGen.exe")
+#endif
+#ifndef NomSortie
+#define NomSortie "MarexGen-Installation"
+#endif
 #if VersionApp == ""
   #define VersionApp "0.1.0.0"
 #endif
@@ -60,7 +66,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 OutputDir={#Sortie}
-OutputBaseFilename=MarexGen-Installation
+OutputBaseFilename={#NomSortie}
 SetupIconFile={#Icone}
 UninstallDisplayName=MarexGen
 UninstallDisplayIcon={app}\MarexGen.exe
@@ -91,11 +97,19 @@ Type: files; Name: "{app}\MarexGen.exe"
 Type: files; Name: "{app}\agent_chat.py"
 Type: files; Name: "{app}\navigateur.py"
 Type: files; Name: "{app}\requirements.txt"
+Type: files; Name: "{app}\VERSION"
+Type: files; Name: "{app}\composants-lourds.txt"
+Type: files; Name: "{app}\MarexGen-Tools.exe"
 Type: files; Name: "{app}\setup_coffre.py"
 Type: filesandordirs; Name: "{app}\src"
 Type: filesandordirs; Name: "{app}\.agent"
+; Lot 19-4 : l'installateur leger (define Leger) ne contient ni Python
+; ni Chromium et ne les retire jamais : ils restent en place, c'est
+; l'empreinte des composants lourds qui a decide qu'ils sont bons.
+#ifndef Leger
 Type: filesandordirs; Name: "{app}\python-embarqu*"
 Type: filesandordirs; Name: "{app}\ms-playwright"
+#endif
 
 [UninstallDelete]
 ; Fichiers créés pendant l'usage dans les dossiers du programme. Les données

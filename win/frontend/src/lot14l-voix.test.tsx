@@ -419,7 +419,8 @@ describe('lot 14l : volet Voix', () => {
     expect(screen.getByRole('heading', { name: 'Tu parles à SAM' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Dicter' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Vocal' })).toBeTruthy()
-    expect(screen.getByText(/Hex non détecté/)).toBeTruthy()
+    expect(screen.getByText(/Il manque Hex, l’outil gratuit qui écrit ce que tu dis/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Télécharger Hex' })).toBeTruthy()
   })
 })
 

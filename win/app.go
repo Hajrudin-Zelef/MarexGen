@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"strconv"
 	"strings"
@@ -184,13 +185,42 @@ type App struct {
 	secretsMasques []string
 	// Lot 19-3 : licence (app_licence.go). Posée par main en
 	// production ; les tests injectent chemins, clé publique, numéro.
-	licenceActive            bool
-	licenceChemin            string
-	licenceDateChemin        string
-	licenceClePublique       []byte
-	licenceNumeroPC          string
-	licenceMaintenantFn      func() time.Time
-	vendeurChemin            string
+	licenceActive       bool
+	licenceChemin       string
+	licenceDateChemin   string
+	licenceClePublique  []byte
+	licenceNumeroPC     string
+	licenceMaintenantFn func() time.Time
+	vendeurChemin       string
+	// Lot 19-4 : mise à jour (app_mise_a_jour.go). Posée par main ;
+	// les tests injectent dossiers, clé publique, serveur, place.
+	majMu                    sync.Mutex
+	majDemarre               bool
+	majManifeste             *manifesteMAJ
+	majPrete                 bool
+	majTelechargementEnCours bool
+	majAnnulerTelechargement func()
+	majAppliquerApres        bool
+	majRecu                  int64
+	majAttenteSAM            bool
+	majIgnoreEcartee         bool
+	majMessage               string
+	majErreur                string
+	majFenetrePrete          bool
+	majFenetrePreteCanal     chan struct{}
+	majTourEnCours           atomic.Bool
+	majDossierLocalForce     string
+	majDossierExeForce       string
+	majURLBaseForce          string
+	majClientForce           *http.Client
+	majClePubliqueForce      []byte
+	majVersionForce          string
+	majExeCourantForce       string
+	majMaintenantFn          func() time.Time
+	majEspaceLibreFn         func(string) (int64, error)
+	majSamEnCoursFn          func() bool
+	majQuitterFn             func()
+	majLancerApplicateurFn   func(copie string, args []string) error
 	originauxTableur         sync.Map // identifiant → fichier Excel du PC ouvert
 	cleDocumentsOnce         sync.Once
 	cleDocuments             string // voir clePourDocuments
@@ -393,6 +423,7 @@ func (a *App) relais() {
 			if a.surveillant != nil {
 				etat = a.surveillant.Etat()
 			}
+			a.majTourEnCours.Store(false) // plus de tour_fin à attendre
 			a.emetteur.Emit("pont:crash", map[string]any{"tentative": tentative, "etat": etat})
 			a.reauthentifierSiPossible()
 		case <-a.ferme:

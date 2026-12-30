@@ -4,9 +4,9 @@ une seule fois pour tous les produits et affiche « produit → url ou (aucune) 
     python images.py '[{"nom": "...", "url_fiche": "https://..."}]'
 """
 import json
-import subprocess
 import sys
 
+import browse_appel
 import outils
 
 # browse snapshot ne montre pas les meta og:image ; ce script lit le DOM
@@ -70,12 +70,14 @@ def main(argv=None):
     script = preparer_script_images(produits)
     resultats = {}
     try:
-        sortie = subprocess.run(
-            # Lot 19-2 : PATH d'abord, puis état partagé / dossiers Outils.
+        # Lot 19-2 : PATH d'abord, puis état partagé / dossiers Outils.
+        # Lot 19-4 : sortie en fichier provisoire (browse_appel), sinon
+        # le relais démarré au premier appel garde le tuyau ouvert.
+        sortie = browse_appel.lancer(
             [outils.chemin("browse") or "browse", "execute", "--file", "-", "--timeoutMs", "45000"],
-            input=script, capture_output=True, text=True, encoding="utf-8",
-            errors="replace", timeout=60)
-        for ligne in reversed(sortie.stdout.splitlines()):
+            60, entree=script.encode("utf-8"))
+        for ligne in reversed(sortie.stdout.decode(
+                "utf-8", errors="replace").splitlines()):
             if ligne.strip().startswith("{"):
                 resultats = json.loads(ligne)
                 break

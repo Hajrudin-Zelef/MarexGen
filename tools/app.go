@@ -63,6 +63,7 @@ func nouvelApp(catalogue []outils.Outil, paquets outils.SourcePaquets, journalIn
 
 func (a *App) demarrer(ctx context.Context) {
 	a.ctx = ctx
+	a.ajouterJournal("MarexGen-Tools " + a.VersionApp())
 	if exe, err := cheminExe(); err == nil {
 		a.service.NoterTools(exe)
 	}
@@ -88,6 +89,33 @@ func (a *App) Installer(id string) outils.Resultat {
 	a.travail.Lock()
 	defer a.travail.Unlock()
 	return a.service.Installer(id)
+}
+
+// preparerMAJ : la clé publique des mises à jour est celle des
+// licences (cle_publique.txt), relue ici pour que les tests qui
+// injectent leur clé soient suivis.
+func (a *App) preparerMAJ() {
+	if a.service.ClePubliqueMAJ == nil {
+		a.service.ClePubliqueMAJ = a.licencePublique()
+	}
+}
+
+// VerifierMisesAJour : vérification silencieuse à l'ouverture (lot
+// 19-4). Pas d'internet : silence. Rien ne se télécharge sans clic.
+func (a *App) VerifierMisesAJour() bool {
+	a.preparerMAJ()
+	return a.service.VerifierMisesAJour()
+}
+
+// TelechargerInstaller : paquet absent du fichier, ou mise à jour
+// d'un outil installé par Tools. versionAffichee et tailleAffichee
+// sont ce que la carte montrait au clic ; si ça a changé, le résultat
+// demande confirmation avec la vraie taille (voir maj.go).
+func (a *App) TelechargerInstaller(id, versionAffichee string, tailleAffichee int64) outils.Resultat {
+	a.preparerMAJ()
+	a.travail.Lock()
+	defer a.travail.Unlock()
+	return a.service.TelechargerInstaller(id, versionAffichee, tailleAffichee)
 }
 
 // Supprimer enlève un outil installé par MarexGen-Tools (confirmation côté écran).

@@ -90,3 +90,20 @@
   color: var(--mp-orange);
   background: var(--mp-orange-fond);
 }
+
+/* Lot 19-4, défaut 2 : mêmes boutons d'actions sur l'écran de
+   licence (Ouvrir, Créer la licence, Activer…), style MarexGen. */
+.fournisseur-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.fournisseur-actions button {
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord-fort);
+  border-radius: 999px;
+  padding: 5px 16px;
+  cursor: pointer;
+}
+.fournisseur-actions button:hover:not(:disabled) { border-color: var(--accent); }
+.fournisseur-actions button:disabled { opacity: 0.5; cursor: default; }

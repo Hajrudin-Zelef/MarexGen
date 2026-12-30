@@ -85,6 +85,14 @@ export default function App() {
     [],
   )
 
+  // Lot 19-4 : fenêtre affichée — avec l'agent Python qui répond,
+  // cette version se déclare saine à l'applicateur de mise à jour.
+  useEffect(() => {
+    if (typeof app.MiseAJourFenetrePrete === 'function') {
+      void app.MiseAJourFenetrePrete()
+    }
+  }, [])
+
   useEffect(() => {
     try {
       return souscrire('fenetre:mode', (d: { mode?: string; opacite?: number }) => {

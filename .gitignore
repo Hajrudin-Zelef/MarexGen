@@ -18,6 +18,7 @@ appels-incomplets.log
 *.bak
 # Artefacts d'assemblage portable (scripts/assembler-portable.ps1)
 MarexGen-portable/
+MarexGen-portable-leger/
 MarexGen-portable.zip
 get-pip.py
 python-3.12.10-embed-amd64.zip

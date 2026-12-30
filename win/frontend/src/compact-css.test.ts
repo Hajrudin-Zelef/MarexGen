@@ -84,8 +84,12 @@ describe('lot 14h : accueil en cartes et ligne de mode', () => {
     expect(chatCss).not.toMatch(/\.modes-barre \{[^}]*margin-top: 10px;/)
   })
 
-  it('session active : fond léger + barre --accent à gauche', () => {
-    expect(chatCss).toMatch(/\.session-item\.actif \{[^}]*color-mix\(in srgb, var\(--accent\) 10%, transparent\);[^}]*inset 3px 0 0 var\(--accent\);/s)
+  it('session active : fond léger + titre en gras (plus de barre à gauche)', () => {
+    const i = chatCss.indexOf('.session-item.actif {')
+    const bloc = chatCss.slice(i, chatCss.indexOf('}', i))
+    expect(bloc).toMatch(/background: color-mix\(in srgb, var\(--accent\) 10%, transparent\);/)
+    expect(bloc).not.toMatch(/inset/)
+    expect(chatCss).toMatch(/\.session-item\.actif \.session-titre \{\s*font-weight: 700;/)
   })
 })
 

@@ -33,6 +33,7 @@ interface SidebarProps {
   surReplier: () => void
   nouveautesActu?: number // point 12 : simple point sur « Actualités » si nouveau
   retardAgenda?: number // point 12 : nombre de rappels échus
+  majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
   attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte — Actualités ou Mon PC — SAM attend)
 }
 
@@ -194,6 +195,7 @@ export default function Sidebar({
   nouveautesActu = 0,
   retardAgenda = 0,
   attenteReponse = false,
+  majPrete = false,
 }: SidebarProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, pageActive, '.nav-glisse')
@@ -288,6 +290,7 @@ export default function Sidebar({
         relance={relance}
         surPanneau={surPanneau}
         surDeconnexion={surDeconnexion}
+        majPrete={majPrete}
       >
         <button
           type="button"

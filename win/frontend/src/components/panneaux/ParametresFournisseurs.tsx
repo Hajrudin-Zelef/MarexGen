@@ -103,6 +103,45 @@ export function PreparerAutrePC() {
   // Lot 19-2 : créer sans clé de recherche demande confirmation —
   // sinon SAM ne pourra pas chercher sur internet sur l'autre PC.
   const [confirmerSansCle, setConfirmerSansCle] = useState(false)
+  // Lot 19-4, défaut 4 : numéro du PC + type de licence seulement sur
+  // le PC du vendeur (cle-licence.enc présente, décidé côté Go) ; la
+  // page demande elle-même le mot de passe de la clé s'il n'a pas
+  // encore été donné (même flux que « Donner une licence »).
+  const [vendeur, setVendeur] = useState(false)
+  const [cleDeverrouillee, setCleDeverrouillee] = useState(false)
+  const [motDePasseCle, setMotDePasseCle] = useState('')
+  useEffect(() => {
+    let vivant = true
+    if (typeof app.LicenceVendeurEtat === 'function') {
+      void app
+        .LicenceVendeurEtat()
+        .then((r) => {
+          if (!vivant) return
+          setVendeur(Boolean(r.visible))
+          setCleDeverrouillee(Boolean(r.deverrouille))
+        })
+        .catch(() => undefined)
+    }
+    return () => {
+      vivant = false
+    }
+  }, [])
+
+  async function deverrouillerCle() {
+    setErreur('')
+    try {
+      const r = await app.LicenceVendeurDeverrouiller(motDePasseCle)
+      setMotDePasseCle('')
+      if (r.erreur) {
+        setErreur(r.erreur)
+        return
+      }
+      setCleDeverrouillee(true)
+    } catch {
+      setMotDePasseCle('')
+      setErreur("L'application ne répond pas.")
+    }
+  }
 
   async function creer(sansCleConfirme = false) {
     if (enCours) return
@@ -113,6 +152,10 @@ export function PreparerAutrePC() {
     }
     if (!cle.trim()) {
       setErreur('Colle la clé à lui donner.')
+      return
+    }
+    if (vendeur && numeroPC.trim() && !cleDeverrouillee) {
+      setErreur('Donne d’abord le mot de passe de ta clé, ci-dessous.')
       return
     }
     if (Boolean(moteur) !== Boolean(cleRecherche.trim())) {
@@ -128,7 +171,8 @@ export function PreparerAutrePC() {
     try {
       const r = await app.ActivationPreparer(
         nom.trim(), fournisseur, cle.trim(), moteur, cleRecherche.trim(),
-        numeroPC.trim(), numeroPC.trim() ? typeLicence : '',
+        vendeur ? numeroPC.trim() : '',
+        vendeur && numeroPC.trim() ? typeLicence : '',
       )
       if (r?.erreur || !r?.code) {
         setErreur(r?.erreur ?? 'Création refusée.')
@@ -232,6 +276,35 @@ export function PreparerAutrePC() {
           disabled={enCours}
         />
       </div>
+      {vendeur && !cleDeverrouillee && (
+        <div className="parametres-champ">
+          <label className="parametres-label" htmlFor="activation-mdp-cle">
+            Mot de passe de ta clé
+          </label>
+          <input
+            id="activation-mdp-cle"
+            type="password"
+            autoComplete="off"
+            value={motDePasseCle}
+            onChange={(e) => setMotDePasseCle(e.target.value)}
+            disabled={enCours}
+          />
+          <p className="parametres-note">
+            Pour mettre la licence dans le fichier, ouvre ta clé de licence.
+          </p>
+          <div className="fournisseur-actions">
+            <button
+              type="button"
+              disabled={enCours || !motDePasseCle}
+              onClick={() => void deverrouillerCle()}
+            >
+              Ouvrir
+            </button>
+          </div>
+        </div>
+      )}
+      {vendeur && (
+      <>
       <div className="parametres-champ">
         <label className="parametres-label" htmlFor="activation-numero-pc">
           Numéro de son PC (pour mettre la licence dans le fichier)
@@ -263,6 +336,8 @@ export function PreparerAutrePC() {
           <option value="vie">À vie</option>
         </select>
       </div>
+      </>
+      )}
       {erreur && (
         <p className="parametres-note" role="alert">
           {erreur}

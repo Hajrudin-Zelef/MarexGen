@@ -337,6 +337,7 @@ export type SectionParametres =
   | 'documents'
   | 'outils'
   | 'licence'
+  | 'mises-a-jour'
   | 'donner-licence'
 
 export type Permission = 'auto' | 'lecture' | 'ecriture'

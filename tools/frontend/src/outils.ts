@@ -23,6 +23,18 @@ export interface VueOutil {
   chemin: string
   dossier: string
   supprimable: boolean
+  // Lot 19-4 : paquet collé au fichier, mise à jour seule (Hex,
+  // Browse), origine et version installée, version publiée du
+  // manifeste signé et mise à jour proposée. Optionnels : les
+  // anciennes fixtures de test n'en ont pas, le Go les envoie toujours.
+  paquetPresent?: boolean
+  autoMaj?: boolean
+  origine?: string
+  versionInstallee?: string
+  distantVersion?: string
+  distantTaille?: number
+  majVersion?: string
+  majTaille?: number
 }
 
 export interface Resultat {
@@ -30,6 +42,10 @@ export interface Resultat {
   ok: boolean
   etat: string
   message: string
+  // Lot 19-4, état « a-confirmer » : version et taille signées à
+  // montrer avant le téléchargement.
+  version?: string
+  taille?: number
 }
 
 export interface LicenceOutil {
@@ -45,7 +61,7 @@ export interface LicenceOutil {
 
 // Étape d'installation envoyée par le Go avec le pourcentage réel.
 // pourcent vaut -1 quand il est inconnu : la barre ondule, sans chiffre.
-export type Etape = 'verification' | 'installation' | 'controle' | 'pret' | ''
+export type Etape = 'telechargement' | 'verification' | 'installation' | 'controle' | 'pret' | ''
 
 export interface Progression {
   id: string
@@ -163,4 +179,69 @@ export async function toutInstaller(
     surResultat(resultat)
   }
   return resultats
+}
+
+// --- Lot 19-4 : téléchargement et mises à jour ---
+
+// Taille d'un téléchargement, en mots simples : « 147 Mo ».
+export function tailleTelechargement(octets: number): string {
+  if (octets >= 1_000_000_000) {
+    return `${(octets / 1_000_000_000).toFixed(1).replace('.', ',')} Go`
+  }
+  return `${Math.max(1, Math.round(octets / 1_000_000))} Mo`
+}
+
+// Ce que la carte propose comme action principale. Hex et Browse se
+// mettent à jour seuls : jamais « mettre-a-jour » pour eux, même si
+// une version plus récente est publiée. « Déjà sur ce PC » et « ta
+// copie » : jamais touchés, aucune action d'installation.
+export type ActionCarte = 'installer' | 'telecharger' | 'mettre-a-jour' | 'relier' | null
+
+export function actionCarte(vue: VueOutil): ActionCarte {
+  if (vue.etat === 'a-relier') return 'relier'
+  if (vue.etat === 'pret') {
+    if (!vue.autoMaj && vue.majVersion) return 'mettre-a-jour'
+    return null
+  }
+  if (estPret(vue)) return null // deja-sur-pc, copie
+  // Non installé ou en problème : paquet collé absent (version
+  // légère) -> téléchargement ; sinon installation depuis le fichier.
+  return vue.paquetPresent === false ? 'telecharger' : 'installer'
+}
+
+// Libellé du bouton de téléchargement, taille signée affichée avant
+// le clic quand elle est connue : « Télécharger et installer (147 Mo) ».
+export function libelleTelechargement(vue: VueOutil): string {
+  if (vue.distantTaille && vue.distantTaille > 0) {
+    return `Télécharger et installer (${tailleTelechargement(vue.distantTaille)})`
+  }
+  return 'Télécharger et installer'
+}
+
+// Ligne sous le nom : mise à jour prête, ou version à télécharger
+// quand elle diffère de celle du catalogue embarqué.
+export function ligneMaj(vue: VueOutil): string {
+  const action = actionCarte(vue)
+  if (action === 'mettre-a-jour' && vue.majVersion) {
+    const taille = vue.majTaille ? ` (${tailleTelechargement(vue.majTaille)})` : ''
+    return `Version ${vue.majVersion} prête à installer${taille}. Tes réglages sont gardés.`
+  }
+  if (action === 'telecharger' && vue.distantVersion && vue.distantVersion !== vue.version) {
+    return `Version ${vue.distantVersion} à télécharger.`
+  }
+  return ''
+}
+
+// Hex et Browse installés par MarexGen-Tools : une ligne le dit,
+// aucun bouton de mise à jour.
+export function ligneAutoMaj(vue: VueOutil): string {
+  if (vue.autoMaj && (vue.etat === 'pret' || vue.etat === 'a-relier')) {
+    return `${vue.nom} se met à jour tout seul.`
+  }
+  return ''
+}
+
+// Outils que « Tout mettre à jour » doit mettre à jour.
+export function aMettreAJour(vues: VueOutil[]): VueOutil[] {
+  return vues.filter((v) => actionCarte(v) === 'mettre-a-jour')
 }

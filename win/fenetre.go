@@ -146,6 +146,7 @@ func (a *App) PoserAuto(actif bool) error {
 func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 	switch nom {
 	case "tour_debut":
+		a.majTourEnCours.Store(true) // lot 19-4 : ne jamais couper SAM
 		a.mu.Lock()
 		a.ligneReponse = ""
 		a.ligneComplete = false
@@ -185,6 +186,7 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		}
 		a.mu.Unlock()
 	case "tour_fin":
+		a.majTourTermine() // lot 19-4 : mise à jour en attente de SAM
 		if a.surTour != nil {
 			a.surTour(false)
 		}

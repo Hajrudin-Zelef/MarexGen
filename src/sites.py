@@ -24,6 +24,7 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
+import browse_appel
 import contenu_interdit
 import outils
 import page_securite
@@ -246,7 +247,10 @@ def _browse(args, delai):
         raise Erreur("il manque Browse, qui sert à agir dans le navigateur de l'utilisateur")
     options = {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
     try:
-        r = subprocess.run([exe, *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=delai, **options)
+        # Lot 19-4 : sortie en fichier provisoire (browse_appel), sinon
+        # le relais démarré au premier appel garde le tuyau ouvert et
+        # capture_output attend sa fin (45 s).
+        r = browse_appel.lancer([exe, *args], delai, options=options)
     except subprocess.TimeoutExpired:
         raise Erreur(f"le navigateur n'a pas répondu en {delai} s : vérifie avec browse status, sans réessayer en boucle")
     except OSError:

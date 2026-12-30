@@ -16,6 +16,7 @@ import ParametresAlertes from './ParametresAlertes'
 import ParametresFournisseurs from './ParametresFournisseurs'
 import ParametresDocuments from './ParametresDocuments'
 import ParametresOutils from './ParametresOutils'
+import ParametresMiseAJour from './ParametresMiseAJour'
 import { DonnerLicence, MaLicence } from '../../Licence'
 import type { Fichier } from '../../pieces'
 import './parametres.css'
@@ -61,6 +62,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'documents', nom: 'Documents' },
   { id: 'outils', nom: 'Outils' },
   { id: 'licence', nom: 'Ma licence' },
+  { id: 'mises-a-jour', nom: 'Mises à jour' },
 ]
 // Lot 19-3 : « Donner une licence » n'apparaît que si la clé secrète
 // du vendeur est sur ce PC (réponse du pont, jamais devinée ici).
@@ -931,6 +933,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             <MaLicence />
           </section>
         )}
+
+        {section === 'mises-a-jour' && <ParametresMiseAJour />}
 
         {section === 'donner-licence' && vendeurVisible && (
           <section>

@@ -4,6 +4,8 @@ import type { Etape, Progression, Resultat } from './outils'
 
 export function libelleEtape(etape: Etape): string {
   switch (etape) {
+    case 'telechargement':
+      return 'Je télécharge'
     case 'verification':
       return 'Je vérifie'
     case 'installation':
@@ -39,6 +41,7 @@ export function progressionGenerale(
   noms: Record<string, string>,
   finis: number,
   courant: Progression | null,
+  verbe = "j'installe",
 ): ProgressionGenerale | null {
   if (ids.length === 0) return null
   const rang = Math.min(finis + 1, ids.length)
@@ -46,7 +49,7 @@ export function progressionGenerale(
   const nom = noms[idCourant] ?? idCourant
   const connu = pourcentConnu(courant ?? undefined)
   return {
-    phrase: `${rang} sur ${ids.length} : j'installe ${nom}`,
+    phrase: `${rang} sur ${ids.length} : ${verbe} ${nom}`,
     pourcent:
       connu === null
         ? null
@@ -65,21 +68,33 @@ export interface ResumeTout {
 }
 
 // Résumé qui reste affiché à la fin de « Tout installer ».
-export function resumeTout(resultats: Resultat[]): ResumeTout | null {
+export function resumeTout(
+  resultats: Resultat[],
+  genre: 'installer' | 'mettre-a-jour' = 'installer',
+): ResumeTout | null {
   if (resultats.length === 0) return null
   const echoues = resultats.filter((r) => !r.ok)
   const reussis = resultats.length - echoues.length
   if (echoues.length === 0) {
     return {
       texte:
-        reussis === 1 ? '1 outil installé' : `${reussis} outils installés`,
+        genre === 'mettre-a-jour'
+          ? reussis === 1
+            ? '1 outil mis à jour'
+            : `${reussis} outils mis à jour`
+          : reussis === 1
+            ? '1 outil installé'
+            : `${reussis} outils installés`,
       aRevoir: null,
       reussis,
       echoues: 0,
     }
   }
   return {
-    texte: `${reussis} installé${reussis > 1 ? 's' : ''}, ${echoues.length} à revoir`,
+    texte:
+        genre === 'mettre-a-jour'
+          ? `${reussis} mis à jour, ${echoues.length} à revoir`
+          : `${reussis} installé${reussis > 1 ? 's' : ''}, ${echoues.length} à revoir`,
     aRevoir: echoues[0]!.id,
     reussis,
     echoues: echoues.length,

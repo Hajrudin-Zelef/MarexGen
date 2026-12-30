@@ -14,6 +14,8 @@ import re
 import warnings
 from urllib.parse import urlsplit
 
+from bridge_securite import _RE_MAJ as _MOTIF_MAJ
+
 # open('f', <mode>) avec un mode d'écriture — le mode est le 2e argument :
 # une chaîne courte contenant w/a/x/+. Sans virgule (open('f') = lecture),
 # pas de match — le « x » de « .txt » ne doit jamais déclencher.
@@ -201,6 +203,24 @@ _RE_LICENCE = re.compile(
 
 def _verdict_licence(texte):
     return True if _RE_LICENCE.search(texte) else None
+
+
+# Lot 19-4 : mises à jour — publier, signer, lancer ou fabriquer une
+# mise à jour, modifier la version ou l'état : réservé à l'appli et au
+# vendeur, aucune lecture légitime pour SAM (il dit la version et si
+# une mise à jour est prête avec ce que l'appli lui donne). Le refus
+# dur vient des motifs protégés (bridge_securite, Godmode compris) ;
+# ce verdict ouvre en plus le volet si une forme échappait au motif.
+# Même motif que le refus dur, plus les programmes de publication.
+_RE_MAJ = re.compile(
+    r"publier\.ps1|signer[-_]mise[-_]a[-_]jour"
+    r"|marexgen[-_]mise[-_]a[-_]jour|marexgen[-_]installation"
+    r"|maj-saine|marexgen[-_]maj[-_]v1|\.tmp-maj|composants-lourds"
+    r"|" + _MOTIF_MAJ.pattern, re.IGNORECASE)
+
+
+def _verdict_maj(texte):
+    return True if _RE_MAJ.search(texte) else None
 
 
 def _verdict_outils(texte):
@@ -1312,7 +1332,7 @@ def semble_ecriture(code: str, langage: str = "") -> bool:
     verdict_page = _verdict_page(texte)
     if verdict_page is not None:
         return verdict_page
-    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte), _verdict_licence(texte)) if v is not None]
+    verdicts = [v for v in (_verdict_fichiers(texte), _verdict_documents(texte), _verdict_tableur(texte), _verdict_media(texte), _verdict_pc(texte), _verdict_office(texte), _verdict_prix(texte), _verdict_activation(texte), _verdict_outils(texte), _verdict_licence(texte), _verdict_maj(texte)) if v is not None]
     if any(verdicts):
         return True
     if verdicts:

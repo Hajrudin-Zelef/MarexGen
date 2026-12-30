@@ -480,3 +480,19 @@ button.monpc-b.danger:hover:not(:disabled) {
 .numero-pc-tools strong {
   letter-spacing: 1px;
 }
+
+/* Lot 19-4, défaut 3 : espace entre la carte licence et la bulle du
+   robot (les deux cadres se touchaient). */
+.licence-tools {
+  margin-bottom: 16px;
+}
+.licence-titre-tools {
+  margin: 0 0 10px;
+}
+
+/* Lot 19-4 : version de MarexGen-Tools, dans le pied. */
+.version-tools {
+  color: var(--mp-texte2);
+  font-size: 13px;
+  margin-right: auto;
+}

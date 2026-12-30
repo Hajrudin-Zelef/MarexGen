@@ -17,6 +17,9 @@ export interface GuideRobot {
   humeur: HumeurRobot
   role: 'status' | 'alert'
   action?: { genre: ActionRobot; libelle: string; id?: string }
+  // Lot 19-4, défaut 3 : false = pas de bouton Fermer dans la bulle
+  // (phrase licence : fermer ne servait à rien).
+  fermer?: boolean
   // Plusieurs problèmes : la liste, chacun avec son Réessayer.
   problemes: ProblemeRobot[]
 }
@@ -69,6 +72,14 @@ export function guideRobot(situation: SituationRobot): GuideRobot {
     if (situation.enCoursId === 'hex') {
       return {
         phrase: "J'installe Hex. Quand sa fenêtre s'ouvre, choisis une voix en français.",
+        humeur: 'travaille',
+        role: 'status',
+        problemes: [],
+      }
+    }
+    if (situation.etape === 'telechargement') {
+      return {
+        phrase: `Je télécharge ${nom}. Garde cette fenêtre ouverte.`,
         humeur: 'travaille',
         role: 'status',
         problemes: [],

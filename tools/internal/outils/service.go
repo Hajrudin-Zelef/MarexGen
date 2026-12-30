@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -27,11 +28,12 @@ const (
 // {id, pourcent, etape}). PourcentInconnu : la barre ondule sans chiffre,
 // jamais de pourcentage inventé. Étape vide : plus rien en cours (échec).
 const (
-	EtapeVerification = "verification" // place libre et empreinte du paquet
-	EtapeInstallation = "installation" // extraction, ou installateur de Hex
-	EtapeControle     = "controle"     // le programme répond
-	EtapePret         = "pret"         // terminé, pourcent 100
-	PourcentInconnu   = -1
+	EtapeTelechargement = "telechargement" // paquet absent ou mise à jour (lot 19-4)
+	EtapeVerification   = "verification"   // place libre et empreinte du paquet
+	EtapeInstallation   = "installation"   // extraction, ou installateur de Hex
+	EtapeControle       = "controle"       // le programme répond
+	EtapePret           = "pret"           // terminé, pourcent 100
+	PourcentInconnu     = -1
 )
 
 // Lanceur lance un programme et attend sa fin. Sa sortie n'est jamais
@@ -73,6 +75,17 @@ type Service struct {
 	// arrive de MarexGen, Tools la voit sans être relancé.
 	RefusLicence func() string
 
+	// Lot 19-4 : mises à jour (maj.go). AdresseMAJ vide = constante
+	// de production ; ClientHTTP nil = client par défaut ;
+	// ClePubliqueMAJ = même clé que les licences ;
+	// DossierTelechargements vide = à côté de l'état.
+	AdresseMAJ             string
+	ClientHTTP             *http.Client
+	ClePubliqueMAJ         []byte
+	DossierTelechargements string
+	manifesteMu            sync.Mutex
+	manifeste              *ManifesteMAJ
+
 	etatMu sync.Mutex // une seule écriture de l'état à la fois
 }
 
@@ -109,6 +122,19 @@ type VueOutil struct {
 	Chemin      string `json:"chemin"`  // programme, si connu
 	Dossier     string `json:"dossier"` // dossier à ouvrir, si connu
 	Supprimable bool   `json:"supprimable"`
+	// Lot 19-4 (maj.go) : paquet collé présent, mise à jour seule
+	// (Hex, Browse), origine et version installée, version publiée
+	// du manifeste signé (0/vide si pas encore vérifié ou hors ligne),
+	// et mise à jour proposée (installé par Tools, plus récente,
+	// jamais Hex/Browse, jamais copie ni déjà-sur-PC).
+	PaquetPresent    bool   `json:"paquetPresent"`
+	AutoMaj          bool   `json:"autoMaj"`
+	Origine          string `json:"origine"`
+	VersionInstallee string `json:"versionInstallee"`
+	DistantVersion   string `json:"distantVersion"`
+	DistantTaille    int64  `json:"distantTaille"`
+	MajVersion       string `json:"majVersion"`
+	MajTaille        int64  `json:"majTaille"`
 }
 
 // Vues renvoie l'état de chaque outil du catalogue, dans l'ordre.
@@ -130,15 +156,37 @@ func (s *Service) vue(o Outil, etat Etat) VueOutil {
 		Place: o.Place, Coche: o.Coche, Remarque: o.Remarque,
 		Etat: EtatNonInstalle,
 	}
+	v.AutoMaj = SeMetAJourSeul(o.ID)
 	if s.Paquets != nil {
-		if e, ok := s.Paquets.Entree(o.ID); ok && e.Place > 0 {
-			v.Place = e.Place
+		if e, ok := s.Paquets.Entree(o.ID); ok {
+			v.PaquetPresent = true
+			if e.Place > 0 {
+				v.Place = e.Place
+			}
+		}
+	}
+	if manifeste := s.manifesteRetenu(); manifeste != nil {
+		if distant, fichier, ok := manifeste.OutilDistant(o.ID); ok {
+			v.DistantVersion = distant.Version
+			v.DistantTaille = fichier.Taille
 		}
 	}
 	if entree, ok := etat.Outils[o.ID]; ok && entree.Chemin != "" {
 		v.Chemin = entree.Chemin
 		v.Dossier = filepath.Dir(entree.Chemin)
+		v.Origine = entree.Origine
+		v.VersionInstallee = entree.Version
 		if programmeValide(entree.Chemin, o.Programme) {
+			if entree.Version != "" {
+				// Version réellement installée (après une mise à
+				// jour, le catalogue embarqué est plus ancien).
+				v.Version = entree.Version
+			}
+			if entree.Origine == OrigineTools && !v.AutoMaj && !entree.ARelier &&
+				versionPlusRecente(v.DistantVersion, entree.Version) {
+				v.MajVersion = v.DistantVersion
+				v.MajTaille = v.DistantTaille
+			}
 			switch {
 			case entree.ARelier:
 				v.Etat = EtatARelier
@@ -201,6 +249,10 @@ type Resultat struct {
 	OK      bool   `json:"ok"`
 	Etat    string `json:"etat"`
 	Message string `json:"message"` // français simple, tutoyé
+	// Lot 19-4 : seulement pour EtatAConfirmer, la version et la
+	// taille signées à montrer avant le téléchargement.
+	Version string `json:"version,omitempty"`
+	Taille  int64  `json:"taille,omitempty"`
 }
 
 // Installer installe (ou met à jour) un outil depuis son paquet collé.
@@ -237,17 +289,33 @@ func (s *Service) installer(id string) Resultat {
 		return Resultat{ID: id, Etat: EtatProbleme, Message: message}
 	}
 	if s.Paquets == nil {
-		return echec("Ce fichier ne contient pas les outils. Demande un nouveau fichier MarexGen-Tools.", nil)
+		return echec(o.Nom+" n'est pas dans ce fichier. Utilise « Télécharger et installer » sur sa carte.", nil)
 	}
 	entree, ok := s.Paquets.Entree(id)
 	if !ok {
-		return echec(o.Nom+" n'est pas dans ce fichier. Demande un nouveau fichier MarexGen-Tools.", nil)
+		return echec(o.Nom+" n'est pas dans ce fichier. Utilise « Télécharger et installer » sur sa carte.", nil)
+	}
+	return s.installerPaquet(o, s.Paquets, entree, false)
+}
+
+// installerPaquet : le pipeline commun au paquet collé et au paquet
+// téléchargé (lot 19-4). signee : le paquet vient du manifeste signé,
+// son SHA-256 signé est l'ancre ; l'empreinte de l'éditeur du
+// catalogue (version embarquée) ne s'applique pas. Sinon, paquet
+// collé : l'empreinte source doit être celle du catalogue.
+func (s *Service) installerPaquet(o Outil, source SourcePaquets, entree EntreeIndex, signee bool) Resultat {
+	id := o.ID
+	echec := func(message string, err error) Resultat {
+		if err != nil {
+			s.journal("%s : %v", o.Nom, err)
+		}
+		return Resultat{ID: id, Etat: EtatProbleme, Message: message}
 	}
 	// Vérification : empreinte source, place libre, empreinte du paquet
 	// (pourcentage réel pendant sa lecture, mesurée ci-dessous).
 	s.progression(id, PourcentInconnu, EtapeVerification)
 	// L'empreinte du fichier de l'éditeur doit être celle du catalogue.
-	if entree.SHA256Source != o.SHA256 {
+	if !signee && entree.SHA256Source != o.SHA256 {
 		return echec("Ce fichier ne correspond pas à la liste des outils. Rien n'a été installé.",
 			fmt.Errorf("empreinte source %s, catalogue %s", entree.SHA256Source, o.SHA256))
 	}
@@ -262,22 +330,22 @@ func (s *Service) installer(id string) Resultat {
 		}
 	}
 	// 2. Empreinte du paquet, avant toute écriture.
-	if err := verifierPaquetSuivi(s.Paquets, entree, s.suivre(o, entree, EtapeVerification)); err != nil {
+	if err := verifierPaquetSuivi(source, entree, s.suivre(o, entree, EtapeVerification)); err != nil {
 		return echec("Le paquet de "+o.Nom+" est abîmé. Rien n'a été installé ; demande un nouveau fichier MarexGen-Tools.", err)
 	}
 	s.journal("%s %s : paquet vérifié (%d octets compressés)", o.Nom, o.Version, entree.Taille)
 
 	switch {
 	case o.Installateur:
-		return s.installerHex(o, entree)
+		return s.installerHex(o, source, entree, signee)
 	case o.Dossier == "":
-		return s.installerBrowse(o, entree)
+		return s.installerBrowse(o, source, entree)
 	}
-	return s.installerDossier(o, entree)
+	return s.installerDossier(o, source, entree)
 }
 
 // installerDossier : le cas normal (copie dans C:\Outils\<dossier>).
-func (s *Service) installerDossier(o Outil, entree EntreeIndex) Resultat {
+func (s *Service) installerDossier(o Outil, source SourcePaquets, entree EntreeIndex) Resultat {
 	echec := func(message string, err error) Resultat {
 		if err != nil {
 			s.journal("%s : %v", o.Nom, err)
@@ -305,7 +373,7 @@ func (s *Service) installerDossier(o Outil, entree EntreeIndex) Resultat {
 	}
 	defer os.RemoveAll(provisoire) // sans effet après le renommage réussi
 
-	if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
+	if err := ExtrairePaquet(source, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
 		return echec("L'installation de "+o.Nom+" s'est arrêtée en route. Rien n'a été gardé ; réessaie.", err)
 	}
 
@@ -362,7 +430,7 @@ func (s *Service) installerDossier(o Outil, entree EntreeIndex) Resultat {
 // administrateur, packaging/windows/hex.iss chez l'éditeur), avec son option
 // silencieuse : une barre, aucune question. Hex est ensuite ouvert une
 // fois, pour que la personne choisisse sa voix.
-func (s *Service) installerHex(o Outil, entree EntreeIndex) Resultat {
+func (s *Service) installerHex(o Outil, source SourcePaquets, entree EntreeIndex, signee bool) Resultat {
 	echec := func(message string, err error) Resultat {
 		if err != nil {
 			s.journal("%s : %v", o.Nom, err)
@@ -374,16 +442,18 @@ func (s *Service) installerHex(o Outil, entree EntreeIndex) Resultat {
 		return echec("Je n'arrive pas à préparer l'installation de Hex.", err)
 	}
 	defer os.RemoveAll(provisoire)
-	if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
+	if err := ExtrairePaquet(source, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
 		return echec("Le paquet de Hex est abîmé. Rien n'a été installé.", err)
 	}
 	installateur, ok := chercherInstallateur(provisoire)
 	if !ok {
 		return echec("Le paquet de Hex ne contient pas son installateur. Rien n'a été installé.", nil)
 	}
-	// L'installateur est stocké tel quel : son empreinte est celle du catalogue.
+	// L'installateur est stocké tel quel : son empreinte est celle du
+	// catalogue, sauf paquet téléchargé (ancre : le manifeste signé,
+	// l'empreinte du paquet entier a déjà été vérifiée).
 	empreinte, err := empreinteFichier(installateur)
-	if err != nil || empreinte != o.SHA256 {
+	if err != nil || (!signee && empreinte != o.SHA256) {
 		return echec("L'installateur de Hex ne correspond pas à l'original. Je ne le lance pas.",
 			fmt.Errorf("empreinte %s, catalogue %s", empreinte, o.SHA256))
 	}
@@ -421,7 +491,7 @@ func (s *Service) installerHex(o Outil, entree EntreeIndex) Resultat {
 // installerBrowse : posé à son emplacement normal (~\.local\bin), le seul
 // où il se met à jour seul. Lancé d'ailleurs, il s'y recopierait lui-même
 // et laisserait deux exemplaires sur le PC.
-func (s *Service) installerBrowse(o Outil, entree EntreeIndex) Resultat {
+func (s *Service) installerBrowse(o Outil, source SourcePaquets, entree EntreeIndex) Resultat {
 	echec := func(message string, err error) Resultat {
 		if err != nil {
 			s.journal("%s : %v", o.Nom, err)
@@ -441,7 +511,7 @@ func (s *Service) installerBrowse(o Outil, entree EntreeIndex) Resultat {
 			return echec("Je n'arrive pas à préparer l'installation de Browse.", err)
 		}
 		defer os.RemoveAll(provisoire)
-		if err := ExtrairePaquet(s.Paquets, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
+		if err := ExtrairePaquet(source, entree, provisoire, s.suivre(o, entree, EtapeInstallation)); err != nil {
 			return echec("L'installation de Browse s'est arrêtée en route. Rien n'a été gardé ; réessaie.", err)
 		}
 		s.progression(o.ID, PourcentInconnu, EtapeControle)

@@ -2,13 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import {
   aInstaller,
+  aMettreAJour,
+  actionCarte,
   avecEchecs,
   detailsCarte,
   estPret,
   groupesOutils,
   libelleEtat,
+  libelleTelechargement,
+  ligneAutoMaj,
+  ligneMaj,
   messageVisible,
   remarqueVisible,
+  tailleTelechargement,
   toutInstaller,
   type LicenceOutil,
   type Progression,
@@ -27,6 +33,15 @@ type Page = 'outils' | 'licences' | 'browse'
 interface Lot {
   ids: string[]
   finis: number
+  genre: 'installer' | 'mettre-a-jour'
+}
+
+// Confirmation de téléchargement : la taille signée n'était pas
+// encore affichée (ou a changé) ; on la montre avant de télécharger.
+interface ConfirmationTelechargement {
+  id: string
+  version: string
+  taille: number
 }
 
 function sansCle<T>(objet: Record<string, T>, cle: string): Record<string, T> {
@@ -59,6 +74,11 @@ export default function App() {
   const [licenceTexte, setLicenceTexte] = useState('')
   const [licenceMessage, setLicenceMessage] = useState('')
   const [numeroCopie, setNumeroCopie] = useState(false)
+  // Lot 19-4 : version de MarexGen-Tools affichée, confirmation de
+  // téléchargement en attente sur une carte.
+  const [versionApp, setVersionApp] = useState('')
+  const [confirmationTelechargement, setConfirmationTelechargement] =
+    useState<ConfirmationTelechargement | null>(null)
   useEffect(() => {
     let vivant = true
     const lire = async () => {
@@ -103,6 +123,10 @@ export default function App() {
 
   useEffect(() => {
     void rafraichir()
+    void pont.versionApp().then(setVersionApp)
+    // Vérification silencieuse à l'ouverture : pas d'internet, rien
+    // ne s'affiche ; rien ne se télécharge sans clic.
+    void pont.verifierMisesAJour().then(() => rafraichir())
     pont.surProgression((progression) => {
       setProgressions((p) => ({ ...p, [progression.id]: progression }))
     })
@@ -129,13 +153,25 @@ export default function App() {
     }
   }, [])
 
-  const installer = useCallback(
-    async (id: string) => {
+  // Une installation, depuis le paquet collé ou téléchargée (paquet
+  // absent, mise à jour). Pour un téléchargement, version et taille
+  // affichées partent avec le clic : si le manifeste relu dit autre
+  // chose, le Go demande confirmation au lieu de télécharger.
+  const lancer = useCallback(
+    async (
+      id: string,
+      genre: 'installer' | 'telecharger',
+      confirme?: { version: string; taille: number },
+    ) => {
       setEnCours((c) => ({ ...c, [id]: true }))
       setResume(null)
       setEchecs((e) => sansCle(e, id))
       setMessages((m) => sansCle(m, id))
-      setProgressions((p) => ({ ...p, [id]: { id, pourcent: -1, etape: 'verification' } }))
+      setConfirmationTelechargement((c) => (c?.id === id ? null : c))
+      setProgressions((p) => ({
+        ...p,
+        [id]: { id, pourcent: -1, etape: genre === 'telecharger' ? 'telechargement' : 'verification' },
+      }))
       setProblemesFermes((f) => {
         if (!f.has(id)) return f
         const copie = new Set(f)
@@ -143,7 +179,30 @@ export default function App() {
         return copie
       })
       try {
-        const resultat = await pont.installer(id)
+        const vue = vuesRef.current.find((v) => v.id === id)
+        const resultat =
+          genre === 'telecharger'
+            ? await pont.telechargerInstaller(
+                id,
+                confirme?.version ?? vue?.majVersion ?? vue?.distantVersion ?? '',
+                confirme?.taille ?? vue?.majTaille ?? vue?.distantTaille ?? 0,
+              )
+            : await pont.installer(id)
+        if (resultat.etat === 'a-confirmer') {
+          // Taille signée à montrer avant de télécharger.
+          setConfirmationTelechargement({
+            id,
+            version: resultat.version ?? '',
+            taille: resultat.taille ?? 0,
+          })
+          setProgressions((p) => {
+            const copie = { ...p }
+            delete copie[id]
+            return copie
+          })
+          await rafraichir()
+          return resultat
+        }
         if (resultat.etat === 'probleme') {
           // La raison s'affiche une fois, comme problème, pas aussi en message.
           setEchecs((e) => ({ ...e, [id]: resultat.message || "L'installation n'a pas marché. Réessaie." }))
@@ -181,13 +240,22 @@ export default function App() {
     [appliquerResultat, rafraichir],
   )
 
+  const installer = useCallback(
+    async (id: string) => {
+      const vue = vuesRef.current.find((v) => v.id === id)
+      const genre = vue && actionCarte(vue) === 'telecharger' ? 'telecharger' : 'installer'
+      return lancer(id, genre)
+    },
+    [lancer],
+  )
+
   const tout = useCallback(async () => {
     // Un par un, dans l'ordre ; un échec n'arrête pas les autres.
     // La page de Browse s'ouvre à la fin, pas au milieu des autres.
     const ids = aInstaller(vuesRef.current).map((v) => v.id)
     if (ids.length === 0) return
     setResume(null)
-    setLot({ ids, finis: 0 })
+    setLot({ ids, finis: 0, genre: 'installer' })
     try {
       const resultats = await toutInstaller(vuesRef.current, installer, () => {
         setLot((l) => (l ? { ...l, finis: Math.min(l.finis + 1, l.ids.length) } : l))
@@ -198,6 +266,34 @@ export default function App() {
       setLot(null)
     }
   }, [installer, ouvrirGuide])
+
+  const toutMettreAJour = useCallback(async () => {
+    // Un par un, dans l'ordre ; un échec n'arrête pas les autres.
+    const cibles = aMettreAJour(vuesRef.current)
+    if (cibles.length === 0) return
+    const ids = cibles.map((v) => v.id)
+    setResume(null)
+    setLot({ ids, finis: 0, genre: 'mettre-a-jour' })
+    try {
+      const resultats: Resultat[] = []
+      for (const vue of cibles) {
+        try {
+          resultats.push(await lancer(vue.id, 'telecharger'))
+        } catch {
+          resultats.push({
+            id: vue.id,
+            ok: false,
+            etat: 'probleme',
+            message: `La mise à jour de ${vue.nom} s'est arrêtée. Réessaie quand tu veux.`,
+          })
+        }
+        setLot((l) => (l ? { ...l, finis: Math.min(l.finis + 1, l.ids.length) } : l))
+      }
+      setResume(resumeTout(resultats, 'mettre-a-jour'))
+    } finally {
+      setLot(null)
+    }
+  }, [lancer])
 
   const relier = useCallback(async () => {
     setLiaison('attente')
@@ -249,13 +345,21 @@ export default function App() {
           humeur: 'desole',
           role: 'alert',
           problemes: [],
+          fermer: false,
         }
       : licence?.etat === 'finie'
-        ? { phrase: licence.message, humeur: 'desole', role: 'alert', problemes: [] }
+        ? { phrase: licence.message, humeur: 'desole', role: 'alert', problemes: [], fermer: false }
         : guideNormal
   const noms = Object.fromEntries(vues.map((v) => [v.id, v.nom]))
+  const majs = aMettreAJour(vues)
   const generale = lot
-    ? progressionGenerale(lot.ids, noms, lot.finis, progressions[lot.ids[lot.finis] ?? ''] ?? null)
+    ? progressionGenerale(
+        lot.ids,
+        noms,
+        lot.finis,
+        progressions[lot.ids[lot.finis] ?? ''] ?? null,
+        lot.genre === 'mettre-a-jour' ? 'je mets à jour' : "j'installe",
+      )
     : null
 
   const actionRobot = useCallback(
@@ -281,15 +385,26 @@ export default function App() {
         <h1>{titres[page]}</h1>
         <div className="monpc-fin">
           {page === 'outils' ? (
-            <button
-              className="monpc-b monpc-fort"
-              onClick={() => void tout()}
-              disabled={unEnCours || restantes === 0 || licenceBloque}
-            >
-              {restantes === 0 && !browseARelier && vues.length > 0
-                ? 'Tout est installé'
-                : 'Tout installer'}
-            </button>
+            <>
+              {majs.length > 0 && (
+                <button
+                  className="monpc-b"
+                  onClick={() => void toutMettreAJour()}
+                  disabled={unEnCours || licenceBloque}
+                >
+                  Tout mettre à jour
+                </button>
+              )}
+              <button
+                className="monpc-b monpc-fort"
+                onClick={() => void tout()}
+                disabled={unEnCours || restantes === 0 || licenceBloque}
+              >
+                {restantes === 0 && !browseARelier && vues.length > 0
+                  ? 'Tout est installé'
+                  : 'Tout installer'}
+              </button>
+            </>
           ) : (
             <button className="monpc-b" onClick={() => setPage('outils')}>
               ← Retour aux outils
@@ -354,17 +469,16 @@ export default function App() {
           <>
             <p className="outils-intro monpc-sous-titre">
               Ces petits programmes aident MarexGen au quotidien&nbsp;: écouter ta
-              voix, lire tes vidéos, agir dans ton navigateur. Tout est dans ce
-              fichier. Internet sert seulement à deux choses&nbsp;: la voix de Hex
-              et l'extension de Browse.
+              voix, lire tes vidéos, agir dans ton navigateur. Au démarrage, je
+              regarde en silence si des mises à jour existent&nbsp;: rien ne se
+              télécharge ni ne s'installe sans ton clic. Internet sert aussi à
+              la voix de Hex et à l'extension de Browse.
             </p>
 
             {licenceBloque && licence && (
               <section className="monpc-carte carte-texte monpc-lueur licence-tools">
-                <p className="outils-intro">
-                  {licence.etat === 'finie'
-                    ? licence.message
-                    : "Active d'abord MarexGen, je continue tout seul après."}
+                <p className="licence-titre-tools">
+                  <strong>Licence de MarexGen</strong>
                 </p>
                 <p className="numero-pc-tools">
                   Numéro de ce PC&nbsp;: <strong>{licence.numero_pc}</strong>{' '}
@@ -454,8 +568,24 @@ export default function App() {
                       enCours={!!enCours[vue.id]}
                       fini={!!finis[vue.id]}
                       confirmation={confirmation === vue.id}
+                      confirmationTelechargement={
+                        confirmationTelechargement?.id === vue.id
+                          ? confirmationTelechargement
+                          : null
+                      }
                       licenceBloque={licenceBloque}
                       onInstaller={() => void installer(vue.id).then(ouvrirGuide)}
+                      onTelecharger={() => void lancer(vue.id, 'telecharger').then(ouvrirGuide)}
+                      onConfirmerTelechargement={() => {
+                        const c = confirmationTelechargement
+                        if (c) {
+                          void lancer(vue.id, 'telecharger', {
+                            version: c.version,
+                            taille: c.taille,
+                          }).then(ouvrirGuide)
+                        }
+                      }}
+                      onAnnulerTelechargement={() => setConfirmationTelechargement(null)}
                       onOuvrirDossier={async () => {
                         const resultat = await pont.ouvrirDossier(vue.id)
                         if (resultat.message) {
@@ -477,6 +607,7 @@ export default function App() {
             ))}
 
             <footer className="pied monpc-suite">
+              {versionApp && <span className="version-tools">MarexGen-Tools {versionApp}</span>}
               <button className="monpc-lien" onClick={() => void ouvrirJournal()}>
                 {journalOuvert ? 'Masquer les détails' : 'Détails'}
               </button>
@@ -564,14 +695,14 @@ function RobotGuide({
             ))}
           </ul>
         )}
-        {(guide.action || guide.role === 'alert') && (
+        {(guide.action || (guide.role === 'alert' && guide.fermer !== false)) && (
           <div className="monpc-actions">
             {guide.action && (
               <button className="monpc-b monpc-fort" onClick={onAction}>
                 {guide.action.libelle}
               </button>
             )}
-            {guide.role === 'alert' && (
+            {guide.role === 'alert' && guide.fermer !== false && (
               <button className="monpc-lien" onClick={onFermer}>
                 Fermer
               </button>
@@ -597,8 +728,12 @@ interface ProprietesCarte {
   enCours: boolean
   fini: boolean
   confirmation: boolean
+  confirmationTelechargement: ConfirmationTelechargement | null
   licenceBloque: boolean
   onInstaller: () => void
+  onTelecharger: () => void
+  onConfirmerTelechargement: () => void
+  onAnnulerTelechargement: () => void
   onOuvrirDossier: () => void
   onDemanderSuppression: () => void
   onAnnulerSuppression: () => void
@@ -613,6 +748,9 @@ function Carte(p: ProprietesCarte) {
   const niveau = niveauEtat(vue, p.enCours)
   const details = detailsCarte(vue)
   const remarque = remarqueVisible(vue)
+  const action = actionCarte(vue)
+  const maj = ligneMaj(vue)
+  const autoMaj = ligneAutoMaj(vue)
   const connu = pourcentConnu(p.progression)
   return (
     <article
@@ -625,12 +763,18 @@ function Carte(p: ProprietesCarte) {
         <h3>{vue.nom}</h3>
         <span className={`monpc-pill monpc-n-${niveau}`}>
           <span className={`monpc-pt monpc-n-${niveau}`} aria-hidden="true" />{' '}
-          {p.enCours ? 'Installation…' : libelleEtat(vue)}
+          {p.enCours
+            ? p.progression?.etape === 'telechargement'
+              ? 'Téléchargement…'
+              : 'Installation…'
+            : libelleEtat(vue)}
         </span>
       </div>
       <p className="usage">{vue.usage}</p>
       {details && <p className="details">{details}</p>}
       {remarque && <p className="remarque">{remarque}</p>}
+      {maj && <p className="message">{maj}</p>}
+      {autoMaj && <p className="message">{autoMaj}</p>}
       {vue.etat === 'probleme' && vue.raison && <p className="raison">{vue.raison}</p>}
       {vue.etat === 'deja-sur-pc' && (
         <p className="message">Il est déjà sur ce PC&nbsp;: je n'y touche pas.</p>
@@ -657,7 +801,24 @@ function Carte(p: ProprietesCarte) {
           />
         </div>
       )}
-      {p.confirmation ? (
+      {p.confirmationTelechargement ? (
+        <div className="confirmation">
+          Télécharger et installer {vue.nom} {p.confirmationTelechargement.version} (
+          {tailleTelechargement(p.confirmationTelechargement.taille)})&nbsp;?
+          <div className="actions">
+            <button
+              className="monpc-b monpc-fort"
+              onClick={p.onConfirmerTelechargement}
+              disabled={p.enCours || p.licenceBloque}
+            >
+              Oui, télécharger
+            </button>
+            <button className="monpc-b" onClick={p.onAnnulerTelechargement}>
+              Non
+            </button>
+          </div>
+        </div>
+      ) : p.confirmation ? (
         <div className="confirmation">
           Supprimer {vue.nom} de ce PC ? Tes fichiers à toi ne sont pas touchés.
           <div className="actions">
@@ -671,9 +832,19 @@ function Carte(p: ProprietesCarte) {
         </div>
       ) : (
         <div className="actions">
-          {!pret && vue.etat !== 'a-relier' && (
+          {action === 'installer' && (
             <button className="monpc-b monpc-fort" onClick={p.onInstaller} disabled={p.enCours || p.licenceBloque}>
               {vue.etat !== 'probleme' ? 'Installer' : vue.chemin ? 'Réinstaller' : 'Réessayer'}
+            </button>
+          )}
+          {action === 'telecharger' && (
+            <button className="monpc-b monpc-fort" onClick={p.onTelecharger} disabled={p.enCours || p.licenceBloque}>
+              {libelleTelechargement(vue)}
+            </button>
+          )}
+          {action === 'mettre-a-jour' && (
+            <button className="monpc-b monpc-fort" onClick={p.onTelecharger} disabled={p.enCours || p.licenceBloque}>
+              Mettre à jour
             </button>
           )}
           {vue.etat === 'a-relier' && (

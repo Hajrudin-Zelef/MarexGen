@@ -9,6 +9,7 @@ interface AvatarMenuProps {
   relance: number | null
   surPanneau: (panneau: Panneau) => void
   surDeconnexion: () => void
+  majPrete?: boolean // lot 19-4 : pastille discrète près du nom de SAM
   children?: ReactNode // bouton Actualiser, à droite de l'état
 }
 
@@ -19,7 +20,7 @@ const ENTREES: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
   { nom: 'À propos de MarexGen', cible: 'apropos' },
 ]
 
-export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion, children }: AvatarMenuProps) {
+export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion, majPrete, children }: AvatarMenuProps) {
   const [ouvert, setOuvert] = useState(false)
   const zone = useRef<HTMLElement>(null)
 
@@ -81,7 +82,12 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
           <span className={`pastille${relance === null ? '' : ' alerte'}`} />
         </span>
         <span className="profil-noms">
-          <span className="profil-nom">SAM</span>
+          <span className="profil-nom">
+            SAM
+            {majPrete && (
+              <span className="pastille-maj" role="status" aria-label="Mise à jour prête" title="Une mise à jour est prête" />
+            )}
+          </span>
           <span className="profil-role">Agent personnel</span>
         </span>
         <span className="chevron" aria-hidden="true">⌃</span>

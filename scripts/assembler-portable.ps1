@@ -108,6 +108,7 @@ function ControlePaquet {
     }
     # Presence de tout ce que l'appli lit au lancement.
     foreach ($requis in @("MarexGen.exe", "agent_chat.py", "navigateur.py",
+                         "VERSION", "composants-lourds.txt",
                          "src\bridge.py", ".agent\skills",
                          "$NomPython\python.exe", "ms-playwright")) {
         if (-not (Test-Path (Join-Path $Dossier $requis))) {
@@ -123,6 +124,8 @@ function ControlePaquet {
 
 # -- etape 0 : racine + dossier de sortie --------------------------------------
 $Racine = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+. (Join-Path $PSScriptRoot "commun-version.ps1")
+$VersionApp = LireVersionMarexGen $Racine
 Set-Location $Racine
 if ($DossierSortie -eq "") { $DossierSortie = Join-Path $Racine "MarexGen-portable" }
 $DossierSortie = [System.IO.Path]::GetFullPath($DossierSortie)
@@ -152,6 +155,7 @@ Copy-Item -Force $exeSource (Join-Path $DossierSortie "MarexGen.exe")
 Copy-Item -Force (Join-Path $Racine "agent_chat.py") $DossierSortie
 Copy-Item -Force (Join-Path $Racine "navigateur.py") $DossierSortie
 Copy-Item -Force (Join-Path $Racine "requirements.txt") $DossierSortie
+Copy-Item -Force (Join-Path $Racine "VERSION") $DossierSortie
 $srcDest = Join-Path $DossierSortie "src"
 New-Item -ItemType Directory -Force -Path $srcDest | Out-Null
 # Repartir propre : un module supprime du depot ne doit pas survivre
@@ -351,6 +355,12 @@ if ($tropLongs) {
     $tropLongs | Select-Object -First 5 | ForEach-Object { Write-Host "     - $($_.FullName)" -ForegroundColor Red }
     Echec "noms de fichiers trop longs pour Windows ($(@($tropLongs).Count)), liste ci-dessus."
 }
+
+# Empreinte des composants lourds (lot 19-4) : decide leger ou complet
+# a la mise a jour. Ecrite a cote de MarexGen.exe.
+$empreinteLourds = EmpreinteComposantsLourds $Racine $DossierSortie
+Set-Content -Path (Join-Path $DossierSortie "composants-lourds.txt") -Encoding ascii -Value $empreinteLourds
+Ok "VERSION $VersionApp et empreinte des composants lourds poses."
 
 # -- etape 9 : controle final bloquant ------------------------------------------
 Etape "9/10 - Controle du contenu du paquet"

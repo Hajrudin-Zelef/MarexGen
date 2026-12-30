@@ -15,8 +15,8 @@ module à importer (ouvrir/cliquer), pas une commande à lancer.
 
 import os
 import shutil
-import subprocess
 
+import browse_appel
 import outils
 
 CANAUX = {"chrome": "chrome", "edge": "msedge"}
@@ -49,15 +49,19 @@ def statut_browse(lequel=None, executer=None):
 
     ``lequel`` / ``executer`` sont injectables pour les tests (défauts :
     outils.chemin — PATH, état partagé, dossiers Outils — /
-    ``subprocess.run``). Tout échec → repli sûr, jamais d'exception
+    ``browse_appel.lancer``). Tout échec → repli sûr, jamais d'exception
     vers le pont.
     """
-    run = executer or subprocess.run
     exe = lequel("browse") if lequel else outils.chemin("browse")
     if not exe:
         return {"installe": False, "relais": False, "navigateurs": []}
     try:
-        acheve = run([exe, "status"], capture_output=True, timeout=5)
+        # Lot 19-4 : sortie en fichier provisoire (browse_appel) — un
+        # premier `browse status` peut démarrer le relais, qui garderait
+        # le tuyau de capture_output ouvert. ``executer`` injecté (tests)
+        # garde l'ancienne forme d'appel.
+        acheve = (executer([exe, "status"], capture_output=True, timeout=5)
+                  if executer else browse_appel.lancer([exe, "status"], 5))
         joint = acheve.returncode == 0
     except Exception:
         joint = False
@@ -113,7 +117,12 @@ def consignes_browse(navigateur="chromium", web_defaut=True, browse=None,
             "est déjà décidé (ouvrir, puis défiler, puis lire) ; une nouvelle "
             "exécution seulement si tu dois lire la page avant de choisir. Le "
             "handoff reste seul dans son exécution. Tout subprocess vers browse : "
-            "timeout=40, jamais sans limite ; navigate avec "
+            "timeout=40, jamais sans limite, et sortie dans un fichier "
+            "provisoire, jamais capture_output (le relais de browse garde le "
+            "tuyau ouvert et l'appel attend 45 s) : import tempfile ; "
+            "f = tempfile.TemporaryFile() ; subprocess.run([browse, …], "
+            "stdout=f, stderr=subprocess.STDOUT, timeout=40) ; f.seek(0) ; "
+            "print(f.read().decode('utf-8', 'replace')). navigate avec "
             "\"waitUntil\":\"domcontentloaded\",\"timeout\":12000 dans --json. Pas "
             "de pause (sleep) sauf si l'utilisateur veut voir lentement ; pas de "
             "capture de contrôle, l'utilisateur voit la page en direct. "

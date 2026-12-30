@@ -98,6 +98,15 @@ func fondFenetre(theme string) *options.RGBA {
 }
 
 func main() {
+	// Lot 19-4 : copie provisoire de l'ancien exe, lancée par MarexGen
+	// lui-même pour appliquer une mise à jour vérifiée pendant qu'il
+	// est fermé. Option interne, arguments fermés et revérifiés.
+	if len(os.Args) > 1 && os.Args[1] == "--appliquer-maj" {
+		os.Exit(executerApplicateurMAJ(os.Args[2:]))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--reprendre-maj" {
+		os.Exit(executerRepriseMAJ(os.Args[2:]))
+	}
 	var (
 		cmdPython  string
 		travailDir string
@@ -194,6 +203,7 @@ func main() {
 			runtime.Quit(ctx) // → OnShutdown actuel, inchangé
 		}
 	}
+	app.majQuitterFn = quitter // lot 19-4 : fermeture propre pour appliquer
 	poserClicBulle(func(args, saisie string) {
 		if app.ReponseBulle(args, saisie) {
 			return // écrit depuis la bulle : la fenêtre ne s'ouvre pas
@@ -421,8 +431,9 @@ func main() {
 					}
 				}
 			})
-			surveillant.Demarrer() // lance le pont, le relance en cas de crash
-			app.Demarrer()         // relais des événements pont → frontend
+			surveillant.Demarrer()  // lance le pont, le relance en cas de crash
+			app.Demarrer()          // relais des événements pont → frontend
+			app.demarrerMiseAJour() // lot 19-4 : reprise, santé, vérif silencieuse
 			app.demarrerRaccourci()
 			app.demarrerActualites()         // lot 17 : relevé au déverrouillage puis 10/30 min
 			app.demarrerPlansPC(stopSysteme) // lot 16d : plans PC tenus par l'app
