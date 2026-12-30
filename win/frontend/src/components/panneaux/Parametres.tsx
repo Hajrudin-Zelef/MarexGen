@@ -5,7 +5,6 @@ import type { BrowseStatut, CacheInfo, Competence, Depenses, Parametres, Partage
 import { useGlissement } from './monpc-effets'
 import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametres'
 import type { Modele } from './Modeles'
-import { grouper } from './Modeles'
 import { useEffect, useState, useRef } from 'react'
 import { app } from '../../wails'
 import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
@@ -768,49 +767,12 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'api' && (
           <section>
             <h3>API et Modèles</h3>
-            <Note>
-              Deux modèles par fournisseur : eux seuls apparaissent dans le
-              sélecteur du chat, rangés par fournisseur. Les clés ne sont
-              jamais affichées (indice seulement).
-            </Note>
-            <ParametresFournisseurs parametres={parametres} surParametre={surParametre} />
-            <h4>Modèle prioritaire</h4>
-            <Note>
-              Un fournisseur listé a sa clé configurée dans le coffre (jamais
-              affichée). L’ordre d’essai suit les slots du pont : le prioritaire
-              répond d’abord, les autres restent en secours.
-            </Note>
-            {!modeles ? (
-              <p className="panneau-vide">Chargement des modèles…</p>
-            ) : (
-              grouper(modeles).map((groupe) => (
-                <section key={groupe.nom} className="groupe-fournisseur">
-                  <h4 className="titre-fournisseur" style={{ color: groupe.couleur }}>
-                    {groupe.nom.toUpperCase()}
-                    {groupe.local ? ' · SUR MON PC' : ''}
-                  </h4>
-                  <p className="detail-contexte">
-                    {groupe.entrees.length} modèle{groupe.entrees.length > 1 ? 's' : ''} ·
-                    clé configurée
-                  </p>
-                  <ul>
-                    {groupe.entrees.map(({ index, modele }) => (
-                      <li key={`${modele.label}-${index}`}>
-                        <span className="item-texte">{modele.label}</span>
-                        {modele.prioritaire && <span className="prioritaire">prioritaire</span>}
-                        <button
-                          type="button"
-                          className="bouton-choisir-modele"
-                          onClick={() => surChoisirModele(index)}
-                        >
-                          Choisir {modele.label}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))
-            )}
+            <ParametresFournisseurs
+              parametres={parametres}
+              surParametre={surParametre}
+              modeles={modeles}
+              surChoisirModele={surChoisirModele}
+            />
           </section>
         )}
 

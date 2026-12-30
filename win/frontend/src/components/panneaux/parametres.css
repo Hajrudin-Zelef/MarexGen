@@ -230,6 +230,57 @@
   gap: 10px;
 }
 .fournisseur-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+/* API et Modèles : onglets, cartes repliées, liste des modèles. */
+.fournisseur-onglets { margin: 8px 0 16px; }
+.fournisseur-regler {
+  margin-left: auto;
+  min-height: 30px;
+  padding: 4px 14px;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 15px;
+  cursor: pointer;
+}
+.fournisseur-regler:hover { border-color: var(--accent); }
+.fournisseur-resume {
+  margin: 4px 0 0;
+  color: var(--texte-secondaire);
+  overflow-wrap: anywhere;
+}
+.fournisseur-actif { margin-top: 12px; }
+.fournisseur-avance { margin: 10px 0; }
+.fournisseur-avance summary { cursor: pointer; color: var(--texte-secondaire); }
+.modeles-liste {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr));
+  gap: 8px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+.modeles-liste li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--bordure-fine);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.modeles-liste li.utilise { border-color: var(--succes); }
+.modeles-liste .bouton-choisir-modele { flex: none; }
+.modeles-liste .bouton-choisir-modele:disabled { opacity: 0.5; cursor: default; }
+.modele-noms { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.modele-nom { font-weight: 600; }
+.modele-detail {
+  color: var(--texte-secondaire);
+  font-size: 0.82em;
+  overflow-wrap: anywhere;
+}
+.modele-utilise { flex: none; color: var(--succes); font-weight: 700; }
 /* Lot 19-1 : code d'activation affiché une seule fois, bien lisible. */
 .code-activation {
   font-family: ui-monospace, monospace;

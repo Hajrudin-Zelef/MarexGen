@@ -5,6 +5,8 @@
 // La clé saisie part seulement vers le binding (DPAPI côté Go), n'est
 // jamais réaffichée : seul l'indice (4 derniers caractères au plus)
 // revient. Tester seulement au clic, jamais automatiquement.
+// Quatre onglets : Modèle de SAM, Clés, Sur mon PC, Autre PC. Une carte
+// repliée ne montre que l'essentiel ; ses champs s'ouvrent avec « Régler ».
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { FournisseurEtat, ResultatTestFournisseur } from '../../wails'
@@ -13,6 +15,8 @@ import {
 } from '../../parametres'
 import { FOURNISSEURS_ACTIVATION, MOTEURS_RECHERCHE } from '../../activation'
 import type { FournisseurReglage, Parametres } from '../../parametres'
+import { grouper } from './Modeles'
+import type { Modele } from './Modeles'
 
 interface Brouillon {
   actif: boolean
@@ -382,9 +386,30 @@ export function PreparerAutrePC() {
 interface ParametresFournisseursProps {
   parametres: Parametres
   surParametre: (cle: string, valeur: unknown) => void
+  modeles?: Modele[] | null
+  surChoisirModele?: (index: number) => void
 }
 
-export default function ParametresFournisseurs({ parametres, surParametre }: ParametresFournisseursProps) {
+type Onglet = 'modele' | 'cles' | 'pc' | 'autre'
+
+const ONGLETS: readonly { id: Onglet; nom: string }[] = [
+  { id: 'modele', nom: 'Modèle de SAM' },
+  { id: 'cles', nom: 'Clés' },
+  { id: 'pc', nom: 'Sur mon PC' },
+  { id: 'autre', nom: 'Autre PC' },
+]
+
+const estOpenRouter = (m: Modele): boolean =>
+  m.fournisseur_id ? m.fournisseur_id === 'openrouter' : m.fournisseur === 'OpenRouter'
+
+export default function ParametresFournisseurs({
+  parametres, surParametre, modeles = null, surChoisirModele,
+}: ParametresFournisseursProps) {
+  const [onglet, setOnglet] = useState<Onglet>('modele')
+  const [ouvertes, setOuvertes] = useState<Record<string, boolean>>({})
+  // Modèle OpenRouter demandé mais pas encore connu du pont : choisi dès
+  // que la liste relue après l'écriture le contient.
+  const [attendu, setAttendu] = useState<string | null>(null)
   const [etats, setEtats] = useState<FournisseurEtat[] | null>(null)
   const [brouillons, setBrouillons] = useState<Record<string, Brouillon>>({})
   const [cles, setCles] = useState<Record<string, string>>({})
@@ -426,6 +451,14 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (!attendu || !modeles) return
+    const index = modeles.findIndex((m) => estOpenRouter(m) && m.label === attendu)
+    if (index < 0) return
+    setAttendu(null) // oxlint-disable-line react/set-state-in-effect
+    if (!modeles[index]?.prioritaire) surChoisirModele?.(index)
+  }, [attendu, modeles, surChoisirModele])
 
   const message = (id: string, texte: string) =>
     setMessages((p) => ({ ...p, [id]: texte }))
@@ -511,6 +544,35 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
     }
   }
 
+  // « Utiliser » un modèle OpenRouter : déjà configuré → choisi tout de
+  // suite ; sinon il prend la place du modèle 2 (le modèle 1 reste en
+  // secours) et il est choisi au retour de la liste.
+  function utiliserOpenRouter(id: string) {
+    const index = (modeles ?? []).findIndex((m) => estOpenRouter(m) && m.label === id)
+    if (index >= 0) {
+      setAttendu(null)
+      surChoisirModele?.(index)
+      return
+    }
+    const etat = (etats ?? []).find((f) => f.id === 'openrouter')
+    if (!etat) return
+    const paire: [string, string] = [etat.modeles?.[0] ?? '', id]
+    setAttendu(id)
+    setEtats((p) => (p ?? []).map((f) => (f.id === etat.id ? { ...f, modeles: paire } : f)))
+    majBrouillon(etat.id, { modele2: id })
+    surParametre('fournisseurs', {
+      ...FOURNISSEURS_DEFAUT,
+      ...(parametres.fournisseurs ?? {}),
+      [etat.id]: {
+        actif: etat.actif,
+        url: etat.url ?? '',
+        modeles: paire,
+        contexte: etat.contexte ?? 0,
+        delai: etat.delai ?? 0,
+      } satisfies FournisseurReglage,
+    })
+  }
+
   async function tester(etat: FournisseurEtat) {
     occupe(etat.id, true)
     try {
@@ -562,6 +624,10 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
   const carte = (etat: FournisseurEtat) => {
     const brouillon = brouillons[etat.id] ?? brouillonDe(etat)
     const catalogue = catalogues[etat.id] ?? []
+    const suggestions =
+      catalogue.length > 0 ? catalogue : etat.id === 'openrouter' ? MODELES_OPENROUTER.map((m) => m.id) : []
+    const ouverte = ouvertes[etat.id] === true
+    const resume = (etat.modeles ?? []).filter((m) => m !== '').join(' · ')
     const resultat = resultats[etat.id]
     const enCours = occupes[etat.id] === true
     const modifie =
@@ -587,12 +653,12 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
           </span>
           <button
             type="button"
-            className="parametres-bascule"
-            aria-pressed={brouillon.actif}
-            aria-label={`Activer ${etat.nom}`}
-            onClick={() => majBrouillon(etat.id, { actif: !brouillon.actif })}
+            className="fournisseur-regler"
+            aria-expanded={ouverte}
+            aria-label={`${ouverte ? 'Fermer' : 'Régler'} ${etat.nom}`}
+            onClick={() => setOuvertes((p) => ({ ...p, [etat.id]: !ouverte }))}
           >
-            {brouillon.actif ? 'Actif' : 'Éteint'}
+            {ouverte ? 'Fermer' : 'Régler'}
           </button>
         </div>
         {etat.message && <p className="parametres-note">{etat.message}</p>}
@@ -602,161 +668,256 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
             (llama.cpp, Strata et Basalt partagent le port 8080 par défaut).
           </p>
         )}
-        <div className="parametres-champ">
-          <label className="parametres-label" htmlFor={`fourn-url-${etat.id}`}>
-            URL de base
-          </label>
-          <input
-            id={`fourn-url-${etat.id}`}
-            aria-label={`URL de ${etat.nom}`}
-            value={brouillon.url}
-            onChange={(e) => majBrouillon(etat.id, { url: e.target.value })}
-          />
-        </div>
-        <div className="parametres-champ">
-          <label className="parametres-label" htmlFor={`fourn-cle-${etat.id}`}>
-            {etat.indice_cle
-              ? `Clé ${etat.source_cle === 'coffre' ? 'du coffre' : 'de l’appli'} : ${etat.indice_cle}`
-              : etat.groupe === 'pc'
-                ? 'Clé (facultative)'
-                : 'Clé API'}
-          </label>
-          <input
-            id={`fourn-cle-${etat.id}`}
-            type="password"
-            autoComplete="off"
-            aria-label={`Clé de ${etat.nom}`}
-            placeholder={etat.indice_cle ? 'Nouvelle clé (vide = garder)' : 'Coller la clé'}
-            value={cles[etat.id] ?? ''}
-            onChange={(e) => setCles((p) => ({ ...p, [etat.id]: e.target.value }))}
-          />
-          {etat.source_cle === 'appli' && (
-            <button type="button" disabled={enCours} onClick={() => void revenirAuCoffre(etat)}>
-              Revenir à la clé du coffre
-            </button>
-          )}
-        </div>
-        {([1, 2] as const).map((rang) => (
-          <div className="parametres-champ" key={rang}>
-            <label className="parametres-label" htmlFor={`fourn-modele${rang}-${etat.id}`}>
-              Modèle {rang}
-            </label>
-            <input
-              id={`fourn-modele${rang}-${etat.id}`}
-              aria-label={`Modèle ${rang} de ${etat.nom}`}
-              list={catalogue.length > 0 ? `fourn-catalogue-${etat.id}` : undefined}
-              value={rang === 1 ? brouillon.modele1 : brouillon.modele2}
-              onChange={(e) =>
-                majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
-              }
-            />
-            {etat.id === 'openrouter' && (
-              <select
-                aria-label={`Liste OpenRouter, modèle ${rang}`}
-                value=""
-                onChange={(e) =>
-                  majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
-                }
-              >
-                <option value="" disabled>
-                  Choisir dans la liste…
-                </option>
-                {MODELES_OPENROUTER.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.nom}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-        ))}
-        {catalogue.length > 0 && (
+        {!ouverte ? (
+          <p className="fournisseur-resume">
+            {etat.indice_cle ? `Clé ${etat.indice_cle} · ` : ''}
+            {resume || 'Aucun modèle'}
+          </p>
+        ) : (
           <>
-            <datalist id={`fourn-catalogue-${etat.id}`}>
-              {catalogue.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-            <p className="parametres-note">
-              Catalogue lu au test : {catalogue.length} modèle{catalogue.length > 1 ? 's' : ''} —
-              choisis dans la liste ou saisis à la main.
-            </p>
+            <div className="fournisseur-actif">
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={brouillon.actif}
+                aria-label={`Activer ${etat.nom}`}
+                onClick={() => majBrouillon(etat.id, { actif: !brouillon.actif })}
+              >
+                {brouillon.actif ? 'Actif' : 'Éteint'}
+              </button>
+            </div>
+            <div className="parametres-champ">
+              <label className="parametres-label" htmlFor={`fourn-cle-${etat.id}`}>
+                {etat.indice_cle
+                  ? `Clé ${etat.source_cle === 'coffre' ? 'du coffre' : 'de l’appli'} : ${etat.indice_cle}`
+                  : etat.groupe === 'pc'
+                    ? 'Clé (facultative)'
+                    : 'Clé API'}
+              </label>
+              <input
+                id={`fourn-cle-${etat.id}`}
+                type="password"
+                autoComplete="off"
+                aria-label={`Clé de ${etat.nom}`}
+                placeholder={etat.indice_cle ? 'Nouvelle clé (vide = garder)' : 'Coller la clé'}
+                value={cles[etat.id] ?? ''}
+                onChange={(e) => setCles((p) => ({ ...p, [etat.id]: e.target.value }))}
+              />
+              {etat.source_cle === 'appli' && (
+                <button type="button" disabled={enCours} onClick={() => void revenirAuCoffre(etat)}>
+                  Revenir à la clé du coffre
+                </button>
+              )}
+            </div>
+            {([1, 2] as const).map((rang) => (
+              <div className="parametres-champ" key={rang}>
+                <label className="parametres-label" htmlFor={`fourn-modele${rang}-${etat.id}`}>
+                  Modèle {rang}
+                </label>
+                <input
+                  id={`fourn-modele${rang}-${etat.id}`}
+                  aria-label={`Modèle ${rang} de ${etat.nom}`}
+                  list={suggestions.length > 0 ? `fourn-catalogue-${etat.id}` : undefined}
+                  value={rang === 1 ? brouillon.modele1 : brouillon.modele2}
+                  onChange={(e) =>
+                    majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
+                  }
+                />
+              </div>
+            ))}
+            {suggestions.length > 0 && (
+              <datalist id={`fourn-catalogue-${etat.id}`}>
+                {suggestions.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            )}
+            {catalogue.length > 0 && (
+              <p className="parametres-note">
+                Catalogue lu au test : {catalogue.length} modèle{catalogue.length > 1 ? 's' : ''} —
+                choisis dans la liste ou saisis à la main.
+              </p>
+            )}
+            <details className="fournisseur-avance">
+              <summary>Avancé</summary>
+              <div className="parametres-champ">
+                <label className="parametres-label" htmlFor={`fourn-url-${etat.id}`}>
+                  URL de base
+                </label>
+                <input
+                  id={`fourn-url-${etat.id}`}
+                  aria-label={`URL de ${etat.nom}`}
+                  value={brouillon.url}
+                  onChange={(e) => majBrouillon(etat.id, { url: e.target.value })}
+                />
+              </div>
+              {etat.groupe === 'pc' && (
+                <div className="fournisseur-nombres">
+                  <div className="parametres-champ">
+                    <label className="parametres-label" htmlFor={`fourn-contexte-${etat.id}`}>
+                      Contexte (jetons)
+                    </label>
+                    <input
+                      id={`fourn-contexte-${etat.id}`}
+                      type="number"
+                      min={512}
+                      step={512}
+                      aria-label={`Contexte de ${etat.nom}`}
+                      value={brouillon.contexte}
+                      onChange={(e) => majBrouillon(etat.id, { contexte: Number(e.target.value) })}
+                    />
+                  </div>
+                  <div className="parametres-champ">
+                    <label className="parametres-label" htmlFor={`fourn-delai-${etat.id}`}>
+                      Délai max (secondes)
+                    </label>
+                    <input
+                      id={`fourn-delai-${etat.id}`}
+                      type="number"
+                      min={5}
+                      max={3600}
+                      aria-label={`Délai de ${etat.nom}`}
+                      value={brouillon.delai}
+                      onChange={(e) => majBrouillon(etat.id, { delai: Number(e.target.value) })}
+                    />
+                  </div>
+                </div>
+              )}
+            </details>
+            <div className="fournisseur-actions">
+              <button
+                type="button"
+                aria-label={`Tester ${etat.nom}`}
+                disabled={enCours}
+                onClick={() => void tester(etat)}
+              >
+                Tester
+              </button>
+              <button
+                type="button"
+                aria-label={`Enregistrer ${etat.nom}`}
+                disabled={enCours}
+                onClick={() => void enregistrer(etat)}
+              >
+                Enregistrer
+              </button>
+            </div>
+            {modifie && (
+              <p className="parametres-note">
+                Modifications non enregistrées : Tester porte sur la configuration enregistrée.
+              </p>
+            )}
+            {resultat && (
+              <p className="parametres-note" role="status">
+                Test : {libelleEtatFournisseur(resultat.etat)}
+                {resultat.message ? ` — ${resultat.message}` : ''}
+                {resultat.modele ? ` · Modèle : ${resultat.modele}` : ''}
+                {resultat.duree_ms ? ` · Durée : ${formaterDuree(resultat.duree_ms)}` : ''}
+              </p>
+            )}
+            {messages[etat.id] && (
+              <p className="parametres-note" role="alert">
+                {messages[etat.id]}
+              </p>
+            )}
           </>
-        )}
-        {etat.groupe === 'pc' && (
-          <div className="fournisseur-nombres">
-            <div className="parametres-champ">
-              <label className="parametres-label" htmlFor={`fourn-contexte-${etat.id}`}>
-                Contexte (jetons)
-              </label>
-              <input
-                id={`fourn-contexte-${etat.id}`}
-                type="number"
-                min={512}
-                step={512}
-                aria-label={`Contexte de ${etat.nom}`}
-                value={brouillon.contexte}
-                onChange={(e) => majBrouillon(etat.id, { contexte: Number(e.target.value) })}
-              />
-            </div>
-            <div className="parametres-champ">
-              <label className="parametres-label" htmlFor={`fourn-delai-${etat.id}`}>
-                Délai max (secondes)
-              </label>
-              <input
-                id={`fourn-delai-${etat.id}`}
-                type="number"
-                min={5}
-                max={3600}
-                aria-label={`Délai de ${etat.nom}`}
-                value={brouillon.delai}
-                onChange={(e) => majBrouillon(etat.id, { delai: Number(e.target.value) })}
-              />
-            </div>
-          </div>
-        )}
-        <div className="fournisseur-actions">
-          <button
-            type="button"
-            aria-label={`Tester ${etat.nom}`}
-            disabled={enCours}
-            onClick={() => void tester(etat)}
-          >
-            Tester
-          </button>
-          <button
-            type="button"
-            aria-label={`Enregistrer ${etat.nom}`}
-            disabled={enCours}
-            onClick={() => void enregistrer(etat)}
-          >
-            Enregistrer
-          </button>
-        </div>
-        {modifie && (
-          <p className="parametres-note">
-            Modifications non enregistrées : Tester porte sur la configuration enregistrée.
-          </p>
-        )}
-        {resultat && (
-          <p className="parametres-note" role="status">
-            Test : {libelleEtatFournisseur(resultat.etat)}
-            {resultat.message ? ` — ${resultat.message}` : ''}
-            {resultat.modele ? ` · Modèle : ${resultat.modele}` : ''}
-            {resultat.duree_ms ? ` · Durée : ${formaterDuree(resultat.duree_ms)}` : ''}
-          </p>
-        )}
-        {messages[etat.id] && (
-          <p className="parametres-note" role="alert">
-            {messages[etat.id]}
-          </p>
         )}
       </div>
     )
   }
 
+  const actif = (modeles ?? []).find((m) => m.prioritaire)
+  const cleOpenRouter = (modeles ?? []).some(estOpenRouter)
+  const lignesOpenRouter = [
+    ...MODELES_OPENROUTER,
+    ...(modeles ?? [])
+      .filter((m) => estOpenRouter(m) && !MODELES_OPENROUTER.some((o) => o.id === m.label))
+      .map((m) => ({ id: m.label, nom: m.label })),
+  ]
+
+  const ligne = (cle: string, nom: string, detail: string, utilise: boolean, choisir: () => void, bloque = false) => (
+    <li key={cle} className={utilise ? 'utilise' : undefined}>
+      <span className="modele-noms">
+        <span className="modele-nom">{nom}</span>
+        {detail && <span className="modele-detail">{detail}</span>}
+      </span>
+      {utilise ? (
+        <span className="modele-utilise">Utilisé</span>
+      ) : (
+        <button
+          type="button"
+          className="bouton-choisir-modele"
+          aria-label={`Choisir ${nom}`}
+          disabled={bloque}
+          onClick={choisir}
+        >
+          Utiliser
+        </button>
+      )}
+    </li>
+  )
+
   return (
     <>
+      <div className="parametres-segments fournisseur-onglets" role="group" aria-label="Parties de la page">
+        {ONGLETS.map((o) => (
+          <button key={o.id} type="button" aria-pressed={onglet === o.id} onClick={() => setOnglet(o.id)}>
+            {o.nom}
+          </button>
+        ))}
+      </div>
+
+      {onglet === 'modele' && (
+        <>
+          {!modeles ? (
+            <p className="panneau-vide">Chargement des modèles…</p>
+          ) : (
+            <>
+              <p className="parametres-note" role="status">
+                {attendu
+                  ? `Changement vers ${attendu}…`
+                  : actif
+                    ? `SAM utilise en ce moment : ${actif.label}`
+                    : 'Aucun modèle prêt : ajoute une clé dans l’onglet « Clés ».'}
+              </p>
+              <h4>OpenRouter</h4>
+              {!cleOpenRouter && (
+                <p className="parametres-note">
+                  Pour utiliser ces modèles, active OpenRouter et mets sa clé dans l’onglet « Clés ».
+                </p>
+              )}
+              <ul className="modeles-liste">
+                {lignesOpenRouter.map((m) =>
+                  ligne(
+                    m.id,
+                    m.nom,
+                    m.id === m.nom ? '' : m.id,
+                    actif !== undefined && estOpenRouter(actif) && actif.label === m.id,
+                    () => utiliserOpenRouter(m.id),
+                    !cleOpenRouter || attendu === m.id,
+                  ),
+                )}
+              </ul>
+              {grouper(modeles)
+                .filter((g) => !g.entrees.some(({ modele }) => estOpenRouter(modele)))
+                .map((g) => (
+                  <section key={g.nom}>
+                    <h4>
+                      {g.nom}
+                      {g.local ? ' (sur mon PC)' : ''}
+                    </h4>
+                    <ul className="modeles-liste">
+                      {g.entrees.map(({ index, modele }) =>
+                        ligne(`${modele.label}-${index}`, modele.label, '', modele.prioritaire, () => {
+                          setAttendu(null)
+                          surChoisirModele?.(index)
+                        }),
+                      )}
+                    </ul>
+                  </section>
+                ))}
+            </>
+          )}
       <div className="parametres-champ">
         <span className="parametres-label">Si le modèle choisi échoue</span>
         <div className="parametres-segments" role="group" aria-label="Si le modèle choisi échoue">
@@ -801,21 +962,42 @@ export default function ParametresFournisseurs({ parametres, surParametre }: Par
         </select>
         <p className="parametres-note">Enregistré pour plus tard, sans effet pour l’instant.</p>
       </div>
-      {!etats ? (
-        <p className="panneau-vide">Chargement des fournisseurs…</p>
-      ) : (
-        <>
-          <h4>En ligne</h4>
-          {etats.filter((f) => f.groupe === 'ligne').map(carte)}
-          <PreparerAutrePC />
-          <h4>Sur mon PC</h4>
-          <p className="parametres-note">
-            IA locales éteintes par défaut : SAM ne les lance pas et ne les cherche pas au
-            démarrage. Une IA locale ne répond que si tu la choisis dans le sélecteur du chat.
-          </p>
-          {etats.filter((f) => f.groupe === 'pc').map(carte)}
         </>
       )}
+
+      {onglet === 'cles' &&
+        (!etats ? (
+          <p className="panneau-vide">Chargement des fournisseurs…</p>
+        ) : (
+          <>
+            <h4>En ligne</h4>
+            <p className="parametres-note">
+              Une clé par fournisseur, jamais affichée en entier. Deux modèles chacun : ce sont eux
+              que tu retrouves dans le chat.
+            </p>
+            {etats.filter((f) => f.groupe === 'ligne').map(carte)}
+          </>
+        ))}
+
+      {onglet === 'pc' &&
+        (!etats ? (
+          <p className="panneau-vide">Chargement des fournisseurs…</p>
+        ) : (
+          <>
+            <h4>IA sur mon PC</h4>
+            <p className="parametres-note">
+              IA locales éteintes par défaut : SAM ne les lance pas et ne les cherche pas au
+              démarrage. Une IA locale ne répond que si tu la choisis dans le sélecteur du chat.
+            </p>
+            {etats.filter((f) => f.groupe === 'pc').map(carte)}
+          </>
+        ))}
+
+      {/* Toujours monté : le code d'activation, affiché une seule fois,
+          ne doit pas disparaître quand on change d'onglet. */}
+      <div hidden={onglet !== 'autre'}>
+        <PreparerAutrePC />
+      </div>
     </>
   )
 }

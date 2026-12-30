@@ -1231,17 +1231,14 @@ describe('sections API et Compétences (T10/T11)', () => {
     )
   })
 
-  it('section API : fournisseurs, comptes, clé configurée et prioritaire ; Choisir', async () => {
+  it('section API : modèles par fournisseur, modèle utilisé ; Choisir', async () => {
     const panneau = await ouvrirParametresSection('API et Modèles')
     emettre('ok', { modeles: MODELES })
     await waitFor(() =>
       expect(within(panneau).getByText('Faux', { exact: false })).toBeTruthy(),
     )
 
-    expect(within(panneau).getByText(/2 modèles/)).toBeTruthy()
-    // 1 note + 1 ligne par fournisseur
-    expect(within(panneau).getAllByText(/clé configurée/).length).toBe(3)
-    expect(within(panneau).getByText('a-mini').closest('li')?.textContent).toContain('prioritaire')
+    expect(within(panneau).getByText('a-mini').closest('li')?.textContent).toContain('Utilisé')
 
     fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir b-midi' }))
     expect(app.ChoisirModele).toHaveBeenCalledWith(1)

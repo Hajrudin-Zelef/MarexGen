@@ -20,6 +20,7 @@ vi.mock('./wails', () => ({
 
 import { app } from './wails'
 import type { FournisseurEtat } from './wails'
+import type { Modele } from './components/panneaux/Modeles'
 import ParametresFournisseurs from './components/panneaux/ParametresFournisseurs'
 import {
   FOURNISSEURS_DEFAUT,
@@ -62,11 +63,34 @@ const ETATS: FournisseurEtat[] = [
   etat({ id: 'basalt', nom: 'Basalt', groupe: 'pc', etat: 'eteint' }),
 ]
 
-function rendre(parametres: Parametres = PARAMETRES_DEFAUT) {
+function rendre(parametres: Parametres = PARAMETRES_DEFAUT, modeles: Modele[] | null = null) {
   const surParametre = vi.fn()
-  render(<ParametresFournisseurs parametres={parametres} surParametre={surParametre} />)
-  return { surParametre }
+  const surChoisirModele = vi.fn()
+  const page = (liste: Modele[] | null) => (
+    <ParametresFournisseurs
+      parametres={parametres}
+      surParametre={surParametre}
+      modeles={liste}
+      surChoisirModele={surChoisirModele}
+    />
+  )
+  const { rerender } = render(page(modeles))
+  return { surParametre, surChoisirModele, relire: (liste: Modele[]) => rerender(page(liste)) }
 }
+
+async function onglet(nom: 'Clés' | 'Sur mon PC') {
+  await waitFor(() => expect(app.FournisseursEtat).toHaveBeenCalled())
+  fireEvent.click(screen.getByRole('button', { name: nom }))
+  await screen.findByRole('heading', { name: nom === 'Clés' ? 'En ligne' : 'IA sur mon PC' })
+}
+
+function regler(nom: string) {
+  fireEvent.click(screen.getByRole('button', { name: `Régler ${nom}` }))
+}
+
+const slot = (label: string, fournisseur: string, fournisseur_id: string, prioritaire = false): Modele => ({
+  label, fournisseur, fournisseur_id, prioritaire,
+})
 
 function carte(id: string): HTMLElement {
   const el = document.querySelector(`[data-fournisseur="${id}"]`)
@@ -112,21 +136,22 @@ describe('libellés d’état et hôte', () => {
 })
 
 describe('cartes fournisseurs', () => {
-  it('deux parties, états affichés, clé en indice seulement, aucun test automatique', async () => {
+  it('cartes repliées, états affichés, clé en indice seulement, aucun test automatique', async () => {
     rendre()
-    expect(await screen.findByRole('heading', { name: 'En ligne' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Sur mon PC' })).toBeTruthy()
+    await onglet('Clés')
     expect(within(carte('deepseek')).getByText('Prêt')).toBeTruthy()
     expect(within(carte('openrouter')).getByText('Clé absente')).toBeTruthy()
     expect(within(carte('opencode')).getByText('Limite atteinte')).toBeTruthy()
     expect(within(carte('freellmapi')).getByText('Injoignable')).toBeTruthy()
-    expect(carte('ollama').querySelector('.fournisseur-etat')?.textContent).toBe('Éteint')
-    // indice seulement, champ clé vide et masqué
+    expect(within(carte('deepseek')).queryByLabelText('Clé de DeepSeek')).toBeNull()
+    regler('DeepSeek')
     expect(within(carte('deepseek')).getByText(/••••wxyz/)).toBeTruthy()
     const champCle = within(carte('deepseek')).getByLabelText('Clé de DeepSeek') as HTMLInputElement
     expect(champCle.type).toBe('password')
     expect(champCle.value).toBe('')
-    // locales éteintes, contexte/délai éditables
+    await onglet('Sur mon PC')
+    expect(carte('ollama').querySelector('.fournisseur-etat')?.textContent).toBe('Éteint')
+    regler('Ollama')
     expect((within(carte('ollama')).getByLabelText('Contexte de Ollama') as HTMLInputElement).value).toBe('8192')
     expect((within(carte('ollama')).getByLabelText('Délai de Ollama') as HTMLInputElement).value).toBe('180')
     expect(app.FournisseurTester).not.toHaveBeenCalled()
@@ -134,29 +159,16 @@ describe('cartes fournisseurs', () => {
 
   it('même URL 8080 signalée sur les cartes concernées', async () => {
     rendre()
-    await screen.findByRole('heading', { name: 'Sur mon PC' })
+    await onglet('Sur mon PC')
     expect(within(carte('llamacpp')).getByText(/Même URL/)).toBeTruthy()
     expect(within(carte('strata')).getByText(/Même URL/)).toBeTruthy()
     expect(within(carte('ollama')).queryByText(/Même URL/)).toBeNull()
   })
 
-  it('liste OpenRouter : choisir remplit le bon champ, sans test ni autre carte touchée', async () => {
-    rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
-    const or = within(carte('openrouter'))
-    const liste = or.getByLabelText('Liste OpenRouter, modèle 1') as HTMLSelectElement
-    expect(liste.options.length).toBe(MODELES_OPENROUTER.length + 1)
-    expect(new Set(MODELES_OPENROUTER.map((m) => m.id)).size).toBe(MODELES_OPENROUTER.length)
-    fireEvent.change(liste, { target: { value: 'qwen/qwen4-35b-a3b' } })
-    expect((or.getByLabelText('Modèle 1 de OpenRouter') as HTMLInputElement).value).toBe('qwen/qwen4-35b-a3b')
-    expect((or.getByLabelText('Modèle 2 de OpenRouter') as HTMLInputElement).value).toBe('')
-    expect(within(carte('deepseek')).queryByLabelText(/Liste OpenRouter/)).toBeNull()
-    expect(app.FournisseurTester).not.toHaveBeenCalled()
-  })
-
   it('Tester au clic : résultat, modèle, durée et catalogue en datalist', async () => {
     rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
+    await onglet('Clés')
+    regler('FreeAI')
     fireEvent.click(within(carte('freeai')).getByRole('button', { name: 'Tester FreeAI' }))
     expect(await within(carte('freeai')).findByText(/Test : Prêt/)).toBeTruthy()
     expect(within(carte('freeai')).getByText(/Modèle : auto\/chat:free/)).toBeTruthy()
@@ -169,7 +181,8 @@ describe('cartes fournisseurs', () => {
 
   it('Enregistrer persiste réglages et clé saisie, puis vide le champ clé', async () => {
     const { surParametre } = rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
+    await onglet('Clés')
+    regler('OpenRouter')
     fireEvent.change(within(carte('openrouter')).getByLabelText('Modèle 1 de OpenRouter'), {
       target: { value: 'modele/un' },
     })
@@ -193,7 +206,9 @@ describe('cartes fournisseurs', () => {
 
   it('« Revenir à la clé du coffre » seulement si source appli, appelle le binding', async () => {
     rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
+    await onglet('Clés')
+    regler('FreeAI')
+    regler('DeepSeek')
     expect(within(carte('deepseek')).queryByRole('button', { name: 'Revenir à la clé du coffre' })).toBeNull()
     fireEvent.click(within(carte('freeai')).getByRole('button', { name: 'Revenir à la clé du coffre' }))
     await waitFor(() => expect(app.FournisseurCleSupprimer).toHaveBeenCalledWith('freeai'))
@@ -202,7 +217,8 @@ describe('cartes fournisseurs', () => {
 
   it('changement d’hôte avec clé appli : averti, rien enregistré sans ressaisie', async () => {
     const { surParametre } = rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
+    await onglet('Clés')
+    regler('FreeAI')
     fireEvent.change(within(carte('freeai')).getByLabelText('URL de FreeAI'), {
       target: { value: 'https://autre-hote.example/v1' },
     })
@@ -223,7 +239,8 @@ describe('cartes fournisseurs', () => {
 
   it('actif/éteint d’une locale persisté à l’Enregistrer', async () => {
     const { surParametre } = rendre()
-    await screen.findByRole('heading', { name: 'Sur mon PC' })
+    await onglet('Sur mon PC')
+    regler('Ollama')
     fireEvent.click(within(carte('ollama')).getByRole('button', { name: 'Activer Ollama' }))
     fireEvent.change(within(carte('ollama')).getByLabelText('Modèle 1 de Ollama'), {
       target: { value: 'llama3.2:3b' },
@@ -245,10 +262,55 @@ describe('cartes fournisseurs', () => {
   })
 })
 
+describe('modèle de SAM', () => {
+  const LISTE = [
+    slot('deepseek-flash', 'DeepSeek', 'deepseek', true),
+    slot('z-ai/glm-5.3-flash', 'OpenRouter', 'openrouter'),
+  ]
+
+  it('toute la liste OpenRouter visible, sans doublon, modèle utilisé marqué', async () => {
+    rendre(PARAMETRES_DEFAUT, LISTE)
+    expect(new Set(MODELES_OPENROUTER.map((m) => m.id)).size).toBe(MODELES_OPENROUTER.length)
+    for (const m of MODELES_OPENROUTER) {
+      expect(screen.getByRole('button', { name: `Choisir ${m.nom}` })).toBeTruthy()
+    }
+    expect(screen.queryByRole('button', { name: 'Choisir deepseek-flash' })).toBeNull()
+    expect(screen.getByText('deepseek-flash').closest('li')?.textContent).toContain('Utilisé')
+  })
+
+  it('modèle déjà configuré : choisi tout de suite, rien réécrit', () => {
+    const { surParametre, surChoisirModele } = rendre(PARAMETRES_DEFAUT, LISTE)
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir GLM 5.3 Flash (défaut)' }))
+    expect(surChoisirModele).toHaveBeenCalledWith(1)
+    expect(surParametre).not.toHaveBeenCalled()
+  })
+
+  it('nouveau modèle : posé en modèle 2, puis choisi au retour de la liste', async () => {
+    vi.mocked(app.FournisseursEtat).mockResolvedValue({
+      fournisseurs: ETATS.map((f) =>
+        f.id === 'openrouter' ? { ...f, modeles: ['modele/un', 'z-ai/glm-5.3-flash'] as [string, string] } : f),
+    })
+    const { surParametre, surChoisirModele, relire } = rendre(PARAMETRES_DEFAUT, LISTE)
+    await onglet('Clés')
+    fireEvent.click(screen.getByRole('button', { name: 'Modèle de SAM' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choisir Qwen4 35B A3B' }))
+    const dict = surParametre.mock.calls[0]?.[1] as Record<string, { modeles: string[]; url: string }>
+    expect(dict.openrouter?.modeles).toEqual(['modele/un', 'qwen/qwen4-35b-a3b'])
+    expect(dict.openrouter?.url).toBe('https://openrouter.ai/api/v1')
+    expect(surChoisirModele).not.toHaveBeenCalled()
+    relire([LISTE[0] as Modele, slot('qwen/qwen4-35b-a3b', 'OpenRouter', 'openrouter')])
+    await waitFor(() => expect(surChoisirModele).toHaveBeenCalledWith(1))
+  })
+
+  it('sans clé OpenRouter : liste visible, boutons bloqués', () => {
+    rendre(PARAMETRES_DEFAUT, [slot('deepseek-flash', 'DeepSeek', 'deepseek', true)])
+    expect((screen.getByRole('button', { name: 'Choisir Reka Edge' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
 describe('réglages relais et documents', () => {
   it('relais par défaut, bascule vers arrêt persistée', async () => {
     const { surParametre } = rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
     expect(screen.getByRole('button', { name: 'Prendre le relais' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'M’arrêter et me le dire' }))
     expect(surParametre).toHaveBeenCalledWith('relais_modele', 'arret')
@@ -256,7 +318,7 @@ describe('réglages relais et documents', () => {
 
   it('modèle pour les documents : select parmi les modèles configurés', async () => {
     const { surParametre } = rendre()
-    await screen.findByRole('heading', { name: 'En ligne' })
+    await waitFor(() => expect(app.FournisseursEtat).toHaveBeenCalled())
     const select = screen.getByLabelText('Modèle pour les documents') as HTMLSelectElement
     const valeurs = [...select.options].map((o) => o.value)
     expect(valeurs).toContain('freeai/auto/chat:free')

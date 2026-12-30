@@ -776,6 +776,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     ecritureParametres.current = ecritureParametres.current
       .catch(() => undefined)
       .then(() => app.ParametresEcrire(cle, valeur))
+      .then(() => {
+        // Le pont a refait sa liste de modèles sans l'annoncer : la relire,
+        // sinon le sélecteur du chat garde les anciens.
+        if (cle === 'fournisseurs') app.ListerModeles()
+      })
       .catch(() => undefined)
   }, [])
 
