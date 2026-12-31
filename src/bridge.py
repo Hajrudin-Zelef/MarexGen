@@ -36,6 +36,7 @@ d'autre sur stdout (les logs passent sur stderr).
 """
 
 import base64
+import contextlib
 import hashlib
 import json
 import os
@@ -195,6 +196,32 @@ _RE_DEMANDE_ACTION = re.compile(
     # panne » ou « L'installation est finie » passaient pour des ordres.
     r"(?:(?:(?:peux|pourrais|veux)[- ]tu\s+|tu peux\s+|je veux que tu\s+)"
     r"(?:m['e]\s*|me\s+|l['ea]\s*|le\s+|la\s+|les\s+)?)?(?:" + _VERBES_ACTION + r")\b")
+# « Retiens que… » et rien d'autre : l'appli note et répond elle-même. Une
+# consigne ne suffisait pas (31/12) : SAM écrivait quand même son fichier.
+_RE_RETENIR_SEUL = re.compile(
+    r"(?is)^\W*(?:(?:ok|bon|stp|svp|sam)\W+)*(?:retiens|m[ée]morise|n['’]oublie pas|"
+    r"souviens[- ]toi|rappelle[- ]toi)(?:\s+bien)?\s*(?::\s*|que\s+|qu['’]\s*)(.+)$")
+# Une deuxième demande possible : dans le doute, SAM travaille comme avant.
+_RE_AUTRE_DEMANDE = re.compile(
+    r"(?i)[?`]|[- ]moi\b|\brappels?\b|\b(?:peux|pourrais|veux)[- ]tu\b|\btu (?:peux|dois|vas)\b|"
+    r"(?:[,;.:\n]|\b(?:et|puis|ensuite|aussi|alors|après)\b)\s*(?:(?:puis|ensuite|aussi|alors)\s+)?"
+    r"(?:" + _VERBES_ACTION + r"|fais|prépar\w*|prepar\w*|cherch\w*|donn\w*|montr\w*|calcul\w*|"
+    r"expliqu\w*|tradui\w*|génèr\w*|gener\w*|rédig\w*|redig\w*|vérifi\w*|verifi\w*|"
+    r"ajout\w*|not\w+|planifi\w*|regard\w*|compar\w*|list\w+|résum\w*|resum\w*|dis|réponds)\b")
+
+
+def fait_a_retenir(texte):
+    """Le fait de « Retiens que <fait> », ou "" dès que le message pourrait
+    demander autre chose."""
+    trouve = _RE_RETENIR_SEUL.match(str(texte or "").strip())
+    if not trouve:
+        return ""
+    fait = " ".join(trouve.group(1).split())
+    if not 3 <= len(fait) <= 1000 or _RE_AUTRE_DEMANDE.search(trouve.group(1)):
+        return ""
+    return fait[0].upper() + fait[1:]
+
+
 _RE_DIT_FAIT = re.compile(
     r"(?i)^\W*(?:✅|☑|✔)|\bc['’]est (?:fait|bon|ouvert|lancé)|\b(?:est|sont|a été|ont été)\s+(?:bien\s+|maintenant\s+|"
     r"déjà\s+)?(?:ouvert|lancé|fermé|supprimé|effacé|créé|copié|collé|déplacé|renommé|enregistré|téléchargé|"
@@ -593,6 +620,7 @@ class Pont:
         self._note_classeur_verrou = threading.Lock()
         self._note_classeur_en_cours = False
         self._refus_ce_tour = 0
+        self._note_du_tour = None
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
         # Lot 14m : raisonnement par modèle + catalogue OpenRouter en cache/fond.
         self.etat_pont["raisonnement"] = dict(self.parametres.get("raisonnement") or {})
@@ -5385,6 +5413,7 @@ class Pont:
     def faire_tour(self, texte, cid=None, resume=False, vocal=False):
         self.mode_tour = self.parametres.get("mode_agent") or "agent"
         note_payload = None
+        self._note_du_tour = None
         self.tour_actif = True
         self.tour_thread = threading.get_ident()
         self.tour_epoque = self.epoque_tour
@@ -5468,11 +5497,13 @@ class Pont:
             self._installer_enveloppe_computer()
             avant = len(self.historique)
             messages_avant = len(getattr(self.interpreter, "messages", None) or [])
-            agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
-                                     self.voyant, self.historique)
+            fait = "" if resume else self._fait_a_noter(texte)
+            with self._reponse_de_l_appli(texte, fait):
+                agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
+                                         self.voyant, self.historique)
             if self.epoque_tour != epoque:
                 return  # zombie : ne rien écrire (messages/historique/session)
-            if not resume:
+            if not resume and not fait:
                 self._refaire_si_invente(texte, avant, messages_avant, epoque)
                 if self.epoque_tour != epoque:
                     return
@@ -5523,12 +5554,16 @@ class Pont:
                                   "phrase": etape["phrase"],
                                   "effets": etape["effets"]})
             self.emettre(fin)
+            note, self._note_du_tour = self._note_du_tour, None
+            if note:
+                self.emettre({**note, "tour": cid,
+                              "session": (self.session_active or {}).get("id")})
             # Lot 19-20 : la prise de notes part APRÈS tour_fin, en fond,
             # sans verrou de tour ni attente pour la personne. Le lancement
             # effectif attend la fin du bloc finally (tour_actif déjà faux)
             # pour qu'un message envoyé tout de suite ne soit jamais pris
             # pour un message « pendant le travail ».
-            if not resume:
+            if not resume and not fait:
                 etapes_reussies = sum(
                     1 for e in self.executions_suivi if not e.get("echec"))
                 etapes_echouees = sum(
@@ -5607,6 +5642,84 @@ class Pont:
         if classeur.demande_retenir(texte) and not self.refus_licence("travail"):
             blocs.append(classeur.CONSIGNE_RETENIR)
         return "\n\n".join(b for b in blocs if b)
+
+    def _fait_a_noter(self, texte):
+        if not self.parametres.get("classeur_actif", True) \
+                or self.refus_licence("travail"):
+            return ""
+        return fait_a_retenir(texte)
+
+    @contextlib.contextmanager
+    def _reponse_de_l_appli(self, texte, fait):
+        """« Retiens que… » : le temps de ce tour, l'appli parle à la place du
+        modèle. Le reste du tour (affichage, session, arrêt) ne change pas."""
+        if not fait:
+            yield
+            return
+        interprete = self.interpreter
+        propre = "chat" in vars(interprete)
+        avant = interprete.chat
+
+        def chat(message=None, display=False, stream=True, blocking=True):
+            interprete.messages.append(
+                {"role": "user", "type": "message", "content": texte})
+            reponse = self._noter_fait(texte, fait)
+            debut = {"role": "assistant", "type": "message"}
+            yield {**debut, "start": True}
+            yield {**debut, "content": reponse}
+            yield {**debut, "end": True}
+            interprete.messages.append({**debut, "content": reponse})
+
+        interprete.chat = chat
+        try:
+            yield
+        finally:
+            if propre:
+                interprete.chat = avant
+            else:
+                del interprete.chat
+
+    def _noter_fait(self, texte, fait):
+        """Écrit la note tout de suite et dit ce qui s'est vraiment passé. Le
+        modèle choisit la fiche ; sans lui, le fait va tel quel dans Divers."""
+        if classeur.est_sensible(fait):
+            return ("🔒 Je ne note pas ça dans le classeur : ton message contient "
+                    "un mot de passe, une adresse, un numéro ou une information "
+                    "personnelle.")
+        try:
+            slots = list(self.etat.chaine())[:3]
+        except Exception:
+            slots = []
+        notes = []
+        try:
+            brut = self._appel_modele_classeur(
+                classeur.construire_invite_notes(
+                    texte, "", 0, 0, self.classeur.fiches_proches(fait)),
+                slots, self.catalogue_openrouter)
+            notes = classeur.analyser_reponse(brut or "")
+        except Exception:
+            pass
+        secours = {"rayon": "divers", "fiche": " ".join(fait.split()[:6])[:80],
+                   "fait": fait, "origine": "dit", "remplace": ""}
+        for essai in (notes, [secours]):
+            if not essai:
+                continue
+            note_id = os.urandom(8).hex()
+            try:
+                resultats = self.classeur.enregistrer_notes(essai, note_id=note_id)
+            except Exception as e:
+                print(f"classeur : {type(e).__name__}", file=sys.stderr, flush=True)
+                continue
+            reussies = [{c: x.get(c) for c in ("cle", "titre", "rayon", "action")}
+                        for x in resultats if x.get("ok")]
+            if reussies:
+                self._note_du_tour = {"name": "classeur_note",
+                                      "note_id": note_id, "notes": reussies}
+                return "👍 Compris, c'est noté dans ton classeur."
+            if any(x.get("raison") == "doublon" for x in resultats):
+                return "👍 C'était déjà dans ton classeur."
+        return ("⚠️ Je n'ai pas pu le noter. Essaie une phrase plus courte "
+                "(300 caractères au plus).")
 
     def _lancer_note_classeur(self, texte, reponse, *, etapes_reussies,
                               etapes_echouees, arrete, refuse, tour,

@@ -428,7 +428,7 @@ def _ecrire_atomique(chemin: str, contenu: str) -> None:
             pass
 
 
-def _est_sensible(texte: str) -> bool:
+def est_sensible(texte: str) -> bool:
     """Vrai dès qu'un élément interdit apparaît : le fait est refusé en entier."""
     if not isinstance(texte, str) or not texte.strip():
         return False
@@ -1091,8 +1091,8 @@ class Classeur:
                 if origine not in ORIGINES:
                     resultats.append(self._resultat_note(False, raison="origine invalide"))
                     continue
-                if _est_sensible(nom_fiche) or _est_sensible(fait_brut) \
-                        or _est_sensible(remplace):
+                if est_sensible(nom_fiche) or est_sensible(fait_brut) \
+                        or est_sensible(remplace):
                     resultats.append(self._resultat_note(False, raison="donnée sensible"))
                     continue
                 fiche = self._trouver_fiche(rayon, nom_fiche)
@@ -1197,7 +1197,7 @@ class Classeur:
             nouveau_texte = _collapser(texte)
             if not nouveau_texte or len(nouveau_texte) > FAIT_CARACTERES_MAX:
                 raise ErreurClasseur("fait trop long")
-            if _est_sensible(nouveau_texte):
+            if est_sensible(nouveau_texte):
                 raise ErreurClasseur("donnée sensible refusée")
             if origine is not None:
                 origine = str(origine).strip().lower()
@@ -1254,7 +1254,7 @@ class Classeur:
         nouveau_titre = _collapser(titre)
         if not nouveau_titre or len(nouveau_titre) > 500:
             raise ErreurClasseur("titre invalide")
-        if _est_sensible(nouveau_titre):
+        if est_sensible(nouveau_titre):
             raise ErreurClasseur("donnée sensible refusée")
         with self._verrou:
             fiche = self._charger_fiche(cle)

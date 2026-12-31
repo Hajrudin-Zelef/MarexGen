@@ -886,7 +886,7 @@ def test_assemblage_et_installateur_preservent_le_classeur():
     "La secrétaire ouvre à 8 h, rapport le 2026-12-31.",
 ])
 def test_vocabulaire_de_metier_accepte(texte):
-    assert classeur._est_sensible(texte) is False
+    assert classeur.est_sensible(texte) is False
 
 
 @pytest.mark.parametrize("texte", [
@@ -898,7 +898,7 @@ def test_vocabulaire_de_metier_accepte(texte):
     "Compte 0123456789", "Il est diabétique",
 ])
 def test_donnees_personnelles_toujours_refusees(texte):
-    assert classeur._est_sensible(texte) is True
+    assert classeur.est_sensible(texte) is True
 
 
 def test_un_mot_banal_ne_sort_pas_une_fiche(tmp_path):
@@ -951,14 +951,91 @@ def test_recherche_du_volet_pendant_la_frappe(tmp_path):
     assert c.lister("copieur")["fiches"] == []
 
 
-def test_retiens_interdit_le_code_pour_ce_message_seulement(tmp_path):
+@pytest.mark.parametrize("texte,fait", [
+    ("Retiens que le client préfère le matin", "Le client préfère le matin"),
+    ("SAM, retiens : le fournisseur livre en 3 semaines.",
+     "Le fournisseur livre en 3 semaines."),
+    ("N'oublie pas que le magasin est fermé lundi", "Le magasin est fermé lundi"),
+    ("Souviens-toi qu'il livre le jeudi", "Il livre le jeudi"),
+    ("N'oublie pas de m'envoyer le devis", ""),
+    ("Retiens que le client préfère le matin et mets un rappel lundi", ""),
+    ("Retiens que c'est urgent, prépare le devis", ""),
+    ("Retiens que le code est là. Ouvre la calculatrice", ""),
+    ("Retiens que le four chauffe, tu peux vérifier ?", ""),
+    ("Tu retiens que le client a payé ?", ""),
+    ("Ouvre la calculatrice", ""), ("Retiens", ""),
+])
+def test_seul_un_vrai_retiens_est_pris_par_l_appli(texte, fait):
+    assert bridge.fait_a_retenir(texte) == fait
+
+
+def pont_retiens(tmp_path, modele):
     p = Pont(tmp_path / "sessions", dossier_app=config_app(tmp_path),
-             classeur_appel_modele=lambda messages: '{"notes": []}')
+             classeur_appel_modele=modele)
     p.demarrer()
     authentifier(p)
-    _, depuis = send(p, "Retiens que le fournisseur livre en 3 semaines.", 2)
-    systeme = p.interpreter().system_message
-    assert systeme.endswith(classeur.CONSIGNE_RETENIR)
-    send(p, "Ouvre la calculatrice", 3, depuis=depuis)
-    assert classeur.CONSIGNE_RETENIR not in p.interpreter().system_message
+    return p
+
+
+def test_retiens_note_sans_le_modele_de_discussion(tmp_path):
+    note = json.dumps({"notes": [{
+        "rayon": "clients", "fiche": "Client de test",
+        "fait": "Préfère les interventions le matin.", "origine": "dit",
+        "remplace": ""}]})
+    p = pont_retiens(tmp_path, lambda messages: note)
+    phrase = "Retiens que le client de test préfère les interventions le matin."
+    fin, depuis = send(p, phrase, 2)
+    ev = p.nom("classeur_note")
+    assert ev["notes"][0]["cle"] == "clients/client-de-test"
+    # La ligne arrive après tour_fin, sinon l'écran l'efface.
+    assert p.evenements().index(ev) > p.evenements().index(fin)
+    assert p.interpreter().journal == []          # SAM n'a pas été appelé
+    assert [m["role"] for m in p.interpreter().messages] == ["user", "assistant"]
+    assert "noté" in p.interpreter().messages[-1]["content"]
+    # Répété : dit franchement que c'est déjà là.
+    _, depuis = send(p, phrase, 3, depuis=depuis)
+    assert "déjà" in p.interpreter().messages[-1]["content"]
+    # Le message suivant retrouve le vrai modèle.
+    send(p, "bonjour", 4, depuis=depuis)
+    assert ("debut", "bonjour") in p.interpreter().journal
+    p.fermer()
+
+
+def test_retiens_modele_en_panne_note_quand_meme(tmp_path):
+    def panne(messages):
+        raise RuntimeError("hors ligne")
+    p = pont_retiens(tmp_path, panne)
+    send(p, "Retiens que le fournisseur livre en 3 semaines.", 2)
+    fiches = Classeur(config_app(tmp_path)).lister()["fiches"]
+    assert [f["rayon"] for f in fiches] == ["divers"]
+    assert fiches[0]["apercu"] == "Le fournisseur livre en 3 semaines."
+    p.fermer()
+
+
+def test_retiens_donnee_sensible_refusee_sans_appel(tmp_path):
+    appels = []
+    p = pont_retiens(tmp_path, lambda m: appels.append(m))
+    send(p, "Retiens que son portable est le 0708091011", 2)
+    assert appels == []
+    assert "ne note pas" in p.interpreter().messages[-1]["content"]
+    assert Classeur(config_app(tmp_path)).lister()["fiches"] == []
+    p.fermer()
+
+
+def test_retiens_avec_autre_demande_passe_par_sam(tmp_path):
+    p = pont_retiens(tmp_path, lambda m: '{"notes": []}')
+    texte = "Retiens que le client préfère le matin et mets un rappel lundi."
+    send(p, texte, 2)
+    assert ("debut", texte) in p.interpreter().journal
+    assert p.interpreter().system_message.endswith(classeur.CONSIGNE_RETENIR)
+    p.fermer()
+
+
+def test_classeur_eteint_retiens_passe_par_sam(tmp_path):
+    p = pont_retiens(tmp_path, lambda m: '{"notes": []}')
+    p.push({"name": "settings_set", "id": 9, "cle": "classeur_actif", "valeur": False})
+    p.reponse(9)
+    texte = "Retiens que le client préfère le matin."
+    send(p, texte, 2)
+    assert ("debut", texte) in p.interpreter().journal
     p.fermer()
