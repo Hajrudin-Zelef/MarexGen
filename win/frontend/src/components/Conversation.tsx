@@ -40,6 +40,7 @@ import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 import { nettoyerCopieCode } from '../code-montre'
 import { rehypeCodeCouleur } from '../code-couleur'
 import CodeBloc from './CodeBloc'
+import type { GroupeNotesClasseur } from '../classeur'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -76,6 +77,10 @@ interface ConversationProps {
   // Lot 19-2 : carte « outil manquant » / « recherche sans clé » de SAM,
   // bouton vers Paramètres > Outils ou Paramètres > Recherche web.
   surOuvrirSection?: (section: 'outils' | 'recherche') => void
+  // Lot 19-20 : notes du classeur prises après la dernière réponse.
+  notesClasseur?: GroupeNotesClasseur[]
+  surOuvrirClasseur?: (cle: string) => void
+  surAnnulerNote?: (noteId: string) => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -993,6 +998,9 @@ export default function Conversation({
   raisonnements,
   surOuvrirRaisonnement,
   surOuvrirSection,
+  notesClasseur,
+  surOuvrirClasseur,
+  surAnnulerNote,
 }: ConversationProps) {
   const blocs = etat.blocs
   // Référence stable : surChoix change à chaque début et fin de tour, et
@@ -1302,6 +1310,30 @@ export default function Conversation({
             surNoterReponse={surNoterReponse}
             sources={sourcesConversation}
           />
+        )}
+        {estDerniere && estDernierGroupe && notesClasseur && notesClasseur.length > 0 && (
+          <div className="notes-classeur-reponse">
+            {notesClasseur.flatMap((groupeNotes) =>
+              groupeNotes.notes.map((note) => (
+                <span key={`${groupeNotes.note_id}-${note.cle}`} className="note-classeur-ligne">
+                  <button
+                    type="button"
+                    className="note-classeur-ouvrir"
+                    onClick={() => surOuvrirClasseur?.(note.cle)}
+                  >
+                    📝 Noté dans : {note.titre}
+                  </button>
+                  <button
+                    type="button"
+                    className="note-classeur-annuler"
+                    onClick={() => surAnnulerNote?.(groupeNotes.note_id)}
+                  >
+                    Annuler
+                  </button>
+                </span>
+              )),
+            )}
+          </div>
         )}
         {metaBloc && (metaEnEntier || !rangeePresente || metaOuverte) && (
           <div className={`bloc-meta${rangeePresente ? ' meta-ouverte' : ''}`}>{metaBloc.contenu}</div>

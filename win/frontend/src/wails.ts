@@ -356,6 +356,16 @@ interface AppWails {
   RenommerSession(id: string, titre: string): Promise<void>
   SupprimerSession(id: string): Promise<void>
   NoterReponse(id: string, valeur: number): Promise<Reponse>
+  // Lot 19-20 : classeur de SAM (volet Mémoire > Classeur).
+  ClasseurLister(recherche: string, rayon: string): Promise<Record<string, any>>
+  ClasseurLire(cle: string): Promise<Record<string, any>>
+  ClasseurCorriger(cle: string, index: number, texte: string, origine: string, date: string): Promise<Record<string, any>>
+  ClasseurFaitSupprimer(cle: string, index: number): Promise<Record<string, any>>
+  ClasseurRenommer(cle: string, titre: string): Promise<Record<string, any>>
+  ClasseurPrivee(cle: string, privee: boolean): Promise<Record<string, any>>
+  ClasseurSupprimer(cle: string): Promise<Record<string, any>>
+  ClasseurRestaurer(corbeille: string): Promise<Record<string, any>>
+  ClasseurAnnulerNote(noteId: string): Promise<Record<string, any>>
   ListerMemoire(): Promise<void>
   Memoriser(texte: string): Promise<void>
   Oublier(n: string): Promise<void>
@@ -684,6 +694,71 @@ export const app: AppWails = {
   RenommerSession: (id, titre) => bindings().RenommerSession(id, titre),
   SupprimerSession: (id) => bindings().SupprimerSession(id),
   NoterReponse: (id, valeur) => bindings().NoterReponse(id, valeur),
+  // Lot 19-20 : hors Wails ou ancienne appli, erreur courte — jamais un
+  // classeur inventé par l'écran.
+  ClasseurLister: async (recherche, rayon) => {
+    try {
+      return (await bindings().ClasseurLister(recherche ?? '', rayon ?? '')) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurLire: async (cle) => {
+    try {
+      return (await bindings().ClasseurLire(cle)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurCorriger: async (cle, index, texte, origine, date) => {
+    try {
+      return (await bindings().ClasseurCorriger(cle, index, texte, origine, date)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurFaitSupprimer: async (cle, index) => {
+    try {
+      return (await bindings().ClasseurFaitSupprimer(cle, index)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurRenommer: async (cle, titre) => {
+    try {
+      return (await bindings().ClasseurRenommer(cle, titre)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurPrivee: async (cle, privee) => {
+    try {
+      return (await bindings().ClasseurPrivee(cle, privee)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurSupprimer: async (cle) => {
+    try {
+      return (await bindings().ClasseurSupprimer(cle)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurRestaurer: async (corbeille) => {
+    try {
+      return (await bindings().ClasseurRestaurer(corbeille)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
+  ClasseurAnnulerNote: async (noteId) => {
+    try {
+      return (await bindings().ClasseurAnnulerNote(noteId)) ?? { erreur: 'Réponse vide du classeur.' }
+    } catch {
+      return { erreur: "Le classeur ne répond pas pour le moment." }
+    }
+  },
   ListerMemoire: () => bindings().ListerMemoire(),
   Memoriser: (texte) => bindings().Memoriser(texte),
   Oublier: (n) => bindings().Oublier(n),

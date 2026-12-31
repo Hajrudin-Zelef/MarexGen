@@ -734,6 +734,7 @@ func TestParametresLireParseLaReponse(t *testing.T) {
 			SkillsActifs: []string{"code-review", "tdd-workflow"},
 			ResumeMatin:  false, CorpusDossier: `C:\Users\SAV MEDIATEC\Documents`,
 			ExecutionsMax: 150, DureeMaxTour: 7200, LignesApercu: 3, RechercheSpontanee: true,
+			ClasseurActif:    true,
 			NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
 		}
 		if !reflect.DeepEqual(p, veu) {

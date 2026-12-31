@@ -3332,3 +3332,37 @@
   color: var(--texte-secondaire); background: var(--surface); border: 1px solid var(--bordure);
   border-radius: 8px; cursor: pointer;
 }
+
+/* Lot 19-20 : ligne discrète sous une réponse quand SAM a noté une fiche. */
+.notes-classeur-reponse {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  font-size: 0.82em;
+  color: var(--texte-secondaire, inherit);
+}
+.note-classeur-ligne {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.note-classeur-ouvrir,
+.note-classeur-annuler {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.note-classeur-ouvrir {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.note-classeur-annuler {
+  opacity: 0.8;
+}
+.note-classeur-annuler:hover {
+  opacity: 1;
+}

@@ -353,7 +353,9 @@ type Parametres struct {
 	FileeDossier        string `json:"filee_dossier"`
 	FileeConfirme       string `json:"filee_confirme"`
 	// Lot 19-5 : recherche spontanée + passage unique Plan -> Auto.
-	RechercheSpontanee  bool `json:"recherche_spontanee"`
+	RechercheSpontanee bool `json:"recherche_spontanee"`
+	// Lot 19-20 : SAM prend des notes dans le classeur (défaut oui).
+	ClasseurActif       bool `json:"classeur_actif"`
 	PermissionMigration bool `json:"permission_migration,omitempty"`
 }
 
@@ -364,6 +366,7 @@ func parametresDefaut() Parametres {
 		Theme: "clair", Palette: "bleu", WebDefaut: true,
 		ModeAgent: "agent", Permission: "auto", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 150, DureeMaxTour: 7200, LignesApercu: 3, RechercheSpontanee: true,
+		ClasseurActif:    true,
 		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
 	}
 }
@@ -1254,6 +1257,9 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["recherche_spontanee"].(bool); ok {
 		p.RechercheSpontanee = v
+	}
+	if v, ok := d["classeur_actif"].(bool); ok {
+		p.ClasseurActif = v
 	}
 	if v, ok := d["permission_migration"].(bool); ok {
 		p.PermissionMigration = v

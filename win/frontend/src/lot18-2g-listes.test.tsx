@@ -34,6 +34,7 @@ vi.mock('./wails', () => ({
     DocumentsChoisirLogo: vi.fn(),
     DocumentsImporterTheme: vi.fn(),
     TableurOutil: vi.fn(),
+    ClasseurLister: vi.fn(async () => ({ fiches: [], rayons: [], corbeille: [] })),
   },
 }))
 
@@ -410,6 +411,7 @@ describe('Suivi, clients, mémoire, agenda', () => {
     render(
       <Memoire items={items} surMemoriser={vi.fn()} surOublier={vi.fn()} />,
     )
+    fireEvent.click(screen.getByRole('tab', { name: 'Cette discussion' }))
     expect(screen.getByText('1 à 50 sur 60')).toBeTruthy()
     const groupe = screen.getByRole('group', { name: 'Affichage de la mémoire' })
     expect(within(groupe).queryByRole('button', { name: 'Miniatures' }))
