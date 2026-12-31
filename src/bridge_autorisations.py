@@ -17,6 +17,7 @@ l'exécution peut échapper ; le contrôle le plus sûr se fait à l'action
 
 import ast
 import json
+import ntpath
 import os
 import re
 import tempfile
@@ -26,6 +27,7 @@ from urllib.parse import urlsplit
 
 from bridge_securite import _RE_MAJ as _MOTIF_MAJ
 from page_securite import bouton_sensible as _bouton_sensible
+from souris import nom_raccourci, raccourci
 
 # open('f', <mode>) avec un mode d'écriture — le mode est le 2e argument :
 # une chaîne courte contenant w/a/x/+. Sans virgule (open('f') = lecture),
@@ -465,6 +467,9 @@ def phrase_souris(code):
            for e in analyser_bloc(code, "python")):
         return ""
     mots = [m for m in commandes[0][1][1:] if m != "--nouvelle"]
+    if "--suite" in mots:
+        i = mots.index("--suite")
+        mots = mots[:i] + mots[i + 2:]
     if len(mots) == 3 and mots[0] == "demarrer" \
             and all(isinstance(m, str) for m in mots):
         return f"Je prends ta souris dans « {mots[1]} » pour : {mots[2]}"
@@ -472,6 +477,8 @@ def phrase_souris(code):
         return "J'appuie sur Entrée ?"
     if mots[:1] == ["valider"] and len(mots) == 2 + ("--double" in mots) \
             and all(isinstance(m, str) for m in mots):
+        if raccourci(mots[1]):
+            return f"J'appuie sur {nom_raccourci(raccourci(mots[1]))} ?"
         return f"Je clique sur « {next(m for m in mots[1:] if m != '--double')} » ?"
     return ""
 
@@ -484,7 +491,7 @@ def geste_souris(code):
         outil == "pc" and mots and mots[0] == "souris"
         and len(mots) > 1 and mots[1] in (
             "demarrer", "voir", "cliquer", "ecrire", "glisser",
-            "defiler", "touche", "suite", "finir")
+            "defiler", "touche", "raccourci", "suite", "finir")
         for outil, mots, _, _ in commandes) \
         and not analyser_bloc(code, "python")
 
@@ -874,6 +881,7 @@ def _tout_local(hotes):
 # envoyer/engager, changer le PC, commande masquée : un effet.
 RAISON_SUPPRESSION_SIMPLE = "suppression"
 RAISON_INSTALLATION = "installation ou désinstallation"
+RAISON_PROGRAMME = "programme ou script à lancer"
 RAISON_PROTEGE = "action protégée"
 
 _DOSSIERS_PROTEGES_PROPRES = {"gardien", "pc", "page"}
@@ -1342,6 +1350,72 @@ _INSTALLATEURS = {
 }
 
 
+# ── lancer un programme ──
+# Une appli installée s'ouvre sans question. Un programme ou un script posé
+# ailleurs (Téléchargements, Bureau, clé USB…) peut installer ou tout changer.
+_LANCABLE = re.compile(
+    r"\.(?:exe|com|bat|cmd|ps1|vbs|vbe|js|jse|wsf|hta|msi|msix|msixbundle|appx|appxbundle|"
+    r"appinstaller|application|reg|scr|pif|cpl|jar|lnk|url)$", re.IGNORECASE)
+_LANCABLE_CITE = re.compile(
+    r"(?i)\.(?:exe|bat|cmd|ps1|vbs|hta|msi|msix|appx|reg|scr|jar)\b")
+_DOSSIERS_APPLIS = re.compile(
+    r"(?i)^(?:[a-z]:/(?:windows|program files(?: \(x86\))?)/"
+    r"|[a-z]:/programdata/microsoft/windows/start menu/"
+    r"|(?:[a-z]:/users/[^/]+|~|%userprofile%|\$env:userprofile)/appdata/(?:local|roaming)/(?!temp/)"
+    r"|(?:%|\$env:|\$\{env:)(?:windir|systemroot|programfiles(?:\(x86\))?|localappdata|appdata)[%}]?/(?!temp/))")
+_OUVREURS = {"start", "start-process", "saps", "explorer", "invoke-item", "ii",
+             "wscript", "cscript", "mshta", "rundll32", "regsvr32", "call"}
+
+
+def _outil_de_marexgen(norm):
+    """Browse, VLC, ffmpeg… installés avec MarexGen : les siens, à leur place."""
+    import outils
+    dossier, _, programme = norm.casefold().rpartition("/")
+    for nom, infos in outils.OUTILS.items():
+        if programme != infos["programme"].casefold() and not (
+                nom == "filee" and programme == "filee-cli.exe"):
+            continue
+        attendu = f"{outils.BASE_OUTILS}/{infos['dossier']}" if infos["dossier"] else ""
+        trouve = outils.chemin(nom)
+        connus = {_norm_chemin(d).casefold() for d in (
+            attendu, attendu and attendu + "/bin", trouve and ntpath.dirname(trouve)) if d}
+        if dossier in connus:
+            return True
+    return False
+
+
+def _programme_a_part(chemin, contexte):
+    """Le lancer demande la carte ? Un nom seul (« excel », « calc.exe »)
+    est cherché par Windows parmi les applis installées : libre."""
+    texte = str(chemin or "").strip().strip("\"'")
+    if texte.lower().startswith("file:"):
+        texte = re.sub(r"(?i)^file:/*", "", texte).replace("%20", " ")
+    elif re.match(r"(?i)^[a-z][a-z0-9+.-]+:", texte):
+        return False                    # https:, mailto:, ms-settings:…
+    if _VAR in texte:
+        return bool(_LANCABLE.search(texte)) and not _exe_python(texte)
+    if not _LANCABLE.search(texte) or _exe_python(texte):
+        return False
+    norm = _norm_chemin(texte)
+    if "/" not in norm:
+        cwd = contexte.get("cwd") or ""
+        return bool(cwd) and os.path.lexists(os.path.join(cwd, norm))
+    if norm.lower().endswith((".lnk", ".url")) and re.search(
+            r"(?i)/(?:desktop|bureau)/[^/]+$", norm):
+        return False                    # raccourci d'une appli, sur le Bureau
+    return not (_DOSSIERS_APPLIS.match(norm) or _outil_de_marexgen(norm))
+
+
+def _lancements(prog, args):
+    """Ce que cette commande ouvre, quand elle sert à ouvrir."""
+    if prog not in _OUVREURS:
+        return []
+    nomme = _valeur_option(args, "-filepath") or _valeur_option(args, "-path")
+    if nomme:
+        return [nomme]
+    return [a for a in args if a.strip("\"' ") and not re.match(r"^(?:-\w|/\w+(?:[,:]|$))", a)][:1]
+
+
 def _installation(prog, args, bas):
     """Cible (paquet) si la commande installe/désinstalle, sinon None."""
     verbes = [a for a in bas if not a.startswith("-")]
@@ -1421,6 +1495,18 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False,
     if _exe_python(prog) and bas[:2] == ["-m", "pip"]:
         return _analyser_jetons(["pip", *args[2:]], dialecte, prof + 1,
                                 tube, boucle, contexte)
+
+    # t[0] garde son dossier, prog non. « & "C:\\…\\x.exe" » : même chose.
+    ouverts = [t[0], *_lancements(prog, args)]
+    if t[0] == "&" and args:
+        ouverts.append(args[0])
+    if prog in ("powershell", "pwsh"):
+        for i, a in enumerate(bas[:-1]):
+            if a in ("-file", "-f"):
+                ouverts.append(args[i + 1])
+    a_part = [c for c in ouverts if _programme_a_part(c, contexte)]
+    if a_part:
+        return [(RAISON_PROGRAMME, None, [c.strip("\"'") for c in a_part[:1] if _VAR not in c])]
 
     if prog in ("powershell", "pwsh"):
         i = 0
@@ -2203,7 +2289,10 @@ class _LecteurPython:
             if (data is not None and not (isinstance(data, ast.Constant) and data.value is None)) \
                     or (isinstance(methode, str) and methode.lower() in _METHODES_ENVOI):
                 self._noter(RAISON_ENVOI, n, self._hotes_de(self._arg(n, 0, "url")))
-        elif nom in _LANCEURS or nom in ("os.startfile",):
+        elif nom == "os.startfile" or nom in ("webbrowser.open", "webbrowser.open_new",
+                                              "webbrowser.open_new_tab"):
+            self._ouvrir(n)
+        elif nom in _LANCEURS:
             self._lancer(n, nom)
         else:
             self._http(n, nom, base, attr)
@@ -2268,6 +2357,16 @@ class _LecteurPython:
             methodes = {v.lower() for v in self._textes(self._arg(n, 0, "method")) if isinstance(v, str)}
             if methodes & _METHODES_ENVOI:
                 self._noter(RAISON_ENVOI, n, self._hotes_de(self._arg(n, 1, "url")))
+
+    def _ouvrir(self, n):
+        """os.startfile : un document s'ouvre, un programme se lance."""
+        valeurs = [v for v in self._textes(self._arg(n, 0, "filepath", "path", "url"))
+                   if isinstance(v, str)]
+        a_part = [v for v in valeurs if _programme_a_part(v, self.contexte)]
+        # Chemin inconnu, mais le bloc parle de programmes : dans le doute, carte.
+        if a_part or (any(v.strip() == _VAR for v in valeurs)
+                      and _LANCABLE_CITE.search(self.code)):
+            self._noter(RAISON_PROGRAMME, n, cibles=[v for v in a_part if _VAR not in v])
 
     def _lancer(self, n, nom):
         if nom.endswith("_exec"):
@@ -2786,6 +2885,17 @@ _PHRASES_PC = {
 }
 
 
+_SENS_RACCOURCIS = {
+    "ctrl+s": " : enregistrer, ce qui peut écraser le fichier ouvert",
+    "ctrl+maj+s": " : enregistrer sous un autre nom",
+    "ctrl+w": " : fermer l'onglet ou le document",
+    "alt+f4": " : fermer l'appli",
+    "ctrl+v": " : coller ce qui est dans ton presse-papiers",
+    "ctrl+p": " : imprimer",
+    "suppr": " : supprimer ce qui est sélectionné",
+}
+
+
 def _effet_outil(outil, mots, extrait):
     """Effet d'une commande page/pc, ou None si elle est libre.
     Une commande inconnue passe : l'outil lui-même la refuse."""
@@ -2829,8 +2939,12 @@ def _effet_outil(outil, mots, extrait):
         if sous == "valider":
             cible = mots[2] if len(mots) > 2 and isinstance(
                 mots[2], str) else ""
+            touches = raccourci(cible)
             return {"genre": "souris", "raison": _RAISON_PC,
-                    "phrase": f"Cliquer sur « {cible} » à la souris, "
+                    "phrase": f"Appuyer sur {nom_raccourci(touches)}"
+                              f"{_SENS_RACCOURCIS.get(touches, '')}."
+                              if touches else
+                              f"Cliquer sur « {cible} » à la souris, "
                               "ce qui engage quelque chose."
                               if cible else
                               "Valider à la souris, ce qui engage "
@@ -2913,6 +3027,13 @@ def _effet_raison(raison, hotes, extrait, cibles):
             cibles, "installation:" + (cibles[0].casefold()
                                        if cibles else ""),
             extrait)
+    if raison == RAISON_PROGRAMME:
+        return _effet(
+            "programme", raison,
+            _phrase_cibles("Lancer le programme", cibles)
+            if cibles else "Lancer un programme ou un script.",
+            cibles, "programme:" + (cibles[0].casefold() if cibles else ""),
+            extrait, a_chaque_fois=not cibles)
     if raison == RAISON_ENVOI:
         hotes_connus = sorted(h for h in (hotes or set())
                               if h and h != _VAR)

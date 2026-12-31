@@ -41,6 +41,7 @@ class Main:
     def bouton(self, droit=False): self.actions.append(("clic", self.pos))
     def molette(self, n): self.actions.append(("molette", n))
     def touche(self, n): self.actions.append(("touche", n))
+    def raccourci(self, n): self.actions.append(("raccourci", n))
     def tout_selectionner(self): pass
     def fin_du_texte(self): pass
     def preparer(self): pass
@@ -401,3 +402,75 @@ def test_bloc_notes_jamais_notepad_plus_plus(poste, monkeypatch):
     neuve = {"id": "9", "titre": "Sans titre - Bloc-notes", "processus": "Notepad.exe"}
     monkeypatch.setattr(b, "lancer", lambda nom: fenetres.insert(0, neuve) or {"lance": nom}, raising=False)
     assert souris.Souris._ouvrir(agent, "Bloc-notes", True)["id"] == "9"
+
+
+def test_raccourcis_reconnus():
+    for texte, nom in (("Ctrl+C", "ctrl+c"), ("shift + Ctrl+Tab", "ctrl+maj+tab"), ("Ctrl++", "ctrl+plus"),
+                       ("Début", "debut"), ("Delete", "suppr"), ("Win+Left", "win+gauche")):
+        assert souris.raccourci(texte) == nom, texte
+    for texte in ("Win+R", "Win+X", "Alt+Tab", "Ctrl+Entrée", "Ctrl+D", "Espace", "Ctrl+Alt+Suppr", "a", "", "+", "Ctrl+"):
+        assert souris.raccourci(texte) == "", texte
+    for nom in souris.RACCOURCIS_LIBRES | souris.RACCOURCIS_ACCORD:
+        assert souris.raccourci(nom) == nom and nom.split("+")[-1] in souris._TOUCHES, nom
+    assert not souris.RACCOURCIS_LIBRES & souris.RACCOURCIS_ACCORD
+
+
+def test_raccourci_libre_ou_avec_accord(poste):
+    poste("demarrer", "Notes", "Test")
+    poste("raccourci", "Ctrl+A")
+    for engage in ("Ctrl+S", "Ctrl+V", "Ctrl+W", "Alt+F4", "Suppr"):
+        with pytest.raises(pc.Erreur, match="valider"):
+            poste("raccourci", engage)
+    with pytest.raises(pc.Erreur, match="non prévu"):
+        poste("raccourci", "Win+R")
+    assert poste.main.actions == [("raccourci", "ctrl+a")]
+    poste("valider", "Ctrl+S")
+    poste("raccourci", "Ctrl+C")
+    poste("raccourci", "Ctrl+V")            # ce qu'il vient de copier lui-même
+    assert [a[1] for a in poste.main.actions] == ["ctrl+a", "ctrl+s", "ctrl+c", "ctrl+v"]
+
+
+def test_ctrl_s_libre_seulement_sur_un_texte_neuf(poste):
+    poste.main.titre = "*Sans titre - Bloc-notes"
+    poste("demarrer", "Notes", "Test")
+    poste("raccourci", "Ctrl+S")
+    poste.main.titre = "sans titre.txt - Bloc-notes"
+    poste("demarrer", "Notes", "Test")
+    with pytest.raises(pc.Erreur, match="valider"):
+        poste("raccourci", "Ctrl+S")
+
+
+def test_explorateur_raccourcis_de_deplacement_seulement(poste):
+    poste.main.proc = "explorer.exe"
+    poste("demarrer", "Notes", "Test")
+    poste("raccourci", "Bas")
+    for nom in ("Ctrl+X", "Ctrl+Z"):
+        with pytest.raises(pc.Erreur, match="fichiers"):
+            poste("raccourci", nom)
+    with pytest.raises(pc.Erreur, match="fichiers"):
+        poste("valider", "Suppr")
+
+
+def test_demarrer_et_suite_en_une_commande(poste):
+    poste.main.elements = [["Document", "Éditeur de texte", 10, 40, 600, 400]]
+    r = poste("demarrer", "Notes", "Écrire", "--suite", json.dumps([["ecrire", "Un"], ["finir", "C'est écrit"]]))
+    assert r["gestes_faits"] == 2 and r["fenetre"] == "Notes"
+    assert [a[1] for a in poste.main.actions if a[0] == "car"] == list("Un")
+    avant = len(poste.main.actions)
+    for mauvaise in ("pas du json", json.dumps([["valider", "Envoyer"]])):
+        with pytest.raises(pc.Erreur, match="suite"):
+            poste("demarrer", "Notes", "Écrire", "--suite", mauvaise)
+    assert len(poste.main.actions) == avant
+
+
+def test_carte_d_un_raccourci_et_erreur_claire():
+    def bloc(*mots):
+        return ("import subprocess, sys\nPC = r'C:\\M\\src\\pc.py'\n"
+                f"subprocess.run([sys.executable, PC, {', '.join(map(repr, mots))}])")
+    effets = ba.analyser_bloc(bloc("souris", "valider", "Ctrl+S"), "python")
+    assert len(effets) == 1 and "Ctrl+S : enregistrer" in effets[0]["phrase"] and effets[0]["a_chaque_fois"]
+    assert not ba.analyser_bloc(bloc("souris", "raccourci", "Ctrl+C"), "python")
+    assert ba.geste_souris(bloc("souris", "raccourci", "Ctrl+C"))
+    assert not ba.analyser_bloc(bloc("souris", "demarrer", "Bloc-notes", "Écrire", "--suite", "[]"), "python")
+    with pytest.raises(pc.ErreurPC, match="élément séparé"):
+        pc.executer(["souris", "demarrer APPLI BUT Bloc-notes --nouvelle"], backend=Faux())

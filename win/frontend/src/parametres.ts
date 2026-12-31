@@ -82,7 +82,6 @@ export const MODELES_OPENROUTER: readonly { id: string; nom: string }[] = [
   { id: 'rekaai/reka-edge', nom: 'Reka Edge' },
   { id: 'mistralai/ministral-14b-2512', nom: 'Ministral 3 14B 2512' },
   { id: 'meta-llama/llama-4-scout', nom: 'Llama 4 Scout' },
-  { id: 'google/gemma-4-26b-a4b-it', nom: 'Gemma 4 26B A4B' },
   { id: 'nvidia/nemotron-3.5-super-vl', nom: 'Nemotron 3.5 Super VL' },
   { id: 'xiaomi/mimo-v2.6-flash', nom: 'MiMo V2.6 Flash' },
   { id: 'prism-ml/ternary-bonsai-2-9b', nom: 'Ternary Bonsai 2 9B' },

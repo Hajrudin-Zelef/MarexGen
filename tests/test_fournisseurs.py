@@ -755,6 +755,8 @@ def test_pont_commandes_fournisseurs_et_reconstruction(tmp_path, serveur):
     # Choix manuel en tête, puis clé appli opencode : tête conservée.
     pont.traiter_commande({"name": "set_model", "id": 2, "index": 2})
     assert pont.etat.slots[0].label == "llama3.2:3b"
+    # Gardé au prochain démarrage.
+    assert pont.parametres_store.charger()["modele_prioritaire"] == "llama3.2:3b"
     pont.traiter_commande({"name": "fournisseurs_cles", "id": 3,
                            "cles": {"opencode": CLE_FAUSSE}})
     rep = reponse_id(emis, 3)

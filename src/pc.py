@@ -1754,7 +1754,10 @@ def executer(argv, backend=None, maintenant=None):
         raise ErreurPC("commande pc.py manquante")
     cat = _commande_categorie(argv)
     if cat is None:
-        raise ErreurPC("commande pc.py inconnue ou incomplète")
+        if argv[0].lower().startswith("souris"):
+            raise ErreurPC("commande souris mal écrite : " + souris.EXEMPLE)
+        raise ErreurPC("commande pc.py inconnue ou incomplète : chaque mot est un "
+                       "élément séparé de la liste, après PC")
     cmd = argv[0].lower()
     args = argv[1:]
     sub = args[0].lower() if args else ""

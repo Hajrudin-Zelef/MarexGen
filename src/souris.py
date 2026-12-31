@@ -1,12 +1,12 @@
 """Souris de SAM : il voit les boutons d'une appli, glisse jusqu'à eux et clique,
 sous les yeux de l'utilisateur. Appelé par pc.py (« pc.py souris … »).
 
-    souris demarrer <appli|id> <but> [--nouvelle]   libre (lot 19-5)
+    souris demarrer <appli|id> <but> [--nouvelle] [--suite JSON]   libre (lot 19-5)
     souris voir [--cherche MOT]       éléments cliquables, numérotés
     souris cliquer <n|nom> [--double|--droit]
     souris ecrire <texte> [--dans <n|nom>] [--entree]
     souris glisser <n|fenetre> X1,Y1 X2,Y2   sélectionner, rogner (en % de l'élément)
-    souris defiler haut|bas | touche echap|entree
+    souris defiler haut|bas | touche echap|entree | raccourci Ctrl+C
     souris suite [["cliquer","Fichier"],["finir","C'est fait"]]   gestes enchaînés
     souris valider <nom exact> [--double]  accord à chaque fois : envoyer, supprimer, payer…
     souris finir <message>
@@ -40,7 +40,7 @@ CALME = 1.2  # secondes sans clavier ni souris avant de reprendre la main
 MAX_ELEMENTS = 120
 MAX_SAISIE = 4000
 MAX_SUITE = 12
-ACTIONS = ("voir", "cliquer", "ecrire", "glisser", "defiler", "touche", "suite", "finir")
+ACTIONS = ("voir", "cliquer", "ecrire", "glisser", "defiler", "touche", "raccourci", "suite", "finir")
 AVEC_ACCORD = ("valider",)
 
 # Écrire ou cliquer là-dedans, c'est lancer des commandes sans la carte d'accord.
@@ -74,7 +74,7 @@ class _Message(Exception):
     """L'utilisateur vient d'écrire à SAM dans la petite fenêtre."""
 
 
-_SANS_TITRE = re.compile(r"\*?\s*(?:sans titre|untitled)\b", re.I)
+_SANS_TITRE = re.compile(r"\*?\s*(?:sans titre|untitled)\s*(?:$|[-–—])", re.I)
 
 
 def _alias(nom):
@@ -115,6 +115,51 @@ def _appli_accordee(etat, nom, marge=0):
         if a.get("jusqua", 0) > time.time() + marge and _alias(nom) in a.get("noms", []):
             return processus
     return ""
+
+
+# ── raccourcis clavier ──
+# Liste fermée. Absents exprès : Win+R, Win+X, Alt+Tab (sortir de l'appli),
+# Espace, Ctrl+Entrée (envoyer) et Ctrl+D (supprimer dans l'Explorateur).
+_MODIFICATEURS = {"ctrl": 0x11, "maj": 0x10, "alt": 0x12, "win": 0x5B}
+_TOUCHES = {"haut": 0x26, "bas": 0x28, "gauche": 0x25, "droite": 0x27, "debut": 0x24, "fin": 0x23,
+            "pageprec": 0x21, "pagesuiv": 0x22, "suppr": 0x2E, "tab": 0x09, "f4": 0x73, "f5": 0x74,
+            "f11": 0x7A, "plus": 0xBB, "moins": 0xBD, "0": 0x30,
+            **{c: ord(c.upper()) for c in "abcfinpstuvwxyz"}}
+_ETENDUES = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x5B}
+_SYNONYMES = {"control": "ctrl", "controle": "ctrl", "shift": "maj", "windows": "win", "up": "haut",
+              "down": "bas", "left": "gauche", "right": "droite", "home": "debut", "end": "fin",
+              "pageup": "pageprec", "pagedown": "pagesuiv", "del": "suppr", "delete": "suppr",
+              "supprimer": "suppr", "tabulation": "tab", "-": "moins", "=": "plus"}
+_SE_DEPLACER = set("haut bas gauche droite debut fin pageprec pagesuiv tab maj+tab ctrl+c "
+                   "win+gauche win+droite win+haut".split())
+RACCOURCIS_LIBRES = _SE_DEPLACER | set(
+    "ctrl+a ctrl+x ctrl+z ctrl+y ctrl+f ctrl+n ctrl+t ctrl+b ctrl+i ctrl+u ctrl+tab ctrl+maj+tab "
+    "ctrl+debut ctrl+fin ctrl+haut ctrl+bas maj+haut maj+bas maj+gauche maj+droite maj+debut maj+fin "
+    "ctrl+maj+debut ctrl+maj+fin ctrl+plus ctrl+moins ctrl+0 alt+gauche alt+droite f5 f11".split())
+# Enregistrer peut écraser son fichier, fermer peut perdre sa saisie,
+# coller peut sortir un secret copié avant.
+RACCOURCIS_ACCORD = {"ctrl+s", "ctrl+maj+s", "ctrl+w", "alt+f4", "ctrl+v", "ctrl+p", "suppr"}
+
+
+def raccourci(texte):
+    """« Ctrl + Shift+T » → « ctrl+maj+t » ; « » si ce n'est pas dans la liste."""
+    brut = str(texte or "").strip().casefold().replace("é", "e").replace("ô", "o").replace(" ", "")
+    if brut.endswith("++"):
+        brut = brut[:-1] + "plus"
+    mots = [_SYNONYMES.get(m, m) for m in brut.split("+")]
+    avant = [m for m in ("ctrl", "alt", "maj", "win") if m in mots[:-1]]
+    nom = "+".join([*avant, mots[-1]])
+    if len(avant) != len(mots) - 1 or nom not in RACCOURCIS_LIBRES | RACCOURCIS_ACCORD:
+        return ""
+    return nom
+
+
+def nom_raccourci(nom):
+    return "+".join(m.capitalize() for m in nom.split("+"))
+
+
+EXEMPLE = ('chaque mot est un élément séparé de la liste. Exemple : [sys.executable, PC, "souris", "demarrer", '
+           '"Bloc-notes", "Écrire 20 lignes", "--nouvelle"]')
 
 
 def categorie(mots):
@@ -496,6 +541,13 @@ class MainWindows:
     def touche(self, nom):
         self._envoyer([(1, _VK[nom], 0, 0), (1, _VK[nom], 0, 2)])
 
+    def raccourci(self, nom):
+        *avant, touche = nom.split("+")
+        codes = [_MODIFICATEURS[m] for m in avant] + [_TOUCHES[touche]]
+        def geste(k, haut):
+            return (1, k, 0, (1 if k in _ETENDUES else 0) | (2 if haut else 0))
+        self._envoyer([geste(k, False) for k in codes] + [geste(k, True) for k in reversed(codes)])
+
     def tout_selectionner(self):
         self._envoyer([(1, 0x11, 0, 0), (1, 0x41, 0, 0), (1, 0x41, 0, 2), (1, 0x11, 0, 2)])
 
@@ -850,10 +902,17 @@ class Souris:
 
     # ── commandes ──
     def demarrer(self, args):
+        suite = None
+        if "--suite" in args:           # tout en un : un appel au modèle de moins
+            i = args.index("--suite")
+            if i + 1 >= len(args):
+                raise Erreur("--suite attend la liste de gestes en JSON")
+            suite, args = args[i + 1], args[:i] + args[i + 2:]
+            self._lire_suite([suite])   # mal écrite : refusée avant d'ouvrir l'appli
         nouvelle = "--nouvelle" in args
         args = [a for a in args if a != "--nouvelle"]
         if len(args) != 2:
-            raise Erreur("souris demarrer <appli|id> <but> [--nouvelle]")
+            raise Erreur("souris demarrer <appli|id> <but> [--nouvelle] [--suite JSON] ; " + EXEMPLE)
         nom, but = self.n._valider_nom(args[0], "fenêtre"), self.n._valider_texte(args[1], 200)
         if self._ordre().get("stop") or self.s.get("arrete"):   # levé par nouveau_tour
             raise SourisReprise("l'utilisateur a arrêté la souris : ne la reprends pas, demande-lui la suite")
@@ -899,6 +958,13 @@ class Souris:
             vue["ensuite"] = 'souris suite [["ecrire","ligne 1\\nligne 2\\n…"],["finir","C\'est écrit"]]'
         if coupe:
             vue["interrompu"] = dict(coupe, reste=coupe["reste"][:1500])
+        if suite and not coupe:
+            for _ in range(8):          # appli à peine ouverte : son champ arrive
+                if any(e["genre"] == "champ" for e in elements):
+                    break
+                time.sleep(0.4)
+                elements = self._lire()
+            return dict(self._suite([suite]), fenetre=vue["fenetre"])
         self.dire("Je prépare la suite")
         return vue
 
@@ -947,6 +1013,8 @@ class Souris:
             noms = [a for a in reste if a != "--double"]
             if len(noms) != 1:
                 raise Erreur("souris valider <nom exact|Entrée> [--double]")
+            if raccourci(noms[0]):
+                return self._raccourci(raccourci(noms[0]), accord=True)
             if noms[0].casefold() in ("entrée", "entree", "enter"):
                 self._devant()
                 self.dire("J'appuie sur Entrée")
@@ -978,10 +1046,33 @@ class Souris:
             self._devant()
             self.m.touche(reste[0])
             return self._apres()
+        if sous == "raccourci":
+            nom = raccourci(reste[0]) if len(reste) == 1 else ""
+            if not nom:
+                raise Erreur("raccourci non prévu. Libres : " + ", ".join(sorted(RACCOURCIS_LIBRES))
+                             + ". Changer d'appli ou en ouvrir une : souris demarrer")
+            return self._raccourci(nom)
         raise Erreur("commande souris inconnue")
 
-    def _suite(self, reste):
-        """Gestes connus d'avance : SAM n'a pas à réfléchir entre deux."""
+    def _raccourci(self, nom, accord=False):
+        if self.n._nom_processus(self.fen["processus"]) == "explorer" and nom not in _SE_DEPLACER:
+            raise Erreur("dans l'Explorateur, ce raccourci agirait sur des fichiers : passe par le code")
+        # Son propre texte neuf : Ctrl+S ouvre « Enregistrer sous », rien n'est écrasé.
+        neuf = nom == "ctrl+s" and _SANS_TITRE.match(self.fen["titre"])
+        copie = nom == "ctrl+v" and self.s.get("copie")
+        if nom in RACCOURCIS_ACCORD and not (accord or neuf or copie):
+            raise Erreur(f"ce raccourci engage quelque chose : « souris valider {nom_raccourci(nom)} »")
+        self.dire(f"J'appuie sur {nom_raccourci(nom)}")
+        self._devant()
+        self.m.raccourci(nom)
+        if nom in ("ctrl+c", "ctrl+x"):
+            self._noter(copie=True)
+        elif nom in ("tab", "maj+tab", "ctrl+t", "ctrl+n", "ctrl+f", "ctrl+tab", "ctrl+maj+tab"):
+            # Le curseur est ailleurs : Entrée et la saisie se décident à nouveau.
+            self._noter(champ=False, editeur=False, entree_libre=False)
+        return self._apres()
+
+    def _lire_suite(self, reste):
         try:
             gestes = json.loads(reste[0]) if len(reste) == 1 else None
         except ValueError:
@@ -990,7 +1081,11 @@ class Souris:
                 isinstance(g, list) and g and all(isinstance(m, str) for m in g)
                 and g[0] in ACTIONS and g[0] != "suite" for g in gestes):
             raise Erreur('souris suite [["cliquer","Fichier"],["finir","C\'est fait"]] (12 gestes au plus)')
-        res = {}
+        return gestes
+
+    def _suite(self, reste):
+        """Gestes connus d'avance : SAM n'a pas à réfléchir entre deux."""
+        gestes, res = self._lire_suite(reste), {}
         for i, geste in enumerate(gestes, 1):
             try:
                 res = self._executer(geste)

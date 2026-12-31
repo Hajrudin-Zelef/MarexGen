@@ -810,3 +810,48 @@ def test_documents_lectures_et_ecritures_lot18_2():
                 "subprocess.run([sys.executable, 'src/documents.py', "
                 f"'{commande}'])")
         assert semble_ecriture(code) is True, commande
+
+
+
+def test_lancer_un_programme_hors_des_applis_installees():
+    """Un setup.exe téléchargé ne part jamais sans la carte."""
+    from bridge_autorisations import analyser_bloc
+    d = r"C:\Users\S\Downloads"
+    carte = [
+        (rf"import os; os.startfile(r'{d}\setup.exe')", "python"),
+        (rf"import os; os.startfile(r'{d}\maj.bat')", "python"),
+        (rf"import subprocess; subprocess.Popen([r'{d}\outil.exe', '/S'])", "python"),
+        (rf"import subprocess; subprocess.run(r'{d}\outil.exe', shell=True)", "python"),
+        (rf"import subprocess; subprocess.run(['explorer', r'{d}\outil.exe'])", "python"),
+        (rf"import subprocess; subprocess.run(['powershell', '-File', r'{d}\x.ps1'])", "python"),
+        (rf"import webbrowser; webbrowser.open(r'{d}\outil.exe')", "python"),
+        ("import os\nfrom pathlib import Path\nfor f in Path('x').glob('*.exe'):\n    os.startfile(f)", "python"),
+        (rf"Start-Process '{d}\outil.exe'", "powershell"),
+        (rf"import subprocess; subprocess.run([r'{d}\browse.exe'])", "python"),
+        (rf"Start-Process -FilePath '{d}\mon outil.exe' -Wait", "powershell"),
+        (rf"& '{d}\outil.exe'", "powershell"),
+        (rf"Invoke-Item '{d}\cle.reg'", "powershell"),
+        (r"import os; os.startfile(r'C:\Program Files\..\Users\S\Desktop\jeu.exe')", "python"),
+        (r"import os; os.startfile(r'C:\Users\S\AppData\Local\Temp\x.exe')", "python"),
+    ]
+    for code, langue in carte:
+        effets = analyser_bloc(code, langue)
+        assert effets and effets[0]["genre"] in ("programme", "installation"), code
+    libre = [
+        (r"import os; os.startfile(r'C:\Users\S\Desktop\devis.docx')", "python"),
+        (r"import os; os.startfile(r'C:\Users\S\Documents')", "python"),
+        (r"import os; os.startfile(r'C:\Users\S\Desktop\Excel.lnk')", "python"),
+        (r"import os; os.startfile('https://www.youtube.com')", "python"),
+        ("import os\nf = trouver()\nos.startfile(f)", "python"),
+        (r"import os; os.startfile(r'C:\Program Files\VideoLAN\VLC\vlc.exe')", "python"),
+        (r"import subprocess; subprocess.Popen([r'C:\Users\S\AppData\Local\Discord\Update.exe'])", "python"),
+        ("import subprocess; subprocess.Popen(['calc.exe'])", "python"),
+        (rf"import subprocess; subprocess.run(['explorer', '/select,{d}\\setup.exe'])".replace("\\", "\\\\"), "python"),
+        ("import subprocess, sys; subprocess.run([sys.executable, 'a.py'])", "python"),
+        ("Start-Process excel", "powershell"),
+        (r"import subprocess; subprocess.run([r'C:\Outils\Browse\browse.exe', 'navigate', 'https://a.fr'])", "python"),
+        (r"Start-Process 'C:\Users\S\Desktop\mon devis.docx'", "powershell"),
+        (r"Get-Item 'C:\Users\S\Downloads\setup.exe'", "powershell"),
+    ]
+    for code, langue in libre:
+        assert not analyser_bloc(code, langue), (code, analyser_bloc(code, langue))
