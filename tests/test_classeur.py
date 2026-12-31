@@ -1039,3 +1039,23 @@ def test_classeur_eteint_retiens_passe_par_sam(tmp_path):
     send(p, texte, 2)
     assert ("debut", texte) in p.interpreter().journal
     p.fermer()
+
+
+def test_retiens_exige_une_note_et_titre_de_secours_propre(tmp_path):
+    appels = []
+
+    def vide(messages):
+        appels.append(messages)
+        return '{"notes": []}'
+    p = pont_retiens(tmp_path, vide)
+    send(p, "Retiens que le magasin de test ferme à 17 h", 2)
+    assert "exactement une note" in appels[0][1]["content"]
+    assert p.nom("classeur_note")["notes"][0]["titre"] == \
+        "Le magasin de test ferme à 17 h"
+    p.fermer()
+    assert "DEMANDE EXPRESSE" not in \
+        classeur.construire_invite_notes("a", "b")[1]["content"]
+    long = "Le fournisseur de batteries pour onduleurs livre toujours à Abidjan en 3 semaines"
+    titre = classeur.titre_de_secours(long)
+    assert len(titre) <= 60 and long.startswith(titre)
+    assert not titre.endswith((" à", " de", " le"))

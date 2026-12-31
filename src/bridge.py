@@ -5694,12 +5694,17 @@ class Pont:
         try:
             brut = self._appel_modele_classeur(
                 classeur.construire_invite_notes(
-                    texte, "", 0, 0, self.classeur.fiches_proches(fait)),
+                    texte, "", 0, 0, self.classeur.fiches_proches(fait),
+                    demande=True),
                 slots, self.catalogue_openrouter)
             notes = classeur.analyser_reponse(brut or "")
         except Exception:
             pass
-        secours = {"rayon": "divers", "fiche": " ".join(fait.split()[:6])[:80],
+        if not notes:       # sans le contenu : juste de quoi comprendre
+            print("classeur : retiens sans fiche du modèle ("
+                  + ("réponse inutilisable" if slots else "aucun modèle") + ")",
+                  file=sys.stderr, flush=True)
+        secours = {"rayon": "divers", "fiche": classeur.titre_de_secours(fait),
                    "fait": fait, "origine": "dit", "remplace": ""}
         for essai in (notes, [secours]):
             if not essai:

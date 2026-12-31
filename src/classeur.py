@@ -535,6 +535,18 @@ CONSIGNE_RETENIR = (
     "document…), fais seulement cette autre chose.")
 
 
+def titre_de_secours(fait: str) -> str:
+    """Titre tiré du fait quand le modèle n'en donne pas : jamais coupé au
+    milieu d'un mot ni terminé par « à », « de », « le »…"""
+    texte = _collapser(fait).rstrip(" .")
+    if len(texte) <= 60:
+        return texte
+    mots = texte[:60].rsplit(" ", 1)[0].split()
+    while len(mots) > 1 and (len(mots[-1]) < 3 or _simple(mots[-1]) in _MOTS_VIDES):
+        mots.pop()
+    return " ".join(mots).rstrip(" ,;:")
+
+
 def demande_retenir(message: Any) -> bool:
     return bool(_RE_RETIENS.search(_collapser(message)))
 
@@ -590,7 +602,8 @@ CONSIGNE_NOTES = (
 def construire_invite_notes(message: Any, reponse: Any,
                             etapes_reussies: int = 0,
                             etapes_echouees: int = 0,
-                            titres_proches: list[str] | None = None) -> list[dict[str, str]]:
+                            titres_proches: list[str] | None = None,
+                            demande: bool = False) -> list[dict[str, str]]:
     """Messages du seul appel modèle de prise de notes.
 
     Ne reçoit que le message de la personne, la réponse finale et le bilan
@@ -612,6 +625,14 @@ def construire_invite_notes(message: Any, reponse: Any,
         lignes.extend(titres[:80])
     else:
         lignes.append("(aucune)")
+    if demande:
+        # La consigne générale pousse à la liste vide : ici la personne a déjà
+        # décidé que ça compte, il reste à choisir le rayon et le titre.
+        lignes += ["", "DEMANDE EXPRESSE : la personne a dit « retiens ». Rends "
+                   "exactement une note, jamais une liste vide, avec le rayon le "
+                   "plus juste (magasin, société, personne = clients ou "
+                   "fournisseurs) et un titre court qui nomme le sujet, pas le "
+                   "fait. Origine : dit."]
     return [
         {"role": "system", "content": CONSIGNE_NOTES},
         {"role": "user", "content": "\n".join(lignes)},
