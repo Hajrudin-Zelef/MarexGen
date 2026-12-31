@@ -93,7 +93,7 @@ afterEach(() => {
 
 async function ouvrirChat(): Promise<void> {
   render(<Chat surDeconnexion={vi.fn()} />)
-  await screen.findByText('Sessions récentes')
+  await screen.findByText('Discussions')
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
   await screen.findByRole('textbox', { name: 'Message' })
 }

@@ -21,6 +21,13 @@ def identifiant_valide(sid):
             and os.path.basename(sid) == sid and "/" not in sid and "\\" not in sid)
 
 
+def est_resume(session) -> bool:
+    """Résumé du matin : champ resume_matin, ou ancien résumé (titre)."""
+    return isinstance(session, dict) and (
+        bool(session.get("resume_matin"))
+        or str(session.get("titre") or "").startswith("Résumé du matin —"))
+
+
 def _maintenant_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -90,7 +97,9 @@ class Sessions:
                 time.sleep(RETRY_PAUSE)
 
     def lister(self) -> list[dict]:
-        """Liste {id, titre, modifié}, triée par modifié décroissant.
+        """Liste {id, titre, modifié, resume, discute}, triée par modifié
+        décroissant. Une session vide sans titre n'est pas listée : « Nouvelle
+        session » restait dans la liste à chaque clic sur « + ».
 
         Lot rapidité : un fichier dont le mtime et la taille n'ont pas
         changé depuis le dernier lister() n'est pas relu (cache mémoire) —
@@ -132,10 +141,18 @@ class Sessions:
             return None
         if not identifiant_valide(session["id"]):
             return None
+        titre = str(session.get("titre") or "")
+        historique = session.get("historique")
+        historique = historique if isinstance(historique, list) else []
+        if not titre and not historique and not session.get("messages"):
+            return None
         return {
             "id": session["id"],
-            "titre": session.get("titre", ""),
+            "titre": titre,
             "modifié": session.get("modifié", ""),
+            "resume": est_resume(session),
+            # Un résumé où la personne a répondu est aussi une discussion.
+            "discute": len(historique) > 1,
         }
 
     def lire(self, sid: str) -> dict | None:

@@ -240,7 +240,7 @@ async function connecter(options: { sansSidebar?: boolean } = {}): Promise<void>
   if (options.sansSidebar) {
     await screen.findByRole('button', { name: 'Déplier la barre latérale' })
   } else {
-    await screen.findByText('Sessions récentes')
+    await screen.findByText('Discussions')
   }
   // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
   // leur enregistrement, sinon le premier emettre() du test peut courir avant
@@ -901,7 +901,7 @@ describe('(c) mot de passe faux → retour à la connexion avec erreur inline', 
     const alerte = await screen.findByRole('alert')
     expect(alerte.textContent).toContain('Mot de passe refusé.')
     expect(alerte.closest('.carte-login')).toBeTruthy()
-    expect(screen.queryByText('Sessions récentes')).toBeNull()
+    expect(screen.queryByText('Discussions')).toBeNull()
   })
 })
 
@@ -958,7 +958,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     render(<App />)
     fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-    await screen.findByText('Sessions récentes')
+    await screen.findByText('Discussions')
 
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-palette')).toBe('violet')
@@ -2334,13 +2334,15 @@ describe('reprise de session après actualisation', () => {
     expect(localStorage.getItem('marexgen:session_active')).toBe('s1')
   })
 
-  it('le pont qui annonce une session (new_session) la mémorise', async () => {
+  it('le pont qui annonce une session (new_session) : vide, pas mémorisée ; mémorisée à la première réponse', async () => {
     await connecter()
 
     emettre('ok', { session: 'sess_nouvelle' })
     await waitFor(() =>
-      expect(localStorage.getItem('marexgen:session_active')).toBe('sess_nouvelle'),
+      expect(localStorage.getItem('marexgen:session_active')).toBeNull(),
     )
+    emettre('tour_fin', { session: 'sess_nouvelle' })
+    await waitFor(() => expect(localStorage.getItem('marexgen:session_active')).toBe('sess_nouvelle'))
   })
 
   it('login frais : la session mémorisée n’est pas rouverte (accueil)', async () => {
@@ -2773,7 +2775,7 @@ describe('lot 10 : glisser-déposer, fichiers joints et presse-papiers', () => {
     act(() => deposer?.(['C:\\x.txt']))
     fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-    await screen.findByText('Sessions récentes')
+    await screen.findByText('Discussions')
     await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
     expect(app.DecrireFichiers).not.toHaveBeenCalled()
   })
@@ -4112,6 +4114,24 @@ describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
     const actif = document.querySelector('.session-item.actif') as HTMLElement
     expect(within(actif).getByRole('button', { name: 'Session A' })).toBeTruthy()
     expect(within(document.querySelector('.liste-sessions') as HTMLElement).getByText('Nouvelle session')).toBeTruthy()
+  })
+
+  it('résumés du matin à part ; un résumé discuté reste dans les discussions', async () => {
+    vi.mocked(app.ListerSessions).mockResolvedValue([
+      { id: 'd1', titre: 'RAID 5', 'modifié': '2026-12-31T10:00:00Z' },
+      { id: 'r1', titre: 'Résumé du matin — 31/12/2026', 'modifié': '2026-12-31T06:00:00Z', resume: true },
+      { id: 'r2', titre: 'Résumé du matin — 30/12/2026', 'modifié': '2026-12-30T06:00:00Z', resume: true, discute: true },
+    ])
+    await connecter()
+    const titres = () => [...document.querySelectorAll('.liste-sessions .session-titre')].map((b) => b.textContent)
+    await waitFor(() => expect(titres()).toEqual(['RAID 5', 'Résumé du matin — 30/12/2026']))
+    emettre('resume_pret', { session: 'r1', titre: 'Résumé', discret: true })
+    expect(await screen.findByRole('img', { name: 'Nouveau résumé' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Résumés du matin \(2\)/ }))
+    expect(titres()).toEqual(['Résumé du matin — 31/12/2026', 'Résumé du matin — 30/12/2026'])
+    fireEvent.click(screen.getByRole('button', { name: /Retour aux discussions/ }))
+    expect(screen.queryByRole('img', { name: 'Nouveau résumé' })).toBeNull()
+    expect(titres()).toHaveLength(2)
   })
 
   it('Chat | Agent visible et cliquable en compact et pendant un tour, sans couper le tour', async () => {

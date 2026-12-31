@@ -222,6 +222,12 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 			!a.fenetre.auPremierPlan() {
 			a.alerteTelephone(ntfyTravailTermine)
 		}
+	case "resume_pret":
+		// Résumé automatique : son tour est invisible, seule cette bulle l'annonce.
+		if discret, _ := ev["discret"].(bool); discret && a.notifieur != nil &&
+			!a.fenetre.auPremierPlan() {
+			a.notifieur.Notifier("Ton résumé du matin est prêt", "")
+		}
 	case "erreur":
 		a.erreurBulle(ev)
 	case "attente_expiree":

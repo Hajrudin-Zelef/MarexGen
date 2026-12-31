@@ -319,7 +319,7 @@ from bridge_securite import (code_touche_fichier_protege, detecter_secrets,
                              hacher_mot_de_passe, masquer, masquer_profond,
                              verifier_mot_de_passe)
 from bridge_protocol import decoder_ligne, encoder_ligne
-from bridge_sessions import Sessions, _maintenant_iso, identifiant_valide
+from bridge_sessions import Sessions, _maintenant_iso, identifiant_valide, est_resume
 from bridge_settings import CLES as CLES_PARAMETRES, MOTEURS_CONNUS
 from bridge_settings import Parametres
 from bridge_taches import Taches
@@ -635,6 +635,7 @@ class Pont:
             os.path.join(self.dossier_app, "taches.json"))
         self.tour_resume = False            # tour « résumé du matin » en cours
         self.resume_en_file = False         # un résumé est déjà en file
+        self.resume_discret = False         # résumé automatique : tour invisible
         self.arret_planificateur = threading.Event()
         # Lot 11 : corpus de documents (index dans <données>/corpus.db).
         self.corpus_base = os.path.join(self.dossier_app, "corpus.db")
@@ -756,6 +757,9 @@ class Pont:
         # même après le démarrage du tour suivant.
         if threading.get_ident() in self.zombies:
             return
+        if getattr(self, "resume_discret", False) and isinstance(objet, dict) \
+                and objet.get("name") in self.EVENEMENTS_DU_TOUR:
+            return
         if isinstance(objet, dict) and objet.get("name") == "refus":
             self._refus_ce_tour = getattr(self, "_refus_ce_tour", 0) + 1
         # Masquage + réserves sous le même verrou que l'écriture : lecteur et
@@ -764,6 +768,14 @@ class Pont:
             objet = self._masquer_evenement(objet)
             if objet is not None:
                 self.ecrivain(objet)
+
+    # Résumé du matin automatique : rien de son tour ne va dans la discussion
+    # ouverte à l'écran ; seul « resume_pret » l'annonce.
+    EVENEMENTS_DU_TOUR = frozenset((
+        "session_chargee", "tour_debut", "tour_fin", "texte_delta",
+        "raisonnement_delta", "exec_output", "ligne_propre", "ligne", "statut",
+        "statut_efface", "modele_relais", "suite_proposee", "refus",
+        "classeur_note", "classeur_limite"))
 
     FLUX_MASQUES = ("texte_delta", "exec_output", "raisonnement_delta")
 
@@ -942,13 +954,7 @@ class Pont:
 
     @staticmethod
     def _session_est_resume(session):
-        """Lot 14h : session du résumé du matin (champ resume_matin, ou ancien
-        résumé reconnu par son titre)."""
-        if not isinstance(session, dict):
-            return False
-        if session.get("resume_matin"):
-            return True
-        return str(session.get("titre") or "").startswith("Résumé du matin —")
+        return est_resume(session)
 
     def restaurer_session_ouverte(self):
         """Au démarrage : la session la plus récente est rechargée (spec §7.7),
@@ -1235,7 +1241,7 @@ class Pont:
             self.emettre({"name": "secret_bloque"})
             self.repondre(commande, "erreur", message="secret_bloque")
             return
-        if self.tour_actif:
+        if self.tour_actif and not self.tour_resume:
             # Lot 19-5 : message pendant le travail — pris en compte à
             # l'étape suivante (note dans la prochaine sortie d'exécution),
             # sans arrêter ni mettre un tour entier en file. S'il n'a pas
@@ -2582,10 +2588,8 @@ class Pont:
             self.autorisation_session = False   # volet (lot 2) : RAM de session seulement
             self._reset_travail_19_5()
             self.basculer_memoire(session)
-            # Sauvegarde à la création : list_sessions lit le disque, la
-            # sidebar doit voir la session tout de suite (pas au 1er
-            # checkpoint). Même chose que memoires.creer, déjà immédiat.
-            self.sessions.sauver(session)
+            # Pas de fichier avant le premier message (checkpoint) : une page
+            # vide n'est pas une discussion.
             self.repondre(commande, session=session["id"],
                           titre=session.get("titre", ""))
         except Exception as e:      # noqa
@@ -3652,12 +3656,25 @@ class Pont:
             session = self.sessions.creer()
             session["titre"] = "Résumé du matin — " + maintenant.strftime("%d/%m/%Y")
             session["resume_matin"] = True
-            self.activer_session(session)
-            self.tour_resume = True
+            # Demandé par le bouton : on l'ouvre. Automatique : la discussion
+            # en cours reste ouverte (sinon la question suivante partait dans
+            # le résumé), avec ses accords.
+            avant = None if force else self.session_active
+            accords = (self.autorisation_session, self.accords_travail)
+            self.resume_discret = not force
             try:
+                self.activer_session(session)
+                self.tour_resume = True
                 self.faire_tour(message, None, resume=True)
             finally:
                 self.tour_resume = False
+                if not force:
+                    self.activer_session(avant or self.sessions.creer())
+                    self.autorisation_session, self.accords_travail = accords
+                    self.resume_discret = False
+            if session.get("historique"):
+                self.emettre({"name": "resume_pret", "session": session["id"],
+                              "titre": session["titre"], "discret": not force})
         finally:
             self.resume_en_file = False
 
@@ -5507,6 +5524,15 @@ class Pont:
                 time.sleep(0.05)
         threading.Thread(target=garde_duree, daemon=True, name="pont-garde").start()
         try:
+            session = self.session_active
+            if session is not None and not resume and not session.get("titre"):
+                # Première question : dans la liste tout de suite, et pas
+                # perdue si l'appli s'arrête avant la réponse.
+                try:
+                    self.sessions.titrer_automatiquement(session, texte)
+                    self.sessions.sauver(session)
+                except OSError:
+                    pass            # le checkpoint de fin de tour le dira
             debut = {"name": "tour_debut", "tour": cid}
             if resume:
                 debut["resume_matin"] = True

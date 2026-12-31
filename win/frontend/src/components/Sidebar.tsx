@@ -16,6 +16,8 @@ import PoigneeRedim from './PoigneeRedim'
 
 interface SidebarProps {
   sessions: SessionInfo[]
+  resumeNouveau?: boolean
+  surResumesVus?: () => void
   sessionActive?: string | null
   pageActive: PageMenu
   surPage: (page: PageMenu) => void
@@ -178,6 +180,8 @@ function PastilleAgenda({ nombre }: { nombre: number }) {
 
 export default function Sidebar({
   sessions,
+  resumeNouveau = false,
+  surResumesVus,
   sessionActive = null,
   pageActive,
   surPage,
@@ -201,6 +205,11 @@ export default function Sidebar({
 }: SidebarProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, pageActive, '.nav-glisse')
+  // Lot 19-29 : les résumés du matin ne se mêlent plus aux discussions ; un
+  // résumé où la personne a répondu reste aussi dans ses discussions.
+  const [voirResumes, setVoirResumes] = useState(false)
+  const resumes = sessions.filter((s) => s.resume)
+  const liste = voirResumes ? resumes : sessions.filter((s) => !s.resume || s.discute)
   return (
     <aside className="colonne-gauche">
       <PoigneeRedim
@@ -260,22 +269,27 @@ export default function Sidebar({
         ))}
       </nav>
       <h3 className="titre-section">
-        Sessions récentes
+        {voirResumes ? 'Résumés du matin' : 'Discussions'}
         <button
           type="button"
           className="bouton-nouvelle-session"
           aria-label="Nouvelle session"
-          title="Nouvelle session"
-          onClick={surNouvelleSession}
+          title="Nouvelle discussion"
+          onClick={() => {
+            setVoirResumes(false)
+            surNouvelleSession()
+          }}
         >
           ＋
         </button>
       </h3>
-      {sessions.length === 0 ? (
-        <p className="liste-sessions-vide">Aucune session.</p>
+      {liste.length === 0 ? (
+        <p className="liste-sessions-vide">
+          {voirResumes ? 'Aucun résumé.' : 'Aucune discussion.'}
+        </p>
       ) : (
         <ul className="liste-sessions">
-          {sessions.map((session) => (
+          {liste.map((session) => (
             <SessionItem
               key={session.id}
               session={session}
@@ -286,6 +300,22 @@ export default function Sidebar({
             />
           ))}
         </ul>
+      )}
+      {(resumes.length > 0 || voirResumes) && (
+        <button
+          type="button"
+          className="bouton-resumes"
+          aria-pressed={voirResumes}
+          onClick={() => {
+            if (!voirResumes) surResumesVus?.()
+            setVoirResumes(!voirResumes)
+          }}
+        >
+          {voirResumes ? '‹ Retour aux discussions' : `Résumés du matin (${resumes.length})`}
+          {resumeNouveau && !voirResumes && (
+            <span className="nav-point-actu" role="img" aria-label="Nouveau résumé" />
+          )}
+        </button>
       )}
       <AvatarMenu
         modeleActif={modeleActif}

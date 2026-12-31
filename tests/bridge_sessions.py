@@ -78,16 +78,22 @@ def test_lire_id_inconnu_retourne_none(sessions):
 def test_lister_trie_modifie_desc(sessions):
     s1 = sessions.creer()
     s2 = sessions.creer()
+    s1["titre"], s2["titre"] = "Un", "Résumé du matin — 31/12/2026"
+    s2["historique"] = [{"user": "résumé"}, {"user": "ma question"}]
     s2["modifié"] = "2999-01-01T00:00:00"
     sessions.sauver(s1)
     sessions.sauver(s2)
     liste = sessions.lister()
     assert [e["id"] for e in liste] == [s2["id"], s1["id"]]
-    assert set(liste[0].keys()) == {"id", "titre", "modifié"}
+    assert set(liste[0].keys()) == {"id", "titre", "modifié", "resume", "discute"}
+    assert [(e["resume"], e["discute"]) for e in liste] == [(True, True), (False, False)]
+    sessions.sauver(sessions.creer())           # vide : jamais dans la liste
+    assert len(sessions.lister()) == 2
 
 
 def test_lister_ignore_fichiers_non_session(sessions):
     s = sessions.creer()
+    s["titre"] = "Une"
     sessions.sauver(s)
     dossier = Path(sessions.dossier)
     (dossier / "pas-une-session.json").write_text("[1, 2]", encoding="utf-8")

@@ -322,6 +322,9 @@ type SessionInfo struct {
 	ID      string `json:"id"`
 	Titre   string `json:"titre"`
 	Modifie string `json:"modifié"`
+	// Lot 19-29 : les résumés du matin ont leur propre liste.
+	Resume  bool `json:"resume"`
+	Discute bool `json:"discute"`
 }
 
 // Parametres : miroir exact de l'objet settings de src/bridge_settings.py.
@@ -912,7 +915,10 @@ func (a *App) ListerSessions() []SessionInfo {
 		}
 		titre, _ := d["titre"].(string)
 		modifie, _ := d["modifié"].(string)
-		sessions = append(sessions, SessionInfo{ID: id, Titre: titre, Modifie: modifie})
+		resume, _ := d["resume"].(bool)
+		discute, _ := d["discute"].(bool)
+		sessions = append(sessions, SessionInfo{ID: id, Titre: titre, Modifie: modifie,
+			Resume: resume, Discute: discute})
 	}
 	return sessions
 }

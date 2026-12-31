@@ -279,6 +279,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [relance, setRelance] = useState<number | null>(null) // tentative du dernier crash
   const [pontEpuise, setPontEpuise] = useState(false) // superviseur épuisé : bouton Relancer
   const [sessions, setSessions] = useState<SessionInfo[]>([])
+  const [resumeNouveau, setResumeNouveau] = useState(false) // point sur « Résumés du matin »
   const [panneau, setPanneau] = useState<Panneau>(null)
   // Point 12 : menu 6 entrées ; Agenda et Mémoire regroupent les
   // anciens volets en onglets, dernier onglet retrouvé après
@@ -898,7 +899,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setLimiteClasseur('')
         setFicheClasseurDemandee(null)
         setSessionActive(d.session || null)
-        memoriserSession(d.session || null)
+        // Pas encore enregistrée : la rouvrir après « Actualiser » échouerait.
+        memoriserSession(null)
         void rafraichirSessions()
         // M3 complet : comme session_chargee, la mémoire affichée suit la session.
         if (panneauRef.current === 'memoire') app.ListerMemoire()
@@ -1075,6 +1077,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setEnTour(true)
         setSuiteProposee(false)
         setFile((n) => Math.max(0, n - 1))
+        void rafraichirSessions() // première question : la discussion existe déjà
       }),
       souscrire('pont:texte_delta', (d: Record<string, unknown>) => {
         const texte = String(d.texte ?? '')
@@ -1282,6 +1285,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         godmodeAttenteRef.current = Boolean(d.attente)
         setGodmodeAttente(Boolean(d.attente))
         if (d.message) setBulleSysteme(String(d.message))
+      }),
+      souscrire('pont:resume_pret', (d: Record<string, unknown>) => {
+        void rafraichirSessions()
+        if (d.discret === true) setResumeNouveau(true)
       }),
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
@@ -1742,7 +1749,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         case 'sessions': {
           void app
             .ListerSessions()
-            .then((sessions) => {
+            .then((toutes) => {
+              const sessions = toutes.filter((s) => !s.resume || s.discute)
               if (sessions.length === 0) {
                 envoyer({ type: 'execOutput', texte: 'Aucune session.\n' })
                 return
@@ -2887,6 +2895,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       {!sidebarCachee && (
         <Sidebar
           sessions={sessions}
+          resumeNouveau={resumeNouveau}
+          surResumesVus={() => setResumeNouveau(false)}
           sessionActive={sessionActive}
           pageActive={pageMenu}
           surPage={(page) => {

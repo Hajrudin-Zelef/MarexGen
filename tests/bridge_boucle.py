@@ -721,8 +721,8 @@ def test_g1_sessions_liste_ouverture_renommage_suppression_nouvelle(pont, tmp_pa
     rep = p.reponse(110)
     assert rep["name"] == "ok"
     nouvel = rep["session"]
-    # sauvegardée à la création (visibilité sidebar) — contrat post-correctif
-    assert nouvel in {s["id"] for s in store.lister()}
+    # lot 19-29 : page vide = pas de discussion dans la liste
+    assert nouvel not in {s["id"] for s in store.lister()}
     assert agent_chat.SESSION_OPENCODE != avant              # régénéré comme /reset
     assert p.interpreter().messages == []
 
@@ -1040,12 +1040,10 @@ def test_j_new_session_pendant_tour_traite_apres_la_fin(pont):
     nouvel = rep["session"]
 
     # le checkpoint du tour est resté dans la session d'origine ; la session
-    # neuve est déjà sur disque (sauvegarde à la création — visibilité
-    # sidebar, contrat post-correctif « nouvelle session invisible »)
+    # neuve, encore vide, n'est pas dans la liste (lot 19-29)
     store = p.injection["sessions"]
-    ids = {e["id"] for e in store.lister()}
-    assert nouvel in ids
-    (originale,) = ids - {nouvel}
+    (originale,) = {e["id"] for e in store.lister()}
+    assert originale != nouvel
     assert store.lire(originale)["historique"][0]["user"] == "premier"
 
     assert faux.messages == []                      # vidé, après coup
@@ -2980,8 +2978,7 @@ def test_l9_planificateur_respecte_heure_jour_reglage_et_occupation(pont, monkey
              interpreter=FauxInterpreter(retenir={"long": bloque}))
 
     def resumes():
-        return [ev for ev in p.evenements()
-                if ev.get("name") == "tour_debut" and ev.get("resume_matin")]
+        return [ev for ev in p.evenements() if ev.get("name") == "resume_pret"]
 
     time.sleep(0.15)
     assert resumes() == []                       # pas connecté
@@ -3000,10 +2997,24 @@ def test_l9_planificateur_respecte_heure_jour_reglage_et_occupation(pont, monkey
     time.sleep(0.15)
     assert resumes() == []                       # tour en cours : on attend
     bloque.set()
-    p.attendre(lambda ev: ev.get("name") == "tour_fin" and ev.get("resume_matin"),
-               "fin du résumé du matin")
+    prete = p.nom("resume_pret")
     time.sleep(0.15)
     assert len(resumes()) == 1                   # une seule fois par jour
+    # Lot 19-29 : invisible dans la discussion ouverte, qui reste la même.
+    assert prete["discret"] is True
+    assert not [ev for ev in p.evenements() if ev.get("resume_matin") is True
+                and ev.get("name") in ("tour_debut", "tour_fin")]
+    assert not any(str(ev.get("titre")).startswith("Résumé") for ev in p.evenements()
+                   if ev.get("name") == "session_chargee")
+    depuis = len(p.evenements())
+    p.push({"name": "send", "id": 5, "texte": "la suite"})
+    p.nom("tour_fin", depuis=depuis)
+    store = p.injection["sessions"]
+    par_resume = {s["resume"]: s for s in store.lister()}
+    assert [h["user"] for h in store.lire(par_resume[False]["id"])["historique"]] \
+        == ["long", "la suite"]
+    assert len(store.lire(prete["session"])["historique"]) == 1
+    assert par_resume[True]["discute"] is False
 
 
 # ═════════════════════════════════════════════════════════════════
@@ -3626,9 +3637,11 @@ def test_godmode_par_session_signal_off(pont, tmp_path):
                for e in p.evenements()[depart:]), "open_session : godmode off émis"
 
 
-def test_new_session_visible_immediatement_dans_la_liste(pont):
-    """La session créée apparaît tout de suite dans list_sessions (sidebar) :
-    elle est sauvegardée à la création, pas seulement au 1er checkpoint."""
+def test_new_session_dans_la_liste_des_la_premiere_question(pont):
+    """Vide : absente de la liste. Première question envoyée : listée avec son
+    titre, sans attendre la réponse."""
+    retenir = threading.Event()
+    p = pont(interpreter=FauxInterpreter(retenir={"question": retenir}))
     p = pont()
     authentifier(p, 1)
     p.push({"name": "new_session", "id": 2})
@@ -3636,8 +3649,13 @@ def test_new_session_visible_immediatement_dans_la_liste(pont):
     assert rep["name"] == "ok"
     sid = rep["session"]
     p.push({"name": "list_sessions", "id": 3})
-    ids = [s["id"] for s in p.reponse(3)["sessions"]]
-    assert sid in ids, "nouvelle session absente de la liste (invisible en sidebar)"
+    assert p.reponse(3)["sessions"] == []
+    p.push({"name": "send", "id": 4, "texte": "question"})
+    p.nom("tour_debut")
+    p.push({"name": "list_sessions", "id": 5})
+    assert [(s["id"], s["titre"]) for s in p.reponse(5)["sessions"]] == [(sid, "question")]
+    retenir.set()
+    p.nom("tour_fin")
 
 
 def test_new_session_reutilise_la_session_vierge(pont):
@@ -3652,9 +3670,7 @@ def test_new_session_reutilise_la_session_vierge(pont):
     rep2 = p.reponse(3)
     assert rep2["name"] == "ok"
     assert rep2["session"] == rep1["session"], "même id renvoyée telle quelle"
-    store = p.injection["sessions"]
-    ids = {e["id"] for e in store.lister()}
-    assert ids == {rep1["session"]}, f"une seule session sur disque : {ids}"
+    assert p.injection["sessions"].lister() == []
 
 
 def test_l13_consigne_web_roles_et_interrupteur(pont, monkeypatch):

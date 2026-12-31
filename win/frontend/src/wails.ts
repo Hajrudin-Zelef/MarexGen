@@ -269,6 +269,9 @@ export interface SessionInfo {
   id: string
   titre: string
   'modifié': string
+  // Lot 19-29 : résumé du matin ; discute = la personne y a répondu.
+  resume?: boolean
+  discute?: boolean
 }
 
 // Lot 14d : flux écran du service page.py (binding EcranPageInfo,
