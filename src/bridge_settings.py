@@ -61,6 +61,7 @@ CLES = (
     "filee_confirme",
     "fournisseurs",
     "recherche_spontanee",
+    "classeur_actif",
     "auto_migration_faite",
 )
 
@@ -203,6 +204,8 @@ def parametres_defaut() -> dict:
         "fournisseurs": bridge_fournisseurs.fournisseurs_defaut(),
         # Lot 19-5 : recherche spontanée activée au départ (partie D).
         "recherche_spontanee": True,
+        # Lot 19-20 : SAM prend des notes dans le classeur (défaut oui).
+        "classeur_actif": True,
         # Lot 19-5 : nouvelle installation déjà en Auto, rien à migrer ;
         # un ancien fichier en Plan sans cette clé migre une seule fois.
         "auto_migration_faite": True,
@@ -334,6 +337,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "resume_matin": resume,
         "corpus_dossier": corpus_dossier,
         "recherche_spontanee": brut.get("recherche_spontanee") if isinstance(brut.get("recherche_spontanee"), bool) else defauts["recherche_spontanee"],
+        "classeur_actif": brut.get("classeur_actif") if isinstance(brut.get("classeur_actif"), bool) else defauts["classeur_actif"],
         "auto_migration_faite": True,
     }
     if migration:

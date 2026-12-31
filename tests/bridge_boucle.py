@@ -1238,6 +1238,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
             "filee_confirme": "",
         "fournisseurs": fournisseurs_defaut(),
         "recherche_spontanee": True,   # lot 19-5
+        "classeur_actif": True,        # lot 19-20
         "auto_migration_faite": True,  # lot 19-5
     }
 

@@ -141,6 +141,7 @@ def test_valeurs_valides_conservees():
             "filee_confirme": "",
         "fournisseurs": fournisseurs_defaut(),
         "recherche_spontanee": True,   # lot 19-5
+        "classeur_actif": True,        # lot 19-20
         "auto_migration_faite": True,  # lot 19-5
     }
 

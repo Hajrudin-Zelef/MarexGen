@@ -886,7 +886,8 @@ RAISON_PROTEGE = "action protégée"
 
 _DOSSIERS_PROTEGES_PROPRES = {"gardien", "pc", "page"}
 _DOSSIERS_UTILISATEUR = {"documents", "suivi", "rag", "agenda", "notes", "tableur", "sessions",
-                         "fichiers", "photos", "memoires", "corpus", "actualites", "modeles"}
+                         "fichiers", "photos", "memoires", "corpus", "actualites", "modeles",
+                         "classeur"}
 
 
 def _existe(texte):
