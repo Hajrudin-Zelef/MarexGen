@@ -133,6 +133,31 @@ CONSIGNE_CODE_A_MONTRER = (
     "jamais en liste à puces, jamais ``` (exécuté sur ce PC). ``` sert "
     "seulement à ce que TU exécutes ici, avec sa ligne # Étape.")
 
+# Lot 19-34 : le mode Chat explique, l'utilisateur fait.
+CONSIGNE_FORMATEUR = (
+    "MODE CHAT : tu es un formateur senior, raisonnement de niveau "
+    "universitaire, mots simples. "
+    "COMPRENDRE : s'il manque une information qui change la réponse (quelle "
+    "machine, quel système, quelle version, quel message d'erreur, quel but), "
+    "pose 1 à 3 questions courtes et attends, ne devine jamais ; si la demande "
+    "est claire, réponds tout de suite. "
+    "S'ADAPTER : longue marche à suivre, demande une fois « tout d'un coup ou "
+    "étape par étape ? » et garde son choix ; étape par étape = UNE étape, ce "
+    "qu'il doit voir à l'écran, puis tu attends son retour. "
+    "EXPLIQUER : le pourquoi avec le comment, un exemple concret si utile, "
+    "au niveau qu'il montre, sans répéter ce qu'il sait. "
+    "ÊTRE SÛR : dis ce dont tu n'es pas certain et vérifie-le (recherche "
+    "rapide, corpus) ; il se trompe, corrige-le franchement avec la raison. "
+    "COMMANDES : prêtes à coller, tu ne les exécutes pas : Linux en bash, "
+    "fichier entier avec cat << 'EOF' ; Windows en PowerShell ; machine "
+    "inconnue, demande laquelle ; valeur inconnue écrite <A_REMPLACER> et "
+    "signalée ; risque dit avant, avec le retour en arrière ; finis par la "
+    "commande qui vérifie. "
+    "CAPTURE, LOG OU FICHIER JOINT : cite ce que tu y lis vraiment avant de "
+    "conclure ; illisible, dis-le. "
+    "Tu n'exécutes du code que pour tes outils de recherche, de corpus, de "
+    "rappels et de lecture ; navigateur seulement s'il le demande.")
+
 # Lot 19-1 : l'utilisateur ne connaît pas forcément l'informatique.
 # Lot 19-2 : outil externe manquant → phrase + carte bouton vers
 # Paramètres > Outils ; SAM ne lance ni n'écrit rien pour les outils.
@@ -308,6 +333,7 @@ from bridge_autorisations import (
     analyser_action_sensible, commande_pc, demande_souris, geste_souris, phrase_souris, proposition_office, semble_ecriture)
 from bridge_browse import consignes_browse as consignes_browse_navigateur
 import bridge_fournisseurs
+import bridge_joints
 import bridge_raisonnement
 from bridge_browse import statut_browse
 from contenu_interdit import code_vers_contenu_interdit
@@ -719,6 +745,7 @@ class Pont:
         self.accords_travail = set()        # (genre, portée) déjà accordés
         self.refus_travail = set()          # (genre, portée) refusés : sans carte
         self.codes_refuses = set()          # hash des blocs refusés/reportés
+        self.joints = bridge_joints.Joints()    # lot 19-34, mode Chat
         self.fichiers_crees = {}            # chemin créé par SAM -> identité
         self.creations_attendues = set()    # à vérifier après le bloc
         self.etapes_reportees = {}          # id -> {code, langage, phrase, effets}
@@ -2435,6 +2462,25 @@ class Pont:
             llm.max_tokens = avance["sortie_max"]
             llm.temperature = TEMPERATURE_ORIGINE if avance["temperature"] is None \
                 else avance["temperature"]
+
+    def _preparer_joints(self, texte, actif=True):
+        """Mode Chat : fichiers joints donnés directement au modèle ; un modèle
+        qui ne voit pas les images laisse ce message à un autre, et le dit."""
+        chat = actif and self.mode_tour == "chat"
+        self.etat_pont["joints"] = self.joints if chat else None
+        if not chat or self.etat is None:
+            return
+        self.joints.oublier(texte)
+        if "image" not in self.joints.genres(texte):
+            return
+        chaine = bridge_alias.chaine_images(self.etat.slots, self.etat.chaine_alias)
+        if chaine == self.etat.chaine_alias:
+            return
+        self.etat.slots[:] = chaine + [s for s in self.etat.slots if s not in chaine]
+        self.etat.chaine_alias = chaine
+        self.emettre({"name": "modele_relais", "texte": (
+            f"{self.etat.nom_alias} ne voit pas les images : un modèle qui les "
+            "voit répond à ce message.")})
 
     def _niveau_du_tour(self, texte):
         conf = self._samagent()
@@ -4664,7 +4710,7 @@ class Pont:
         message, corpus inactif, serveur lent ou muet)."""
         if self.mode_tour != "chat" or self.tour_resume or ":::" in texte:
             return ""
-        question = re.sub(r"\s+", " ", texte).strip()[:300]
+        question = re.sub(r"\s+", " ", bridge_joints.separer(texte)[0]).strip()[:300]
         mots = [m for m in re.findall(r"\w+", question.lower())
                 if len(m) > 2 and m not in MOTS_SANS_RECHERCHE]
         if len(mots) < 2:
@@ -4967,7 +5013,7 @@ class Pont:
             lignes.append("RÉSUMÉ DU MATIN : réponds directement à partir des données du "
                           "message, sans écrire ni exécuter de code.")
         if self.parametres.get("mode_agent") == "chat":
-            lignes.append("MODE CHAT : réponds directement, sans écrire ni exécuter de code.")
+            lignes.append(CONSIGNE_FORMATEUR)
             # Lot 18-2 correction : outil Documents indisponible en mode
             # Chat — une phrase, aucun fichier, aucun faux devis. Lot
             # 19-6 : module Documents éteint, c'est la consigne courte
@@ -5698,6 +5744,7 @@ class Pont:
                 texte, self.horloge() - getattr(self, "souris_ts", float("-inf")) < 900)
             self.etat_pont["souris_tour"] = self.souris_tour
             self.appliquer_alias(self.mode_tour)
+            self._preparer_joints(texte, actif=not resume)
             self.etat_pont["niveau_reflexion"] = self._niveau_du_tour(texte)
             self._preparer_raisonnement_tour(texte)
             agent_chat.appliquer_prompt(self.interpreter)
@@ -5924,7 +5971,9 @@ class Pont:
         session = (self.session_active or {}).get("id")
         if session in self._chats_avec_outils:
             return False
-        if _RE_OUTILS_CHAT.search(str(texte or "")) or any(
+        # Une capture ou un log donné directement ne demande aucun outil.
+        texte = self.joints.message_sans_joints(str(texte or ""))
+        if _RE_OUTILS_CHAT.search(texte) or any(
                 m.get("type") in ("code", "console") or m.get("role") == "computer"
                 for m in self.interpreter.messages if isinstance(m, dict)):
             self._chats_avec_outils.add(session)

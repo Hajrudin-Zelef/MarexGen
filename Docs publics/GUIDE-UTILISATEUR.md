@@ -134,6 +134,12 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   cette discussion. Chat et Agent gardent chacun leurs choix. Si le modèle choisi échoue, une ligne dans le chat dit
   qui prend le relais (ou SAM s'arrête, selon le réglage), et le pied de la
   réponse donne le modèle et le fournisseur qui ont vraiment répondu.
+- **Mode Chat formateur** : SAM pose des questions s'il manque une
+  information, explique le pourquoi, donne des commandes prêtes à coller
+  (bash ou PowerShell) sans les exécuter. Une capture ou un fichier texte
+  joint (log, config, code) est donné directement au modèle ; les clés et
+  mots de passe reconnus y sont masqués, un gros log garde son début et
+  surtout sa fin.
 - **Browse** : l'agent pilote ton vrai navigateur (logins, handoff 2FA) via le
   binaire `browse` ; sinon repli Chromium (voir `DEPANNAGE-FAQ.md`). Si tu
   fermes la fenêtre du navigateur, il se **relance tout seul** (page puis

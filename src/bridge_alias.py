@@ -164,6 +164,20 @@ _OPENROUTER = {
 }
 # Modèles qui voient les images (essai réel : DeepSeek V4 Pro n'en voit pas).
 SANS_IMAGES = ("deepseek/deepseek-v4-pro",)
+RELAIS_IMAGES = "deepseek/deepseek-flash"
+
+
+def voit_images(slot):
+    return ref_slot(slot) not in SANS_IMAGES
+
+
+def chaine_images(slots, chaine):
+    """Chaîne d'un message avec image quand la tête ne les voit pas :
+    DeepSeek Flash, puis les secours qui voient. La même si rien à changer."""
+    if not chaine or voit_images(chaine[0]):
+        return chaine
+    relais = [s for s in slots if ref_slot(s) == RELAIS_IMAGES][:1]
+    return relais + [s for s in chaine if voit_images(s) and s not in relais] or chaine
 
 
 def niveaux(slot, catalogue=None):

@@ -33,6 +33,7 @@ import weakref
 import agent_chat
 from agent_chat import Rendu
 import bridge_alias
+import bridge_joints
 import bridge_fournisseurs
 import bridge_raisonnement
 from bridge_appels import avec_reprise
@@ -356,6 +357,11 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
 
     def parametres_slot_pont(slot):
         p = originaux["parametres_slot"](slot)
+        # Lot 19-34 : l'adaptateur DeepSeek de litellm jette les images sans le
+        # dire ; la même adresse, vue comme « openai », les transmet.
+        if etat_pont.get("images_en_cours") and p["model"].startswith("deepseek/") \
+                and p.get("api_base"):
+            p["model"] = "openai/" + p["model"].split("/", 1)[1]
         # Lot 15 : délai propre au fournisseur (IA locales surtout). Le
         # chien de garde du flux est aligné dans flux_modele_pont.
         # Redirections : aucune option litellm vérifiable ici (litellm
@@ -517,6 +523,34 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
                 "tokens). Augmente la fenêtre de contexte du modèle local "
                 "dans API et Modèles, ou choisis un modèle en ligne.")
 
+    def _flux_avec_images(litellm, params, slot, etat, **kwargs):
+        """Mode Chat : images jointes données au modèle s'il les voit. Un
+        modèle qui les refuse est rappelé une fois sans elles, prévenu."""
+        joints = etat_pont.get("joints")
+        if joints is None or etat_pont.get("resume_en_cours"):
+            yield from originaux["_flux_modele"](litellm, params, slot, etat, **kwargs)
+            return
+        voit = bridge_alias.voit_images(slot) and not getattr(slot, "sans_images", False)
+        messages, images = joints.etendre(params.get("messages"), voit)
+        _verifier_contexte_local({"messages": messages}, slot)
+        etat_pont["images_en_cours"] = bool(images)
+        commence = False
+        try:
+            for chunk in originaux["_flux_modele"](
+                    litellm, {**params, "messages": messages}, slot, etat, **kwargs):
+                commence = True
+                yield chunk
+            return
+        except Exception as e:
+            if commence or not images or not bridge_joints.refus_image(e):
+                raise
+            slot.sans_images = True
+        finally:
+            etat_pont.pop("images_en_cours", None)
+        messages, _ = joints.etendre(params.get("messages"), False)
+        yield from originaux["_flux_modele"](
+            litellm, {**params, "messages": messages}, slot, etat, **kwargs)
+
     def flux_modele_pont(litellm, params, slot, etat, **kwargs):
         _verifier_contexte_local(params, slot)
         tour = etat_pont.get("raisonnement_tour")
@@ -546,7 +580,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         ecoute = _LitellmEcoute(litellm, slot)
         filtre = bridge_alias.FiltrePensees()
         try:
-            for chunk in originaux["_flux_modele"](ecoute, params, slot, etat, **kwargs):
+            for chunk in _flux_avec_images(ecoute, params, slot, etat, **kwargs):
                 reel = _modele_reel_du_chunk(chunk, slot)
                 if reel and reel != slot.label:
                     slot.modele_reel = reel
