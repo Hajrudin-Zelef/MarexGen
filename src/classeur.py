@@ -524,6 +524,21 @@ _RE_TRADUCTION = re.compile(
     r"(?i)\b(?:traduis|traduire|traduction|translate)\b")
 
 
+# Vu le 31/12 : sur « Retiens que… », SAM écrivait son propre classeur.json par
+# du code, en double de la fiche et sans filtre des données sensibles.
+CONSIGNE_RETENIR = (
+    "À RETENIR (ce message seulement) : l'application note elle-même le fait "
+    "dans le classeur, juste après ta réponse. Pour le retenir, n'écris aucun "
+    "code et ne crée aucun fichier. Réponds en une phrase courte, comme "
+    "« Compris, je m'en souviendrai. », sans dire que c'est enregistré : "
+    "l'application l'affiche. Si le message demande aussi autre chose (rappel, "
+    "document…), fais seulement cette autre chose.")
+
+
+def demande_retenir(message: Any) -> bool:
+    return bool(_RE_RETIENS.search(_collapser(message)))
+
+
 def doit_noter(message: Any, *, action_simple: bool = False,
                resume_matin: bool = False, arrete: bool = False,
                erreur: bool = False, refuse: bool = False) -> bool:

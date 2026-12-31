@@ -949,3 +949,16 @@ def test_recherche_du_volet_pendant_la_frappe(tmp_path):
     assert len(trouvees) == 1
     assert trouvees[0]["apercu"] == "Batteries changées."
     assert c.lister("copieur")["fiches"] == []
+
+
+def test_retiens_interdit_le_code_pour_ce_message_seulement(tmp_path):
+    p = Pont(tmp_path / "sessions", dossier_app=config_app(tmp_path),
+             classeur_appel_modele=lambda messages: '{"notes": []}')
+    p.demarrer()
+    authentifier(p)
+    _, depuis = send(p, "Retiens que le fournisseur livre en 3 semaines.", 2)
+    systeme = p.interpreter().system_message
+    assert systeme.endswith(classeur.CONSIGNE_RETENIR)
+    send(p, "Ouvre la calculatrice", 3, depuis=depuis)
+    assert classeur.CONSIGNE_RETENIR not in p.interpreter().system_message
+    p.fermer()
