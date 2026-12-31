@@ -5102,8 +5102,10 @@ def test_l14d_page_absente_web_coupe_presente_en_chat(pont):
     assert pc.reponse(2)["name"] == "ok"
     pc.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
     assert pc.reponse(2)["name"] == "ok"
-    systeme = _systeme_apres_tour(pc, 3)
-    assert "- PAGE (lire sans fenêtre)" in systeme   # comme web.py : tous modes
+    # Lot 19-25 : en Chat, seulement quand la demande peut s'en servir.
+    pc.push({"name": "send", "id": 3, "texte": "cherche le prix d'un switch"})
+    pc.nom("tour_fin")
+    assert "- PAGE (lire sans fenêtre)" in pc.interpreter().system_message
     pc.fermer()
 
 

@@ -196,6 +196,49 @@ _RE_DEMANDE_ACTION = re.compile(
     # panne » ou « L'installation est finie » passaient pour des ordres.
     r"(?:(?:(?:peux|pourrais|veux)[- ]tu\s+|tu peux\s+|je veux que tu\s+)"
     r"(?:m['e]\s*|me\s+|l['ea]\s*|le\s+|la\s+|les\s+)?)?(?:" + _VERBES_ACTION + r")\b")
+# Mode Chat, simple conversation : ces consignes (modes d'emploi d'outils)
+# partaient à chaque message pour rien. Repérées par leur début : une consigne
+# renommée ou nouvelle reste envoyée, jamais perdue.
+_CONSIGNES_OUTILS = (
+    "PERMISSION :", "RECHERCHE WEB :", "RECHERCHE WEB RAPIDE", "NAVIGATEUR",
+    "HANDOFF Browse", "BROWSE", "PAGE (", "PAGE refus",
+    "CARTES comparaison — images", "CARTES comparaison — chemin court",
+    "Ne fais pas de scraping", "Commence chaque bloc de code",
+    "RAPPELS (Agenda", "LIENS DU JOUR", "ÉTAT DU PC",
+    "CORPUS (Mémoire", "Dossiers du corpus", "Choix du dossier",
+    "Désaccord entre sources", "Dossier actualites")
+MARQUE_OUTILS = "[[OUTILS]]"
+CONSIGNE_OUTILS_A_LA_DEMANDE = (
+    "OUTILS À LA DEMANDE : réponds avec ce que tu sais et ce qui est dans la "
+    "discussion. Si une bonne réponse demande une recherche en ligne, une page "
+    "web, une info qui a pu changer, un document ou un fichier de "
+    "l'utilisateur, un rappel, l'état du PC ou une action, écris SEULEMENT "
+    f"{MARQUE_OUTILS}, sans émoji ni autre mot : l'application te rend aussitôt "
+    "tes outils et relance la demande. Ne dis jamais que tu n'as pas accès, ne "
+    "parle jamais de cette marque.")
+# Demande qui a sûrement besoin d'outils : tout est envoyé dès le premier
+# appel. Un oubli ici ne coûte qu'un court appel de plus (la marque).
+_RE_OUTILS_CHAT = re.compile(
+    r"(?i)https?://|www\.|[a-z]:\\|\.(?:com|fr|ci|net|org|pdf|docx?|xlsx?|pptx?|csv|txt)\b|"
+    r"\b(?:cherch\w*|recherch\w*|internet|web|google|sites?|navigateur|en ligne|liens?|sources?|"
+    r"vérifi\w*|verifi\w*|prix|tarifs?|coûte\w*|coute\w*|compar\w*|disponib\w*|"
+    r"actu\w*|nouvelles|news|récent\w*|recent\w*|derni[eè]re?s?|aujourd'hui|météo|meteo|"
+    r"rappel\w*|corpus|documents?|dossiers?|fichiers?|mes (?:notes|articles|collectes|tâches)|"
+    r"(?:mon|ce|le) (?:pc|ordinateur)|imprimante|disque|capture|gardien)\b|"
+    r"\b(?:" + _VERBES_ACTION + r")\b")
+
+
+def separer_marque(texte):
+    """« attendre », « outils » ou « texte » pour un début de réponse : la
+    marque ne doit jamais s'afficher, même précédée d'un émoji."""
+    reste = re.sub(r"^[^\w\[]+", "", texte)
+    if reste.startswith(MARQUE_OUTILS):
+        return "outils"
+    if len(texte) <= 40 and MARQUE_OUTILS.startswith(reste):
+        return "attendre"
+    return "texte"
+
+
 # « Retiens que… » et rien d'autre : l'appli note et répond elle-même. Une
 # consigne ne suffisait pas (31/12) : SAM écrivait quand même son fichier.
 _RE_RETENIR_SEUL = re.compile(
@@ -621,6 +664,7 @@ class Pont:
         self._note_classeur_en_cours = False
         self._refus_ce_tour = 0
         self._note_du_tour = None
+        self._chats_avec_outils = set()
         self.etat_pont = {}                 # continuer_event / continuer_valeur (bridge_patches)
         # Lot 14m : raisonnement par modèle + catalogue OpenRouter en cache/fond.
         self.etat_pont["raisonnement"] = dict(self.parametres.get("raisonnement") or {})
@@ -5498,7 +5542,8 @@ class Pont:
             avant = len(self.historique)
             messages_avant = len(getattr(self.interpreter, "messages", None) or [])
             fait = "" if resume else self._fait_a_noter(texte)
-            with self._reponse_de_l_appli(texte, fait):
+            with self._reponse_de_l_appli(texte, fait), \
+                    self._chat_allege(texte, actif=not (fait or resume)):
                 agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                          self.voyant, self.historique)
             if self.epoque_tour != epoque:
@@ -5669,6 +5714,89 @@ class Pont:
             yield {**debut, "content": reponse}
             yield {**debut, "end": True}
             interprete.messages.append({**debut, "content": reponse})
+
+        interprete.chat = chat
+        try:
+            yield
+        finally:
+            if propre:
+                interprete.chat = avant
+            else:
+                del interprete.chat
+
+    def _chat_sans_outils(self, texte):
+        """Vrai si ce message de mode Chat est une simple conversation. Dès
+        qu'une discussion a eu besoin d'outils, elle les garde : les suites
+        (« et le moins cher ? ») en dépendent, et le cache reste stable."""
+        if self.parametres.get("mode_agent") != "chat" or self.godmode_actif \
+                or not self.parametres.get("web_defaut", True):
+            return False
+        session = (self.session_active or {}).get("id")
+        if session in self._chats_avec_outils:
+            return False
+        if _RE_OUTILS_CHAT.search(str(texte or "")) or any(
+                m.get("type") in ("code", "console") or m.get("role") == "computer"
+                for m in self.interpreter.messages if isinstance(m, dict)):
+            self._chats_avec_outils.add(session)
+            return False
+        return True
+
+    @contextlib.contextmanager
+    def _chat_allege(self, texte, actif=True):
+        """Mode Chat : retire les modes d'emploi d'outils du message système, et
+        remet le message complet, à l'octet près, dès qu'ils servent (marque
+        du modèle, ou bloc de code)."""
+        interprete = self.interpreter
+        if not actif or interprete is None or not self._chat_sans_outils(texte):
+            yield
+            return
+        complet = interprete.system_message or ""
+        lignes = [l for l in complet.split("\n")
+                  if not (l.startswith("- ") and l[2:].startswith(_CONSIGNES_OUTILS))]
+        interprete.system_message = (
+            "\n".join(lignes) + "\n\n" + CONSIGNE_OUTILS_A_LA_DEMANDE)
+        session = (self.session_active or {}).get("id")
+        propre = "chat" in vars(interprete)
+        avant = interprete.chat
+
+        def rendre_outils():
+            interprete.system_message = complet
+            self._chats_avec_outils.add(session)
+
+        def chat(message=None, display=False, stream=True, blocking=True):
+            n0 = len(interprete.messages)
+            retenus, debut, decide = [], "", False
+            flux = avant(message, display=False, stream=True)
+            for ch in flux:
+                genre = ch.get("type") if isinstance(ch, dict) else None
+                if genre == "code" and interprete.system_message != complet:
+                    rendre_outils()         # la suite du travail a tout
+                if decide:
+                    yield ch
+                    continue
+                retenus.append(ch)
+                if genre == "message":
+                    debut += str(ch.get("content") or "")
+                    verdict = separer_marque(debut)
+                    if verdict == "attendre" and not ch.get("end"):
+                        continue
+                    if verdict == "outils":
+                        # Lire la fin de ce court appel, sinon ses tokens ne
+                        # sont pas comptés ; couper s'il part en bavardage.
+                        bavard = 0
+                        for fin in flux:
+                            bavard += len(str(fin.get("content") or ""))
+                            if fin.get("type") != "message" or bavard > 80:
+                                break
+                        flux.close()
+                        rendre_outils()
+                        interprete.messages = interprete.messages[:n0]
+                        yield from avant(message, display=False, stream=True)
+                        return
+                decide = True
+                yield from retenus
+            if not decide:
+                yield from retenus
 
         interprete.chat = chat
         try:
