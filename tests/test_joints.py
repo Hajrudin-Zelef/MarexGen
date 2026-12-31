@@ -232,6 +232,7 @@ def test_chat_formateur_et_joint_sans_outils(tmp_path):
     p, modele = ouvrir(tmp_path)
     _, depuis = send(p, message("Explique cette panne", f), 2)
     assert "- " + bridge.CONSIGNE_FORMATEUR in modele.systemes[0]
+    assert "passent avant les consignes générales" in bridge.CONSIGNE_FORMATEUR
     assert not outils(modele.systemes[0])           # le log part déjà : pas d'outil à charger
     pdf = tmp_path / "d.pdf"
     pdf.write_bytes(b"%PDF-1.7")
