@@ -589,7 +589,8 @@ class Pont:
         self.accords_travail = set()        # (genre, portée) déjà accordés
         self.refus_travail = set()          # (genre, portée) refusés : sans carte
         self.codes_refuses = set()          # hash des blocs refusés/reportés
-        self.fichiers_crees = set()         # chemins créés par SAM ce travail
+        self.fichiers_crees = {}            # chemin créé par SAM -> identité
+        self.creations_attendues = set()    # à vérifier après le bloc
         self.etapes_reportees = {}          # id -> {code, langage, phrase, effets}
         self._compteur_etape = 0
         self.preaccords = {}                # hash code -> effets (reprise, une fois)
@@ -846,7 +847,8 @@ class Pont:
         self.accords_travail = set()
         self.refus_travail = set()
         self.codes_refuses = set()
-        self.fichiers_crees = set()
+        self.fichiers_crees = {}
+        self.creations_attendues = set()
         self.etapes_reportees = {}
         self.preaccords = {}
         self.blocage_execution = None
@@ -1519,6 +1521,7 @@ class Pont:
         contexte porte fichiers_crees. Repli (partie A absente) :
         analyser_action_sensible, un seul effet, genre déduit de la raison.
         """
+        self._oublier_fichiers_changes()
         contexte = {
             "fichiers_crees": set(self.fichiers_crees),
             "dossier_app": self.dossier_app,
@@ -1621,8 +1624,12 @@ class Pont:
         """Suivi des fichiers créés par SAM dans ce travail : cibles des
         effets « creation » de l'analyseur, sinon chemins évidents
         (open en x/w sur un chemin nouveau, mkdir). Passé en contexte à
-        analyser_bloc : retravailler ces fichiers ne demande rien."""
-        self.fichiers_crees |= self._creations_bloc
+        analyser_bloc : retravailler ces fichiers ne demande rien.
+
+        Ici ce ne sont que des promesses : _confirmer_creations tranche
+        après l'exécution. Un fichier absent que le bloc voulait supprimer
+        serait sinon « créé par SAM », et supprimé sans carte plus tard."""
+        self.creations_attendues = set(self._creations_bloc)
         contexte = {"cwd": self.cwd_noyau, "variables": self.variables_noyau}
         connues, inconnues = bridge_autorisations.variables_connues(
             code, langage, contexte)
@@ -1634,7 +1641,8 @@ class Pont:
         for effet in effets:
             if effet["genre"] in ("creation", "création"):
                 for cible in effet["cibles"]:
-                    self.fichiers_crees.add(os.path.normpath(str(cible)))
+                    if not os.path.lexists(str(cible)):
+                        self.creations_attendues.add(os.path.normpath(str(cible)))
         for m in self._RE_CREATION.finditer(code):
             chemin = m.group(1) or m.group(2) or ""
             if not chemin or chemin.startswith(("http", "-", "$")):
@@ -1642,8 +1650,50 @@ class Pont:
             # open(..., "w") sur un fichier qui n'existe pas encore =
             # création ; sur un existant, l'analyseur décide (modification).
             absolu = os.path.join(self.cwd_noyau, chemin) if self.cwd_noyau else chemin
-            if not os.path.exists(absolu):
-                self.fichiers_crees |= {os.path.normpath(chemin), os.path.normpath(absolu)}
+            if os.path.isabs(absolu) and not os.path.lexists(absolu):
+                self.creations_attendues.add(os.path.normpath(absolu))
+
+    @staticmethod
+    def _identite_fichier(chemin):
+        """Ce fichier-là, pas un autre au même endroit ; None s'il manque."""
+        try:
+            infos = os.lstat(os.path.expanduser(chemin))
+        except (OSError, ValueError):
+            return None
+        return (infos.st_dev, infos.st_ino,
+                infos.st_ctime_ns if os.name == "nt" else 0)
+
+    def _confirmer_creations(self):
+        """Juste après l'exécution : est à SAM ce qui n'existait pas avant et
+        existe maintenant. Un fichier qu'il vient de remplacer reste à lui."""
+        chemins = self.creations_attendues | set(self.fichiers_crees)
+        self.creations_attendues = set()
+        self.fichiers_crees = {
+            c: identite for c in chemins
+            if (identite := self._identite_fichier(c)) is not None}
+
+    def _oublier_fichiers_changes(self):
+        """Avant un bloc : supprimé ou remplacé entre-temps, le fichier est à
+        l'utilisateur ; un dossier où il a ajouté les siens aussi."""
+        self.fichiers_crees = {
+            c: identite for c, identite in self.fichiers_crees.items()
+            if self._identite_fichier(c) == identite}
+        a_lui = {os.path.normcase(os.path.normpath(os.path.expanduser(c)))
+                 for c in self.fichiers_crees}
+        for chemin in list(self.fichiers_crees):
+            dossier = os.path.expanduser(chemin)
+            if os.path.isdir(dossier) and not self._contenu_connu(dossier, a_lui):
+                del self.fichiers_crees[chemin]
+
+    @staticmethod
+    def _contenu_connu(dossier, connus, plafond=500):
+        for racine, dossiers, fichiers in os.walk(dossier):
+            for nom in dossiers + fichiers:
+                plafond -= 1
+                if plafond < 0 or os.path.normcase(os.path.normpath(
+                        os.path.join(racine, nom))) not in connus:
+                    return False
+        return True
 
     def _preuves_accord(self, effets, code):
         """Preuves consommées par les services, écrites après l'accord
@@ -1685,15 +1735,18 @@ class Pont:
 
         def avec_notes(flux):
             retenu, notes = None, ""
-            for morceau in flux:
-                if retenu is not None:
-                    yield retenu
-                    retenu = None
-                if isinstance(morceau, dict) and morceau.get("type") == "console" \
-                        and morceau.get("format") == "output" and morceau.get("content"):
-                    retenu = morceau        # les notes vont à la fin
-                else:
-                    yield morceau
+            try:
+                for morceau in flux:
+                    if retenu is not None:
+                        yield retenu
+                        retenu = None
+                    if isinstance(morceau, dict) and morceau.get("type") == "console" \
+                            and morceau.get("format") == "output" and morceau.get("content"):
+                        retenu = morceau        # les notes vont à la fin
+                    else:
+                        yield morceau
+            finally:
+                pont._confirmer_creations()
             notes = pont._prendre_notes()
             if retenu is not None:
                 yield dict(retenu, content=str(retenu["content"]) + notes) if notes else retenu

@@ -209,9 +209,57 @@ def test_fichier_cree_retravaille_sans_carte(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     pont = faire_pont(tmp_path)
     assert garde_repond(pont, "open('rapport.txt', 'x').write('a')")
-    Path("rapport.txt").write_text("a", encoding="utf-8")
+    executer(pont, lambda: Path("rapport.txt").write_text("a", encoding="utf-8"))
     assert garde_repond(pont, "open('rapport.txt', 'w').write('b')")
     assert not demandes(pont)
+
+
+def executer(pont, action=lambda: None):
+    """Exécute le bloc accepté par la garde, comme open-interpreter."""
+    flux = pont.interpreter.computer.run("python", "x", stream=True)
+    next(flux)
+    action()
+    list(flux)
+
+
+NON = {"autoriser": False, "session": False}
+
+
+def test_fichier_absent_puis_recree_par_l_utilisateur_demande(tmp_path):
+    """Vu le 31/12 : absent au 1er essai, il passait pour « créé par SAM »."""
+    pont = faire_pont(tmp_path)
+    cible = tmp_path / "test-sam.txt"
+    code = (f"import os\nc = {str(cible)!r}\n"
+            "if os.path.exists(c):\n    os.remove(c)\n")
+    assert garde_repond(pont, code)
+    executer(pont)
+    assert not demandes(pont)
+    cible.write_text("à moi", encoding="utf-8")
+    garde_repond(pont, code, reponse=NON)
+    assert len(demandes(pont)) == 1
+    assert pont.blocage_execution and cible.exists()
+
+
+def test_fichier_de_sam_remplace_ou_dossier_complete_demande(tmp_path):
+    pont = faire_pont(tmp_path)
+    fichier, dossier = tmp_path / "note.txt", tmp_path / "projet"
+    assert garde_repond(
+        pont, f"import os\nopen({str(fichier)!r}, 'x').write('a')\nos.makedirs({str(dossier)!r})")
+    executer(pont, lambda: (fichier.write_text("a", encoding="utf-8"), dossier.mkdir()))
+    supprimer = f"import os\nos.remove({str(fichier)!r})"
+    vider = f"import shutil\nshutil.rmtree({str(dossier)!r})"
+    assert garde_repond(pont, supprimer) and garde_repond(pont, vider)
+    assert not demandes(pont)                    # à lui, intacts : aucune carte
+    # L'utilisateur met son fichier à la place, et range le sien dans le dossier.
+    autre = tmp_path / "autre-note.txt"
+    autre.write_text("à moi", encoding="utf-8")
+    os.replace(autre, fichier)
+    (dossier / "devis.docx").write_text("à moi", encoding="utf-8")
+    garde_repond(pont, vider, reponse=NON)
+    assert len(demandes(pont)) == 1 and pont.blocage_execution
+    pont.refus_travail.clear()
+    garde_repond(pont, supprimer, reponse=NON)
+    assert len(demandes(pont)) == 2 and pont.blocage_execution
 
 
 def test_preuves_page_valider_et_signature(tmp_path, monkeypatch):
