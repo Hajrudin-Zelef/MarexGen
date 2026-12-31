@@ -198,9 +198,9 @@ def raison_accord(element, dialogue=False):
 
 
 def rythme(texte):
-    """Pause après chaque lettre : frappe d'un humain très rapide, jamais plus
-    d'une minute environ. Le texte se voit s'écrire, même sur 50 lignes."""
-    base = min(0.036, max(0.008, 42.0 / max(1, len(texte))))
+    """Pause après chaque lettre : plus vite qu'un humain, jamais plus d'une
+    demi-minute environ. Le texte se voit s'écrire, même sur 50 lignes."""
+    base = min(0.014, max(0.005, 20.0 / max(1, len(texte))))
     poids = {" ": 1.4, "\n": 5.0, ".": 4.0, "!": 4.0, "?": 4.0, ",": 2.2, ";": 2.2, ":": 2.2}
     return [base * poids.get(c, 1.0) * random.uniform(0.6, 1.4) for c in texte]
 

@@ -271,8 +271,8 @@ def test_phrase_en_clair():
 
 def test_frappe_visible_meme_longue():
     court, long = sum(souris.rythme("Bonjour, ça va ?")), sum(souris.rythme("Un proverbe de plus.\n" * 120))
-    assert 0.4 < court < 1.6
-    assert 30 < long < 90
+    assert 0.15 < court < 0.7
+    assert 10 < long < 45
 
 
 def test_appli_fermee_ouverte_puis_ecrite(poste):

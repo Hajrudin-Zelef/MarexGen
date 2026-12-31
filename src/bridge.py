@@ -5112,12 +5112,13 @@ class Pont:
             "SOURIS (même forme que PC) : s'il parle de sa souris ou de son clavier, veut te voir faire, continue "
             "un travail à la souris, ou s'il n'y a pas d'autre moyen (appli ou site ouvert, vidéo). Alors jamais "
             "copier, fichier créé ni script à la place. Agis tout de suite, sans plan ni commentaire. "
-            'Pour écrire un texte neuf, TOUT en une commande : "souris", "demarrer", "Bloc-notes", "Écrire la liste", '
-            '"--nouvelle", "--suite", json.dumps([["ecrire","Titre\\nligne 1"],["finir","C\'est écrit"]]). Sinon : '
-            "1) souris demarrer APPLI BUT [--nouvelle] : ouvre l'appli au besoin (inutile de la lancer avant), "
-            "liste les éléments. --nouvelle = fenêtre vide, pour écrire un nouveau texte. "
-            "2) le reste en UNE commande, souris suite JSON : "
-            '[["ecrire","Titre\\nligne 1\\nligne 2"],["finir","C\'est écrit"]]. '
+            "Dès que tu connais les gestes, UNE SEULE commande fait tout ; ne l'ouvre jamais d'abord « pour voir » :\n"
+            'suite = [["ecrire", "Titre\\nligne 1\\nligne 2"], ["finir", "C\'est écrit"]]\n'
+            'subprocess.run([sys.executable, PC, "souris", "demarrer", "Bloc-notes", "Écrire la liste", "--nouvelle", '
+            '"--suite", json.dumps(suite)], …)\n'
+            "--nouvelle = fenêtre vide, pour un nouveau texte ; sans elle, l'appli déjà ouverte. L'appli s'ouvre "
+            "seule. Sans --suite, demarrer liste les éléments : seulement si tu dois lire un bouton avant de "
+            "choisir ; la suite part alors avec souris suite JSON. "
             "ecrire prend TOUT le texte d'un coup, retours à la ligne compris : jamais ligne par ligne. "
             "Gestes : cliquer N|NOM [--double]|ecrire TEXTE [--dans N|NOM] [--entree]|"
             "glisser N|fenetre X1,Y1 X2,Y2 (en %, sélectionner, rogner)|defiler haut|bas|touche echap|entree|"
