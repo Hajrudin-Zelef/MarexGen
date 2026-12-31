@@ -228,20 +228,14 @@ afterEach(() => {
 })
 
 // connecter : passe l'écran de connexion (auth_ok) et attend le chat.
-// `sansSidebar` : la colonne est repliée au montage (état localStorage) — on
-// attend alors le bouton de dépliage au lieu du titre de la liste de sessions.
-async function connecter(options: { sansSidebar?: boolean } = {}): Promise<void> {
+async function connecter(): Promise<void> {
   vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
   render(<App />)
   // Routage premier lancement (Task 4) : attendre la réponse CoffreExiste
   // (coffre configuré ici → Login) avant de remplir le formulaire.
   fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
   fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-  if (options.sansSidebar) {
-    await screen.findByRole('button', { name: 'Déplier la barre latérale' })
-  } else {
-    await screen.findByText('Discussions')
-  }
+  await screen.findByText('Discussions')
   // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
   // leur enregistrement, sinon le premier emettre() du test peut courir avant
   // que l'effet n'ait flushé (flocon observé au hasard selon la machine).
@@ -2244,41 +2238,57 @@ describe('sidebar : icône actualiser', () => {
   })
 })
 
-describe('sidebar : repliage (bouton discret)', () => {
-  it('bouton replie la colonne, persiste l’état, petit bouton rouvre', async () => {
+describe('lot 19-31 : barre fine et tiroirs', () => {
+  const tiroirs = () => [...document.querySelectorAll('.tiroir.ouvert')].map((t) => t.getAttribute('aria-label'))
+
+  it('un tiroir à la fois ; second clic, Échap, clic dehors ou choix le ferment', async () => {
     await connecter()
-
-    const replier = screen.queryByRole('button', { name: 'Replier la barre latérale' })
-    expect(replier).toBeTruthy()
-    fireEvent.click(replier as HTMLElement)
-
-    expect(document.querySelector('.colonne-gauche.rail')).not.toBeNull()
-    const ecran = document.querySelector('.ecran-chat') as HTMLElement
-    expect(ecran.style.gridTemplateColumns).toContain('74px')
-    expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('1')
-
-    const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
-    expect(deplier).toBeTruthy()
-    fireEvent.click(deplier as HTMLElement)
-
-    expect(document.querySelector('.colonne-gauche')).not.toBeNull()
-    expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('0')
+    const bouton = (nom: string) => screen.getByRole('button', { name: nom })
+    expect(tiroirs()).toEqual([])
+    fireEvent.click(bouton('Travail'))
+    expect(tiroirs()).toEqual(['Mon travail'])
+    fireEvent.click(bouton('Suivi'))
+    expect(tiroirs()).toEqual(['Suivi'])
+    fireEvent.click(bouton('Suivi'))
+    expect(tiroirs()).toEqual([])
+    fireEvent.click(bouton('Discussions'))
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(tiroirs()).toEqual([])
+    fireEvent.click(bouton('Discussions'))
+    fireEvent.mouseDown(document.querySelector('main') as HTMLElement)
+    expect(tiroirs()).toEqual([])
+    fireEvent.click(bouton('Suivi'))
+    fireEvent.click(bouton('Mémoire'))
+    expect(tiroirs()).toEqual([])
+    expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
   })
 
-  it('état replié restauré au montage avec la largeur d’origine', async () => {
-    localStorage.setItem('marexgen:sidebar-repliee', '1')
-    localStorage.setItem('marexgen:sidebar-largeur', '310')
-    await connecter({ sansSidebar: true })
+  it('un tiroir fermé est inerte', async () => {
+    await connecter()
+    const tiroir = document.querySelector('.tiroir[aria-label="Mon travail"]') as HTMLElement
+    expect(tiroir.hasAttribute('inert')).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Travail' }))
+    expect(tiroir.hasAttribute('inert')).toBe(false)
+  })
 
-    expect(document.querySelector('.colonne-gauche.rail')).not.toBeNull()
-    const deplier = screen.queryByRole('button', { name: 'Déplier la barre latérale' })
-    expect(deplier).toBeTruthy()
-
-    fireEvent.click(deplier as HTMLElement)
-    expect(document.querySelector('.colonne-gauche')).not.toBeNull()
-    const ecran = document.querySelector('.ecran-chat') as HTMLElement
-    expect(ecran.style.gridTemplateColumns).toContain('310px')
-    expect(localStorage.getItem('marexgen:sidebar-repliee')).toBe('0')
+  it('accueil : retards d’abord, puis les heures ; ni fait, ni annulé, ni un autre jour', async () => {
+    const d = new Date()
+    const jour = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const rdv = (id: string, heure: string, plus = {}) => ({
+      id, titre: `Rdv ${id}`, debut: `${jour}T${heure}`, occurrence: '', statut: 'a_venir',
+      journee_entiere: false, en_retard: false, client: '', ...plus,
+    })
+    vi.mocked(app.AgendaOutil).mockResolvedValueOnce({
+      occurrences: [
+        rdv('b', '15:00'), rdv('a', '09:30'), rdv('f', '10:00', { statut: 'fait' }),
+        rdv('x', '10:00', { statut: 'annule' }), rdv('r', '08:00', { en_retard: true }),
+        rdv('d', '10:00', { debut: '2020-01-01T10:00' }),
+      ],
+    })
+    await connecter()
+    const bloc = await screen.findByRole('region', { name: 'Ta journée' })
+    await waitFor(() => expect(within(bloc).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['En retardRdv r', '09:30Rdv a', '15:00Rdv b']))
   })
 })
 
@@ -2367,35 +2377,7 @@ describe('reprise de session après actualisation', () => {
   })
 })
 
-describe('colonnes redimensionnables (sidebar + panneau)', () => {
-  it('sidebar : glisser la poignée change la largeur et la persiste', async () => {
-    await connecter()
-
-    const poignee = screen.getByRole('separator', { name: /colonne/i })
-    fireEvent.mouseDown(poignee, { clientX: 250 })
-    fireEvent.mouseMove(window, { clientX: 310 })
-    fireEvent.mouseUp(window)
-
-    const ecran = document.querySelector('.ecran-chat') as HTMLElement
-    expect(ecran.style.gridTemplateColumns).toContain('310px')
-    expect(localStorage.getItem('marexgen:sidebar-largeur')).toBe('310')
-  })
-
-  it('sidebar : bornée (min 180, max 420) et clavier', async () => {
-    await connecter()
-
-    const poigneeClavier = screen.getByRole('separator', { name: /colonne/i })
-    ;(poigneeClavier as HTMLElement).focus()
-    fireEvent.keyDown(poigneeClavier, { key: 'ArrowLeft' })
-    const ecran = document.querySelector('.ecran-chat') as HTMLElement
-    expect(ecran.style.gridTemplateColumns).toContain('240px')
-
-    fireEvent.mouseDown(poigneeClavier, { clientX: 240 })
-    fireEvent.mouseMove(window, { clientX: 10 })
-    fireEvent.mouseUp(window)
-    expect(localStorage.getItem('marexgen:sidebar-largeur')).toBe('180')
-  })
-
+describe('colonnes redimensionnables (panneau)', () => {
   it('panneau latéral : glisser élargit vers la gauche et persiste', async () => {
     await connecter()
     // Lot 18-4 B : Mémoire pleine page en fenêtre complète ; le volet
@@ -3085,13 +3067,10 @@ describe('lot 11c : rendu propre', () => {
     expect(screen.getByText(/pas du json/)).toBeTruthy()
   })
 
-  it('sidebar : icônes avec aria-label en rail replié ; Mémoire > Corpus : Effacer et cartes', async () => {
+  it('Mémoire > Corpus : Effacer et cartes', async () => {
     vi.mocked(app.ParametresLire).mockResolvedValue({ ...PARAMETRES_DEFAUT, corpus_dossier: 'D:\\Docs' })
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Replier la barre latérale' }))
     expect(await screen.findByRole('button', { name: 'Mémoire' })).toBeTruthy()
-    expect(document.querySelector('.colonne-gauche.rail .nav-icone')).not.toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Déplier la barre latérale' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Mémoire' }))
     fireEvent.click(screen.getByRole('tab', { name: 'Corpus' }))
     const panneau = await screen.findByRole('dialog', { name: 'Mémoire' })
@@ -4123,15 +4102,17 @@ describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
       { id: 'r2', titre: 'Résumé du matin — 30/12/2026', 'modifié': '2026-12-30T06:00:00Z', resume: true, discute: true },
     ])
     await connecter()
-    const titres = () => [...document.querySelectorAll('.liste-sessions .session-titre')].map((b) => b.textContent)
+    const titres = () => [...document.querySelectorAll('.tiroir.ouvert .session-titre')].map((b) => b.textContent)
+    fireEvent.click(screen.getByRole('button', { name: 'Discussions' }))
     await waitFor(() => expect(titres()).toEqual(['RAID 5', 'Résumé du matin — 30/12/2026']))
     emettre('resume_pret', { session: 'r1', titre: 'Résumé', discret: true })
-    expect(await screen.findByRole('img', { name: 'Nouveau résumé' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Résumés du matin \(2\)/ }))
+    expect(await screen.findByRole('img', { name: 'du nouveau' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Suivi/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Résumés du matin/ }))
     expect(titres()).toEqual(['Résumé du matin — 31/12/2026', 'Résumé du matin — 30/12/2026'])
-    fireEvent.click(screen.getByRole('button', { name: /Retour aux discussions/ }))
-    expect(screen.queryByRole('img', { name: 'Nouveau résumé' })).toBeNull()
-    expect(titres()).toHaveLength(2)
+    expect(screen.queryByRole('img', { name: 'du nouveau' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Retour au suivi' }))
+    expect(document.querySelector('.tiroir.ouvert')?.getAttribute('aria-label')).toBe('Suivi')
   })
 
   it('Chat | Agent visible et cliquable en compact et pendant un tour, sans couper le tour', async () => {
@@ -6145,7 +6126,7 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent?.trim()),
-    ).toEqual(['Accueil', 'Documents', 'Agenda', 'Actualités', 'Mon PC', 'Mémoire'])
+    ).toEqual(['Accueil', 'Discussions', 'Travail', 'Suivi', 'Documents', 'Agenda', 'Actualités', 'Mon PC', 'Mémoire'])
 
     // Documents : Documents / Suivi annuel / Tableur
     fireEvent.click(within(nav).getByRole('button', { name: 'Documents' }))

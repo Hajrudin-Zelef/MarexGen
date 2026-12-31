@@ -2,7 +2,7 @@
 // menu de gauche en 6 entrées, onglets, dernier onglet, pastilles.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import Sidebar, { SidebarRail } from './components/Sidebar'
+import Sidebar from './components/Sidebar'
 import Documents, { formaterDateDocument } from './components/panneaux/Documents'
 import {
   ONGLETS_AGENDA,
@@ -84,12 +84,9 @@ describe('point 12 : menu de gauche 6 entrées', () => {
     relance: null,
     surDeconnexion: vi.fn(),
     surActualiser: vi.fn(),
-    largeur: 240,
-    surLargeur: vi.fn(),
-    surReplier: vi.fn(),
   }
 
-  it('ordre exact, pastille Agenda nombre, Actualités simple point sans 99+', () => {
+  it('barre et tiroirs, ordre exact, pastille Agenda nombre, Actualités simple point sans 99+', () => {
     const surPage = vi.fn()
     render(<Sidebar {...props} surPage={surPage} nouveautesActu={150} retardAgenda={3} />)
     const nav = document.querySelector('.colonne-gauche nav') as HTMLElement
@@ -98,6 +95,9 @@ describe('point 12 : menu de gauche 6 entrées', () => {
       .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
     expect(noms).toEqual([
       'Accueil',
+      'Discussions',
+      'Travail',
+      'Suivi',
       'Documents',
       'Agenda, 3 en retard',
       'Actualités, 150 nouveautés',
@@ -119,33 +119,6 @@ describe('point 12 : menu de gauche 6 entrées', () => {
     const nav = document.querySelector('.colonne-gauche nav') as HTMLElement
     expect(nav.querySelector('.nav-pastille')).toBeNull()
     expect(nav.querySelector('.nav-point-actu')).toBeNull()
-  })
-
-  it('menu replié : icônes seules, même ordre, nom au survol', () => {
-    const surPage = vi.fn()
-    render(
-      <SidebarRail
-        pageActive="agenda"
-        surPage={surPage}
-        surDeplier={vi.fn()}
-        nouveautesActu={2}
-        retardAgenda={1}
-      />,
-    )
-    const boutons = screen
-      .getAllByRole('button')
-      .filter((b) => b.classList.contains('nav-item'))
-    expect(boutons.map((b) => b.getAttribute('title'))).toEqual([
-      'Accueil',
-      'Documents',
-      'Agenda',
-      'Actualités',
-      'Mon PC',
-      'Mémoire',
-    ])
-    expect(boutons[2]!.className).toContain('actif')
-    fireEvent.click(boutons[5]!)
-    expect(surPage).toHaveBeenCalledWith('memoire')
   })
 })
 

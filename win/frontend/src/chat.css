@@ -28,10 +28,6 @@
   touch-action: none;
 }
 
-.poignee-redim.droite {
-  right: -5px;
-}
-
 .poignee-redim.gauche {
   left: -5px;
 }
@@ -67,65 +63,6 @@
   border-right: 1px solid var(--bordure-fine);
   overflow-y: auto;
   overflow-x: hidden;
-}
-
-.logo-colonne {
-  width: 46px;
-  height: auto;
-  align-self: center;
-  margin-bottom: 14px;
-}
-
-/* ── repliage discret de la colonne gauche (bouton « en haut, » au retour) ── */
-.bouton-replier-sidebar {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 4;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--texte-secondaire);
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 3px 7px;
-  cursor: pointer;
-}
-
-.bouton-replier-sidebar:hover {
-  color: var(--texte);
-  background: var(--surface-elevee);
-  border-color: var(--bordure-fine);
-}
-
-.bouton-deplier-sidebar {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 4;
-  font: inherit;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--texte-secondaire);
-  background: var(--surface);
-  border: 1px solid var(--bordure-fine);
-  border-radius: 6px;
-  padding: 4px 9px;
-  cursor: pointer;
-}
-
-.bouton-deplier-sidebar:hover {
-  color: var(--texte);
-  background: var(--surface-elevee);
-  border-color: var(--bordure);
-}
-
-.bouton-replier-sidebar:focus-visible,
-.bouton-deplier-sidebar:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-  color: var(--texte);
 }
 
 .colonne-gauche nav {
@@ -1212,7 +1149,6 @@
 }
 
 .ecran-chat.compact .colonne-gauche,
-.ecran-chat.compact .bouton-deplier-sidebar,
 .ecran-chat.compact .panneau,
 .ecran-chat.compact .bandeau-crash,
 .ecran-chat.compact .bouton-mode-compact {
@@ -1327,10 +1263,7 @@
   max-width: 180px;
 }
 
-/* Fenêtre complète étroite : barre latérale en surcouche au dépliage. */
-.ecran-chat.sidebar-surcouche {
-  position: relative;
-}
+/* Fenêtre complète étroite. */
 
 .ecran-chat.etroit .flux {
   padding: 14px 14px 18px;
@@ -1338,13 +1271,6 @@
 
 .ecran-chat.etroit .barre-zone {
   padding: 0 12px 12px;
-}
-
-.ecran-chat.sidebar-surcouche .colonne-gauche {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 20;
-  box-shadow: 4px 0 18px rgba(0, 0, 0, 0.25);
 }
 
 /* Barre mini : toute la fenêtre est un bouton qui rouvre le compact. */
@@ -1706,15 +1632,8 @@
 }
 .bouton-bas-compteur { font-size: 10px; color: var(--texte-secondaire); }
 
-/* sidebar : icônes + rail replié */
 .nav-item { display: flex; align-items: center; gap: 9px; }
 .nav-icone { flex: none; }
-.colonne-gauche.rail {
-  width: 52px; padding: 14px 6px 10px; align-items: center; overflow: visible;
-}
-.ecran-chat:has(.colonne-gauche.rail) { grid-template-columns: 52px minmax(0, 1fr); }
-.colonne-gauche.rail nav { display: flex; flex-direction: column; gap: 4px; margin-top: 26px; }
-.colonne-gauche.rail .nav-item { justify-content: center; padding: 8px; }
 
 /* volet Corpus : une seule barre, cartes résultats */
 .panneau-corpus { display: flex; flex-direction: column; overflow: hidden; }

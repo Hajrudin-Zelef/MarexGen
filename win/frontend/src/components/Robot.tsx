@@ -175,7 +175,7 @@ export function melanger(nombre: number, derniere = -1): number[] {
   return ordre
 }
 
-export function RobotAccueil({ humeur = 'repos' }: { humeur?: HumeurRobot }) {
+export function RobotAccueil({ humeur = 'repos', titre }: { humeur?: HumeurRobot; titre?: ReactNode }) {
   const zone = useRef<HTMLDivElement | null>(null)
   const [file, setFile] = useState(() => melanger(PHRASES.length))
   const suivante = useCallback(() => {
@@ -195,6 +195,7 @@ export function RobotAccueil({ humeur = 'repos' }: { humeur?: HumeurRobot }) {
   return (
     <div className="robot-accueil" ref={zone}>
       <Robot humeur={humeur} surClic={suivante} />
+      {titre}
       <p className="robot-bulle" key={phrase} title="Clique sur le robot pour une autre phrase">
         {phrase.split(' ').map((mot, i) => (
           <span key={i} style={{ '--m': i } as CSSProperties}>{mot} </span>

@@ -18,7 +18,7 @@ vi.mock('./wails', () => ({
 
 import { app } from './wails'
 import ParametresModules from './components/panneaux/ParametresModules'
-import Sidebar, { SidebarRail } from './components/Sidebar'
+import Sidebar from './components/Sidebar'
 import Accueil from './components/Accueil'
 import { carteModuleEteintDe, formatPlace, type EtatModules } from './modules'
 
@@ -123,26 +123,16 @@ describe('lot 19-6 : menu, petite barre, accueil', () => {
     relance: null,
     surDeconnexion: vi.fn(),
     surActualiser: vi.fn(),
-    largeur: 240,
-    surLargeur: vi.fn(),
-    surReplier: vi.fn(),
   }
 
-  it('module éteint absent du menu de gauche et du rail', () => {
+  it('module éteint absent des tiroirs', () => {
     render(<Sidebar {...propsSidebar} modulesEteints={['actualites', 'monpc']} />)
     expect(screen.queryByRole('button', { name: 'Actualités' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Mon PC' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Documents' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Mémoire' })).toBeTruthy()
     cleanup()
-    render(
-      <SidebarRail
-        pageActive="accueil"
-        surPage={vi.fn()}
-        surDeplier={vi.fn()}
-        modulesEteints={['agenda']}
-      />,
-    )
+    render(<Sidebar {...propsSidebar} modulesEteints={['agenda']} />)
     expect(screen.queryByRole('button', { name: 'Agenda' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Documents' })).toBeTruthy()
   })

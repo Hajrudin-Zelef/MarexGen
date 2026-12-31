@@ -11,6 +11,7 @@ import './theme.css'
 import './effets.css'
 import App from './App'
 import './refonte.css'
+import './components/barre.css'
 import { app } from './wails'
 import { installerRepos } from './repos'
 

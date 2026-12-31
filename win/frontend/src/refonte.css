@@ -169,11 +169,6 @@
 .mp-theme.ecran-chat:not(.compact) > .zone-chat {
   grid-area: 1 / 2;
 }
-.colonne-gauche .logo-colonne {
-  flex: none;
-  width: min(150px, 70%);
-  margin: 2px 0 16px;
-}
 .colonne-gauche nav {
   flex: none;
   gap: 3px;
@@ -210,20 +205,6 @@
   color: var(--mp-vert-texte);
   background: none;
 }
-/* Le fond de l'entrée active glisse de l'ancienne à la nouvelle. */
-.nav-glisse {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--mp-pill-vert);
-  border-radius: inherit;
-}
-.rail .nav-glisse {
-  background: var(--accent);
-}
-.rail .nav-item.actif .nav-icone {
-  background: none;
-}
 .colonne-gauche .nav-item.actif .nav-icone {
   color: var(--accent-contraste);
   background: var(--accent);
@@ -236,7 +217,7 @@
   letter-spacing: 0;
   text-transform: none;
 }
-.colonne-gauche :is(.bouton-nouvelle-session, .bouton-replier-sidebar, .bouton-actualiser) {
+.colonne-gauche :is(.bouton-nouvelle-session, .bouton-actualiser) {
   display: grid;
   place-items: center;
   width: 32px;
@@ -307,10 +288,6 @@
 .colonne-gauche .session-item:focus-within .bouton-session {
   visibility: visible;
 }
-.colonne-gauche .poignee-redim.droite {
-  right: 0;
-}
-
 /* Bas de la barre : profil, état, actualiser, menu déroulant. */
 .colonne-gauche .profil-pied {
   flex: none;
@@ -407,57 +384,6 @@
 .mp-theme .menu-entree .valeur {
   font-size: 13px;
   text-align: right;
-}
-
-/* Barre repliée : ronds d'icônes, comme la petite barre de Mon PC. */
-.mp-theme > .colonne-gauche.rail {
-  width: auto;
-  padding: 10px 4px;
-  overflow: hidden auto;
-}
-.colonne-gauche.rail nav {
-  gap: 8px;
-  margin-top: 40px;
-}
-.colonne-gauche.rail .nav-item {
-  width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border-radius: 50%;
-}
-.colonne-gauche.rail .nav-item.actif {
-  background: none;
-}
-.colonne-gauche.rail .nav-icone {
-  padding: 11px;
-}
-.colonne-gauche.rail .bouton-replier-sidebar {
-  right: 50%;
-  transform: translateX(50%);
-}
-.mp-theme.sidebar-surcouche > .colonne-gauche {
-  inset: 0 auto 0 0;
-  width: min(290px, calc(100vw - 20px));
-  box-shadow: var(--relief);
-  animation: refonte-glisse var(--mp-t-moyen) var(--mp-e-sortie);
-}
-.mp-theme.sidebar-surcouche .poignee-redim {
-  display: none;
-}
-.voile-sidebar {
-  position: absolute;
-  inset: 0;
-  z-index: 19;
-  padding: 0;
-  background: rgba(15, 22, 18, 0.35);
-  border: 0;
-  cursor: default;
-}
-@keyframes refonte-glisse {
-  from {
-    opacity: 0;
-    transform: translateX(-24px);
-  }
 }
 
 /* ── Login, premier lancement ── */
@@ -1159,21 +1085,14 @@
   }
 }
 @media (max-height: 620px) {
-  .colonne-gauche .logo-colonne {
-    width: 110px;
-    margin-bottom: 8px;
-  }
-  .colonne-gauche:not(.rail) .nav-item {
+  .barre .tiroir .nav-item {
     min-height: 34px;
   }
-  .colonne-gauche:not(.rail) .nav-icone {
+  .barre .tiroir .nav-icone {
     padding: 4px;
   }
   .colonne-gauche .titre-section {
     margin-top: 8px;
-  }
-  .colonne-gauche.rail .nav-item {
-    min-height: 38px;
   }
   .panneau-plein .doc-rail {
     gap: 3px;

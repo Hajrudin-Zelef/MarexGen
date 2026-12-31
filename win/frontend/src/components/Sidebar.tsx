@@ -1,19 +1,14 @@
-// Colonne gauche : logo robot, navigation en 6 entrées (lot 18-2 C
-// point 12 — Accueil, Documents, Agenda, Actualités, Mon PC, Mémoire ;
-// les anciens volets sont des onglets dans ces pages), Sessions
-// récentes et statut du pont en bas. Présentationnel : la liste et
-// les actions viennent de Chat.tsx.
-import { useRef, useState } from 'react'
-import type { CSSProperties, KeyboardEvent } from 'react'
+// Lot 19-31 : barre fine (nouveau, accueil, discussions, travail, suivi) et
+// tiroirs qui s'ouvrent à côté, par-dessus la page. Elle remplace la grande
+// colonne et sa version repliée. Tiroirs fermés : dans la page mais inertes.
+// Présentationnel : la liste et les actions viennent de Chat.tsx.
+import { useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import type { SessionInfo } from '../wails'
-import logo from '../assets/logo-marexgen.png'
-import logoSombre from '../assets/logo-marexgen-sombre.png'
 import type { Panneau } from '../Chat'
 import type { PageMenu } from '../navigation'
 import type { HumeurRobot } from '../etat-robot'
 import AvatarMenu from './AvatarMenu'
-import { useGlissement } from './panneaux/monpc-effets'
-import PoigneeRedim from './PoigneeRedim'
 
 interface SidebarProps {
   sessions: SessionInfo[]
@@ -31,22 +26,19 @@ interface SidebarProps {
   relance: number | null
   surDeconnexion: () => void
   surActualiser: () => void
-  largeur: number
-  surLargeur: (largeur: number) => void
-  surReplier: () => void
   nouveautesActu?: number // point 12 : simple point sur « Actualités » si nouveau
   retardAgenda?: number // point 12 : nombre de rappels échus
   humeur?: HumeurRobot
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
-  attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte — Actualités ou Mon PC — SAM attend)
+  attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte, SAM attend)
   modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
+  tiroirDemande?: { nom: Tiroir; n: number } | null // ouvert depuis l'accueil
 }
-
 
 // Icônes SVG inline 16 px, trait fin, currentColor (lot 11c).
 function Icone({ chemins }: { chemins: string[] }) {
   return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="nav-icone">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="nav-icone">
       {chemins.map((d, i) => (
         <path key={i} d={d} />
       ))}
@@ -54,6 +46,11 @@ function Icone({ chemins }: { chemins: string[] }) {
   )
 }
 const ICONES: Record<string, string[]> = {
+  nouveau: ['M12 5v14M5 12h14'],
+  discussions: ['M4 5h16v11H11l-4 4v-4H4z'],
+  travail: ['M4 8h16v12H4z', 'M9 8V5h6v3', 'M4 13h16'],
+  suivi: ['M4 20V11M10 20V5M16 20v-7M3 20h18'],
+  resumes: ['M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0', 'M12 4v4M4.5 9.5l2 2M19.5 9.5l-2 2'],
   accueil: ['M3 10.5 12 3l9 7.5', 'M5 9.5V21h14V9.5'],
   memoire: ['M12 3a7 7 0 0 1 7 7c0 2.4-1.2 3.9-2.4 5.2-.9 1-1.6 1.8-1.6 3.3H9c0-1.5-.7-2.3-1.6-3.3C6.2 13.9 5 12.4 5 10a7 7 0 0 1 7-7Z', 'M9 21h6'],
   contexte: ['M4 5h16M4 12h16M4 19h10'],
@@ -66,15 +63,29 @@ const ICONES: Record<string, string[]> = {
   agenda: ['M5 5h14v16H5z', 'M5 10h14', 'M8 3v4M16 3v4', 'M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17.5h.01M12 17.5h.01'],
 }
 
-// Point 12 : 6 entrées, ordre imposé. Accueil est rendu à part
-// (point « SAM attend »), les 5 autres ici, même ordre au rail replié.
-const NAV: Array<{ nom: string; cible: Exclude<PageMenu, 'accueil'>; icone: string }> = [
-  { nom: 'Documents', cible: 'documents', icone: 'documents' },
-  { nom: 'Agenda', cible: 'agenda', icone: 'agenda' },
-  { nom: 'Actualités', cible: 'actualites', icone: 'actualites' },
-  { nom: 'Mon PC', cible: 'monpc', icone: 'monpc' },
-  { nom: 'Mémoire', cible: 'memoire', icone: 'memoire' },
+export type Tiroir = 'discussions' | 'travail' | 'suivi' | 'resumes'
+type Page = Exclude<PageMenu, 'accueil'>
+
+const TRAVAIL: Array<{ nom: string; cible: Page }> = [
+  { nom: 'Documents', cible: 'documents' },
+  { nom: 'Agenda', cible: 'agenda' },
 ]
+const SUIVI: Array<{ nom: string; cible: Page }> = [
+  { nom: 'Actualités', cible: 'actualites' },
+  { nom: 'Mon PC', cible: 'monpc' },
+  { nom: 'Mémoire', cible: 'memoire' },
+]
+
+// Intercalaires de la liste, déjà triée de la plus récente à la plus ancienne.
+export function groupeDe(modifie: string, maintenant = new Date()): string {
+  const date = new Date(modifie)
+  if (Number.isNaN(date.getTime())) return 'Plus ancien'
+  const minuit = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  const jours = Math.round((minuit(maintenant) - minuit(date)) / 86_400_000)
+  if (jours <= 0) return 'Aujourd’hui'
+  if (jours === 1) return 'Hier'
+  return jours < 7 ? 'Cette semaine' : 'Plus ancien'
+}
 
 function SessionItem({
   session,
@@ -196,134 +207,139 @@ export default function Sidebar({
   relance,
   surDeconnexion,
   surActualiser,
-  largeur,
-  surLargeur,
-  surReplier,
   nouveautesActu = 0,
   retardAgenda = 0,
   attenteReponse = false,
   majPrete = false,
   humeur = 'repos',
   modulesEteints = [],
+  tiroirDemande = null,
 }: SidebarProps) {
-  const menu = useRef<HTMLElement | null>(null)
-  useGlissement(menu, pageActive, '.nav-glisse')
-  // Lot 19-29 : les résumés du matin ne se mêlent plus aux discussions ; un
-  // résumé où la personne a répondu reste aussi dans ses discussions.
-  const [voirResumes, setVoirResumes] = useState(false)
+  const zone = useRef<HTMLElement | null>(null)
+  const [tiroir, setTiroir] = useState<Tiroir | null>(null)
+  const [demandeVue, setDemandeVue] = useState(0)
+  if (tiroirDemande && tiroirDemande.n !== demandeVue) {
+    setDemandeVue(tiroirDemande.n)
+    setTiroir(tiroirDemande.nom)
+  }
+
+  useEffect(() => {
+    if (!tiroir) return
+    const dehors = (e: MouseEvent) => {
+      if (!zone.current?.contains(e.target as Node)) setTiroir(null)
+    }
+    const clavier = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape' || (e.target as HTMLElement | null)?.closest?.('.session-item input')) return
+      setTiroir(null)
+    }
+    document.addEventListener('mousedown', dehors)
+    document.addEventListener('keydown', clavier)
+    return () => {
+      document.removeEventListener('mousedown', dehors)
+      document.removeEventListener('keydown', clavier)
+    }
+  }, [tiroir])
+
+  // Lot 19-29 : un résumé où la personne a répondu reste une discussion.
   const resumes = sessions.filter((s) => s.resume)
-  const liste = voirResumes ? resumes : sessions.filter((s) => !s.resume || s.discute)
-  return (
-    <aside className="colonne-gauche">
-      <PoigneeRedim
-        label="Redimensionner la colonne"
-        largeur={largeur}
-        min={180}
-        max={420}
-        sens={1}
-        cote="droite"
-        surLargeur={surLargeur}
-      />
+  const discussions = sessions.filter((s) => !s.resume || s.discute)
+  const visibles = (liste: typeof TRAVAIL) => liste.filter((e) => !modulesEteints.includes(e.cible))
+  const travail = visibles(TRAVAIL)
+  const suivi = visibles(SUIVI)
+  const groupeActif = pageActive === 'accueil' ? null
+    : TRAVAIL.some((e) => e.cible === pageActive) ? 'travail' : 'suivi'
+
+  const fermerPuis = (action: () => void) => () => {
+    setTiroir(null)
+    action()
+  }
+  const bouton = (nom: Tiroir, libelle: string, point = '') => {
+    const ouvert = tiroir === nom || (nom === 'suivi' && tiroir === 'resumes')
+    return (
       <button
         type="button"
-        className="bouton-replier-sidebar"
-        aria-label="Replier la barre latérale"
-        title="Replier la barre latérale"
-        onClick={surReplier}
+        className={`barre-bouton${ouvert || (!tiroir && groupeActif === nom) ? ' actif' : ''}`}
+        aria-expanded={ouvert}
+        onClick={() => setTiroir(ouvert ? null : nom)}
       >
-        «
+        <Icone chemins={ICONES[nom] ?? []} />
+        {libelle}
+        {point && <span className="barre-point" role="img" aria-label={point} />}
       </button>
-      <span className="logo-colonne logo-anime" style={{ '--logo': `url("${logo}")` } as CSSProperties}>
-        <img src={logo} alt="Logo MarexGen" className="logo-clair" />
-        <img src={logoSombre} alt="" aria-hidden="true" className="logo-sombre" />
-      </span>
-      <nav ref={menu}>
-        <button
-          type="button"
-          className={`nav-item${pageActive === 'accueil' ? ' actif' : ''}`}
-          aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : undefined}
-          onClick={() => surPage('accueil')}
-        >
-          {pageActive === 'accueil' && <span className="nav-glisse" aria-hidden="true" />}
-          <Icone chemins={ICONES.accueil ?? []} />
-          Accueil
-          {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
-        </button>
-        {NAV.filter((entree) => !modulesEteints.includes(entree.cible)).map((entree) => (
-          <button
-            key={entree.cible}
-            type="button"
-            className={`nav-item${pageActive === entree.cible ? ' actif' : ''}`}
-            aria-label={
-              entree.cible === 'agenda' && retardAgenda > 0
-                ? `Agenda, ${retardAgenda} en retard`
-                : entree.cible === 'actualites' && nouveautesActu > 0
-                  ? `Actualités, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
-                  : undefined
-            }
-            onClick={() => surPage(entree.cible)}
-          >
-            {pageActive === entree.cible && <span className="nav-glisse" aria-hidden="true" />}
-            <Icone chemins={ICONES[entree.icone] ?? []} />
-            {entree.nom}
-            {entree.cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
-            {entree.cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
-          </button>
-        ))}
-      </nav>
-      <h3 className="titre-section">
-        {voirResumes ? 'Résumés du matin' : 'Discussions'}
-        <button
-          type="button"
-          className="bouton-nouvelle-session"
-          aria-label="Nouvelle session"
-          title="Nouvelle discussion"
-          onClick={() => {
-            setVoirResumes(false)
-            surNouvelleSession()
-          }}
-        >
-          ＋
-        </button>
-      </h3>
-      {liste.length === 0 ? (
-        <p className="liste-sessions-vide">
-          {voirResumes ? 'Aucun résumé.' : 'Aucune discussion.'}
-        </p>
-      ) : (
-        <ul className="liste-sessions">
-          {liste.map((session) => (
+    )
+  }
+  const entree = ({ nom, cible }: { nom: string; cible: Page }) => (
+    <button
+      key={cible}
+      type="button"
+      className={`nav-item${pageActive === cible ? ' actif' : ''}`}
+      aria-label={
+        cible === 'agenda' && retardAgenda > 0
+          ? `Agenda, ${retardAgenda} en retard`
+          : cible === 'actualites' && nouveautesActu > 0
+            ? `Actualités, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
+            : undefined
+      }
+      onClick={fermerPuis(() => surPage(cible))}
+    >
+      <Icone chemins={ICONES[cible] ?? []} />
+      {nom}
+      {cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
+      {cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
+    </button>
+  )
+  const volet = (nom: Tiroir, titre: string, contenu: ReactNode) => (
+    <section
+      key={nom}
+      className={`tiroir${tiroir === nom ? ' ouvert' : ''}`}
+      aria-label={titre}
+      inert={tiroir !== nom}
+    >
+      <h3 className="titre-section">{titre}</h3>
+      {contenu}
+    </section>
+  )
+  const liste = (elements: SessionInfo[], vide: string, parJour: boolean) => {
+    if (elements.length === 0) return <p className="liste-sessions-vide">{vide}</p>
+    let jour = ''
+    return (
+      <ul className="liste-sessions">
+        {elements.flatMap((session) => {
+          const groupe = parJour ? groupeDe(session['modifié']) : ''
+          const lignes: ReactNode[] = []
+          if (groupe !== jour) {
+            jour = groupe
+            lignes.push(<li key={`jour-${groupe}`} className="liste-jour">{groupe}</li>)
+          }
+          lignes.push(
             <SessionItem
               key={session.id}
               session={session}
               actif={session.id === sessionActive}
-              surOuvrir={surOuvrirSession}
-              surSupprimer={surDemanderSuppression}
+              surOuvrir={(id) => fermerPuis(() => surOuvrirSession(id))()}
+              surSupprimer={(id) => fermerPuis(() => surDemanderSuppression(id))()}
               surRenommer={surRenommerSession}
-            />
-          ))}
-        </ul>
-      )}
-      {(resumes.length > 0 || voirResumes) && (
-        <button
-          type="button"
-          className="bouton-resumes"
-          aria-pressed={voirResumes}
-          onClick={() => {
-            if (!voirResumes) surResumesVus?.()
-            setVoirResumes(!voirResumes)
-          }}
-        >
-          {voirResumes ? '‹ Retour aux discussions' : `Résumés du matin (${resumes.length})`}
-          {resumeNouveau && !voirResumes && (
-            <span className="nav-point-actu" role="img" aria-label="Nouveau résumé" />
-          )}
-        </button>
-      )}
+            />,
+          )
+          return lignes
+        })}
+      </ul>
+    )
+  }
+
+  return (
+    <aside
+      className="colonne-gauche barre"
+      ref={zone}
+      onClickCapture={(e) => {
+        // Le menu de SAM s'ouvre au même endroit que les tiroirs.
+        if ((e.target as Element).closest('.profil-declencheur')) setTiroir(null)
+      }}
+    >
       <AvatarMenu
         modeleActif={modeleActif}
         relance={relance}
-        surPanneau={surPanneau}
+        surPanneau={(panneau) => fermerPuis(() => surPanneau(panneau))()}
         surDeconnexion={surDeconnexion}
         majPrete={majPrete}
         humeur={humeur}
@@ -332,81 +348,63 @@ export default function Sidebar({
           type="button"
           className="bouton-actualiser"
           aria-label="Actualiser l’application"
-          title="Recharger l’interface (les sessions sont conservées — la page en cours est rouverte)"
+          title="Recharger l’interface (les discussions sont conservées, la page en cours est rouverte)"
           onClick={surActualiser}
         >
           <IconeActualiser />
         </button>
       </AvatarMenu>
-    </aside>
-  )
-}
-
-// Sidebar repliée (lot 11c) : rail d'icônes seules, infobulle au survol.
-export function SidebarRail({
-  pageActive,
-  surPage,
-  surDeplier,
-  nouveautesActu = 0,
-  retardAgenda = 0,
-  attenteReponse = false,
-  modulesEteints = [],
-}: {
-  pageActive: PageMenu
-  surPage: (page: PageMenu) => void
-  surDeplier: () => void
-  nouveautesActu?: number
-  retardAgenda?: number
-  attenteReponse?: boolean
-  modulesEteints?: string[] // lot 19-6 : petite barre, mêmes absences
-}) {
-  const menu = useRef<HTMLElement | null>(null)
-  useGlissement(menu, pageActive, '.nav-glisse')
-  return (
-    <aside className="colonne-gauche rail">
       <button
         type="button"
-        className="bouton-replier-sidebar"
-        aria-label="Déplier la barre latérale"
-        title="Déplier la barre latérale"
-        onClick={surDeplier}
+        className="barre-bouton"
+        aria-label="Nouvelle session"
+        title="Nouvelle discussion"
+        onClick={fermerPuis(surNouvelleSession)}
       >
-        »
+        <Icone chemins={ICONES.nouveau ?? []} />
+        Nouveau
       </button>
-      <nav ref={menu}>
+      <nav aria-label="Pages">
         <button
           type="button"
-          className={`nav-item${pageActive === 'accueil' ? ' actif' : ''}`}
-          aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
-          title={attenteReponse ? 'Accueil — SAM attend ta réponse' : 'Accueil'}
-          onClick={() => surPage('accueil')}
+          className={`barre-bouton nav-item${pageActive === 'accueil' && !tiroir ? ' actif' : ''}`}
+          aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : undefined}
+          onClick={fermerPuis(() => surPage('accueil'))}
         >
-          {pageActive === 'accueil' && <span className="nav-glisse" aria-hidden="true" />}
           <Icone chemins={ICONES.accueil ?? []} />
+          Accueil
           {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
         </button>
-        {NAV.filter((entree) => !modulesEteints.includes(entree.cible)).map((entree) => (
-          <button
-            key={entree.cible}
-            type="button"
-            className={`nav-item${pageActive === entree.cible ? ' actif' : ''}`}
-            aria-label={
-              entree.cible === 'agenda' && retardAgenda > 0
-                ? `Agenda, ${retardAgenda} en retard`
-                : entree.cible === 'actualites' && nouveautesActu > 0
-                  ? `Actualités, ${nouveautesActu} nouveauté${nouveautesActu > 1 ? 's' : ''}`
-                  : entree.nom
-            }
-            title={entree.nom}
-            onClick={() => surPage(entree.cible)}
-          >
-            {pageActive === entree.cible && <span className="nav-glisse" aria-hidden="true" />}
-            <Icone chemins={ICONES[entree.icone] ?? []} />
-            {entree.cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
-            {entree.cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
-          </button>
-        ))}
+        {bouton('discussions', 'Discussions')}
+        {travail.length > 0 && bouton('travail', 'Travail', retardAgenda > 0 ? 'du retard' : '')}
+        {bouton('suivi', 'Suivi',
+          resumeNouveau || nouveautesActu > 0 ? 'du nouveau' : '')}
+        {volet('travail', 'Mon travail', travail.map(entree))}
+        {volet('suivi', 'Suivi', <>
+          {resumes.length > 0 && (
+            <button
+              type="button"
+              className="nav-item"
+              onClick={() => {
+                surResumesVus?.()
+                setTiroir('resumes')
+              }}
+            >
+              <Icone chemins={ICONES.resumes ?? []} />
+              Résumés du matin
+              {resumeNouveau && <PointActu nombre={1} />}
+            </button>
+          )}
+          {suivi.map(entree)}
+        </>)}
       </nav>
+      {volet('discussions', 'Tes discussions', liste(discussions, 'Aucune discussion.', true))}
+      {volet('resumes', 'Résumés du matin', tiroir === 'resumes' && <>
+        <button type="button" className="bouton-resumes" onClick={() => setTiroir('suivi')}>
+          Retour au suivi
+        </button>
+        {liste(resumes, 'Aucun résumé.', false)}
+      </>)}
     </aside>
   )
 }

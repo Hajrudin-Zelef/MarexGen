@@ -546,14 +546,7 @@
   flex: none;
 }
 
-.rail .nav-point-actu {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  margin-left: 0;
-}
-
-/* Pastille chiffrée Agenda (barre latérale + rail). */
+/* Pastille chiffrée Agenda (tiroir). */
 .nav-pastille {
   margin-left: auto;
   min-width: 18px;
@@ -573,22 +566,6 @@
   gap: 8px;
 }
 
-.rail .nav-item {
-  position: relative;
-  justify-content: center;
-}
-
-.rail .nav-pastille {
-  position: absolute;
-  top: 0;
-  right: 0;
-  margin-left: 0;
-  min-width: 14px;
-  line-height: 13px;
-  font-size: 9px;
-  padding: 0 3px;
-}
-
 /* Point « SAM attend ta réponse » sur « Accueil » (page Actualités
    ouverte : rien ne s'affiche dans la page). */
 .nav-point-attente {
@@ -598,13 +575,6 @@
   border-radius: 50%;
   background: var(--alerte);
   flex: none;
-}
-
-.rail .nav-point-attente {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  margin-left: 0;
 }
 
 /* Paramètres > Actualités */

@@ -43,7 +43,8 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
   }, [ouvert])
 
   return (
-    <footer className="profil-pied" ref={zone}>
+    <header className={`profil-pied${ouvert ? ' ouvert' : ''}`} ref={zone}>
+      <div className="profil-panneau">
       {ouvert && (
         <div className="menu-avatar">
           {ENTREES.map((entree) => (
@@ -72,6 +73,14 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
           </button>
         </div>
       )}
+      <div className="statut-ligne-bas">
+        <div className="statut-pont">
+          <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
+          <span>{relance === null ? 'SAM est prêt' : `SAM redémarre (essai ${relance})`}</span>
+        </div>
+        {children}
+      </div>
+      </div>
       <button
         type="button"
         className="profil-ligne profil-declencheur"
@@ -90,17 +99,9 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
               <span className="pastille-maj" role="status" aria-label="Mise à jour prête" title="Une mise à jour est prête" />
             )}
           </span>
-          <span className="profil-role">{TEXTES_ROBOT[humeur].etat}</span>
+          <span className="profil-role">{relance === null ? TEXTES_ROBOT[humeur].etat : 'SAM redémarre'}</span>
         </span>
-        <span className="chevron" aria-hidden="true">⌃</span>
       </button>
-      <div className="statut-ligne-bas">
-        <div className="statut-pont">
-          <span className="modele-actif">Modèle : {modeleActif ?? '—'}</span>
-          <span>{relance === null ? 'SAM est prêt' : `SAM redémarre (essai ${relance})`}</span>
-        </div>
-        {children}
-      </div>
-    </footer>
+    </header>
   )
 }

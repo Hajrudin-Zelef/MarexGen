@@ -64,7 +64,8 @@ function lireEffets(brut: unknown): EffetAutorisation[] {
     }]
   })
 }
-import Sidebar, { SidebarRail } from './components/Sidebar'
+import Sidebar, { type Tiroir } from './components/Sidebar'
+import AccueilJournee from './components/AccueilJournee'
 import PanneauOnglets from './components/PanneauOnglets'
 import {
   ONGLETS_AGENDA,
@@ -184,7 +185,7 @@ function lireZoom(): number {
 function bornerZoom(n: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(n / 10) * 10))
 }
-// Fenêtre complète plus étroite que ça : barre latérale repliée d'office.
+// Fenêtre complète plus étroite que ça : marges réduites.
 const LARGEUR_ETROITE = 900
 
 // Lot 10 : fichiers lâchés sur la fenêtre (App.tsx tient l'unique abonnement
@@ -681,45 +682,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     return bornee
   }
 
-  function lireRepli(cle: string): boolean {
-    try {
-      return localStorage.getItem(cle) === '1'
-    } catch {
-      return false
-    }
-  }
-
-  function ecrireRepli(cle: string, replie: boolean): void {
-    try {
-      localStorage.setItem(cle, replie ? '1' : '0')
-    } catch {
-      // Stockage indisponible : repli de session seulement.
-    }
-  }
-
-  const [largeurSidebar, setLargeurSidebar] = useState(() =>
-    lireLargeur('marexgen:sidebar-largeur', 250, 180, 420),
-  )
   const [largeurPanneau, setLargeurPanneau] = useState(() =>
     lireLargeur('marexgen:panneau-largeur', 340, 260, 640),
   )
-  // Repli de la colonne gauche (bouton discret) : état mémorisé, la largeur
-  // choisie est conservée et restaurée au dépliage.
-  const [sidebarRepliee, setSidebarRepliee] = useState(() =>
-    lireRepli('marexgen:sidebar-repliee'),
-  )
-
-  const basculerSidebar = useCallback(() => {
-    setSidebarRepliee((v) => {
-      ecrireRepli('marexgen:sidebar-repliee', !v)
-      return !v
-    })
-  }, [])
-
-  const changerLargeurSidebar = useCallback((n: number) => {
-    setLargeurSidebar(ecrireLargeur('marexgen:sidebar-largeur', n, 180, 420))
-  }, [])
-
   const changerLargeurPanneau = useCallback((n: number) => {
     setLargeurPanneau(ecrireLargeur('marexgen:panneau-largeur', n, 260, 640))
   }, [])
@@ -2720,8 +2685,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     [],
   )
 
-  // Fenêtre complète étroite : barre latérale repliée d'office (surcouche
-  // au dépliage), sans toucher au choix mémorisé.
+  // Fenêtre complète étroite : marges de la conversation réduites.
   useEffect(() => {
     const surRedim = () => setEtroit(window.innerWidth < LARGEUR_ETROITE)
     window.addEventListener('resize', surRedim)
@@ -2729,12 +2693,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
   const contenuChatRef = useRef<HTMLDivElement | null>(null)
   useEffetsMonPC(contenuChatRef, !pagePleine, enTour)
-  const [sidebarSurcouche, setSidebarSurcouche] = useState(false)
-  const sidebarCachee = etroit ? !sidebarSurcouche : sidebarRepliee
-  const basculerSidebarAdaptee = useCallback(() => {
-    if (etroit) setSidebarSurcouche((v) => !v)
-    else basculerSidebar()
-  }, [etroit, basculerSidebar])
+  const [tiroirDemande, setTiroirDemande] = useState<{ nom: Tiroir; n: number } | null>(null)
 
   // Barre mini : décidée par l'app Go (inactivite.go, faits Windows :
   // curseur sur la fenêtre, premier plan + saisie récente, tour en cours).
@@ -2903,24 +2862,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   return (
     <div
-      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${etroit && sidebarSurcouche && !compact ? ' sidebar-surcouche' : ''}`}
+      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}`}
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
-        // Étroit : la barre repliée garde sa place, la barre ouverte passe
-        // par-dessus ; la page ne bouge pas et rien n'est recouvert.
-        gridTemplateColumns: etroit || (sidebarCachee && !compact)
-          ? '74px minmax(0, 1fr)'
-          : `${largeurSidebar}px minmax(0, 1fr)`,
         ['--zoom-compact' as string]: String(zoom / 100),
       }}
     >
-      {etroit && sidebarSurcouche && !compact && (
-        <button type="button" className="voile-sidebar" aria-label="Fermer le menu"
-          onClick={() => setSidebarSurcouche(false)} />
-      )}
-      {!sidebarCachee && (
-        <Sidebar
+      <Sidebar
           sessions={sessions}
           resumeNouveau={resumeNouveau}
           humeur={humeurRobot}
@@ -2928,11 +2877,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           sessionActive={sessionActive}
           pageActive={pageMenu}
           surPage={(page) => {
-            setSidebarSurcouche(false)
             ouvrirPage(page)
           }}
           surPanneau={(cible) => {
-            setSidebarSurcouche(false)
             ouvrirPanneauMenu(cible)
           }}
           retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
@@ -2943,7 +2890,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             nouvelleSession()
           }}
           surOuvrirSession={(id) => {
-            setSidebarSurcouche(false)
             if (pagePleine) ouvrirVolet(null)
             ouvrirSession(id)
           }}
@@ -2957,9 +2903,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surDeconnexion()        // retour à l'écran de connexion
           }}
           surActualiser={() => app.actualiser()}
-          largeur={largeurSidebar}
-          surLargeur={changerLargeurSidebar}
-          surReplier={basculerSidebarAdaptee}
           nouveautesActu={actuEnAttente && panneau !== 'actualites'
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
@@ -2967,17 +2910,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             (autorisation !== null || suiteProposee || godmodeAttente)}
           majPrete={etatMaj.pastille}
           modulesEteints={modulesEteints}
+          tiroirDemande={tiroirDemande}
         />
-      )}
-      {sidebarCachee && !compact && (
-        <SidebarRail pageActive={pageMenu} surPage={ouvrirPage} surDeplier={basculerSidebarAdaptee} nouveautesActu={actuEnAttente && panneau !== 'actualites'
-            ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
-            : actuEtat.nouveautes}
-          retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
-          attenteReponse={pagePleine &&
-            (autorisation !== null || suiteProposee || godmodeAttente)}
-          modulesEteints={modulesEteints} />
-      )}
       <main
         className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${pagePleine ? ' page-pleine-affichee' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
         ref={zoneChatRef}
@@ -3654,6 +3588,20 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surAnnulerVocal={annulerVocal}
           surErreurVocale={erreurVocale}
         />
+        {vide && !compact && (
+          <AccueilJournee
+            agenda={!modulesEteints.includes('agenda')}
+            resume={sessions.find((x) => x.resume)}
+            nouveautes={modulesEteints.includes('actualites') ? 0 : actuEtat.nouveautes}
+            version={`${pagePleine}-${taches.length}-${rappels.length}-${classeurVersion}`}
+            surOuvrirSession={ouvrirSession}
+            surAgenda={() => ouvrirVolet('agenda')}
+            surActualites={() => ouvrirVolet('actualites')}
+            surFiche={ouvrirFicheClasseur}
+            surDiscussions={() => setTiroirDemande((d) => ({ nom: 'discussions', n: (d?.n ?? 0) + 1 }))}
+            aDesDiscussions={sessions.some((x) => !x.resume || x.discute)}
+          />
+        )}
         {/* une demande d'autorisation passe toujours devant l'aperçu */}
         {apercu && !autorisation && (
           <Apercu

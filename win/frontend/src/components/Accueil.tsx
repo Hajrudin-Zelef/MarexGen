@@ -41,8 +41,10 @@ export default function Accueil({ prenom, surRaccourci, modulesEteints = [], hum
   const heure = new Date().getHours()
   return (
     <div className="accueil-hero">
-      <RobotAccueil humeur={humeur} />
-      <h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>
+      <RobotAccueil
+        humeur={humeur}
+        titre={<h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>}
+      />
       <div className="grille-cartes">
         {RACCOURCIS_ACCUEIL.filter(
           (r) => !r.module || !modulesEteints.includes(r.module),

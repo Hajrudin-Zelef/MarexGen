@@ -1,0 +1,337 @@
+/* Lot 19-31 : barre fine foncée, tiroirs à côté, et « Ta journée ».
+   La couleur foncée vient de l'accent : elle suit la palette choisie. */
+.mp-theme {
+  --barre-fond: color-mix(in srgb, var(--accent) 34%, #0a1226);
+  --barre-vif: color-mix(in srgb, var(--accent) 55%, #7fe6ff);
+  --barre-large: 92px;
+}
+.mp-theme.ecran-chat {
+  grid-template-columns: var(--barre-large) minmax(0, 1fr);
+}
+.mp-theme > .colonne-gauche.barre {
+  position: relative;
+  z-index: 36;
+  gap: 4px;
+  margin: 0;
+  padding: 10px 7px;
+  overflow: visible;
+  color: #fff;
+  background: var(--barre-fond);
+  border: 0;
+  border-radius: 0;
+}
+.barre > nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+}
+.colonne-gauche.barre .barre-bouton {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 60px;
+  padding: 7px 2px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
+  background: none;
+  border: 0;
+  border-radius: 14px;
+  cursor: pointer;
+}
+.colonne-gauche.barre .barre-bouton .nav-icone {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border-radius: 0;
+}
+.colonne-gauche.barre .barre-bouton:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.colonne-gauche.barre .barre-bouton.actif {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.18);
+}
+.barre :is(.barre-bouton, .profil-declencheur):focus-visible {
+  outline: 2px solid var(--barre-vif);
+  outline-offset: -2px;
+}
+.barre .barre-point,
+.barre .barre-bouton .nav-point-attente {
+  position: absolute;
+  top: 8px;
+  right: 22px;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  background: var(--barre-vif);
+  border-radius: 50%;
+}
+
+/* Robot en haut : son visage et ce qu'il fait ; le clic ouvre le menu. */
+.colonne-gauche.barre .profil-pied {
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+}
+.colonne-gauche.barre .profil-declencheur {
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 2px 6px;
+  text-align: center;
+  border-radius: 14px;
+}
+.colonne-gauche.barre .profil-declencheur:is(:hover, [aria-expanded='true']) {
+  background: rgba(255, 255, 255, 0.1);
+}
+.colonne-gauche.barre .profil-noms {
+  align-items: center;
+  max-width: 100%;
+}
+.colonne-gauche.barre .profil-role {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.8);
+  overflow-wrap: anywhere;
+}
+.barre .avatar-robot {
+  margin: 0;
+}
+.barre .avatar-cadre .pastille {
+  border-color: var(--barre-fond);
+}
+.barre .profil-panneau {
+  display: none;
+}
+.barre .profil-pied.ouvert .profil-panneau {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 8px);
+  display: block;
+  width: 262px;
+  max-height: calc(100vh - 24px);
+  padding: 7px;
+  overflow-y: auto;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+  box-shadow: var(--relief);
+}
+.mp-theme .barre .menu-avatar {
+  position: static;
+  padding: 0 0 6px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* Tiroirs : par-dessus la page, elle ne bouge pas. */
+.barre .tiroir {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 262px;
+  padding: 16px 12px;
+  overflow: hidden auto;
+  color: var(--mp-texte);
+  background: var(--mp-teinte);
+  border-right: 1px solid var(--mp-bord);
+  box-shadow: 14px 0 30px -12px rgba(8, 16, 34, 0.35);
+  visibility: hidden;
+}
+.barre .tiroir.ouvert {
+  visibility: visible;
+  animation: tiroir-ouvre 0.16s ease-out;
+}
+@keyframes tiroir-ouvre {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+.colonne-gauche.barre .tiroir .titre-section {
+  margin: 0 6px 8px;
+  font-size: 17px;
+  color: var(--mp-texte);
+}
+.barre .tiroir .nav-item {
+  flex: none;
+  width: 100%;
+  text-align: left;
+}
+.barre .tiroir .liste-sessions {
+  flex: 1;
+}
+.barre .liste-jour {
+  flex: none;
+  margin: 12px 8px 3px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--mp-texte2);
+  list-style: none;
+}
+.barre .liste-jour:first-child {
+  margin-top: 0;
+}
+
+/* Accueil : raccourcis en pastilles, puis la journée sous la saisie. */
+.mp-theme .accueil-hero {
+  gap: 14px;
+}
+.mp-theme .accueil-hero .grille-cartes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 760px;
+  gap: 8px;
+}
+.mp-theme .accueil-hero .carte-raccourci {
+  display: flex;
+  gap: 8px;
+  width: auto;
+  min-height: 38px;
+  padding: 5px 15px 5px 6px;
+  border-radius: 20px;
+}
+.mp-theme .accueil-hero .carte-raccourci .monpc-ico {
+  width: 28px;
+  height: 28px;
+}
+.mp-theme .accueil-hero .carte-raccourci .carte-titre {
+  align-self: center;
+  font-size: 14px;
+}
+.mp-theme .accueil-hero .carte-raccourci .carte-detail {
+  display: none;
+}
+.chat-contenu.accueil-vide > .barre-zone:has(+ .accueil-journee) {
+  margin-bottom: 0;
+}
+.accueil-journee {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 14px 26px;
+  width: 100%;
+  max-width: 816px;
+  margin: 10px auto auto;
+  padding: 0 28px 26px;
+}
+.accueil-journee h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.accueil-journee button {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--mp-texte);
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  cursor: pointer;
+}
+.accueil-journee button:hover {
+  background: var(--mp-piste);
+}
+.accueil-journee button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.journee-liste {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.journee-liste li + li {
+  border-top: 1px solid var(--mp-trait);
+}
+.journee-liste button {
+  display: flex;
+  gap: 14px;
+  padding: 9px 8px;
+}
+.journee-heure {
+  flex: none;
+  min-width: 74px;
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+}
+.journee-heure.retard {
+  color: var(--mp-rouge);
+}
+.journee-titre {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.accueil-journee .journee-vide {
+  padding: 9px 8px;
+  color: var(--mp-texte2);
+}
+.savoir-liste {
+  display: grid;
+  gap: 8px;
+}
+.accueil-journee .savoir-liste button {
+  padding: 10px 14px;
+  background: var(--mp-carte);
+}
+.accueil-journee .savoir-liste button:hover {
+  background: var(--mp-pill-vert);
+}
+.savoir-liste button > * {
+  display: block;
+}
+.savoir-liste span {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--mp-texte2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.accueil-journee .savoir-liste .fort,
+.accueil-journee .savoir-liste .fort:hover {
+  color: #fff;
+  background: var(--barre-fond);
+}
+.savoir-liste .fort span {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+@media (max-height: 640px) {
+  .colonne-gauche.barre .barre-bouton {
+    min-height: 50px;
+    padding: 4px 2px;
+  }
+  .barre .avatar-robot {
+    width: 46px;
+  }
+}
+@media (max-width: 760px) {
+  .mp-theme {
+    --barre-large: 78px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .barre .tiroir.ouvert {
+    animation: none;
+  }
+}
+[data-effets='non'] .barre .tiroir.ouvert {
+  animation: none;
+}
