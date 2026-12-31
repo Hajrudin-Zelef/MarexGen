@@ -5170,3 +5170,22 @@ def test_l14d_stop_coupe_commande_page_en_cours(pont, monkeypatch):
     assert faux.termine.is_set()          # palier 2 : noyau terminé
     assert fin["meta"]["arrete"] is True
     p.fermer()
+
+
+def test_suppression_une_seule_question(tmp_path):
+    """L'ancienne règle (« demande confirmation » dans le chat) laisse la
+    place à la carte d'accord ; le reste du prompt de base ne bouge pas."""
+    from bridge import DEBUT_REGLE_CONFIRMATION, REGLE_CARTE
+    p, _ = _pont_direct(tmp_path)
+    p.authentifie = True
+    p.interpreter = SimpleNamespace(system_message=agent_chat.PROMPT_SYSTEME)
+    p.consignes_app = lambda: ["une consigne"]
+    p.appliquer_consignes_app()
+    systeme = p.interpreter.system_message
+    assert DEBUT_REGLE_CONFIRMATION in agent_chat.PROMPT_SYSTEME
+    assert DEBUT_REGLE_CONFIRMATION not in systeme
+    assert systeme.count(REGLE_CARTE) == 1
+    avant = [l for l in agent_chat.PROMPT_SYSTEME.split("\n")
+             if not l.startswith(DEBUT_REGLE_CONFIRMATION)]
+    assert all(l in systeme for l in avant)
+    assert systeme.endswith("CONSIGNES APP :\n- une consigne")
