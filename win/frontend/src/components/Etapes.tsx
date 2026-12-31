@@ -238,8 +238,11 @@ export function LigneEtape({ etape, lignesApercu }: { etape: Etape; lignesApercu
   const titre = rechercheReussie
     ? `${etape.titre} : ${nbResultats} résultat${Number(nbResultats) > 1 ? 's' : ''}${duree ? ` · ${duree}` : ''}`
     : etape.titre
-  // Un extrait peut contenir « Error » ou « HTTP 404 » : pas un échec.
-  const erreur = etape.erreur || (rechercheReussie ? '' : causeErreur(etape.sortie))
+  // Un extrait peut contenir « Error » ou « HTTP 404 » : pas un échec. La ligne
+  // « N résultat(s) » manque quand SAM n'imprime que le début de la sortie.
+  const resultatsRendus = /^Résultats du corpus pour « /m.test(etape.sortie)
+    || (/\b(?:web|corpus)\.py\b/.test(etape.code) && /^\[1\] \S/m.test(etape.sortie))
+  const erreur = etape.erreur || (rechercheReussie || resultatsRendus ? '' : causeErreur(etape.sortie))
   const icone = etape.enCours ? '⟳' : erreur ? '✗' : '✓'
   const tail =
     lignesApercu > 0 && etape.sortie

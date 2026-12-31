@@ -3776,6 +3776,14 @@ class Pont:
             f'chercher "<mots-clés>" --base "{self.corpus_base}" [--dossier NOM] '
             "(sortie UTF-8)."
         ]
+        if self.parametres.get("mode_agent") == "chat":
+            # Recopiée telle quelle dans un bloc Python, la ligne de commande
+            # donne une SyntaxError (C:\\Users) et une étape perdue.
+            lignes[0] = lignes[0].split(" Commande : ")[0] + (
+                " En Python : print(subprocess.run("
+                f"[{sys.executable!r}, {script!r}, \"chercher\", \"<mots-clés>\", "
+                f"\"--base\", {self.corpus_base!r}], capture_output=True, text=True, "
+                "encoding=\"utf-8\").stdout) ; ajoute \"--dossier\", \"NOM\" au besoin.")
         presents = [e["nom"] for e in (self.corpus_sous_dossiers or [])
                     if e.get("fichiers") and e["nom"] in corpus.SOUS_DOSSIERS]
         if presents:
@@ -4859,7 +4867,10 @@ class Pont:
         else:
             lignes.append("RECHERCHE WEB : désactivée pour ce tour — "
                           "n'ouvre pas " + navigateur_mot
-                          + ", reste sur ce qui est local.")
+                          + ", reste sur ce qui est local."
+                          + (" Pour la rallumer : le bouton globe sous la zone "
+                             "de saisie, sans quitter le mode Chat."
+                             if self.parametres.get("mode_agent") == "chat" else ""))
         if self.parametres.get("web_defaut", True) \
                 and not self.web_rapide_actif():
             # Lot 19-2 (correction PC neuf) : sans clé de recherche,
@@ -5728,8 +5739,7 @@ class Pont:
         """Vrai si ce message de mode Chat est une simple conversation. Dès
         qu'une discussion a eu besoin d'outils, elle les garde : les suites
         (« et le moins cher ? ») en dépendent, et le cache reste stable."""
-        if self.parametres.get("mode_agent") != "chat" or self.godmode_actif \
-                or not self.parametres.get("web_defaut", True):
+        if self.parametres.get("mode_agent") != "chat" or self.godmode_actif:
             return False
         session = (self.session_active or {}).get("id")
         if session in self._chats_avec_outils:

@@ -136,3 +136,40 @@ def test_reponse_courte_ou_entre_crochets_jamais_avalee(tmp_path):
     recus = [bridge.separer_marque(x) for x in ("[", "[[OUT", "[ok]", "👍", "Bonjour")]
     assert recus == ["attendre", "attendre", "texte", "attendre", "texte"]
     p.fermer()
+
+
+def test_globe_eteint_allege_aussi_et_dit_comment_rallumer(tmp_path):
+    question = "Qui dirige cette entreprise ?"
+    p, modele = ouvrir(tmp_path, reponses={question: ["[[OUTILS]]", "Je ne sais pas."]})
+    p.push({"name": "settings_set", "id": 91, "cle": "web_defaut", "valeur": False})
+    p.reponse(91)
+    send(p, question, 2)
+    allege, complet = modele.systemes
+    assert not outils(allege) and len(allege) < len(complet)
+    assert "bouton globe" in complet
+    p.fermer()
+
+
+def test_agent_globe_eteint_consigne_inchangee(tmp_path):
+    p, modele = ouvrir(tmp_path, mode="agent")
+    p.push({"name": "settings_set", "id": 91, "cle": "web_defaut", "valeur": False})
+    p.reponse(91)
+    send(p, "Bonjour", 2)
+    assert "reste sur ce qui est local.\n" in modele.systemes[0]
+    assert "bouton globe" not in modele.systemes[0]
+    p.fermer()
+
+
+def test_commande_corpus_du_chat_est_du_python_valide(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    pont = SimpleNamespace(
+        parametres={"mode_agent": "chat"}, corpus_nb=2, corpus_sous_dossiers=[],
+        corpus_base="C:\\Users\\SAV\\data\\corpus.db", corpus_dossier=lambda: "D",
+        module_allume=lambda nom: False)
+    monkeypatch.setattr(bridge.sys, "executable", "C:\\Users\\x\\python.exe")
+    ligne = bridge.Pont.consignes_corpus(pont)[0]
+    code = ligne.split("En Python : ")[1].split(" ; ajoute")[0]
+    compile(code, "corpus", "exec")
+    assert ligne.startswith(bridge._CONSIGNES_OUTILS)
+    pont.parametres["mode_agent"] = "agent"
+    assert "Commande : " in bridge.Pont.consignes_corpus(pont)[0]
