@@ -841,7 +841,9 @@ def test_point11_wmi_absent_puis_ddc_50_et_destroy_chaque_handle():
 
 # ── Lot 16d-fix paquet 2, point 13 : lancer une application ─────────────────
 
-def test_point13_lancer_resultats_vides_et_dict(monkeypatch):
+def test_point13_lancer_resultats_vides_et_dict(monkeypatch, tmp_path):
+    monkeypatch.setenv("MAREXGEN_APP", str(tmp_path))
+    gardee = tmp_path / "pc" / "applis.json"
     b = object.__new__(pc.BackendWindows)
     scripts = []
     reponse = {"v": None}
@@ -859,14 +861,26 @@ def test_point13_lancer_resultats_vides_et_dict(monkeypatch):
         with pytest.raises(pc.ErreurPC, match="aucune application du menu Démarrer ne correspond"):
             b.lancer("X")
     assert scripts and "ConvertTo-Json -InputObject $a -Compress" in scripts[0]
-    assert "Get-StartApps" in scripts[0] and "Select-Object -First 4" in scripts[0]
+    assert "Get-StartApps" in scripts[0]
     # Résultat unique rendu en objet (pas liste) : accepté.
     reponse["v"] = {"nom": "Mon Appli (x64)", "id": r"{6D809377-6AF0-444B-8957-A3773F02200E}\Mon Appli (x64)\é.exe"}
     r = b.lancer("Mon Appli")
     assert r == {"lance": "Mon Appli (x64)", "verifie": False}
+    # Liste gardée : la 2e ouverture ne redemande rien à Windows ; une appli
+    # installée depuis n'y est pas, la liste est relue.
+    nombre = len(scripts)
+    b.lancer("mon appli")
+    assert len(scripts) == nombre
+    reponse["v"] = [{"nom": "Neuve", "id": "n"}, {"nom": "Neuve Pro", "id": "p"}]
+    assert b.lancer("neuve")["lance"] == "Neuve" and len(scripts) == nombre + 1
+    assert b.lancer("neu") == {"choix": ["Neuve", "Neuve Pro"]} and len(scripts) == nombre + 1
+    gardee.write_text("abîmé", encoding="utf-8")
+    reponse["v"] = {"nom": "Mon Appli (x64)", "id": r"{6D809377-6AF0-444B-8957-A3773F02200E}\Mon Appli (x64)\é.exe"}
+    b.lancer("Mon Appli")
     assert lances[-1][0] == ["explorer.exe", r"shell:AppsFolder\{6D809377-6AF0-444B-8957-A3773F02200E}\Mon Appli (x64)\é.exe"]
     # AppID avec espaces, parenthèses, accents accepté ; guillemet ou contrôle refusé.
     for mauvais in ('a"b', "a\nb", "a\x00b"):
+        gardee.unlink(missing_ok=True)
         reponse["v"] = [{"nom": "Mon Appli", "id": mauvais}]
         with pytest.raises(pc.ErreurPC, match="invalide"):
             b.lancer("Mon")

@@ -1420,31 +1420,42 @@ class BackendWindows(Backend):
         self._diffuser_theme()
         return self.theme()
 
+    def _applis(self, nom):
+        """Applis du menu Démarrer dont le nom contient « nom ». La liste met
+        2 s à venir : elle est gardée, et relue si l'appli n'y est pas."""
+        chemin = os.path.join(dossier_pc(), "applis.json")
+        gardee = _lire_json(chemin, {})
+        cherche = nom.casefold()
+
+        def filtrer(liste):
+            return [{"nom": x["nom"], "id": x["id"]} for x in liste if isinstance(x, dict)
+                    and isinstance(x.get("nom"), str) and x["nom"].strip()
+                    and isinstance(x.get("id"), str) and x["id"].strip()
+                    and cherche in x["nom"].casefold()]
+
+        if isinstance(gardee, dict) and isinstance(gardee.get("applis"), list) \
+                and 0 <= time.time() - float(gardee.get("date") or 0) < DUREE_APPLIS:
+            trouvees = filtrer(gardee["applis"])
+            if trouvees:
+                return trouvees
+        res = self._powershell(
+            "$a = @(Get-StartApps | ForEach-Object { [PSCustomObject]@{ nom=$_.Name; id=$_.AppID } }); "
+            "ConvertTo-Json -InputObject $a -Compress", timeout=15)
+        res = [res] if isinstance(res, dict) else res if isinstance(res, list) else []
+        if res:
+            try:
+                _ecrire_atomique(chemin, {"date": time.time(), "applis": res})
+            except OSError:
+                pass                    # relue la prochaine fois
+        return filtrer(res)
+
     def lancer(self, nom):
         if est_bloc_notes(nom):
             # Le menu Démarrer le nomme selon la langue, et y propose Notepad++.
             subprocess.Popen([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
                                            "System32", "notepad.exe")])
             return {"lance": "Bloc-notes", "verifie": False}
-        res = self._powershell(
-            "$a = @(Get-StartApps | Where-Object { $_.Name -like ('*' + $env:PC_NOM + '*') } | "
-            "Select-Object -First 4 | ForEach-Object { [PSCustomObject]@{ nom=$_.Name; id=$_.AppID } }); "
-            "ConvertTo-Json -InputObject $a -Compress",
-            {"PC_NOM": nom}, timeout=15)
-        if isinstance(res, dict):
-            res = [res]
-        if not isinstance(res, list):
-            res = []
-        apps = []
-        for x in res:
-            if not isinstance(x, dict):
-                continue
-            nom_app, id_app = x.get("nom"), x.get("id")
-            if not isinstance(nom_app, str) or not nom_app.strip():
-                continue
-            if not isinstance(id_app, str) or not id_app.strip():
-                continue
-            apps.append({"nom": nom_app, "id": id_app})
+        apps = self._applis(nom)
         if not apps:
             raise ErreurPC("aucune application du menu Démarrer ne correspond")
         exact = [x for x in apps if x["nom"].casefold() == nom.casefold()]
@@ -1715,6 +1726,7 @@ def _powercfg_windows(valeur=None, economie=None, etat=None, run=None):
         res["message"] = f"Windows a gardé {apres}"
     return res
 
+DUREE_APPLIS = 86400       # secondes : la liste des applis est relue chaque jour
 ATTENTE_FENETRE = 8.0      # secondes : une grosse appli met du temps à paraître
 
 

@@ -500,3 +500,35 @@ def test_nouvelle_demande_leve_refus_et_arret_de_souris(tmp_path, monkeypatch):
     etat.write_text(json.dumps({"prise": "p1", "arrete": True}), encoding="utf-8")
     souris.nouveau_tour()
     assert json.loads(etat.read_text(encoding="utf-8"))["arrete"] is False
+
+
+def test_moteur_python_chauffe_une_seule_fois_et_sait_s_arreter(tmp_path):
+    pont = faire_pont(tmp_path)
+    crees, finis, porte = [], [], threading.Event()
+
+    class Moteur:
+        def __init__(self, computer):
+            crees.append(self)
+            porte.wait(5)
+
+        def terminate(self):
+            finis.append(self)
+
+    terminal = SimpleNamespace(_active_languages={}, get_language=lambda nom: Moteur)
+    pont.interpreter.computer.terminal = terminal
+    pont._chauffer_python()
+    pont._chauffer_python()                     # déjà en route
+    porte.set()
+    pont._attendre_python()
+    assert len(crees) == 1 and terminal._active_languages["python"] is crees[0]
+    pont._chauffer_python()                     # déjà prêt
+    assert len(crees) == 1
+    # Arrêt demandé pendant qu'il démarre : il ne reste pas derrière.
+    terminal._active_languages.clear()
+    porte.clear()
+    pont._chauffer_python()
+    fil = pont._chauffe
+    pont._terminer_noyau()
+    porte.set()
+    fil.join(5)
+    assert len(crees) == 2 and finis == [crees[1]] and not terminal._active_languages

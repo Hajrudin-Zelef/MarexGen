@@ -571,6 +571,9 @@ class Pont:
         self.choix_modele_manuel = False    # set_model manuel post-auth : le
                                             # prioritaire ne l'écrase plus
         self.tour_actif = False             # un tour tourne (thread dédié, lot 11d)
+        self._chauffe = None                # moteur Python qui démarre en fond
+        self._chauffe_numero = 0
+        self._chauffe_verrou = threading.Lock()
         self.dernier_tour_fin = 0.0         # lot 19-5 : SAM libre depuis
         # Lot 11d : arrêt fiable + garde-fous + synthèse.
         self.epoque_tour = 0                # change à la fin forcée (palier 3)
@@ -1260,8 +1263,49 @@ class Pont:
         except Exception:
             pass
 
+    def _chauffer_python(self):
+        """Démarre le noyau Python pendant que le modèle répond : l'attente
+        (plusieurs secondes sous Windows) ne s'ajoute plus à la première
+        action. Appelé après l'environnement, dont le noyau hérite."""
+        computer = getattr(self.interpreter, "computer", None)
+        terminal = getattr(computer, "terminal", None)
+        actifs = getattr(terminal, "_active_languages", None)
+        if not isinstance(actifs, dict) or "python" in actifs \
+                or (self._chauffe is not None and self._chauffe.is_alive()):
+            return
+        with self._chauffe_verrou:
+            self._chauffe_numero += 1
+            numero = self._chauffe_numero
+
+        def travail():
+            try:
+                moteur = terminal.get_language("python")(computer)
+            except Exception:
+                return              # l'exécution le démarrera, comme avant
+            with self._chauffe_verrou:
+                garder = numero == self._chauffe_numero and "python" not in actifs
+                if garder:
+                    actifs["python"] = moteur
+            if not garder:          # arrêt demandé entre-temps
+                try:
+                    moteur.terminate()
+                except Exception:
+                    pass
+        self._chauffe = threading.Thread(target=travail, daemon=True,
+                                         name="pont-chauffe-python")
+        self._chauffe.start()
+
+    def _attendre_python(self):
+        """Avant d'exécuter : jamais deux noyaux en même temps."""
+        fil = self._chauffe
+        if fil is not None and fil is not threading.current_thread():
+            fil.join(30)
+            self._chauffe = None
+
     def _terminer_noyau(self):
         """Palier 2/3 : computer.terminate() — noyau tué, recréé au tour suivant."""
+        with self._chauffe_verrou:
+            self._chauffe_numero += 1
         try:
             computer = getattr(self.interpreter, "computer", None)
             if computer is not None:
@@ -1763,6 +1807,7 @@ class Pont:
             if blocage is not None:
                 sortie = [{"type": "console", "format": "output", "content": blocage}]
                 return iter(sortie) if flux else sortie
+            pont._attendre_python()
             resultat = run(*args, **kwargs)
             return avec_notes(resultat) if flux else resultat
 
@@ -3820,6 +3865,8 @@ class Pont:
                     # posé qu'à l'intérieur de faire_tour (sinon, après une fin
                     # forcée, la boucle repartait sans attendre ce tour).
                     epoque = self.epoque_tour
+                    if self.parametres.get("mode_agent") != "chat":
+                        self._chauffer_python()
                     texte_tour, vocal_tour = charge if isinstance(charge, tuple) else (charge, False)
                     fil = threading.Thread(target=self.faire_tour,
                                            args=(texte_tour, cid), kwargs={"vocal": vocal_tour},
