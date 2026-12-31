@@ -216,7 +216,6 @@
 
 .gardien-accord::backdrop {
   background: rgb(20 24 22 / 45%);
-  backdrop-filter: blur(7px);
   animation: fondu 0.26s ease-out; /* effets.css */
 }
 
@@ -257,5 +256,4 @@
 [data-effets='non'] .gardien-accord::backdrop {
   animation: none;
   transition: none;
-  backdrop-filter: none;
 }

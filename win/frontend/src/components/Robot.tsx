@@ -2,7 +2,7 @@
 // (corps, tête sans visage), le visage est tracé par-dessus pour pouvoir
 // cligner et suivre le pointeur. Accueil (avec ses phrases) et login (il
 // ferme les yeux et se détourne pendant le mot de passe).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { effetsCoupes } from './panneaux/monpc-effets'
 import { PHRASES } from '../phrases-robot'
@@ -98,10 +98,34 @@ const ACCESSOIRES: Partial<Record<HumeurRobot, ReactNode>> = {
   ),
 }
 
-export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRobot; surClic?: () => void }) {
+// Lot 19-32 : au repos il est immobile (rien à redessiner). `signe` change :
+// il cligne et penche la tête une fois. `fixe` : ne suit pas le pointeur.
+export default function Robot({ humeur = 'repos', surClic, signe, fixe = false }: {
+  humeur?: HumeurRobot
+  surClic?: () => void
+  signe?: number
+  fixe?: boolean
+}) {
   const dessin = useRef<SVGSVGElement | null>(null)
+  const lueur = `lueur${useId().replace(/[^\w-]/g, '')}`
 
   useEffect(() => {
+    const svg = dessin.current
+    if (!svg || signe === undefined || effetsCoupes()) return
+    svg.querySelectorAll('.robot-oeil, .robot-yeux').forEach((oeil) => oeil.animate?.(
+      [{ transform: 'none' }, { transform: 'scaleY(.08)' }, { transform: 'none' }], { duration: 240 }))
+    if (humeur === 'repos') {
+      svg.querySelector('.robot-tete')?.animate?.([
+        { transform: 'none' }, { transform: 'rotate(-5deg)', offset: 0.35 },
+        { transform: 'rotate(3deg)', offset: 0.7 }, { transform: 'none' },
+      ], { duration: 1600, easing: 'ease-in-out' })
+    }
+    // Un geste par phrase, pas à chaque changement d'humeur.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signe])
+
+  useEffect(() => {
+    if (fixe) return
     let image = 0
     const suivre = (ev: PointerEvent) => {
       image ||= requestAnimationFrame(() => {
@@ -123,7 +147,7 @@ export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRo
       cancelAnimationFrame(image)
       window.removeEventListener('pointermove', suivre)
     }
-  }, [])
+  }, [fixe])
 
   const sauter = () => {
     if (!effetsCoupes()) {
@@ -138,12 +162,18 @@ export default function Robot({ humeur = 'repos', surClic }: { humeur?: HumeurRo
 
   return (
     <svg ref={dessin} className={`robot robot-${humeur}`} viewBox="0 0 1201 1130" aria-hidden="true" onClick={sauter}>
+      <defs>
+        <radialGradient id={lueur}>
+          <stop offset="0" stopColor="currentColor" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </radialGradient>
+      </defs>
       <ellipse className="robot-ombre" cx="600" cy="1108" rx="330" ry="15" />
       <g className="robot-flotte">
         <image href={corps} width="1201" height="1090" />
-        <ellipse className="robot-code" cx="993" cy="846" rx="84" ry="46" />
+        <ellipse className="robot-code" fill={`url(#${lueur})`} cx="993" cy="846" rx="130" ry="84" />
         <g className="robot-tete">
-          <circle className="robot-antenne" cx="685" cy="41" r="52" />
+          <circle className="robot-antenne" fill={`url(#${lueur})`} cx="685" cy="41" r="86" />
           <image href={tete} width="1201" height="1090" />
           <g className="robot-regard">
             {VISAGES[humeur] ?? (
@@ -194,13 +224,15 @@ export function RobotAccueil({ humeur = 'repos', titre }: { humeur?: HumeurRobot
   const phrase = TEXTES_ROBOT[humeur].phrase ?? PHRASES[file[0] ?? 0] ?? ''
   return (
     <div className="robot-accueil" ref={zone}>
-      <Robot humeur={humeur} surClic={suivante} />
+      <Robot humeur={humeur} surClic={suivante} signe={file[0]} />
+      <div className="robot-dit">
       {titre}
       <p className="robot-bulle" key={phrase} title="Clique sur le robot pour une autre phrase">
         {phrase.split(' ').map((mot, i) => (
           <span key={i} style={{ '--m': i } as CSSProperties}>{mot} </span>
         ))}
       </p>
+      </div>
     </div>
   )
 }

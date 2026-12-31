@@ -1,12 +1,12 @@
 /* Lot 19-31 : barre fine foncée, tiroirs à côté, et « Ta journée ».
    La couleur foncée vient de l'accent : elle suit la palette choisie. */
 .mp-theme {
-  --barre-fond: color-mix(in srgb, var(--accent) 34%, #0a1226);
-  --barre-vif: color-mix(in srgb, var(--accent) 55%, #7fe6ff);
-  --barre-large: 92px;
+  --nav-fond: color-mix(in srgb, var(--accent) 34%, #0a1226);
+  --nav-vif: color-mix(in srgb, var(--accent) 55%, #7fe6ff);
+  --nav-large: 92px;
 }
 .mp-theme.ecran-chat {
-  grid-template-columns: var(--barre-large) minmax(0, 1fr);
+  grid-template-columns: var(--nav-large) minmax(0, 1fr);
 }
 .mp-theme > .colonne-gauche.barre {
   position: relative;
@@ -16,7 +16,7 @@
   padding: 10px 7px;
   overflow: visible;
   color: #fff;
-  background: var(--barre-fond);
+  background: var(--nav-fond);
   border: 0;
   border-radius: 0;
 }
@@ -63,7 +63,7 @@
   background: rgba(255, 255, 255, 0.18);
 }
 .barre :is(.barre-bouton, .profil-declencheur):focus-visible {
-  outline: 2px solid var(--barre-vif);
+  outline: 2px solid var(--nav-vif);
   outline-offset: -2px;
 }
 .barre .barre-point,
@@ -74,7 +74,7 @@
   width: 9px;
   height: 9px;
   margin: 0;
-  background: var(--barre-vif);
+  background: var(--nav-vif);
   border-radius: 50%;
 }
 
@@ -108,7 +108,7 @@
   margin: 0;
 }
 .barre .avatar-cadre .pastille {
-  border-color: var(--barre-fond);
+  border-color: var(--nav-fond);
 }
 .barre .profil-panneau {
   display: none;
@@ -202,6 +202,8 @@
 }
 .mp-theme .accueil-hero .carte-raccourci {
   display: flex;
+  flex-direction: row;
+  align-items: center;
   gap: 8px;
   width: auto;
   min-height: 38px;
@@ -307,7 +309,7 @@
 .accueil-journee .savoir-liste .fort,
 .accueil-journee .savoir-liste .fort:hover {
   color: #fff;
-  background: var(--barre-fond);
+  background: var(--nav-fond);
 }
 .savoir-liste .fort span {
   color: rgba(255, 255, 255, 0.82);
@@ -324,7 +326,7 @@
 }
 @media (max-width: 760px) {
   .mp-theme {
-    --barre-large: 78px;
+    --nav-large: 78px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

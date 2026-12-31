@@ -79,6 +79,7 @@ import PoigneeRedim from './components/PoigneeRedim'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import Accueil from './components/Accueil'
+import { SaisieVivante, creerSaisie } from './saisie'
 import {
   activiteDe, humeurDe, sortieEnEchec, useEclair, useSommeil, type ActiviteRobot,
 } from './etat-robot'
@@ -509,7 +510,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
   const [raccourci, setRaccourci] = useState({ valeur: '', erreur: '' })
   const [contexte, setContexte] = useState<InfoContexte | null>(null)
-  const [texteSaisi, setTexteSaisi] = useState('')
+  const [saisie] = useState(creerSaisie)
+  const setTexteSaisi = saisie.ecrire
   const [parametres, setParametres] = useState<Reglages>(parametresAmorce)
   const [webSearch, setWebSearch] = useState(parametres.web_defaut)
   const [permission, setPermission] = useState(parametres.permission)
@@ -3524,6 +3526,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </button>
           </div>
         )}
+        <SaisieVivante saisie={saisie}>{(texte) => (
         <BarreSaisie
           enAccueil={vide}
           modeAgent={parametres.mode_agent ?? 'agent'}
@@ -3537,10 +3540,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             arreterVoix()
             void app.GodmodeVerrouiller()
           }}
-          texte={texteSaisi}
+          texte={texte}
           surTexte={setTexteSaisi}
           surEnvoyer={() => {
-            const suite = envoyerMessage(texteSaisi, { collage, fichiers })
+            const suite = envoyerMessage(texte, { collage, fichiers })
             if (suite === 'message') {
               setCollage(null)
               setFichiers([])
@@ -3588,6 +3591,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surAnnulerVocal={annulerVocal}
           surErreurVocale={erreurVocale}
         />
+        )}</SaisieVivante>
         {vide && !compact && (
           <AccueilJournee
             agenda={!modulesEteints.includes('agenda')}

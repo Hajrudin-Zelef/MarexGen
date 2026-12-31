@@ -73,8 +73,6 @@ button:active {
 
 .modale-overlay {
   animation: fondu 0.15s ease-out;
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 
 .modale-carte {

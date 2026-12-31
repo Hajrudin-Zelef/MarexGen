@@ -89,7 +89,7 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
         onClick={() => setOuvert((o) => !o)}
       >
         <span className="avatar-cadre">
-          <span role="img" aria-label="Avatar SAM" className="avatar-robot"><Robot humeur={humeur} /></span>
+          <span role="img" aria-label="Avatar SAM" className="avatar-robot"><Robot humeur={humeur} fixe /></span>
           <span className={`pastille${relance === null ? '' : ' alerte'}`} />
         </span>
         <span className="profil-noms">
