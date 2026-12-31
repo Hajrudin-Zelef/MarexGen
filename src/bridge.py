@@ -164,10 +164,10 @@ CONSIGNE_MOTS_SIMPLES = (
 # Lot 16A B3 : format de réponse lisible, une ligne, tous les modes.
 # Lot 16d-bis : même plan que Copilot (demande du 2026-12-25).
 CONSIGNE_FORMAT_REPONSE = (
-    "ACTION simple faite ou refusée (ouvrir, lancer, régler, écrire, copier, "
-    "supprimer…) : UNE ligne, « ✅ Calculatrice ouverte. », et c'est tout : "
-    "sans titre ni liste, sans question, sans « À retenir », sans expliquer "
-    "l'outil. FORMAT des autres réponses, paragraphes courts et mots simples. "
+    "ACTION demandée (ouvrir, lancer, régler, écrire, supprimer…) : exécute "
+    "d'abord, à CHAQUE demande, même déjà faite plus haut ; puis UNE ligne "
+    "tirée du résultat, sans titre ni liste, ni question, ni « À retenir ». "
+    "FORMAT des autres réponses, paragraphes courts et mots simples. "
     "1) D'abord la réponse directe, en une ou deux phrases, avec un émoji du "
     "sujet au début et le mot clé en gras. 2) S'il y a plus à dire : 1 à 4 "
     "titres « ## émoji Titre court », puis une liste dont chaque ligne est "
@@ -179,6 +179,38 @@ CONSIGNE_FORMAT_REPONSE = (
 
 # Lot 14e : réponses en un clic — ajoutée en toute DERNIÈRE ligne des
 # consignes (l'ordre des autres lignes ne change pas : cache de tokens).
+# SAM qui dit « fait » sans avoir rien exécuté : vu le 31/12, il recopiait
+# sa réponse précédente. Une demande d'action et une réponse qui l'annonce
+# faite, sans aucune étape : l'appli le fait recommencer.
+_VERBES_ACTION = (
+    r"ouvr\w*|lanc\w*|démarr\w*|demarr\w*|ferm\w*|quitt\w*|supprim\w*|effac\w*|cré\w*|cree\w*|"
+    r"copi\w*|coll\w*|déplac\w*|deplac\w*|renomm\w*|enregistr\w*|sauvegard\w*|télécharg\w*|"
+    r"telecharg\w*|install\w*|désinstall\w*|cliqu\w*|tap\w+|jou\w+|rédui\w*|redui\w*|agrandi\w*|"
+    r"augment\w*|baiss\w*|mont\w+|coup\w+|activ\w*|désactiv\w*|desactiv\w*|imprim\w*|envoi\w*|"
+    r"envoy\w*|rang\w*|vid\w+|remplac\w*|modifi\w*|sélectionn\w*|selectionn\w*|arrêt\w*|arret\w*|"
+    r"redémarr\w*|verrouill\w*|captur\w*|règl\w*|regl\w*|mets|met|écris|ecris|va sur|refais|recommence|relance")
+_RE_DEMANDE_ACTION = re.compile(
+    r"(?i)^\W*(?:(?:oui|ok|bon|alors|et|puis|maintenant|stp|svp|sam|s'il te pla[iî]t)\W+)*"
+    r"(?:(?:peux|pourrais|veux)[- ]tu\s+|tu peux\s+|je veux que tu\s+)?"
+    r"(?:m['e]\s*|me\s+|l['ea]\s*|le\s+|la\s+|les\s+)?(?:" + _VERBES_ACTION + r")\b")
+_RE_DIT_FAIT = re.compile(
+    r"(?i)^\W*(?:✅|☑|✔)|\bc['’]est (?:fait|bon|ouvert|lancé)|\b(?:est|sont|a été|ont été)\s+(?:bien\s+|maintenant\s+|"
+    r"déjà\s+)?(?:ouvert|lancé|fermé|supprimé|effacé|créé|copié|collé|déplacé|renommé|enregistré|téléchargé|"
+    r"installé|activé|désactivé|coupé|réglé|modifié|écrit|imprimé|envoyé|vidé)e?s?\b")
+CONTROLE_ACTION = (
+    "\n\n[Contrôle de l'appli] Aucun code n'a été exécuté : rien n'a été fait. "
+    "Écris maintenant le bloc de code qui fait cette action, puis réponds "
+    "d'après son résultat.")
+
+
+def action_inventee(demande, reponse):
+    """La réponse annonce faite une action qu'aucune étape n'a faite ?"""
+    reponse = str(reponse or "")
+    return len(reponse) < 600 and ":::" not in reponse \
+        and bool(_RE_DEMANDE_ACTION.search(str(demande or "")[:300])) \
+        and bool(_RE_DIT_FAIT.search(reponse))
+
+
 CONSIGNE_CHOIX = (
     "RÉPONSES : après ta réponse, finis par UNE question courte puis, en "
     "dernière ligne : « CHOIX : a | b | c ». 3 suites que l'utilisateur "
@@ -571,6 +603,7 @@ class Pont:
         self.choix_modele_manuel = False    # set_model manuel post-auth : le
                                             # prioritaire ne l'écrase plus
         self.tour_actif = False             # un tour tourne (thread dédié, lot 11d)
+        self._code_vu_ce_tour = False       # un bloc est passé devant la garde
         self._chauffe = None                # moteur Python qui démarre en fond
         self._chauffe_numero = 0
         self._chauffe_verrou = threading.Lock()
@@ -1903,6 +1936,7 @@ class Pont:
         - refus définitifs (protégé, interdit, synthèse, résumé) :
           Annule, inchangés, Godmode compris.
         """
+        self._code_vu_ce_tour = True
         # Lot 11h : fichiers protégés, Godmode compris.
         if code_touche_fichier_protege(code):
             if self.sortie is not None:
@@ -5281,6 +5315,7 @@ class Pont:
         self.tour_debut_ts = self.horloge()
         self.plafond_atteint = None
         self.blocage_execution = None
+        self._code_vu_ce_tour = False
         # Un refus vaut pour cette demande. L'utilisateur qui redemande la
         # même chose ensuite doit revoir la carte, pas un « non » muet.
         self.refus_travail = set()
@@ -5344,10 +5379,15 @@ class Pont:
             self._alleger_messages()
             self._installer_enveloppe_computer()
             avant = len(self.historique)
+            messages_avant = len(getattr(self.interpreter, "messages", None) or [])
             agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                      self.voyant, self.historique)
             if self.epoque_tour != epoque:
                 return  # zombie : ne rien écrire (messages/historique/session)
+            if not resume:
+                self._refaire_si_invente(texte, avant, messages_avant, epoque)
+                if self.epoque_tour != epoque:
+                    return
             # Synthèse (11d) : arrêt simple ou garde-fou, au moins une étape,
             # pas de double appui. Réponse normale dans la session, consigne
             # interne jamais affichée (message user retiré après coup).
@@ -5427,6 +5467,40 @@ class Pont:
                 # zombie qui sort : son ident peut être recyclé par le
                 # prochain thread de tour, on le retire de la liste muette
                 self.zombies.discard(threading.get_ident())
+
+    def _rien_execute(self):
+        return not (getattr(self.etat, "code_execute", False) or self.executions_tour
+                    or self._code_vu_ce_tour)
+
+    def _refaire_si_invente(self, texte, avant, messages_avant, epoque):
+        """« ✅ ouverte » sans une seule étape : la fausse réponse est retirée
+        de la mémoire (sinon il la recopie) et la demande repart, une fois."""
+        if (self.mode_tour or self.parametres.get("mode_agent")) == "chat" \
+                or self.arret_raison is not None or len(self.historique) != avant + 1 \
+                or not self._rien_execute() \
+                or not action_inventee(texte, self.historique[-1].get("agent")):
+            return
+        messages = self.interpreter.messages
+        if len(messages) < messages_avant:
+            return                  # discussion allégée entre-temps : ne rien couper
+        del messages[messages_avant:]
+        self.historique.pop()
+        self.sortie.ligne_propre("  ↻ Rien n'avait été exécuté : je le fais vraiment.")
+        agent_chat.executer_tour(self.interpreter, texte + CONTROLE_ACTION, self.etat,
+                                 self.sortie, self.voyant, self.historique)
+        if self.epoque_tour != epoque:
+            return
+        for m in self.interpreter.messages[messages_avant:]:
+            if isinstance(m, dict) and m.get("role") == "user" \
+                    and CONTROLE_ACTION in str(m.get("content") or ""):
+                m["content"] = str(m["content"]).replace(CONTROLE_ACTION, "")
+        if len(self.historique) > avant:
+            derniere = self.historique[-1]
+            derniere["user"] = texte
+            if self._rien_execute() and action_inventee(texte, derniere.get("agent")):
+                self.sortie.ligne_propre(
+                    "  ⚠ Attention : SAM dit que c'est fait, mais il n'a rien exécuté. "
+                    "Ouvre une nouvelle discussion ou change de modèle.")
 
     def _faire_synthese(self, epoque):
         """Dernier appel modèle sans code, borné à DELAI_SYNTHESE."""

@@ -5189,3 +5189,48 @@ def test_suppression_une_seule_question(tmp_path):
              if not l.startswith(DEBUT_REGLE_CONFIRMATION)]
     assert all(l in systeme for l in avant)
     assert systeme.endswith("CONSIGNES APP :\n- une consigne")
+
+
+def test_action_annoncee_sans_rien_executer_recommence(pont):
+    """Vu le 31/12 : « ✅ Calculatrice ouverte. » en 1 s, sans aucune étape."""
+    from bridge import CONTROLE_ACTION
+    demande = "Ouvre la calculatrice"
+
+    class Menteur(FauxInterpreter):
+        def chat(self, texte, display=False, stream=True):
+            self.messages.append({"role": "user", "type": "message", "content": texte})
+            self.journal.append(("debut", texte))
+            if CONTROLE_ACTION in texte:
+                yield {"type": "code", "role": "assistant", "format": "python", "start": True}
+                yield {"type": "code", "role": "assistant", "format": "python", "content": "print(1)"}
+                yield {"type": "code", "role": "assistant", "format": "python", "end": True}
+            yield from chunks_message("✅ Calculatrice ouverte.")
+            self.messages.append({"role": "assistant", "type": "message", "content": "✅ Calculatrice ouverte."})
+
+    faux = Menteur()
+    p = pont(interpreter=faux)
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": demande})
+    fin = p.nom("tour_fin")
+    demandes = [t for quoi, t in faux.journal if quoi == "debut"]
+    assert demandes == [demande, demande + CONTROLE_ACTION]
+    assert fin["meta"]["code_execute"] is True
+    # Ni la fausse réponse ni la consigne interne ne restent en mémoire.
+    assert [m["content"] for m in faux.messages if m["role"] == "user"] == [demande]
+    assert sum(m["role"] == "assistant" for m in faux.messages) == 1
+    assert any("je le fais vraiment" in str(e.get("texte")) for e in p.evenements())
+
+
+def test_action_inventee_seulement_quand_il_le_faut():
+    from bridge import action_inventee
+    for demande, reponse in (("Ouvre la calculatrice", "✅ Calculatrice ouverte."),
+                             ("supprime test.txt stp", "C'est fait, le fichier a été supprimé."),
+                             ("Oui, ouvre-le", "Le fichier est ouvert."),
+                             ("tu peux me lancer VLC ?", "✅ VLC est lancé.")):
+        assert action_inventee(demande, reponse), demande
+    for demande, reponse in (("Explique-moi un SSD", "✅ Un SSD est rapide."),
+                             ("Comment ouvrir un port ?", "Le port est ouvert avec cette commande."),
+                             ("Ouvre la calculatrice", "Je n'ai pas trouvé la calculatrice."),
+                             ("Ouvre mon devis", "Voici :::carte {}:::, ✅"),
+                             ("Merci", "✅ Avec plaisir !")):
+        assert not action_inventee(demande, reponse), demande
