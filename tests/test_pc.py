@@ -1319,3 +1319,26 @@ def test_22_diagnostic_isole_chaque_panne_et_ne_change_rien():
     assert r["wifi"]["etat"] == r["presse-papiers"]["etat"] == r["processeur"]["etat"] == "erreur"
     assert len(r) == 14 and json.dumps(r, ensure_ascii=False)
     assert b.ole.sessions == avant and b.ole.defaut == 0 and b.pages == []
+
+
+def test_lancer_dit_si_la_fenetre_est_ouverte(monkeypatch):
+    """SAM doutait (« verifie: false ») et posait une question de trop."""
+    monkeypatch.setattr(pc, "ATTENTE_FENETRE", 0.1)
+    fen = [{"id": "1", "titre": "MarexGen", "processus": "MarexGen.exe"},
+           {"id": "2", "titre": "Devis - Word", "processus": "winword.exe"}]
+
+    class B(pc.Backend):
+        effet = staticmethod(lambda: None)
+        def fenetres_visibles(self): return list(fen)
+        def lancer(self, nom):
+            self.effet()
+            return {"lance": "Calculatrice", "verifie": False}
+    b = B()
+    r = pc.executer(["lancer", "calc"], backend=b)
+    assert r["ouverte"] is False and "pas encore visible" in r["message"]
+    b.effet = lambda: fen.insert(0, {"id": "9", "titre": "Calculatrice", "processus": "ApplicationFrameHost.exe"})
+    assert pc.executer(["lancer", "calc"], backend=b) == {"lance": "Calculatrice", "ouverte": True}
+    b.effet = lambda: None                      # déjà ouverte et devant
+    assert pc.executer(["lancer", "calc"], backend=b)["ouverte"] is True
+    b.lancer = lambda nom: {"choix": ["A", "B"]}
+    assert pc.executer(["lancer", "a"], backend=b) == {"choix": ["A", "B"]}

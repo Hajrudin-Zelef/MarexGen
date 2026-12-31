@@ -164,16 +164,18 @@ CONSIGNE_MOTS_SIMPLES = (
 # Lot 16A B3 : format de réponse lisible, une ligne, tous les modes.
 # Lot 16d-bis : même plan que Copilot (demande du 2026-12-25).
 CONSIGNE_FORMAT_REPONSE = (
-    "FORMAT de toute réponse écrite, paragraphes courts et mots simples. "
+    "ACTION simple faite ou refusée (ouvrir, lancer, régler, écrire, copier, "
+    "supprimer…) : UNE ligne, « ✅ Calculatrice ouverte. », et c'est tout : "
+    "sans titre ni liste, sans question, sans « À retenir », sans expliquer "
+    "l'outil. FORMAT des autres réponses, paragraphes courts et mots simples. "
     "1) D'abord la réponse directe, en une ou deux phrases, avec un émoji du "
     "sujet au début et le mot clé en gras. 2) S'il y a plus à dire : 1 à 4 "
     "titres « ## émoji Titre court », puis une liste dont chaque ligne est "
     "« émoji **Mot** : explication simple en une phrase » (numérotée si "
     "l'ordre compte). 3) Si la réponse a des titres, une ligne "
     "« 👉 **À retenir :** l'idée principale ». 4) Pour finir, la question de "
-    "suite en gras, avec un émoji. Action faite ou réponse d'une phrase : "
-    "une ou deux phrases avec un émoji, sans titre ni liste. Jamais de "
-    "remplissage pour suivre ce plan.")
+    "suite en gras, avec un émoji. Une phrase suffit : une phrase. Jamais "
+    "de remplissage pour suivre ce plan.")
 
 # Lot 14e : réponses en un clic — ajoutée en toute DERNIÈRE ligne des
 # consignes (l'ordre des autres lignes ne change pas : cache de tokens).
@@ -183,7 +185,8 @@ CONSIGNE_CHOIX = (
     "pourrait t'envoyer telles quelles : questions liées au sujet "
     "(« Pourquoi les fruits mûrissent-ils ? ») ou actions que tu sais faire "
     "(« Ouvre la page »), 45 caractères max, sans émoji ; jamais de lien, "
-    "d'adresse, de code ni de copie de ta question. Rien après merci, au "
+    "d'adresse, de code ni de copie de ta question. Ni question ni CHOIX "
+    "après une action simple (une ligne suffit), merci, au "
     "revoir, arrêt, synthèse. Jamais à la place d'une autorisation ni "
     "confirmation.")
 if RACINE not in sys.path:

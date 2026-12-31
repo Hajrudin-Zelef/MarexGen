@@ -1715,6 +1715,38 @@ def _powercfg_windows(valeur=None, economie=None, etat=None, run=None):
         res["message"] = f"Windows a gardé {apres}"
     return res
 
+ATTENTE_FENETRE = 8.0      # secondes : une grosse appli met du temps à paraître
+
+
+def _lancer_et_voir(backend, nom):
+    """Lance l'appli puis regarde si sa fenêtre est là : SAM n'a plus à douter
+    ni à demander. Déjà ouverte, elle passe simplement devant."""
+    def fenetres():
+        try:
+            return [f for f in backend.fenetres_visibles()
+                    if "marexgen" not in str(f.get("processus", "")).lower()]
+        except Exception:
+            return []
+
+    avant = fenetres()
+    connues, devant = {f["id"] for f in avant}, avant[0]["id"] if avant else ""
+    res = backend.lancer(nom)
+    if not res.get("lance"):
+        return res                  # plusieurs applis : à lui de choisir
+    mots = {_nom_processus(nom), str(res["lance"]).casefold()}
+    fin = time.monotonic() + ATTENTE_FENETRE
+    while time.monotonic() < fin:
+        for rang, f in enumerate(fenetres()):
+            sienne = _nom_processus(f.get("processus")) in mots or any(
+                m in str(f.get("titre", "")).casefold() for m in mots)
+            if f["id"] not in connues or (rang == 0 and sienne) or (
+                    rang == 0 and f["id"] != devant):
+                return {"lance": res["lance"], "ouverte": True}
+        time.sleep(0.2)
+    return {"lance": res["lance"], "ouverte": False,
+            "message": "lancée, mais sa fenêtre n'est pas encore visible"}
+
+
 def backend_par_defaut():
     return BackendWindows() if os.name == "nt" else Backend()
 
@@ -1867,7 +1899,7 @@ def executer(argv, backend=None, maintenant=None):
         if cmd == "lancer":
             if len(args) != 1:
                 raise ErreurPC("nom d'application attendu")
-            return backend.lancer(_valider_nom(args[0], "application"))
+            return _lancer_et_voir(backend, _valider_nom(args[0], "application"))
         if cmd == "capture":
             cible = None
             if len(args) == 2 and args[0] == "--fenetre":
