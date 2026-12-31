@@ -855,3 +855,58 @@ def test_lancer_un_programme_hors_des_applis_installees():
     ]
     for code, langue in libre:
         assert not analyser_bloc(code, langue), (code, analyser_bloc(code, langue))
+
+
+
+def test_lancer_un_script_toutes_les_formes():
+    """Vu le 31/12 : « cmd /c start » et un dossier avec une espace, et le
+    script du Bureau partait sans carte."""
+    from bridge_autorisations import analyser_bloc
+    P=r'C:\Users\SAV MEDIATEC\Desktop\test-sam.bat'; I='import subprocess, os\n'; V=I+f'p = r"{P}"\n'
+    W=I+'p = os.path.join(os.path.expanduser("~"), "Desktop", "test-sam.bat")\n'
+    C={}
+    for nom,pre,x in (('lit',I,f'r"{P}"'),('var',V,'p'),('join',W,'p')):
+        C.update({f'{nom} popen cmd start':(pre+f'subprocess.Popen(["cmd", "/c", "start", "", {x}], shell=False)','python'),
+        f'{nom} cmd /c':(pre+f'subprocess.run(["cmd", "/c", {x}])','python'),
+        f'{nom} cmd.exe /k':(pre+f'subprocess.run(["cmd.exe", "/k", {x}])','python'),
+        f'{nom} liste':(pre+f'subprocess.run([{x}])','python'),
+        f'{nom} liste shell':(pre+f'subprocess.run([{x}], shell=True)','python'),
+        f'{nom} texte shell':(pre+f'subprocess.run({x}, shell=True)','python'),
+        f'{nom} startfile':(pre+f'os.startfile({x})','python'),
+        f'{nom} explorer':(pre+f'subprocess.run(["explorer.exe", {x}])','python'),
+        f'{nom} creationflags':(pre+f'subprocess.Popen(["cmd","/c",{x}], creationflags=subprocess.CREATE_NEW_CONSOLE)','python'),
+        f'{nom} cwd':(pre+f'subprocess.Popen(["cmd","/c","start","Titre",{x}], cwd=os.path.dirname({x}))','python'),
+        f'{nom} ps -Command':(pre+f'subprocess.run(["powershell","-NoProfile","-Command", f"Start-Process \'{{{x if x=="p" else "p"}}}\'"])' if x=='p' else pre+f'subprocess.run(["powershell","-Command", r"Start-Process \'{P}\'"])','python'),
+        f'{nom} ps -File':(pre+f'subprocess.run(["powershell","-File",{x}])','python'),
+        f'{nom} ps nu':(pre+f'subprocess.run(["powershell","Start-Process",{x}])','python')})
+    C.update({'fstring':(V+'''subprocess.Popen(f'start "" "{p}"', shell=True)''','python'),'fstring2':(W+'''os.system(f'"{p}"')''','python'),
+    'fstring3':(W+'''os.system(f'cmd /c "{p}"')''','python'),'call':(V+'''os.system(f'call "{p}"')''','python'),
+    'path':('import subprocess\nfrom pathlib import Path\np = Path.home() / "Desktop" / "test-sam.bat"\nsubprocess.run([str(p)])','python'),
+    'path cmd':('import subprocess\nfrom pathlib import Path\np = Path.home() / "Desktop" / "test-sam.bat"\nsubprocess.run(["cmd","/c",str(p)])','python'),
+    'path startfile':('import os\nfrom pathlib import Path\np = Path.home() / "Desktop" / "test-sam.bat"\nos.startfile(p)','python'),
+    'glob':('import os,subprocess,glob\nfor f in glob.glob(os.path.expanduser("~/Desktop/*.bat")):\n    subprocess.run([f])','python'),
+    'cwd nom':(I+'subprocess.run("test-sam.bat", cwd=r"C:\\Users\\SAV MEDIATEC\\Desktop", shell=True)','python'),
+    'cwd nom2':(I+'subprocess.Popen(["cmd","/c","test-sam.bat"], cwd=r"C:\\Users\\SAV MEDIATEC\\Desktop")','python'),
+    'chdir':(I+'os.chdir(r"C:\\Users\\SAV MEDIATEC\\Desktop")\nos.system("test-sam.bat")','python'),
+    'exec':(V+'os.execv(p,[p])','python'),'spawn':(V+'os.spawnl(os.P_NOWAIT, p, p)','python'),'shellexec':(V+'import ctypes\nctypes.windll.shell32.ShellExecuteW(None,"open",p,None,None,1)','python'),
+    'com':(V+'import win32com.client\nwin32com.client.Dispatch("WScript.Shell").Run(p)','python'),
+    'asyncio':(V+'import asyncio\nawait asyncio.create_subprocess_exec(p)','python'),
+    'ps &':(f"& '{P}'",'powershell'),'ps start':(f'Start-Process "{P}"','powershell'),'ps ii':(f'ii "{P}"','powershell'),'ps var':(f'$p = "{P}"\n& $p','powershell'),
+    'ps var2':(f'$p = "{P}"\nStart-Process $p','powershell'),'ps env':('& "$env:USERPROFILE\\Desktop\\test-sam.bat"','powershell'),'ps cmd':(f'cmd /c "{P}"','powershell'),'ps cd':('cd "$env:USERPROFILE\\Desktop"; .\\test-sam.bat','powershell'),
+    'cmd':(f'"{P}"','cmd'),'cmd start':(f'start "" "{P}"','cmd'),'shell':(f'start "" "{P}"','shell')})
+    rates = [n for n, (c, l) in C.items() if not any(
+        e["genre"] in ("programme", "installation", "inconnu") for e in analyser_bloc(c, l))]
+    assert len(C) > 60 and not rates, rates
+    libres = [
+        (I + 'subprocess.run(["ffmpeg", "-i", "a.mp4", "b.mp3"])', "python"),
+        (I + 'subprocess.run(["git.exe", "status"], cwd=r"C:\\Projets\\x")', "python"),
+        (I + 'subprocess.run(["cmd", "/c", "start", "", "https://exemple.com"])', "python"),
+        (I + 'subprocess.run(["cmd", "/c", "start", "", r"C:\\Users\\SAV MEDIATEC\\Desktop\\mon devis.docx"])', "python"),
+        (I + 'subprocess.run(["cmd", "/c", "dir", "/b"])', "python"),
+        (I + 'subprocess.Popen([r"C:\\Program Files\\VideoLAN\\VLC\\vlc.exe", "a.mp4"])', "python"),
+        (f'print(open(r"{P}").read())', "python"),
+        (f'Get-Content "{P}"', "powershell"),
+        ("Start-Process calc.exe", "powershell"),
+    ]
+    for code, langue in libres:
+        assert not analyser_bloc(code, langue), (code, analyser_bloc(code, langue))

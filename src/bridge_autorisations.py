@@ -1367,6 +1367,39 @@ _OUVREURS = {"start", "start-process", "saps", "explorer", "invoke-item", "ii",
              "wscript", "cscript", "mshta", "rundll32", "regsvr32", "call"}
 
 
+_CHEMIN_SEUL = re.compile(r"^(?:[A-Za-z]:[\\/]|~|\\\\|%\w+%)[^\"<>|&]*\.\w{2,12}$")
+# Filet : un appel qui peut lancer, et un programme cité quelque part dans
+# le bloc. Le détail de la commande (listes, cwd, f-strings) ne compte plus.
+_PEUT_LANCER = re.compile(
+    r"\bsubprocess\b|\bPopen\b|\bos\s*\.\s*(?:system|popen|startfile|exec\w+|spawn\w+|posix_spawn\w*)"
+    r"|\bcreate_subprocess_\w+|ShellExecute|WinExec|CreateProcess|WScript\.Shell|Shell\.Application"
+    r"|\bpywinauto\b|\bget_ipython\b|^\s*!", re.IGNORECASE | re.MULTILINE)
+_LANCABLE_SUR = r"(?:exe|bat|cmd|ps1|vbs|vbe|wsf|hta|msi|msix(?:bundle)?|appx(?:bundle)?|reg|scr|pif|cpl)"
+_SCRIPT_NU = re.compile(r"(?i)\.(?:bat|cmd|ps1|vbs|vbe|wsf|hta|msi|msix|appx|reg|scr|pif)$")
+_CITES = re.compile(r"""(?:"([^"\n]*)"|'([^'\n]*)')""")
+
+
+def _lancement_cache(code, contexte):
+    """Programme cité dans un bloc qui peut lancer, None sinon."""
+    if not _PEUT_LANCER.search(code):
+        return None
+    textes = [a or b for a, b in _CITES.findall(code)]
+    textes += [v for n, v in (contexte.get("variables") or {}).items()
+               if isinstance(v, str) and re.search(rf"\b{re.escape(str(n))}\b", code)]
+    for texte in textes:
+        if "/select," in texte.lower() or not re.search(rf"(?i)\.{_LANCABLE_SUR}\b", texte):
+            continue
+        propre = texte.replace("\\\\", "\\")
+        chemins = re.findall(
+            rf"(?i)(?:(?<![a-z])[a-z]:[\\/]|~|\.{{1,2}}[\\/]|%\w+%|\\\\)[^\"'<>|*?\n]*?\.{_LANCABLE_SUR}(?![\w.])", propre)
+        for chemin in chemins:
+            if _programme_a_part(chemin, contexte):
+                return chemin
+        if not chemins and (_SCRIPT_NU.search(propre) or "*" in propre):
+            return propre               # « test.bat » avec cwd=…, « *.exe »
+    return None
+
+
 def _outil_de_marexgen(norm):
     """Browse, VLC, ffmpeg… installés avec MarexGen : les siens, à leur place."""
     import outils
@@ -1397,6 +1430,8 @@ def _programme_a_part(chemin, contexte):
     if not _LANCABLE.search(texte) or _exe_python(texte):
         return False
     norm = _norm_chemin(texte)
+    if re.match(r"\.{1,2}[\\/]", texte):
+        return True                     # .\\x.bat : dans le dossier courant
     if "/" not in norm:
         cwd = contexte.get("cwd") or ""
         return bool(cwd) and os.path.lexists(os.path.join(cwd, norm))
@@ -1527,7 +1562,13 @@ def _analyser_jetons(jetons, dialecte, prof=0, tube=False, boucle=False,
     if prog == "cmd":
         for i, a in enumerate(bas):
             if a[:2] in ("/c", "/k"):
-                return sous(" ".join([args[i][2:], *args[i + 1:]]), "cmd")
+                # Une liste perd ses guillemets : « SAV MEDIATEC » couperait
+                # le chemin en deux, et le programme ne serait plus vu.
+                reste = [args[i][2:], *args[i + 1:]] if args[i][2:] else args[i + 1:]
+                if len(reste) > 1 or os.path.splitext(reste[0] if reste else "")[1]:
+                    reste = [f'"{m}"' if not m or (" " in m and '"' not in m and (
+                        len(reste) > 1 or _CHEMIN_SEUL.match(m))) else m for m in reste]
+                return sous(" ".join(reste), "cmd")
         return []
     if prog in ("sh", "bash", "zsh", "dash"):
         if tube:
@@ -3204,6 +3245,11 @@ def analyser_bloc(code, langage="", contexte=None):
             continue            # exception locale stricte
         ajouter(_effet_raison(raison, hotes, extrait, cibles),
                 code.find(extrait[:40]) if extrait else 0)
+    if not any(e["genre"] in ("programme", "installation") for _, e in bruts):
+        cache = _lancement_cache(code, contexte)
+        if cache:
+            ajouter(_effet_raison(RAISON_PROGRAMME, None, cache, [cache]),
+                    max(0, code.find(cache[:40])))
     # Téléchargé puis exécuté dans le même bloc, en deux appels séparés.
     telecharges = {}
     for m in re.finditer(
