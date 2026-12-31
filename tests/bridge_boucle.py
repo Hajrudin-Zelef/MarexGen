@@ -23,6 +23,7 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "src"))
 
 import agent_chat
+import bridge_alias  # noqa: E402
 from bridge import SOUVENIRS_MAX_CHARS
 from bridge_sessions import Sessions
 from bridge_fournisseurs import fournisseurs_defaut
@@ -833,14 +834,14 @@ def test_g5_list_models_lecture_pure_sans_mutation(pont):
     rep = p.reponse(3)
     assert rep["name"] == "ok"
     assert rep["modeles"] == [
-        {"label": "a-mini", "fournisseur": "Faux", "prioritaire": True,
-         "fournisseur_id": "", "local": False,
+        {"label": "a-mini", "ref": "/a-mini", "fournisseur": "Faux", "prioritaire": True,
+         "fournisseur_id": "", "local": False, "niveaux": [],
          "raisonnement": {"etat": "inconnu", "defaut": False}},
-        {"label": "b-midi", "fournisseur": "Faux", "prioritaire": False,
-         "fournisseur_id": "", "local": False,
+        {"label": "b-midi", "ref": "/b-midi", "fournisseur": "Faux", "prioritaire": False,
+         "fournisseur_id": "", "local": False, "niveaux": [],
          "raisonnement": {"etat": "inconnu", "defaut": False}},
-        {"label": "c-maxi", "fournisseur": "Faux", "prioritaire": False,
-         "fournisseur_id": "", "local": False,
+        {"label": "c-maxi", "ref": "/c-maxi", "fournisseur": "Faux", "prioritaire": False,
+         "fournisseur_id": "", "local": False, "niveaux": [],
          "raisonnement": {"etat": "inconnu", "defaut": False}},
     ]
     # lecture pure : aucun réordonnancement (contrairement à set_model)
@@ -1191,6 +1192,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
     assert rep["name"] == "ok"
     assert rep["source"] == "lecture"
     assert rep["parametres"] == {
+        "samagent": bridge_alias.defaut(),
         "theme": "clair",
         "palette": "bleu",
         "modele_prioritaire": "",
@@ -4946,7 +4948,7 @@ def test_l14m_list_models_raisonnement_par_fournisseur(tmp_path):
     assert modeles[3]["raisonnement"] == {"etat": "aucun", "defaut": False}
     assert modeles[4]["raisonnement"] == {"etat": "inconnu", "defaut": False}
     assert all(set(m) == {"label", "fournisseur", "prioritaire", "raisonnement",
-                          "fournisseur_id", "local"}
+                          "fournisseur_id", "local", "ref", "niveaux"}
                for m in modeles)
     # Catalogue absent et sans cache → inconnu, sans lever.
     p2, emis2 = _pont_direct(tmp_path / "autre", catalogue_openrouter=None)

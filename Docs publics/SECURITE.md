@@ -27,7 +27,6 @@ variables.
 | OpenRouter | `OPENROUTER_API_KEY`, clé `sk-or-…` | coffre |
 | DeepSeek | `DEEPSEEK_API_KEY`, clé `sk-…` | coffre |
 | OpenCode Go | clé console OpenCode | coffre |
-| FreeAI / FreeLLMAPI | clé du fournisseur | appli (DPAPI) |
 | IA locales | facultative selon le moteur | appli (DPAPI) |
 
 Une clé saisie dans l'appli est chiffrée par Windows (DPAPI), transmise au

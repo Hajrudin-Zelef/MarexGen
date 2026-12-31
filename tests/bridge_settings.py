@@ -14,6 +14,7 @@ sys.path.insert(0, str(RACINE))
 sys.path.insert(0, str(RACINE / "src"))
 
 from bridge_fournisseurs import fournisseurs_defaut  # noqa: E402
+import bridge_alias  # noqa: E402
 from bridge_settings import (  # noqa: E402
     CLES,
     Parametres,
@@ -96,6 +97,7 @@ def test_valeurs_valides_conservees():
     )
 
     assert valeurs == {
+        "samagent": bridge_alias.defaut(),
         "theme": "sombre",
         "palette": "violet",
         "modele_prioritaire": "deepseek-chat",

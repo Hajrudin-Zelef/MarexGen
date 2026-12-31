@@ -22,7 +22,6 @@ function rendreRecherche(parametres: ParametresType, surParametre = vi.fn()) {
       surParametre={surParametre}
       modeles={null}
       competences={null}
-      surChoisirModele={vi.fn()}
       surBasculerSkill={vi.fn()}
       depenses={null}
       coffre={true}

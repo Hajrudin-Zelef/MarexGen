@@ -442,23 +442,23 @@ describe('lot 15 : fournisseurs (bindings et replis)', () => {
   it('délègue aux bindings Go et normalise les champs absents', async () => {
     const go = {
       FournisseursEtat: vi.fn(async () => ({
-        fournisseurs: [{ id: 'freeai', nom: 'FreeAI', groupe: 'ligne', url: 'https://www.freeai.com/api/v1', modeles: ['auto/chat:free'], actif: true, etat: 'pret', meme_url: false, contexte: 0, delai: 0 }],
+        fournisseurs: [{ id: 'openrouter', nom: 'OpenRouter', groupe: 'ligne', url: 'https://openrouter.ai/api/v1', modeles: ['auto/chat:free'], actif: true, etat: 'pret', meme_url: false, contexte: 0, delai: 0 }],
       })),
-      FournisseurTester: vi.fn(async () => ({ fournisseur: 'freeai', etat: 'pret', message: 'ok', modele: 'auto/chat:free', duree_ms: 42 })),
+      FournisseurTester: vi.fn(async () => ({ fournisseur: 'openrouter', etat: 'pret', message: 'ok', modele: 'auto/chat:free', duree_ms: 42 })),
       FournisseurCleEnregistrer: vi.fn(async () => ({ enregistree: true, indice: '••••abcd' })),
       FournisseurCleSupprimer: vi.fn(async () => ({ enregistree: false })),
     }
     vi.stubGlobal('window', { go: { main: { App: go } }, runtime })
     const etat = await app.FournisseursEtat()
-    expect(etat.fournisseurs[0]?.modeles).toEqual(['auto/chat:free', ''])
+    expect(etat.fournisseurs[0]?.modeles).toEqual(['auto/chat:free'])
     expect(etat.fournisseurs[0]?.indice_cle).toBe('')
-    const test = await app.FournisseurTester('freeai')
+    const test = await app.FournisseurTester('openrouter')
     expect(test.catalogue).toEqual([])
     expect(test.duree_ms).toBe(42)
-    await expect(app.FournisseurCleEnregistrer('freeai', 'cle-factice', 'www.freeai.com')).resolves.toEqual({
+    await expect(app.FournisseurCleEnregistrer('openrouter', 'cle-factice', 'openrouter.ai')).resolves.toEqual({
       enregistree: true, indice: '••••abcd', erreur: undefined,
     })
-    await expect(app.FournisseurCleSupprimer('freeai')).resolves.toEqual({
+    await expect(app.FournisseurCleSupprimer('openrouter')).resolves.toEqual({
       enregistree: false, erreur: undefined,
     })
   })

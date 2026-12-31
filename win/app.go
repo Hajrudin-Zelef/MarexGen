@@ -786,7 +786,7 @@ func (a *App) reessayerAvec(cmd map[string]any, avant func()) map[string]any {
 func (a *App) Authentifier(motDePasse string) Reponse {
 	// Lot 19-1 : clés d'appli (fournisseurs + recherche) AVANT
 	// authenticate — un coffre neuf dont la clé est côté appli
-	// (freeai/freellmapi) ne peut construire son moteur que si le pont
+	// ne peut construire son moteur que si le pont
 	// les a déjà en RAM. Le mot de passe reste exigé par le pont : les
 	// clés seules ne déverrouillent rien. Renvoi après auth_ok ci-dessous
 	// conservé (idempotent).
@@ -998,6 +998,12 @@ func (a *App) ListerModeles() {
 // réponse pont:ok {modele}).
 func (a *App) ChoisirModele(index int) {
 	a.envoyer(map[string]any{"name": "set_model", "index": index})
+}
+
+// SessionReglages : instructions et longueur des réponses pour la discussion
+// ouverte seulement (réponse pont:ok {reglages_session}, valeurs validées).
+func (a *App) SessionReglages(reglages map[string]any) {
+	a.envoyer(map[string]any{"name": "session_reglages", "reglages": reglages})
 }
 
 // ListerCompetences demande la liste réelle des skills (commande skills_list,

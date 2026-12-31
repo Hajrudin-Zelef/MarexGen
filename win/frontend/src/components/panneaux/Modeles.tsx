@@ -23,6 +23,9 @@ export interface Modele {
   // locale (« Sur mon PC ») — optionnels, anciens payloads inchangés.
   fournisseur_id?: string
   local?: boolean
+  // Lot 19-33 : « fournisseur/identifiant » et niveaux de réflexion acceptés.
+  ref?: string
+  niveaux?: string[]
 }
 
 // PALETTE_PROVIDEURS : couleurs de distinction, fixes pour les fournisseurs

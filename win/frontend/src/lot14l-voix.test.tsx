@@ -337,7 +337,6 @@ describe('lot 14l : volet Voix', () => {
         surParametre={surParametre}
         modeles={null}
         competences={null}
-        surChoisirModele={vi.fn()}
         surBasculerSkill={vi.fn()}
         depenses={null}
         coffre={true}

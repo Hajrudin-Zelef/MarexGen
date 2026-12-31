@@ -1,7 +1,7 @@
 // Paramètres > API et Modèles (lot 15) : une carte par fournisseur,
 // « En ligne » puis « Sur mon PC ». L'état réel (clé, source, même URL)
 // vient du binding Go FournisseursEtat ; les réglages (actif, URL,
-// 2 modèles, contexte, délai) persistent via surParametre('fournisseurs').
+// modèles, contexte, délai) persistent via surParametre('fournisseurs').
 // La clé saisie part seulement vers le binding (DPAPI côté Go), n'est
 // jamais réaffichée : seul l'indice (4 derniers caractères au plus)
 // revient. Tester seulement au clic, jamais automatiquement.
@@ -11,18 +11,17 @@ import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { FournisseurEtat, ResultatTestFournisseur } from '../../wails'
 import {
-  FOURNISSEURS_DEFAUT, FOURNISSEURS_INFO, MODELES_OPENROUTER, hoteDe, libelleEtatFournisseur,
+  FOURNISSEURS_DEFAUT, FOURNISSEURS_INFO, hoteDe, libelleEtatFournisseur,
 } from '../../parametres'
 import { FOURNISSEURS_ACTIVATION, MOTEURS_RECHERCHE } from '../../activation'
 import type { FournisseurReglage, Parametres } from '../../parametres'
-import { grouper } from './Modeles'
 import type { Modele } from './Modeles'
+import ModelesDesAlias from './ModelesDesAlias'
 
 interface Brouillon {
   actif: boolean
   url: string
-  modele1: string
-  modele2: string
+  modeles: string[]
   contexte: number
   delai: number
 }
@@ -40,7 +39,7 @@ function reglageDe(parametres: Parametres, id: string): FournisseurReglage {
   return {
     actif: actuel.actif ?? base.actif,
     url: actuel.url ?? base.url,
-    modeles: [actuel.modeles?.[0] ?? '', actuel.modeles?.[1] ?? ''],
+    modeles: actuel.modeles ?? base.modeles,
     contexte: actuel.contexte ?? base.contexte,
     delai: actuel.delai ?? base.delai,
   }
@@ -76,12 +75,20 @@ function etatsDepuisReglages(parametres: Parametres): FournisseurEtat[] {
   }))
 }
 
+const MODELES_MAX = 12
+const deuxCases = (modeles: string[]): string[] =>
+  modeles.length >= 2 ? modeles : [...modeles, '', ''].slice(0, 2)
+// Une case vidée au-delà des deux premières disparaît à l'enregistrement.
+const propres = (modeles: string[]): string[] => {
+  const nets = modeles.map((m) => m.trim())
+  return [...nets.slice(0, 2), ...nets.slice(2).filter(Boolean)]
+}
+
 function brouillonDe(etat: FournisseurEtat): Brouillon {
   return {
     actif: etat.actif,
     url: etat.url ?? '',
-    modele1: etat.modeles?.[0] ?? '',
-    modele2: etat.modeles?.[1] ?? '',
+    modeles: deuxCases(etat.modeles ?? []),
     contexte: etat.contexte ?? 0,
     delai: etat.delai ?? 0,
   }
@@ -387,29 +394,22 @@ interface ParametresFournisseursProps {
   parametres: Parametres
   surParametre: (cle: string, valeur: unknown) => void
   modeles?: Modele[] | null
-  surChoisirModele?: (index: number) => void
 }
 
 type Onglet = 'modele' | 'cles' | 'pc' | 'autre'
 
 const ONGLETS: readonly { id: Onglet; nom: string }[] = [
-  { id: 'modele', nom: 'Modèle de SAM' },
+  { id: 'modele', nom: 'Mes modèles' },
   { id: 'cles', nom: 'Clés' },
   { id: 'pc', nom: 'Sur mon PC' },
   { id: 'autre', nom: 'Autre PC' },
 ]
 
-const estOpenRouter = (m: Modele): boolean =>
-  m.fournisseur_id ? m.fournisseur_id === 'openrouter' : m.fournisseur === 'OpenRouter'
-
 export default function ParametresFournisseurs({
-  parametres, surParametre, modeles = null, surChoisirModele,
+  parametres, surParametre, modeles = null,
 }: ParametresFournisseursProps) {
   const [onglet, setOnglet] = useState<Onglet>('modele')
   const [ouvertes, setOuvertes] = useState<Record<string, boolean>>({})
-  // Modèle OpenRouter demandé mais pas encore connu du pont : choisi dès
-  // que la liste relue après l'écriture le contient.
-  const [attendu, setAttendu] = useState<string | null>(null)
   const [etats, setEtats] = useState<FournisseurEtat[] | null>(null)
   const [brouillons, setBrouillons] = useState<Record<string, Brouillon>>({})
   const [cles, setCles] = useState<Record<string, string>>({})
@@ -451,14 +451,6 @@ export default function ParametresFournisseurs({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
-
-  useEffect(() => {
-    if (!attendu || !modeles) return
-    const index = modeles.findIndex((m) => estOpenRouter(m) && m.label === attendu)
-    if (index < 0) return
-    setAttendu(null) // oxlint-disable-line react/set-state-in-effect
-    if (!modeles[index]?.prioritaire) surChoisirModele?.(index)
-  }, [attendu, modeles, surChoisirModele])
 
   const message = (id: string, texte: string) =>
     setMessages((p) => ({ ...p, [id]: texte }))
@@ -502,7 +494,7 @@ export default function ParametresFournisseurs({
         [etat.id]: {
           actif: brouillon.actif,
           url,
-          modeles: [brouillon.modele1.trim(), brouillon.modele2.trim()],
+          modeles: propres(brouillon.modeles),
           contexte: brouillon.contexte,
           delai: brouillon.delai,
         } satisfies FournisseurReglage,
@@ -531,7 +523,7 @@ export default function ParametresFournisseurs({
                 ...f,
                 actif: brouillon.actif,
                 url,
-                modeles: [brouillon.modele1.trim(), brouillon.modele2.trim()] as [string, string],
+                modeles: propres(brouillon.modeles),
                 contexte: brouillon.contexte,
                 delai: brouillon.delai,
               }
@@ -542,35 +534,6 @@ export default function ParametresFournisseurs({
     } finally {
       occupe(etat.id, false)
     }
-  }
-
-  // « Utiliser » un modèle OpenRouter : déjà configuré → choisi tout de
-  // suite ; sinon il prend la place du modèle 2 (le modèle 1 reste en
-  // secours) et il est choisi au retour de la liste.
-  function utiliserOpenRouter(id: string) {
-    const index = (modeles ?? []).findIndex((m) => estOpenRouter(m) && m.label === id)
-    if (index >= 0) {
-      setAttendu(null)
-      surChoisirModele?.(index)
-      return
-    }
-    const etat = (etats ?? []).find((f) => f.id === 'openrouter')
-    if (!etat) return
-    const paire: [string, string] = [etat.modeles?.[0] ?? '', id]
-    setAttendu(id)
-    setEtats((p) => (p ?? []).map((f) => (f.id === etat.id ? { ...f, modeles: paire } : f)))
-    majBrouillon(etat.id, { modele2: id })
-    surParametre('fournisseurs', {
-      ...FOURNISSEURS_DEFAUT,
-      ...(parametres.fournisseurs ?? {}),
-      [etat.id]: {
-        actif: etat.actif,
-        url: etat.url ?? '',
-        modeles: paire,
-        contexte: etat.contexte ?? 0,
-        delai: etat.delai ?? 0,
-      } satisfies FournisseurReglage,
-    })
   }
 
   async function tester(etat: FournisseurEtat) {
@@ -611,7 +574,7 @@ export default function ParametresFournisseurs({
   const optionsDocuments = FOURNISSEURS_INFO.flatMap((info) => {
     const brouillon = brouillons[info.id]
     const modeles = brouillon
-      ? [brouillon.modele1.trim(), brouillon.modele2.trim()]
+      ? propres(brouillon.modeles)
       : reglageDe(parametres, info.id).modeles
     return modeles
       .filter((m) => m !== '')
@@ -624,8 +587,7 @@ export default function ParametresFournisseurs({
   const carte = (etat: FournisseurEtat) => {
     const brouillon = brouillons[etat.id] ?? brouillonDe(etat)
     const catalogue = catalogues[etat.id] ?? []
-    const suggestions =
-      catalogue.length > 0 ? catalogue : etat.id === 'openrouter' ? MODELES_OPENROUTER.map((m) => m.id) : []
+    const suggestions = catalogue
     const ouverte = ouvertes[etat.id] === true
     const resume = (etat.modeles ?? []).filter((m) => m !== '').join(' · ')
     const resultat = resultats[etat.id]
@@ -633,8 +595,7 @@ export default function ParametresFournisseurs({
     const modifie =
       brouillon.actif !== etat.actif ||
       brouillon.url.trim() !== (etat.url ?? '') ||
-      brouillon.modele1.trim() !== (etat.modeles?.[0] ?? '') ||
-      brouillon.modele2.trim() !== (etat.modeles?.[1] ?? '')
+      propres(brouillon.modeles).join('\n') !== deuxCases(etat.modeles ?? []).join('\n')
     const memeUrlLocale =
       brouillon.actif &&
       brouillon.url.trim() !== '' &&
@@ -709,22 +670,34 @@ export default function ParametresFournisseurs({
                 </button>
               )}
             </div>
-            {([1, 2] as const).map((rang) => (
-              <div className="parametres-champ" key={rang}>
-                <label className="parametres-label" htmlFor={`fourn-modele${rang}-${etat.id}`}>
-                  Modèle {rang}
+            {brouillon.modeles.map((modele, i) => (
+              <div className="parametres-champ" key={i}>
+                <label className="parametres-label" htmlFor={`fourn-modele${i + 1}-${etat.id}`}>
+                  Modèle {i + 1}
                 </label>
                 <input
-                  id={`fourn-modele${rang}-${etat.id}`}
-                  aria-label={`Modèle ${rang} de ${etat.nom}`}
+                  id={`fourn-modele${i + 1}-${etat.id}`}
+                  aria-label={`Modèle ${i + 1} de ${etat.nom}`}
                   list={suggestions.length > 0 ? `fourn-catalogue-${etat.id}` : undefined}
-                  value={rang === 1 ? brouillon.modele1 : brouillon.modele2}
+                  value={modele}
                   onChange={(e) =>
-                    majBrouillon(etat.id, rang === 1 ? { modele1: e.target.value } : { modele2: e.target.value })
+                    majBrouillon(etat.id, {
+                      modeles: brouillon.modeles.map((m, n) => (n === i ? e.target.value : m)),
+                    })
                   }
                 />
               </div>
             ))}
+            {brouillon.modeles.length < MODELES_MAX && (
+              <button
+                type="button"
+                className="bouton-panneau"
+                aria-label={`Ajouter un modèle à ${etat.nom}`}
+                onClick={() => majBrouillon(etat.id, { modeles: [...brouillon.modeles, ''] })}
+              >
+                Ajouter un modèle
+              </button>
+            )}
             {suggestions.length > 0 && (
               <datalist id={`fourn-catalogue-${etat.id}`}>
                 {suggestions.map((m) => (
@@ -826,37 +799,6 @@ export default function ParametresFournisseurs({
     )
   }
 
-  const actif = (modeles ?? []).find((m) => m.prioritaire)
-  const cleOpenRouter = (modeles ?? []).some(estOpenRouter)
-  const lignesOpenRouter = [
-    ...MODELES_OPENROUTER,
-    ...(modeles ?? [])
-      .filter((m) => estOpenRouter(m) && !MODELES_OPENROUTER.some((o) => o.id === m.label))
-      .map((m) => ({ id: m.label, nom: m.label })),
-  ]
-
-  const ligne = (cle: string, nom: string, detail: string, utilise: boolean, choisir: () => void, bloque = false) => (
-    <li key={cle} className={utilise ? 'utilise' : undefined}>
-      <span className="modele-noms">
-        <span className="modele-nom">{nom}</span>
-        {detail && <span className="modele-detail">{detail}</span>}
-      </span>
-      {utilise ? (
-        <span className="modele-utilise">Utilisé</span>
-      ) : (
-        <button
-          type="button"
-          className="bouton-choisir-modele"
-          aria-label={`Choisir ${nom}`}
-          disabled={bloque}
-          onClick={choisir}
-        >
-          Utiliser
-        </button>
-      )}
-    </li>
-  )
-
   return (
     <>
       <div className="parametres-segments fournisseur-onglets" role="group" aria-label="Parties de la page">
@@ -869,55 +811,7 @@ export default function ParametresFournisseurs({
 
       {onglet === 'modele' && (
         <>
-          {!modeles ? (
-            <p className="panneau-vide">Chargement des modèles…</p>
-          ) : (
-            <>
-              <p className="parametres-note" role="status">
-                {attendu
-                  ? `Changement vers ${attendu}…`
-                  : actif
-                    ? `SAM utilise en ce moment : ${actif.label}`
-                    : 'Aucun modèle prêt : ajoute une clé dans l’onglet « Clés ».'}
-              </p>
-              <h4>OpenRouter</h4>
-              {!cleOpenRouter && (
-                <p className="parametres-note">
-                  Pour utiliser ces modèles, active OpenRouter et mets sa clé dans l’onglet « Clés ».
-                </p>
-              )}
-              <ul className="modeles-liste">
-                {lignesOpenRouter.map((m) =>
-                  ligne(
-                    m.id,
-                    m.nom,
-                    m.id === m.nom ? '' : m.id,
-                    actif !== undefined && estOpenRouter(actif) && actif.label === m.id,
-                    () => utiliserOpenRouter(m.id),
-                    !cleOpenRouter || attendu === m.id,
-                  ),
-                )}
-              </ul>
-              {grouper(modeles)
-                .filter((g) => !g.entrees.some(({ modele }) => estOpenRouter(modele)))
-                .map((g) => (
-                  <section key={g.nom}>
-                    <h4>
-                      {g.nom}
-                      {g.local ? ' (sur mon PC)' : ''}
-                    </h4>
-                    <ul className="modeles-liste">
-                      {g.entrees.map(({ index, modele }) =>
-                        ligne(`${modele.label}-${index}`, modele.label, '', modele.prioritaire, () => {
-                          setAttendu(null)
-                          surChoisirModele?.(index)
-                        }),
-                      )}
-                    </ul>
-                  </section>
-                ))}
-            </>
-          )}
+          <ModelesDesAlias parametres={parametres} modeles={modeles} surParametre={surParametre} />
       <div className="parametres-champ">
         <span className="parametres-label">Si le modèle choisi échoue</span>
         <div className="parametres-segments" role="group" aria-label="Si le modèle choisi échoue">
@@ -972,8 +866,8 @@ export default function ParametresFournisseurs({
           <>
             <h4>En ligne</h4>
             <p className="parametres-note">
-              Une clé par fournisseur, jamais affichée en entier. Deux modèles chacun : ce sont eux
-              que tu retrouves dans le chat.
+              Une clé par fournisseur, jamais affichée en entier. Ses modèles se choisissent ensuite
+              avec la clé à molette, à côté du message.
             </p>
             {etats.filter((f) => f.groupe === 'ligne').map(carte)}
           </>

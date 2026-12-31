@@ -207,6 +207,10 @@ def config_test(serveur, actifs, modeles=None):
     for fid in bf.FOURNISSEURS:
         config[fid]["actif"] = fid in actifs
         config[fid]["url"] = serveur.url if fid == "deepseek" else serveur.url + "/v1"
+    # Paire fixe : ces tests portent sur le relais, pas sur le catalogue.
+    config["openrouter"]["modeles"] = [
+        "~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
+    config["opencode"]["modeles"] = ["mimo-v2.6-flash", "glm-5.3-flash"]
     for fid, liste in (modeles or {}).items():
         config[fid]["modeles"] = liste
     return config
@@ -252,14 +256,12 @@ def test_defauts_fournisseurs_conformes_au_brief():
         "modeles": ["deepseek-flash", "deepseek-v4-pro"],
         "contexte": 0, "delai": 0}
     assert config["openrouter"]["url"] == "https://openrouter.ai/api/v1"
-    assert config["openrouter"]["modeles"] == [
-        "~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
+    assert len(config["openrouter"]["modeles"]) == 8
+    assert config["openrouter"]["modeles"][0] == "deepseek/deepseek-v4.1-flash-1214"
+    assert not {"freeai", "freellmapi"} & set(config)      # retirés, lot 19-33
     assert config["opencode"]["url"] == "https://opencode.ai/zen/go/v1"
-    assert config["opencode"]["modeles"] == ["mimo-v2.6-flash", "glm-5.3-flash"]
-    assert config["freeai"]["url"] == "https://www.freeai.com/api/v1"
-    assert config["freeai"]["modeles"] == ["auto/chat:free", "auto/coding:free"]
-    assert config["freellmapi"]["url"] == "https://nevallm.neva-ci.pro/v1"
-    assert config["freellmapi"]["modeles"] == ["auto", ""]
+    assert config["opencode"]["modeles"] == [
+        "deepseek-v4.1-flash", "hy4-flash", "mimo-v2.6-flash", "minimax-m3"]
     for fid, url, modeles in (
             ("llamacpp", "http://127.0.0.1:8080/v1", ["", ""]),
             ("ollama", "http://127.0.0.1:11434/v1", ["llama3.2:3b", ""]),
@@ -276,9 +278,9 @@ def test_validation_bornes_et_url_nettoyee():
         "modele_documents": "  " + "x" * 300,
         "fournisseurs": {
             "ollama": {"actif": True, "url": "http://127.0.0.1:11434/chat/completions/",
-                       "modeles": ["llama3.2:3b", "qwen", "troisieme"],
+                       "modeles": ["llama3.2:3b", "", "", "troisieme"],
                        "contexte": 10, "delai": 99999},
-            "freeai": {"actif": "oui", "url": "http://exemple-public.com/api",
+            "opencode": {"actif": "oui", "url": "http://exemple-public.com/api",
                        "modeles": "pas-une-liste", "contexte": -5, "delai": "x"},
             "inconnu": {"actif": True},
         },
@@ -287,23 +289,23 @@ def test_validation_bornes_et_url_nettoyee():
     assert len(valeurs["modele_documents"]) == 200
     ollama = valeurs["fournisseurs"]["ollama"]
     assert ollama["url"] == "http://127.0.0.1:11434/v1"   # /v1 ajouté, suffixe retiré
-    assert ollama["modeles"] == ["llama3.2:3b", "qwen"]   # exactement 2
+    assert ollama["modeles"] == ["llama3.2:3b", "", "troisieme"]  # 2 cases, puis sans vide
     assert ollama["contexte"] == 1024                      # borne basse
     assert ollama["delai"] == 3600                         # borne haute
-    freeai = valeurs["fournisseurs"]["freeai"]
-    assert freeai["actif"] is True                         # défaut en ligne
-    assert freeai["url"] == "https://www.freeai.com/api/v1"  # http public refusé → défaut
-    assert freeai["modeles"] == ["auto/chat:free", "auto/coding:free"]
+    opencode = valeurs["fournisseurs"]["opencode"]
+    assert opencode["actif"] is True                         # défaut en ligne
+    assert opencode["url"] == "https://opencode.ai/zen/go/v1"  # http public refusé → défaut
+    assert opencode["modeles"] == bf.fournisseurs_defaut()["opencode"]["modeles"]
     assert "inconnu" not in valeurs["fournisseurs"]
 
 
 def test_nettoyer_url_regles():
-    assert bf.nettoyer_url("https://nevallm.neva-ci.pro./v1", "freellmapi") == \
+    assert bf.nettoyer_url("https://nevallm.neva-ci.pro./v1", "strata") == \
         "https://nevallm.neva-ci.pro/v1"                   # hôte sans point final
     assert bf.nettoyer_url("http://192.168.1.20:11434", "ollama") == \
         "http://192.168.1.20:11434/v1"                     # réseau privé : http permis
     assert bf.nettoyer_url("http://exemple.com/v1", "ollama") == ""
-    assert bf.nettoyer_url("https://user:pass@exemple.com/v1", "freeai") == ""
+    assert bf.nettoyer_url("https://user:pass@exemple.com/v1", "opencode") == ""
     assert bf.nettoyer_url("https://api.deepseek.com/", "deepseek") == \
         "https://api.deepseek.com"                         # base historique sans /v1
     assert bf.nettoyer_url("ftp://127.0.0.1/v1", "ollama") == ""
@@ -313,18 +315,19 @@ def test_nettoyer_url_regles():
 def test_slots_ordre_cles_et_prefixes():
     config = bf.fournisseurs_defaut()
     config["ollama"]["actif"] = True
-    slots, _config, migre = bf.construire_slots(
+    config["openrouter"]["modeles"] = ["tencent/hy4", "qwen/qwen3.8-flash"]
+    config["opencode"]["modeles"] = ["hy4-flash", "minimax-m3"]
+    slots, _config = bf.construire_slots(
         config,
         cles_coffre={"deepseek": "cle-coffre-ds", "openrouter": "cle-coffre-or"},
-        cles_appli={"deepseek": "cle-appli-ds", "freeai": "cle-appli-free"})
-    assert not migre
+        cles_appli={"deepseek": "cle-appli-ds", "opencode": "cle-appli-free"})
     assert [(s.fournisseur_id, s.label) for s in slots] == [
         ("deepseek", "deepseek-flash"), ("deepseek", "deepseek-v4-pro"),
-        ("openrouter", "~deepseek/deepseek-flash-latest"),
-        ("openrouter", "z-ai/glm-5.3-flash"),
-        ("freeai", "auto/chat:free"), ("freeai", "auto/coding:free"),
+        ("openrouter", "tencent/hy4"),
+        ("openrouter", "qwen/qwen3.8-flash"),
+        ("opencode", "hy4-flash"), ("opencode", "minimax-m3"),
         ("ollama", "llama3.2:3b"),
-    ]  # opencode/freellmapi sans clé : absents ; locales éteintes : absentes
+    ]  # locales éteintes : absentes
     par_id = {}
     for s in slots:
         par_id.setdefault(s.fournisseur_id, s)
@@ -332,51 +335,34 @@ def test_slots_ordre_cles_et_prefixes():
     assert par_id["deepseek"].litellm_model == "deepseek/deepseek-flash"
     assert par_id["deepseek"].api_base == "https://api.deepseek.com"
     assert par_id["openrouter"].litellm_model == \
-        "openrouter/~deepseek/deepseek-flash-latest"
+        "openrouter/tencent/hy4"
     assert par_id["openrouter"].api_base is None            # URL par défaut
-    assert par_id["freeai"].litellm_model == "openai/auto/chat:free"
-    assert par_id["freeai"].api_base == "https://www.freeai.com/api/v1"
+    assert par_id["opencode"].litellm_model == "openai/hy4-flash"
+    assert par_id["opencode"].api_base == "https://opencode.ai/zen/go/v1"
     ollama = par_id["ollama"]
     assert ollama.local is True and ollama.api_key == "locale"  # factice
     assert ollama.litellm_model == "openai/llama3.2:3b"
     assert ollama.fenetre == 8192 and ollama.delai_regle == 180
 
 
-def test_slots_openrouter_url_modifiee_et_cle_coffre_ignoree_pour_freeai():
+def test_slots_openrouter_url_modifiee_et_cle_coffre_ignoree():
     config = bf.fournisseurs_defaut()
     config["openrouter"]["url"] = "https://proxy.exemple.fr/v1"
-    slots, _c, _m = bf.construire_slots(
-        config, cles_coffre={"openrouter": "k-or", "freeai": "k-interdite"},
+    slots, _c = bf.construire_slots(
+        config, cles_coffre={"openrouter": "k-or"},
         cles_appli={})
     assert slots == []          # la clé du coffre ne suit jamais une autre adresse
-    slots, _c, _m = bf.construire_slots(
+    slots, _c = bf.construire_slots(
         config, cles_coffre={"openrouter": "k-or"},
         cles_appli={"openrouter": bf.CleLiee("k-proxy", "proxy.exemple.fr")})
     assert {s.api_key for s in slots} == {"k-proxy"}
     assert slots[0].api_base == "https://proxy.exemple.fr/v1"
 
 
-def test_migration_modele_prioritaire_sans_perte():
-    config = bf.fournisseurs_defaut()
-    slots, effective, migre = bf.construire_slots(
-        config, {"openrouter": "k"}, {}, modele_prioritaire="qwen/qwen3.7-flash")
-    assert migre
-    assert effective["openrouter"]["modeles"] == [
-        "~deepseek/deepseek-flash-latest", "qwen/qwen3.7-flash"]
-    assert "qwen/qwen3.7-flash" in [s.label for s in slots]
-    # Déjà configuré : rien ne bouge. Inconnu : rien ne bouge.
-    _s, _e, migre2 = bf.construire_slots(
-        config, {"openrouter": "k"}, {}, modele_prioritaire="z-ai/glm-5.3-flash")
-    assert not migre2
-    _s, _e, migre3 = bf.construire_slots(
-        config, {"openrouter": "k"}, {}, modele_prioritaire="modele-disparu")
-    assert not migre3
-
-
 # ── Chaîne : relais, arrêt, locales ──────────────────────────────────────────
 def test_chaine_locale_non_choisie_jamais_dans_le_relais(serveur):
     config = config_test(serveur, {"deepseek", "ollama"})
-    slots, _c, _m = bf.construire_slots(config, {}, {"deepseek": "k"})
+    slots, _c = bf.construire_slots(config, {}, {"deepseek": "k"})
     emis = []
     etat = etat_test(slots, emis)
     assert [s.fournisseur_id for s in etat.chaine()] == ["deepseek", "deepseek"]
@@ -386,7 +372,7 @@ def test_chaine_locale_non_choisie_jamais_dans_le_relais(serveur):
 
 def test_chaine_mode_arret_tete_seule(serveur):
     config = config_test(serveur, {"deepseek", "opencode"})
-    slots, _c, _m = bf.construire_slots(config, {}, {"deepseek": "k", "opencode": "k"})
+    slots, _c = bf.construire_slots(config, {}, {"deepseek": "k", "opencode": "k"})
     etat = etat_test(slots, [], relais_mode="arret")
     assert [s.label for s in etat.chaine()] == ["deepseek-flash"]
 
@@ -400,7 +386,7 @@ def test_chaine_mode_arret_tete_seule(serveur):
 def test_relais_apres_echec_message_et_vrai_nom(serveur, pont_patche, code, raison):
     serveur.statuts_modele["glm-5.3-flash"] = code
     config = config_test(serveur, {"deepseek", "opencode"})
-    slots, _c, _m = bf.construire_slots(
+    slots, _c = bf.construire_slots(
         config, {}, {"deepseek": CLE_FAUSSE, "opencode": CLE_FAUSSE})
     mettre_en_tete(slots, "glm-5.3-flash")
     emis = pont_patche
@@ -424,7 +410,7 @@ def test_relais_apres_delai_depasse(serveur, pont_patche, monkeypatch):
     monkeypatch.setattr(agent_chat, "DELAI_PREMIER_TOKEN", 0.3)
     serveur.delais_modele["glm-5.3-flash"] = 2.0
     config = config_test(serveur, {"deepseek", "opencode"})
-    slots, _c, _m = bf.construire_slots(
+    slots, _c = bf.construire_slots(
         config, {}, {"deepseek": "k", "opencode": "k"})
     mettre_en_tete(slots, "glm-5.3-flash")
     etat = etat_test(slots, pont_patche)
@@ -435,7 +421,7 @@ def test_relais_apres_delai_depasse(serveur, pont_patche, monkeypatch):
 
 def test_tete_en_pause_relais_annonce(serveur, pont_patche):
     config = config_test(serveur, {"deepseek", "opencode"})
-    slots, _c, _m = bf.construire_slots(
+    slots, _c = bf.construire_slots(
         config, {}, {"deepseek": "k", "opencode": "k"})
     tete = mettre_en_tete(slots, "glm-5.3-flash")
     tete.pause_jusqua = time.time() + 60
@@ -451,7 +437,7 @@ def test_tete_en_pause_relais_annonce(serveur, pont_patche):
 def test_mode_arret_aucun_autre_modele_appele(serveur, pont_patche):
     serveur.statuts_modele["glm-5.3-flash"] = 429
     config = config_test(serveur, {"deepseek", "opencode"})
-    slots, _c, _m = bf.construire_slots(
+    slots, _c = bf.construire_slots(
         config, {}, {"deepseek": "k", "opencode": "k"})
     mettre_en_tete(slots, "glm-5.3-flash")
     etat = etat_test(slots, pont_patche, relais_mode="arret")
@@ -467,15 +453,15 @@ def test_mode_arret_aucun_autre_modele_appele(serveur, pont_patche):
 
 # ── Test brief 3 : identifiants intacts, flux et sans flux, vrai modèle ──────
 def test_identifiants_intacts_flux_et_sans_flux(serveur, pont_patche, monkeypatch):
-    config = config_test(serveur, {"freeai", "ollama", "freellmapi"})
-    slots, _c, _m = bf.construire_slots(
-        config, {}, {"freeai": CLE_FAUSSE, "freellmapi": CLE_FAUSSE})
+    config = config_test(serveur, {"opencode", "ollama", "strata"})
+    slots, _c = bf.construire_slots(
+        config, {}, {"opencode": CLE_FAUSSE, "strata": CLE_FAUSSE})
     emis = pont_patche
-    # auto/chat:free en flux
-    mettre_en_tete(slots, "auto/chat:free")
+    # en ligne, en flux
+    mettre_en_tete(slots, "glm-5.3-flash")
     etat = etat_test(slots, emis)
     assert appeler(etat) == "Bonjour !"
-    assert serveur.appels_chat()[-1]["modele"] == "auto/chat:free"
+    assert serveur.appels_chat()[-1]["modele"] == "glm-5.3-flash"
     assert serveur.appels_chat()[-1]["auth"] == "Bearer " + CLE_FAUSSE
     # llama3.2:3b en flux (locale choisie)
     mettre_en_tete(slots, "llama3.2:3b")
@@ -485,23 +471,23 @@ def test_identifiants_intacts_flux_et_sans_flux(serveur, pont_patche, monkeypatc
     assert serveur.appels_chat()[-1]["auth"] == "Bearer locale"  # factice
     # Sans flux via le faux litellm (même chemin parametres_slot)
     import litellm
-    slot = mettre_en_tete(slots, "auto")
+    slot = mettre_en_tete(slots, "strata")
     params = agent_chat.parametres_slot(slot)
     reponse = litellm.completion(
         messages=[{"role": "user", "content": "ok"}], stream=False, **params)
-    assert serveur.appels_chat()[-1]["modele"] == "auto"
+    assert serveur.appels_chat()[-1]["modele"] == "strata"
     assert reponse["choices"][0]["message"]["content"] == "ok"
 
 
 def test_vrai_modele_auto_champ_model_et_en_tete(serveur, pont_patche):
-    config = config_test(serveur, {"freellmapi"})
-    slots, _c, _m = bf.construire_slots(config, {}, {"freellmapi": "k"})
+    config = config_test(serveur, {"strata"})
+    slots, _c = bf.construire_slots(config, {}, {"strata": "k"})
     # Champ model de la réponse
     serveur.modele_reel = "qwen/qwen3.7-flash"
     etat = etat_test(slots, pont_patche)
     appeler(etat)
     assert etat.modele_reel == "qwen/qwen3.7-flash"
-    assert etat.fournisseur_reel == "FreeLLMAPI"
+    assert etat.fournisseur_reel == "Strata"
     # En-tête x-routed-via (exposé par litellm en _hidden_params, simulé)
     serveur.modele_reel = ""
     serveur.route_via = "z-ai/glm-5.3-flash"
@@ -528,7 +514,7 @@ def test_locale_non_choisie_zero_appel_meme_si_tout_echoue(pont_patche):
             config[fid]["actif"] = fid in ("deepseek", "ollama")
         config["deepseek"]["url"] = serveur_ligne.url
         config["ollama"]["url"] = serveur_local.url + "/v1"
-        slots, _c, _m = bf.construire_slots(config, {}, {"deepseek": "k"})
+        slots, _c = bf.construire_slots(config, {}, {"deepseek": "k"})
         etat = etat_test(slots, pont_patche)
         with pytest.raises(agent_chat.AucunModele):
             appeler(etat)
@@ -546,7 +532,7 @@ def test_locale_choisie_eteinte_message_clair(pont_patche):
     for fid in bf.FOURNISSEURS:
         config[fid]["actif"] = fid == "ollama"
     config["ollama"]["url"] = "http://127.0.0.1:9/v1"   # port fermé
-    slots, _c, _m = bf.construire_slots(config, {}, {})
+    slots, _c = bf.construire_slots(config, {}, {})
     etat = etat_test(slots, pont_patche)
     with pytest.raises(agent_chat.AucunModele):
         appeler(etat)
@@ -559,7 +545,7 @@ def test_locale_choisie_eteinte_message_clair(pont_patche):
 def test_locale_contexte_trop_petit_refus_avant_envoi(serveur, pont_patche):
     config = config_test(serveur, {"ollama"})
     config["ollama"]["contexte"] = 1024
-    slots, _c, _m = bf.construire_slots(config, {}, {})
+    slots, _c = bf.construire_slots(config, {}, {})
     etat = etat_test(slots, pont_patche)
     messages = [{"role": "system", "content": "consigne " * 4000},
                 {"role": "user", "content": "bonjour"}]
@@ -572,7 +558,7 @@ def test_locale_contexte_trop_petit_refus_avant_envoi(serveur, pont_patche):
 
 def test_parametres_slot_delai_local(serveur, pont_patche):
     config = config_test(serveur, {"ollama", "opencode"})
-    slots, _c, _m = bf.construire_slots(config, {}, {"opencode": "k"})
+    slots, _c = bf.construire_slots(config, {}, {"opencode": "k"})
     par_label = {s.label: s for s in slots}
     params = agent_chat.parametres_slot(par_label["llama3.2:3b"])
     assert params["timeout"] == 180
@@ -653,7 +639,7 @@ def test_tester_locale_lente_et_delai(serveur):
 
 def test_tester_en_ligne_sans_cle_aucun_appel(serveur):
     resultat = bf.tester_fournisseur(
-        "freeai", entree_test(serveur, "freeai", ("auto/chat:free", "")), "")
+        "opencode", entree_test(serveur, "opencode", ("auto/chat:free", "")), "")
     assert resultat["etat"] == "Clé absente"
     assert serveur.requetes == []
 
@@ -674,12 +660,12 @@ def test_tester_redirection_autre_hote_cle_non_envoyee(serveur):
 def test_tester_vrai_modele_auto(serveur):
     serveur.modele_reel = "deepseek/deepseek-flash-latest"
     resultat = bf.tester_fournisseur(
-        "freellmapi", entree_test(serveur, "freellmapi", ("auto", "")), CLE_FAUSSE)
+        "strata", entree_test(serveur, "strata", ("auto", "")), CLE_FAUSSE)
     assert resultat["modele"] == "deepseek/deepseek-flash-latest"
     serveur.modele_reel = ""
     serveur.route_via = "z-ai/glm-5.3-flash"
     resultat = bf.tester_fournisseur(
-        "freellmapi", entree_test(serveur, "freellmapi", ("auto", "")), CLE_FAUSSE)
+        "strata", entree_test(serveur, "strata", ("auto", "")), CLE_FAUSSE)
     assert resultat["modele"] == "z-ai/glm-5.3-flash"
 
 
@@ -691,7 +677,7 @@ def test_etat_fournisseurs_payload_complet():
     etats = bf.etat_fournisseurs(
         config,
         cles_coffre={"deepseek": "cle-coffre-1234"},
-        cles_appli={"deepseek": "cle-appli-9876", "freeai": "cle-free-5555"},
+        cles_appli={"deepseek": "cle-appli-9876", "opencode": "cle-free-5555"},
         derniers_etats={"openrouter": {"etat": "Limite atteinte",
                                        "message": "quota"}})
     par_id = {e["id"]: e for e in etats}
@@ -700,9 +686,7 @@ def test_etat_fournisseurs_payload_complet():
     assert ds["etat"] == "Prêt" and ds["source_cle"] == "appli"
     assert ds["indice_cle"] == "9876" and len(ds["indice_cle"]) <= 4
     assert par_id["openrouter"]["etat"] == "Clé absente"   # sans clé d'abord
-    assert par_id["opencode"]["etat"] == "Clé absente"
-    assert par_id["freeai"]["etat"] == "Prêt"
-    assert par_id["freellmapi"]["etat"] == "Clé absente"
+    assert par_id["opencode"]["etat"] == "Prêt"
     assert par_id["ollama"]["etat"] == "Éteint" and par_id["ollama"]["groupe"] == "pc"
     assert par_id["llamacpp"]["etat"] == "Prêt"
     assert par_id["llamacpp"]["meme_url"] is True
@@ -792,24 +776,24 @@ def test_pont_commandes_fournisseurs_et_reconstruction(tmp_path, serveur):
 
 
 def test_pont_settings_fournisseurs_hote_change_cle_oubliee(tmp_path, serveur):
-    config = config_test(serveur, {"deepseek", "freeai"})
+    config = config_test(serveur, {"deepseek", "opencode"})
     pont, emis = pont_direct(
         tmp_path, load_coffre=lambda mdp: {"deepseek_api_key": "k-ds"})
     pont.parametres["fournisseurs"] = config
     pont.traiter_commande({"name": "fournisseurs_cles", "id": 1,
-                           "cles": {"freeai": CLE_FAUSSE}})
+                           "cles": {"opencode": CLE_FAUSSE}})
     reponse_id(emis, 1)
     pont.traiter_commande({"name": "authenticate", "id": 2, "password": "x"})
     assert reponse_id(emis, 2)["name"] == "auth_ok"
-    assert "freeai" in [s.fournisseur_id for s in pont.etat.slots]
+    assert "opencode" in [s.fournisseur_id for s in pont.etat.slots]
     nouvelle = json.loads(json.dumps(config))
-    nouvelle["freeai"]["url"] = "https://autre.exemple.fr/v1"
+    nouvelle["opencode"]["url"] = "https://autre.exemple.fr/v1"
     pont.traiter_commande({"name": "settings_set", "id": 3,
                            "cle": "fournisseurs", "valeur": nouvelle})
     reponse_id(emis, 3)
-    # Hôte changé : clé appli oubliée, slots freeai disparus.
-    assert "freeai" not in pont.cles_fournisseurs_appli
-    assert "freeai" not in [s.fournisseur_id for s in pont.etat.slots]
+    # Hôte changé : clé appli oubliée, slots opencode disparus.
+    assert "opencode" not in pont.cles_fournisseurs_appli
+    assert "opencode" not in [s.fournisseur_id for s in pont.etat.slots]
     # Mode arrêt via réglage : appliqué à l'état vivant.
     pont.traiter_commande({"name": "settings_set", "id": 4,
                            "cle": "relais_modele", "valeur": "arret"})
@@ -821,11 +805,11 @@ def test_pont_settings_fournisseurs_hote_change_cle_oubliee(tmp_path, serveur):
 
 
 def test_pont_meta_tour_fournisseur_et_modele_reel(tmp_path, serveur, pont_patche):
-    config = config_test(serveur, {"freellmapi"})
+    config = config_test(serveur, {"strata"})
     pont, emis = pont_direct(
         tmp_path, load_coffre=lambda mdp: {"deepseek_api_key": "k"})
     pont.parametres["fournisseurs"] = config
-    pont.cles_fournisseurs_appli["freellmapi"] = "k-free"
+    pont.cles_fournisseurs_appli["strata"] = "k-free"
     pont.traiter_commande({"name": "authenticate", "id": 1, "password": "x"})
     assert reponse_id(emis, 1)["name"] == "auth_ok"
     serveur.modele_reel = "qwen/qwen3.7-flash"
@@ -833,22 +817,9 @@ def test_pont_meta_tour_fournisseur_et_modele_reel(tmp_path, serveur, pont_patch
     assert appeler(pont.etat) == "Bonjour !"
     pont.etat.utilises = [pont.etat.slots[0]]
     meta = pont.meta_tour(True)
-    assert meta["modele"] == "auto"                       # compat
+    assert meta["modele"] == "strata"
     assert meta["modele_reel"] == "qwen/qwen3.7-flash"
-    assert meta["fournisseur"] == "FreeLLMAPI"
-
-
-def test_pont_migration_prioritaire_persistee(tmp_path):
-    pont, emis = pont_direct(
-        tmp_path,
-        load_coffre=lambda mdp: {"openrouter_api_key": "k-or"})
-    pont.parametres["modele_prioritaire"] = "qwen/qwen3.7-flash"
-    pont.traiter_commande({"name": "authenticate", "id": 1, "password": "x"})
-    assert reponse_id(emis, 1)["name"] == "auth_ok"
-    assert pont.etat.slots[0].label == "qwen/qwen3.7-flash"   # sélection gardée
-    relu = Parametres(str(tmp_path / "app" / "parametres.json")).charger()
-    assert relu["fournisseurs"]["openrouter"]["modeles"][1] == "qwen/qwen3.7-flash"
-    assert relu["modele_prioritaire"] == "qwen/qwen3.7-flash"
+    assert meta["fournisseur"] == "Strata"
 
 
 def test_coffre_v1_v2_inchanges_octet_pour_octet(tmp_path, serveur, monkeypatch):
@@ -893,10 +864,11 @@ def test_contrat_front_vides_historiques_valeurs_effectives():
     assert config["deepseek"]["url"] == "https://api.deepseek.com"
     assert config["deepseek"]["modeles"] == ["deepseek-flash", "deepseek-v4-pro"]
     assert config["openrouter"]["url"] == "https://openrouter.ai/api/v1"
-    assert config["openrouter"]["modeles"] == [
-        "~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
+    assert len(config["openrouter"]["modeles"]) == 8
+    assert config["openrouter"]["modeles"][0] == "deepseek/deepseek-v4.1-flash-1214"
+    assert not {"freeai", "freellmapi"} & set(config)      # retirés, lot 19-33
     assert config["opencode"]["url"] == "https://opencode.ai/zen/go/v1"
-    assert config["opencode"]["modeles"] == ["mimo-v2.6-flash", "glm-5.3-flash"]
+    assert config["opencode"]["modeles"][:2] == ["deepseek-v4.1-flash", "hy4-flash"]
     etats = {e["id"]: e for e in bf.etat_fournisseurs(brut, {}, {})}
     assert etats["deepseek"]["url"] == "https://api.deepseek.com"
     assert etats["deepseek"]["modeles"] == ["deepseek-flash", "deepseek-v4-pro"]
@@ -924,17 +896,17 @@ def test_cle_appli_ne_suit_pas_un_autre_hote_apres_redemarrage(tmp_path):
     pont, emis = pont_direct(
         tmp_path, load_coffre=lambda mdp: {"deepseek_api_key": "k-ds"})
     config = bf.fournisseurs_defaut()
-    config["freeai"]["url"] = "https://autre.exemple.fr/v1"
+    config["opencode"]["url"] = "https://autre.exemple.fr/v1"
     pont.parametres["fournisseurs"] = config
     assert _auth(pont, emis) == "auth_ok"
     # Go renvoie la clé gardée sur disque, avec l'hôte de sa saisie.
     pont.traiter_commande({"name": "fournisseurs_cles", "id": 2, "cles": {
-        "freeai": {"cle": CLE_FAUSSE, "hote": "www.freeai.com"}}})
+        "opencode": {"cle": CLE_FAUSSE, "hote": "opencode.ai"}}})
     reponse_id(emis, 2)
-    assert "freeai" not in [s.fournisseur_id for s in pont.etat.slots]
+    assert "opencode" not in [s.fournisseur_id for s in pont.etat.slots]
     etats = {e["id"]: e for e in pont._fournisseurs_etat()}
-    assert etats["freeai"]["etat"] == "Clé absente"
-    assert "adresse a changé" in etats["freeai"]["message"]
+    assert etats["opencode"]["etat"] == "Clé absente"
+    assert "adresse a changé" in etats["opencode"]["message"]
 
 
 def test_cle_du_nouvel_hote_arrivee_avant_l_adresse_est_gardee(tmp_path):
@@ -942,46 +914,27 @@ def test_cle_du_nouvel_hote_arrivee_avant_l_adresse_est_gardee(tmp_path):
         tmp_path, load_coffre=lambda mdp: {"deepseek_api_key": "k-ds"})
     assert _auth(pont, emis) == "auth_ok"
     pont.traiter_commande({"name": "fournisseurs_cles", "id": 2, "cles": {
-        "freeai": {"cle": CLE_FAUSSE, "hote": "autre.exemple.fr"}}})
-    assert "freeai" not in [s.fournisseur_id for s in pont.etat.slots]
+        "opencode": {"cle": CLE_FAUSSE, "hote": "autre.exemple.fr"}}})
+    assert "opencode" not in [s.fournisseur_id for s in pont.etat.slots]
     config = bf.fournisseurs_defaut()
-    config["freeai"]["url"] = "https://autre.exemple.fr/v1"
+    config["opencode"]["url"] = "https://autre.exemple.fr/v1"
     pont.traiter_commande({"name": "settings_set", "id": 3,
                            "cle": "fournisseurs", "valeur": config})
     reponse_id(emis, 3)
-    assert "freeai" in [s.fournisseur_id for s in pont.etat.slots]
+    assert "opencode" in [s.fournisseur_id for s in pont.etat.slots]
 
 
 def test_connexion_possible_avec_les_seuls_nouveaux_fournisseurs(tmp_path):
     pont, emis = pont_direct(
         tmp_path, load_coffre=lambda mdp: {"deepseek_api_key": "k-ds"})
     config = bf.fournisseurs_defaut()
-    for fid in bf.CLES_COFFRE:
-        config[fid]["actif"] = False
+    config["deepseek"]["actif"] = config["openrouter"]["actif"] = False
     pont.parametres["fournisseurs"] = config
-    pont.parametres["modele_prioritaire"] = "auto/coding:free"
+    pont.parametres["modele_prioritaire"] = ""
     assert _auth(pont, emis) == "auth_ok" and pont.etat.slots == []
     pont.traiter_commande({"name": "fournisseurs_cles", "id": 2, "cles": {
-        "freeai": {"cle": CLE_FAUSSE, "hote": "www.freeai.com"}}})
-    assert pont.etat.slots[0].label == "auto/coding:free"
-
-
-def test_modele_prioritaire_garde_quand_sa_cle_arrive_apres_l_auth(tmp_path):
-    pont, emis = pont_direct(
-        tmp_path, load_coffre=lambda mdp: {"deepseek_api_key": "k-ds"})
-    pont.parametres["modele_prioritaire"] = "auto/chat:free"
-    assert _auth(pont, emis) == "auth_ok"
-    assert pont.etat.slots[0].fournisseur_id == "deepseek"
-    pont.traiter_commande({"name": "fournisseurs_cles", "id": 2, "cles": {
-        "freeai": {"cle": CLE_FAUSSE, "hote": "www.freeai.com"}}})
-    assert pont.etat.slots[0].label == "auto/chat:free"
-    # Écarté puis choisi à la main : il a de nouveau sa chance.
-    slot = pont.etat.slots[0]
-    slot.pause_jusqua = float("inf")
-    pont.etat.fournisseurs_off["FreeAI"] = "clé refusée"
-    assert pont.etat.chaine()[0] is not slot
-    pont.traiter_commande({"name": "set_model", "id": 3, "index": 0})
-    assert pont.etat.chaine()[0] is slot
+        "opencode": {"cle": CLE_FAUSSE, "hote": "opencode.ai"}}})
+    assert pont.etat.slots[0].label == "deepseek-v4.1-flash"   # secours d'Agent nano
 
 
 def test_mode_arret_modele_deja_ecarte_le_dit(tmp_path):
@@ -1010,7 +963,5 @@ def test_ancien_nom_deepseek_latest_corrige():
         "z-ai/glm-flash-latest", "deepseek/deepseek-flash-latest"]}}
     attendu = ["~z-ai/glm-flash-latest", "~deepseek/deepseek-flash-latest"]
     assert bf.valider_fournisseurs(config)["openrouter"]["modeles"] == attendu
-    slots, _, migre = bf.construire_slots(
-        config, {"openrouter": "x" * 20}, {}, "deepseek/deepseek-flash-latest")
+    slots, _ = bf.construire_slots(config, {"openrouter": "x" * 20}, {})
     assert [s.label for s in slots if s.fournisseur_id == "openrouter"] == attendu
-    assert not migre

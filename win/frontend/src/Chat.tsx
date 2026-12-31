@@ -29,7 +29,11 @@ import type { PartageInfo } from './parametres'
 import { etatInitial, scrollbackReducer } from './scrollback/reducteur'
 import { commandeMedia } from './commandeMedia'
 import { arreterTousMedias, piloterMedia } from './media'
-import { basculerRaisonnement, etatRaisonnement as etatRaisonnementBouton } from './raisonnement'
+import {
+  MEMOIRE_PLEINE, basculerReflexion, etatReflexion, lireMode, lireSamagent, modeleDeLAlias, nomAlias,
+  type ReglagesSession, type Samagent,
+} from './samagent'
+import ColonneReglages, { type ResultatCompactage } from './components/ColonneReglages'
 import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pauseVoix, reprendre as reprendreVoix, texteALire, aUnMediaAutomatique, LECTURE_DIRECTE, type EtatVoix } from './voix'
 import { viserPanne } from './gardien-cible'
 import { texteSansEtapes } from './components/Etapes'
@@ -90,7 +94,6 @@ import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect
 import PresenceBulle from './components/PresenceBulle'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
-import type { TailleContexte } from './components/BarreSaisie'
 import { ajouterFichiers, composerMessage, estCarteVoix, extraireBlocFichiers, extraireCartesFichier } from './pieces'
 import type { Collage, Fichier } from './pieces'
 import type { InfoFichier } from './wails'
@@ -433,7 +436,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setHistoriqueSections(historiqueSections.slice(0, -1))
   }, [historiqueSections])
   const [modeles, setModeles] = useState<Modele[] | null>(null)
-  const [modeleActif, setModeleActif] = useState<string | null>(null)
   const [memoire, setMemoire] = useState<string[]>([])
   // Lot 9 : tâches + propositions de l'agent (ajoutées seulement au clic).
   const [taches, setTaches] = useState<Tache[]>([])
@@ -519,7 +521,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const actionUtilisateur = useRef(false) // une action précède une réponse de lecture
   const lectureInitiale = useRef(true)    // ParametresLire pas encore résolu
   const ecritureParametres = useRef<Promise<unknown>>(Promise.resolve())
-  const [contexteTaille, setContexteTaille] = useState<TailleContexte | null>(null)
+  // Lot 19-33 : colonne de la clé à molette et réglages de cette discussion.
+  const [reglagesOuverts, setReglagesOuverts] = useState(false)
+  const [reglagesSession, setReglagesSession] = useState<ReglagesSession>({})
+  const [compactage, setCompactage] = useState<ResultatCompactage | 'en-cours' | null>(null)
+  const [numeroDiscussion, setNumeroDiscussion] = useState(0)
+  const [memoireVue, setMemoireVue] = useState(false) // « presque pleine » fermé
   const [fichiers, setFichiers] = useState<Fichier[]>([])
   // Lot 14j-1 : identifiants Go des fichiers déjà joints/vus, par chemin ; et
   // aperçu ouvert (état éphémère, jamais dans la session).
@@ -761,7 +768,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       .then(() => {
         // Le pont a refait sa liste de modèles sans l'annoncer : la relire,
         // sinon le sélecteur du chat garde les anciens.
-        if (cle === 'fournisseurs') app.ListerModeles()
+        if (cle === 'fournisseurs' || cle === 'samagent' || cle === 'mode_agent') app.ListerModeles()
       })
       .catch(() => undefined)
   }, [])
@@ -829,7 +836,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       if (Array.isArray(d.modeles)) {
         const liste = d.modeles as Modele[]
         setModeles(liste)
-        setModeleActif(liste.find((m) => m.prioritaire)?.label ?? null)
         return
       }
       if (d.utilise !== undefined) {
@@ -873,6 +879,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setLimiteClasseur('')
         setFicheClasseurDemandee(null)
         setSessionActive(d.session || null)
+        setReglagesSession({})
+        setCompactage(null)
+        setMemoireVue(false)
+        setNumeroDiscussion((n) => n + 1)
         // Pas encore enregistrée : la rouvrir après « Actualiser » échouerait.
         memoriserSession(null)
         void rafraichirSessions()
@@ -888,10 +898,16 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setCompetences(d.competences as Competence[])
         return
       }
+      if (d.reglages_session && typeof d.reglages_session === 'object') {
+        setReglagesSession(d.reglages_session as ReglagesSession)
+        return
+      }
       if (typeof d.total === 'number') {
+        const discussion = d.discussion as Depenses['discussion']
         setDepenses({
           total: Number(d.total),
           session: Number(d.session ?? 0),
+          ...(discussion ? { discussion } : {}),
         })
         return
       }
@@ -918,6 +934,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         return
       }
       if (d.compacte !== undefined) {
+        setCompactage({ fait: d.compacte === true, avant: Number(d.avant) || 0, apres: Number(d.apres) || 0 })
         app.ContexteInfo() // rafraîchit les compteurs du panneau ouvert
         return
       }
@@ -930,7 +947,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         return
       }
       if (typeof d.modele === 'string') {
-        setModeleActif(d.modele)
         app.ListerModeles() // les slots ont été réordonnés : liste à jour
       }
     },
@@ -966,6 +982,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     }
   }, [])
 
+  const fermerReglages = useCallback(() => {
+    setReglagesOuverts(false)
+    document.querySelector<HTMLElement>('[data-reglages]')?.focus()
+  }, [])
+
   // Lot 14l : Échap arrête la voix seulement si rien d'autre ne prend Échap
   // (menu slash/godmode, aperçu, panneau, volet, suppression, tour en cours).
   useEffect(() => {
@@ -977,12 +998,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         fermerColonneRaisonnement(true)
         return
       }
+      if (reglagesOuverts && panneau === null && !apercu && !autorisation) {
+        e.preventDefault()
+        fermerReglages()
+        return
+      }
       if (apercu || panneau !== null || autorisation || suppression || godmodeAttente || enTour) return
       arreterVoix()
     }
     window.addEventListener('keydown', auClavier)
     return () => window.removeEventListener('keydown', auClavier)
-  }, [apercu, panneau, autorisation, suppression, godmodeAttente, enTour, colonneRaisonnement, fermerColonneRaisonnement])
+  }, [apercu, panneau, autorisation, suppression, godmodeAttente, enTour, colonneRaisonnement, fermerColonneRaisonnement, reglagesOuverts, fermerReglages])
 
   useEffect(() => {
     if (colonneRaisonnement === null) return
@@ -1316,6 +1342,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
+        setCompactage((c) => (c === 'en-cours' ? null : c))
         // Les erreurs de TOUR n'ont pas d'id ; celles de COMMANDE (settings_set,
         // mémoire, compact…) en ont un et ne doivent pas débloquer la barre
         // pendant qu'un tour continue.
@@ -1419,6 +1446,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         arreterVoix()
         setLectureAuto(false)
         envoyer({ type: 'sessionChargee' })
+        setReglagesSession((d.reglages as ReglagesSession | undefined) ?? {})
+        setCompactage(null)
+        setMemoireVue(false)
+        setNumeroDiscussion((n) => n + 1)
         const brutReactions = d.reactions && typeof d.reactions === 'object'
           ? d.reactions as Record<string, unknown> : {}
         const propresReactions: Record<string, 1 | -1> = {}
@@ -2058,16 +2089,21 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setApercu({ fichier: f, images })
   }, [])
   // Lot 14l : lecture d'une réponse (bouton Écouter), réglages du moment.
-  const modeleActifObjet = modeleActif
-    ? (modeles?.find((m) => m.label === modeleActif && m.prioritaire) ??
-      modeles?.find((m) => m.label === modeleActif) ??
-      modeles?.find((m) => m.prioritaire) ?? null)
-    : (modeles?.find((m) => m.prioritaire) ?? null)
-  const etatRaisonnement = etatRaisonnementBouton(modeleActifObjet, parametres.raisonnement)
-  const basculerRaisonnementModele = useCallback(() => {
-    const suivant = basculerRaisonnement(modeleActifObjet, parametres.raisonnement)
-    if (suivant) changerParametre('raisonnement', suivant)
-  }, [modeleActifObjet, parametres.raisonnement, changerParametre])
+  const samagent = lireSamagent(parametres)
+  const modeSam = lireMode(parametres)
+  const aliasActif = samagent[modeSam].choix
+  const etatRaisonnement = etatReflexion(
+    samagent[modeSam][aliasActif], modeleDeLAlias(samagent[modeSam][aliasActif], modeles), modeSam)
+  const changerSamagent = useCallback(
+    (suivant: Samagent) => changerParametre('samagent', suivant), [changerParametre])
+  // Jauge et usage : relus à l'ouverture, à chaque fin de réponse et quand on
+  // change de discussion. Fermée, seulement si la personne compacte elle-même.
+  const memoireSuivie = reglagesOuverts || !samagent.avance.compact_auto
+  useEffect(() => {
+    if (enTour || !memoireSuivie) return
+    app.ContexteInfo()
+    if (reglagesOuverts) app.ListerDepenses()
+  }, [enTour, memoireSuivie, reglagesOuverts, numeroDiscussion, samagent.avance.contexte])
   const noterReponse = useCallback((id: string, valeur: number) => {
     if (!id || ![1, -1, 0].includes(valeur)) return
     const avant = reactionsRef.current[id] ?? 0
@@ -2173,10 +2209,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     app.RenommerSession(id, titre) // envoi sec : refresh via pont:ok {renomme} (Fix A revue)
   }, [])
 
-  const choisirModele = useCallback((index: number) => {
-    app.ChoisirModele(index)
-  }, [])
-
   const memoriser = useCallback((texte: string) => {
     app.Memoriser(texte)
   }, [])
@@ -2186,6 +2218,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
 
   const compacter = useCallback(() => {
+    setCompactage('en-cours')
     app.Compacter()
   }, [])
 
@@ -2864,7 +2897,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   return (
     <div
-      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}`}
+      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : reglagesOuverts ? ' avec-reglages' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}`}
       data-theme={parametres.theme}
       data-palette={parametres.palette}
       style={{
@@ -2897,7 +2930,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           }}
           surDemanderSuppression={demanderSuppression}
           surRenommerSession={renommerSession}
-          modeleActif={modeleActif}
+          modeleActif={nomAlias(aliasActif)}
           relance={relance}
           surDeconnexion={async () => {
             arreterVoix()
@@ -3351,6 +3384,27 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </div>
           </aside>
         )}
+        {reglagesOuverts && colonneRaisonnement === null && !pagePleine && (
+          <ColonneReglages
+            parametres={parametres}
+            samagent={samagent}
+            mode={modeSam}
+            modeles={modeles}
+            contexte={contexte}
+            enTour={enTour}
+            compactage={compactage}
+            session={reglagesSession}
+            usage={depenses?.discussion ?? null}
+            surSamagent={changerSamagent}
+            surSession={(suivant) => {
+              setReglagesSession(suivant)
+              app.SessionReglages(suivant)
+            }}
+            surCompacter={compacter}
+            surSecours={() => ouvrirSectionParametres('api')}
+            surFermer={fermerReglages}
+          />
+        )}
         {panneau === 'parametres' && (
           // Limite connue (revue) : pas de focus-trap ni de retour focus —
           // OK pour ce lot (modale utilitaire, pas de saisie critique).
@@ -3393,7 +3447,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 surParametre={changerParametre}
                 modeles={modeles}
                 competences={competences}
-                surChoisirModele={choisirModele}
                 surBasculerSkill={basculerSkill}
                 depenses={depenses}
                 coffre={coffre}
@@ -3526,6 +3579,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </button>
           </div>
         )}
+        {!samagent.avance.compact_auto && !memoireVue && !vide
+          && (contexte?.pourcentage ?? 0) >= MEMOIRE_PLEINE && (
+          <div className="bandeau-memoire" role="status">
+            <span>La mémoire de cette discussion est presque pleine. SAM va oublier le début.</span>
+            <span>
+              <button type="button" className="reglages-action" disabled={enTour || compactage === 'en-cours'} onClick={compacter}>
+                {compactage === 'en-cours' ? 'Compactage…' : 'Compacter maintenant'}
+              </button>{' '}
+              <button type="button" className="reglages-action" onClick={() => setMemoireVue(true)}>Plus tard</button>
+            </span>
+          </div>
+        )}
         <SaisieVivante saisie={saisie}>{(texte) => (
         <BarreSaisie
           enAccueil={vide}
@@ -3534,7 +3599,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           godmodeAttente={godmodeAttente}
           godmodeActif={godmodeActif}
           raisonnement={etatRaisonnement}
-          surRaisonnement={basculerRaisonnementModele}
+          surRaisonnement={() => changerSamagent(basculerReflexion(samagent, modeSam))}
           surEchap={() => {
             setGodmodeAttente(false)
             arreterVoix()
@@ -3556,15 +3621,20 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           suiteProposee={suiteProposee}
           surContinuer={continuer}
           file={file}
-          modeles={modeles}
-          modeleActif={modeleActif}
-          surChoisirModele={choisirModele}
+          alias={aliasActif}
+          surAlias={(choix) => changerSamagent({ ...samagent, [modeSam]: { ...samagent[modeSam], choix } })}
+          reglagesOuverts={reglagesOuverts}
+          surReglages={() => {
+            if (reglagesOuverts) fermerReglages()
+            else {
+              setColonneRaisonnement(null)
+              setReglagesOuverts(true)
+            }
+          }}
           webSearch={webSearch}
           surWebSearch={(actif) => changerParametre('web_defaut', actif)}
           permission={permission}
           surPermission={() => changerParametre('permission', cyclePermission(permission))}
-          contexteTaille={contexteTaille}
-          surContexteTaille={setContexteTaille}
           fichiers={fichiers}
           surFichiers={setFichiers}
           surChoisirFichiers={choisirFichiers}

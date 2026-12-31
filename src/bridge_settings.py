@@ -11,6 +11,7 @@ import math
 import os
 import time
 
+import bridge_alias
 import bridge_fournisseurs
 
 CHEMIN_DEFAUT = os.path.join("data", "parametres.json")
@@ -60,6 +61,7 @@ CLES = (
     "filee_dossier",
     "filee_confirme",
     "fournisseurs",
+    "samagent",
     "recherche_spontanee",
     "classeur_actif",
     "auto_migration_faite",
@@ -162,6 +164,23 @@ def _raisonnement(valeur):
     return sortie
 
 
+def _fournisseurs(brut):
+    """Lot 19-33 : un fichier d'avant les alias reçoit, une seule fois, les
+    nouvelles listes de modèles en ligne (clés, adresses et IA du PC gardées)."""
+    config = bridge_fournisseurs.valider_fournisseurs(brut.get("fournisseurs"))
+    if "samagent" in brut or not isinstance(brut.get("fournisseurs"), dict):
+        return config
+    defauts = bridge_fournisseurs.fournisseurs_defaut()
+    en_ligne = bridge_fournisseurs.CLES_COFFRE
+    for fid in en_ligne:
+        config[fid]["modeles"] = list(defauts[fid]["modeles"])
+    # Seul un fournisseur retiré servait : ne pas laisser l'appli sans modèle.
+    if not any(entree["actif"] for entree in config.values()):
+        for fid in en_ligne:
+            config[fid]["actif"] = True
+    return config
+
+
 def parametres_defaut() -> dict:
     """Valeurs par défaut, dict neuf à chaque appel (jamais partagé)."""
     return {
@@ -202,6 +221,8 @@ def parametres_defaut() -> dict:
         "filee_dossier": "",
         "filee_confirme": "",
         "fournisseurs": bridge_fournisseurs.fournisseurs_defaut(),
+        # Lot 19-33 : Samagent nano/pro par mode, et réglages avancés.
+        "samagent": bridge_alias.defaut(),
         # Lot 19-5 : recherche spontanée activée au départ (partie D).
         "recherche_spontanee": True,
         # Lot 19-20 : SAM prend des notes dans le classeur (défaut oui).
@@ -323,7 +344,8 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "office_fichier_ouvert": _choix(brut.get("office_fichier_ouvert"), ("demander", "visible", "copie"), defauts["office_fichier_ouvert"]),
         "filee_dossier": (_texte(brut.get("filee_dossier")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
         "filee_confirme": (_texte(brut.get("filee_confirme")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
-        "fournisseurs": bridge_fournisseurs.valider_fournisseurs(brut.get("fournisseurs")),
+        "fournisseurs": _fournisseurs(brut),
+        "samagent": bridge_alias.valider(brut.get("samagent")),
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

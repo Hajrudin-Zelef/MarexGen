@@ -52,7 +52,7 @@ def test_aller_retour():
 
 
 def test_code_faux_et_fichier_modifie():
-    code, contenu = activation.creer_activation("Exemple", "freeai", CLE)
+    code, contenu = activation.creer_activation("Exemple", "openrouter", CLE)
     faux = "AAAA-AAAA-AAAA" if code != "AAAA-AAAA-AAAA" else "BBBB-BBBB-BBBB"
     with pytest.raises(activation.ErreurActivation) as e:
         activation.lire_activation(contenu, faux)
@@ -191,8 +191,6 @@ def _preparer(pont, fournisseur, cle):
     ("deepseek", "api.deepseek.com", True),
     ("openrouter", "openrouter.ai", True),
     ("opencode", "opencode.ai", True),
-    ("freeai", "www.freeai.com", False),
-    ("freellmapi", "nevallm.neva-ci.pro", False),
 ])
 def test_chaque_fournisseur_premier_et_suivant(
         fournisseur, hote, cle_coffre, tmp_path, monkeypatch, coffre_restaure):
@@ -235,7 +233,7 @@ def test_chaque_fournisseur_premier_et_suivant(
     assert nouveau.pont.etat.slots[0].api_key == cle
 
     # Lancement suivant : nouveau pont, mêmes données. Clé appli
-    # transmise avant l'auth pour freeai/freellmapi (DPAPI côté Go).
+    # transmise avant l'auth (DPAPI côté Go).
     suivant = PontDirect(tmp_path / "nouveau", monkeypatch)
     if not cle_coffre:
         rep = suivant.commande(
@@ -248,35 +246,8 @@ def test_chaque_fournisseur_premier_et_suivant(
     assert suivant.pont.etat.slots[0].api_key == cle
 
 
-def test_cle_appli_arrivee_apres_auth(tmp_path, monkeypatch, coffre_restaure):
-    """Ordre actuel corrigé : coffre neuf freeai, clé DPAPI transmise
-    après authenticate — l'auth passe (mot de passe vérifié), les slots
-    se posent à l'arrivée de la clé. Mauvais mot de passe : refusé."""
-    cle = "cle-factice-freeai-apres-9a8b7c6d"
-    preparateur = PontDirect(tmp_path / "preparateur", monkeypatch)
-    code, contenu = _preparer(preparateur, "freeai", cle)
-    nouveau = PontDirect(tmp_path / "nouveau", monkeypatch)
-    rep = nouveau.commande(
-        "premier_lancement", password=MOT_DE_PASSE, mode="activation",
-        contenu=contenu, code=code)
-    assert rep["name"] == "ok", rep
-
-    suivant = PontDirect(tmp_path / "nouveau", monkeypatch)
-    rep = suivant.commande("authenticate", password="mauvais-mot-de-passe")
-    assert rep["name"] == "auth_erreur", rep
-    rep = suivant.commande("authenticate", password=MOT_DE_PASSE)
-    assert rep["name"] == "auth_ok", rep
-    assert suivant.pont.etat.slots == []
-    rep = suivant.commande(
-        "fournisseurs_cles",
-        cles={"freeai": {"cle": cle, "hote": "www.freeai.com"}})
-    assert rep["name"] == "ok", rep
-    assert suivant.pont.etat.slots[0].fournisseur_id == "freeai"
-    assert suivant.pont.etat.slots[0].api_key == cle
-
-
 @pytest.mark.parametrize("fournisseur,cle_coffre", [
-    ("deepseek", True), ("freeai", False)])
+    ("deepseek", True), ("opencode", True)])
 def test_mode_propre_cle(fournisseur, cle_coffre, tmp_path, monkeypatch,
                          coffre_restaure):
     cle = f"cle-factice-propre-{fournisseur}-3c4d5e6f"
@@ -293,14 +264,14 @@ def test_mode_propre_cle(fournisseur, cle_coffre, tmp_path, monkeypatch,
 
 
 def test_demande_renvoyee_rend_la_meme_reponse(tmp_path, monkeypatch, coffre_restaure):
-    """PC lent : l'appli renvoie la demande ; la clé d'appli revient encore."""
+    """PC lent : l'appli renvoie la demande."""
     nouveau = PontDirect(tmp_path / "nouveau", monkeypatch)
-    demande = dict(password=MOT_DE_PASSE, mode="cle", fournisseur="freeai", cle=CLE)
+    demande = dict(password=MOT_DE_PASSE, mode="cle", fournisseur="openrouter", cle=CLE)
     premiere = nouveau.commande("premier_lancement", **demande)
     avant = (tmp_path / "nouveau" / "coffre.enc").read_bytes()
     seconde = nouveau.commande("premier_lancement", **demande)
     assert premiere["name"] == seconde["name"] == "ok"
-    assert seconde["cle_appli"] == CLE
+    assert seconde["cle_appli"] == ""
     assert (tmp_path / "nouveau" / "coffre.enc").read_bytes() == avant
     assert nouveau.commande("authenticate", password=MOT_DE_PASSE)["name"] == "auth_ok"
     assert nouveau.commande("premier_lancement", **demande)["name"] == "erreur"

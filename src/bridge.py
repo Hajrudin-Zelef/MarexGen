@@ -301,6 +301,7 @@ from cryptography.fernet import InvalidToken
 import activation
 import licence as module_licence
 import agent_chat
+import bridge_alias
 import bridge_autorisations
 from bridge_autorisations import (
     RAISON_ARTICLES, RAISON_MODIFICATION_FICHIER, RAISON_SIGNATURE, RAISON_SUPPRESSION_LISTE,
@@ -333,6 +334,12 @@ import souris
 import recherche_spontanee
 from fichiers import contient_carte_voix, extraire_chemins_cartes
 from rappels import Rappels
+
+# Lot 19-33 : valeurs d'origine d'agent_chat, reprises quand un réglage avancé
+# revient à « automatique ». Un seuil jamais atteint = pas de compactage seul.
+CONTEXTE_MAX_ORIGINE = agent_chat.CONTEXTE_MAX_UTILISE
+TEMPERATURE_ORIGINE = agent_chat.TEMPERATURE
+SEUIL_JAMAIS = 1e9
 
 # ── portable (Task 2) : redirection AppData via env, backend inchangé ──
 # MAREXGEN_DATA : racine des données (sessions/mémoires/paramètres/mémoire).
@@ -746,7 +753,9 @@ class Pont:
              "fournisseur_id": getattr(s, "fournisseur_id", "") or "",
              "local": bool(getattr(s, "local", False)),
              "raisonnement": bridge_raisonnement.raisonnement_modele(
-                 s, self.catalogue_openrouter)}
+                 s, self.catalogue_openrouter),
+             "ref": bridge_alias.ref_slot(s),
+             "niveaux": bridge_alias.niveaux(s, self.catalogue_openrouter)}
             for i, s in enumerate(self.etat.slots)]
 
     # ── émission (sérialisée : lecteur et tours écrivent tous les deux) ──
@@ -1006,6 +1015,7 @@ class Pont:
                       "session": session.get("id", ""),
                       "messages": self.transcript_de(session),
                       "reactions": self._reactions_valides(session.get("reactions")),
+                      "reglages": bridge_alias.valider_session(session.get("reglages")),
                       "raisonnements": self._raisonnements_valides(session.get("raisonnements"))})
 
     @staticmethod
@@ -1163,6 +1173,8 @@ class Pont:
             self.commande_list_models(commande)
         elif nom == "set_model":
             self.commande_set_model(commande)
+        elif nom == "session_reglages":
+            self.commande_session_reglages(commande)
         elif nom == "settings_get":
             self.repondre(commande, parametres=self.parametres, source="lecture")
         elif nom == "settings_set":
@@ -2335,6 +2347,7 @@ class Pont:
         self.authentifie = True
         self.normaliser_modele_prioritaire()
         self.appliquer_modele_prioritaire()
+        self.appliquer_alias()
         self._premier_lancement = None      # réponse gardée pour rien désormais
         self.repondre(commande, "auth_ok")
         if self.injection.get("planificateur", True):
@@ -2384,12 +2397,145 @@ class Pont:
                     slots.insert(0, slots.pop(i))
                 return
 
+    # ── Samagent nano et pro (lot 19-33) ──
+    def _samagent(self):
+        return bridge_alias.valider(self.parametres.get("samagent"))
+
+    def appliquer_alias(self, mode=None):
+        """Met les modèles de l'alias du mode en tête et borne le relais à eux.
+        Aucun de ses modèles n'a de clé : l'ancien ordre reste, tout peut
+        répondre (un PC préparé avec une seule clé doit marcher)."""
+        if self.etat is None:
+            return
+        mode = mode or self.parametres.get("mode_agent") or "agent"
+        conf = self._samagent()
+        chaine = bridge_alias.chaine(self.etat.slots, conf, mode)
+        if chaine:
+            self.etat.slots[:] = chaine + [
+                s for s in self.etat.slots if s not in chaine]
+        self.etat.chaine_alias = chaine
+        self.etat.nom_alias = f"Samagent {conf[mode]['choix']}" if chaine else ""
+        self.appliquer_avance(conf["avance"])
+
+    def appliquer_avance(self, avance):
+        """Réglages avancés : lus par agent_chat à chaque appel."""
+        agent_chat.MAX_TOKENS = avance["sortie_max"]
+        agent_chat.SEUIL_COMPACTAGE = avance["compact_seuil"] / 100 \
+            if avance["compact_auto"] else SEUIL_JAMAIS
+        contexte = avance["contexte"]
+        agent_chat.CONTEXTE_MAX_UTILISE = contexte or CONTEXTE_MAX_ORIGINE
+        if contexte != getattr(self, "_contexte_regle", 0):
+            self._contexte_regle = contexte
+            for slot in self.etat.slots:
+                if not getattr(slot, "local", False) \
+                        and bridge_alias.niveaux(slot, self.catalogue_openrouter):
+                    slot.fenetre = contexte or None
+        llm = getattr(self.interpreter, "llm", None)
+        if llm is not None:
+            llm.max_tokens = avance["sortie_max"]
+            llm.temperature = TEMPERATURE_ORIGINE if avance["temperature"] is None \
+                else avance["temperature"]
+
+    def _niveau_du_tour(self, texte):
+        conf = self._samagent()
+        mode = self.parametres.get("mode_agent") or "agent"
+        if not getattr(self.etat, "chaine_alias", None):
+            return None             # hors alias : ancien réglage par modèle
+        derniere = ""
+        if self.historique and isinstance(self.historique[-1], dict):
+            derniere = str(self.historique[-1].get("agent") or "")
+        if bridge_alias.petit_mot(texte, derniere, mode):
+            return "eteinte"
+        return conf[mode][conf[mode]["choix"]]["reflexion"]
+
+    @contextlib.contextmanager
+    def _reflexion_auto(self, actif=True):
+        """Réflexion « Auto » (mode Chat) : le modèle répond sans réfléchir, ou
+        rend une marque ; l'appli relance alors la demande, réflexion allumée."""
+        interprete = self.interpreter
+        if not actif or interprete is None \
+                or self.etat_pont.get("niveau_reflexion") != "auto":
+            yield
+            return
+        ligne = "\n\n" + bridge_alias.CONSIGNE_REFLEXION
+        interprete.system_message = (interprete.system_message or "") + ligne
+        propre = "chat" in vars(interprete)
+        avant = interprete.chat
+
+        def trancher(niveau):
+            self.etat_pont["niveau_reflexion"] = niveau
+            interprete.system_message = (
+                interprete.system_message or "").replace(ligne, "")
+
+        def chat(message=None, display=False, stream=True, blocking=True):
+            if self.etat_pont.get("niveau_reflexion") != "auto":
+                yield from avant(message, display=False, stream=True)
+                return
+            n0 = len(interprete.messages)
+            retenus, debut = [], ""
+            flux = avant(message, display=False, stream=True)
+            for ch in flux:
+                retenus.append(ch)
+                genre = ch.get("type") if isinstance(ch, dict) else None
+                if genre == "message":
+                    debut += str(ch.get("content") or "")
+                    verdict = bridge_alias.verdict_marque(debut)
+                    if verdict == "attendre" and not ch.get("end"):
+                        continue
+                    if verdict == "reflechir":
+                        bavard = 0      # finir ce court appel : tokens comptés
+                        for fin in flux:
+                            bavard += len(str(fin.get("content") or ""))
+                            if fin.get("type") != "message" or bavard > 80:
+                                break
+                        flux.close()
+                        trancher("defaut")
+                        interprete.messages = interprete.messages[:n0]
+                        yield from avant(message, display=False, stream=True)
+                        return
+                    if verdict == "texte" and separer_marque(debut) != "texte":
+                        # Marque des outils : la demande va être relancée, le
+                        # choix « réfléchir ou non » se fera à ce moment-là.
+                        yield from retenus
+                        yield from flux
+                        return
+                trancher("eteinte")
+                yield from retenus
+                yield from flux
+                return
+            yield from retenus
+
+        interprete.chat = chat
+        try:
+            yield
+        finally:
+            if propre:
+                interprete.chat = avant
+            else:
+                del interprete.chat
+
+    # ── réglages d'une seule discussion ──
+    def commande_session_reglages(self, commande):
+        session = self.session_active
+        if not self.authentifie or session is None:
+            self.repondre(commande, "erreur", message="aucune discussion ouverte")
+            return
+        reglages = bridge_alias.valider_session(commande.get("reglages"))
+        session["reglages"] = reglages
+        if session.get("titre"):        # page vide : enregistrée au 1er message
+            try:
+                self.sessions.sauver(session)
+            except OSError as e:
+                self.repondre(commande, "erreur", message=f"réglages non enregistrés : {e}")
+                return
+        self.repondre(commande, reglages_session=reglages)
+
     def construire_moteur(self, secrets):
         """Slots, Etat, Voyant réel (ses statuts périodiques sont acceptés par l'UI),
         configuration de l'interpréteur — une seule fois, au premier auth_ok.
 
         Lot 15 : slots construits depuis la configuration fournisseurs
-        (2 modèles par fournisseur, ordre de relais) et les clés — appli
+        (ordre de relais) et les clés — appli
         prioritaire, coffre en lecture seule, jamais réécrit."""
         self.cles_fournisseurs_coffre = bridge_fournisseurs.cles_depuis_coffre(
             secrets, agent_chat.extraire_cles)
@@ -2398,39 +2544,18 @@ class Pont:
                 enregistrer_secret_connu(cle)
         slots = self.injection.get("slots")
         if slots is None:
-            slots, config, migre = bridge_fournisseurs.construire_slots(
+            slots, _config = bridge_fournisseurs.construire_slots(
                 self.parametres.get("fournisseurs"),
                 self.cles_fournisseurs_coffre,
-                self.cles_fournisseurs_appli,
-                self.parametres.get("modele_prioritaire") or "")
-            if migre:
-                # Migration sans perte persistée si possible proprement.
-                self.parametres["fournisseurs"] = config
-                try:
-                    self.parametres = self.parametres_store.ecrire(
-                        self.parametres)
-                except Exception:
-                    pass        # config effective gardée en mémoire
+                self.cles_fournisseurs_appli)
         else:
             for slot in slots:      # en place : même liste (injection/tests)
                 bridge_fournisseurs.annoter_slot(slot)
-        # Fournisseurs du coffre éteints : les clés de l'appli n'arrivent
-        # qu'APRÈS l'auth. Refuser ici fermerait l'appli à son propriétaire.
-        # Lot 19-1 : même raison pour un coffre neuf dont la clé est côté
-        # appli (freeai/freellmapi, DPAPI) — transmise avant l'auth, elle
-        # donne des slots ; transmise après, reconstruire_slots les pose.
-        # Signal sans clé encore reçue : les seuls fournisseurs actifs
-        # sont hors coffre (premier lancement : le choisi seul actif).
-        # Le mot de passe, lui, a déjà été vérifié par load_coffre.
-        config = bridge_fournisseurs.valider_fournisseurs(
-            self.parametres.get("fournisseurs"))
-        actifs = [fid for fid in bridge_fournisseurs.FOURNISSEURS
-                  if config[fid]["actif"]]
-        cle_cote_appli = bool(actifs) and all(
-            fid not in bridge_fournisseurs.CLES_COFFRE
-            and not bridge_fournisseurs.est_local(fid) for fid in actifs)
+        # Clés de l'appli : elles n'arrivent qu'APRÈS l'auth. Une clé dans le
+        # coffre, même d'un fournisseur éteint, suffit donc à ouvrir ; refuser
+        # fermerait l'appli à son propriétaire.
         if not slots and not self.cles_fournisseurs_coffre \
-                and not self.cles_fournisseurs_appli and not cle_cote_appli:
+                and not self.cles_fournisseurs_appli:
             return False
         self.sortie = SortieEvenements(self.emettre)
         self.etat = bridge_fournisseurs.classe_etat_pont(agent_chat)(
@@ -2705,7 +2830,8 @@ class Pont:
         champs = {} if systeme_reel is None else {"systeme_reel": systeme_reel}
         self.repondre(commande, utilise=utilise, fenetre=fen, **champs,
                       pourcentage=100 * utilise // max(fen, 1), modele=slot.label,
-                      plafond=agent_chat.CONTEXTE_MAX_UTILISE, seuil=agent_chat.SEUIL_COMPACTAGE,
+                      plafond=agent_chat.CONTEXTE_MAX_UTILISE,
+                      seuil=min(1.0, agent_chat.SEUIL_COMPACTAGE),
                       tokens_systeme=agent_chat.TOKENS_SYSTEME)
 
     def commande_compact(self, commande):
@@ -2723,8 +2849,12 @@ class Pont:
         """T12 : suivi local des coûts (pas le solde fournisseurs) — total
         depuis le lancement + compteur de la session active. Lecture seule."""
         sid = self.session_active.get("id") if self.session_active else None
+        compteur = (self.session_active or {}).get("compteur")
+        compteur = compteur if isinstance(compteur, dict) else {}
         self.repondre(commande, total=round(self.depenses_total, 5),
-                      session=round(self.depenses_sessions.get(sid, 0.0), 5))
+                      session=round(self.depenses_sessions.get(sid, 0.0), 5),
+                      discussion={"tokens": int(compteur.get("tokens") or 0),
+                                  "cout": round(float(compteur.get("cout") or 0), 5)})
 
     def cumuler_depense(self, meta):
         """T12 : après chaque tour, le coût du méta alimente le total et la
@@ -2732,6 +2862,16 @@ class Pont:
         arrondi à la lecture (pas de dérive) ; booléens et non-finis ignorés."""
         import math
         cout = meta.get("cout")
+        tokens = meta.get("tokens_total")
+        if self.session_active is not None and isinstance(tokens, int):
+            # Gardé avec la discussion : juste même après un redémarrage.
+            avant = self.session_active.get("compteur")
+            avant = avant if isinstance(avant, dict) else {}
+            valable = isinstance(cout, (int, float)) and not isinstance(cout, bool) \
+                and math.isfinite(cout)
+            self.session_active["compteur"] = {
+                "tokens": int(avant.get("tokens") or 0) + tokens,
+                "cout": float(avant.get("cout") or 0) + (cout if valable else 0)}
         if isinstance(cout, bool) or not isinstance(cout, (int, float)):
             return
         if not math.isfinite(cout):
@@ -2828,7 +2968,7 @@ class Pont:
         "new_session",      # page vide : rien n'est écrit avant un envoi
         "moteurs_statut", "fournisseurs_etat"))
     _COMMANDES_REGLAGES = frozenset((
-        "settings_set", "set_model", "cache_statut", "cache_vider",
+        "settings_set", "set_model", "session_reglages", "cache_statut", "cache_vider",
         "moteur_tester", "fournisseur_tester",
         "godmode_definir", "godmode_deverrouiller", "godmode_verrouiller",
         "godmode_statut",
@@ -3266,6 +3406,19 @@ class Pont:
             self.repondre(commande, "erreur", message="index invalide")
             return
         slots.insert(0, slots.pop(index))       # comme /modeles du CLI
+        # Lot 19-33 : ce modèle devient le principal de l'alias en cours.
+        mode = self.parametres.get("mode_agent") or "agent"
+        conf = self._samagent()
+        entree = conf[mode][conf[mode]["choix"]]
+        ref = bridge_alias.ref_slot(slots[0])
+        if ref[0] != "/":
+            entree["modeles"] = [ref] + [r for r in entree["modeles"] if r != ref]
+            try:
+                self.parametres["samagent"] = self.parametres_store.definir(
+                    "samagent", conf, skills=skills_disponibles())["samagent"]
+            except Exception:       # noqa : gardé pour cette ouverture
+                self.parametres["samagent"] = bridge_alias.valider(conf)
+        self.appliquer_alias()
         self.etat.redonner_sa_chance(slots[:1])
         self.choix_modele_manuel = True         # le prioritaire ne l'écrasera plus
         try:                                    # gardé au prochain démarrage
@@ -3292,17 +3445,10 @@ class Pont:
             return
         tete = self.etat.slots[0] if self.etat.slots else None
         identite = (getattr(tete, "fournisseur_id", ""), tete.label) if tete else None
-        slots, config, migre = bridge_fournisseurs.construire_slots(
+        slots, _config = bridge_fournisseurs.construire_slots(
             self.parametres.get("fournisseurs"),
             self.cles_fournisseurs_coffre,
-            self.cles_fournisseurs_appli,
-            self.parametres.get("modele_prioritaire") or "")
-        if migre:
-            self.parametres["fournisseurs"] = config
-            try:
-                self.parametres = self.parametres_store.ecrire(self.parametres)
-            except Exception:
-                pass
+            self.cles_fournisseurs_appli)
         if identite:
             for i, slot in enumerate(slots):
                 if (getattr(slot, "fournisseur_id", ""), slot.label) == identite:
@@ -3315,6 +3461,7 @@ class Pont:
         # Clé de l'appli reçue après l'auth : son modèle prioritaire n'existait
         # pas encore, il reprend la tête maintenant.
         self.appliquer_modele_prioritaire()
+        self.appliquer_alias()
 
     def commande_fournisseurs_cles(self, commande):
         """Clés saisies dans l'appli (DPAPI côté Go) : mémoire seulement,
@@ -3454,6 +3601,8 @@ class Pont:
                     self.derniers_etats_fournisseurs.pop(fid, None)
             if self.authentifie and self.etat is not None:
                 self.reconstruire_slots()
+        if cle in ("samagent", "mode_agent"):
+            self.appliquer_alias()
         if cle == "relais_modele" and self.etat is not None:
             self.etat.relais_mode = self.parametres.get("relais_modele") or "relais"
         self.repondre(commande, parametres=self.parametres, source="ecriture")
@@ -5548,6 +5697,8 @@ class Pont:
             self.souris_tour = demande_souris(
                 texte, self.horloge() - getattr(self, "souris_ts", float("-inf")) < 900)
             self.etat_pont["souris_tour"] = self.souris_tour
+            self.appliquer_alias(self.mode_tour)
+            self.etat_pont["niveau_reflexion"] = self._niveau_du_tour(texte)
             self._preparer_raisonnement_tour(texte)
             agent_chat.appliquer_prompt(self.interpreter)
             self.plafonner_souvenirs()
@@ -5571,6 +5722,8 @@ class Pont:
                 if self.epoque_tour != epoque:
                     return
                 if not resume:
+                    self.interpreter.system_message += bridge_alias.consigne_session(
+                        (self.session_active or {}).get("reglages"))
                     bloc_classeur = self._contexte_classeur_tour(texte)
                     if bloc_classeur:
                         self.interpreter.system_message += "\n\n" + bloc_classeur
@@ -5580,6 +5733,7 @@ class Pont:
             messages_avant = len(getattr(self.interpreter, "messages", None) or [])
             fait = "" if resume else self._fait_a_noter(texte)
             with self._reponse_de_l_appli(texte, fait), \
+                    self._reflexion_auto(actif=not (fait or resume)), \
                     self._chat_allege(texte, actif=not (fait or resume)):
                 agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
                                          self.voyant, self.historique)
@@ -5797,6 +5951,9 @@ class Pont:
 
         def rendre_outils():
             interprete.system_message = complet
+            if self.etat_pont.get("niveau_reflexion") != "auto":    # déjà tranché
+                interprete.system_message = complet.replace(
+                    "\n\n" + bridge_alias.CONSIGNE_REFLEXION, "")
             self._chats_avec_outils.add(session)
 
         def chat(message=None, display=False, stream=True, blocking=True):
@@ -5961,10 +6118,11 @@ class Pont:
             # Raisonnement toujours coupé pour cette note, quel que soit le
             # réglage du tour (comme le tour souris).
             try:
-                p = bridge_raisonnement.appliquer_extra_body(
-                    p, slot,
-                    {bridge_raisonnement.cle_modele(slot): False},
-                    catalogue)
+                p.pop("extra_body", None)
+                p = {**p, "extra_body": bridge_alias.extra_body(slot, "eteinte", catalogue)} \
+                    if bridge_alias.niveaux(slot, catalogue) \
+                    else bridge_raisonnement.appliquer_extra_body(
+                        p, slot, {bridge_raisonnement.cle_modele(slot): False}, catalogue)
             except Exception:
                 pass
             p.update(messages=messages, max_tokens=500, temperature=0,
@@ -6167,8 +6325,7 @@ class Pont:
             reel = (getattr(etat, "modele_reel", "")
                     or getattr(dernier_slot, "modele_reel", "") or "")
             if not reel:
-                reel = ("auto" if fid in ("freeai", "freellmapi")
-                        or dernier_slot.label.startswith("auto")
+                reel = ("auto" if dernier_slot.label.startswith("auto")
                         else dernier_slot.label)
             meta["modele_reel"] = reel
         if not appels:
@@ -6201,9 +6358,11 @@ class Pont:
 
     def faire_compact(self, cid):
         try:
+            avant = agent_chat.estimer_tokens(self.interpreter.messages)
             ok = agent_chat.maintenance_contexte(self.interpreter, self.etat,
                                                  self.sortie, force=True)
-            self.emettre({"name": "ok", "id": cid, "compacte": bool(ok)})
+            self.emettre({"name": "ok", "id": cid, "compacte": bool(ok), "avant": avant,
+                          "apres": agent_chat.estimer_tokens(self.interpreter.messages)})
         except Exception as e:      # noqa
             self.emettre({"name": "erreur", "id": cid, "message": str(e)})
 

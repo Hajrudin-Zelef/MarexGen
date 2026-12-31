@@ -27,7 +27,6 @@ interface ParametresProps {
   surParametre: (cle: string, valeur: unknown) => void
   modeles: Modele[] | null
   competences: Competence[] | null
-  surChoisirModele: (index: number) => void
   surBasculerSkill: (nom: string) => void
   depenses: Depenses | null
   coffre: boolean | null
@@ -287,7 +286,7 @@ function SamParle({
   )
 }
 
-export default function Parametres({ parametres, surParametre, modeles, competences, surChoisirModele, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument, etatModules = null, surEtatModules, modulesEteints = [] }: ParametresProps) {
+export default function Parametres({ parametres, surParametre, modeles, competences, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument, etatModules = null, surEtatModules, modulesEteints = [] }: ParametresProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, section, '.nav-glisse')
   const [vendeurVisible, setVendeurVisible] = useState(false)
@@ -786,7 +785,6 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               parametres={parametres}
               surParametre={surParametre}
               modeles={modeles}
-              surChoisirModele={surChoisirModele}
             />
           </section>
         )}

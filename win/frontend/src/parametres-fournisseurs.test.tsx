@@ -24,12 +24,12 @@ import type { Modele } from './components/panneaux/Modeles'
 import ParametresFournisseurs from './components/panneaux/ParametresFournisseurs'
 import {
   FOURNISSEURS_DEFAUT,
-  MODELES_OPENROUTER,
   PARAMETRES_DEFAUT,
   hoteDe,
   libelleEtatFournisseur,
 } from './parametres'
 import type { Parametres } from './parametres'
+import type { Samagent } from './samagent'
 
 function etat(partiel: Partial<FournisseurEtat> & { id: string }): FournisseurEtat {
   const defaut = FOURNISSEURS_DEFAUT[partiel.id]
@@ -53,9 +53,7 @@ function etat(partiel: Partial<FournisseurEtat> & { id: string }): FournisseurEt
 const ETATS: FournisseurEtat[] = [
   etat({ id: 'deepseek', nom: 'DeepSeek', url: 'https://api.deepseek.com/v1', modeles: ['deepseek-chat', ''], indice_cle: '••••wxyz', source_cle: 'coffre' }),
   etat({ id: 'openrouter', nom: 'OpenRouter', url: 'https://openrouter.ai/api/v1', etat: 'cle_absente' }),
-  etat({ id: 'opencode', nom: 'OpenCode Go', etat: 'limite' }),
-  etat({ id: 'freeai', nom: 'FreeAI', indice_cle: '••••abcd', source_cle: 'appli' }),
-  etat({ id: 'freellmapi', nom: 'FreeLLMAPI', etat: 'injoignable' }),
+  etat({ id: 'opencode', nom: 'OpenCode Go', url: 'https://opencode.ai/zen/go/v1', etat: 'limite', indice_cle: '••••abcd', source_cle: 'appli' }),
   etat({ id: 'llamacpp', nom: 'llama.cpp', groupe: 'pc', etat: 'eteint', meme_url: true }),
   etat({ id: 'ollama', nom: 'Ollama', groupe: 'pc', etat: 'eteint' }),
   etat({ id: 'lmstudio', nom: 'LM Studio', groupe: 'pc', etat: 'eteint' }),
@@ -65,17 +63,15 @@ const ETATS: FournisseurEtat[] = [
 
 function rendre(parametres: Parametres = PARAMETRES_DEFAUT, modeles: Modele[] | null = null) {
   const surParametre = vi.fn()
-  const surChoisirModele = vi.fn()
   const page = (liste: Modele[] | null) => (
     <ParametresFournisseurs
       parametres={parametres}
       surParametre={surParametre}
       modeles={liste}
-      surChoisirModele={surChoisirModele}
     />
   )
-  const { rerender } = render(page(modeles))
-  return { surParametre, surChoisirModele, relire: (liste: Modele[]) => rerender(page(liste)) }
+  render(page(modeles))
+  return { surParametre }
 }
 
 async function onglet(nom: 'Clés' | 'Sur mon PC') {
@@ -88,10 +84,6 @@ function regler(nom: string) {
   fireEvent.click(screen.getByRole('button', { name: `Régler ${nom}` }))
 }
 
-const slot = (label: string, fournisseur: string, fournisseur_id: string, prioritaire = false): Modele => ({
-  label, fournisseur, fournisseur_id, prioritaire,
-})
-
 function carte(id: string): HTMLElement {
   const el = document.querySelector(`[data-fournisseur="${id}"]`)
   if (!el) throw new Error(`carte ${id} absente`)
@@ -102,7 +94,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(app.FournisseursEtat).mockResolvedValue({ fournisseurs: ETATS })
   vi.mocked(app.FournisseurTester).mockResolvedValue({
-    fournisseur: 'freeai',
+    fournisseur: 'opencode',
     etat: 'pret',
     message: 'Réponse reçue',
     modele: 'auto/chat:free',
@@ -128,7 +120,7 @@ describe('libellés d’état et hôte', () => {
   })
 
   it('hoteDe extrait l’hôte sans port', () => {
-    expect(hoteDe('https://www.freeai.com/api/v1')).toBe('www.freeai.com')
+    expect(hoteDe('https://openrouter.ai/api/v1')).toBe('openrouter.ai')
     expect(hoteDe('http://127.0.0.1:8080/v1')).toBe('127.0.0.1')
     expect(hoteDe('')).toBeNull()
     expect(hoteDe('pas une url')).toBeNull()
@@ -142,7 +134,6 @@ describe('cartes fournisseurs', () => {
     expect(within(carte('deepseek')).getByText('Prêt')).toBeTruthy()
     expect(within(carte('openrouter')).getByText('Clé absente')).toBeTruthy()
     expect(within(carte('opencode')).getByText('Limite atteinte')).toBeTruthy()
-    expect(within(carte('freellmapi')).getByText('Injoignable')).toBeTruthy()
     expect(within(carte('deepseek')).queryByLabelText('Clé de DeepSeek')).toBeNull()
     regler('DeepSeek')
     expect(within(carte('deepseek')).getByText(/••••wxyz/)).toBeTruthy()
@@ -168,15 +159,15 @@ describe('cartes fournisseurs', () => {
   it('Tester au clic : résultat, modèle, durée et catalogue en datalist', async () => {
     rendre()
     await onglet('Clés')
-    regler('FreeAI')
-    fireEvent.click(within(carte('freeai')).getByRole('button', { name: 'Tester FreeAI' }))
-    expect(await within(carte('freeai')).findByText(/Test : Prêt/)).toBeTruthy()
-    expect(within(carte('freeai')).getByText(/Modèle : auto\/chat:free/)).toBeTruthy()
-    expect(within(carte('freeai')).getByText(/Durée : 1,2 s/)).toBeTruthy()
-    expect(within(carte('freeai')).getByText(/Catalogue lu au test : 3 modèles/)).toBeTruthy()
-    const options = carte('freeai').querySelectorAll('datalist option')
+    regler('OpenCode Go')
+    fireEvent.click(within(carte('opencode')).getByRole('button', { name: 'Tester OpenCode Go' }))
+    expect(await within(carte('opencode')).findByText(/Test : Prêt/)).toBeTruthy()
+    expect(within(carte('opencode')).getByText(/Modèle : auto\/chat:free/)).toBeTruthy()
+    expect(within(carte('opencode')).getByText(/Durée : 1,2 s/)).toBeTruthy()
+    expect(within(carte('opencode')).getByText(/Catalogue lu au test : 3 modèles/)).toBeTruthy()
+    const options = carte('opencode').querySelectorAll('datalist option')
     expect([...options].map((o) => (o as HTMLOptionElement).value)).toContain('auto/reasoning:free')
-    expect(app.FournisseurTester).toHaveBeenCalledWith('freeai')
+    expect(app.FournisseurTester).toHaveBeenCalledWith('opencode')
   })
 
   it('Enregistrer persiste réglages et clé saisie, puis vide le champ clé', async () => {
@@ -194,10 +185,10 @@ describe('cartes fournisseurs', () => {
     const appel = surParametre.mock.calls.find((c) => c[0] === 'fournisseurs')
     expect(appel).toBeTruthy()
     const dict = appel?.[1] as Record<string, { modeles: string[]; url: string }>
-    expect(dict.openrouter?.modeles).toEqual(['modele/un', ''])
+    expect(dict.openrouter?.modeles).toEqual(['modele/un', ...(FOURNISSEURS_DEFAUT.openrouter?.modeles.slice(1) ?? [])])
     expect(dict.openrouter?.url).toBe('https://openrouter.ai/api/v1')
     // les autres fournisseurs restent dans le dict persisté
-    expect(dict.freeai?.modeles).toEqual(['auto/chat:free', 'auto/coding:free'])
+    expect(dict.opencode?.modeles).toEqual(FOURNISSEURS_DEFAUT.opencode?.modeles)
     await waitFor(() =>
       expect((within(carte('openrouter')).getByLabelText('Clé de OpenRouter') as HTMLInputElement).value).toBe(''),
     )
@@ -207,32 +198,32 @@ describe('cartes fournisseurs', () => {
   it('« Revenir à la clé du coffre » seulement si source appli, appelle le binding', async () => {
     rendre()
     await onglet('Clés')
-    regler('FreeAI')
+    regler('OpenCode Go')
     regler('DeepSeek')
     expect(within(carte('deepseek')).queryByRole('button', { name: 'Revenir à la clé du coffre' })).toBeNull()
-    fireEvent.click(within(carte('freeai')).getByRole('button', { name: 'Revenir à la clé du coffre' }))
-    await waitFor(() => expect(app.FournisseurCleSupprimer).toHaveBeenCalledWith('freeai'))
-    expect(await within(carte('freeai')).findByText(/retour à la clé du coffre/)).toBeTruthy()
+    fireEvent.click(within(carte('opencode')).getByRole('button', { name: 'Revenir à la clé du coffre' }))
+    await waitFor(() => expect(app.FournisseurCleSupprimer).toHaveBeenCalledWith('opencode'))
+    expect(await within(carte('opencode')).findByText(/retour à la clé du coffre/)).toBeTruthy()
   })
 
   it('changement d’hôte avec clé appli : averti, rien enregistré sans ressaisie', async () => {
     const { surParametre } = rendre()
     await onglet('Clés')
-    regler('FreeAI')
-    fireEvent.change(within(carte('freeai')).getByLabelText('URL de FreeAI'), {
+    regler('OpenCode Go')
+    fireEvent.change(within(carte('opencode')).getByLabelText('URL de OpenCode Go'), {
       target: { value: 'https://autre-hote.example/v1' },
     })
-    fireEvent.click(within(carte('freeai')).getByRole('button', { name: 'Enregistrer FreeAI' }))
-    expect(await within(carte('freeai')).findByText(/Ressaisis la clé/)).toBeTruthy()
+    fireEvent.click(within(carte('opencode')).getByRole('button', { name: 'Enregistrer OpenCode Go' }))
+    expect(await within(carte('opencode')).findByText(/Ressaisis la clé/)).toBeTruthy()
     expect(surParametre).not.toHaveBeenCalledWith('fournisseurs', expect.anything())
     expect(app.FournisseurCleEnregistrer).not.toHaveBeenCalled()
     // ressaisie → enregistrement accepté, clé envoyée au nouvel hôte
-    fireEvent.change(within(carte('freeai')).getByLabelText('Clé de FreeAI'), {
+    fireEvent.change(within(carte('opencode')).getByLabelText('Clé de OpenCode Go'), {
       target: { value: 'cle-factice-nouvelle' },
     })
-    fireEvent.click(within(carte('freeai')).getByRole('button', { name: 'Enregistrer FreeAI' }))
+    fireEvent.click(within(carte('opencode')).getByRole('button', { name: 'Enregistrer OpenCode Go' }))
     await waitFor(() =>
-      expect(app.FournisseurCleEnregistrer).toHaveBeenCalledWith('freeai', 'cle-factice-nouvelle', 'autre-hote.example'),
+      expect(app.FournisseurCleEnregistrer).toHaveBeenCalledWith('opencode', 'cle-factice-nouvelle', 'autre-hote.example'),
     )
     expect(surParametre).toHaveBeenCalledWith('fournisseurs', expect.anything())
   })
@@ -262,49 +253,47 @@ describe('cartes fournisseurs', () => {
   })
 })
 
-describe('modèle de SAM', () => {
-  const LISTE = [
-    slot('deepseek-flash', 'DeepSeek', 'deepseek', true),
-    slot('z-ai/glm-5.3-flash', 'OpenRouter', 'openrouter'),
-  ]
+describe('mes modèles', () => {
+  const pret = (ref: string): Modele => ({
+    label: ref.slice(ref.indexOf('/') + 1), fournisseur: '', fournisseur_id: ref.slice(0, ref.indexOf('/')),
+    ref, prioritaire: false,
+  })
+  const LISTE = ['deepseek/deepseek-flash', 'openrouter/tencent/hy4', 'opencode/minimax-m3'].map(pret)
+  const ecrit = (surParametre: ReturnType<typeof vi.fn>) => surParametre.mock.lastCall?.[1] as Samagent
 
-  it('toute la liste OpenRouter visible, sans doublon, modèle utilisé marqué', async () => {
+  it('quatre cartes : Chat et Agent séparés, clé absente grisée', () => {
     rendre(PARAMETRES_DEFAUT, LISTE)
-    expect(new Set(MODELES_OPENROUTER.map((m) => m.id)).size).toBe(MODELES_OPENROUTER.length)
-    for (const m of MODELES_OPENROUTER) {
-      expect(screen.getByRole('button', { name: `Choisir ${m.nom}` })).toBeTruthy()
-    }
-    expect(screen.queryByRole('button', { name: 'Choisir deepseek-flash' })).toBeNull()
-    expect(screen.getByText('deepseek-flash').closest('li')?.textContent).toContain('Utilisé')
+    expect((screen.getByLabelText('Principal de Samagent pro, Mode Chat') as HTMLSelectElement).value)
+      .toBe('deepseek/deepseek-v4-pro')
+    const agent = screen.getByLabelText('Principal de Samagent pro, Mode Agent') as HTMLSelectElement
+    expect(agent.value).toBe('opencode/minimax-m3')
+    const option = [...agent.options].find((o) => o.value === 'opencode/hy4-flash')
+    expect(option?.disabled).toBe(true)
+    expect(option?.textContent).toContain('clé absente')
   })
 
-  it('modèle déjà configuré : choisi tout de suite, rien réécrit', () => {
-    const { surParametre, surChoisirModele } = rendre(PARAMETRES_DEFAUT, LISTE)
-    fireEvent.click(screen.getByRole('button', { name: 'Choisir GLM 5.3 Flash (défaut)' }))
-    expect(surChoisirModele).toHaveBeenCalledWith(1)
-    expect(surParametre).not.toHaveBeenCalled()
+  it('ajoute, déplace et retire un secours sans doublon ni trou', () => {
+    const { surParametre } = rendre(PARAMETRES_DEFAUT, LISTE)
+    fireEvent.change(screen.getByLabelText('Secours 2 de Samagent pro, Mode Agent'), { target: { value: 'openrouter/tencent/hy4' } })
+    expect(ecrit(surParametre).agent.pro.modeles)
+      .toEqual(['opencode/minimax-m3', 'deepseek/deepseek-flash', 'openrouter/tencent/hy4'])
+    fireEvent.change(screen.getByLabelText('Principal de Samagent pro, Mode Agent'), { target: { value: 'deepseek/deepseek-flash' } })
+    expect(ecrit(surParametre).agent.pro.modeles).toEqual(['deepseek/deepseek-flash'])
+    fireEvent.change(screen.getByLabelText('Secours 1 de Samagent nano, Mode Chat'), { target: { value: '' } })
+    expect(ecrit(surParametre).chat.nano.modeles).toEqual(['deepseek/deepseek-flash', 'openrouter/qwen/qwen4-35b-a3b'])
   })
 
-  it('nouveau modèle : posé en modèle 2, puis choisi au retour de la liste', async () => {
-    vi.mocked(app.FournisseursEtat).mockResolvedValue({
-      fournisseurs: ETATS.map((f) =>
-        f.id === 'openrouter' ? { ...f, modeles: ['modele/un', 'z-ai/glm-5.3-flash'] as [string, string] } : f),
-    })
-    const { surParametre, surChoisirModele, relire } = rendre(PARAMETRES_DEFAUT, LISTE)
+  it('« Ajouter un modèle » : case en plus, une case vide ne s’enregistre pas', async () => {
+    const { surParametre } = rendre()
     await onglet('Clés')
-    fireEvent.click(screen.getByRole('button', { name: 'Modèle de SAM' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Choisir Qwen4 35B A3B' }))
-    const dict = surParametre.mock.calls[0]?.[1] as Record<string, { modeles: string[]; url: string }>
-    expect(dict.openrouter?.modeles).toEqual(['modele/un', 'qwen/qwen4-35b-a3b'])
-    expect(dict.openrouter?.url).toBe('https://openrouter.ai/api/v1')
-    expect(surChoisirModele).not.toHaveBeenCalled()
-    relire([LISTE[0] as Modele, slot('qwen/qwen4-35b-a3b', 'OpenRouter', 'openrouter')])
-    await waitFor(() => expect(surChoisirModele).toHaveBeenCalledWith(1))
-  })
-
-  it('sans clé OpenRouter : liste visible, boutons bloqués', () => {
-    rendre(PARAMETRES_DEFAUT, [slot('deepseek-flash', 'DeepSeek', 'deepseek', true)])
-    expect((screen.getByRole('button', { name: 'Choisir Reka Edge' }) as HTMLButtonElement).disabled).toBe(true)
+    regler('DeepSeek')
+    const ajouter = within(carte('deepseek')).getByRole('button', { name: 'Ajouter un modèle à DeepSeek' })
+    fireEvent.click(ajouter)
+    fireEvent.click(ajouter)
+    fireEvent.change(screen.getByLabelText('Modèle 3 de DeepSeek'), { target: { value: 'nouveau' } })
+    fireEvent.click(within(carte('deepseek')).getByRole('button', { name: 'Enregistrer DeepSeek' }))
+    await waitFor(() => expect(surParametre).toHaveBeenCalled())
+    expect(surParametre.mock.lastCall?.[1].deepseek.modeles).toEqual(['deepseek-chat', '', 'nouveau'])
   })
 })
 
@@ -321,10 +310,10 @@ describe('réglages relais et documents', () => {
     await waitFor(() => expect(app.FournisseursEtat).toHaveBeenCalled())
     const select = screen.getByLabelText('Modèle pour les documents') as HTMLSelectElement
     const valeurs = [...select.options].map((o) => o.value)
-    expect(valeurs).toContain('freeai/auto/chat:free')
-    expect(valeurs).toContain('freellmapi/auto')
+    expect(valeurs).toContain('openrouter/tencent/hy4')
+    expect(valeurs).toContain('opencode/minimax-m3')
     expect(valeurs).toContain('strata/strata')
-    fireEvent.change(select, { target: { value: 'freeai/auto/coding:free' } })
-    expect(surParametre).toHaveBeenCalledWith('modele_documents', 'freeai/auto/coding:free')
+    fireEvent.change(select, { target: { value: 'openrouter/tencent/hy4' } })
+    expect(surParametre).toHaveBeenCalledWith('modele_documents', 'openrouter/tencent/hy4')
   })
 })

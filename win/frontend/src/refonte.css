@@ -69,7 +69,7 @@
 }
 
 /* Une seule police pour l'interface ; le code garde la sienne. */
-.mp-theme :is(.panneau, .carte-raccourci, .champ-message, .select-modele, .menu-partage, .mes-demandes-liste, .appel-entete, .etapes-repliees, .bloc-meta, .contenu-panneau input) {
+.mp-theme :is(.panneau, .carte-raccourci, .champ-message, .menu-partage, .mes-demandes-liste, .appel-entete, .etapes-repliees, .bloc-meta, .contenu-panneau input) {
   font-family: var(--police-texte);
 }
 
@@ -586,60 +586,6 @@
   color: var(--mp-vert-texte);
   background: var(--mp-pill-vert);
 }
-/* Choix du modèle : la liste ouverte prend aussi l'habit (WebView2 à
-   jour) ; sinon la liste de Windows reste, avec les bonnes couleurs. */
-.mp-theme .barre-zone .select-modele {
-  max-width: min(260px, 100%);
-  font-size: 13.5px;
-  background-color: var(--mp-carte);
-  border-radius: 18px;
-}
-.mp-theme .select-modele :is(option, optgroup) {
-  color: var(--mp-texte);
-  background: var(--mp-carte);
-}
-@supports (appearance: base-select) {
-  .mp-theme .select-modele,
-  .mp-theme .select-modele::picker(select) {
-    appearance: base-select;
-  }
-  .mp-theme .select-modele {
-    align-items: center;
-    padding-right: 12px;
-  }
-  .mp-theme .select-modele::picker-icon {
-    color: var(--mp-texte2);
-    transition: rotate var(--mp-t-moyen);
-  }
-  .mp-theme .select-modele:open::picker-icon {
-    rotate: 180deg;
-  }
-  .mp-theme .select-modele::picker(select) {
-    margin-block: 8px;
-    padding: 7px;
-    max-width: calc(100vw - 24px);
-    max-height: min(56vh, 420px);
-    color: var(--mp-texte);
-    background: var(--mp-carte);
-    border: 1.5px solid var(--mp-contour);
-    border-radius: 16px;
-    box-shadow: var(--relief);
-  }
-  .mp-theme .select-modele option {
-    min-height: 36px;
-    padding: 6px 12px;
-    font-size: 14px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    background: none;
-    border-radius: 11px;
-  }
-  .mp-theme .select-modele option:is(:hover, :focus-visible, :checked) {
-    color: var(--mp-vert-texte);
-    background: var(--mp-pill-vert);
-  }
-}
-
 /* ── Pages Agenda et Mémoire ── */
 .panneau-corps {
   display: flex;

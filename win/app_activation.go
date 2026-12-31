@@ -4,7 +4,7 @@ package main
 // lancement simple (brief §5-6). Go ne fait que relayer vers le pont
 // (chiffrement, dates et coffre côté Python) et, au premier lancement,
 // ranger dans le stockage DPAPI existant les clés que le pont lui rend
-// pour l'appli (freeai/freellmapi, recherche web).
+// pour l'appli (recherche web).
 //
 // La clé préparée n'est jamais prise automatiquement dans le coffre ou les
 // réglages de celui qui prépare : elle est collée à l'écran et ne transite
@@ -325,7 +325,7 @@ func (a *App) premierLancement(cmd map[string]any, fournisseurSaisi, secretSaisi
 	if fournisseur == "" {
 		fournisseur = fournisseurSaisi
 	}
-	// Clé d'appli (freeai/freellmapi seulement) : DPAPI, jamais le front.
+	// Clé d'appli : DPAPI, jamais le front.
 	// FournisseurCleEnregistrer la transmet aussi au pont (RAM).
 	if cleAppli, _ := rep["cle_appli"].(string); strings.TrimSpace(cleAppli) != "" {
 		a.retenirSecretMasque(cleAppli)

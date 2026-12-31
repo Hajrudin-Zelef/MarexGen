@@ -36,6 +36,7 @@ import type {
 import { REGLAGES_PRESENCE_DEFAUT, normaliserReglagesPresence } from './presence'
 import type { ReglagesPresence } from './presence'
 import type { OutilEtat } from './outils'
+import type { ReglagesSession } from './samagent'
 import { ETAT_MODULES_VIDE, type EtatModules } from './modules'
 
 // Lot 10 : fichier décrit par Go (DecrireFichiers / ChoisirFichiers).
@@ -294,7 +295,7 @@ export interface FournisseurEtat {
   nom: string
   groupe: GroupeFournisseurId
   url: string
-  modeles: [string, string]
+  modeles: string[]
   actif: boolean
   etat: string
   indice_cle: string
@@ -376,6 +377,7 @@ interface AppWails {
   Compacter(): Promise<void>
   ListerModeles(): Promise<void>
   ChoisirModele(index: number): Promise<void>
+  SessionReglages(reglages: ReglagesSession): Promise<void>
   Deconnecter(): Promise<void>
   ParametresLire(): Promise<Parametres | null>
   ParametresEcrire(cle: string, valeur: unknown): Promise<Reponse>
@@ -630,7 +632,7 @@ export const app: AppWails = {
       return {
         fournisseurs: liste.map((f) => ({
           ...f,
-          modeles: [f.modeles?.[0] ?? '', f.modeles?.[1] ?? ''] as [string, string],
+          modeles: f.modeles ?? [],
           indice_cle: f.indice_cle ?? '',
           source_cle: f.source_cle ?? '',
           message: f.message ?? '',
@@ -769,6 +771,7 @@ export const app: AppWails = {
   Compacter: () => bindings().Compacter(),
   ListerModeles: () => bindings().ListerModeles(),
   ChoisirModele: (index) => bindings().ChoisirModele(index),
+  SessionReglages: (reglages) => bindings().SessionReglages(reglages),
   Deconnecter: () => bindings().Deconnecter(),
   ParametresLire: async () => {
     try {

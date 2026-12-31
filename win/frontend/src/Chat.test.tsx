@@ -6,6 +6,7 @@ import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
 import { RangeeSources, sourcesDesEtapes } from './components/Etapes'
 import { PARAMETRES_DEFAUT, PERMISSIONS } from './parametres'
+import { SAMAGENT_DEFAUT, type Samagent } from './samagent'
 import { lire as lireVoixMoteur } from './voix'
 
 // Double du seam Task 8 : les bindings en vi.fn() et un `souscrire` qui
@@ -91,6 +92,7 @@ vi.mock('./wails', () => ({
     CompterMemos: vi.fn(),
     ListerModeles: vi.fn(),
     ChoisirModele: vi.fn(),
+    SessionReglages: vi.fn(),
     Deconnecter: vi.fn(),
     ParametresLire: vi.fn(),
     ParametresEcrire: vi.fn(),
@@ -291,11 +293,11 @@ describe('conversation (scrollback Task 9 branché sur les pont:*)', () => {
         temps: 2,
         modele: 'Auto',
         modele_reel: 'auto/chat:free',
-        fournisseur: 'FreeAI',
+        fournisseur: 'OpenRouter',
       },
     })
     // pied replié derrière « Données » (lot 14m) : texte complet en infobulle
-    expect(await screen.findByTitle(/auto\/chat:free · FreeAI · 2\.0s/)).toBeTruthy()
+    expect(await screen.findByTitle(/auto\/chat:free · OpenRouter · 2\.0s/)).toBeTruthy()
   })
 
   it('bloc de code markdown rendu avec coloration (pre>code) — au gel (tour_fin)', async () => {
@@ -511,15 +513,17 @@ describe('sélecteur de modèle (ListerModeles → pont:ok {modeles})', () => {
     { label: 'Kimi K2', fournisseur: 'OpenRouter', prioritaire: false },
   ]
 
-  it('le sélecteur de la barre liste les modèles et appelle ChoisirModele(index)', async () => {
+  it('la barre ne montre que Samagent nano et pro, et écrit le choix du mode', async () => {
     await connecter()
-
     emettre('ok', { name: 'ok', id: 2, modeles })
-    const select = await screen.findByLabelText<HTMLElement>('Modèle')
-
-    fireEvent.change(select, { target: { value: '1' } })
-
-    expect(app.ChoisirModele).toHaveBeenCalledWith(1)
+    fireEvent.click(await screen.findByRole('button', { name: 'Modèle : Samagent nano' }))
+    const options = screen.getAllByRole('option')
+    expect(options.map((o) => o.querySelector('strong')?.textContent)).toEqual(['Samagent nano', 'Samagent pro'])
+    fireEvent.click(options[1] as HTMLElement)
+    expect(await screen.findByRole('button', { name: 'Modèle : Samagent pro' })).toBeTruthy()
+    const appel = vi.mocked(app.ParametresEcrire).mock.calls.find((c) => c[0] === 'samagent')
+    expect((appel?.[1] as Samagent).agent.choix).toBe('pro')
+    expect((appel?.[1] as Samagent).chat.choix).toBe('nano')
   })
 })
 
@@ -545,9 +549,9 @@ describe('menu « + » (retour test Win11 : fichiers/skills/contexte/recherche w
     expect(entrees[1]).toContain('Presse-papiers')
     expect(entrees[2]).toContain('Recherche web')
     expect(entrees[3]).toContain('Permission')
-    expect(entrees[4]).toContain('Raisonnement')
+    expect(entrees[4]).toContain('Réflexion')
     expect(entrees[5]).toContain('Compétences')
-    expect(entrees[6]).toContain('Contexte')
+    expect(entrees[6]).toContain('Réglages de SAM')
     expect(entrees[2]).toContain('désactivée')
 
     fireEvent.click(within(menu).getByText('Recherche web'))
@@ -561,17 +565,11 @@ describe('menu « + » (retour test Win11 : fichiers/skills/contexte/recherche w
     expect(screen.getByRole('button', { name: 'Ajouter' }).textContent).toBe('+')
   })
 
-  it('sous-menu Contexte : les tailles se cochent/décochent', async () => {
+  it('Réglages de SAM dans le menu + : ouvre la colonne', async () => {
     const menu = await ouvrirMenuPlus()
-
-    fireEvent.click(within(menu).getByText('Contexte'))
-
-    const sousMenu = document.querySelector('.menu-plus') as HTMLElement
-    fireEvent.click(within(sousMenu).getByText('64K'))
-    expect(within(sousMenu).getByText('✓')).toBeTruthy()
-
-    fireEvent.click(within(sousMenu).getByText('64K')) // re-clic → décoche (auto)
-    expect(within(sousMenu).queryByText('✓')).toBeNull()
+    fireEvent.click(within(menu).getByText('Réglages de SAM'))
+    expect(document.querySelector('.menu-plus')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'Réglages de SAM' })).toBeTruthy()
   })
 })
 
@@ -1193,11 +1191,6 @@ describe('volet de confirmation d’écriture (T17)', () => {
 })
 
 describe('sections API et Compétences (T10/T11)', () => {
-  const MODELES = [
-    { label: 'a-mini', fournisseur: 'Faux', prioritaire: true },
-    { label: 'b-midi', fournisseur: 'Faux', prioritaire: false },
-    { label: 'c-autre', fournisseur: 'Autre', prioritaire: false },
-  ]
   const COMPETENCES = [
     { nom: 'code-review', description: 'Revue indépendante du code' },
     { nom: 'tdd-workflow', description: 'Écrire le test d’abord' },
@@ -1237,17 +1230,18 @@ describe('sections API et Compétences (T10/T11)', () => {
     )
   })
 
-  it('section API : modèles par fournisseur, modèle utilisé ; Choisir', async () => {
+  it('section API : principal et secours des alias, écrits dans samagent', async () => {
     const panneau = await ouvrirParametresSection('API et Modèles')
-    emettre('ok', { modeles: MODELES })
-    await waitFor(() =>
-      expect(within(panneau).getByText('Faux', { exact: false })).toBeTruthy(),
-    )
-
-    expect(within(panneau).getByText('a-mini').closest('li')?.textContent).toContain('Utilisé')
-
-    fireEvent.click(within(panneau).getByRole('button', { name: 'Choisir b-midi' }))
-    expect(app.ChoisirModele).toHaveBeenCalledWith(1)
+    const principal = within(panneau).getByLabelText('Principal de Samagent pro, Mode Agent') as HTMLSelectElement
+    expect(principal.value).toBe('opencode/minimax-m3')
+    act(() => emettre('ok', { modeles: [
+      { label: 'mimo-v2.6-pro', ref: 'openrouter/xiaomi/mimo-v2.6-pro', fournisseur: 'OpenRouter', prioritaire: false },
+    ] }))
+    fireEvent.change(principal, { target: { value: 'openrouter/xiaomi/mimo-v2.6-pro' } })
+    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith('samagent', expect.anything()))
+    const appel = vi.mocked(app.ParametresEcrire).mock.calls.find((c) => c[0] === 'samagent')
+    expect((appel?.[1] as Samagent).agent.pro.modeles)
+      .toEqual(['openrouter/xiaomi/mimo-v2.6-pro', 'deepseek/deepseek-flash'])
   })
 
   it('élévation via autorisation_reponse recale le bouclier (M1)', async () => {
@@ -2498,14 +2492,14 @@ describe('garde-fou réorganisation : aucun réglage perdu', () => {
     expect(within(panneau).getByRole('button', { name: 'Vocal' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: 'Dicter' })).toBeTruthy()
 
-    // modele_prioritaire
+    // samagent (les modèles des alias)
     aller('API et Modèles')
     emettre('ok', { modeles: [
       { label: 'a-mini', fournisseur: 'Faux', prioritaire: true },
       { label: 'b-midi', fournisseur: 'Faux', prioritaire: false },
     ] })
     await waitFor(() =>
-      expect(within(panneau).getByRole('button', { name: 'Choisir b-midi' })).toBeTruthy(),
+      expect(within(panneau).getByLabelText('Principal de Samagent nano, Mode Chat')).toBeTruthy(),
     )
 
     // skills_actifs
@@ -5380,80 +5374,66 @@ describe('lot 14m : raisonnement (cerveau) et volet Mes demandes', () => {
     try { delete (window as unknown as { SpeechSynthesisUtterance?: unknown }).SpeechSynthesisUtterance } catch { /* ignoré */ }
   })
 
-  it('cerveau après le bouclier : quatre états, aria-pressed, bascule et changement de modèle', async () => {
+  it('cerveau après le bouclier : éteint, allumé, sans réglage', async () => {
     await connecter()
-    const modeles = [
-      { label: 'deepseek-flash', fournisseur: 'DeepSeek', prioritaire: true,
-        raisonnement: { etat: 'reglable', defaut: true } },
-      { label: 'hy3', fournisseur: 'OpenCodeGo', prioritaire: false,
-        raisonnement: { etat: 'inconnu', defaut: false } },
-      { label: 'or/tj', fournisseur: 'OpenRouter', prioritaire: false,
-        raisonnement: { etat: 'toujours', defaut: true } },
-      { label: 'or/none', fournisseur: 'OpenRouter', prioritaire: false,
-        raisonnement: { etat: 'aucun', defaut: false } },
-      { label: 'or/ok', fournisseur: 'OpenRouter', prioritaire: false,
-        raisonnement: { etat: 'reglable', defaut: false } },
-      { label: 'or/inconnu', fournisseur: 'OpenRouter', prioritaire: false,
-        raisonnement: { etat: 'inconnu', defaut: false } },
-    ]
-    emettre('ok', { modeles })
-    const cerveau = await screen.findByRole('button', {
-      name: 'Raisonnement désactivé : plus rapide',
-    })
+    emettre('ok', { modeles: [
+      { label: 'deepseek-flash', ref: 'deepseek/deepseek-flash', fournisseur: 'DeepSeek', prioritaire: true,
+        niveaux: ['eteinte', 'defaut', 'high', 'max'] },
+    ] })
+    const cerveau = await screen.findByRole('button', { name: 'Réflexion éteinte : plus rapide' })
     expect(cerveau.getAttribute('aria-pressed')).toBe('false')
-    expect(cerveau.className).not.toContain('actif')
-    // juste après le bouclier dans la barre
-    const barre = document.querySelector('.barre-saisie') as HTMLElement
-    const boutons = Array.from(barre.querySelectorAll('button'))
-    const idxBouclier = boutons.findIndex((b) => (b.getAttribute('aria-label') ?? '').startsWith('Permissions'))
-    expect(idxBouclier).toBeGreaterThanOrEqual(0)
-    expect(boutons[idxBouclier + 1]).toBe(cerveau)
+    const boutons = Array.from((document.querySelector('.barre-saisie') as HTMLElement).querySelectorAll('button'))
+    const bouclier = boutons.findIndex((b) => (b.getAttribute('aria-label') ?? '').startsWith('Permissions'))
+    expect(boutons[bouclier + 1]).toBe(cerveau)
 
     fireEvent.click(cerveau)
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith(
-      'raisonnement', { 'DeepSeek|deepseek-flash': true }))
-    const allume = screen.getByRole('button', { name: 'Raisonnement activé : plus réfléchi, plus lent' })
+    const allume = await screen.findByRole('button', { name: 'Réflexion allumée (Défaut) : plus sûr, plus lent' })
     expect(allume.getAttribute('aria-pressed')).toBe('true')
-    expect(allume.className).toContain('actif')
+    const dernier = () => vi.mocked(app.ParametresEcrire).mock.lastCall
+    expect(dernier()?.[0]).toBe('samagent')
+    expect((dernier()?.[1] as Samagent).agent.nano.reflexion).toBe('defaut')
 
-    // dans le menu +
-    fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
-    const entree = await screen.findByRole('menuitem', { name: /Raisonnement/ })
-    expect(entree.textContent).toMatch(/Raisonnement\s*activé/)
-    fireEvent.click(entree)
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith(
-      'raisonnement', { 'DeepSeek|deepseek-flash': false }))
-    expect(await screen.findByRole('button', {
-      name: 'Raisonnement désactivé : plus rapide',
-    })).toBeTruthy()
+    emettre('ok', { modeles: [
+      { label: 'deepseek-flash', ref: 'deepseek/deepseek-flash', fournisseur: 'DeepSeek', prioritaire: true, niveaux: [] },
+    ] })
+    const gris = await screen.findByRole('button', { name: 'Réflexion : pas de réglage pour ce modèle' })
+    expect((gris as HTMLButtonElement).disabled).toBe(true)
+  })
 
-    // OpenCode Go grisé
-    emettre('ok', { modele: 'hy3' })
-    const ogg = await screen.findByRole('button', { name: 'Réglage non disponible chez ce fournisseur' })
-    expect((ogg as HTMLButtonElement).disabled).toBe(true)
-    expect(ogg.getAttribute('aria-pressed')).toBe('false')
-    // OpenRouter toujours
-    emettre('ok', { modele: 'or/tj' })
-    const toujours = await screen.findByRole('button', { name: 'Ce modèle raisonne toujours' })
-    expect((toujours as HTMLButtonElement).disabled).toBe(true)
-    // OpenRouter aucun
-    emettre('ok', { modele: 'or/none' })
-    const aucun = await screen.findByRole('button', { name: 'Ce modèle ne raisonne pas' })
-    expect((aucun as HTMLButtonElement).disabled).toBe(true)
-    // OpenRouter information pas encore disponible
-    emettre('ok', { modele: 'or/inconnu' })
-    const inconnu = await screen.findByRole('button', { name: 'Information pas encore disponible' })
-    expect((inconnu as HTMLButtonElement).disabled).toBe(true)
-    // OpenRouter réglable, défaut false
-    emettre('ok', { modele: 'or/ok' })
-    const reglable = await screen.findByRole('button', { name: 'Raisonnement désactivé : plus rapide' })
-    expect((reglable as HTMLButtonElement).disabled).toBe(false)
-    fireEvent.click(reglable)
-    await waitFor(() => expect(screen.getByRole('button', {
-      name: 'Raisonnement activé : plus réfléchi, plus lent',
-    }).getAttribute('aria-pressed')).toBe('true'))
-    await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith(
-      'raisonnement', { 'DeepSeek|deepseek-flash': false, 'OpenRouter|or/ok': true }))
+  it('clé à molette : ouvre la colonne, demande la jauge, Échap la ferme', async () => {
+    await connecter()
+    const cle = screen.getByRole('button', { name: 'Réglages de SAM' })
+    fireEvent.click(cle)
+    const colonne = screen.getByRole('dialog', { name: 'Réglages de SAM' })
+    expect(cle.getAttribute('aria-expanded')).toBe('true')
+    await waitFor(() => expect(app.ContexteInfo).toHaveBeenCalled())
+    expect(app.ListerDepenses).toHaveBeenCalled()
+
+    fireEvent.click(within(colonne).getByRole('button', { name: 'Compacter maintenant' }))
+    expect(app.Compacter).toHaveBeenCalled()
+    emettre('ok', { compacte: true, avant: 12000, apres: 3000 })
+    expect(await within(colonne).findByText(/Fait : 12\s000 → 3\s000 tokens/)).toBeTruthy()
+
+    fireEvent.click(within(colonne).getByRole('button', { name: 'Courte' }))
+    expect(app.SessionReglages).toHaveBeenCalledWith({ instructions: '', longueur: 'courte' })
+    emettre('session_chargee', { session: 'x', messages: [], reglages: { instructions: 'Debian 12' } })
+    await waitFor(() => expect((within(colonne).getByLabelText('Instructions perso') as HTMLTextAreaElement).value)
+      .toBe('Debian 12'))
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog', { name: 'Réglages de SAM' })).toBeNull()
+  })
+
+  it('compactage manuel et mémoire presque pleine : prévient, Plus tard referme', async () => {
+    await connecter()
+    emettre('ok', { parametres: { ...PARAMETRES_DEFAUT, samagent: {
+      ...SAMAGENT_DEFAUT, avance: { ...SAMAGENT_DEFAUT.avance, compact_auto: false } } } })
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'bonjour' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }))
+    emettre('ok', { utilise: 90, fenetre: 100, pourcentage: 90 })
+    expect(await screen.findByText(/presque pleine/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Plus tard' }))
+    expect(screen.queryByText(/presque pleine/)).toBeNull()
   })
 
   const messagesTrois = [

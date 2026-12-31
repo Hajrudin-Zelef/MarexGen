@@ -17,6 +17,22 @@ SLUG_OPENROUTER_ALIASE = "~deepseek/deepseek-flash-latest"
 # Tarif OpenRouter du 1214, en $ par million (entrée, cache, sortie).
 TARIF_OPENROUTER_COURANT = (0.034, 0.009, 0.46)
 
+# Lot 19-33 : tarifs publics du 31/12/2026, même forme. OpenCode Go est un
+# abonnement : ces montants disent ce que l'usage vaut, pas ce qui est facturé.
+TARIFS_CATALOGUE = {
+    "tencent/hy4.1-flash": (0.035, 0.0015, 0.1405),
+    "xiaomi/mimo-v2.6-flash": (0.14, 0.0028, 0.28),
+    "qwen/qwen3.8-flash": (0.15, 0.016, 0.47),
+    "qwen/qwen4-35b-a3b": (0.02, 0.02, 0.15),
+    "minimax/minimax-m3": (0.3, 0.06, 1.2),
+    "xiaomi/mimo-v2.6-pro": (0.435, 0.0036, 0.87),
+    "tencent/hy4": (0.417, 0.021, 1.2505),
+    "deepseek-v4.1-flash": (0.15, 0.003, 0.6),
+    "hy4-flash": (0.07, 0.003, 0.281),
+    "mimo-v2.6-flash": (0.14, 0.0028, 0.28),
+    "minimax-m3": (0.3, 0.06, 1.2),
+}
+
 _ABSENT = object()
 
 
@@ -33,7 +49,8 @@ def appliquer(agent_chat):
     """
     liste_avant = agent_chat.OPENROUTER_MODELES
     prix_avant = {cle: agent_chat.PRIX.get(cle, _ABSENT)
-                  for cle in (SLUG_OPENROUTER_COURANT, SLUG_OPENROUTER_ALIASE)}
+                  for cle in (SLUG_OPENROUTER_COURANT, SLUG_OPENROUTER_ALIASE,
+                              *TARIFS_CATALOGUE)}
 
     modeles = []
     for modele in liste_avant:
@@ -46,6 +63,8 @@ def appliquer(agent_chat):
     agent_chat.OPENROUTER_MODELES = modeles
     agent_chat.PRIX[SLUG_OPENROUTER_COURANT] = TARIF_OPENROUTER_COURANT
     agent_chat.PRIX[SLUG_OPENROUTER_ALIASE] = TARIF_OPENROUTER_COURANT
+    for cle, tarif in TARIFS_CATALOGUE.items():
+        agent_chat.PRIX.setdefault(cle, tarif)
 
     def restaurer():
         agent_chat.OPENROUTER_MODELES = liste_avant

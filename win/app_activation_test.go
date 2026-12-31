@@ -218,21 +218,21 @@ func TestPremierLancementActivationStockeDPAPISansExposer(t *testing.T) {
 		t.Fatalf("commande premier_lancement incomplète : %v", cmd)
 	}
 	pont.events <- map[string]any{"name": "ok", "id": cmd["id"],
-		"fournisseur": "freeai", "hote": "hote.exemple",
+		"fournisseur": "openrouter", "hote": "hote.exemple",
 		"cle_appli":        fausseCleActivation,
 		"moteur_recherche": "tavily", "cle_recherche": "fausse-cle-recherche-1234"}
 
 	select {
 	case rep := <-resultat:
-		if rep["nom"] != "ok" || rep["fournisseur"] != "freeai" {
-			t.Fatalf("retour = %v, veux ok/freeai", rep)
+		if rep["nom"] != "ok" || rep["fournisseur"] != "openrouter" {
+			t.Fatalf("retour = %v, veux ok/openrouter", rep)
 		}
 		sansSecret(t, emi, fausseCleActivation, rep)
 		sansSecret(t, emi, "fausse-cle-recherche-1234", rep)
 	case <-time.After(2 * time.Second):
 		t.Fatal("PremierLancementActivation bloqué malgré la réponse ok")
 	}
-	if cle, hote := app.lireCleEtHote("freeai"); cle != fausseCleActivation || hote != "hote.exemple" {
+	if cle, hote := app.lireCleEtHote("openrouter"); cle != fausseCleActivation || hote != "hote.exemple" {
 		t.Fatal("clé d'appli non rangée en DPAPI (ou hôte perdu)")
 	}
 	if app.lireCleMoteur("tavily") != "fausse-cle-recherche-1234" {
@@ -279,7 +279,7 @@ func TestPremierLancementCleEtErreurPont(t *testing.T) {
 
 	// Erreur du pont : message remonté, rien d'enregistré.
 	go func() {
-		resultat <- app.PremierLancementCle("mot-de-passe-choisi", "freeai", fausseCleActivation, "")
+		resultat <- app.PremierLancementCle("mot-de-passe-choisi", "openrouter", fausseCleActivation, "")
 	}()
 	cmds := attendreCommandes(t, pont, 1, 1)
 	pont.events <- map[string]any{"name": "erreur", "id": cmds[0]["id"],
@@ -292,7 +292,7 @@ func TestPremierLancementCleEtErreurPont(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("PremierLancementCle bloqué malgré la réponse erreur")
 	}
-	if app.lireCleFournisseur("freeai") != "" {
+	if app.lireCleFournisseur("openrouter") != "" {
 		t.Fatal("clé rangée malgré l'erreur du pont")
 	}
 }
@@ -322,7 +322,7 @@ func TestPremierLancementActivationSansFichierOuTropGros(t *testing.T) {
 func TestAuthentifierClesAvantAuthenticate(t *testing.T) {
 	app, pont, _, _ := nouvelleAppDeTest(t)
 	app.dossierApp = t.TempDir()
-	app.FournisseurCleEnregistrer("freeai", fausseCleActivation, "hote.exemple")
+	app.FournisseurCleEnregistrer("openrouter", fausseCleActivation, "hote.exemple")
 	app.MoteurEnregistrer("tavily", "fausse-cle-recherche-1234")
 	avant := pont.compte() // les transmissions d'enregistrement sont passées
 
@@ -357,7 +357,7 @@ func TestReAuthClesAvantAuthenticate(t *testing.T) {
 	app.dossierApp = t.TempDir()
 	app.delaiReprise = 2 * time.Millisecond
 	app.delaiAppel = 5 * time.Second
-	app.FournisseurCleEnregistrer("freeai", fausseCleActivation, "hote.exemple")
+	app.FournisseurCleEnregistrer("openrouter", fausseCleActivation, "hote.exemple")
 
 	avant := pont.compte()
 	resultat := make(chan Reponse, 1)

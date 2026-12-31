@@ -305,9 +305,9 @@ describe('formaterMeta (pied de page du CLI, spec §4.2)', () => {
         temps: 2,
         modele: 'Auto',
         modele_reel: 'auto/chat:free',
-        fournisseur: 'FreeAI',
+        fournisseur: 'OpenRouter',
       }),
-    ).toBe('↳ auto/chat:free · FreeAI · 2.0s')
+    ).toBe('↳ auto/chat:free · OpenRouter · 2.0s')
     // sans modèle réel : label · fournisseur
     expect(
       formaterMeta({

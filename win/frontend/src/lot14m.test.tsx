@@ -2,63 +2,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { RefObject } from 'react'
 import MesDemandes, { libellesDemandes } from './components/MesDemandes'
-import { basculerRaisonnement, cleRaisonnement, etatRaisonnement } from './raisonnement'
 import { demandePartage, markdownPartage, reponsePartage } from './partage'
-import type { Modele } from './components/panneaux/Modeles'
 import { MARQUEUR_JOINTS } from './pieces'
-
-function modele(
-  label: string,
-  fournisseur: string,
-  raisonnement?: Modele['raisonnement'],
-): Modele {
-  return { label, fournisseur, prioritaire: false, raisonnement }
-}
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
-})
-
-describe('lot 14m : raisonnement (bouton cerveau)', () => {
-  it('états par défaut et réglages par modèle (DeepSeek, OpenRouter, OpenCode Go)', () => {
-    const ds = modele('deepseek-flash', 'DeepSeek')
-    // Jamais cliqué : éteint, et le pont envoie bien l'ordre d'arrêt.
-    expect(etatRaisonnement(ds, undefined)).toEqual({
-      actif: false, disponible: true, titre: 'Raisonnement désactivé : plus rapide',
-    })
-    expect(etatRaisonnement(ds, { [cleRaisonnement(ds)]: true }).titre)
-      .toBe('Raisonnement activé : plus réfléchi, plus lent')
-
-    const ogg = modele('hy3', 'OpenCodeGo', { etat: 'inconnu', defaut: false })
-    expect(etatRaisonnement(ogg, { [cleRaisonnement(ogg)]: true })).toMatchObject({
-      actif: false, disponible: false, titre: 'Réglage non disponible chez ce fournisseur',
-    })
-    expect(basculerRaisonnement(ogg, {})).toBeNull()
-
-    const orReglable = modele('a/b', 'OpenRouter', { etat: 'reglable', defaut: false })
-    expect(etatRaisonnement(orReglable, {})).toMatchObject({ actif: false, disponible: true })
-    expect(basculerRaisonnement(orReglable, { autre: true })).toEqual({
-      autre: true, 'OpenRouter|a/b': true,
-    })
-    const orToujours = modele('a/tj', 'OpenRouter', { etat: 'toujours', defaut: true })
-    expect(etatRaisonnement(orToujours, {})).toMatchObject({
-      actif: true, disponible: false, titre: 'Ce modèle raisonne toujours',
-    })
-    expect(basculerRaisonnement(orToujours, {})).toBeNull()
-    const orAucun = modele('a/non', 'OpenRouter', { etat: 'aucun', defaut: false })
-    expect(etatRaisonnement(orAucun, {})).toMatchObject({
-      actif: false, disponible: false, titre: 'Ce modèle ne raisonne pas',
-    })
-    const orInconnu = modele('a/inc', 'OpenRouter')
-    expect(etatRaisonnement(orInconnu, {})).toMatchObject({
-      actif: false, disponible: false, titre: 'Information pas encore disponible',
-    })
-    expect(etatRaisonnement(orInconnu, undefined)).toMatchObject({
-      actif: false, disponible: false, titre: 'Information pas encore disponible',
-    })
-    expect(etatRaisonnement(null, {})).toMatchObject({ disponible: false })
-  })
 })
 
 describe('lot 14m : partage (texte affiché seulement, Markdown)', () => {

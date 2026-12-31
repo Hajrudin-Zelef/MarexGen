@@ -2,6 +2,8 @@
 // win/app.go (struct Parametres). Une seule source pour les types, les
 // défauts, les libellés et les palettes d'accent.
 
+import type { Samagent } from './samagent'
+
 export interface Parametres {
   theme: string
   palette: string
@@ -40,6 +42,7 @@ export interface Parametres {
   relais_modele?: ModeRelaisModele // modèle choisi en échec : relais (défaut) ou arrêt
   modele_documents?: string // lot 15 : « fournisseur/modèle », prêt pour le lot 18, sans effet
   fournisseurs?: Record<string, FournisseurReglage> // par id (voir FOURNISSEURS_INFO)
+  samagent?: Samagent // lot 19-33 : alias nano/pro par mode, réglages avancés
   // Lot 18-3 B : fichier ouvert dans Office + Filee (Réglages > Documents).
   office_fichier_ouvert?: 'demander' | 'visible' | 'copie'
   filee_dossier?: string
@@ -58,46 +61,18 @@ export interface FournisseurInfo {
   groupe: GroupeFournisseurId
 }
 
-// Lot 15 : les 10 fournisseurs, dans l'ordre d'affichage (et de relais
+// Lot 15 : les fournisseurs, dans l'ordre d'affichage (et de relais
 // pour « En ligne » : les nouveaux après les actuels). Les IA locales
 // n'entrent jamais dans le relais automatique.
 export const FOURNISSEURS_INFO: FournisseurInfo[] = [
   { id: 'deepseek', nom: 'DeepSeek', groupe: 'ligne' },
   { id: 'openrouter', nom: 'OpenRouter', groupe: 'ligne' },
   { id: 'opencode', nom: 'OpenCode Go', groupe: 'ligne' },
-  { id: 'freeai', nom: 'FreeAI', groupe: 'ligne' },
-  { id: 'freellmapi', nom: 'FreeLLMAPI', groupe: 'ligne' },
   { id: 'llamacpp', nom: 'llama.cpp', groupe: 'pc' },
   { id: 'ollama', nom: 'Ollama', groupe: 'pc' },
   { id: 'lmstudio', nom: 'LM Studio', groupe: 'pc' },
   { id: 'strata', nom: 'Strata', groupe: 'pc' },
   { id: 'basalt', nom: 'Basalt', groupe: 'pc' },
-]
-
-// Modèles OpenRouter proposés dans Paramètres sans passer par « Tester ».
-// Le « ~ » fait partie de l'identifiant des alias « latest » d'OpenRouter.
-export const MODELES_OPENROUTER: readonly { id: string; nom: string }[] = [
-  { id: '~deepseek/deepseek-flash-latest', nom: 'DeepSeek Flash (défaut)' },
-  { id: 'z-ai/glm-5.3-flash', nom: 'GLM 5.3 Flash (défaut)' },
-  { id: 'qwen/qwen4-35b-a3b', nom: 'Qwen4 35B A3B' },
-  { id: 'rekaai/reka-edge', nom: 'Reka Edge' },
-  { id: 'mistralai/ministral-14b-2512', nom: 'Ministral 3 14B 2512' },
-  { id: 'meta-llama/llama-4-scout', nom: 'Llama 4 Scout' },
-  { id: 'nvidia/nemotron-3.5-super-vl', nom: 'Nemotron 3.5 Super VL' },
-  { id: 'xiaomi/mimo-v2.6-flash', nom: 'MiMo V2.6 Flash' },
-  { id: 'prism-ml/ternary-bonsai-2-9b', nom: 'Ternary Bonsai 2 9B' },
-  { id: 'meta/muse-ember', nom: 'Muse Ember' },
-  { id: 'meta/muse-ember-1.1', nom: 'Muse Ember 1.1' },
-  { id: 'tencent/hy4-flash', nom: 'Hy4 flash' },
-  { id: 'thinkingmachines/inkling-2-mini', nom: 'Inkling 2 Mini' },
-  { id: 'upstage/solar-mini-4-5', nom: 'Solar Mini 4.5' },
-  { id: 'deepseek/deepseek-v4.1-flash-1214', nom: 'DeepSeek V4.1 Flash 1214' },
-  { id: 'subquadratic/subq-savant-1.5', nom: 'SubQ Savant 1.5' },
-  { id: 'mistralai/mistral-5-flash', nom: 'Mistral 5 Flash' },
-  { id: '~z-ai/glm-flash-latest', nom: 'GLM Flash Latest' },
-  { id: 'qwen/qwen3.8-flash', nom: 'Qwen3.8 Flash' },
-  { id: 'nvidia/nemotron-3.5-lightning', nom: 'Nemotron 3.5 Lightning' },
-  { id: 'openai/gpt-5-nano', nom: 'GPT-5 Nano' },
 ]
 
 // Réglage d'un fournisseur (miroir du dict « fournisseurs » du pont).
@@ -108,7 +83,7 @@ export const MODELES_OPENROUTER: readonly { id: string; nom: string }[] = [
 export interface FournisseurReglage {
   actif: boolean
   url: string
-  modeles: [string, string]
+  modeles: string[] // 2 cases au moins, 12 au plus
   contexte: number
   delai: number
 }
@@ -117,20 +92,21 @@ export interface FournisseurReglage {
 // actuels repris par le pont sans perte (vides ici = inchangés, le
 // pont/Go fait foi via FournisseursEtat). IA locales éteintes.
 export const FOURNISSEURS_DEFAUT: Record<string, FournisseurReglage> = {
-  deepseek: { actif: true, url: '', modeles: ['', ''], contexte: 0, delai: 0 },
-  openrouter: { actif: true, url: '', modeles: ['', ''], contexte: 0, delai: 0 },
-  opencode: { actif: true, url: '', modeles: ['', ''], contexte: 0, delai: 0 },
-  freeai: {
+  deepseek: { actif: true, url: '', modeles: ['deepseek-flash', 'deepseek-v4-pro'], contexte: 0, delai: 0 },
+  openrouter: {
     actif: true,
-    url: 'https://www.freeai.com/api/v1',
-    modeles: ['auto/chat:free', 'auto/coding:free'],
+    url: '',
+    modeles: [
+      'deepseek/deepseek-v4.1-flash-1214', 'tencent/hy4.1-flash', 'xiaomi/mimo-v2.6-flash', 'qwen/qwen3.8-flash',
+      'qwen/qwen4-35b-a3b', 'minimax/minimax-m3', 'xiaomi/mimo-v2.6-pro', 'tencent/hy4',
+    ],
     contexte: 0,
     delai: 0,
   },
-  freellmapi: {
+  opencode: {
     actif: true,
-    url: 'https://nevallm.neva-ci.pro/v1',
-    modeles: ['auto', ''],
+    url: '',
+    modeles: ['deepseek-v4.1-flash', 'hy4-flash', 'mimo-v2.6-flash', 'minimax-m3'],
     contexte: 0,
     delai: 0,
   },
@@ -291,6 +267,7 @@ export interface Competence {
 export interface Depenses {
   total: number
   session: number
+  discussion?: { tokens: number; cout: number } // gardé avec la discussion
 }
 
 export interface NavigateurInfo {

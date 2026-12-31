@@ -127,8 +127,8 @@ func TestFournisseurCleValidation(t *testing.T) {
 	}
 
 	// Tous les ids du contrat sont acceptés.
-	for _, id := range []string{"deepseek", "openrouter", "opencode", "freeai",
-		"freellmapi", "llamacpp", "ollama", "lmstudio", "strata", "basalt"} {
+	for _, id := range []string{"deepseek", "openrouter", "opencode",
+		"llamacpp", "ollama", "lmstudio", "strata", "basalt"} {
 		if rep := a.FournisseurCleEnregistrer(id, fausseCleFournisseur, "hote.exemple"); rep["erreur"] != nil {
 			t.Fatalf("%s refusé : %v", id, rep)
 		}

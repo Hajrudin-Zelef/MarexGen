@@ -1,0 +1,362 @@
+/* Lot 19-33 : alias du composer, clé à molette et sa colonne. */
+.choix-alias {
+  position: relative;
+  flex: none;
+}
+.choix-alias-bouton {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mp-texte);
+  white-space: nowrap;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 18px;
+  cursor: pointer;
+}
+.choix-alias-bouton:is(:hover, [aria-expanded='true']) {
+  border-color: var(--accent);
+}
+.choix-alias-liste {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 30;
+  width: 250px;
+  padding: 6px;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+  box-shadow: var(--relief);
+}
+.choix-alias-liste button {
+  display: block;
+  width: 100%;
+  padding: 9px 12px;
+  font: inherit;
+  text-align: left;
+  color: var(--mp-texte);
+  background: none;
+  border: 0;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.choix-alias-liste button:is(:hover, :focus-visible) {
+  background: var(--mp-piste);
+}
+.choix-alias-liste button[aria-selected='true'] {
+  background: var(--mp-pill-vert);
+}
+.choix-alias-liste :is(strong, span) {
+  display: block;
+}
+.choix-alias-liste span {
+  font-size: 12.5px;
+  color: var(--mp-texte2);
+}
+.barre-saisie .bouton-reglages {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  color: var(--texte-secondaire);
+  background: var(--surface-elevee);
+  border: 1px solid var(--bordure);
+  border-radius: 50%;
+  cursor: pointer;
+}
+.barre-saisie .bouton-reglages:is(:hover, [aria-expanded='true']) {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+:is(.choix-alias-bouton, .choix-alias-liste button, .bouton-reglages, .colonne-reglages :is(button, select, input, textarea, summary)):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.colonne-reglages {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  width: min(370px, 94vw);
+  color: var(--mp-texte);
+  background: var(--mp-teinte);
+  border-left: 1px solid var(--mp-bord);
+  box-shadow: -14px 0 34px -14px rgba(8, 16, 34, 0.35);
+  outline: 0;
+  animation: reglages-ouvre 0.18s ease-out;
+}
+@keyframes reglages-ouvre {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+/* Fenêtre large : la discussion se resserre, rien n'est caché. */
+@media (min-width: 1000px) {
+  .ecran-chat.avec-reglages:not(.compact) .zone-chat {
+    padding-right: 370px;
+  }
+  .ecran-chat.avec-reglages .colonne-reglages {
+    box-shadow: none;
+  }
+}
+/* Une page entière prend la place : la colonne n'y est pas. */
+.ecran-chat.avec-reglages .zone-chat.page-pleine-affichee {
+  padding-right: 0;
+}
+.ecran-chat.compact .choix-alias-bouton {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.colonne-reglages header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 16px 14px 12px 20px;
+}
+.colonne-reglages h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 17px;
+}
+.colonne-reglages header span {
+  font-size: 12.5px;
+  color: var(--mp-texte2);
+}
+.colonne-reglages header button {
+  width: 32px;
+  height: 32px;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.colonne-reglages header button:hover {
+  background: var(--mp-piste);
+}
+.reglages-corps {
+  flex: 1;
+  padding: 0 20px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.colonne-reglages :is(section, details) {
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--mp-trait);
+}
+.colonne-reglages :is(h3, summary) {
+  margin: 0 0 10px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+.colonne-reglages summary {
+  margin: 0;
+  cursor: pointer;
+}
+.reglages-duo {
+  display: grid;
+  gap: 0 10px;
+  margin-top: 4px;
+}
+.reglages-champ {
+  display: block;
+  margin-top: 11px;
+}
+.reglages-nom {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+}
+.colonne-reglages :is(select, textarea) {
+  width: 100%;
+  padding: 8px 11px;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 11px;
+}
+.colonne-reglages textarea {
+  resize: vertical;
+}
+.colonne-reglages input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+.reglages-case {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 11px;
+  font-size: 13.5px;
+}
+.reglages-case input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+.reglages-segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  background: var(--mp-piste);
+  border-radius: 13px;
+}
+.reglages-segments button {
+  flex: 1 1 auto;
+  min-height: 32px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--mp-texte2);
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.reglages-segments button[aria-pressed='true'] {
+  font-weight: 700;
+  color: var(--mp-vert-texte);
+  background: var(--mp-carte);
+  box-shadow: var(--mp-ombre);
+}
+.reglages-note {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--mp-texte2);
+}
+.reglages-note strong {
+  color: var(--mp-orange);
+}
+.reglages-note.alerte {
+  color: var(--mp-orange);
+}
+.reglages-lien {
+  padding: 0;
+  font: inherit;
+  color: var(--mp-vert-texte);
+  text-decoration: underline;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.reglages-jauge {
+  height: 9px;
+  overflow: hidden;
+  background: var(--mp-piste);
+  border-radius: 5px;
+}
+.reglages-jauge i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 5px;
+}
+.reglages-jauge i[data-plein] {
+  background: var(--mp-orange-arc);
+}
+.reglages-action,
+.colonne-reglages footer button {
+  min-height: 36px;
+  padding: 6px 15px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 18px;
+  cursor: pointer;
+}
+.reglages-action {
+  margin-top: 12px;
+}
+:is(.reglages-action, .colonne-reglages footer button):hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.reglages-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.colonne-reglages footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  font-size: 13px;
+  border-top: 1px solid var(--mp-trait);
+}
+.bandeau-memoire {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  width: calc(100% - 56px);
+  max-width: 760px;
+  margin: 0 auto 8px;
+  padding: 9px 14px;
+  font-size: 13.5px;
+  color: var(--mp-orange);
+  background: var(--mp-orange-fond);
+  border-radius: 14px;
+}
+.bandeau-memoire .reglages-action {
+  margin: 0;
+}
+
+/* Paramètres > API et Modèles : les modèles derrière chaque alias. */
+.alias-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.alias-carte {
+  padding: 14px 16px 16px;
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 16px;
+}
+.alias-carte h5 {
+  margin: 0 0 8px;
+  font-size: 14.5px;
+}
+.alias-carte label {
+  display: block;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: var(--mp-texte2);
+}
+.alias-carte select {
+  width: 100%;
+  margin-top: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .colonne-reglages {
+    animation: none;
+  }
+}
+[data-effets='non'] .colonne-reglages {
+  animation: none;
+}

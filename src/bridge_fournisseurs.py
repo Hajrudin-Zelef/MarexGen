@@ -1,7 +1,7 @@
 """Fournisseurs et modèles d'IA du pont MarexGen (lot 15).
 
 Le backend ``agent_chat.py`` reste inchangé : ce module construit les slots
-(2 modèles par fournisseur, dans l'ordre de relais), fournit un ``Etat``
+(dans l'ordre de relais), fournit un ``Etat``
 sous-classé (relais visible, mode arrêt, IA locales jamais en relais
 automatique) et le client « Tester » (catalogue + une très courte demande,
 aucune redirection vers un autre hôte avec la clé).
@@ -12,7 +12,6 @@ prioritaires). Une clé ne part que vers l'URL de son fournisseur et
 n'apparaît jamais dans un événement, un message ou un journal.
 """
 
-import copy
 import ipaddress
 import json
 import re
@@ -25,7 +24,7 @@ import urllib.request
 # groupe : "ligne" (en ligne) ou "pc" (IA locale). Les locales sont éteintes
 # par défaut et n'entrent jamais dans le relais automatique.
 FOURNISSEURS = (
-    "deepseek", "openrouter", "opencode", "freeai", "freellmapi",
+    "deepseek", "openrouter", "opencode",
     "llamacpp", "ollama", "lmstudio", "strata", "basalt",
 )
 
@@ -38,22 +37,16 @@ _CATALOGUE = {
     "openrouter": {
         "nom": "OpenRouter", "groupe": "ligne", "nom_slot": "OpenRouter",
         "url": "https://openrouter.ai/api/v1",
-        "modeles": ["~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"],
+        "modeles": ["deepseek/deepseek-v4.1-flash-1214", "tencent/hy4.1-flash",
+                    "xiaomi/mimo-v2.6-flash", "qwen/qwen3.8-flash",
+                    "qwen/qwen4-35b-a3b", "minimax/minimax-m3",
+                    "xiaomi/mimo-v2.6-pro", "tencent/hy4"],
     },
     "opencode": {
         "nom": "OpenCode Go", "groupe": "ligne", "nom_slot": "OpenCodeGo",
         "url": "https://opencode.ai/zen/go/v1",
-        "modeles": ["mimo-v2.6-flash", "glm-5.3-flash"],
-    },
-    "freeai": {
-        "nom": "FreeAI", "groupe": "ligne", "nom_slot": "FreeAI",
-        "url": "https://www.freeai.com/api/v1",
-        "modeles": ["auto/chat:free", "auto/coding:free"],
-    },
-    "freellmapi": {
-        "nom": "FreeLLMAPI", "groupe": "ligne", "nom_slot": "FreeLLMAPI",
-        "url": "https://nevallm.neva-ci.pro/v1",
-        "modeles": ["auto", ""],
+        "modeles": ["deepseek-v4.1-flash", "hy4-flash", "mimo-v2.6-flash",
+                    "minimax-m3"],
     },
     "llamacpp": {
         "nom": "llama.cpp", "groupe": "pc", "nom_slot": "llama.cpp",
@@ -80,31 +73,7 @@ _CATALOGUE = {
 # Fournisseurs dont la clé peut venir du coffre actuel (jamais réécrit).
 CLES_COFFRE = ("deepseek", "openrouter", "opencode")
 
-# Anciens catalogues (avant lot 15) : servent à la migration sans perte du
-# modèle prioritaire — s'il n'est pas dans les 2 modèles configurés de son
-# fournisseur, il remplace le 2e (quand celui-ci est encore le défaut).
-_ANCIENS_MODELES = {
-    "deepseek": ("deepseek-flash", "deepseek-v4-pro"),
-    "openrouter": (
-        "~deepseek/deepseek-flash-latest", "deepseek/deepseek-v4.1-flash-1214",
-        "deepseek/deepseek-v4.1-flash", "openai/gpt-luna-latest",
-        "deepseek/deepseek-v3.2", "z-ai/glm-5.3-flash",
-        "meta-llama/llama-4-maverick", "meta-llama/llama-4-scout",
-        "qwen/qwen3.8-flash", "qwen/qwen3.7-flash", "tencent/hy3",
-        "upstage/solar-mini4", "google/gemma-4-26b-a4b-it",
-        "openai/gpt-6-luna", "xiaomi/mimo-v2.6-flash",
-        "inclusionai/ling-3.0-flash-vl", "meta/muse-spark-1.3-contributor",
-        "ibm-granite/granite-4.2-8b", "~z-ai/glm-flash-latest",
-        "meta/muse-spark-1.2-contributor", "xiaomi/mimo-v2.5",
-        "qwen/qwen3.5-9b", "nvidia/nemotron-3-nano-30b-a3b",
-        "qwen/qwen3.8-omni-flash",
-    ),
-    "opencode": (
-        "mimo-v2.6-flash", "hy3", "glm-5.3-flash", "deepseek-v4.1-flash",
-        "longcat-2.0", "space-bunny-free",
-    ),
-}
-
+MODELES_MAX = 12         # par fournisseur (lot 19-33 : plus seulement 2)
 CONTEXTE_LOCAL_DEFAUT = 8192
 DELAI_LOCAL_DEFAUT = 180
 LONGUEUR_MAX_MODELE = 200
@@ -236,7 +205,7 @@ def nom_openrouter(modele):
 
 
 def valider_fournisseurs(brut):
-    """Configuration complète et valide : les 10 fournisseurs, toujours.
+    """Configuration complète et valide : tous les fournisseurs, toujours.
 
     Toute valeur hors bornes retombe sur son défaut ; une URL vide ou
     invalide
@@ -259,9 +228,11 @@ def valider_fournisseurs(brut):
         modeles_bruts = entree.get("modeles")
         if isinstance(modeles_bruts, list):
             modeles = []
-            for m in modeles_bruts[:2]:
+            for m in modeles_bruts[:MODELES_MAX]:
                 modeles.append(m.strip()[:LONGUEUR_MAX_MODELE]
                                if isinstance(m, str) else "")
+            # Deux cases au moins ; au-delà, pas de case vide.
+            modeles = modeles[:2] + [m for m in modeles[2:] if m]
             while len(modeles) < 2:
                 modeles.append("")
             # Contrat front : deepseek/openrouter/opencode persistés avec
@@ -314,8 +285,8 @@ class CleLiee(str):
 
 
 def cle_effective(fournisseur_id, cles_coffre, cles_appli, url):
-    """(clé, source) : l'appli passe avant le coffre ; freeai/freellmapi et
-    les locales n'ont que la clé de l'appli (jamais celle d'un autre).
+    """(clé, source) : l'appli passe avant le coffre ; les locales
+    n'ont que la clé de l'appli (jamais celle d'un autre).
 
     Une clé ne sort que vers SON hôte : celui de la saisie pour l'appli,
     l'hôte officiel pour le coffre. URL déplacée ailleurs : aucune clé."""
@@ -432,39 +403,16 @@ def _litellm_model(fournisseur_id, modele, url):
     return "openai/" + modele, url
 
 
-def migrer_modele_prioritaire(config, modele_prioritaire):
-    """Migration sans perte : un modèle prioritaire d'avant le lot 15 absent
-    des 2 modèles de son fournisseur remplace le 2e (si celui-ci est encore
-    le défaut ou vide). Renvoie (config_effective, migre)."""
-    config = copy.deepcopy(config)
-    label = nom_openrouter(str(modele_prioritaire or "").strip())
-    if not label:
-        return config, False
-    for fid in FOURNISSEURS:
-        if label in config[fid]["modeles"]:
-            return config, False
-    for fid, anciens in _ANCIENS_MODELES.items():
-        if label in anciens:
-            defaut2 = _CATALOGUE[fid]["modeles"][1]
-            actuel2 = config[fid]["modeles"][1]
-            if actuel2 in ("", defaut2):
-                config[fid]["modeles"][1] = label
-                return config, True
-            return config, False
-    return config, False
-
-
-def construire_slots(config, cles_coffre, cles_appli, modele_prioritaire=""):
-    """Slots dans l'ordre de relais (fournisseurs, puis leurs 2 modèles).
+def construire_slots(config, cles_coffre, cles_appli):
+    """Slots dans l'ordre de relais (fournisseurs, puis leurs modèles).
 
     Seuls les fournisseurs actifs avec une clé (en ligne) ou activés
     (locales, clé facultative factice « locale ») donnent des slots.
     Aucun appel réseau : une IA locale éteinte ne coûte rien au démarrage.
-    Renvoie (slots, config_effective, migre)."""
+    Renvoie (slots, config_effective)."""
     import agent_chat
 
     config = valider_fournisseurs(config)
-    config, migre = migrer_modele_prioritaire(config, modele_prioritaire)
     slots = []
     for fid in FOURNISSEURS:
         entree = config[fid]
@@ -495,7 +443,7 @@ def construire_slots(config, cles_coffre, cles_appli, modele_prioritaire=""):
             elif entree["contexte"]:
                 slot.fenetre = entree["contexte"]
             slots.append(slot)
-    return slots, config, migre
+    return slots, config
 
 
 def annoter_slot(slot):
@@ -544,6 +492,9 @@ def classe_etat_pont(agent_chat):
             self.fournisseur_reel = ""
             self._echecs_en_attente = []   # [(slot, raison, message)]
             self._relais_annonce = False
+            # Lot 19-33 : modèles de l'alias choisi, dans l'ordre ([] = tous).
+            self.chaine_alias = []
+            self.nom_alias = ""
 
         def nouveau_tour(self):
             super().nouveau_tour()
@@ -559,12 +510,18 @@ def classe_etat_pont(agent_chat):
                 self.fournisseurs_off.pop(slot.fournisseur, None)
 
         def _candidats(self):
-            if not self.slots:
+            liste = self.chaine_alias or self.slots
+            if not liste:
                 return []
-            tete = self.slots[0]
+            tete = liste[0]
             if getattr(tete, "local", False) or self.relais_mode == "arret":
                 return [tete]
-            return [s for s in self.slots if not getattr(s, "local", False)]
+            return [s for s in liste if not getattr(s, "local", False)]
+
+        def _nom(self, slot):
+            """Dans le chat, l'utilisateur ne connaît que son alias."""
+            return self.nom_alias if slot in self.chaine_alias and self.nom_alias \
+                else nom_affiche_slot(slot)
 
         def chaine(self):
             candidats = self._candidats()
@@ -630,7 +587,7 @@ def classe_etat_pont(agent_chat):
                 if not getattr(slot, "local", False):
                     texte += " Je m'arrête, comme demandé."
             else:
-                texte = (f"{nom_affiche_slot(slot)} n'a pas répondu "
+                texte = (f"{self._nom(slot)} n'a pas répondu "
                          f"({raison_courte(libelle)}). "
                          "Je m'arrête, comme demandé.")
             self._emettre(texte)
@@ -642,8 +599,7 @@ def classe_etat_pont(agent_chat):
             self.fournisseur_reel = nom_fournisseur(fid) or slot.fournisseur
             reel = (modele_reel or getattr(slot, "modele_reel", "") or "").strip()
             if not reel:
-                reel = "auto" if (fid in ("freeai", "freellmapi")
-                                  or slot.label.startswith("auto")) else slot.label
+                reel = "auto" if slot.label.startswith("auto") else slot.label
             self.modele_reel = reel
             if fid:
                 self.derniers_etats.pop(fid, None)
@@ -658,6 +614,9 @@ def classe_etat_pont(agent_chat):
             premier, libelle, message = echecs[0]
             if message and getattr(premier, "local", False):
                 texte = message
+            elif self.nom_alias and slot in self.chaine_alias:
+                texte = (f"{self.nom_alias} : le modèle principal n'a pas répondu "
+                         f"({raison_courte(libelle)}), son secours prend le relais.")
             else:
                 texte = (f"{nom_affiche_slot(premier)} n'a pas répondu "
                          f"({raison_courte(libelle)}). "

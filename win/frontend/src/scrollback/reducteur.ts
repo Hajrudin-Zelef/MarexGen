@@ -148,7 +148,7 @@ export function formaterMeta(meta: MetaTour): string {
   const parties: string[] = []
   // Lot 15 : le pied dit qui a VRAIMENT répondu — identifiant réel si
   // le fournisseur le donne (auto → vrai modèle), sinon le label,
-  // suivi du fournisseur (« auto/chat:free · FreeAI »).
+  // suivi du fournisseur (« auto/chat:free · OpenRouter »).
   const nomModele = meta.modele_reel || meta.modele
   if (nomModele && meta.fournisseur && meta.fournisseur !== nomModele) {
     parties.push(`${nomModele} · ${meta.fournisseur}`)

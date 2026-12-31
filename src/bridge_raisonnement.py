@@ -207,7 +207,9 @@ def raisonnement_modele(slot, catalogue=None):
     if fournisseur == "DeepSeek":
         return {"etat": ETAT_REGLABLE, "defaut": False}
     if fournisseur == "OpenCodeGo":
-        return {"etat": ETAT_INCONNU, "defaut": False}
+        import bridge_alias
+        return {"etat": ETAT_REGLABLE if bridge_alias.niveaux(slot) else ETAT_INCONNU,
+                "defaut": False}
     if fournisseur == "OpenRouter":
         if catalogue is None or label not in catalogue:
             return {"etat": ETAT_INCONNU, "defaut": False}

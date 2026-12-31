@@ -8,19 +8,17 @@
 // Menu + : Importer des fichiers, Presse-papiers, séparateur, Recherche web,
 // Permission, Chat | Agent (en conversation), Compétences, Contexte.
 import { useEffect, useRef, useState } from 'react'
-import type { FormEvent, ChangeEvent, KeyboardEvent as ClavierReact } from 'react'
-import type { Modele } from './panneaux/Modeles'
+import type { FormEvent, KeyboardEvent as ClavierReact } from 'react'
 import { PERMISSIONS, libellePermission } from '../parametres'
 import { suggestionsSlash } from '../slash'
 import { CONSIGNES_PRESSE_PAPIERS } from '../pieces'
 import type { Collage, Fichier } from '../pieces'
 import { PieceFichier } from './FichierCarte'
-import type { EtatRaisonnement } from '../raisonnement'
+import type { Alias, EtatReflexion } from '../samagent'
+import ChoixAlias from './ChoixAlias'
 
 export type { Fichier }
 
-export const TAILLES_CONTEXTE = ['32K', '64K', '128K', '256K', '512K', '1M'] as const
-export type TailleContexte = (typeof TAILLES_CONTEXTE)[number]
 
 interface BarreSaisieProps {
   texte: string
@@ -31,15 +29,15 @@ interface BarreSaisieProps {
   suiteProposee: boolean
   surContinuer: (valeur: boolean) => void
   file: number
-  modeles: Modele[] | null
-  modeleActif: string | null
-  surChoisirModele: (index: number) => void
+  // Lot 19-33 : alias du mode, et clé à molette (colonne des réglages).
+  alias: Alias
+  surAlias: (alias: Alias) => void
+  reglagesOuverts: boolean
+  surReglages: () => void
   webSearch: boolean
   surWebSearch: (actif: boolean) => void
   permission: string
   surPermission: () => void
-  contexteTaille: TailleContexte | null
-  surContexteTaille: (taille: TailleContexte | null) => void
   fichiers: Fichier[]
   surFichiers: (fichiers: Fichier[]) => void
   surChoisirFichiers: () => void
@@ -69,7 +67,7 @@ interface BarreSaisieProps {
   godmodeActif?: boolean
   surEchap?: () => void
   // Lot 14m : bouton cerveau (raisonnement par modèle).
-  raisonnement?: EtatRaisonnement | null
+  raisonnement?: EtatReflexion | null
   surRaisonnement?: () => void
   // Lot 14f : accueil (chat | agent sous la barre) et conversation (menu +).
   enAccueil?: boolean
@@ -157,14 +155,10 @@ function IconeCompetences() {
   )
 }
 
-function IconeContexte() {
+function IconeCle() {
   return (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 19V5" />
-      <path d="M8 19v-8" />
-      <path d="M12 19V9" />
-      <path d="M16 19v-5" />
-      <path d="M20 19V7" />
+      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z" />
     </svg>
   )
 }
@@ -177,7 +171,7 @@ function IconeMode() {
   )
 }
 
-type Vue = 'racine' | 'skills' | 'contexte' | 'pressepapiers'
+type Vue = 'racine' | 'skills' | 'pressepapiers'
 
 // Formats d'enregistrement préférés : ogg d'abord (lu par `hex transcribe`),
 // webm/opus ensuite (Chrome), mp4 en dernier recours. Le tour exige un
@@ -257,7 +251,7 @@ function BarreEnregistrement({ debut, surStop, surAnnuler }: {
 
 type PlusMenuProps = Pick<
   BarreSaisieProps,
-  | 'webSearch' | 'surWebSearch' | 'contexteTaille' | 'surContexteTaille'
+  | 'webSearch' | 'surWebSearch' | 'surReglages'
   | 'surChoisirFichiers' | 'surPressePapiers' | 'skillsDispo' | 'skillsActifs'
   | 'surSkills' | 'permission' | 'surPermission' | 'modeAgent' | 'surModeAgent'
   | 'raisonnement' | 'surRaisonnement' | 'enAccueil'
@@ -265,7 +259,7 @@ type PlusMenuProps = Pick<
 
 function PlusMenu(props: PlusMenuProps) {
   const {
-    webSearch, surWebSearch, contexteTaille, surContexteTaille, surChoisirFichiers,
+    webSearch, surWebSearch, surReglages, surChoisirFichiers,
     surPressePapiers, skillsDispo, skillsActifs, surSkills, permission,
     surPermission, modeAgent = 'agent', surModeAgent, raisonnement, surRaisonnement,
     enAccueil = false,
@@ -365,10 +359,10 @@ function PlusMenu(props: PlusMenuProps) {
                   setVue('racine')
                 }}
               >
-                <span className="menu-libelle"><IconeCerveau /> Raisonnement</span>
+                <span className="menu-libelle"><IconeCerveau /> Réflexion</span>
                 <span className="valeur">
                   {raisonnement?.disponible
-                    ? (raisonnement.actif ? 'activé' : 'désactivé')
+                    ? (raisonnement.actif ? 'allumée' : 'éteinte')
                     : (raisonnement?.titre ?? 'indisponible')}
                 </span>
               </button>
@@ -387,9 +381,17 @@ function PlusMenu(props: PlusMenuProps) {
                 <span className="menu-libelle"><IconeCompetences /> Compétences</span>
                 <span className="valeur">{skillsActifs.length > 0 ? `${skillsActifs.length} ›` : '›'}</span>
               </button>
-              <button type="button" role="menuitem" className="menu-entree" onClick={() => setVue('contexte')}>
-                <span className="menu-libelle"><IconeContexte /> Contexte</span>
-                <span className="valeur">{contexteTaille ?? 'auto'} ›</span>
+              <button
+                type="button"
+                role="menuitem"
+                className="menu-entree"
+                onClick={() => {
+                  setOuvert(false)
+                  surReglages()
+                }}
+              >
+                <span className="menu-libelle"><IconeCle /> Réglages de SAM</span>
+                <span className="valeur">›</span>
               </button>
             </>
           )}
@@ -421,23 +423,6 @@ function PlusMenu(props: PlusMenuProps) {
               ))}
             </>
           )}
-          {vue === 'contexte' && (
-            <>
-              <button type="button" className="menu-entree retour" onClick={() => setVue('racine')}>‹ Contexte</button>
-              <hr className="menu-separateur" />
-              {TAILLES_CONTEXTE.map((taille) => (
-                <button
-                  key={taille}
-                  type="button"
-                  className="menu-entree"
-                  onClick={() => surContexteTaille(contexteTaille === taille ? null : taille)}
-                >
-                  <span>{taille}</span>
-                  <span className="valeur">{contexteTaille === taille ? '✓' : ''}</span>
-                </button>
-              ))}
-            </>
-          )}
         </div>
       )}
     </div>
@@ -453,15 +438,14 @@ export default function BarreSaisie({
   suiteProposee,
   surContinuer,
   file,
-  modeles,
-  modeleActif,
-  surChoisirModele,
+  alias,
+  surAlias,
+  reglagesOuverts,
+  surReglages,
   webSearch,
   surWebSearch,
   permission,
   surPermission,
-  contexteTaille,
-  surContexteTaille,
   fichiers,
   surFichiers,
   surChoisirFichiers,
@@ -543,14 +527,6 @@ export default function BarreSaisie({
       // jsdom : hauteurs non calculées — le rendu réel s'en charge.
     }
   }, [texte, godmodeAttente])
-
-  function auChangementModele(evenement: ChangeEvent<HTMLSelectElement>) {
-    const index = Number(evenement.target.value)
-    if (!Number.isNaN(index)) surChoisirModele(index)
-  }
-
-  const indexActif = modeles?.findIndex((m) => m.label === modeleActif) ?? -1
-  const valeurSelect = modeles && indexActif >= 0 ? String(indexActif) : ''
 
   // ── enregistrement vocal (mode_audio vocal) : MediaRecorder du navigateur.
   // En dictee, c'est Hex qui enregistre (pont Go) ; en vocal, c'est le
@@ -802,8 +778,7 @@ export default function BarreSaisie({
         <PlusMenu
           webSearch={webSearch}
           surWebSearch={surWebSearch}
-          contexteTaille={contexteTaille}
-          surContexteTaille={surContexteTaille}
+          surReglages={surReglages}
           surChoisirFichiers={surChoisirFichiers}
           surPressePapiers={surPressePapiers}
           skillsDispo={skillsDispo}
@@ -839,9 +814,9 @@ export default function BarreSaisie({
         <button
           type="button"
           className={`bouton-raisonnement${raisonnement?.actif ? ' actif' : ''}`}
-          aria-label={raisonnement?.titre ?? 'Raisonnement'}
+          aria-label={raisonnement?.titre ?? 'Réflexion'}
           aria-pressed={Boolean(raisonnement?.actif)}
-          title={raisonnement?.titre ?? 'Raisonnement'}
+          title={raisonnement?.titre ?? 'Réflexion'}
           disabled={!raisonnement?.disponible}
           onClick={() => surRaisonnement?.()}
         >
@@ -871,37 +846,7 @@ export default function BarreSaisie({
             onKeyDown={auClavier}
           />
         )}
-        <select
-          className="select-modele"
-          aria-label="Modèle"
-          title={modeleActif ?? undefined}
-          value={valeurSelect}
-          onChange={auChangementModele}
-        >
-          {modeles === null || modeles.length === 0 ? (
-            <option value="">Modèles…</option>
-          ) : (
-            // Groupage par fournisseur (demande propriétaire) : un optgroup par
-            // fournisseur, ordre d'essai des slots conservé dans chaque groupe.
-            // Lot 15 : clé fournisseur_id si donnée, IA locales marquées
-            // « Sur mon PC ».
-            [...new Map(modeles.map((m) => [m.fournisseur_id || m.fournisseur, m])).entries()]
-              .map(([cle, premier]) => (
-                <optgroup
-                  key={cle}
-                  label={`${premier.fournisseur.toUpperCase()}${premier.local ? ' · SUR MON PC' : ''}`}
-                >
-                  {modeles.map((modele, index) => ({ modele, index }))
-                    .filter(({ modele }) => (modele.fournisseur_id || modele.fournisseur) === cle)
-                    .map(({ modele, index }) => (
-                      <option key={`${modele.label}-${index}`} value={String(index)}>
-                        {modele.label}
-                      </option>
-                    ))}
-                </optgroup>
-              ))
-          )}
-        </select>
+        <ChoixAlias choix={alias} surChoix={surAlias} />
         <button
           type="button"
           className={`bouton-micro${dicteeEnCours ? ' en-cours' : ''}${dicteeDispo ? '' : ' absent'}`}
@@ -917,6 +862,17 @@ export default function BarreSaisie({
           onClick={dicteeDispo ? gererMicro : surMicroAbsent}
         >
           <IconeMicro />
+        </button>
+        <button
+          type="button"
+          className="bouton-reglages"
+          aria-label="Réglages de SAM"
+          aria-expanded={reglagesOuverts}
+          title="Réglages de SAM : modèle, réflexion, mémoire"
+          data-reglages
+          onClick={surReglages}
+        >
+          <IconeCle />
         </button>
         {enTour ? (
           <button type="button" className="bouton-arreter" onClick={surArreter}>

@@ -36,10 +36,9 @@ VERSION = 1
 VALIDITE_JOURS = 7
 TAILLE_MAX = 64 * 1024        # un fichier d'activation fait quelques centaines d'octets
 
-# Les 5 fournisseurs en ligne activables (les IA locales n'ont pas de clé
-# à donner). freeai/freellmapi : clé côté appli (DPAPI), pas dans le coffre.
-FOURNISSEURS_ACTIVABLES = ("deepseek", "openrouter", "opencode",
-                           "freeai", "freellmapi")
+# Les fournisseurs en ligne activables (les IA locales n'ont pas de clé à
+# donner). Leur clé va dans le coffre.
+FOURNISSEURS_ACTIVABLES = ("deepseek", "openrouter", "opencode")
 MOTEURS_RECHERCHE = MOTEURS_CONNUS
 
 # Alphabet sans ambiguïté à la lecture/dictée : ni 0/O, ni 1/I/L.
@@ -92,8 +91,8 @@ def valider_choix(fournisseur, cle, moteur_recherche="", cle_recherche=""):
     fournisseur = _texte(fournisseur, 40).lower()
     if fournisseur not in FOURNISSEURS_ACTIVABLES:
         raise ErreurActivation(
-            "Choisis un fournisseur parmi DeepSeek, OpenRouter, "
-            "OpenCode Go, FreeAI et FreeLLMAPI.")
+            "Choisis un fournisseur parmi DeepSeek, OpenRouter et "
+            "OpenCode Go.")
     cle = _texte(cle, LONGUEUR_MAX_CLE)
     if not cle:
         raise ErreurActivation("Colle la clé à donner à cette personne.")

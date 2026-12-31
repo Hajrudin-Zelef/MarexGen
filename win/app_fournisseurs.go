@@ -18,9 +18,9 @@ import (
 	"unicode"
 )
 
-// Liste fermée des fournisseurs (brief lot 15 §2-3) : 5 en ligne, 5 locaux.
+// Liste fermée des fournisseurs (brief lot 15 §2-3) : 3 en ligne, 5 locaux.
 var fournisseursConnus = []string{
-	"deepseek", "openrouter", "opencode", "freeai", "freellmapi",
+	"deepseek", "openrouter", "opencode",
 	"llamacpp", "ollama", "lmstudio", "strata", "basalt",
 }
 

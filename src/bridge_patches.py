@@ -32,6 +32,7 @@ import weakref
 
 import agent_chat
 from agent_chat import Rendu
+import bridge_alias
 import bridge_fournisseurs
 import bridge_raisonnement
 from bridge_appels import avec_reprise
@@ -301,6 +302,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         "run_text_llm_corrige": agent_chat.run_text_llm_corrige,
         "parametres_slot": agent_chat.parametres_slot,
         "_flux_modele": agent_chat._flux_modele,
+        "demander_resume": agent_chat.demander_resume,
         "fabriquer_completions": agent_chat.fabriquer_completions,
     }
 
@@ -362,6 +364,19 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         delai = getattr(slot, "delai_regle", 0) or 0
         if delai:
             p["timeout"] = delai
+        # Lot 19-33 : niveau de l'alias pour ce tour (petit mot et souris
+        # compris) ; absent, l'ancien réglage par modèle.
+        niveau = etat_pont.get("niveau_reflexion")
+        if niveau and bridge_alias.niveaux(slot, etat_pont.get("catalogue_openrouter")):
+            if etat_pont.get("souris_tour") or etat_pont.get("resume_en_cours"):
+                niveau = "eteinte"
+            extra = bridge_alias.extra_body(
+                slot, niveau, etat_pont.get("catalogue_openrouter"))
+            base = p.get("extra_body")
+            p["extra_body"] = {**(base if isinstance(base, dict) else {}), **extra}
+            if not p["extra_body"]:
+                del p["extra_body"]
+            return p
         reglages = etat_pont.get("raisonnement")
         if etat_pont.get("souris_tour"):
             # Seulement ce tour, et sans effet si le modèle réfléchit toujours.
@@ -374,6 +389,16 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
             return dict(p)
 
     agent_chat.parametres_slot = parametres_slot_pont
+
+    def demander_resume_pont(etat, texte):
+        """Compactage : 1200 tokens au plus, des pensées les mangeraient."""
+        etat_pont["resume_en_cours"] = True
+        try:
+            return originaux["demander_resume"](etat, texte)
+        finally:
+            etat_pont.pop("resume_en_cours", None)
+
+    agent_chat.demander_resume = demander_resume_pont
 
     # Lot 14m-bis : colonne Raisonnement. Enveloppe _flux_modele : chaque
     # morceau passe sans changement ; le texte de raisonnement part aussi en
@@ -400,6 +425,27 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
             if isinstance(valeur, str) and valeur:
                 return valeur
         return ""
+
+    def _separer_pensees(chunk, filtre):
+        """Retire du texte du morceau les pensées entre <think> ; les rend."""
+        try:
+            delta = chunk["choices"][0]["delta"]
+        except Exception:
+            try:
+                delta = chunk.choices[0].delta
+            except Exception:
+                return ""
+        contenu = delta.get("content") if hasattr(delta, "get") \
+            else getattr(delta, "content", None)
+        if not isinstance(contenu, str) or not contenu:
+            return ""
+        pensee, reponse = filtre.passer(contenu)
+        if reponse != contenu:
+            if isinstance(delta, dict):
+                delta["content"] = reponse
+            else:
+                delta.content = reponse
+        return pensee
 
     def _modele_reel_du_chunk(chunk, slot):
         """Vrai modèle d'un morceau de flux : en-tête x-routed-via si
@@ -498,6 +544,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
         succes_note = False
         slot.modele_reel = ""       # celui de l'appel précédent ne vaut plus
         ecoute = _LitellmEcoute(litellm, slot)
+        filtre = bridge_alias.FiltrePensees()
         try:
             for chunk in originaux["_flux_modele"](ecoute, params, slot, etat, **kwargs):
                 reel = _modele_reel_du_chunk(chunk, slot)
@@ -510,7 +557,7 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
                     if callable(noter):
                         noter(slot, reel)
                 try:
-                    texte = _texte_raisonnement(chunk)
+                    texte = _texte_raisonnement(chunk) + _separer_pensees(chunk, filtre)
                     if texte and isinstance(tour, dict) and not tour.get("tronque"):
                         if separateur:
                             texte = separateur + texte
@@ -527,6 +574,9 @@ def appliquer_patches(agent_chat, emettre, etat_pont):
                 except Exception:
                     pass
                 yield chunk
+            reste = filtre.reste()
+            if reste:       # flux fini sur un début de balise : c'était du texte
+                yield {"choices": [{"delta": {"content": reste}}]}
         finally:
             agent_chat.DELAI_PREMIER_TOKEN = delai_avant
         try:

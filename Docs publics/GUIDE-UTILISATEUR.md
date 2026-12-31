@@ -126,11 +126,12 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
 
 - **Mémoire par session** : chaque session a sa propre mémoire
   (`data/memoires/`) ; la mémoire globale historique est archivée.
-- **Multi-modèles** : DeepSeek, OpenRouter, OpenCode Go, FreeAI et
-  FreeLLMAPI en ligne ; llama.cpp, Ollama, LM Studio, Strata et Basalt
+- **Multi-modèles** : DeepSeek, OpenRouter et OpenCode Go en ligne ; llama.cpp, Ollama, LM Studio, Strata et Basalt
   sur le PC (éteintes par défaut, jamais en relais automatique : une IA
-  locale ne répond que si elle est choisie). Deux modèles par fournisseur
-  dans le sélecteur. Si le modèle choisi échoue, une ligne dans le chat dit
+  locale ne répond que si elle est choisie). La barre ne montre que
+  **Samagent nano** (rapide) et **Samagent pro** (réfléchit) ; la clé à
+  molette, à côté du micro, règle le modèle, la réflexion, la mémoire et
+  cette discussion. Chat et Agent gardent chacun leurs choix. Si le modèle choisi échoue, une ligne dans le chat dit
   qui prend le relais (ou SAM s'arrête, selon le réglage), et le pied de la
   réponse donne le modèle et le fournisseur qui ont vraiment répondu.
 - **Browse** : l'agent pilote ton vrai navigateur (logins, handoff 2FA) via le

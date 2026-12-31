@@ -190,7 +190,7 @@ describe('PremierLancement', () => {
 
     const choix = screen.getByLabelText('Fournisseur') as HTMLSelectElement
     expect([...choix.options].map((o) => o.value)).toEqual([
-      'deepseek', 'openrouter', 'opencode', 'freeai', 'freellmapi',
+      'deepseek', 'openrouter', 'opencode',
     ])
     expect(screen.getAllByLabelText(/clé/i)).toHaveLength(1)
     remplir('Ta clé', 'sk-test')

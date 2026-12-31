@@ -34,7 +34,7 @@ describe('Préparer un autre PC', () => {
     expect(screen.getByText(/limite de dépense qui te protège/)).toBeTruthy()
     const fournisseurs = screen.getByLabelText('Fournisseur') as HTMLSelectElement
     expect([...fournisseurs.options].map((o) => o.value)).toEqual([
-      'deepseek', 'openrouter', 'opencode', 'freeai', 'freellmapi',
+      'deepseek', 'openrouter', 'opencode',
     ])
     const moteurs = screen.getByLabelText('Recherche web (optionnel)') as HTMLSelectElement
     expect([...moteurs.options].map((o) => o.value)).toEqual([
