@@ -1,13 +1,6 @@
 /* Lot 19-35 : page « Résumés du matin » (pleine place du chat, comme
    Actualités et Mon PC). Variables --mp-* du thème .mp-theme ; clair et
    sombre suivent la palette. Aucun backdrop-filter, aucune animation. */
-.page-resumes.page-masquee {
-  position: absolute;
-  inset: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
 .page-resumes {
   display: flex;
   flex-direction: column;
@@ -55,13 +48,15 @@
   margin-bottom: 16px;
 }
 
+.resumes-mois h2::first-letter {
+  text-transform: uppercase;
+}
+
 .resumes-mois h2 {
   margin: 0 0 6px 6px;
   color: var(--mp-texte2);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .resumes-mois ul {
@@ -162,8 +157,6 @@
 .resumes-priorite-label {
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .resumes-texte {
@@ -224,20 +217,29 @@
 }
 
 .resumes-bloc-titre {
-  color: var(--mp-texte2);
-  font-size: 12.5px;
-  font-weight: 600;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 3px;
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
-.resumes-bloc-nombre {
-  font-size: 26px;
-  line-height: 1.1;
+.resumes-bloc-titre strong {
+  color: var(--mp-vert-texte);
 }
 
-.resumes-bloc-detail {
-  color: var(--mp-texte2);
-  font-size: 12px;
+.resumes-bloc-ligne,
+.resumes-bloc-reste {
+  max-width: 100%;
+  font-size: 13px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.resumes-bloc-reste {
+  color: var(--mp-texte2);
 }
 
 .resumes-actions {

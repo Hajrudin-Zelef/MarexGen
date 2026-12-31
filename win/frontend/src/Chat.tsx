@@ -301,8 +301,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [resumeErreur, setResumeErreur] = useState('')
   const resumeAttenteRef = useRef(false)
   const [panneau, setPanneau] = useState<Panneau>(null)
-  const [resumesMontee, setResumesMontee] = useState(false)
-  if (panneau === 'resumes' && !resumesMontee) setResumesMontee(true)
+  const [resumeDemande, setResumeDemande] = useState(false) // « Refaire » cliqué, pas encore prêt
   // Point 12 : menu 6 entrées ; Agenda et Mémoire regroupent les
   // anciens volets en onglets, dernier onglet retrouvé après
   // redémarrage. ouvrirVolet est le chemin unique : menu, raccourcis,
@@ -377,7 +376,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     const moduleDuVolet: Partial<Record<Exclude<Panneau, null>, string>> = {
       documents: 'documents',
       agenda: 'agenda', taches: 'agenda', rappels: 'agenda', notes: 'agenda',
-      actualites: 'actualites', monpc: 'monpc',
+      actualites: 'actualites', monpc: 'monpc', resumes: 'agenda',
     }
     if (volet && moduleDuVolet[volet] &&
         modulesEteintsRef.current.includes(moduleDuVolet[volet] as string)) {
@@ -834,6 +833,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           setResumePage(page)
           setResumePageId(page.id)
           setResumeErreur('')
+          setResumeNouveau(false) // il est à l'écran
         } else {
           setResumeErreur("Le résumé reçu n'est pas lisible.")
         }
@@ -1206,6 +1206,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         // Revue finale : tour_fin SANS meta (garde) — formaterMeta planterait
         // sur meta.temps ; le tour se termine quand même (bouton Arrêter,
         // suite), seul le pied de page méta est absent.
+        setResumeDemande(false)
         setEnTour(false)
         setSuiteProposee(false)
         setLectureAuto(true)
@@ -1355,6 +1356,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:resume_pret', (d: Record<string, unknown>) => {
         void rafraichirSessions()
         if (d.discret === true) setResumeNouveau(true)
+        setResumeDemande(false)
         if (panneauRef.current === 'resumes' && typeof d.session === 'string' && d.session) {
           demanderResume(d.session)
         }
@@ -1399,10 +1401,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         envoyer({ type: 'refus', message: propre(String(d.message ?? '')) })
       }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
-        if (resumeAttenteRef.current) {
+        setResumeDemande(false)
+        // Erreur de commande (elle a un id) pendant une lecture : dite sur la
+        // page, pas dans la discussion ouverte derrière.
+        if (resumeAttenteRef.current && d.id !== undefined) {
           resumeAttenteRef.current = false
           setResumeChargement(false)
-          setResumeErreur(String(d.message || "Le résumé n'a pas pu être lu."))
+          setResumeErreur(propre(String(d.message || "Le résumé n'a pas pu être lu.")))
+          return
         }
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
         setCompactage((c) => (c === 'en-cours' ? null : c))
@@ -2971,7 +2977,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           sessions={sessions}
           resumeNouveau={resumeNouveau}
           humeur={humeurRobot}
-          surResumesVus={() => setResumeNouveau(false)}
           sessionActive={sessionActive}
           pageActive={pageMenu}
           surPage={(page) => {
@@ -4008,12 +4013,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             />
           </div>
         )}
-        {resumesMontee && (
-          <div
-            className={`page-resumes${panneau === 'resumes' ? '' : ' page-masquee'}`}
-            inert={panneau !== 'resumes'}
-            aria-hidden={panneau !== 'resumes' || undefined}
-          >
+        {panneau === 'resumes' && (
+          <div className="page-resumes">
             <ResumesMatin
               sessions={sessions}
               resume={resumePage}
@@ -4025,11 +4026,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surChoisir={demanderResume}
               surRefaire={() => {
                 if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+                setResumeDemande(true)
                 app.LancerResumeMatin()
               }}
+              enPreparation={resumeDemande}
               surParler={(id) => {
                 if (!id) return
-                app.OuvrirSession(id)
+                ouvrirSession(id)
                 ouvrirVolet(null)
               }}
               surEcouter={(id, texte) => {
@@ -4038,7 +4041,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surOuvrirAgenda={() => ouvrirVolet('agenda')}
               surOuvrirTaches={() => ouvrirVolet('taches')}
               surOuvrirMonPC={() => ouvrirVolet('monpc')}
-              surResumesVus={() => setResumeNouveau(false)}
             />
           </div>
         )}

@@ -233,8 +233,8 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   jours, du plus récent au plus ancien, groupés par mois (un seul résumé
   montré par jour, le plus récent ; les autres restent conservés) ; à droite
   la date en toutes lettres, la priorité, le texte de SAM et trois blocs
-  chiffrés — **Rendez-vous**, **Tâches et retards**, **Ton PC** — calculés
-  depuis les données du jour, jamais depuis le texte du modèle. Un clic sur
+  — **Rendez-vous**, **Tâches et retards**, **Ton PC** — remplis avec les
+  données du jour, jamais avec le texte du modèle. Un clic sur
   un bloc ouvre Agenda, Tâches ou Mon PC. Boutons **Refaire le résumé**
   (bloqué pendant un tour ; on reste sur la page et le nouveau s'affiche à
   la fin), **En parler avec SAM** et **Écouter**. Sans résumé, la page

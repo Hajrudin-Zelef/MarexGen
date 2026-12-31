@@ -84,6 +84,12 @@ export function joursResumes(sessions: SessionInfo[]): JourResume[] {
       (b.session['modifié'] ?? '').localeCompare(a.session['modifié'] ?? ''))
 }
 
+// Le pont borne ses listes à 15 lignes, suivies de « … et 4 de plus ».
+export function compter(lignes: string[]): number {
+  const reste = /^… et (\d+) de plus$/.exec(lignes[lignes.length - 1] ?? '')
+  return reste ? lignes.length - 1 + Number(reste[1]) : lignes.length
+}
+
 export function moisDeDate(iso: string): { cle: string; libelle: string } {
   const m = /^(\d{4})-(\d{2})/.exec(iso ?? '')
   if (!m) return { cle: 'inconnu', libelle: 'Plus ancien' }

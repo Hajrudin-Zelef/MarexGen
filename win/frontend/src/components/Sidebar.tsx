@@ -13,7 +13,6 @@ import AvatarMenu from './AvatarMenu'
 interface SidebarProps {
   sessions: SessionInfo[]
   resumeNouveau?: boolean
-  surResumesVus?: () => void
   sessionActive?: string | null
   pageActive: PageMenu
   surPage: (page: PageMenu) => void

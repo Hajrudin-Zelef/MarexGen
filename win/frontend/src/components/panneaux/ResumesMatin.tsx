@@ -1,11 +1,14 @@
 // Lot 19-35 : page « Résumés du matin ». À gauche les jours (un par date,
 // le plus récent d'abord, groupés par mois) ; à droite le résumé choisi :
 // date en toutes lettres, priorité, texte Markdown de SAM, puis trois blocs
-// dont les chiffres viennent uniquement de `donnees`.
+// dont le contenu vient uniquement de `donnees`.
 import { useMemo } from 'react'
 import type { SessionInfo } from '../../wails'
 import { MarkdownChat } from '../Conversation'
+import { masquerChoix } from '../../choix'
+import { masquerPropositions } from '../../taches'
 import {
+  compter,
   dateEnLettres,
   dateJour,
   grouperParMois,
@@ -29,11 +32,34 @@ interface ResumesMatinProps {
   surOuvrirAgenda?: () => void
   surOuvrirTaches?: () => void
   surOuvrirMonPC?: () => void
-  surResumesVus?: () => void
+  enPreparation?: boolean
 }
 
-function accord(nombre: number, singulier: string, pluriel: string): string {
-  return `${nombre} ${nombre > 1 ? pluriel : singulier}`
+const LIGNES_BLOC = 3
+
+// Les données du jour, telles que l'appli les a lues : un nombre, puis les
+// premières lignes.
+function Bloc({ titre, nombre, lignes, vide, surOuvrir }: {
+  titre: string
+  nombre?: number
+  lignes: string[]
+  vide: string
+  surOuvrir?: () => void
+}) {
+  const reste = (nombre ?? lignes.length) - LIGNES_BLOC
+  return (
+    <button type="button" className="resumes-bloc" onClick={() => surOuvrir?.()}>
+      <span className="resumes-bloc-titre">
+        {titre}
+        {nombre !== undefined && nombre > 0 && <strong>{nombre}</strong>}
+      </span>
+      {lignes.length === 0 && <span className="resumes-bloc-ligne">{vide}</span>}
+      {lignes.slice(0, LIGNES_BLOC).map((ligne, i) => (
+        <span key={i} className="resumes-bloc-ligne">{ligne}</span>
+      ))}
+      {reste > 0 && <span className="resumes-bloc-reste">et {reste} de plus</span>}
+    </button>
+  )
 }
 
 export default function ResumesMatin({
@@ -51,7 +77,7 @@ export default function ResumesMatin({
   surOuvrirAgenda,
   surOuvrirTaches,
   surOuvrirMonPC,
-  surResumesVus,
+  enPreparation = false,
 }: ResumesMatinProps) {
   const jours = useMemo(() => joursResumes(sessions), [sessions])
   const groupes = useMemo(() => grouperParMois(jours), [jours])
@@ -59,17 +85,13 @@ export default function ResumesMatin({
   const agendaEteint = modulesEteints.includes('agenda')
   const monpcEteint = modulesEteints.includes('monpc')
 
-  const choisir = (id: string) => {
-    surChoisir(id)
-    surResumesVus?.()
-  }
-
   const rendreDocument = (r: ResumePage) => {
     const dateAffichee = dateEnLettres(
       r.date || jours.find((j) => j.session.id === r.id)?.date || '',
     )
     const d = r.donnees
-    const nbTaches = d ? d.taches.length + d.retards.length : 0
+    // Les suites en un clic et les tâches proposées vivent dans la discussion.
+    const contenu = masquerPropositions(masquerChoix(r.texte)).trim()
     return (
       <article className="resumes-document">
         <header className="resumes-entete">
@@ -86,52 +108,23 @@ export default function ResumesMatin({
         )}
 
         <div className="resumes-texte">
-          <MarkdownChat contenu={r.texte} />
+          <MarkdownChat contenu={contenu} />
         </div>
 
         {d && (
           <div className="resumes-blocs" aria-label="Chiffres du résumé">
             {!agendaEteint && (
               <>
-                <button
-                  type="button"
-                  className="resumes-bloc"
-                  onClick={() => surOuvrirAgenda?.()}
-                >
-                  <span className="resumes-bloc-titre">Rendez-vous</span>
-                  <strong className="resumes-bloc-nombre">{d.rendez_vous.length}</strong>
-                  <span className="resumes-bloc-detail">
-                    {accord(d.rendez_vous.length, 'rendez-vous', 'rendez-vous')}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className="resumes-bloc"
-                  onClick={() => surOuvrirTaches?.()}
-                >
-                  <span className="resumes-bloc-titre">Tâches et retards</span>
-                  <strong className="resumes-bloc-nombre">{nbTaches}</strong>
-                  <span className="resumes-bloc-detail">
-                    {accord(d.taches.length, 'tâche', 'tâches')}
-                    {d.retards.length > 0
-                      ? ` · ${accord(d.retards.length, 'retard', 'retards')}`
-                      : ''}
-                  </span>
-                </button>
+                <Bloc titre="Rendez-vous" nombre={compter(d.rendez_vous)} lignes={d.rendez_vous}
+                  vide="Rien de prévu" surOuvrir={surOuvrirAgenda} />
+                <Bloc titre="Tâches et retards" nombre={compter(d.taches) + compter(d.retards)}
+                  lignes={[...d.retards.map((r) => `En retard : ${r}`), ...d.taches]}
+                  vide="Rien à faire" surOuvrir={surOuvrirTaches} />
               </>
             )}
             {!monpcEteint && (
-              <button
-                type="button"
-                className="resumes-bloc"
-                onClick={() => surOuvrirMonPC?.()}
-              >
-                <span className="resumes-bloc-titre">Ton PC</span>
-                <strong className="resumes-bloc-nombre">{d.pc.length}</strong>
-                <span className="resumes-bloc-detail">
-                  {accord(d.pc.length, 'point sur le PC', 'points sur le PC')}
-                </span>
-              </button>
+              <Bloc titre="Ton PC" lignes={[...d.alertes, ...d.pc]} vide="Pas de relevé ce jour-là"
+                surOuvrir={surOuvrirMonPC} />
             )}
           </div>
         )}
@@ -140,10 +133,10 @@ export default function ResumesMatin({
           <button
             type="button"
             className="resumes-bouton resumes-bouton-fort"
-            disabled={bloque}
+            disabled={bloque || enPreparation}
             onClick={surRefaire}
           >
-            Refaire le résumé
+            {enPreparation ? 'SAM prépare le résumé…' : 'Refaire le résumé'}
           </button>
           <button
             type="button"
@@ -155,8 +148,8 @@ export default function ResumesMatin({
           <button
             type="button"
             className="resumes-bouton"
-            disabled={!r.texte}
-            onClick={() => surEcouter?.(r.id, r.texte)}
+            disabled={!contenu}
+            onClick={() => surEcouter?.(r.id, contenu)}
           >
             Écouter
           </button>
@@ -183,7 +176,7 @@ export default function ResumesMatin({
                       type="button"
                       className={`resumes-jour${actif ? ' actif' : ''}`}
                       aria-current={actif ? 'true' : undefined}
-                      onClick={() => choisir(jour.session.id)}
+                      onClick={() => surChoisir(jour.session.id)}
                     >
                       <span>{dateJour(jour.date)}</span>
                       {resumeNouveau && jour.session.id === plusRecent && (
@@ -214,10 +207,10 @@ export default function ResumesMatin({
             <button
               type="button"
               className="resumes-bouton resumes-bouton-fort"
-              disabled={bloque}
+              disabled={bloque || enPreparation}
               onClick={surRefaire}
             >
-              Faire le résumé maintenant
+              {enPreparation ? 'SAM prépare le résumé…' : 'Faire le résumé maintenant'}
             </button>
           </div>
         ) : (

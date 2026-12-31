@@ -5273,7 +5273,7 @@ def test_l19_35_resume_lire_id_hostile_et_session_normale_refusee(pont):
         assert p.reponse(10 + i)["name"] == "erreur"
     p.push({"name": "resume_lire", "id": 20, "session": "sess_normale"})
     assert p.reponse(20)["name"] == "erreur"
-    assert p._categorie_commande("resume_lire") == "lecture"
+    assert "resume_lire" in PontReel._COMMANDES_LECTURE
 
 
 def test_l19_35_resume_lire_ancien_resume(pont):
@@ -5333,7 +5333,7 @@ def test_l19_35_resume_lire_nouveau_sans_changer_session_active(pont):
     assert page["priorite"] == "Finir le devis"
     assert page["texte"] == "Bonjour, voici ton résumé."
     assert page["donnees"] == donnees
-    assert p._categorie_commande("resume_lire") == "lecture"
+    assert "resume_lire" in PontReel._COMMANDES_LECTURE
     assert not any(ev.get("name") == "session_chargee"
                    for ev in p.evenements()[avant:])
     p.push({"name": "send", "id": 4, "texte": "encore"})

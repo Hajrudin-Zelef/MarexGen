@@ -2,7 +2,7 @@
 // récent ouvert seul, ancien résumé sans blocs, page vide, « Refaire »
 // reste sur la page et affiche le nouveau à resume_pret.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('./wails', () => {
   const cache = new Map<string, ReturnType<typeof vi.fn>>()
@@ -121,7 +121,7 @@ describe('lot 19-35 : logique des jours et mois', () => {
       ['2026-12-30', 'autre'],
     ])
     expect(sessions).toHaveLength(4) // rien n'est supprimé
-    expect(grouperParMois(jours)[0].jours).toHaveLength(2)
+    expect(grouperParMois(jours)[0]?.jours).toHaveLength(2)
     expect(dateEnLettres('2026-12-31')).toBe('jeudi 31 décembre 2026')
   })
 })
@@ -141,10 +141,10 @@ describe('lot 19-35 : écran Résumés du matin', () => {
     expect(rdv.textContent).toContain('1')
     const taches = screen.getByRole('button', { name: /Tâches et retards/ })
     expect(taches.textContent).toContain('3')
-    expect(taches.textContent).toContain('2 tâches · 1 retard')
+    expect(taches.textContent).toContain('En retard : Un retard')
+    expect(taches.textContent).toContain('Tâche deux')
     const pc = screen.getByRole('button', { name: /Ton PC/ })
-    expect(pc.textContent).toContain('3')
-    expect(pc.textContent).toContain('3 points sur le PC')
+    expect(pc.textContent).toContain('Disque C')
     fireEvent.click(rdv)
     expect(actions.surOuvrirAgenda).toHaveBeenCalled()
     fireEvent.click(taches)
@@ -199,6 +199,22 @@ describe('lot 19-35 : écran Résumés du matin', () => {
     expect(screen.queryByText('Ton PC')).toBeNull()
   })
 
+  it('suites en un clic et tâches proposées absentes du texte, listes bornées comptées', () => {
+    rendrePage({ resume: {
+      ...RESUME, texte: 'Voilà.\n\nTÂCHE PROPOSÉE : Appeler\n\nOn commence ?\nCHOIX : Oui | Non | Plus tard',
+      donnees: { ...RESUME.donnees!, taches: [], retards: ['a', 'b', 'c', 'd', '… et 4 de plus'] },
+    } })
+    expect(screen.queryByText(/CHOIX|TÂCHE PROPOSÉE/)).toBeNull()
+    const bloc = screen.getByRole('button', { name: /Tâches et retards/ })
+    expect(bloc.textContent).toContain('8')
+    expect(bloc.textContent).toContain('et 5 de plus')
+  })
+
+  it('préparation en cours : dite sur le bouton, qui se bloque', () => {
+    rendrePage({ enPreparation: true })
+    expect((screen.getByRole('button', { name: 'SAM prépare le résumé…' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
   it('point sur le résumé pas encore lu', () => {
     rendrePage({ resumeNouveau: true })
     expect(screen.getByRole('img', { name: 'Résumé pas encore lu' })).toBeTruthy()
@@ -237,7 +253,18 @@ describe('lot 19-35 : page dans Chat, plus récent ouvert seul, Refaire reste', 
       resume_page: { ...RESUME, id: 'r3', texte: 'Nouveau résumé prêt.', priorite: 'Nouvelle priorité' },
     })
     expect(await screen.findByText('Nouveau résumé prêt.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Refaire le résumé' })).toBeTruthy()
     expect(document.querySelector('.chat-contenu')?.className).toContain('chat-masque')
+  })
+
+  it('lecture refusée : dite sur la page, pas dans la discussion', async () => {
+    await ouvrirChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Suivi' }))
+    fireEvent.click(screen.getByRole('button', { name: /Résumés du matin/ }))
+    await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r1'))
+    emettre('erreur', { id: 9, message: 'résumé introuvable' })
+    expect(screen.getByRole('alert').textContent).toBe('résumé introuvable')
+    expect(screen.getAllByText('résumé introuvable')).toHaveLength(1)
   })
 
   it('la carte de l’accueil « Ton résumé du matin » ouvre la page', async () => {

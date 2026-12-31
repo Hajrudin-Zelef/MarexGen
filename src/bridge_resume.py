@@ -184,7 +184,7 @@ def donnees_du_jour(maintenant, taches, dossier_app, rappels=None,
     }
 
 
-def page_resume(session, maintenant=None):
+def page_resume(session):
     """Vue JSON d'un résumé du matin pour l'écran (sans changer la session)."""
     if not isinstance(session, dict):
         return None
@@ -212,9 +212,9 @@ def page_resume(session, maintenant=None):
                 if isinstance(contenu, str) and contenu.strip():
                     reponse = contenu.strip()
                     break
-    priorite, texte = separer_priorite(reponse)
-    if donnees is None:
-        priorite = ""                 # ancien résumé : ni priorité ni données
+    # Ancien résumé : ni données ni priorité à part, son texte reste entier.
+    priorite, texte = separer_priorite(reponse) if donnees is not None \
+        else ("", reponse)
     date = ""
     if donnees and isinstance(donnees.get("date"), str) \
             and len(donnees["date"]) >= 10:
@@ -231,21 +231,20 @@ def page_resume(session, maintenant=None):
     }
 
 
+# SAM met souvent un émoji ou du gras autour du mot.
+_RE_PRIORITE = re.compile(r"^\W*PRIORIT(?:É|E\u0301?)\b[^\w:]*:\s*(.+)$", re.IGNORECASE)
+
+
 def separer_priorite(reponse):
-    """Sépare la première ligne « PRIORITÉ : … » du reste du résumé."""
-    texte = str(reponse or "").strip()
-    if not texte:
-        return "", ""
-    lignes = texte.splitlines()
-    premiere = lignes[0].strip() if lignes else ""
-    m = re.match(
-        r"^(?:[*_#]+\s*)?PRIORIT[ÉE]\s*:\s*(?:[*_]+\s*)?(.*?)(?:\s*[*_]+)?$",
-        premiere, re.IGNORECASE)
-    if not m:
-        return "", texte
-    priorite = m.group(1).strip()
-    reste = "\n".join(lignes[1:]).strip()
-    return priorite, reste
+    """Sépare la ligne « PRIORITÉ : … » (parmi les trois premières) du reste."""
+    lignes = str(reponse or "").strip().splitlines()
+    pleines = [i for i, ligne in enumerate(lignes) if ligne.strip()][:3]
+    for i in pleines:
+        m = _RE_PRIORITE.match(lignes[i].strip())
+        priorite = m.group(1).strip(" *_") if m else ""
+        if priorite:
+            return priorite, "\n".join(lignes[:i] + lignes[i + 1:]).strip()
+    return "", "\n".join(lignes)
 
 
 def date_du_titre(titre):

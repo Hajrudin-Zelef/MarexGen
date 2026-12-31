@@ -207,3 +207,22 @@ def test_message_demande_priorite_en_toute_premiere_ligne(tmp_path):
     assert msg.startswith("RÉSUMÉ DU MATIN — 23/12/2026")
     assert "PRIORITÉ :" in msg and "12 lignes max" in msg
     assert "n'exécute aucun code" in msg
+
+
+@pytest.mark.parametrize("reponse, attendu", [
+    ("PRIORITÉ : Finir\n\nSuite", ("Finir", "Suite")),
+    ("🎯 **PRIORITÉ :** Finir le devis\nSuite", ("Finir le devis", "Suite")),
+    ("**🎯 PRIORITÉ : Finir**\nSuite", ("Finir", "Suite")),
+    ("## Priorité : Finir\nSuite", ("Finir", "Suite")),
+    ("☀️ Bonjour\n\nPRIORITE : Finir\nSuite", ("Finir", "☀️ Bonjour\n\nSuite")),
+    ("Tes priorités : tout\nSuite", ("", "Tes priorités : tout\nSuite")),
+    ("", ("", ""))])
+def test_separer_priorite(reponse, attendu):
+    assert bridge_resume.separer_priorite(reponse) == attendu
+
+
+def test_ancien_resume_garde_sa_ligne_priorite():
+    page = bridge_resume.page_resume({
+        "id": "a", "titre": "Résumé du matin — 01/01/2020",
+        "historique": [{"agent": "Priorité : Finir\nSuite"}]})
+    assert (page["priorite"], page["texte"]) == ("", "Priorité : Finir\nSuite")
