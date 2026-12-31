@@ -58,6 +58,15 @@ vi.mock('./wails', () => ({
     ListerMemoire: vi.fn(),
     Memoriser: vi.fn(),
     Oublier: vi.fn(),
+    ClasseurLister: vi.fn(async () => ({ fiches: [], rayons: [], corbeille: [] })),
+    ClasseurLire: vi.fn(async () => ({ fiche: null })),
+    ClasseurCorriger: vi.fn(async () => ({})),
+    ClasseurFaitSupprimer: vi.fn(async () => ({})),
+    ClasseurRenommer: vi.fn(async () => ({})),
+    ClasseurPrivee: vi.fn(async () => ({})),
+    ClasseurSupprimer: vi.fn(async () => ({})),
+    ClasseurRestaurer: vi.fn(async () => ({})),
+    ClasseurAnnulerNote: vi.fn(async () => ({ annule: 1 })),
     ContexteInfo: vi.fn(),
     Compacter: vi.fn(),
     ListerCompetences: vi.fn(),
@@ -578,6 +587,9 @@ describe('panneau Mémoire', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalledOnce())
+    // Lot 19-20 : le Classeur est l'onglet par défaut ; l'ancien écran est
+    // dans « Cette discussion ».
+    fireEvent.click(await screen.findByRole('tab', { name: 'Cette discussion' }))
 
     emettre('ok', { name: 'ok', id: 4, items: ['préfère le français', 'jamais de secrets en clair'] })
     expect(await screen.findByText('préfère le français')).toBeTruthy()
@@ -1737,6 +1749,7 @@ describe('garde-fous suppression + modale (M6-M8)', () => {
     await connecter()
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     await waitFor(() => expect(app.ListerMemoire).toHaveBeenCalled())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Cette discussion' }))
     emettre('ok', { items: ['aimer les chats', 'parler français'] })
     await screen.findByText('aimer les chats')
     return document.querySelector('.panneau') as HTMLElement
@@ -6152,6 +6165,8 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
       'Mémoire',
       'Contexte',
       'Corpus',
+      'Classeur',
+      'Cette discussion',
     ])
     for (const onglet of ['Contexte', 'Corpus', 'Mémoire']) {
       fireEvent.click(within(memoire).getByRole('tab', { name: onglet }))
@@ -6188,6 +6203,7 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     const memoire = await screen.findByRole('dialog', { name: 'Mémoire' })
+    fireEvent.click(within(memoire).getByRole('tab', { name: 'Cette discussion' }))
     fireEvent.change(within(memoire).getByLabelText('Nouveau souvenir'), {
       target: { value: 'Souvenir en cours' },
     })
@@ -6412,6 +6428,14 @@ describe('lot 19-5 : SAM autonome (front)', () => {
     fireEvent.click(caseRecherche)
     await waitFor(() =>
       expect(app.ParametresEcrire).toHaveBeenCalledWith('recherche_spontanee', false))
+    const caseClasseur = within(panneau).getByRole('button', { name: 'SAM prend des notes' })
+    expect(caseClasseur.getAttribute('aria-pressed')).toBe('true')
+    expect(within(panneau).getByText(
+      "Les fiches restent sur ce PC. Une fiche utile est envoyée au modèle d'IA avec ton message, sauf si elle est privée.",
+    )).toBeTruthy()
+    fireEvent.click(caseClasseur)
+    await waitFor(() =>
+      expect(app.ParametresEcrire).toHaveBeenCalledWith('classeur_actif', false))
     expect((within(panneau).getByLabelText(/Exécutions de code max/) as HTMLInputElement).value)
       .toBe('150')
     expect((within(panneau).getByLabelText(/Durée max/) as HTMLInputElement).value).toBe('120')
@@ -6430,5 +6454,51 @@ describe('lot 19-5 : SAM autonome (front)', () => {
     expect(app.Arreter).toHaveBeenCalled()
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull())
+  })
+})
+
+
+describe('lot 19-20 : classeur sous les réponses', () => {
+  it('ligne « Noté dans », clic ouvre la fiche dans Mémoire > Classeur', async () => {
+    vi.mocked(app.ClasseurLire).mockResolvedValue({
+      fiche: {
+        cle: 'materiel/onduleur', rayon: 'materiel', nom: 'onduleur',
+        titre: 'Onduleur', autres_noms: [], liens: [], privee: false,
+        maj: '2026-12-31', nb_faits: 1,
+        faits: [{ index: 0, date: '2026-12-31', origine: 'dit', texte: 'Batteries changées.' }],
+      },
+    })
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Bien noté.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    emettre('classeur_note', {
+      note_id: 'n1',
+      notes: [{ cle: 'materiel/onduleur', titre: 'Onduleur', rayon: 'materiel', action: 'ajout' }],
+    })
+    const ligne = await screen.findByRole('button', { name: /📝 Noté dans : Onduleur/ })
+    expect(screen.getByRole('button', { name: 'Annuler' })).toBeTruthy()
+    fireEvent.click(ligne)
+    const memoire = await screen.findByRole('dialog', { name: 'Mémoire' })
+    expect(within(memoire).getByRole('tab', { name: 'Classeur' }).getAttribute('aria-selected'))
+      .toBe('true')
+    await waitFor(() => expect(app.ClasseurLire).toHaveBeenCalledWith('materiel/onduleur'))
+    expect(await screen.findByText('Batteries changées.')).toBeTruthy()
+  })
+
+  it('Annuler retire la ligne et appelle le pont', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Bien noté.' })
+    emettre('tour_fin', { meta: { repondu: true, code_execute: false, temps: 1 } })
+    emettre('classeur_note', {
+      note_id: 'n2',
+      notes: [{ cle: 'pannes/switch', titre: 'Switch', rayon: 'pannes', action: 'ajout' }],
+    })
+    const annuler = await screen.findByRole('button', { name: 'Annuler' })
+    fireEvent.click(annuler)
+    await waitFor(() => expect(app.ClasseurAnnulerNote).toHaveBeenCalledWith('n2'))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: /Noté dans : Switch/ })).toBeNull())
   })
 })

@@ -3,18 +3,26 @@
 // délèguent à Chat.tsx qui tient les bindings.
 // Garde-fou (plan mémoire-sessions) : Oublier demande confirmation en deux
 // temps (Échap/blur = annuler), jamais d'envoi au premier clic.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { BarrePages, ChoixAffichage, useListe } from '../Listes'
 import { correspondRecherche } from '../../listes'
+import Classeur from './Classeur'
 
 interface MemoireProps {
   items: string[]
   surMemoriser: (texte: string) => void
   surOublier: (n: number) => void
+  // Lot 19-20 : volet Classeur (ouvert par défaut) + fiche demandée par
+  // une ligne « 📝 Noté dans : … » du chat.
+  ficheDemandee?: string | null
+  surFicheDemandeeConsommee?: () => void
+  messageLimite?: string
+  surFermerLimite?: () => void
+  version?: number
 }
 
-export default function Memoire({ items, surMemoriser, surOublier }: MemoireProps) {
+function MemoireDiscussion({ items, surMemoriser, surOublier }: MemoireProps) {
   const [texte, setTexte] = useState('')
   const [confirmation, setConfirmation] = useState<number | null>(null)
   // Lot 18-2 G : recherche, affichage et pages. Le numéro reste celui
@@ -146,6 +154,62 @@ export default function Memoire({ items, surMemoriser, surOublier }: MemoireProp
           Mémoriser
         </button>
       </form>
+    </div>
+  )
+}
+
+export default function Memoire({
+  items,
+  surMemoriser,
+  surOublier,
+  ficheDemandee = null,
+  surFicheDemandeeConsommee,
+  messageLimite,
+  surFermerLimite,
+  version = 0,
+}: MemoireProps) {
+  const [onglet, setOnglet] = useState<'classeur' | 'discussion'>('classeur')
+  useEffect(() => {
+    if (ficheDemandee) setOnglet('classeur')
+  }, [ficheDemandee])
+
+  return (
+    <div className="contenu-panneau memoire-vue">
+      <div className="memoire-onglets" role="tablist" aria-label="Mémoire">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={onglet === 'classeur'}
+          className={onglet === 'classeur' ? 'actif' : ''}
+          onClick={() => setOnglet('classeur')}
+        >
+          Classeur
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={onglet === 'discussion'}
+          className={onglet === 'discussion' ? 'actif' : ''}
+          onClick={() => setOnglet('discussion')}
+        >
+          Cette discussion
+        </button>
+      </div>
+      {onglet === 'classeur' ? (
+        <Classeur
+          ficheDemandee={ficheDemandee}
+          surFicheDemandeeConsommee={surFicheDemandeeConsommee}
+          messageLimite={messageLimite}
+          surFermerLimite={surFermerLimite}
+          version={version}
+        />
+      ) : (
+        <MemoireDiscussion
+          items={items}
+          surMemoriser={surMemoriser}
+          surOublier={surOublier}
+        />
+      )}
     </div>
   )
 }

@@ -18,6 +18,7 @@ export interface Parametres {
   executions_max?: number // lot 19-5 : sécurité haute (150 étapes)
   duree_max_tour?: number // secondes (lot 19-5 : 7200 = 2 h)
   recherche_spontanee?: boolean // lot 19-5 : SAM cherche seul (défaut oui)
+  classeur_actif?: boolean // lot 19-20 : SAM prend des notes dans le classeur (défaut oui)
   permission_migration?: boolean // lot 19-5 : transitoire, passage unique Plan → Auto
   lignes_apercu?: number // 0-10, défaut 3
   // Lot 14b : source unique des moteurs (ordre, interrupteurs, URLs).
@@ -232,6 +233,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   executions_max: 150,
   duree_max_tour: 7200,
   recherche_spontanee: true,
+  classeur_actif: true,
   lignes_apercu: 3,
   moteurs: [
     { nom: 'nws', actif: true, url: 'https://nws.neva-ci.pro' },

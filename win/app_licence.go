@@ -604,7 +604,8 @@ var commandesPontLecture = map[string]bool{
 	"corpus_statut": true, "corpus_chercher": true,
 	"rappels_lister": true, "moteurs_statut": true,
 	"fournisseurs_etat": true,
-	"new_session":       true, // page vide : rien n'est écrit avant un envoi
+	"classeur_lister":   true, "classeur_lire": true, // lot 19-20
+	"new_session": true, // page vide : rien n'est écrit avant un envoi
 }
 
 var commandesPontReglages = map[string]bool{
@@ -613,6 +614,11 @@ var commandesPontReglages = map[string]bool{
 	"fournisseur_tester": true, "godmode_definir": true,
 	"godmode_deverrouiller": true, "godmode_verrouiller": true,
 	"godmode_statut": true,
+	// Lot 19-20 : corriger/effacer ses fiches reste permis licence finie.
+	"classeur_corriger": true, "classeur_fait_supprimer": true,
+	"classeur_renommer": true, "classeur_supprimer": true,
+	"classeur_privee": true, "classeur_restaurer": true,
+	"classeur_annuler_note": true,
 }
 
 func categorieCommandePont(nom string) string {

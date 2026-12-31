@@ -90,6 +90,7 @@ import { ajouterFichiers, composerMessage, estCarteVoix, extraireBlocFichiers, e
 import type { Collage, Fichier } from './pieces'
 import type { InfoFichier } from './wails'
 import Memoire from './components/panneaux/Memoire'
+import { normaliserNoteEvenement, type GroupeNotesClasseur } from './classeur'
 import Parametres from './components/panneaux/Parametres'
 import Aide from './components/panneaux/Aide'
 import { analyserSlash } from './slash'
@@ -521,6 +522,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [voixEtat, setVoixEtat] = useState<EtatVoix>({ id: null, etat: 'arret', erreur: null })
   const [erreurVoix, setErreurVoix] = useState<string | null>(null)
   const [reactions, setReactions] = useState<Record<string, 1 | -1>>({})
+  // Lot 19-20 : notes du classeur prises après une réponse (ligne
+  // « 📝 Noté dans : … » + Annuler), limite une fois, fiche à ouvrir.
+  const [notesClasseur, setNotesClasseur] = useState<GroupeNotesClasseur[]>([])
+  const [limiteClasseur, setLimiteClasseur] = useState('')
+  const [ficheClasseurDemandee, setFicheClasseurDemandee] = useState<string | null>(null)
+  const [classeurVersion, setClasseurVersion] = useState(0)
   // Lot 14m-bis : colonne Raisonnement (texte à part, jamais dans la réponse).
   const [raisonnements, setRaisonnements] = useState<Record<string, { texte: string; duree?: number }>>({})
   const [colonneRaisonnement, setColonneRaisonnement] = useState<string | null>(null)
@@ -887,6 +894,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setColonneRaisonnement(null)
         setRelance(null)
         setPontEpuise(false)
+        setNotesClasseur([])
+        setLimiteClasseur('')
+        setFicheClasseurDemandee(null)
         setSessionActive(d.session || null)
         memoriserSession(d.session || null)
         void rafraichirSessions()
@@ -1045,6 +1055,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:tour_debut', (d: Record<string, unknown> = {}) => {
         texteTour.current = ''
+        setNotesClasseur([])      // sinon « Noté » glisserait sous la réponse suivante
         directMasque.current = false
         pageUtilisee.current = false
         queueTextePage.current = ''
@@ -1391,6 +1402,20 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           { id, sujet: String(d.sujet ?? ''), texte: String(d.texte ?? ''), sources },
         ])
       }),
+      // Lot 19-20 : fiche(s) notée(s) après la réponse — ligne discrète.
+      souscrire('pont:classeur_note', (d: Record<string, unknown>) => {
+        const groupe = normaliserNoteEvenement(d)
+        if (!groupe) return
+        setNotesClasseur((avant) => [
+          ...avant.filter((n) => n.note_id !== groupe.note_id),
+          groupe,
+        ])
+        setClasseurVersion((v) => v + 1)
+      }),
+      souscrire('pont:classeur_limite', (d: Record<string, unknown>) => {
+        const message = typeof d.message === 'string' ? d.message : ''
+        if (message) setLimiteClasseur(message)
+      }),
       souscrire('pont:session_chargee', (d: Record<string, unknown>) => {
         directMasque.current = false
         pageUtilisee.current = false
@@ -1423,6 +1448,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
         setPontEpuise(false)
+        setNotesClasseur([])
+        setLimiteClasseur('')
+        setFicheClasseurDemandee(null)
         if (typeof d.session === 'string' && d.session) setSessionActive(d.session)
         void rafraichirSessions()
         // M3 : le panneau Mémoire ouvert suivrait sinon l'ancienne session.
@@ -2087,6 +2115,23 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     if (f.id) void Promise.resolve(app.AfficherDansDossier(f.id)).then((r) => { if (r?.erreur) setAvisSaisie(r.erreur) }).catch(() => undefined)
   }, [])
 
+  const annulerNoteClasseur = useCallback((noteId: string) => {
+    if (!noteId) return
+    setNotesClasseur((avant) => avant.filter((n) => n.note_id !== noteId))
+    void Promise.resolve()
+      .then(() => app.ClasseurAnnulerNote(noteId))
+      .then((r) => {
+        setClasseurVersion((v) => v + 1)   // après l'effacement, pas avant
+        if (r?.erreur) setBulleSysteme(String(r.erreur))
+      })
+      .catch(() => undefined)
+  }, [])
+  const ouvrirFicheClasseur = useCallback((cle: string) => {
+    if (!cle) return
+    setFicheClasseurDemandee(cle)
+    ouvrirVolet('memoire')
+  }, [ouvrirVolet])
+
   const continuer = useCallback((valeur: boolean) => {
     app.Continuer(valeur)
     setSuiteProposee(false)
@@ -2100,6 +2145,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     reactionsRef.current = {}
     setRaisonnements({})
     setColonneRaisonnement(null)
+    setNotesClasseur([])
+    setLimiteClasseur('')
+    setFicheClasseurDemandee(null)
     app.NouvelleSession()
   }, [])
 
@@ -3154,6 +3202,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surBasculerMeta={() => changerParametre('meta_ouverte', !(parametres.meta_ouverte === true))}
             reactions={reactions}
             surNoterReponse={noterReponse}
+            notesClasseur={notesClasseur.filter((g) => !g.session || !sessionActive || g.session === sessionActive)}
+            surOuvrirClasseur={ouvrirFicheClasseur}
+            surAnnulerNote={annulerNoteClasseur}
             raisonnements={raisonnements}
             surOuvrirRaisonnement={(cle) => {
               colonneAuto.current = false
@@ -3653,7 +3704,16 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             ) : undefined}
             onglets={[
               { cle: 'memoire', icone: 'idee', nom: 'Mémoire', contenu: (
-                <Memoire items={memoire} surMemoriser={memoriser} surOublier={oublier} />
+                <Memoire
+                  items={memoire}
+                  surMemoriser={memoriser}
+                  surOublier={oublier}
+                  ficheDemandee={ficheClasseurDemandee}
+                  surFicheDemandeeConsommee={() => setFicheClasseurDemandee(null)}
+                  messageLimite={limiteClasseur}
+                  surFermerLimite={() => setLimiteClasseur('')}
+                  version={classeurVersion}
+                />
               ) },
               { cle: 'contexte', icone: 'contexte', nom: 'Contexte', contenu: (
                 <Contexte info={contexte} surCompacter={compacter} />

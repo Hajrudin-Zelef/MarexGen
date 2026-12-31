@@ -496,6 +496,21 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             </div>
 
             <div className="parametres-champ">
+              <button
+                type="button"
+                className="parametres-bascule"
+                aria-pressed={parametres.classeur_actif !== false}
+                onClick={() =>
+                  surParametre('classeur_actif', parametres.classeur_actif === false)}
+              >
+                SAM prend des notes
+              </button>
+              <Note>
+                Les fiches restent sur ce PC. Une fiche utile est envoyée au modèle d'IA avec ton message, sauf si elle est privée.
+              </Note>
+            </div>
+
+            <div className="parametres-champ">
               <span className="parametres-label">Prompt système</span>
               <button
                 type="button"

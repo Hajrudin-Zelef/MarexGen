@@ -13,9 +13,13 @@ afterEach(() => cleanup())
 
 function rendreMemoire(nombre: number) {
   const items = Array.from({ length: nombre }, (_, i) => `Souvenir ${i}`)
-  return render(
+  const rendu = render(
     <Memoire items={items} surMemoriser={vi.fn()} surOublier={vi.fn()} />,
   )
+  // Lot 19-20 : le Classeur est l'onglet par défaut ; l'ancien écran est
+  // dans « Cette discussion ».
+  fireEvent.click(screen.getByRole('tab', { name: 'Cette discussion' }))
+  return rendu
 }
 
 describe('menu Afficher en haut des listes (lot 18-1 B §4)', () => {
