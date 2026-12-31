@@ -32,6 +32,9 @@ const (
 	largeurGuide    = 476
 	hauteurGuide    = 254 // barre de titre Windows comprise
 	opaciteMin      = 30
+	largeurComplete = 1200
+	hauteurComplete = 800
+	horsEcran       = -30000 // Windows range une fenêtre réduite à -32000
 )
 
 // FenetreRuntime : opérations fenêtre dont les modes ont besoin.
@@ -46,6 +49,11 @@ type FenetreRuntime interface {
 	Maximisee() bool
 	Maximiser()
 	DeMaximiser()
+	// Reduite : dans la barre des tâches ; agrandie = elle l'était avant.
+	// Windows donne alors une position hors écran (-32000).
+	Reduite() (reduite, agrandie bool)
+	// Derouler la remet à sa place sans prendre le focus.
+	Derouler()
 	Echelle() float64
 	// ZoneTravail : rectangle utile de l'écran principal (hors barre des
 	// tâches), en pixels physiques. ok=false si inconnu.
@@ -109,11 +117,15 @@ func (a *App) changerMode(mode string) {
 
 // quitterMode mémorise la géométrie du mode qu'on quitte.
 func (a *App) quitterMode(rt FenetreRuntime, avant string) {
+	reduite, agrandie := rt.Reduite()
+	if reduite {
+		rt.Derouler() // sinon c'est la position hors écran qu'on mémorise
+	}
 	switch avant {
 	case modeComplet:
 		l, h := rt.Taille()
 		x, y := rt.Position()
-		max := rt.Maximisee()
+		max := rt.Maximisee() || (reduite && agrandie)
 		a.mu.Lock()
 		a.tailleComplete = [2]int{l, h}
 		a.positionComplete = [2]int{x, y}
@@ -179,6 +191,35 @@ func (a *App) entrerMode(rt FenetreRuntime, avant, mode string) {
 		rt.ToujoursDevant(true)
 		rt.Opacite(100) // la barre doit rester lisible
 	}
+}
+
+// ramener : appelé quand il rouvre MarexGen. Une fenêtre hors écran ou
+// minuscule en mode complet revient au milieu : l'icône doit toujours marcher.
+func (a *App) ramener() {
+	rt := a.fenetreRuntime
+	// Bascule en cours : elle place la fenêtre elle-même. Attendre ici
+	// pourrait bloquer le fil de la fenêtre dont elle a besoin.
+	if rt == nil || !a.basculeMu.TryLock() {
+		return
+	}
+	defer a.basculeMu.Unlock()
+	if reduite, _ := rt.Reduite(); reduite || a.fenetre.modeActuel() != modeComplet {
+		return
+	}
+	x, y := rt.Position()
+	l, h := rt.Taille()
+	if x > horsEcran && y > horsEcran && l >= minCompactL && h >= minCompactH {
+		return
+	}
+	zx, zy, zl, zh, ok := rt.ZoneTravail()
+	if !ok {
+		return
+	}
+	e := echelleSure(rt)
+	l, h = min(largeurComplete, int(float64(zl)/e)), min(hauteurComplete, int(float64(zh)/e))
+	rt.DefinirTailleMin(0, 0)
+	rt.DefinirTaille(l, h)
+	rt.DefinirPosition(zx+(zl-phys(l, e))/2, zy+(zh-phys(h, e))/2)
 }
 
 func echelleSure(rt FenetreRuntime) float64 {

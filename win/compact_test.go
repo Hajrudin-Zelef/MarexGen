@@ -19,6 +19,8 @@ type fenetreFactice struct {
 	zone          [4]int
 	echelle       float64
 	opacite       int
+	reduite       bool
+	normale       [2]int // sa place avant d'être réduite
 }
 
 func (f *fenetreFactice) Taille() (int, int)        { return f.taille[0], f.taille[1] }
@@ -32,7 +34,13 @@ func (f *fenetreFactice) Maximiser() {
 	f.maximisee = true
 	f.maximisations++
 }
-func (f *fenetreFactice) DeMaximiser()  { f.maximisee = false }
+func (f *fenetreFactice) DeMaximiser()          { f.maximisee = false }
+func (f *fenetreFactice) Reduite() (bool, bool) { return f.reduite, false }
+func (f *fenetreFactice) Derouler() {
+	if f.reduite {
+		f.reduite, f.position = false, f.normale
+	}
+}
 func (f *fenetreFactice) Opacite(p int) { f.opacite = p }
 func (f *fenetreFactice) Echelle() float64 {
 	if f.echelle == 0 {

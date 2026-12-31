@@ -187,6 +187,7 @@ func main() {
 		if ctx := relais.contexte(); ctx != nil {
 			runtime.WindowShow(ctx)
 			runtime.WindowUnminimise(ctx)
+			app.ramener()
 		}
 		app.fenetre.definirCache(false)
 	}
@@ -386,8 +387,8 @@ func main() {
 
 	err := wails.Run(&options.App{
 		Title:  "MarexGen",
-		Width:  1200,
-		Height: 800,
+		Width:  largeurComplete,
+		Height: hauteurComplete,
 		// Fond selon le dernier thème choisi (lot 18-2 E) : la fenêtre
 		// naît dans la couleur de l'écran de connexion, sans éclair.
 		BackgroundColour: fondFenetre(themeEnregistre(dossierApp)),
@@ -586,6 +587,10 @@ func (f *fenetreWails) DeMaximiser() {
 		runtime.WindowUnmaximise(ctx)
 	}
 }
+
+func (f *fenetreWails) Reduite() (bool, bool) { return reduitePlateforme() }
+
+func (f *fenetreWails) Derouler() { afficherSansFocus() }
 
 func (f *fenetreWails) Echelle() float64 { return echellePlateforme() }
 

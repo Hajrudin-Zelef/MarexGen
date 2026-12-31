@@ -78,6 +78,33 @@ var procShowWindow = user32.NewProc("ShowWindow")
 
 const swShowNoActivate = 4 // SW_SHOWNOACTIVATE
 
+var procGetWindowPlacement = user32.NewProc("GetWindowPlacement")
+
+// placementFenetre : WINDOWPLACEMENT (44 octets).
+type placementFenetre struct {
+	longueur, drapeaux, etat uint32
+	_                        [8]int32 // points et rectangle, inutiles ici
+}
+
+const (
+	swShowMinimized       = 2
+	wpfRestoreToMaximized = 2
+)
+
+// reduitePlateforme : réduite dans la barre des tâches ? agrandie avant ?
+func reduitePlateforme() (bool, bool) {
+	h, err := notreFenetre()
+	if err != nil {
+		return false, false
+	}
+	p := placementFenetre{}
+	p.longueur = uint32(unsafe.Sizeof(p))
+	if r, _, _ := procGetWindowPlacement.Call(h, uintptr(unsafe.Pointer(&p))); r == 0 || p.etat != swShowMinimized {
+		return false, false
+	}
+	return true, p.drapeaux&wpfRestoreToMaximized != 0
+}
+
 // afficherSansFocus : montre notre fenêtre sans prendre le focus de
 // l'application en cours (lot 14n, barre mini).
 func afficherSansFocus() bool {

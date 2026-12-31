@@ -127,3 +127,28 @@ func TestSourisPrevientQuandCEstFini(t *testing.T) {
 		t.Fatal("notification après Stop")
 	}
 }
+
+// Réduite pendant que SAM travaille : elle doit revenir à l'écran, à sa place.
+func TestSourisFenetreReduiteRevient(t *testing.T) {
+	app, rt, _, etat := appSouris(t)
+	rt.reduite, rt.normale, rt.position = true, [2]int{100, 50}, [2]int{-32000, -32000}
+	etat(map[string]any{"prise": "a", "actif": true, "etape": "J'écris"})
+	etat(map[string]any{"prise": "a", "actif": false, "etape": "C'est écrit"})
+	app.souris.battre(time.Now().Add(resteApresFin + time.Second))
+	if app.fenetre.modeActuel() != modeComplet || app.fenetre.estCache() || rt.position != [2]int{100, 50} {
+		t.Fatalf("fenêtre perdue : %s cache=%v %v", app.fenetre.modeActuel(), app.fenetre.estCache(), rt.position)
+	}
+}
+
+func TestRamenerFenetreHorsEcran(t *testing.T) {
+	app, rt, _ := appCompact(t)
+	app.ramener()
+	if rt.position != [2]int{100, 50} {
+		t.Fatal("une fenêtre visible ne bouge pas")
+	}
+	rt.position, rt.taille = [2]int{-32000, -32000}, [2]int{160, 28}
+	app.ramener()
+	if rt.position != [2]int{360, 120} || rt.taille != [2]int{1200, 800} {
+		t.Fatalf("toujours perdue : %v %v", rt.position, rt.taille)
+	}
+}

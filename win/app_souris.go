@@ -132,6 +132,14 @@ func (s *suiviSouris) recevoir(e etatSouris, maintenant time.Time) {
 
 func (s *suiviSouris) ouvrir() {
 	s.modeAvant, s.cacheAvant = s.app.fenetre.modeActuel(), s.app.fenetre.estCache()
+	if rt := s.app.fenetreRuntime; rt != nil && s.cacheAvant {
+		if reduite, _ := rt.Reduite(); reduite {
+			// Réduite n'est pas cachée : elle doit garder son bouton dans
+			// la barre des tâches, donc elle revient à l'écran à la fin.
+			s.cacheAvant = false
+			s.app.fenetre.definirCache(false)
+		}
+	}
 	s.ouverte = true
 	s.app.changerMode(modeGuide)
 	if s.cacheAvant && s.montrer != nil {
