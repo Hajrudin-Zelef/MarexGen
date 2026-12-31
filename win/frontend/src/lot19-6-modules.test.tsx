@@ -131,9 +131,11 @@ describe('lot 19-6 : menu, petite barre, accueil', () => {
     expect(screen.queryByRole('button', { name: 'Mon PC' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Documents' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Mémoire' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Résumés du matin' })).toBeTruthy()
     cleanup()
     render(<Sidebar {...propsSidebar} modulesEteints={['agenda']} />)
     expect(screen.queryByRole('button', { name: 'Agenda' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Résumés du matin' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Documents' })).toBeTruthy()
   })
 

@@ -20,6 +20,7 @@ export type PageMenu =
   | 'actualites'
   | 'monpc'
   | 'memoire'
+  | 'resumes'
 
 export type OngletDocuments = 'documents' | 'contrats' | 'suivi' | 'prix' | 'tableur'
 export type OngletAgenda = 'agenda' | 'taches' | 'rappels' | 'notes'

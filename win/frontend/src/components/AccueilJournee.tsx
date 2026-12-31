@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { app, type SessionInfo } from '../wails'
 import type { ElementAgenda } from '../agenda'
 import { normaliserEtatClasseur, type ResumeFicheClasseur } from '../classeur'
+import { dateResumeSession } from '../resumes'
 
 const LIGNES_MAX = 5
 
@@ -28,14 +29,14 @@ function quand(e: ElementAgenda): string {
 
 export default function AccueilJournee({
   agenda, resume, nouveautes, version, aDesDiscussions,
-  surOuvrirSession, surAgenda, surActualites, surFiche, surDiscussions,
+  surResumes, surAgenda, surActualites, surFiche, surDiscussions,
 }: {
   agenda: boolean
   resume?: SessionInfo
   nouveautes: number
   version: string // change au retour d'une page ou quand une tâche, un rappel, une fiche change
   aDesDiscussions: boolean
-  surOuvrirSession: (id: string) => void
+  surResumes: () => void
   surAgenda: () => void
   surActualites: () => void
   surFiche: (cle: string) => void
@@ -63,7 +64,7 @@ export default function AccueilJournee({
     }
   }, [agenda, jour, version])
 
-  const resumeDuJour = resume && resume.titre.includes(jour.split('-').reverse().join('/'))
+  const resumeDuJour = agenda && resume && dateResumeSession(resume) === jour
     ? resume : undefined
   const aSavoir = Boolean(resumeDuJour) || nouveautes > 0 || fiche !== null || aDesDiscussions
   if (!agenda && !aSavoir) return null
@@ -102,7 +103,7 @@ export default function AccueilJournee({
           <h2>À savoir</h2>
           <div className="savoir-liste">
             {resumeDuJour && (
-              <button type="button" className="fort" onClick={() => surOuvrirSession(resumeDuJour.id)}>
+              <button type="button" className="fort" onClick={surResumes}>
                 <strong>Ton résumé du matin</strong>
                 <span>Il est prêt à lire</span>
               </button>

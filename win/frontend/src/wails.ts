@@ -445,6 +445,7 @@ interface AppWails {
   BasculerTache(id: string): Promise<void>
   SupprimerTache(id: string): Promise<void>
   LancerResumeMatin(): Promise<void>
+  LireResume(id: string): Promise<void>
   LirePressePapiers(): Promise<ResultatPressePapiers>
   DecrireFichiers(chemins: string[]): Promise<InfoFichier[]>
   ChoisirFichiers(): Promise<InfoFichier[]>
@@ -1047,6 +1048,7 @@ export const app: AppWails = {
   BasculerTache: (id) => bindings().BasculerTache(id),
   SupprimerTache: (id) => bindings().SupprimerTache(id),
   LancerResumeMatin: () => bindings().LancerResumeMatin(),
+  LireResume: (id) => bindings().LireResume(id),
   LirePressePapiers: () => bindings().LirePressePapiers(),
   DecrireFichiers: async (chemins) => (await bindings().DecrireFichiers(chemins)) ?? [],
   ChoisirFichiers: async () => (await bindings().ChoisirFichiers()) ?? [],

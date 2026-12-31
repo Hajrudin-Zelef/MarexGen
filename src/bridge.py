@@ -1156,6 +1156,8 @@ class Pont:
             self.commande_authenticate(commande)
         elif nom == "list_sessions":
             self.repondre(commande, sessions=self.sessions.lister())
+        elif nom == "resume_lire":
+            self.commande_resume_lire(commande)
         elif nom == "open_session":
             self.commande_open_session(commande)
         elif nom == "reaction":
@@ -2617,6 +2619,33 @@ class Pont:
         return True
 
     # ── sessions ──
+    def commande_resume_lire(self, commande):
+        """Lecture seule d'un résumé du matin ; ne change jamais la session
+        active (pas de open_session, pas de file de tours)."""
+        sid = commande.get("session")
+        if not identifiant_valide(sid):
+            self.repondre(commande, "erreur", message="identifiant de session invalide")
+            return
+        try:
+            session = self.sessions.lire(sid)
+        except Exception:       # noqa : lecture impossible -> erreur courte
+            session = None
+        if session is None:
+            self.repondre(commande, "erreur", message="résumé introuvable")
+            return
+        if not est_resume(session):
+            self.repondre(commande, "erreur",
+                          message="cette discussion n'est pas un résumé du matin")
+            return
+        try:
+            page = bridge_resume.page_resume(session)
+        except Exception:       # noqa : session abîmée -> erreur courte
+            page = None
+        if page is None:
+            self.repondre(commande, "erreur", message="résumé illisible")
+            return
+        self.repondre(commande, resume_page=page)
+
     def commande_open_session(self, commande):
         sid = commande.get("session")
         if not identifiant_valide(sid):
@@ -3006,7 +3035,8 @@ class Pont:
         "stop", "autorisation_reponse", "continue", "continuer_travail",
         "reprendre_etape"))
     _COMMANDES_LECTURE = frozenset((
-        "list_sessions", "open_session", "memory_list", "memory_count",
+        "list_sessions", "open_session", "resume_lire",
+        "memory_list", "memory_count",
         "skills_list", "depenses", "navigateurs", "browse_statut",
         "context_info", "list_models", "settings_get", "taches_lister",
         "corpus_statut", "corpus_chercher", "rappels_lister",
@@ -3845,12 +3875,16 @@ class Pont:
                 a_faire = self.taches.a_faire()
             except Exception:       # noqa : fichier abîmé → résumé sans tâches
                 a_faire = []
+            rappels = self.rappels_du_jour(maintenant)
+            point = self.point_agenda(maintenant)
+            donnees = bridge_resume.donnees_du_jour(
+                maintenant, a_faire, self.dossier_app, rappels, point)
             message = bridge_resume.construire_message(
-                maintenant, a_faire, self.dossier_app, self.rappels_du_jour(maintenant),
-                self.point_agenda(maintenant))
+                maintenant, a_faire, self.dossier_app, rappels, point)
             session = self.sessions.creer()
             session["titre"] = "Résumé du matin — " + maintenant.strftime("%d/%m/%Y")
             session["resume_matin"] = True
+            session["resume_donnees"] = donnees
             # Demandé par le bouton : on l'ouvre. Automatique : la discussion
             # en cours reste ouverte (sinon la question suivante partait dans
             # le résumé), avec ses accords.

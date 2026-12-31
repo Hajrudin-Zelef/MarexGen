@@ -63,7 +63,7 @@ const ICONES: Record<string, string[]> = {
   agenda: ['M5 5h14v16H5z', 'M5 10h14', 'M8 3v4M16 3v4', 'M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17.5h.01M12 17.5h.01'],
 }
 
-export type Tiroir = 'discussions' | 'travail' | 'suivi' | 'resumes'
+export type Tiroir = 'discussions' | 'travail' | 'suivi'
 type Page = Exclude<PageMenu, 'accueil'>
 
 const TRAVAIL: Array<{ nom: string; cible: Page }> = [
@@ -74,6 +74,7 @@ const SUIVI: Array<{ nom: string; cible: Page }> = [
   { nom: 'Actualités', cible: 'actualites' },
   { nom: 'Mon PC', cible: 'monpc' },
   { nom: 'Mémoire', cible: 'memoire' },
+  { nom: 'Résumés du matin', cible: 'resumes' },
 ]
 
 // Intercalaires de la liste, déjà triée de la plus récente à la plus ancienne.
@@ -194,7 +195,6 @@ function PastilleAgenda({ nombre }: { nombre: number }) {
 export default function Sidebar({
   sessions,
   resumeNouveau = false,
-  surResumesVus,
   sessionActive = null,
   pageActive,
   surPage,
@@ -241,11 +241,15 @@ export default function Sidebar({
   }, [tiroir])
 
   // Lot 19-29 : un résumé où la personne a répondu reste une discussion.
-  const resumes = sessions.filter((s) => s.resume)
   const discussions = sessions.filter((s) => !s.resume || s.discute)
   const visibles = (liste: typeof TRAVAIL) => liste.filter((e) => !modulesEteints.includes(e.cible))
   const travail = visibles(TRAVAIL)
-  const suivi = visibles(SUIVI)
+  // Lot 19-35 : l'entrée de la page reste visible sans résumé, tant que
+  // le module Agenda est allumé.
+  const suivi = SUIVI.filter((e) =>
+    e.cible === 'resumes'
+      ? !modulesEteints.includes('agenda')
+      : !modulesEteints.includes(e.cible))
   const groupeActif = pageActive === 'accueil' ? null
     : TRAVAIL.some((e) => e.cible === pageActive) ? 'travail' : 'suivi'
 
@@ -254,7 +258,7 @@ export default function Sidebar({
     action()
   }
   const bouton = (nom: Tiroir, libelle: string, point = '') => {
-    const ouvert = tiroir === nom || (nom === 'suivi' && tiroir === 'resumes')
+    const ouvert = tiroir === nom
     return (
       <button
         type="button"
@@ -285,6 +289,7 @@ export default function Sidebar({
       <Icone chemins={ICONES[cible] ?? []} />
       {nom}
       {cible === 'actualites' && <PointActu nombre={nouveautesActu} />}
+      {cible === 'resumes' && resumeNouveau && <PointActu nombre={1} />}
       {cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
     </button>
   )
@@ -380,31 +385,9 @@ export default function Sidebar({
         {bouton('suivi', 'Suivi',
           resumeNouveau || nouveautesActu > 0 ? 'du nouveau' : '')}
         {volet('travail', 'Mon travail', travail.map(entree))}
-        {volet('suivi', 'Suivi', <>
-          {resumes.length > 0 && (
-            <button
-              type="button"
-              className="nav-item"
-              onClick={() => {
-                surResumesVus?.()
-                setTiroir('resumes')
-              }}
-            >
-              <Icone chemins={ICONES.resumes ?? []} />
-              Résumés du matin
-              {resumeNouveau && <PointActu nombre={1} />}
-            </button>
-          )}
-          {suivi.map(entree)}
-        </>)}
+        {volet('suivi', 'Suivi', suivi.map(entree))}
       </nav>
       {volet('discussions', 'Tes discussions', liste(discussions, 'Aucune discussion.', true))}
-      {volet('resumes', 'Résumés du matin', tiroir === 'resumes' && <>
-        <button type="button" className="bouton-resumes" onClick={() => setTiroir('suivi')}>
-          Retour au suivi
-        </button>
-        {liste(resumes, 'Aucun résumé.', false)}
-      </>)}
     </aside>
   )
 }

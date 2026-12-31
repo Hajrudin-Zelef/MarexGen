@@ -103,6 +103,7 @@ describe('point 12 : menu de gauche 6 entrées', () => {
       'Actualités, 150 nouveautés',
       'Mon PC',
       'Mémoire',
+      'Résumés du matin',
     ])
     // Actualités : un point, aucun nombre visible, pas de 99+.
     expect(nav.querySelector('.nav-point-actu')).not.toBeNull()

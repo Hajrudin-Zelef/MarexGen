@@ -137,3 +137,73 @@ def test_message_sans_aucune_donnee(tmp_path):
     msg = bridge_resume.construire_message(datetime(2026, 12, 23, 6, 30), [], str(tmp_path))
     for vide in ("(aucune)", "(aucune donnée d'activité)", "(pas de relevé)", "(aucun)"):
         assert vide in msg
+
+
+# ── lot 19-35 : page Résumés du matin ──
+def test_donnees_du_jour_normales(tmp_path):
+    systeme = tmp_path / "systeme"
+    _ecrire_lignes(systeme / "alertes.jsonl", [
+        {"jour": "2026-12-10", "titre": "Vieux", "corps": "x"},
+        {"jour": "2026-12-22", "titre": "Disque C: presque plein", "corps": "Il reste 5 Go"},
+    ])
+    (systeme / "instantane.json").write_text(json.dumps({
+        "machine": {"allume_depuis": "2 h 5 min", "ram_libre_pourcent": 41.5},
+        "disques": [{"lecteur": "C:", "libre_go": 5, "libre_pourcent": 4.8}],
+    }), encoding="utf-8")
+    donnees = bridge_resume.donnees_du_jour(
+        datetime(2026, 12, 23, 6, 30),
+        [{"texte": "Fiche Mediatec"}],
+        str(tmp_path),
+        ["15:00 Appeler Awa"],
+        {"jour": ["10:00 Rendez-vous"], "retards": ["2026-12-22 09:00 Retard"],
+         "semaine": ["2026-12-24 Échéance"]},
+    )
+    assert donnees == {
+        "date": "2026-12-23",
+        "rendez_vous": ["10:00 Rendez-vous"],
+        "taches": ["Fiche Mediatec"],
+        "retards": ["2026-12-22 09:00 Retard"],
+        "semaine": ["2026-12-24 Échéance"],
+        "rappels": ["15:00 Appeler Awa"],
+        "alertes": ["Disque C: presque plein : Il reste 5 Go"],
+        "pc": ["PC allumé depuis 2 h 5 min", "mémoire libre : 41.5 %",
+               "disque C: : 5 Go libres (4.8 % libre, 95.2 % occupé)"],
+    }
+
+
+def test_donnees_du_jour_absentes_ou_abimees(tmp_path):
+    vide = {
+        "date": "2026-12-23",
+        "rendez_vous": [],
+        "taches": [],
+        "retards": [],
+        "semaine": [],
+        "rappels": [],
+        "alertes": [],
+        "pc": [],
+    }
+    assert bridge_resume.donnees_du_jour(
+        datetime(2026, 12, 23, 6, 30), [], str(tmp_path)) == vide
+    systeme = tmp_path / "systeme"
+    systeme.mkdir()
+    (systeme / "alertes.jsonl").write_text("{pas du json\n\nautre chose\n",
+                                           encoding="utf-8")
+    (systeme / "instantane.json").write_text("{abîmé", encoding="utf-8")
+    assert bridge_resume.donnees_du_jour(
+        datetime(2026, 12, 23, 6, 30), None, str(tmp_path), None, None) == vide
+    # Forme valide mais champs abîmés : jamais d'exception non plus.
+    (systeme / "instantane.json").write_text(
+        json.dumps({"machine": "non", "disques": 42}), encoding="utf-8")
+    resultat = bridge_resume.donnees_du_jour(
+        datetime(2026, 12, 23, 6, 30), [], str(tmp_path), [],
+        {"jour": "pas une liste", "retards": None, "semaine": 5})
+    assert resultat["pc"] == [] and resultat["rendez_vous"] == []
+    assert resultat["retards"] == [] and resultat["semaine"] == []
+
+
+def test_message_demande_priorite_en_toute_premiere_ligne(tmp_path):
+    msg = bridge_resume.construire_message(
+        datetime(2026, 12, 23, 6, 30), [], str(tmp_path))
+    assert msg.startswith("RÉSUMÉ DU MATIN — 23/12/2026")
+    assert "PRIORITÉ :" in msg and "12 lignes max" in msg
+    assert "n'exécute aucun code" in msg

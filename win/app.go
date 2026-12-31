@@ -1133,6 +1133,12 @@ func (a *App) LancerResumeMatin() {
 	a.envoyer(map[string]any{"name": "resume_matin_lancer"})
 }
 
+// LireResume : lecture seule d'un résumé du matin (page Résumés du matin).
+// La réponse arrive en pont:ok {resume_page}, sans changer la session active.
+func (a *App) LireResume(id string) {
+	a.envoyer(map[string]any{"name": "resume_lire", "session": id})
+}
+
 // ── corpus de documents (lot 11) ─────────────────────────────────────────────
 // Envois secs : réponses en pont:ok {corpus} / {corpus_resultats}, fin
 // d'indexation en pont:corpus_indexe.

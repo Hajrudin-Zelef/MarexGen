@@ -225,10 +225,21 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   est connecté et libre, il ouvre une session « Résumé du matin — date » et
   te fait un point court : tâches à faire, travail sans doute pas fini hier
   (d'après les fenêtres les plus utilisées — c'est une supposition), alertes
-  et état du PC, rappels du jour, priorité conseillée. Une bulle prévient
-  quand il est prêt ; la fenêtre ne surgit pas. Pendant ce résumé, l'agent
-  **n'exécute aucun code**. Réglage et bouton **Faire le résumé maintenant**
-  dans **Agenda > Tâches**.
+  et état du PC, rappels du jour, priorité conseillée en première ligne
+  « PRIORITÉ : … ». Une bulle prévient quand il est prêt ; la fenêtre ne
+  surgit pas. Pendant ce résumé, l'agent **n'exécute aucun code**. Réglage
+  et bouton **Faire le résumé maintenant** dans **Agenda > Tâches**.
+- **Page Résumés du matin** (**Suivi > Résumés du matin**) : à gauche les
+  jours, du plus récent au plus ancien, groupés par mois (un seul résumé
+  montré par jour, le plus récent ; les autres restent conservés) ; à droite
+  la date en toutes lettres, la priorité, le texte de SAM et trois blocs
+  chiffrés — **Rendez-vous**, **Tâches et retards**, **Ton PC** — calculés
+  depuis les données du jour, jamais depuis le texte du modèle. Un clic sur
+  un bloc ouvre Agenda, Tâches ou Mon PC. Boutons **Refaire le résumé**
+  (bloqué pendant un tour ; on reste sur la page et le nouveau s'affiche à
+  la fin), **En parler avec SAM** et **Écouter**. Sans résumé, la page
+  propose **Faire le résumé maintenant**. Les anciens résumés s'ouvrent
+  aussi, sans priorité ni blocs.
 
 - **Glisser-déposer** : lâche un ou plusieurs fichiers (ou un dossier) sur
   la fenêtre — complète, panneau compact ou barre mini — ils s'ajoutent aux
@@ -572,7 +583,14 @@ Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heu
 ## Sessions et démarrage (lot 14h / 14i)
 
 - La **session en cours** est mise en évidence dans « Sessions récentes » (fond léger, barre d'accent à gauche, `aria-current`) ; une session sans titre s'affiche « Nouvelle session ».
-- Le **résumé du matin** reste dans la liste et s'ouvre au clic (on peut écrire dedans), mais il n'est plus rouvert automatiquement au démarrage : une session vierge est préparée et n'est enregistrée qu'au premier message envoyé (deux lancements sans rien écrire = aucune nouvelle session). L'actualisation (reprise) rouvre la session en cours.
+- Le **résumé du matin** n'est plus un tiroir de la barre latérale : il se lit
+  dans la page **Suivi > Résumés du matin** (le plus récent s'ouvre tout seul,
+  les jours sont groupés par mois). Il reste une session ouvrable depuis
+  « Discussions » quand on y a répondu, mais il n'est plus rouvert
+  automatiquement au démarrage : une session vierge est préparée et n'est
+  enregistrée qu'au premier message envoyé (deux lancements sans rien écrire
+  = aucune nouvelle session). L'actualisation (reprise) rouvre la session en
+  cours.
 - **Démarrage par l'icône / raccourci Windows** : MarexGen retrouve le dossier du projet depuis `win/build/bin` (`chemins.TrouverRacine`), lance le pont sans fenêtre noire (`CREATE_NO_WINDOW`), et affiche une erreur claire si le pont est muet au lieu de « pas de coffre ».
 
 ## Fichiers et aperçu dans le chat (lot 14j-1)

@@ -605,6 +605,7 @@ var commandesPontLecture = map[string]bool{
 	"rappels_lister": true, "moteurs_statut": true,
 	"fournisseurs_etat": true,
 	"classeur_lister":   true, "classeur_lire": true, // lot 19-20
+	"resume_lire": true, // lot 19-35 : page Résumés du matin, lecture seule
 	"new_session": true, // page vide : rien n'est écrit avant un envoi
 }
 

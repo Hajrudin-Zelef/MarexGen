@@ -258,6 +258,20 @@ const COMPOSANTS_MD = {
   td: ({ children }: { children?: ReactNode }) => <Cellule>{children}</Cellule>,
 }
 
+// Lot 19-35 : même rendu Markdown que les réponses du chat, sans
+// animation ni carte interactive, pour la page « Résumés du matin ».
+export function MarkdownChat({ contenu }: { contenu: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, [remarkBlocsMontres, contenu]]}
+      rehypePlugins={[rehypeCodeCouleur]}
+      components={COMPOSANTS_MD}
+    >
+      {contenu}
+    </ReactMarkdown>
+  )
+}
+
 // ── messages ─────────────────────────────────────────────────────────────────
 // Segments d'une réponse (texte markdown / cartes), même rendu figé et
 // pendant l'écriture (lot 16A) : seule différence, une carte incomplète

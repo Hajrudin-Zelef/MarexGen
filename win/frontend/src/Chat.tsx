@@ -70,6 +70,7 @@ function lireEffets(brut: unknown): EffetAutorisation[] {
 }
 import Sidebar, { type Tiroir } from './components/Sidebar'
 import AccueilJournee from './components/AccueilJournee'
+import ResumesMatin from './components/panneaux/ResumesMatin'
 import PanneauOnglets from './components/PanneauOnglets'
 import {
   ONGLETS_AGENDA,
@@ -120,6 +121,7 @@ import Actualites from './components/panneaux/Actualites'
 import MonPC from './components/panneaux/MonPC'
 import Documents from './components/panneaux/Documents'
 import { extrairePropositionDocument } from './documents'
+import { joursResumes, normaliserResumePage, type ResumePage } from './resumes'
 import { ETAT_MONPC_VIDE } from './monpc'
 import type { EtatSante } from './monpc'
 import { ETAT_ACTU_VIDE, compterNouvelles, fusionnerEtatActu, texteResume } from './actualites'
@@ -132,7 +134,7 @@ import { useEffetsMonPC, useEntree } from './components/panneaux/monpc-effets'
 import './chat.css'
 import './menus.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'agenda' | 'taches' | 'corpus' | 'rappels' | 'notes' | 'actualites' | 'monpc' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'memoire' | 'contexte' | 'agenda' | 'taches' | 'corpus' | 'rappels' | 'notes' | 'actualites' | 'monpc' | 'resumes' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
   memoire: 'Mémoire',
@@ -144,6 +146,7 @@ const TITRES: Record<Exclude<Panneau, null>, string> = {
   notes: 'Notes',
   actualites: 'Actualités',
   monpc: 'Mon PC',
+  resumes: 'Résumés du matin',
   documents: 'Documents',
   parametres: 'Paramètres',
   profil: 'Profil',
@@ -292,7 +295,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [pontEpuise, setPontEpuise] = useState(false) // superviseur épuisé : bouton Relancer
   const [sessions, setSessions] = useState<SessionInfo[]>([])
   const [resumeNouveau, setResumeNouveau] = useState(false) // point sur « Résumés du matin »
+  const [resumePage, setResumePage] = useState<ResumePage | null>(null)
+  const [resumePageId, setResumePageId] = useState<string | null>(null)
+  const [resumeChargement, setResumeChargement] = useState(false)
+  const [resumeErreur, setResumeErreur] = useState('')
+  const resumeAttenteRef = useRef(false)
   const [panneau, setPanneau] = useState<Panneau>(null)
+  const [resumesMontee, setResumesMontee] = useState(false)
+  if (panneau === 'resumes' && !resumesMontee) setResumesMontee(true)
   // Point 12 : menu 6 entrées ; Agenda et Mémoire regroupent les
   // anciens volets en onglets, dernier onglet retrouvé après
   // redémarrage. ouvrirVolet est le chemin unique : menu, raccourcis,
@@ -383,8 +393,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       setOngletMemoire(volet)
       ecrireOnglet('memoire', volet)
       setPageMenu('memoire')
-    } else if (volet === 'documents' || volet === 'actualites' || volet === 'monpc') {
+    } else if (volet === 'documents' || volet === 'actualites' || volet === 'monpc' || volet === 'resumes') {
       setPageMenu(volet)
+      if (volet === 'resumes') {
+        setResumePage(null)
+        setResumePageId(null)
+        setResumeChargement(false)
+        setResumeErreur('')
+        resumeAttenteRef.current = false
+      }
     } else if (volet === null) {
       setPageMenu('accueil')
     }
@@ -401,6 +418,31 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     },
     [ongletAgenda, ongletMemoire, ouvrirVolet],
   )
+  const demanderResume = useCallback((id: string) => {
+    if (!id) return
+    setResumePageId(id)
+    setResumePage(null)
+    setResumeChargement(true)
+    setResumeErreur('')
+    resumeAttenteRef.current = true
+    try {
+      void Promise.resolve(app.LireResume(id)).catch(() => {
+        resumeAttenteRef.current = false
+        setResumeChargement(false)
+        setResumeErreur("Le résumé n'a pas pu être demandé.")
+      })
+    } catch {
+      resumeAttenteRef.current = false
+      setResumeChargement(false)
+      setResumeErreur("Le résumé n'a pas pu être demandé.")
+    }
+  }, [])
+  useEffect(() => {
+    if (panneau !== 'resumes' || resumePageId) return
+    const premier = joursResumes(sessions)[0]
+    if (premier) demanderResume(premier.session.id)
+  }, [panneau, sessions, resumePageId, demanderResume])
+
   const [sectionParametres, setSectionParametres] = useState<SectionParametres>('apparence')
   useEffect(() => {
     const moduleDeSection: Partial<Record<SectionParametres, string>> = {
@@ -489,7 +531,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const memoirePleine = !compact && (panneau === 'memoire'
     || panneau === 'contexte' || panneau === 'corpus')
   const pagePleine = panneau === 'actualites' || panneau === 'monpc'
-    || panneau === 'documents' || agendaPlein || memoirePleine
+    || panneau === 'resumes' || panneau === 'documents' || agendaPlein || memoirePleine
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
   // une page pleine — on la quitte (le chat compact reprend).
   if (compact && pagePleine) {
@@ -786,6 +828,19 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // L'ok vide (send direct, stop, continue) : rien à faire.
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
+      if (d.resume_page && typeof d.resume_page === 'object') {
+        const page = normaliserResumePage(d.resume_page)
+        if (page) {
+          setResumePage(page)
+          setResumePageId(page.id)
+          setResumeErreur('')
+        } else {
+          setResumeErreur("Le résumé reçu n'est pas lisible.")
+        }
+        setResumeChargement(false)
+        resumeAttenteRef.current = false
+        return
+      }
       if (d.corpus && typeof d.corpus === 'object') {
         setCorpus(lireEtatCorpus(d.corpus))
         return
@@ -1300,6 +1355,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:resume_pret', (d: Record<string, unknown>) => {
         void rafraichirSessions()
         if (d.discret === true) setResumeNouveau(true)
+        if (panneauRef.current === 'resumes' && typeof d.session === 'string' && d.session) {
+          demanderResume(d.session)
+        }
       }),
       souscrire('pont:suite_proposee', () => {
         envoyer({ type: 'suiteProposee' })
@@ -1341,6 +1399,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         envoyer({ type: 'refus', message: propre(String(d.message ?? '')) })
       }),
       souscrire('pont:erreur', (d: Record<string, unknown>) => {
+        if (resumeAttenteRef.current) {
+          resumeAttenteRef.current = false
+          setResumeChargement(false)
+          setResumeErreur(String(d.message || "Le résumé n'a pas pu être lu."))
+        }
         envoyer({ type: 'erreur', message: propre(String(d.message ?? 'Erreur du pont.')) })
         setCompactage((c) => (c === 'en-cours' ? null : c))
         // Les erreurs de TOUR n'ont pas d'id ; celles de COMMANDE (settings_set,
@@ -1594,7 +1657,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:ok', surOK),
     ]
     return () => desabonnements.forEach((desabonnement) => desabonnement())
-  }, [surOK, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers, ouvrirVolet])
+  }, [surOK, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers, ouvrirVolet, demanderResume])
 
   // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur) +
   // compétences (menu « + », M6 : le menu ne dépend plus d'une ouverture du panneau).
@@ -3668,7 +3731,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             resume={sessions.find((x) => x.resume)}
             nouveautes={modulesEteints.includes('actualites') ? 0 : actuEtat.nouveautes}
             version={`${pagePleine}-${taches.length}-${rappels.length}-${classeurVersion}`}
-            surOuvrirSession={ouvrirSession}
+            surResumes={() => ouvrirVolet('resumes')}
             surAgenda={() => ouvrirVolet('agenda')}
             surActualites={() => ouvrirVolet('actualites')}
             surFiche={ouvrirFicheClasseur}
@@ -3942,6 +4005,40 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surVerifier={verifierMonPC}
               surDemander={demanderMonPC}
               surIgnorerConseil={ignorerConseilMonPC}
+            />
+          </div>
+        )}
+        {resumesMontee && (
+          <div
+            className={`page-resumes${panneau === 'resumes' ? '' : ' page-masquee'}`}
+            inert={panneau !== 'resumes'}
+            aria-hidden={panneau !== 'resumes' || undefined}
+          >
+            <ResumesMatin
+              sessions={sessions}
+              resume={resumePage}
+              chargement={resumeChargement}
+              erreur={resumeErreur}
+              resumeNouveau={resumeNouveau}
+              modulesEteints={modulesEteints}
+              bloque={enTour || autorisation !== null || suiteProposee || godmodeAttente}
+              surChoisir={demanderResume}
+              surRefaire={() => {
+                if (enTour || autorisation !== null || suiteProposee || godmodeAttente) return
+                app.LancerResumeMatin()
+              }}
+              surParler={(id) => {
+                if (!id) return
+                app.OuvrirSession(id)
+                ouvrirVolet(null)
+              }}
+              surEcouter={(id, texte) => {
+                if (texte) lireReponse(id, texte)
+              }}
+              surOuvrirAgenda={() => ouvrirVolet('agenda')}
+              surOuvrirTaches={() => ouvrirVolet('taches')}
+              surOuvrirMonPC={() => ouvrirVolet('monpc')}
+              surResumesVus={() => setResumeNouveau(false)}
             />
           </div>
         )}

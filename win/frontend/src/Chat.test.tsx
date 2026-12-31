@@ -101,6 +101,7 @@ vi.mock('./wails', () => ({
     BasculerTache: vi.fn(),
     SupprimerTache: vi.fn(),
     LancerResumeMatin: vi.fn(),
+    LireResume: vi.fn(),
     LirePressePapiers: vi.fn(),
     DecrireFichiers: vi.fn(),
     ChoisirFichiers: vi.fn(),
@@ -4089,7 +4090,7 @@ describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
     expect(within(document.querySelector('.liste-sessions') as HTMLElement).getByText('Nouvelle session')).toBeTruthy()
   })
 
-  it('résumés du matin à part ; un résumé discuté reste dans les discussions', async () => {
+  it('résumés du matin sur leur page ; un résumé discuté reste dans les discussions', async () => {
     vi.mocked(app.ListerSessions).mockResolvedValue([
       { id: 'd1', titre: 'RAID 5', 'modifié': '2026-12-31T10:00:00Z' },
       { id: 'r1', titre: 'Résumé du matin — 31/12/2026', 'modifié': '2026-12-31T06:00:00Z', resume: true },
@@ -4103,10 +4104,20 @@ describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
     expect(await screen.findByRole('img', { name: 'du nouveau' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /^Suivi/ }))
     fireEvent.click(screen.getByRole('button', { name: /^Résumés du matin/ }))
-    expect(titres()).toEqual(['Résumé du matin — 31/12/2026', 'Résumé du matin — 30/12/2026'])
-    expect(screen.queryByRole('img', { name: 'du nouveau' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Retour au suivi' }))
-    expect(document.querySelector('.tiroir.ouvert')?.getAttribute('aria-label')).toBe('Suivi')
+    await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r1'))
+    emettre('ok', {
+      resume_page: {
+        id: 'r1', titre: 'Résumé du matin — 31/12/2026', date: '2026-12-31',
+        priorite: 'Finir le devis', texte: 'Voici le résumé du jour.',
+        donnees: {
+          date: '2026-12-31', rendez_vous: [], taches: [], retards: [],
+          semaine: [], rappels: [], alertes: [], pc: [],
+        },
+      },
+    })
+    expect(await screen.findByText('Voici le résumé du jour.')).toBeTruthy()
+    expect(screen.queryByRole('dialog', { name: 'Résumés du matin' })).toBeNull()
+    expect(document.querySelector('.page-resumes')).toBeTruthy()
   })
 
   it('Chat | Agent visible et cliquable en compact et pendant un tour, sans couper le tour', async () => {
@@ -6106,7 +6117,7 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent?.trim()),
-    ).toEqual(['Accueil', 'Discussions', 'Travail', 'Suivi', 'Documents', 'Agenda', 'Actualités', 'Mon PC', 'Mémoire'])
+    ).toEqual(['Accueil', 'Discussions', 'Travail', 'Suivi', 'Documents', 'Agenda', 'Actualités', 'Mon PC', 'Mémoire', 'Résumés du matin'])
 
     // Documents : Documents / Suivi annuel / Tableur
     fireEvent.click(within(nav).getByRole('button', { name: 'Documents' }))

@@ -527,6 +527,8 @@ func TestMethodesEnvoiSec(t *testing.T) {
 		{"BasculerTache", func() { app.BasculerTache("t1") }, map[string]any{"name": "tache_basculer", "tache": "t1"}},
 		{"SupprimerTache", func() { app.SupprimerTache("t1") }, map[string]any{"name": "tache_supprimer", "tache": "t1"}},
 		{"LancerResumeMatin", app.LancerResumeMatin, map[string]any{"name": "resume_matin_lancer"}},
+		{"LireResume", func() { app.LireResume("r1") },
+			map[string]any{"name": "resume_lire", "session": "r1"}},
 		// Lot 11 : corpus.
 		{"CorpusStatut", app.CorpusStatut, map[string]any{"name": "corpus_statut"}},
 		{"CorpusReindexer", app.CorpusReindexer, map[string]any{"name": "corpus_reindexer"}},

@@ -12,6 +12,7 @@ jamais une exception.
 
 import json
 import os
+import re
 from datetime import datetime, timedelta
 
 HEURE_RESUME = 6
@@ -102,9 +103,14 @@ def etat_pc(dossier_systeme):
         lignes.append(f"PC allumé depuis {machine['allume_depuis']}")
     if machine.get("ram_libre_pourcent") is not None:
         lignes.append(f"mémoire libre : {machine['ram_libre_pourcent']} %")
-    for d in inst.get("disques") or []:
-        if isinstance(d, dict):
-            lignes.append(_ligne_disque(d))
+    disques = inst.get("disques")
+    if isinstance(disques, list):
+        for d in disques:
+            if isinstance(d, dict):
+                try:
+                    lignes.append(_ligne_disque(d))
+                except Exception:       # noqa : disque mal formé → ignoré
+                    continue
     return lignes
 
 
@@ -121,6 +127,135 @@ def _ligne_disque(d):
     return ligne
 
 
+def _liste_textes(valeur):
+    """Liste de textes propre ; une entrée absente ou tordue est ignorée."""
+    if not isinstance(valeur, (list, tuple)):
+        return []
+    sortie = []
+    for element in valeur:
+        if isinstance(element, str):
+            texte = element.strip()
+            if texte:
+                sortie.append(texte)
+    return sortie
+
+
+def _taches_textes(taches):
+    if not isinstance(taches, (list, tuple)):
+        return []
+    sortie = []
+    for t in taches:
+        if isinstance(t, dict):
+            texte = t.get("texte")
+        elif isinstance(t, str):
+            texte = t
+        else:
+            texte = None
+        if isinstance(texte, str) and texte.strip():
+            sortie.append(texte.strip())
+    return sortie
+
+
+def donnees_du_jour(maintenant, taches, dossier_app, rappels=None,
+                    point_agenda=None):
+    """Données du résumé du matin pour l'écran (lecture seule, sans modèle).
+
+    Mêmes sources que construire_message ; une source absente ou abîmée
+    donne une liste vide, jamais une exception."""
+    systeme = os.path.join(str(dossier_app), "systeme")
+    point = point_agenda if isinstance(point_agenda, dict) else {}
+    try:
+        alertes = _liste_textes(alertes_recentes(systeme, maintenant))
+    except Exception:               # noqa : fichier abîmé → liste vide
+        alertes = []
+    try:
+        pc = _liste_textes(etat_pc(systeme))
+    except Exception:               # noqa : fichier abîmé → liste vide
+        pc = []
+    return {
+        "date": jour_de(maintenant),
+        "rendez_vous": _liste_textes(point.get("jour")),
+        "taches": _taches_textes(taches),
+        "retards": _liste_textes(point.get("retards")),
+        "semaine": _liste_textes(point.get("semaine")),
+        "rappels": _liste_textes(rappels),
+        "alertes": alertes,
+        "pc": pc,
+    }
+
+
+def page_resume(session, maintenant=None):
+    """Vue JSON d'un résumé du matin pour l'écran (sans changer la session)."""
+    if not isinstance(session, dict):
+        return None
+    titre = str(session.get("titre") or "")
+    donnees_brutes = session.get("resume_donnees")
+    donnees = dict(donnees_brutes) if isinstance(donnees_brutes, dict) else None
+    reponse = ""
+    historique = session.get("historique")
+    if isinstance(historique, list):
+        for entree in historique:
+            if isinstance(entree, dict):
+                agent = entree.get("agent")
+                if isinstance(agent, str) and agent.strip():
+                    reponse = agent.strip()
+                    break
+    if not reponse:
+        messages = session.get("messages")
+        if isinstance(messages, list):
+            for message in messages:
+                if not isinstance(message, dict):
+                    continue
+                if message.get("role") != "assistant":
+                    continue
+                contenu = message.get("content")
+                if isinstance(contenu, str) and contenu.strip():
+                    reponse = contenu.strip()
+                    break
+    priorite, texte = separer_priorite(reponse)
+    if donnees is None:
+        priorite = ""                 # ancien résumé : ni priorité ni données
+    date = ""
+    if donnees and isinstance(donnees.get("date"), str) \
+            and len(donnees["date"]) >= 10:
+        date = donnees["date"][:10]
+    if not date:
+        date = date_du_titre(titre) or str(session.get("modifié") or "")[:10]
+    return {
+        "id": str(session.get("id") or ""),
+        "titre": titre or "Résumé du matin",
+        "date": date,
+        "priorite": priorite,
+        "texte": texte,
+        "donnees": donnees,
+    }
+
+
+def separer_priorite(reponse):
+    """Sépare la première ligne « PRIORITÉ : … » du reste du résumé."""
+    texte = str(reponse or "").strip()
+    if not texte:
+        return "", ""
+    lignes = texte.splitlines()
+    premiere = lignes[0].strip() if lignes else ""
+    m = re.match(
+        r"^(?:[*_#]+\s*)?PRIORIT[ÉE]\s*:\s*(?:[*_]+\s*)?(.*?)(?:\s*[*_]+)?$",
+        premiere, re.IGNORECASE)
+    if not m:
+        return "", texte
+    priorite = m.group(1).strip()
+    reste = "\n".join(lignes[1:]).strip()
+    return priorite, reste
+
+
+def date_du_titre(titre):
+    m = re.search(r"Résumé du matin\s*—\s*(\d{2})/(\d{2})/(\d{4})",
+                  str(titre or ""))
+    if not m:
+        return ""
+    return f"{m.group(3)}-{m.group(2)}-{m.group(1)}"
+
+
 def construire_message(maintenant, taches, dossier_app, rappels=None,
                        point_agenda=None):
     """Message du tour « résumé du matin » (en français, données incluses)."""
@@ -128,7 +263,8 @@ def construire_message(maintenant, taches, dossier_app, rappels=None,
     hier = jour_de(maintenant - timedelta(days=1))
     parties = [
         f"RÉSUMÉ DU MATIN — {maintenant.strftime('%d/%m/%Y %H:%M')}.",
-        "Fais mon résumé du matin, en français facile et COURT (12 lignes max) : "
+        "Commence par la TOUTE PREMIÈRE ligne « PRIORITÉ : <une phrase courte> ». "
+        "Puis fais mon résumé du matin, en français facile et COURT (12 lignes max) : "
         "1) mes tâches à faire, les plus importantes d'abord ; "
         "2) le travail qui n'est peut-être pas fini d'après les fenêtres d'hier "
         "(dis bien que c'est une supposition) ; "

@@ -5255,3 +5255,111 @@ def test_action_inventee_seulement_quand_il_le_faut():
                              ("Ouvre mon devis", "Voici :::carte {}:::, ✅"),
                              ("Merci", "✅ Avec plaisir !")):
         assert not action_inventee(demande, reponse), demande
+
+
+# ═════════════════════════════════════════════════════════════════
+#  Lot 19-35 : page « Résumés du matin » (lecture seule)
+# ═════════════════════════════════════════════════════════════════
+def test_l19_35_resume_lire_id_hostile_et_session_normale_refusee(pont):
+    p = pont()
+    store = p.injection["sessions"]
+    s = store.creer()
+    s["id"] = "sess_normale"
+    s["titre"] = "Discussion normale"
+    s["historique"] = [{"user": "u", "agent": "a"}]
+    store.sauver(s)
+    for i, sid in enumerate(("../x", "a/b", "..", "", "inconnu")):
+        p.push({"name": "resume_lire", "id": 10 + i, "session": sid})
+        assert p.reponse(10 + i)["name"] == "erreur"
+    p.push({"name": "resume_lire", "id": 20, "session": "sess_normale"})
+    assert p.reponse(20)["name"] == "erreur"
+    assert p._categorie_commande("resume_lire") == "lecture"
+
+
+def test_l19_35_resume_lire_ancien_resume(pont):
+    p = pont()
+    store = p.injection["sessions"]
+    _semer_session14h(
+        store, "sess_ancien", "Résumé du matin — 01/01/2020",
+        [{"role": "user", "type": "message", "content": "RÉSUMÉ DU MATIN — 01/01/2020"},
+         {"role": "assistant", "type": "message", "content": "Bonjour ancien résumé."}],
+    )
+    p.push({"name": "resume_lire", "id": 1, "session": "sess_ancien"})
+    rep = p.reponse(1)
+    assert rep["name"] == "ok"
+    page = rep["resume_page"]
+    assert page == {
+        "id": "sess_ancien", "titre": "Résumé du matin — 01/01/2020",
+        "date": "2020-01-01", "priorite": "", "texte": "Bonjour ancien résumé.",
+        "donnees": None,
+    }
+
+
+def test_l19_35_resume_lire_nouveau_sans_changer_session_active(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    p.reponse(2)
+    fin = p.nom("tour_fin")
+    active = fin["session"]
+    assert active
+    store = p.injection["sessions"]
+    donnees = {
+        "date": "2026-12-31",
+        "rendez_vous": ["10:00 Rendez-vous"],
+        "taches": ["Finir le devis"],
+        "retards": [],
+        "semaine": [],
+        "rappels": ["15:00 Appeler"],
+        "alertes": [],
+        "pc": ["PC allumé depuis 1 h"],
+    }
+    s = store.creer()
+    s["id"] = "sess_resume_new"
+    s["titre"] = "Résumé du matin — 31/12/2026"
+    s["resume_matin"] = True
+    s["resume_donnees"] = donnees
+    s["historique"] = [{
+        "user": "RÉSUMÉ DU MATIN — 31/12/2026",
+        "agent": "PRIORITÉ : Finir le devis\n\nBonjour, voici ton résumé.",
+    }]
+    store.sauver(s)
+    avant = len(p.evenements())
+    p.push({"name": "resume_lire", "id": 3, "session": "sess_resume_new"})
+    rep = p.reponse(3)
+    page = rep["resume_page"]
+    assert page["id"] == "sess_resume_new"
+    assert page["date"] == "2026-12-31"
+    assert page["priorite"] == "Finir le devis"
+    assert page["texte"] == "Bonjour, voici ton résumé."
+    assert page["donnees"] == donnees
+    assert p._categorie_commande("resume_lire") == "lecture"
+    assert not any(ev.get("name") == "session_chargee"
+                   for ev in p.evenements()[avant:])
+    p.push({"name": "send", "id": 4, "texte": "encore"})
+    p.reponse(4)
+    fin2 = p.nom("tour_fin", depuis=avant)
+    assert fin2["session"] == active
+
+
+def test_l19_35_resume_matin_range_donnees_dans_session(pont):
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "resume_matin_lancer", "id": 2})
+    assert p.reponse(2).get("resume_matin") is True
+    prete = p.nom("resume_pret")
+    store = p.injection["sessions"]
+    session = store.lire(prete["session"])
+    assert isinstance(session.get("resume_donnees"), dict)
+    donnees = session["resume_donnees"]
+    assert set(donnees) == {
+        "date", "rendez_vous", "taches", "retards", "semaine",
+        "rappels", "alertes", "pc",
+    }
+    assert isinstance(donnees["date"], str) and len(donnees["date"]) == 10
+    for cle in ("rendez_vous", "taches", "retards", "semaine",
+                "rappels", "alertes", "pc"):
+        assert isinstance(donnees[cle], list), cle
+    p.push({"name": "resume_lire", "id": 3, "session": prete["session"]})
+    page = p.reponse(3)["resume_page"]
+    assert page["donnees"] == donnees
