@@ -2,6 +2,8 @@
 // réponses du pont (même forme que src/classeur.py). Aucun mot « wiki »,
 // « RAG » ou « LLM » à l'écran : partout « Classeur ».
 
+import { formaterDateListe } from './listes'
+
 export interface FaitClasseur {
   index: number
   date: string
@@ -31,6 +33,7 @@ export interface ResumeFicheClasseur {
   privee: boolean
   maj: string
   nb_faits: number
+  apercu: string
 }
 
 export interface RayonClasseur {
@@ -85,6 +88,40 @@ export const NOMS_RAYONS: Record<string, string> = {
   divers: 'Divers',
 }
 
+// Dessins de monpc-dessins : un par rayon, pour le reconnaître d'un coup d'œil.
+const ICONES_RAYONS: Record<string, string> = {
+  materiel: 'imprimantes',
+  pannes: 'reparations',
+  clients: 'sam',
+  fournisseurs: 'prix',
+  methodes: 'faire',
+  habitudes: 'semaine',
+  divers: 'notes',
+}
+
+export function iconeRayon(id: string): string {
+  return ICONES_RAYONS[id] ?? 'notes'
+}
+
+export function compterNotes(n: number): string {
+  return n > 1 ? `${n} notes` : n === 1 ? '1 note' : 'aucune note'
+}
+
+// « aujourd'hui », « hier », sinon la date : plus vite lu qu'un 31/12/2026.
+export function jourClasseur(iso: string, maintenant = new Date()): string {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso
+  const jour = Date.parse(`${iso.slice(0, 10)}T00:00:00Z`)
+  const ici = Date.UTC(maintenant.getFullYear(), maintenant.getMonth(), maintenant.getDate())
+  const ecart = Math.round((ici - jour) / 86_400_000)
+  if (ecart === 0) return "aujourd'hui"
+  if (ecart === 1) return 'hier'
+  return formaterDateListe(iso)
+}
+
+export function phraseOrigine(origine: string): string {
+  return origine === 'constaté' ? "SAM l'a constaté" : "Tu l'as dit"
+}
+
 export function nomRayon(id: string): string {
   return NOMS_RAYONS[id] ?? id
 }
@@ -117,6 +154,7 @@ export function normaliserResumeFiche(brut: unknown): ResumeFicheClasseur | null
     privee: booleen(o.privee),
     maj: texte(o.maj),
     nb_faits: Number(o.nb_faits) || 0,
+    apercu: texte(o.apercu),
   }
 }
 

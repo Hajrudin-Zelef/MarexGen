@@ -813,6 +813,8 @@ class Classeur:
             "privee": bool(fiche.privee),
             "maj": fiche.maj,
             "nb_faits": len(fiche.faits),
+            # Dernière note : la liste se comprend sans ouvrir la fiche.
+            "apercu": fiche.faits[-1].texte if fiche.faits else "",
         }
 
     def _fiche_dict(self, fiche: Fiche, avec_faits: bool = True) -> dict[str, Any]:

@@ -24,11 +24,11 @@ import { app } from './wails'
 import Classeur from './components/panneaux/Classeur'
 import Memoire from './components/panneaux/Memoire'
 import { PARAMETRES_DEFAUT } from './parametres'
-import { TEXTE_CLASSEUR_VIDE } from './classeur'
+import { TEXTE_CLASSEUR_VIDE, jourClasseur } from './classeur'
 
 const ETAT = {
   fiches: [
-    { cle: 'materiel/onduleur', rayon: 'materiel', nom: 'onduleur', titre: 'Onduleur X 10 kVA', autres_noms: [], privee: false, maj: '2026-12-31', nb_faits: 1 },
+    { cle: 'materiel/onduleur', rayon: 'materiel', nom: 'onduleur', titre: 'Onduleur X 10 kVA', autres_noms: [], privee: false, maj: '2026-12-31', nb_faits: 1, apercu: 'Batteries changées.' },
     { cle: 'pannes/switch', rayon: 'pannes', nom: 'switch', titre: 'Switch du local', autres_noms: [], privee: false, maj: '2026-12-30', nb_faits: 2 },
   ],
   rayons: [
@@ -119,33 +119,36 @@ describe('lot 19-20 : volet Mémoire > Classeur', () => {
     expect(await screen.findByText('Batteries changées.')).toBeTruthy()
     expect(screen.getByText('Test de charge réussi.')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Corriger le fait 1' }))
-    fireEvent.change(screen.getByLabelText('Texte du fait'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Corriger la note 1' }))
+    fireEvent.change(screen.getByLabelText('Texte de la note'), {
       target: { value: 'Batteries changées le 30 décembre.' },
     })
-    fireEvent.change(screen.getByLabelText('Origine du fait'), { target: { value: 'constaté' } })
+    fireEvent.change(screen.getByLabelText('Origine de la note'), { target: { value: 'constaté' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     await waitFor(() => expect(app.ClasseurCorriger).toHaveBeenCalledWith(
       'materiel/onduleur', 0, 'Batteries changées le 30 décembre.', 'constaté', '2026-12-31'))
     expect(await screen.findByText('Batteries changées le 30 décembre.')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Effacer le fait 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Effacer la note 2' }))
+    expect(app.ClasseurFaitSupprimer).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: "Confirmer l'effacement de la note 2" }))
     await waitFor(() => expect(app.ClasseurFaitSupprimer).toHaveBeenCalledWith('materiel/onduleur', 1))
     await waitFor(() => expect(screen.queryByText('Test de charge réussi.')).toBeNull())
 
+    fireEvent.click(screen.getByRole('button', { name: 'Renommer' }))
     fireEvent.change(screen.getByLabelText('Nouveau titre de la fiche'), {
       target: { value: 'Onduleur salle serveur' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Renommer' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer le titre' }))
     await waitFor(() => expect(app.ClasseurRenommer).toHaveBeenCalledWith(
       'materiel/onduleur', 'Onduleur salle serveur'))
 
-    const privee = screen.getByRole('button', { name: "Privée : jamais envoyée à l'IA" })
-    expect(privee.getAttribute('aria-pressed')).toBe('false')
+    const privee = screen.getByRole('switch', { name: 'Fiche privée' })
+    expect(privee.getAttribute('aria-checked')).toBe('false')
     fireEvent.click(privee)
     await waitFor(() => expect(app.ClasseurPrivee).toHaveBeenCalledWith('materiel/onduleur', true))
     await waitFor(() => expect(
-      screen.getByRole('button', { name: "Privée : jamais envoyée à l'IA" }).getAttribute('aria-pressed'),
+      screen.getByRole('switch', { name: 'Fiche privée' }).getAttribute('aria-checked'),
     ).toBe('true'))
   })
 
@@ -159,7 +162,7 @@ describe('lot 19-20 : volet Mémoire > Classeur', () => {
     const effacer = screen.getByRole('button', { name: 'Effacer la fiche' })
     fireEvent.click(effacer)
     expect(app.ClasseurSupprimer).not.toHaveBeenCalled()
-    const confirmer = screen.getByRole('button', { name: 'Confirmer ?' })
+    const confirmer = screen.getByRole('button', { name: "Confirmer l'effacement de la fiche" })
     fireEvent.click(confirmer)
     await waitFor(() => expect(app.ClasseurSupprimer).toHaveBeenCalledWith('materiel/onduleur'))
 
@@ -184,5 +187,17 @@ describe('lot 19-20 : volet Mémoire > Classeur', () => {
     expect(message.textContent).toContain('500 fiches')
     fireEvent.click(within(message).getByRole('button', { name: 'Fermer le message' }))
     expect(fermer).toHaveBeenCalled()
+  })
+
+  it('fiches rangées par rayon avec un aperçu ; dates en clair', async () => {
+    render(<Classeur />)
+    const pannes = await screen.findByRole('region', { name: 'Pannes' })
+    expect(within(pannes).getByText('Switch du local')).toBeTruthy()
+    expect(within(pannes).queryByText('Onduleur X 10 kVA')).toBeNull()
+    expect(screen.getByText('Batteries changées.')).toBeTruthy()
+    const jour = new Date(2026, 11, 31, 9)
+    expect(jourClasseur('2026-12-31', jour)).toBe("aujourd'hui")
+    expect(jourClasseur('2026-12-30', jour)).toBe('hier')
+    expect(jourClasseur('2026-12-01', jour)).toBe('01/12/2026')
   })
 })

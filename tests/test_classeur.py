@@ -945,5 +945,7 @@ def test_recherche_du_volet_pendant_la_frappe(tmp_path):
     c = Classeur(tmp_path / "app")
     c.enregistrer_notes([{"rayon": "materiel", "fiche": "Onduleur",
                           "fait": "Batteries changées.", "origine": "dit"}])
-    assert len(c.lister("ondu batt")["fiches"]) == 1
+    trouvees = c.lister("ondu batt")["fiches"]
+    assert len(trouvees) == 1
+    assert trouvees[0]["apercu"] == "Batteries changées."
     assert c.lister("copieur")["fiches"] == []
