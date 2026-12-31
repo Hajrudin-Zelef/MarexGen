@@ -23,11 +23,12 @@ afterEach(() => {
 describe('lot 14m : raisonnement (bouton cerveau)', () => {
   it('états par défaut et réglages par modèle (DeepSeek, OpenRouter, OpenCode Go)', () => {
     const ds = modele('deepseek-flash', 'DeepSeek')
+    // Jamais cliqué : éteint, et le pont envoie bien l'ordre d'arrêt.
     expect(etatRaisonnement(ds, undefined)).toEqual({
-      actif: true, disponible: true, titre: 'Raisonnement activé : plus réfléchi, plus lent',
+      actif: false, disponible: true, titre: 'Raisonnement désactivé : plus rapide',
     })
-    expect(etatRaisonnement(ds, { [cleRaisonnement(ds)]: false }).titre)
-      .toBe('Raisonnement désactivé : plus rapide')
+    expect(etatRaisonnement(ds, { [cleRaisonnement(ds)]: true }).titre)
+      .toBe('Raisonnement activé : plus réfléchi, plus lent')
 
     const ogg = modele('hy3', 'OpenCodeGo', { etat: 'inconnu', defaut: false })
     expect(etatRaisonnement(ogg, { [cleRaisonnement(ogg)]: true })).toMatchObject({

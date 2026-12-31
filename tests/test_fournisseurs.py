@@ -253,7 +253,7 @@ def test_defauts_fournisseurs_conformes_au_brief():
         "contexte": 0, "delai": 0}
     assert config["openrouter"]["url"] == "https://openrouter.ai/api/v1"
     assert config["openrouter"]["modeles"] == [
-        "deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
+        "~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
     assert config["opencode"]["url"] == "https://opencode.ai/zen/go/v1"
     assert config["opencode"]["modeles"] == ["mimo-v2.6-flash", "glm-5.3-flash"]
     assert config["freeai"]["url"] == "https://www.freeai.com/api/v1"
@@ -320,7 +320,7 @@ def test_slots_ordre_cles_et_prefixes():
     assert not migre
     assert [(s.fournisseur_id, s.label) for s in slots] == [
         ("deepseek", "deepseek-flash"), ("deepseek", "deepseek-v4-pro"),
-        ("openrouter", "deepseek/deepseek-flash-latest"),
+        ("openrouter", "~deepseek/deepseek-flash-latest"),
         ("openrouter", "z-ai/glm-5.3-flash"),
         ("freeai", "auto/chat:free"), ("freeai", "auto/coding:free"),
         ("ollama", "llama3.2:3b"),
@@ -332,7 +332,7 @@ def test_slots_ordre_cles_et_prefixes():
     assert par_id["deepseek"].litellm_model == "deepseek/deepseek-flash"
     assert par_id["deepseek"].api_base == "https://api.deepseek.com"
     assert par_id["openrouter"].litellm_model == \
-        "openrouter/deepseek/deepseek-flash-latest"
+        "openrouter/~deepseek/deepseek-flash-latest"
     assert par_id["openrouter"].api_base is None            # URL par défaut
     assert par_id["freeai"].litellm_model == "openai/auto/chat:free"
     assert par_id["freeai"].api_base == "https://www.freeai.com/api/v1"
@@ -362,7 +362,7 @@ def test_migration_modele_prioritaire_sans_perte():
         config, {"openrouter": "k"}, {}, modele_prioritaire="qwen/qwen3.7-flash")
     assert migre
     assert effective["openrouter"]["modeles"] == [
-        "deepseek/deepseek-flash-latest", "qwen/qwen3.7-flash"]
+        "~deepseek/deepseek-flash-latest", "qwen/qwen3.7-flash"]
     assert "qwen/qwen3.7-flash" in [s.label for s in slots]
     # Déjà configuré : rien ne bouge. Inconnu : rien ne bouge.
     _s, _e, migre2 = bf.construire_slots(
@@ -892,7 +892,7 @@ def test_contrat_front_vides_historiques_valeurs_effectives():
     assert config["deepseek"]["modeles"] == ["deepseek-flash", "deepseek-v4-pro"]
     assert config["openrouter"]["url"] == "https://openrouter.ai/api/v1"
     assert config["openrouter"]["modeles"] == [
-        "deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
+        "~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"]
     assert config["opencode"]["url"] == "https://opencode.ai/zen/go/v1"
     assert config["opencode"]["modeles"] == ["mimo-v2.6-flash", "glm-5.3-flash"]
     etats = {e["id"]: e for e in bf.etat_fournisseurs(brut, {}, {})}
@@ -1000,3 +1000,15 @@ def test_url_ipv6_publique_et_adresse_sans_schema():
     assert bf.nettoyer_url("http://[::1]:8080") == "http://[::1]:8080/v1"
     assert bf.nettoyer_url("127.0.0.1:11434") == "http://127.0.0.1:11434/v1"
     assert bf.nettoyer_url("api.exemple.fr") == "https://api.exemple.fr/v1"
+
+
+def test_ancien_nom_deepseek_latest_corrige():
+    """Réglage enregistré sans le « ~ » : corrigé à la lecture, slot compris."""
+    config = {"openrouter": {"actif": True, "url": "", "modeles": [
+        "z-ai/glm-flash-latest", "deepseek/deepseek-flash-latest"]}}
+    attendu = ["~z-ai/glm-flash-latest", "~deepseek/deepseek-flash-latest"]
+    assert bf.valider_fournisseurs(config)["openrouter"]["modeles"] == attendu
+    slots, _, migre = bf.construire_slots(
+        config, {"openrouter": "x" * 20}, {}, "deepseek/deepseek-flash-latest")
+    assert [s.label for s in slots if s.fournisseur_id == "openrouter"] == attendu
+    assert not migre

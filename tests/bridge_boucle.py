@@ -4923,7 +4923,7 @@ def test_l14m_list_models_raisonnement_par_fournisseur(tmp_path):
     ])
     p.traiter_commande({"name": "list_models", "id": 1})
     modeles = next(e for e in emis if e.get("id") == 1)["modeles"]
-    assert modeles[0]["raisonnement"] == {"etat": "reglable", "defaut": True}
+    assert modeles[0]["raisonnement"] == {"etat": "reglable", "defaut": False}
     assert modeles[1]["raisonnement"] == {"etat": "toujours", "defaut": True}
     assert modeles[2]["raisonnement"] == {"etat": "reglable", "defaut": False}
     assert modeles[3]["raisonnement"] == {"etat": "aucun", "defaut": False}

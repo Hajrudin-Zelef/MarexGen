@@ -272,7 +272,7 @@ def test_appliquer_patches_sert_le_deepseek_1214_openrouter(capsys):
         assert "deepseek/deepseek-v4.1-flash" not in agent_chat.OPENROUTER_MODELES
         assert "deepseek/deepseek-flash-latest" in agent_chat.OPENROUTER_MODELES   # secours conservé
         assert agent_chat.PRIX["deepseek/deepseek-v4.1-flash-1214"] == (0.034, 0.009, 0.46)
-        assert agent_chat.PRIX["deepseek/deepseek-flash-latest"] == (0.034, 0.009, 0.46)
+        assert agent_chat.PRIX["~deepseek/deepseek-flash-latest"] == (0.034, 0.009, 0.46)
     finally:
         patches["desappliquer"]()
 

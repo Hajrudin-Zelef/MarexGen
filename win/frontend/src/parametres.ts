@@ -76,7 +76,7 @@ export const FOURNISSEURS_INFO: FournisseurInfo[] = [
 // Modèles OpenRouter proposés dans Paramètres sans passer par « Tester ».
 // Le « ~ » fait partie de l'identifiant des alias « latest » d'OpenRouter.
 export const MODELES_OPENROUTER: readonly { id: string; nom: string }[] = [
-  { id: 'deepseek/deepseek-flash-latest', nom: 'DeepSeek Flash (défaut)' },
+  { id: '~deepseek/deepseek-flash-latest', nom: 'DeepSeek Flash (défaut)' },
   { id: 'z-ai/glm-5.3-flash', nom: 'GLM 5.3 Flash (défaut)' },
   { id: 'qwen/qwen4-35b-a3b', nom: 'Qwen4 35B A3B' },
   { id: 'rekaai/reka-edge', nom: 'Reka Edge' },

@@ -2105,7 +2105,9 @@ class Pont:
         et purgée/persistée si le fournisseur ne la propose plus."""
         if self.etat is None:
             return
-        valeur = self.parametres.get("modele_prioritaire") or ""
+        valeur = bridge_fournisseurs.nom_openrouter(
+            self.parametres.get("modele_prioritaire") or "")
+        self.parametres["modele_prioritaire"] = valeur
         labels = [s.label for s in self.etat.slots]
         if not valeur or valeur in labels:
             return

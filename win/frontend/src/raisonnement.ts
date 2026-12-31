@@ -30,7 +30,7 @@ export function etatRaisonnement(
     return { actif: false, disponible: false, titre: 'Réglage non disponible chez ce fournisseur' }
   }
   if (modele.fournisseur === 'DeepSeek') {
-    const actif = valeurReglage(modele, reglages) ?? true
+    const actif = valeurReglage(modele, reglages) ?? false
     return { actif, disponible: true, titre: actif ? ACTIVE : DESACTIVE }
   }
   if (modele.fournisseur === 'OpenCodeGo') {
@@ -52,7 +52,7 @@ export function etatRaisonnement(
   if (info.etat === 'toujours') {
     return { actif: true, disponible: false, titre: 'Ce modèle raisonne toujours' }
   }
-  const actif = valeurReglage(modele, reglages) ?? Boolean(info.defaut)
+  const actif = valeurReglage(modele, reglages) ?? false
   return { actif, disponible: true, titre: actif ? ACTIVE : DESACTIVE }
 }
 

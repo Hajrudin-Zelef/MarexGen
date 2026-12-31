@@ -1,8 +1,9 @@
 """Lot 14m : raisonnement par modèle (DeepSeek, OpenRouter, OpenCode Go).
 
 Le réglage est une carte ``{"Fournisseur|label": true/false}`` dans les
-paramètres ; tant qu'aucune entrée n'existe pour un modèle, ``extra_body``
-n'est PAS touché (comportement historique inchangé). Le catalogue OpenRouter
+paramètres. Sans entrée, le raisonnement est coupé : répondre vite est la
+règle, réfléchir se demande avec le bouton. L'ordre part toujours, sinon le
+modèle déciderait seul malgré un bouton éteint. Le catalogue OpenRouter
 est lu en arrière-plan (GET /api/v1/models sans clé ni donnée utilisateur),
 gardé 24 h dans un cache atomique de 20 Mo au plus, et ne bloque jamais le
 démarrage ni une réponse.
@@ -204,18 +205,18 @@ def raisonnement_modele(slot, catalogue=None):
     fournisseur = getattr(slot, "fournisseur", "")
     label = getattr(slot, "label", "")
     if fournisseur == "DeepSeek":
-        return {"etat": ETAT_REGLABLE, "defaut": True}
+        return {"etat": ETAT_REGLABLE, "defaut": False}
     if fournisseur == "OpenCodeGo":
         return {"etat": ETAT_INCONNU, "defaut": False}
     if fournisseur == "OpenRouter":
-        if catalogue is None:
+        if catalogue is None or label not in catalogue:
             return {"etat": ETAT_INCONNU, "defaut": False}
         info = catalogue.get(label)
         if not isinstance(info, dict):
             return {"etat": ETAT_AUCUN, "defaut": False}
         if info.get("mandatory"):
             return {"etat": ETAT_TOUJOURS, "defaut": True}
-        return {"etat": ETAT_REGLABLE, "defaut": bool(info.get("default_enabled", False))}
+        return {"etat": ETAT_REGLABLE, "defaut": False}
     return {"etat": ETAT_INCONNU, "defaut": False}
 
 
@@ -241,12 +242,8 @@ def extra_body_raisonnement(slot, valeur, catalogue=None):
 def appliquer_extra_body(params, slot, reglages, catalogue=None):
     """Copie params et complète extra_body sans écraser l'existant."""
     p = dict(params or {})
-    if not isinstance(reglages, dict):
-        return p
-    cle = cle_modele(slot)
-    if cle not in reglages or not isinstance(reglages.get(cle), bool):
-        return p
-    extra = extra_body_raisonnement(slot, reglages[cle], catalogue)
+    valeur = reglages.get(cle_modele(slot)) if isinstance(reglages, dict) else None
+    extra = extra_body_raisonnement(slot, valeur is True, catalogue)
     if not extra:
         return p
     base = p.get("extra_body")

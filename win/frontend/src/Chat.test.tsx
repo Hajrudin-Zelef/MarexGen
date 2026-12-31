@@ -5384,10 +5384,10 @@ describe('lot 14m : raisonnement (cerveau) et volet Mes demandes', () => {
     ]
     emettre('ok', { modeles })
     const cerveau = await screen.findByRole('button', {
-      name: 'Raisonnement activé : plus réfléchi, plus lent',
+      name: 'Raisonnement désactivé : plus rapide',
     })
-    expect(cerveau.getAttribute('aria-pressed')).toBe('true')
-    expect(cerveau.className).toContain('actif')
+    expect(cerveau.getAttribute('aria-pressed')).toBe('false')
+    expect(cerveau.className).not.toContain('actif')
     // juste après le bouclier dans la barre
     const barre = document.querySelector('.barre-saisie') as HTMLElement
     const boutons = Array.from(barre.querySelectorAll('button'))
@@ -5397,20 +5397,20 @@ describe('lot 14m : raisonnement (cerveau) et volet Mes demandes', () => {
 
     fireEvent.click(cerveau)
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenCalledWith(
-      'raisonnement', { 'DeepSeek|deepseek-flash': false }))
-    const eteint = screen.getByRole('button', { name: 'Raisonnement désactivé : plus rapide' })
-    expect(eteint.getAttribute('aria-pressed')).toBe('false')
-    expect(eteint.className).not.toContain('actif')
+      'raisonnement', { 'DeepSeek|deepseek-flash': true }))
+    const allume = screen.getByRole('button', { name: 'Raisonnement activé : plus réfléchi, plus lent' })
+    expect(allume.getAttribute('aria-pressed')).toBe('true')
+    expect(allume.className).toContain('actif')
 
     // dans le menu +
     fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }))
     const entree = await screen.findByRole('menuitem', { name: /Raisonnement/ })
-    expect(entree.textContent).toContain('désactivé')
+    expect(entree.textContent).toMatch(/Raisonnement\s*activé/)
     fireEvent.click(entree)
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith(
-      'raisonnement', { 'DeepSeek|deepseek-flash': true }))
+      'raisonnement', { 'DeepSeek|deepseek-flash': false }))
     expect(await screen.findByRole('button', {
-      name: 'Raisonnement activé : plus réfléchi, plus lent',
+      name: 'Raisonnement désactivé : plus rapide',
     })).toBeTruthy()
 
     // OpenCode Go grisé
@@ -5439,7 +5439,7 @@ describe('lot 14m : raisonnement (cerveau) et volet Mes demandes', () => {
       name: 'Raisonnement activé : plus réfléchi, plus lent',
     }).getAttribute('aria-pressed')).toBe('true'))
     await waitFor(() => expect(app.ParametresEcrire).toHaveBeenLastCalledWith(
-      'raisonnement', { 'DeepSeek|deepseek-flash': true, 'OpenRouter|or/ok': true }))
+      'raisonnement', { 'DeepSeek|deepseek-flash': false, 'OpenRouter|or/ok': true }))
   })
 
   const messagesTrois = [

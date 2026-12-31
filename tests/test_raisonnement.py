@@ -24,7 +24,7 @@ def slot(label, fournisseur, **kw):
 def test_extra_body_par_fournisseur_et_reglage_absent():
     ds = slot("deepseek-flash", "DeepSeek")
     assert br.appliquer_extra_body({"model": "deepseek/deepseek-flash"}, ds, {}) == {
-        "model": "deepseek/deepseek-flash"}
+        "model": "deepseek/deepseek-flash", "extra_body": {"thinking": {"type": "disabled"}}}
     assert br.appliquer_extra_body({"model": "m"}, ds, {"DeepSeek|deepseek-flash": True})["extra_body"] == {
         "thinking": {"type": "enabled"}}
     assert br.appliquer_extra_body({"model": "m"}, ds, {"DeepSeek|deepseek-flash": False})["extra_body"] == {
@@ -32,7 +32,8 @@ def test_extra_body_par_fournisseur_et_reglage_absent():
 
     or_slot = slot("deepseek/deepseek-v4.1-flash-1214", "OpenRouter")
     cat = {"deepseek/deepseek-v4.1-flash-1214": {"mandatory": False, "default_enabled": True}}
-    assert br.appliquer_extra_body({"model": "openrouter/x"}, or_slot, {}, cat) == {"model": "openrouter/x"}
+    assert br.appliquer_extra_body({"model": "openrouter/x"}, or_slot, {}, cat) == {
+        "model": "openrouter/x", "extra_body": {"reasoning": {"effort": "none"}}}
     assert br.appliquer_extra_body({"model": "m"}, or_slot,
                                    {"OpenRouter|deepseek/deepseek-v4.1-flash-1214": True}, cat)["extra_body"] == {
         "reasoning": {"enabled": True}}
@@ -68,17 +69,17 @@ def test_extra_body_par_fournisseur_et_reglage_absent():
 
 def test_raisonnement_modele_etats():
     ds = slot("deepseek-flash", "DeepSeek")
-    assert br.raisonnement_modele(ds, None) == {"etat": "reglable", "defaut": True}
+    assert br.raisonnement_modele(ds, None) == {"etat": "reglable", "defaut": False}
     ogg = slot("hy3", "OpenCodeGo")
     assert br.raisonnement_modele(ogg, {}) == {"etat": "inconnu", "defaut": False}
     orr = slot("a/b", "OpenRouter")
     assert br.raisonnement_modele(orr, None) == {"etat": "inconnu", "defaut": False}
-    assert br.raisonnement_modele(orr, {}) == {"etat": "aucun", "defaut": False}
+    assert br.raisonnement_modele(orr, {}) == {"etat": "inconnu", "defaut": False}
     assert br.raisonnement_modele(orr, {"a/b": None}) == {"etat": "aucun", "defaut": False}
     assert br.raisonnement_modele(orr, {"a/b": {"mandatory": True, "default_enabled": True}}) == {
         "etat": "toujours", "defaut": True}
     assert br.raisonnement_modele(orr, {"a/b": {"mandatory": False, "default_enabled": True}}) == {
-        "etat": "reglable", "defaut": True}
+        "etat": "reglable", "defaut": False}
     assert br.raisonnement_modele(orr, {"a/b": {"mandatory": False, "default_enabled": False}}) == {
         "etat": "reglable", "defaut": False}
 

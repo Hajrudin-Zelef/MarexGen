@@ -13,7 +13,7 @@ SLUG_OPENROUTER_ANCIEN = "deepseek/deepseek-v4.1-flash"
 SLUG_OPENROUTER_COURANT = "deepseek/deepseek-v4.1-flash-1214"
 # Alias dynamique conservé en secours (il pointe sur le même modèle) : son
 # tarif suit aussi le 1214.
-SLUG_OPENROUTER_ALIASE = "deepseek/deepseek-flash-latest"
+SLUG_OPENROUTER_ALIASE = "~deepseek/deepseek-flash-latest"
 # Tarif OpenRouter du 1214, en $ par million (entrée, cache, sortie).
 TARIF_OPENROUTER_COURANT = (0.034, 0.009, 0.46)
 

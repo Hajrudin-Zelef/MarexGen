@@ -38,7 +38,7 @@ _CATALOGUE = {
     "openrouter": {
         "nom": "OpenRouter", "groupe": "ligne", "nom_slot": "OpenRouter",
         "url": "https://openrouter.ai/api/v1",
-        "modeles": ["deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"],
+        "modeles": ["~deepseek/deepseek-flash-latest", "z-ai/glm-5.3-flash"],
     },
     "opencode": {
         "nom": "OpenCode Go", "groupe": "ligne", "nom_slot": "OpenCodeGo",
@@ -86,7 +86,7 @@ CLES_COFFRE = ("deepseek", "openrouter", "opencode")
 _ANCIENS_MODELES = {
     "deepseek": ("deepseek-flash", "deepseek-v4-pro"),
     "openrouter": (
-        "deepseek/deepseek-flash-latest", "deepseek/deepseek-v4.1-flash-1214",
+        "~deepseek/deepseek-flash-latest", "deepseek/deepseek-v4.1-flash-1214",
         "deepseek/deepseek-v4.1-flash", "openai/gpt-luna-latest",
         "deepseek/deepseek-v3.2", "z-ai/glm-5.3-flash",
         "meta-llama/llama-4-maverick", "meta-llama/llama-4-scout",
@@ -94,7 +94,7 @@ _ANCIENS_MODELES = {
         "upstage/solar-mini4", "google/gemma-4-26b-a4b-it",
         "openai/gpt-6-luna", "xiaomi/mimo-v2.6-flash",
         "inclusionai/ling-3.0-flash-vl", "meta/muse-spark-1.3-contributor",
-        "ibm-granite/granite-4.2-8b", "z-ai/glm-flash-latest",
+        "ibm-granite/granite-4.2-8b", "~z-ai/glm-flash-latest",
         "meta/muse-spark-1.2-contributor", "xiaomi/mimo-v2.5",
         "qwen/qwen3.5-9b", "nvidia/nemotron-3-nano-30b-a3b",
         "qwen/qwen3.8-omni-flash",
@@ -222,6 +222,19 @@ def _entier_borne(valeur, mini, maxi, defaut):
     return max(mini, min(maxi, int(valeur)))
 
 
+# Le « ~ » fait partie du nom des alias « latest » d'OpenRouter. Sans lui, le
+# modèle est absent du catalogue : raisonnement impossible à couper.
+_ALIAS_OPENROUTER = {
+    "deepseek/deepseek-flash-latest": "~deepseek/deepseek-flash-latest",
+    "z-ai/glm-flash-latest": "~z-ai/glm-flash-latest",
+}
+
+
+def nom_openrouter(modele):
+    """Nom exact chez OpenRouter, anciens réglages compris."""
+    return _ALIAS_OPENROUTER.get(modele, modele)
+
+
 def valider_fournisseurs(brut):
     """Configuration complète et valide : les 10 fournisseurs, toujours.
 
@@ -256,6 +269,8 @@ def valider_fournisseurs(brut):
             # du brief (jamais de vides réécrits par Enregistrer).
             if fid in CLES_COFFRE and not any(modeles):
                 modeles = list(defaut["modeles"])
+            if fid == "openrouter":
+                modeles = [nom_openrouter(m) for m in modeles]
         else:
             modeles = list(defaut["modeles"])
         if local:
@@ -320,7 +335,7 @@ def cle_effective(fournisseur_id, cles_coffre, cles_appli, url):
 _NOMS_MODELES = {
     "deepseek-flash": "DeepSeek Flash",
     "deepseek-v4-pro": "DeepSeek V4 Pro",
-    "deepseek/deepseek-flash-latest": "DeepSeek Flash",
+    "~deepseek/deepseek-flash-latest": "DeepSeek Flash",
     "z-ai/glm-5.3-flash": "GLM 5.3 Flash",
     "glm-5.3-flash": "GLM 5.3 Flash",
     "mimo-v2.6-flash": "MiMo V2.6 Flash",
@@ -422,7 +437,7 @@ def migrer_modele_prioritaire(config, modele_prioritaire):
     des 2 modèles de son fournisseur remplace le 2e (si celui-ci est encore
     le défaut ou vide). Renvoie (config_effective, migre)."""
     config = copy.deepcopy(config)
-    label = str(modele_prioritaire or "").strip()
+    label = nom_openrouter(str(modele_prioritaire or "").strip())
     if not label:
         return config, False
     for fid in FOURNISSEURS:
