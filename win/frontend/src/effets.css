@@ -189,6 +189,16 @@ button:active {
   50% { transform: scaleY(1); }
 }
 
+/* ── réponse en cours d'écriture : chaque mot sort du transparent (lot 19-26).
+   Opacité seule : rien ne bouge, la mise en page ne se recalcule pas. ── */
+@keyframes mot-naissant { from { opacity: 0; } }
+.mot-naissant {
+  animation: mot-naissant 0.55s ease-out both;
+}
+.bloc-vivant :is(.code-bloc, .tableau-defilant, .carte) {
+  animation: mot-naissant 0.45s ease-out both;
+}
+
 /* ── mouvement réduit : tout est coupé, l'info reste ── */
 @media (prefers-reduced-motion: reduce) {
   *,

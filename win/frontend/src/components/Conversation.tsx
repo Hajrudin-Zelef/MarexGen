@@ -39,6 +39,10 @@ import { markdownPartage } from '../partage'
 import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 import { nettoyerCopieCode } from '../code-montre'
 import { rehypeCodeCouleur } from '../code-couleur'
+import {
+  DUREE_FONDU, INTERVALLE_RENDU, Journal, Span, fonduPossible, noterVivant,
+  rehypeApparition, reprendreVivant,
+} from '../apparition'
 import CodeBloc from './CodeBloc'
 import type { GroupeNotesClasseur } from '../classeur'
 
@@ -241,6 +245,7 @@ function Cellule({ children, entete }: { children?: ReactNode; entete?: boolean 
 }
 
 const COMPOSANTS_MD = {
+  span: Span,
   pre: PreCode,
   a: LienExterne,
   img: ImageReponse,
@@ -271,6 +276,8 @@ interface SegmentsProps {
   // Lot 18-3 A : bouton Modifier de la carte « Modifier ce fichier ? ».
   surChoix?: (texte: string) => void
   surOuvrirSection?: (section: 'outils' | 'recherche') => void
+  // Lot 19-26 : heures d'apparition des mots, pendant l'écriture seulement.
+  journal?: Journal | null
 }
 
 // Lot 19-2 : carte d'aide de SAM — un outil manque, ou la clé de
@@ -356,7 +363,16 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
   compact = false,
   surChoix,
   surOuvrirSection,
+  journal = null,
 }: SegmentsProps) {
+  const maintenant = Date.now()
+  let lu = 0
+  const placer = (texte: string): number => {
+    const place = contenu.indexOf(texte, lu)
+    if (place < 0) return lu
+    lu = place + texte.length
+    return place
+  }
   return (
     <ContexteEcriture.Provider value={enEcriture}>
       {decouperCartes(contenu).map((segment, i) =>
@@ -446,7 +462,9 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
           <ReactMarkdown
             key={i}
             remarkPlugins={[remarkGfm, [remarkBlocsMontres, segment.contenu]]}
-            rehypePlugins={[rehypeCodeCouleur]}
+            rehypePlugins={journal
+              ? [rehypeCodeCouleur, rehypeApparition(journal, placer(segment.contenu), maintenant)]
+              : [rehypeCodeCouleur]}
             components={COMPOSANTS_MD}
           >
             {segment.contenu}
@@ -462,11 +480,19 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
   masquerSources = false,
   ...reste
 }: SegmentsProps) {
-  const affiche = masquerSources ? masquerLigneSources(contenu) : contenu
+  const affiche = masquerPropositionDocument(masquerPropositions(
+    masquerSources ? masquerLigneSources(contenu) : contenu))
+  const [journal, setJournal] = useState(() => reprendreVivant(affiche))
+  useEffect(() => {
+    if (!journal) return
+    const fin = window.setTimeout(() => setJournal(null), DUREE_FONDU + INTERVALLE_RENDU + 50)
+    return () => window.clearTimeout(fin)
+  }, [journal])
   return (
     <div className="bloc-message bloc-assistant">
       <SegmentsAssistant
-        contenu={masquerPropositionDocument(masquerPropositions(affiche))}
+        contenu={affiche}
+        journal={journal}
         masquerSources={masquerSources}
         {...reste}
       />
@@ -478,7 +504,7 @@ const BlocAssistantFige = memo(function BlocAssistantFige({
 // au plus 5 fois par seconde (200 ms), bloc en cours seulement : les
 // deltas (~20/s) ne re-parsent ni ne recolorent à chaque fois, et le
 // gel ne fait pas sauter la mise en page.
-function useTexteThrottle(texte: string, delai = 200): string {
+function useTexteThrottle(texte: string, delai = INTERVALLE_RENDU): string {
   const [affiche, setAffiche] = useState(texte)
   const dernier = useRef(0)
   const minuteur = useRef<number | null>(null)
@@ -505,11 +531,18 @@ function useTexteThrottle(texte: string, delai = 200): string {
 }
 
 function TexteVivant({ texte, masquerSources = false, ...reste }: Omit<SegmentsProps, 'contenu'> & { texte: string }) {
-  const affiche = useTexteThrottle(texte)
+  const brut = useTexteThrottle(texte)
+  const affiche = masquerSources ? masquerLigneSources(brut) : brut
+  const [journal] = useState(() => (fonduPossible() ? new Journal() : null))
+  if (journal) {
+    journal.avancer(affiche.length, Date.now())
+    noterVivant(affiche, journal)
+  }
   return (
     <div className="bloc-message bloc-assistant bloc-vivant">
       <SegmentsAssistant
-        contenu={masquerSources ? masquerLigneSources(affiche) : affiche}
+        contenu={affiche}
+        journal={journal}
         masquerSources={masquerSources}
         enEcriture
         {...reste}
