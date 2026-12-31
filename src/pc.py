@@ -81,6 +81,13 @@ def _nom_processus(proc):
     return p[:-4] if p.endswith(".exe") else p
 
 
+def est_bloc_notes(nom):
+    """Le Bloc-notes de Windows, dans les deux langues ; jamais Notepad++."""
+    mots = re.sub(r"[\s_-]+", " ", _nom_processus(nom))
+    mots = re.sub(r"^(?:le )|(?: de)?(?: microsoft| windows)$", "", mots)
+    return mots in ("notepad", "bloc notes", "bloc note", "blocnotes", "blocnote")
+
+
 def _domaine_interdit(texte):
     if not texte:
         return False
@@ -903,6 +910,11 @@ class BackendWindows(Backend):
             cf = c.casefold()
             cproc = cf[:-4] if cf.endswith(".exe") else cf
             match = [f for f in fen if f["id"] == c]
+            if not match and est_bloc_notes(c):
+                # Par processus seulement : « notepad » est aussi dans les
+                # titres de Notepad++, donc dans les fichiers ouverts.
+                fen = [f for f in fen if _nom_processus(f["processus"]) == "notepad"]
+                match = fen
             if not match:
                 match = [f for f in fen if f["titre"].casefold() == cf]
             if not match:
@@ -1409,6 +1421,11 @@ class BackendWindows(Backend):
         return self.theme()
 
     def lancer(self, nom):
+        if est_bloc_notes(nom):
+            # Le menu Démarrer le nomme selon la langue, et y propose Notepad++.
+            subprocess.Popen([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                           "System32", "notepad.exe")])
+            return {"lance": "Bloc-notes", "verifie": False}
         res = self._powershell(
             "$a = @(Get-StartApps | Where-Object { $_.Name -like ('*' + $env:PC_NOM + '*') } | "
             "Select-Object -First 4 | ForEach-Object { [PSCustomObject]@{ nom=$_.Name; id=$_.AppID } }); "

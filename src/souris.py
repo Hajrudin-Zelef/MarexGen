@@ -74,6 +74,9 @@ class _Message(Exception):
     """L'utilisateur vient d'écrire à SAM dans la petite fenêtre."""
 
 
+_SANS_TITRE = re.compile(r"\*?\s*(?:sans titre|untitled)\b", re.I)
+
+
 def _alias(nom):
     nom = str(nom or "").casefold().strip()
     return nom[:-4] if nom.endswith(".exe") else nom
@@ -823,6 +826,7 @@ class Souris:
                 raise
             except Erreur:
                 pass
+        bloc_notes = self.n.est_bloc_notes(nom)
         lance = self.b.lancer(nom)
         if lance.get("choix"):
             raise Erreur("plusieurs applis : " + ", ".join(lance["choix"]))
@@ -831,8 +835,17 @@ class Souris:
             time.sleep(0.3)
             neuves = [f for f in self.b._fenetres_brutes()
                       if f["id"] not in avant and "marexgen" not in f["processus"].lower()]
+            if bloc_notes:
+                # Windows 11 peut ouvrir un onglet vide dans la même fenêtre.
+                neuves = [f for f in self.b._fenetres_brutes()
+                          if self.n._nom_processus(f["processus"]) == "notepad"
+                          and (f["id"] not in avant or _SANS_TITRE.match(f["titre"]))]
             if neuves:
                 return neuves[0]
+        if nouvelle or bloc_notes:
+            # Une fenêtre déjà ouverte contient un fichier de l'utilisateur.
+            raise Erreur("aucune fenêtre neuve ne s'est ouverte : n'écris nulle part. "
+                         "Demande-lui s'il veut utiliser une fenêtre déjà ouverte")
         return self.b.fenetre_cible(nom)
 
     # ── commandes ──

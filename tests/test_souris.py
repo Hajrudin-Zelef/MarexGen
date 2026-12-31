@@ -276,6 +276,7 @@ def test_frappe_visible_meme_longue():
 
 def test_appli_fermee_ouverte_puis_ecrite(poste):
     poste.backend.fermee = True
+    poste.main.proc = "Notepad.exe"
     poste.main.elements = [["Document", "Éditeur de texte", 10, 40, 600, 400], ["Button", "Fichier", 10, 10, 60, 20]]
     poste("demarrer", "Bloc-notes", "Écrire")
     r = poste("suite", json.dumps([["ecrire", "Un\nDeux"], ["finir", "C'est écrit"]]))
@@ -377,3 +378,26 @@ def test_variables_sans_breche(corps):
 def test_variables_libres_sans_effet(corps):
     assert ba.analyser_action_sensible(
         TETE.replace("sys, time", "sys, json, os") + corps) == ("", "")
+
+
+def test_bloc_notes_jamais_notepad_plus_plus(poste, monkeypatch):
+    """« notepad » est dans le titre de Notepad++ : ne jamais écrire dedans."""
+    for nom in ("Bloc-notes", "bloc note", "notepad", "Notepad.exe", "Bloc-notes Windows"):
+        assert pc.est_bloc_notes(nom), nom
+    for nom in ("Notepad++", "notepad++.exe", "Notes", "Mon bloc-notes de devis"):
+        assert not pc.est_bloc_notes(nom), nom
+    b = poste.backend
+    plus = {"id": "5", "titre": "D:\\clients.txt - Notepad++", "processus": "notepad++.exe"}
+    ancien = {"id": "6", "titre": "courses.txt - Bloc-notes", "processus": "Notepad.exe"}
+    fenetres, lances = [plus, ancien], []
+    monkeypatch.setattr(Faux, "_fenetres_brutes", lambda self: list(fenetres))
+    monkeypatch.setattr(b, "lancer", lambda nom: lances.append(nom) or {"lance": nom}, raising=False)
+    horloge = iter(range(0, 100000, 5))
+    monkeypatch.setattr(souris.time, "time", lambda: next(horloge))
+    agent = type("A", (), {"b": b, "n": pc})()
+    with pytest.raises(pc.Erreur, match="fenêtre neuve"):
+        souris.Souris._ouvrir(agent, "notepad", True)
+    assert lances == ["notepad"]
+    neuve = {"id": "9", "titre": "Sans titre - Bloc-notes", "processus": "Notepad.exe"}
+    monkeypatch.setattr(b, "lancer", lambda nom: fenetres.insert(0, neuve) or {"lance": nom}, raising=False)
+    assert souris.Souris._ouvrir(agent, "Bloc-notes", True)["id"] == "9"
