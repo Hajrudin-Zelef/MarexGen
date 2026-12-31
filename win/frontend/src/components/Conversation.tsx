@@ -40,8 +40,8 @@ import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 import { nettoyerCopieCode } from '../code-montre'
 import { rehypeCodeCouleur } from '../code-couleur'
 import {
-  DUREE_FONDU, INTERVALLE_RENDU, Journal, Span, fonduPossible, noterVivant,
-  rehypeApparition, reprendreVivant,
+  INTERVALLE_RENDU, Journal, Span, nouveauSuivi, rehypeApparition, reprendreSuivi,
+  useRevelation,
 } from '../apparition'
 import CodeBloc from './CodeBloc'
 import type { GroupeNotesClasseur } from '../classeur'
@@ -478,21 +478,19 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
 const BlocAssistantFige = memo(function BlocAssistantFige({
   contenu,
   masquerSources = false,
+  fraiche = false,
   ...reste
-}: SegmentsProps) {
+}: SegmentsProps & { fraiche?: boolean }) {
   const affiche = masquerPropositionDocument(masquerPropositions(
     masquerSources ? masquerLigneSources(contenu) : contenu))
-  const [journal, setJournal] = useState(() => reprendreVivant(affiche))
-  useEffect(() => {
-    if (!journal) return
-    const fin = window.setTimeout(() => setJournal(null), DUREE_FONDU + INTERVALLE_RENDU + 50)
-    return () => window.clearTimeout(fin)
-  }, [journal])
+  const [suivi] = useState(() => reprendreSuivi(affiche, fraiche))
+  const { visible, enCours, journal } = useRevelation(affiche, suivi)
   return (
-    <div className="bloc-message bloc-assistant">
+    <div className={`bloc-message bloc-assistant${enCours ? ' en-revelation' : ''}`}>
       <SegmentsAssistant
-        contenu={affiche}
+        contenu={visible}
         journal={journal}
+        enEcriture={enCours}
         masquerSources={masquerSources}
         {...reste}
       />
@@ -533,15 +531,12 @@ function useTexteThrottle(texte: string, delai = INTERVALLE_RENDU): string {
 function TexteVivant({ texte, masquerSources = false, ...reste }: Omit<SegmentsProps, 'contenu'> & { texte: string }) {
   const brut = useTexteThrottle(texte)
   const affiche = masquerSources ? masquerLigneSources(brut) : brut
-  const [journal] = useState(() => (fonduPossible() ? new Journal() : null))
-  if (journal) {
-    journal.avancer(affiche.length, Date.now())
-    noterVivant(affiche, journal)
-  }
+  const [suivi] = useState(() => nouveauSuivi(affiche))
+  const { visible, enCours, journal } = useRevelation(affiche, suivi)
   return (
-    <div className="bloc-message bloc-assistant bloc-vivant">
+    <div className={`bloc-message bloc-assistant bloc-vivant${enCours ? ' en-revelation' : ''}`}>
       <SegmentsAssistant
-        contenu={affiche}
+        contenu={visible}
         journal={journal}
         masquerSources={masquerSources}
         enEcriture
@@ -1173,6 +1168,12 @@ export default function Conversation({
   // (le méta de fin de tour qui suit ne compte pas).
   const dernierGroupeRang = items.map((it) => it.genre).lastIndexOf('groupe')
 
+  // La réponse vient d'arriver (et non une discussion qu'on rouvre).
+  const tour = useRef({ actif: enTour, fin: 0 })
+  if (tour.current.actif && !enTour) tour.current.fin = Date.now()
+  tour.current.actif = enTour
+  const tourRecent = enTour || Date.now() - tour.current.fin < 1500
+
   const rendreGroupe = (groupe: Groupe, estDernierGroupe: boolean) => {
     const vivant = groupe.messages.some((m) => !m.fige) || groupe.sorties.some((b) => !b.fige)
     const etapes: Etape[] = []
@@ -1308,6 +1309,7 @@ export default function Conversation({
           <BlocAssistantFige
             key={i}
             contenu={texte}
+            fraiche={tourRecent && estDerniere && estDernierGroupe && i === textesFiges.length - 1}
             masquerSources={sourcesAffichees}
             fichiersConnus={fichiersConnus}
             surApercuFichier={surApercuFichier}

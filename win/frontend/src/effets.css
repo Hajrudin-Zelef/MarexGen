@@ -195,8 +195,13 @@ button:active {
 .mot-naissant {
   animation: mot-naissant 0.55s ease-out both;
 }
-.bloc-vivant :is(.code-bloc, .tableau-defilant, .carte) {
+:is(.bloc-vivant, .en-revelation) :is(.code-bloc, .tableau-defilant, .carte) {
   animation: mot-naissant 0.45s ease-out both;
+}
+
+/* Boutons et suggestions : après la fin du texte, à leur place définitive. */
+.bloc-assistant.en-revelation:not(.bloc-vivant) ~ * {
+  visibility: hidden;
 }
 
 /* ── mouvement réduit : tout est coupé, l'info reste ── */

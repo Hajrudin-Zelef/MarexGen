@@ -75,6 +75,19 @@ export default function AutoFollow({ etat, envoyer, children, zoneRef, apiRef }:
     if (etat.suiviAuto) descendre()
   }, [etat.blocs, etat.suiviAuto])
 
+  // Lot 19-27 : la réponse se dévoile encore après l'arrivée du dernier bloc.
+  // Seulement dans ce cas : déplier une étape ne doit pas faire descendre.
+  useEffect(() => {
+    const zone = ref.current
+    const contenu = zone?.firstElementChild
+    if (!etat.suiviAuto || !contenu || typeof ResizeObserver === 'undefined') return
+    const observateur = new ResizeObserver(() => {
+      if (contenu.querySelector('.en-revelation')) descendre()
+    })
+    observateur.observe(contenu)
+    return () => observateur.disconnect()
+  }, [etat.suiviAuto])
+
   const auScroll = (): void => {
     // le premier scroll qui suit un scroll programmatique est le nôtre : on le
     // consomme sans rien émettre ; le geste utilisateur suivant passe normalement.

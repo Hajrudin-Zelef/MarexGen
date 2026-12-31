@@ -4,8 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { rehypeCodeCouleur } from './code-couleur'
 import {
-  DUREE_FONDU, INTERVALLE_RENDU, Journal, Span, fonduPossible, noterVivant,
-  rehypeApparition, reprendreVivant,
+  DUREE_FONDU, INTERVALLE_RENDU, Journal, Span, Suivi, fermerGras, fonduPossible,
+  rehypeApparition,
 } from './apparition'
 
 vi.mock('./wails', () => ({ app: {}, souscrire: vi.fn(), surDepotFichiers: vi.fn() }))
@@ -80,18 +80,6 @@ describe('lot 19-26 : apparition en fondu', () => {
     expect(mots(container)).toHaveLength(1)
   })
 
-  it('le bloc final reprend le fondu, une réponse ancienne jamais', () => {
-    const journal = new Journal()
-    journal.avancer(7, Date.now())
-    noterVivant('Bonjour', journal)
-    vi.setSystemTime(T0 + 100)
-    expect(reprendreVivant('Bonjour à tous')).toBe(journal)
-    expect(journal.naissance(10)).not.toBeNull()
-    expect(reprendreVivant('Autre réponse')).toBeNull()
-    vi.setSystemTime(T0 + 5000)
-    expect(reprendreVivant('Bonjour à tous')).toBeNull()
-  })
-
   it('animations réduites dans Windows : pas de fondu', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: false }))
     expect(fonduPossible()).toBe(false)
@@ -99,29 +87,89 @@ describe('lot 19-26 : apparition en fondu', () => {
     expect(fonduPossible()).toBe(true)
   })
 
-  it('conversation : le bloc final termine le fondu puis redevient du texte', () => {
-    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
-    const vue = (contenu: string, fige: boolean) => (
-      <Conversation
-        etat={{
-          blocs: [
-            { id: 'u1', genre: 'message', role: 'user', contenu: 'q', fige: true },
-            { id: 'm1', genre: 'message', role: 'assistant', contenu, fige },
-          ] as Bloc[],
-          suiviAuto: true, nonVus: 0,
-        }}
-        envoyer={vi.fn()}
-        enTour={!fige}
-      />
-    )
-    const { container, rerender } = render(vue('Bonjour **Paul**', false))
-    expect(container.querySelectorAll('.bloc-vivant .mot-naissant')).toHaveLength(2)
-    act(() => { vi.advanceTimersByTime(250) })
-    rerender(vue('Bonjour **Paul**, comment vas-tu ?', true))
+  it('rythme : tout reçu d’un coup se dévoile en 1 à 4 secondes', () => {
+    for (const [taille, max] of [[200, 1], [1700, 3], [8000, 4.5]] as const) {
+      const texte = 'mot '.repeat(taille / 4)
+      let t = T0
+      const suivi = new Suivi(t)
+      suivi.avancer(texte, t)
+      expect(suivi.vu).toBeLessThan(texte.length)
+      while (suivi.vu < texte.length) suivi.avancer(texte, (t += Suivi.pas(texte)))
+      expect((t - T0) / 1000).toBeLessThan(max)
+    }
+  })
+
+  it('jamais au milieu d’un mot, d’une carte, d’un code ou d’une ligne de tableau', () => {
+    const texte = 'Voici un exemple\n\n```json\n{"a": 1,\n "b": 2}\n```\n\n| A | B |\n|---|---|\n| un deux | trois |\n\n'
+      + ':::carte {"type":"chiffres",\n"tuiles":[]} :::\n\nFin de la réponse.'
+    const suivi = new Suivi(T0)
+    for (let t = T0; suivi.vu < texte.length; t += 20) {
+      suivi.avancer(texte, t)
+      const montre = texte.slice(0, suivi.vu)
+      expect(/\s|^$/.test(texte[suivi.vu] ?? ' ')).toBe(true)
+      expect((montre.match(/```/g) ?? []).length % 2).toBe(0)
+      expect((montre.match(/:::/g) ?? []).length % 2).toBe(0)
+      const ligne = montre.slice(montre.lastIndexOf('\n') + 1)
+      if (ligne.startsWith('|')) expect(ligne.endsWith('|')).toBe(true)
+    }
+  })
+
+  it('gras en cours : jamais d’étoiles à l’écran', () => {
+    expect(fermerGras('Le **RAID')).toBe('Le **RAID**')
+    expect(fermerGras('Le **')).toBe('Le ')
+    expect(fermerGras('Le **RAID** 5')).toBe('Le **RAID** 5')
+    expect(fermerGras('```\na ** b')).toBe('```\na ** b')
+  })
+
+  const vue = (contenu: string, fige: boolean, enTour = !fige) => (
+    <Conversation
+      etat={{
+        blocs: [
+          { id: 'u1', genre: 'message', role: 'user', contenu: 'q', fige: true },
+          { id: 'm1', genre: 'message', role: 'assistant', contenu, fige },
+        ] as Bloc[],
+        suiviAuto: true, nonVus: 0,
+      }}
+      envoyer={vi.fn()}
+      enTour={enTour}
+    />
+  )
+  const animer = () => vi.stubGlobal('matchMedia', () => ({
+    matches: true, addEventListener() {}, removeEventListener() {} }))
+  const LONG = `Bonjour **Paul**, ${'voici un mot '.repeat(80)}et la fin.`
+
+  it('conversation : le bloc final continue sans reculer ni recommencer', () => {
+    animer()
+    const { container, rerender } = render(vue(LONG, false))
+    act(() => { vi.advanceTimersByTime(300) })
+    const avant = container.querySelector('.bloc-assistant')!.textContent!.length
+    expect(avant).toBeGreaterThan(10)
+    expect(avant).toBeLessThan(LONG.length - 100)
+    rerender(vue(LONG, true))
     expect(container.querySelector('.bloc-vivant')).toBeNull()
-    expect(mots(container).length).toBeGreaterThan(1)
-    act(() => { vi.advanceTimersByTime(900) })
+    expect(container.querySelector('.bloc-assistant')!.textContent!.length).toBeGreaterThanOrEqual(avant)
+    expect(container.querySelector('.en-revelation')).toBeTruthy()
+    for (let i = 0; i < 60; i++) act(() => { vi.advanceTimersByTime(100) })
+    expect(container.querySelector('.en-revelation')).toBeNull()
     expect(mots(container)).toHaveLength(0)
-    expect(container.textContent).toContain('Bonjour Paul, comment vas-tu ?')
+    expect(container.textContent).toContain('et la fin.')
+  })
+
+  it('réponse arrivée en un seul paquet : dévoilée quand même', () => {
+    animer()
+    const { container, rerender } = render(vue('', false))
+    const autre = `Autre réponse, ${'encore un mot '.repeat(60)}terminée.`
+    rerender(vue(autre, true, false))
+    expect(container.querySelector('.en-revelation')).toBeTruthy()
+    expect(container.textContent).not.toContain('terminée.')
+    for (let i = 0; i < 60; i++) act(() => { vi.advanceTimersByTime(100) })
+    expect(container.textContent).toContain('terminée.')
+  })
+
+  it('discussion rouverte : texte entier tout de suite', () => {
+    animer()
+    const { container } = render(vue(`Ancienne ${'réponse '.repeat(100)}complète.`, true))
+    expect(container.textContent).toContain('complète.')
+    expect(container.querySelector('.en-revelation')).toBeNull()
   })
 })
