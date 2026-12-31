@@ -5,6 +5,7 @@
 // « Compacter le contexte » dans le panneau Contexte et /compact, les
 // commandes / partout.
 import { RobotAccueil } from './Robot'
+import type { HumeurRobot } from '../etat-robot'
 import { Rond } from './panneaux/monpc-dessins'
 
 export interface RaccourciAccueil {
@@ -31,7 +32,8 @@ export function salutation(heure: number, prenom: string): string {
   return p ? `${base}, ${p}` : base
 }
 
-export default function Accueil({ prenom, surRaccourci, modulesEteints = [] }: {
+export default function Accueil({ prenom, surRaccourci, modulesEteints = [], humeur = 'repos' }: {
+  humeur?: HumeurRobot
   prenom: string
   surRaccourci: (texte: string) => void
   modulesEteints?: string[]
@@ -39,7 +41,7 @@ export default function Accueil({ prenom, surRaccourci, modulesEteints = [] }: {
   const heure = new Date().getHours()
   return (
     <div className="accueil-hero">
-      <RobotAccueil />
+      <RobotAccueil humeur={humeur} />
       <h1 className="accueil-salutation">{salutation(heure, prenom)}</h1>
       <div className="grille-cartes">
         {RACCOURCIS_ACCUEIL.filter(

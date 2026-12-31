@@ -10,6 +10,7 @@ import logo from '../assets/logo-marexgen.png'
 import logoSombre from '../assets/logo-marexgen-sombre.png'
 import type { Panneau } from '../Chat'
 import type { PageMenu } from '../navigation'
+import type { HumeurRobot } from '../etat-robot'
 import AvatarMenu from './AvatarMenu'
 import { useGlissement } from './panneaux/monpc-effets'
 import PoigneeRedim from './PoigneeRedim'
@@ -35,6 +36,7 @@ interface SidebarProps {
   surReplier: () => void
   nouveautesActu?: number // point 12 : simple point sur « Actualités » si nouveau
   retardAgenda?: number // point 12 : nombre de rappels échus
+  humeur?: HumeurRobot
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
   attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte — Actualités ou Mon PC — SAM attend)
   modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
@@ -201,6 +203,7 @@ export default function Sidebar({
   retardAgenda = 0,
   attenteReponse = false,
   majPrete = false,
+  humeur = 'repos',
   modulesEteints = [],
 }: SidebarProps) {
   const menu = useRef<HTMLElement | null>(null)
@@ -323,6 +326,7 @@ export default function Sidebar({
         surPanneau={surPanneau}
         surDeconnexion={surDeconnexion}
         majPrete={majPrete}
+        humeur={humeur}
       >
         <button
           type="button"

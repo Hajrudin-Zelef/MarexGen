@@ -117,6 +117,154 @@
 }
 
 
+.robot-desole .robot-regard,
+.robot-dort .robot-regard {
+  transform: none;
+}
+
+/* Lot 19-30 : les nouvelles humeurs. */
+.robot-regard :is(ellipse, circle) {
+  fill: #7df6ff;
+  filter: drop-shadow(0 0 9px #12b9ff);
+}
+.robot-regard circle[style] {
+  stroke: #7df6ff;
+  stroke-width: 16;
+}
+.robot-yeux {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: robot-cligne 4.8s infinite;
+}
+:is(.robot-ondes, .robot-points, .robot-loupe, .robot-lignes, .robot-badge, .robot-eclats, .robot-fiche, .robot-zz) :is(path, circle, rect, text),
+:is(.robot-loupe, .robot-badge, .robot-fiche) {
+  transform-box: view-box;
+}
+.robot-bonjour .robot-tete,
+.robot-note .robot-tete {
+  animation: robot-salue 2.8s ease-in-out infinite;
+}
+.robot-ecoute .robot-tete {
+  animation: none;
+  transform: rotate(7deg);
+}
+.robot-ondes path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 20;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: robot-onde 1.5s ease-out infinite;
+}
+.robot-ondes path:nth-child(even) {
+  animation-delay: 0.3s;
+}
+.robot-reflechit .robot-tete {
+  animation: none;
+  transform: rotate(-7deg);
+}
+.robot-reflechit .robot-regard {
+  transform: translate(18px, -22px);
+}
+.robot-points circle {
+  fill: var(--accent);
+  animation: robot-point 1.4s infinite;
+}
+.robot-points circle:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.robot-points circle:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.robot-cherche .robot-regard {
+  animation: robot-lit 1.2s ease-in-out infinite alternate;
+}
+.robot-loupe {
+  fill: rgba(53, 214, 255, 0.25);
+  stroke: #14306e;
+  stroke-width: 28;
+  stroke-linecap: round;
+  transform-origin: 1070px 420px;
+  animation: robot-loupe 2.6s ease-in-out infinite;
+}
+[data-theme='sombre'] .robot-loupe {
+  stroke: #9db8ee;
+}
+.robot-lignes rect {
+  fill: #35d6ff;
+  opacity: 0;
+  animation: robot-monte 1.6s linear infinite;
+}
+.robot-lignes rect:nth-child(2) {
+  animation-delay: 0.5s;
+}
+.robot-lignes rect:nth-child(3) {
+  animation-delay: 1s;
+}
+.robot-accord .robot-flotte,
+.robot-accord .robot-tete {
+  animation: none;
+}
+.robot-accord :is(.robot-antenne, .robot-code) {
+  fill: #ffa927;
+}
+.robot-badge {
+  fill: #ffa927;
+  transform-origin: 1090px 290px;
+  animation: robot-badge 1.6s ease-in-out infinite;
+}
+.robot-badge .signe {
+  fill: none;
+  stroke: #0c1f4a;
+  stroke-width: 26;
+  stroke-linecap: round;
+}
+.robot-reussi .robot-flotte {
+  animation: robot-saute 1.5s cubic-bezier(0.3, 0.7, 0.4, 1) 2;
+}
+.robot-eclats path {
+  fill: none;
+  stroke: #ffb020;
+  stroke-width: 24;
+  stroke-linecap: round;
+  opacity: 0;
+  animation: robot-eclat 1.5s ease-out 2;
+}
+.robot-fiche {
+  fill: #fff;
+  stroke: #14306e;
+  stroke-width: 16;
+  stroke-linecap: round;
+  transform-origin: 850px 300px;
+  opacity: 0;
+  animation: robot-range 2.2s cubic-bezier(0.5, 0, 0.5, 1) 2;
+}
+.robot-fiche path {
+  stroke: #1e6feb;
+}
+.robot-dort .robot-tete {
+  animation: none;
+  transform: rotate(9deg) translateY(26px);
+  transition: transform 0.9s ease-in-out;
+}
+.robot-dort .robot-flotte {
+  animation-duration: 7s;
+}
+.robot-dort :is(.robot-antenne, .robot-code) {
+  animation: none;
+  opacity: 0.08;
+}
+.robot-zz text {
+  font: 700 100px var(--police-texte);
+  fill: var(--accent);
+  opacity: 0.7;
+}
+.avatar-robot {
+  display: block;
+  width: 60px;
+  margin: 4px 6px 0 0;
+}
+
 @keyframes robot-flotte {
   50% {
     transform: translateY(-26px);
@@ -173,6 +321,103 @@
   }
   to {
     transform: translateX(26px);
+  }
+}
+@keyframes robot-salue {
+  0%,
+  60%,
+  100% {
+    transform: none;
+  }
+  15%,
+  40% {
+    transform: rotate(-8deg);
+  }
+  28% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes robot-onde {
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes robot-point {
+  0%,
+  70%,
+  100% {
+    opacity: 0.25;
+    transform: none;
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-20px);
+  }
+}
+@keyframes robot-loupe {
+  35% {
+    transform: translate(40px, 70px) rotate(12deg);
+  }
+  70% {
+    transform: translate(-30px, 110px) rotate(-8deg);
+  }
+}
+@keyframes robot-monte {
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-230px);
+  }
+}
+@keyframes robot-badge {
+  30% {
+    transform: scale(1.15);
+  }
+  60% {
+    transform: none;
+  }
+}
+@keyframes robot-saute {
+  12% {
+    transform: translateY(20px);
+  }
+  38% {
+    transform: translateY(-100px) rotate(-3deg);
+  }
+  70% {
+    transform: none;
+  }
+}
+@keyframes robot-eclat {
+  20% {
+    opacity: 0;
+  }
+  40% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0;
+  }
+}
+@keyframes robot-range {
+  0% {
+    opacity: 0;
+    transform: translate(180px, -60px) rotate(14deg);
+  }
+  20%,
+  45% {
+    opacity: 1;
+    transform: translate(120px, 0) rotate(6deg);
+  }
+  85%,
+  100% {
+    opacity: 0;
+    transform: translate(-20px, 420px) scale(0.35);
   }
 }
 @keyframes robot-non {

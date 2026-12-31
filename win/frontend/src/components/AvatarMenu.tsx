@@ -1,7 +1,8 @@
 // Pied de sidebar : avatar cliquable + menu déroulant (s'ouvre vers le haut).
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import logo from '../assets/logo-marexgen.png'
+import Robot from './Robot'
+import { TEXTES_ROBOT, type HumeurRobot } from '../etat-robot'
 import type { Panneau } from '../Chat'
 
 interface AvatarMenuProps {
@@ -9,6 +10,7 @@ interface AvatarMenuProps {
   relance: number | null
   surPanneau: (panneau: Panneau) => void
   surDeconnexion: () => void
+  humeur?: HumeurRobot // lot 19-30 : ce que fait SAM, dans tous les volets
   majPrete?: boolean // lot 19-4 : pastille discrète près du nom de SAM
   children?: ReactNode // bouton Actualiser, à droite de l'état
 }
@@ -20,7 +22,7 @@ const ENTREES: Array<{ nom: string; cible: Exclude<Panneau, null> }> = [
   { nom: 'À propos de MarexGen', cible: 'apropos' },
 ]
 
-export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion, majPrete, children }: AvatarMenuProps) {
+export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconnexion, majPrete, humeur = 'repos', children }: AvatarMenuProps) {
   const [ouvert, setOuvert] = useState(false)
   const zone = useRef<HTMLElement>(null)
 
@@ -78,7 +80,7 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
         onClick={() => setOuvert((o) => !o)}
       >
         <span className="avatar-cadre">
-          <img src={logo} alt="Avatar SAM" className="avatar-profil" />
+          <span role="img" aria-label="Avatar SAM" className="avatar-robot"><Robot humeur={humeur} /></span>
           <span className={`pastille${relance === null ? '' : ' alerte'}`} />
         </span>
         <span className="profil-noms">
@@ -88,7 +90,7 @@ export default function AvatarMenu({ modeleActif, relance, surPanneau, surDeconn
               <span className="pastille-maj" role="status" aria-label="Mise à jour prête" title="Une mise à jour est prête" />
             )}
           </span>
-          <span className="profil-role">Agent personnel</span>
+          <span className="profil-role">{TEXTES_ROBOT[humeur].etat}</span>
         </span>
         <span className="chevron" aria-hidden="true">⌃</span>
       </button>

@@ -78,6 +78,9 @@ import PoigneeRedim from './components/PoigneeRedim'
 import Conversation from './components/Conversation'
 import BarreSaisie from './components/BarreSaisie'
 import Accueil from './components/Accueil'
+import {
+  activiteDe, humeurDe, sortieEnEchec, useEclair, useSommeil, type ActiviteRobot,
+} from './etat-robot'
 import VoletAutorisation from './components/VoletAutorisation'
 import Guide, { type EtatSouris } from './components/Guide'
 import Apercu from './components/Apercu'
@@ -207,6 +210,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const mini = modeFenetre === 'mini'
   const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
   const [enTour, setEnTour] = useState(false)
+  // Lot 19-30 : humeur du robot (barre et accueil).
+  const [activiteRobot, setActiviteRobot] = useState<ActiviteRobot>('reflechit')
+  const [eclairRobot, montrerRobot] = useEclair('bonjour')
+  const sortieEtape = useRef('')
   // Lot 19-4 : mise à jour — état tenu par Go (pastille, bandeau,
   // message « MarexGen est à jour » une fois). Aucun clic = rien.
   const [etatMaj, setEtatMaj] = useState<EtatMiseAJour>(ETAT_MAJ_VIDE)
@@ -1057,6 +1064,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:tour_debut', (d: Record<string, unknown> = {}) => {
         texteTour.current = ''
+        sortieEtape.current = ''
+        setActiviteRobot('reflechit')
         setNotesClasseur([])      // sinon « Noté » glisserait sous la réponse suivante
         directMasque.current = false
         pageUtilisee.current = false
@@ -1087,6 +1096,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (/page\.py/i.test(combinePage)) pageUtilisee.current = true
         queueTextePage.current = combinePage.slice(-32)
         if (texteTour.current.length < 200_000) texteTour.current += texte
+        const activite = activiteDe(texteTour.current)
+        if (activite !== 'reflechit' && texte.includes('`')) sortieEtape.current = ''
+        setActiviteRobot(activite)
         envoyer({ type: 'texteDelta', texte })
       }),
       souscrire('pont:raisonnement_delta', (d: Record<string, unknown>) => {
@@ -1117,9 +1129,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           return suite
         })
       }),
-      souscrire('pont:exec_output', (d: Record<string, unknown>) =>
-        envoyer({ type: 'execOutput', texte: String(d.texte ?? '') }),
-      ),
+      souscrire('pont:exec_output', (d: Record<string, unknown>) => {
+        const texte = String(d.texte ?? '')
+        sortieEtape.current = (sortieEtape.current + texte).slice(-20_000)
+        envoyer({ type: 'execOutput', texte })
+      }),
       souscrire('pont:ligne', ligneConsole),
       souscrire('pont:ligne_propre', ligneConsole),
       souscrire('pont:statut', (d: Record<string, unknown>) =>
@@ -1134,6 +1148,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       }),
       souscrire('pont:tour_fin', (d: Record<string, unknown>) => {
         const reponseTexte = texteTour.current
+        const metaRobot = d.meta as MetaTour | undefined
+        if (metaRobot?.code_execute && !metaRobot.arrete) {
+          montrerRobot(sortieEnEchec(sortieEtape.current) ? 'desole' : 'reussi')
+        }
         pageUtilisee.current = false
         queueTextePage.current = ''
         setDirect(null)
@@ -1337,6 +1355,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (d.id === undefined) {
           erreurTourRef.current = true
           setEnTour(false)
+          montrerRobot('desole', 7000)
           if (colonneAuto.current) fermerColonneRaisonnement(false)
           if (parlerTourRef.current) {
             parlerTourRef.current = false
@@ -1413,6 +1432,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:classeur_note', (d: Record<string, unknown>) => {
         const groupe = normaliserNoteEvenement(d)
         if (!groupe) return
+        montrerRobot('note')
         setNotesClasseur((avant) => [
           ...avant.filter((n) => n.note_id !== groupe.note_id),
           groupe,
@@ -2319,6 +2339,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // seulement au changement, premier envoi au montage pour resync
   // après rechargement ; binding absent (vieux double de test,
   // hors Wails) = silence, jamais d'exception dans un effet.
+  const attenteRobot = autorisation !== null || suiteProposee || godmodeAttente
+  const ecouteRobot = dicteeEnCours || etatParler === 'ecoute'
+  const dortRobot = useSommeil(enTour || attenteRobot || ecouteRobot)
+  const humeurRobot = humeurDe({
+    attente: attenteRobot, ecoute: ecouteRobot, enTour, activite: activiteRobot,
+    eclair: eclairRobot, dort: dortRobot,
+  })
   const samActif = enTour || dicteeEnCours || etatParler !== 'repos' || voixEtat.etat === 'lecture'
   const samActifEnvoye = useRef<boolean | null>(null)
   useEffect(() => {
@@ -2896,6 +2923,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         <Sidebar
           sessions={sessions}
           resumeNouveau={resumeNouveau}
+          humeur={humeurRobot}
           surResumesVus={() => setResumeNouveau(false)}
           sessionActive={sessionActive}
           pageActive={pageMenu}
@@ -3173,6 +3201,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         )}
         {vide ? (
           <Accueil
+            humeur={humeurRobot}
             prenom={parametres.prenom_accueil ?? ''}
             modulesEteints={modulesEteints}
             surRaccourci={(texte) => {

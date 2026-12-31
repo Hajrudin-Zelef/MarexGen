@@ -855,7 +855,7 @@ describe('retour test Win11 : profil + déconnexion (menu avatar)', () => {
 
   async function ouvrirMenuAvatar(): Promise<HTMLElement> {
     await connecter()
-    expect(screen.getByAltText('Avatar SAM')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Avatar SAM' })).toBeTruthy()
     // le nom accessible du déclencheur contient l'alt de l'avatar + le nom SAM
     fireEvent.click(screen.getByRole('button', { name: /Avatar SAM/ }))
     const declencheur = await screen.findByText('Paramètres')

@@ -125,8 +125,8 @@ button:active {
 .au-repos .pastille::after,
 .au-repos .logo-anime::after,
 .au-repos .monpc-fond i,
-.au-repos .robot:not(.robot-travaille),
-.au-repos .robot:not(.robot-travaille) * {
+.au-repos .robot:not(.robot-travaille, .robot-cherche, .robot-reflechit, .robot-ecoute),
+.au-repos .robot:not(.robot-travaille, .robot-cherche, .robot-reflechit, .robot-ecoute) * {
   animation-play-state: paused;
 }
 
