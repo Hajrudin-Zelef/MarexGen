@@ -25,6 +25,8 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "src"))
 
 import documents  # noqa: E402
+import documents_suivi  # noqa: E402
+import documents_word  # noqa: E402
 from bridge_autorisations import analyser_action_sensible  # noqa: E402
 from bridge_securite import code_touche_fichier_protege  # noqa: E402
 
@@ -205,6 +207,8 @@ def test_pose_html_pdf_memes_poses(donnees, monkeypatch, type_doc):
             b"%PDF-1.4\n1 0 obj<</Type /Page>>endobj\n%%EOF")
 
     monkeypatch.setattr(documents, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_word, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_suivi, "generer_pdf_document", faux_pdf)
     r = documents.creer_document(
         type_doc, copy.deepcopy(documents.TYPES[type_doc]["exemple"]),
         formats={"word", "pdf"}, signature=True, cachet=True)
@@ -357,7 +361,9 @@ def test_aucune_image_dans_exports_et_messages(donnees):
         assert "signature-cachet-enregistrer" not in bridge
     # Aucun journal : documents.py n'importe pas logging et les
     # fonctions signature n'écrivent rien sur la sortie standard.
-    texte = (RACINE / "src" / "documents.py").read_text(encoding="utf-8")
+    texte = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((RACINE / "src").glob("documents*.py")))
     assert "import logging" not in texte
     section = texte.split("# ── signature et cachet")[1].split(
         "# ── réglages et modèles")[0]

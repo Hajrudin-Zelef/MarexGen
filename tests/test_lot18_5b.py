@@ -17,6 +17,11 @@ import agenda as ag  # noqa: E402
 import bridge_securite  # noqa: E402
 import contrats_suivi as cs  # noqa: E402
 import documents as doc  # noqa: E402
+import documents_contrats_controles  # noqa: E402
+import documents_suivi  # noqa: E402
+import documents_themes  # noqa: E402
+import documents_volet  # noqa: E402
+import documents_word  # noqa: E402
 
 MAINTENANT = datetime.datetime(2027, 1, 1, 9, 0).astimezone()
 
@@ -26,8 +31,17 @@ def app(tmp_path, monkeypatch):
     monkeypatch.setenv("MAREXGEN_APP", str(tmp_path / "app"))
     monkeypatch.delenv("MAREXGEN_DATA", raising=False)
     monkeypatch.setattr(doc, "_preuve_appli", lambda: True)
+    monkeypatch.setattr(documents_themes, "_preuve_appli", lambda: True)
+    monkeypatch.setattr(documents_contrats_controles, "_preuve_appli", lambda: True)
+    monkeypatch.setattr(documents_volet, "_preuve_appli", lambda: True)
     monkeypatch.setattr(
         doc, "generer_pdf_document",
+        lambda page, sortie, *a, **k: open(sortie, "wb").write(b"%PDF-1.4"))
+    monkeypatch.setattr(
+        documents_word, "generer_pdf_document",
+        lambda page, sortie, *a, **k: open(sortie, "wb").write(b"%PDF-1.4"))
+    monkeypatch.setattr(
+        documents_suivi, "generer_pdf_document",
         lambda page, sortie, *a, **k: open(sortie, "wb").write(b"%PDF-1.4"))
     doc.assurer_dossiers(2027)
     return tmp_path / "app"
@@ -277,6 +291,9 @@ def test_8_contrat_signe_identique_octet_pour_octet(app):
 def test_9_sam_refuse_marque_paye(app, monkeypatch, capsys):
     base = contrat_signe()
     monkeypatch.setattr(doc, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_themes, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_contrats_controles, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_volet, "_preuve_appli", lambda: False)
     assert bridge_securite.code_touche_fichier_protege(
         "documents.py contrats-action payee")
     assert bridge_securite.code_touche_fichier_protege(
@@ -424,6 +441,9 @@ def test_un_seul_devis_et_compteur_flou_demande(app):
 def test_sam_ne_marque_rien_meme_en_important_le_module(app, monkeypatch):
     base = contrat_signe()
     monkeypatch.setattr(doc, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_themes, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_contrats_controles, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_volet, "_preuve_appli", lambda: False)
     with pytest.raises(doc.Erreur, match="réservé"):
         cs.action_contrat({"action": "resilier",
                            "contrat_id": base["numero"]}, str(app))

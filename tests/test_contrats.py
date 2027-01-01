@@ -18,6 +18,11 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "src"))
 
 import documents  # noqa: E402
+import documents_contrats_controles  # noqa: E402
+import documents_suivi  # noqa: E402
+import documents_themes  # noqa: E402
+import documents_volet  # noqa: E402
+import documents_word  # noqa: E402
 
 
 @pytest.fixture()
@@ -25,8 +30,17 @@ def docs(tmp_path, monkeypatch):
     monkeypatch.setenv("MAREXGEN_APP", str(tmp_path / "app"))
     monkeypatch.delenv("MAREXGEN_DATA", raising=False)
     monkeypatch.setattr(documents, "_preuve_appli", lambda: True)
+    monkeypatch.setattr(documents_themes, "_preuve_appli", lambda: True)
+    monkeypatch.setattr(documents_contrats_controles, "_preuve_appli", lambda: True)
+    monkeypatch.setattr(documents_volet, "_preuve_appli", lambda: True)
     monkeypatch.setattr(
         documents, "generer_pdf_document",
+        lambda page, sortie, *a, **k: open(sortie, "wb").write(b"%PDF-1.4"))
+    monkeypatch.setattr(
+        documents_word, "generer_pdf_document",
+        lambda page, sortie, *a, **k: open(sortie, "wb").write(b"%PDF-1.4"))
+    monkeypatch.setattr(
+        documents_suivi, "generer_pdf_document",
         lambda page, sortie, *a, **k: open(sortie, "wb").write(b"%PDF-1.4"))
     documents.assurer_dossiers(2027)
     return documents
@@ -245,6 +259,8 @@ def test_contrat_sans_compactage_force(docs, monkeypatch):
         Path(sortie).write_bytes(
             b"%PDF /Type /Page /Type /Page")
     monkeypatch.setattr(docs, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_word, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_suivi, "generer_pdf_document", faux_pdf)
     docs.creer_document("contrat_maintenance", contrat(),
                         formats={"pdf"})
     assert len(appels) == 1          # jamais réduit pour une page
@@ -408,6 +424,9 @@ def test_sam_brouillon_seulement_et_articles_avec_carte(docs, monkeypatch):
                                formats={"word"})
     lu = docs.document_ouvrir(base["chemin_json"])["donnees"]
     monkeypatch.setattr(docs, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_themes, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_contrats_controles, "_preuve_appli", lambda: False)
+    monkeypatch.setattr(documents_volet, "_preuve_appli", lambda: False)
     res = docs.creer_document(
         "contrat_maintenance", contrat(etat_contrat="signe"),
         formats={"word"})

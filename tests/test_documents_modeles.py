@@ -26,6 +26,8 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "src"))
 
 import documents  # noqa: E402
+import documents_suivi  # noqa: E402
+import documents_word  # noqa: E402
 from bridge_securite import code_touche_fichier_protege  # noqa: E402
 
 
@@ -48,6 +50,8 @@ def pdf_factice(monkeypatch):
     def generer(page_html, sortie, marges_mm, pied):
         Path(sortie).write_bytes(b"%PDF-1.4 factice")
     monkeypatch.setattr(documents, "generer_pdf_document", generer)
+    monkeypatch.setattr(documents_word, "generer_pdf_document", generer)
+    monkeypatch.setattr(documents_suivi, "generer_pdf_document", generer)
 
 
 def texte_docx(chemin):

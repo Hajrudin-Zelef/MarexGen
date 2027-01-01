@@ -22,6 +22,8 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "src"))
 
 import documents  # noqa: E402
+import documents_suivi  # noqa: E402
+import documents_word  # noqa: E402
 import fichiers  # noqa: E402
 
 
@@ -485,7 +487,9 @@ def test_cli_types_champs_creer(donnees):
 
 
 def test_aucune_donnee_entreprise_dans_le_code():
-    code = (RACINE / "src" / "documents.py").read_text(encoding="utf-8")
+    code = "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in sorted((RACINE / "src").glob("documents*.py")))
     assert "Votre entreprise" in code
     # aucun nom propre de société/client : seuls les exemples neutres,
     # clairement marqués « Exemple »
@@ -658,6 +662,8 @@ def test_une_page_reductions_dans_l_ordre(docs, monkeypatch):
             f.write(_pdf_factice(1 if niveau >= 2 else 2))
 
     monkeypatch.setattr(documents, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_word, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_suivi, "generer_pdf_document", faux_pdf)
     res = documents.creer_document("devis", _devis())
     # Espaces d'abord, marges intérieures ensuite : retenu au niveau 2.
     assert niveaux == [0, 1, 2]
@@ -680,6 +686,8 @@ def test_une_page_texte_10pt_minimum_puis_repli_normal(docs, monkeypatch):
             f.write(_pdf_factice(2))
 
     monkeypatch.setattr(documents, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_word, "generer_pdf_document", faux_pdf)
+    monkeypatch.setattr(documents_suivi, "generer_pdf_document", faux_pdf)
     res = documents.creer_document("devis", _devis())
     assert niveaux == [0, 1, 2, 3]
     # Ça ne tient toujours pas : mise en page normale, 2 pages assumées.

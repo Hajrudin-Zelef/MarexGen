@@ -21,6 +21,8 @@ RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "src"))
 
 import documents  # noqa: E402
+import documents_suivi  # noqa: E402
+import documents_word  # noqa: E402
 import tableur_xlsx  # noqa: E402
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
@@ -669,6 +671,12 @@ def base18(tmp_path, monkeypatch):
     monkeypatch.setenv("MAREXGEN_APP", str(tmp_path / "app"))
     monkeypatch.setattr(
         documents, "generer_pdf_document",
+        lambda page, sortie, *a: open(sortie, "wb").write(b"%PDF-1.4"))
+    monkeypatch.setattr(
+        documents_word, "generer_pdf_document",
+        lambda page, sortie, *a: open(sortie, "wb").write(b"%PDF-1.4"))
+    monkeypatch.setattr(
+        documents_suivi, "generer_pdf_document",
         lambda page, sortie, *a: open(sortie, "wb").write(b"%PDF-1.4"))
     documents.assurer_dossiers(2027)
     return documents

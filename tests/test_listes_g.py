@@ -286,6 +286,9 @@ def test_corbeille_partagee_pas_recopiee():
         encoding="utf-8")
     assert "SHFileOperationW" not in source_tableur
     assert "suppression.vers_corbeille" in source_tableur
-    source_documents = Path(documents.__file__).read_text(encoding="utf-8")
+    source_documents = "\n".join(
+        chemin.read_text(encoding="utf-8")
+        for chemin in sorted(
+            Path(documents.__file__).parent.glob("documents*.py")))
     assert "SHFileOperationW" not in source_documents
     assert "suppression.vers_corbeille" in source_documents
