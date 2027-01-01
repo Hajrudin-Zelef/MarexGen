@@ -1,9 +1,13 @@
 /* Lot 19-31 : barre fine foncée, tiroirs à côté.
    La couleur foncée vient de l'accent : elle suit la palette choisie. */
 .mp-theme {
-  --nav-fond: color-mix(in srgb, var(--accent) 34%, #0a1226);
-  --nav-vif: color-mix(in srgb, var(--accent) 55%, #7fe6ff);
+  --nav-fond: color-mix(in srgb, var(--accent) 22%, #242b3a);
+  --nav-vif: color-mix(in srgb, var(--accent) 35%, #c4defa);
   --nav-large: 92px;
+}
+[data-theme='sombre'].mp-theme,
+[data-theme='sombre'] .mp-theme {
+  --nav-fond: color-mix(in srgb, var(--accent) 34%, #0a1226);
 }
 .mp-theme.ecran-chat {
   grid-template-columns: var(--nav-large) minmax(0, 1fr);

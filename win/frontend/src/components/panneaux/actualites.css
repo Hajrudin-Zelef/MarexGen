@@ -493,11 +493,11 @@
   flex: none;
 }
 
-.actu-logo-pastille.sujet-tech { background: #1e6feb; }
-.actu-logo-pastille.sujet-sciences { background: #7c3aed; }
-.actu-logo-pastille.sujet-sport { background: #16a34a; }
-.actu-logo-pastille.sujet-ci-afrique { background: #ea580c; }
-.actu-logo-pastille.sujet-monde-eco { background: #0e7490; }
+.actu-logo-pastille.sujet-tech { background: #3f6fb5; }
+.actu-logo-pastille.sujet-sciences { background: #7a63b0; }
+.actu-logo-pastille.sujet-sport { background: #45804f; }
+.actu-logo-pastille.sujet-ci-afrique { background: #a8632f; }
+.actu-logo-pastille.sujet-monde-eco { background: #3a7387; }
 .actu-logo-pastille.sujet-copieurs { background: #475569; }
 
 .actu-sentinelle {

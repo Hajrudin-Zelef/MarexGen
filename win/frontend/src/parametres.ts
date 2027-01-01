@@ -249,14 +249,14 @@ export interface PaletteInfo {
 
 // Mêmes identifiants que PALETTES dans src/bridge_settings.py.
 export const PALETTES: PaletteInfo[] = [
-  { id: 'bleu', nom: 'Bleu', couleur: '#1e6feb' },
-  { id: 'violet', nom: 'Violet', couleur: '#7c3aed' },
-  { id: 'vert', nom: 'Vert', couleur: '#0e9f6e' },
-  { id: 'vert_pur', nom: 'Vert pur', couleur: '#16a34a' },
+  { id: 'bleu', nom: 'Bleu', couleur: '#3f6fb5' },
+  { id: 'violet', nom: 'Violet', couleur: '#7a63b0' },
+  { id: 'vert', nom: 'Vert', couleur: '#3b8069' },
+  { id: 'vert_pur', nom: 'Vert pur', couleur: '#45804f' },
   { id: 'vert_sauge', nom: 'Vert sauge', couleur: '#5c7b60' },
-  { id: 'bleu_ocean', nom: 'Bleu océan', couleur: '#0e7490' },
-  { id: 'jaune_or', nom: 'Jaune or', couleur: '#b45309' },
-  { id: 'rouge', nom: 'Rouge', couleur: '#dc2626' },
+  { id: 'bleu_ocean', nom: 'Bleu océan', couleur: '#3a7387' },
+  { id: 'jaune_or', nom: 'Jaune or', couleur: '#9a6534' },
+  { id: 'rouge', nom: 'Rouge', couleur: '#b5504c' },
 ]
 
 export interface Competence {

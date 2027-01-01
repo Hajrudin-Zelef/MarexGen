@@ -21,8 +21,8 @@
   --surface-elevee: #ffffff; /* cartes de raccourcis, bulles */
   --texte: #17181c;
   --texte-secondaire: #6b6f76;
-  --accent: #1e6feb;
-  --accent-fonce: #1759c4; /* survol / actif */
+  --accent: #3f6fb5;
+  --accent-fonce: #335c98; /* survol / actif */
   --accent-contraste: #ffffff;
   --bordure: #e5e6ea;
   --bordure-fine: #eceef1; /* lignes fines TUI */
@@ -132,8 +132,8 @@
 
 /* ── palettes d'accent (theme clair) — mêmes identifiants que bridge_settings ── */
 [data-palette='bleu'] {
-  --accent: #1e6feb;
-  --accent-fonce: #1759c4;
+  --accent: #3f6fb5;
+  --accent-fonce: #335c98;
   --accent-contraste: #ffffff;
   --halo-alpha: 8%;
   --role-texte: #3a3f48;
@@ -147,12 +147,12 @@
   --role-tableau-ligne: #e6eaf0;
   --role-bloc-fond: #fafbfc;
   --role-bloc-bord: #eceef1;
-  --role-lien: #1569ea;
+  --role-lien: #335c98;
 }
 
 [data-palette='violet'] {
-  --accent: #7c3aed;
-  --accent-fonce: #6429c9;
+  --accent: #7a63b0;
+  --accent-fonce: #64509a;
   --accent-contraste: #ffffff;
   --halo-alpha: 7%;
   --role-texte: #403a48;
@@ -166,12 +166,12 @@
   --role-tableau-ligne: #eae6f0;
   --role-bloc-fond: #fbfafc;
   --role-bloc-bord: #eeecf1;
-  --role-lien: #7c3aed;
+  --role-lien: #64509a;
 }
 
 [data-palette='vert'] {
-  --accent: #0e9f6e;
-  --accent-fonce: #0b7f58;
+  --accent: #3b8069;
+  --accent-fonce: #2f6a57;
   --accent-contraste: #ffffff;
   --halo-alpha: 9%;
   --role-texte: #3a4844;
@@ -185,14 +185,14 @@
   --role-tableau-ligne: #e6f0ed;
   --role-bloc-fond: #fafcfb;
   --role-bloc-bord: #ecf1ef;
-  --role-lien: #0b7e57;
+  --role-lien: #2f6a57;
 }
 
 [data-palette='vert_pur'] {
-  --accent: #16a34a;
-  --accent-fonce: #12823c;
+  --accent: #45804f;
+  --accent-fonce: #376941;
   --accent-contraste: #ffffff;
-  --halo-alpha: 10%;
+  --halo-alpha: 8%;
   --role-texte: #3a4840;
   --role-titre: #1f683c;
   --role-sous-titre: #3e7e57;
@@ -204,7 +204,7 @@
   --role-tableau-ligne: #e6f0ea;
   --role-bloc-fond: #fafcfb;
   --role-bloc-bord: #ecf1ee;
-  --role-lien: #117f3a;
+  --role-lien: #376941;
 }
 
 [data-palette='vert_sauge'] {
@@ -227,8 +227,8 @@
 }
 
 [data-palette='bleu_ocean'] {
-  --accent: #0e7490;
-  --accent-fonce: #0b5d73;
+  --accent: #3a7387;
+  --accent-fonce: #2d5d6e;
   --accent-contraste: #ffffff;
   --halo-alpha: 8%;
   --role-texte: #3a4448;
@@ -242,12 +242,12 @@
   --role-tableau-ligne: #e6eef0;
   --role-bloc-fond: #fafcfc;
   --role-bloc-bord: #ecf0f1;
-  --role-lien: #0e7490;
+  --role-lien: #2d5d6e;
 }
 
 [data-palette='jaune_or'] {
-  --accent: #b45309;
-  --accent-fonce: #92420a;
+  --accent: #9a6534;
+  --accent-fonce: #7e5128;
   --accent-contraste: #ffffff;
   --halo-alpha: 8%;
   --role-texte: #48413a;
@@ -261,12 +261,12 @@
   --role-tableau-ligne: #f0eae6;
   --role-bloc-fond: #fcfbfa;
   --role-bloc-bord: #f1eeec;
-  --role-lien: #b45309;
+  --role-lien: #7e5128;
 }
 
 [data-palette='rouge'] {
-  --accent: #dc2626;
-  --accent-fonce: #b91c1c;
+  --accent: #b5504c;
+  --accent-fonce: #97403d;
   --accent-contraste: #ffffff;
   --halo-alpha: 7%;
   --role-texte: #483b3a;
@@ -280,7 +280,7 @@
   --role-tableau-ligne: #f0e6e6;
   --role-bloc-fond: #fcfafa;
   --role-bloc-bord: #f1ecec;
-  --role-lien: #dc2626;
+  --role-lien: #97403d;
 }
 
 /* ── palettes d'accent (theme sombre) — teintes plus claires, contraste adapté ── */

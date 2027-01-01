@@ -168,12 +168,12 @@
   height: 48px;
   border-radius: 14px;
 }
-.classeur-tuile[data-rayon='materiel'] { --teinte: #2563eb; }
-.classeur-tuile[data-rayon='pannes'] { --teinte: #dc6b19; }
-.classeur-tuile[data-rayon='clients'] { --teinte: #0d9488; }
-.classeur-tuile[data-rayon='fournisseurs'] { --teinte: #16a34a; }
-.classeur-tuile[data-rayon='methodes'] { --teinte: #7c3aed; }
-.classeur-tuile[data-rayon='habitudes'] { --teinte: #db2777; }
+.classeur-tuile[data-rayon='materiel'] { --teinte: #3f6fb5; }
+.classeur-tuile[data-rayon='pannes'] { --teinte: #b5763a; }
+.classeur-tuile[data-rayon='clients'] { --teinte: #3a7f87; }
+.classeur-tuile[data-rayon='fournisseurs'] { --teinte: #45804f; }
+.classeur-tuile[data-rayon='methodes'] { --teinte: #7a66ad; }
+.classeur-tuile[data-rayon='habitudes'] { --teinte: #a9587d; }
 
 /* Liste, un bloc par rayon */
 .classeur-groupes {

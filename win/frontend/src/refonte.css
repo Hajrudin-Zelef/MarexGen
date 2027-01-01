@@ -34,6 +34,14 @@
   background: var(--fond);
   font: 12.5px/1.5 var(--police-mono);
 }
+/* Lot 19-41d : les palettes sont plus douces, le Tableur garde les siennes. */
+.mp-theme[data-palette='bleu']:not([data-theme='sombre']) .doc-tableur { --accent: #1e6feb; --accent-fonce: #1759c4; }
+.mp-theme[data-palette='violet']:not([data-theme='sombre']) .doc-tableur { --accent: #7c3aed; --accent-fonce: #6429c9; }
+.mp-theme[data-palette='vert']:not([data-theme='sombre']) .doc-tableur { --accent: #0e9f6e; --accent-fonce: #0b7f58; }
+.mp-theme[data-palette='vert_pur']:not([data-theme='sombre']) .doc-tableur { --accent: #16a34a; --accent-fonce: #12823c; }
+.mp-theme[data-palette='bleu_ocean']:not([data-theme='sombre']) .doc-tableur { --accent: #0e7490; --accent-fonce: #0b5d73; }
+.mp-theme[data-palette='jaune_or']:not([data-theme='sombre']) .doc-tableur { --accent: #b45309; --accent-fonce: #92420a; }
+.mp-theme[data-palette='rouge']:not([data-theme='sombre']) .doc-tableur { --accent: #dc2626; --accent-fonce: #b91c1c; }
 [data-theme='sombre'] .doc-tableur {
   --fond: #0b0b0f;
   --fond-page: #0b0b0f;
