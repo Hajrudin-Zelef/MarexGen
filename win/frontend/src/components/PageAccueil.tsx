@@ -11,13 +11,13 @@ import type { HumeurRobot } from '../etat-robot'
 import { dateResumeSession, JOURS_SEMAINE } from '../resumes'
 import { salutation } from './Accueil'
 import Robot from './Robot'
-import { Icone } from './panneaux/monpc-dessins'
+import { Fond, Rond } from './panneaux/monpc-dessins'
 
 const LIGNES_MAX = 5
 const DOCUMENTS_MAX = 4
 const CREER = [
   ['devis', 'Devis', 'prix'],
-  ['intervention', "Fiche d'intervention", 'reparations'],
+  ['intervention', "Fiche d'intervention", 'outil'],
   ['rapport', 'Rapport', 'documents'],
   ['tableur', 'Tableur', 'tableur'],
 ] as const
@@ -58,13 +58,13 @@ function quand(e: ElementAgenda): string {
   return e.journee_entiere ? 'Aujourd’hui' : e.debut.slice(11, 16) || 'Aujourd’hui'
 }
 
-function Savoir({ icone, titre, detail, niveau = '', surClic }: {
+function Savoir({ icone, titre, detail, niveau, surClic }: {
   icone: string; titre: string; detail?: string; niveau?: string; surClic: () => void
 }) {
   return (
     <li>
       <button type="button" onClick={surClic}>
-        <span className={`vitrine-icone ${niveau}`}><Icone nom={icone} /></span>
+        <Rond nom={icone} niveau={niveau} />
         <span className="vitrine-texte">{titre}{detail && <small>{detail}</small>}</span>
       </button>
     </li>
@@ -139,8 +139,11 @@ export default function PageAccueil({
   const resumeDuJour = agenda && resume && dateResumeSession(resume) === jour
   const aSavoir = Boolean(resumeDuJour) || nouveautes > 0 || fiche !== null || etatPC !== null
   return (
+    <>
+    <Fond />
+    <div className="vitrine-defile">
     <div className="vitrine">
-      <header>
+      <header className="vitrine-bloc">
         <div className="vitrine-robot"><Robot humeur={humeur} /></div>
         <div className="vitrine-bonjour">
           <h1>{salutation(maintenant.getHours(), prenom)}</h1>
@@ -151,6 +154,7 @@ export default function PageAccueil({
       {children}
       {reprise && (
         <section className="vitrine-reprise" aria-label="Dernière discussion">
+          <Rond nom="sam" />
           <div>
             <strong>{reprise.titre}</strong>
             <span role="status">{reprise.etat}</span>
@@ -161,7 +165,7 @@ export default function PageAccueil({
       {(agenda || aSavoir) && (
         <div className="vitrine-colonnes">
           {agenda && (
-            <section aria-label="Ta journée">
+            <section className="vitrine-bloc" aria-label="Ta journée">
               <h2>Ta journée</h2>
               {elements.length === 0 ? (
                 <button type="button" className="journee-vide" onClick={surAgenda}>
@@ -189,7 +193,7 @@ export default function PageAccueil({
             </section>
           )}
           {aSavoir && (
-            <section aria-label="À savoir">
+            <section className="vitrine-bloc" aria-label="À savoir">
               <h2>À savoir</h2>
               <ul>
                 {etatPC && (
@@ -218,20 +222,20 @@ export default function PageAccueil({
           <div className="vitrine-creer">
             {CREER.map(([type, nom, icone]) => (
               <button key={type} type="button" onClick={() => surCreer(type)}>
-                <Icone nom={icone} />{nom}
+                <Rond nom={icone} />{nom}
               </button>
             ))}
           </div>
         </section>
       )}
       {documents && donnees.documents.length > 0 && (
-        <section aria-label="Derniers documents">
+        <section className="vitrine-bloc" aria-label="Derniers documents">
           <h2>Derniers documents</h2>
           <ul>
             {donnees.documents.map((d) => (
               <li key={String(d.chemin_json)}>
                 <button type="button" onClick={() => surDocument(d)}>
-                  <span className="vitrine-icone"><Icone nom="documents" /></span>
+                  <Rond nom="documents" />
                   <span className="vitrine-texte">{d.titre}</span>
                   <span className="vitrine-date">{formaterDateDocument(d.date)}</span>
                 </button>
@@ -241,5 +245,7 @@ export default function PageAccueil({
         </section>
       )}
     </div>
+    </div>
+    </>
   )
 }

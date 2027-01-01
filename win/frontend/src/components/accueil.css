@@ -2,21 +2,43 @@
 .page-accueil {
   flex: 1;
   min-width: 0;
+  position: relative;
   min-height: 0;
-  overflow: hidden auto;
+  overflow: hidden;
   color: var(--mp-texte);
-  background: var(--mp-carte);
+  background: var(--mp-teinte);
   font-family: var(--police-texte);
 }
 .zone-chat.page-pleine-affichee > .page-accueil {
   flex-shrink: 1;
 }
+/* Même fond vivant que le chat ; seul le contenu défile. */
+.page-accueil > .monpc-fond {
+  z-index: auto;
+}
+.fond-uni .page-accueil > .monpc-fond {
+  display: none;
+}
+.vitrine-defile {
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+}
+.vitrine :is(.vitrine-bloc, .vitrine-creer button) {
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--accent) 45%, rgba(10, 20, 40, 0.6));
+}
+.vitrine .vitrine-bloc {
+  padding: 16px 18px;
+}
 .vitrine {
   display: grid;
-  gap: 28px;
+  gap: 18px;
   max-width: 940px;
   margin: 0 auto;
-  padding: 32px 36px 44px;
+  padding: 26px 32px 40px;
   font-size: 15px;
   line-height: 1.45;
 }
@@ -82,7 +104,12 @@
   padding: 16px 18px;
   color: #fff;
   background: var(--nav-fond);
-  border-radius: 14px;
+  border-radius: 16px;
+  box-shadow: 0 12px 24px -14px var(--nav-fond);
+}
+.vitrine-reprise .monpc-ico {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
 }
 .vitrine-reprise > div {
   flex: 1;
@@ -115,7 +142,8 @@
 .vitrine-colonnes {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: 28px 40px;
+  gap: 18px;
+  align-items: start;
 }
 .vitrine section {
   min-width: 0;
@@ -128,6 +156,9 @@
 .vitrine section > ul > li {
   border-top: 1px solid var(--mp-trait);
 }
+.vitrine section > ul > li:first-child {
+  border-top: 0;
+}
 .vitrine :is(section > ul > li > button, .journee-vide) {
   display: flex;
   align-items: center;
@@ -139,22 +170,28 @@
   color: inherit;
   background: none;
   border: 0;
+  border-radius: 10px;
 }
 .vitrine :is(section > ul > li > button, .journee-vide):hover {
   background: var(--mp-piste);
 }
 .vitrine .journee-vide {
   color: var(--mp-texte2);
-  border-top: 1px solid var(--mp-trait);
 }
 .journee-heure {
   flex: none;
-  min-width: 68px;
+  min-width: 60px;
+  padding: 4px 10px;
+  font-size: 14px;
   font-weight: 650;
+  text-align: center;
   color: var(--mp-vert-texte);
+  background: var(--mp-pill-vert);
+  border-radius: 9px;
 }
 .journee-heure.retard {
   color: var(--mp-rouge);
+  background: var(--mp-rouge-fond);
 }
 .vitrine-texte {
   flex: 1;
@@ -174,43 +211,27 @@
   font-size: 13.5px;
   color: var(--mp-texte2);
 }
-.vitrine-icone {
-  display: grid;
-  flex: none;
-  color: var(--mp-texte2);
-}
-.vitrine-icone.vert {
-  color: var(--mp-vert-texte);
-}
-.vitrine-icone.orange {
-  color: var(--mp-orange);
-}
-.vitrine-icone.rouge {
-  color: var(--mp-rouge);
+.vitrine .monpc-ico {
+  width: 36px;
+  height: 36px;
 }
 .vitrine-creer {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 10px;
-  margin-top: 10px;
+  gap: 12px;
+  margin-top: 8px;
 }
 .vitrine-creer button {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
-  padding: 8px 14px;
+  min-height: 60px;
+  padding: 10px 14px;
+  font-weight: 600;
   text-align: left;
   color: inherit;
-  background: none;
-  border: 1px solid var(--mp-bord);
-  border-radius: 10px;
 }
-.vitrine-creer svg {
-  flex: none;
-  color: var(--accent);
-}
-.vitrine-creer button:hover {
+.vitrine .vitrine-creer button:hover {
   border-color: var(--accent);
 }
 
