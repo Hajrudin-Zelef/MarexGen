@@ -465,6 +465,9 @@ func main() {
 				},
 			})
 		},
+		// « Actualiser » recharge l'interface : la page web ouverte
+		// par-dessus ne doit pas rester seule à l'écran.
+		OnDomReady: func(context.Context) { app.RechercheWebAction("fermer") },
 		OnShutdown: func(ctx context.Context) {
 			stopSystemeOnce.Do(func() { close(stopSysteme) })
 			if app.raccourci != nil {
@@ -473,6 +476,7 @@ func main() {
 			if app.raccourciParler != nil {
 				app.raccourciParler.Retirer()
 			}
+			app.fermerRechercheWeb()
 			app.sauverFenetre() // si on quitte en mode compact
 			app.Fermer()        // termine le relais (contrat de fermeture Evenements())
 			surveillant.Arreter()

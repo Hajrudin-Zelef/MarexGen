@@ -7,6 +7,7 @@
 // (caché) quand on quitte la page, donc onglet, sous-filtre et position
 // de défilement sont retrouvés au retour. Les actions ponctuelles
 // (ouvrir, masquer, image d'un article visible) passent par les bindings.
+import RechercheWeb from './RechercheWeb'
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, RefObject } from 'react'
 import { app } from '../../wails'
@@ -439,7 +440,7 @@ export default function Actualites({
   useEffetsMonPC(page, visible, etat.enCours)
   const titrePage = useRef<HTMLHeadingElement | null>(null)
   const boutonAnnuler = useRef<HTMLButtonElement | null>(null)
-  const [vue, setVue] = useState<'liste' | 'lecture' | 'liens' | 'blogs'>('liste')
+  const [vue, setVue] = useState<'liste' | 'lecture' | 'liens' | 'blogs' | 'web'>('liste')
   const [articleLu, setArticleLu] = useState<ArticleActu | null>(null)
   const [lecture, setLecture] = useState<ArticleLecture | null>(null)
   const [lectureEnCours, setLectureEnCours] = useState(false)
@@ -480,6 +481,7 @@ export default function Actualites({
   // passe avant la liste, qui suit dès que l'écran est libre.
   const [recherche, setRecherche] = useState('')
   const demandee = useDeferredValue(recherche.trim())
+  const [questionWeb, setQuestionWeb] = useState('')
   const champRecherche = useRef<HTMLInputElement | null>(null)
   const enRecherche = demandee !== ''
   const index = useMemo(() => (enRecherche ? indexerArticles(etat.articles) : []), [enRecherche, etat.articles])
@@ -515,6 +517,13 @@ export default function Actualites({
     setSousFiltre(null)
     setRecherche('')
     if (zone.current) zone.current.scrollTop = 0
+  }
+
+  function chercherSurLeWeb() {
+    const question = recherche.trim()
+    if (!question) return
+    setQuestionWeb(question)
+    setVue('web')
   }
 
   // Onglets au clavier : flèches / Début / Fin déplacent et activent.
@@ -599,7 +608,10 @@ export default function Actualites({
           {etat.enCours ? 'Mise à jour…' : heureMiseAJour(etat.dernierReleve)}
         </span>
       </div>
-      <form className="actu-recherche" role="search" onSubmit={(e) => e.preventDefault()}>
+      <form className="actu-recherche" role="search" onSubmit={(e) => {
+        e.preventDefault()
+        chercherSurLeWeb()
+      }}>
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
           strokeLinecap="round" aria-hidden="true">
           <path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.5 15.5 20 20" />
@@ -608,7 +620,7 @@ export default function Actualites({
           ref={champRecherche}
           type="search"
           value={recherche}
-          placeholder="Chercher dans les actualités"
+          placeholder="Chercher ici, Entrée pour le web"
           aria-label="Chercher dans les actualités"
           onChange={(e) => {
             setRecherche(e.target.value)
@@ -667,6 +679,9 @@ export default function Actualites({
       <Fond />
       {vue === 'blogs' && (
         <ChoisirBlogs sources={etat.sources} surRetour={() => { setSousFiltre(null); setVue('liste') }} />
+      )}
+      {vue === 'web' && (
+        <RechercheWeb depart={questionWeb} visible={visible} surFermer={() => setVue('liste')} />
       )}
       {vue === 'liens' && <LiensDuJour surRetour={() => setVue('liste')} />}
       {vue === 'lecture' && articleLu && (
@@ -743,6 +758,7 @@ export default function Actualites({
                 }}>
                   Effacer
                 </button>
+                <button type="button" onClick={chercherSurLeWeb}>Chercher sur le web</button>
               </p>
             )}
             {!demandee && sousFiltres.length > 0 && (

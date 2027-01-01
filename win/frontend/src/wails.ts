@@ -266,6 +266,18 @@ export interface ClesCoffre {
 // SessionInfo : miroir exact du struct Go — ATTENTION : la clé JSON du champ
 // date est ACCENTUÉE (`json:"modifié"` dans win/app.go, champ de
 // Sessions.lister(), src/bridge_sessions.py) ; accès via session['modifié'].
+// Emplacement de la page web, en pixels d'écran ; miroir de CadreWeb (Go).
+export interface CadreWeb {
+  x: number
+  y: number
+  largeur: number
+  hauteur: number
+  gauche: number // largeur cachée par un menu de la barre
+  echelle: number
+  visible: boolean
+  rang: number
+}
+
 export interface SessionInfo {
   id: string
   titre: string
@@ -479,6 +491,10 @@ interface AppWails {
   EnvoyerMessageVocal(texte: string): Promise<void>
   ActualitesEtat(): Promise<EtatActu>
   ActualitesActualiser(): Promise<boolean>
+  // Lot 19-42 : page DuckDuckGo dans Actualités (Windows).
+  RechercheWebOuvrir(question: string, cadre: CadreWeb): Promise<{ valeur?: string; erreur?: string }>
+  RechercheWebPlacer(cadre: CadreWeb): Promise<void>
+  RechercheWebAction(action: 'retour' | 'actualiser' | 'fermer'): Promise<void>
   ActualitesMarquerVues(): Promise<void>
   ActualitesOuvrir(id: string): Promise<void>
   ActualitesMasquer(id: string, masque: boolean): Promise<void>
@@ -1094,6 +1110,9 @@ export const app: AppWails = {
   EnvoyerMessageVocal: (texte) => bindings().EnvoyerMessageVocal(texte),
   ActualitesEtat: () => bindings().ActualitesEtat(),
   ActualitesActualiser: () => bindings().ActualitesActualiser(),
+  RechercheWebOuvrir: (question, cadre) => bindings().RechercheWebOuvrir(question, cadre),
+  RechercheWebPlacer: (cadre) => bindings().RechercheWebPlacer(cadre),
+  RechercheWebAction: (action) => bindings().RechercheWebAction(action),
   ActualitesMarquerVues: () => bindings().ActualitesMarquerVues(),
   ActualitesOuvrir: (id) => bindings().ActualitesOuvrir(id),
   ActualitesMasquer: (id, masque) => bindings().ActualitesMasquer(id, masque),

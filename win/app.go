@@ -84,6 +84,8 @@ const essaisRepriseDefaut = 30
 
 // App, voir la doc du type ci-dessus.
 type App struct {
+	web rechercheWeb // lot 19-42 : DuckDuckGo dans Actualités
+
 	pont        ConnexionPont
 	surveillant SurveillantPont
 	emetteur    EmetteurEvenements

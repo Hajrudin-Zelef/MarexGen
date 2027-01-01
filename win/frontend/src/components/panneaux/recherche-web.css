@@ -1,0 +1,67 @@
+/* Lot 19-42 : barre de la page web dans Actualités. La page elle-même est
+   posée par Windows sur .web-zone. */
+.web-page {
+  position: absolute !important;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  background: var(--mp-teinte);
+}
+.web-barre {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+}
+.web-barre .actu-recherche {
+  max-width: none;
+  min-height: 38px;
+  border-width: 1px;
+  border-radius: 10px;
+}
+.web-page button {
+  min-height: 38px;
+  padding: 0 14px;
+  font: 600 14px/1.2 var(--police-texte);
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.web-page button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+.web-page button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.web-page button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.web-site {
+  max-width: 200px;
+  overflow: hidden;
+  font-size: 13.5px;
+  color: var(--mp-texte2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.web-zone {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+}
+.web-erreur {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+}
+.web-erreur p {
+  margin: 0;
+}
