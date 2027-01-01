@@ -1,4 +1,5 @@
-/* Robot de SAM (couleurs du logo), logo animé et arrivée du login.
+/* Robot de SAM (couleurs du logo, adoucies comme l'appli : ses deux
+   images le sont aussi, un filtre serait recalculé à chaque mouvement), logo animé et arrivée du login.
    [data-effets='non'] et « réduire les animations » coupent tout. */
 .robot {
   display: block;
@@ -8,7 +9,7 @@
   cursor: pointer;
 }
 .robot {
-  color: #35d6ff; /* lueur de l'antenne et de l'écran */
+  color: #6cc3da; /* lueur de l'antenne et de l'écran */
 }
 .robot-ombre {
   fill: rgba(15, 25, 40, 0.16);
@@ -27,7 +28,7 @@
 }
 .robot-regard path {
   fill: none;
-  stroke: #7df6ff;
+  stroke: #a9dfe8;
   stroke-width: 24;
   stroke-linecap: round;
 }
@@ -100,10 +101,10 @@
 
 /* Lot 19-30 : les nouvelles humeurs. */
 .robot-regard :is(ellipse, circle) {
-  fill: #7df6ff;
+  fill: #a9dfe8;
 }
 .robot-regard circle[style] {
-  stroke: #7df6ff;
+  stroke: #a9dfe8;
   stroke-width: 16;
 }
 .robot-yeux {
@@ -154,7 +155,7 @@
   animation: robot-lit 1.2s ease-in-out infinite alternate;
 }
 .robot-loupe {
-  fill: rgba(53, 214, 255, 0.25);
+  fill: rgba(108, 195, 218, 0.25);
   stroke: #14306e;
   stroke-width: 28;
   stroke-linecap: round;
@@ -165,7 +166,7 @@
   stroke: #9db8ee;
 }
 .robot-lignes rect {
-  fill: #35d6ff;
+  fill: #6cc3da;
   opacity: 0;
   animation: robot-monte 1.6s linear infinite;
 }
@@ -176,10 +177,10 @@
   animation-delay: 1s;
 }
 .robot-accord {
-  color: #ffa927;
+  color: #d99a4a;
 }
 .robot-badge {
-  fill: #ffa927;
+  fill: #d99a4a;
   transform-origin: 1090px 290px;
   animation: robot-badge 1.6s ease-in-out infinite;
 }
@@ -194,7 +195,7 @@
 }
 .robot-eclats path {
   fill: none;
-  stroke: #ffb020;
+  stroke: #d9a04a;
   stroke-width: 24;
   stroke-linecap: round;
   opacity: 0;
@@ -210,7 +211,7 @@
   animation: robot-range 2.2s cubic-bezier(0.5, 0, 0.5, 1) 2;
 }
 .robot-fiche path {
-  stroke: #1e6feb;
+  stroke: #3f6fb5;
 }
 .robot-dort .robot-tete {
   animation: none;

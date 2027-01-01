@@ -38,7 +38,7 @@ const VISAGES: Partial<Record<HumeurRobot, ReactNode>> = {
   reussi: (
     <>
       <path d="M527 416C546 326 640 326 652 422M776 442C794 356 870 364 873 458" />
-      <path d="M664 456C690 466 730 470 756 466C746 520 676 516 664 456Z" style={{ fill: '#7df6ff', strokeWidth: 8 }} />
+      <path d="M664 456C690 466 730 470 756 466C746 520 676 516 664 456Z" style={{ fill: '#a9dfe8', strokeWidth: 8 }} />
     </>
   ),
   dort: <path d="M540 404L642 414M786 430L866 438M700 488L724 490" />,
