@@ -3231,3 +3231,42 @@
 .note-classeur-annuler:hover {
   opacity: 1;
 }
+
+/* ═══ Lot 19-36 : réponses de SAM, mise en page de lecture ═══
+   Paragraphes aérés, titres en gras à la taille du texte, listes décalées.
+   Les cartes, tableaux et boutons gardent la police de l'interface. */
+.bloc-message.bloc-assistant,
+.bloc-message.bloc-assistant.bloc-vivant {
+  font-family: var(--police-reponse);
+  line-height: 1.6;
+}
+.ecran-chat:not(.compact) .bloc-message.bloc-assistant { font-size: 17px; }
+.bloc-assistant p { margin-bottom: 16px; }
+.bloc-assistant :is(h1, h2, h3, h4) {
+  color: var(--role-gras);
+  font-size: 1em;
+  font-weight: 700;
+  line-height: 1.5;
+  margin: 22px 0 8px;
+}
+.bloc-assistant h1 { font-size: 1.12em; }
+.bloc-assistant :is(strong, b) { font-weight: 700; }
+.bloc-assistant :is(ul, ol) {
+  margin-bottom: 16px;
+  padding-left: 34px;
+}
+.bloc-assistant li { margin: 6px 0; padding-left: 4px; }
+.bloc-assistant li > p { margin-bottom: 6px; }
+.bloc-assistant .code-bloc { margin: 4px 0 18px; border-radius: 14px; }
+.bloc-assistant .code-bloc pre { padding: 12px 18px 16px; }
+.bloc-assistant :is(button, table, .carte, .carte-document, .carte-modification, .fichier-message, .lecteur-media) {
+  font-family: var(--police-texte);
+}
+.bloc-assistant :is(.code-bloc button) { font-family: inherit; }
+.avis-ia {
+  margin: 6px 0 0;
+  font-family: var(--police-texte);
+  font-size: 12.5px;
+  color: var(--texte-secondaire);
+}
+.ecran-chat.compact .avis-ia { display: none; }

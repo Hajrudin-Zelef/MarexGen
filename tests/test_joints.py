@@ -1,5 +1,6 @@
 """Lot 19-34 : captures et logs donnés directement au modèle, mode Chat formateur."""
 import base64
+import re
 import sys
 import types
 from pathlib import Path
@@ -67,8 +68,26 @@ def test_gros_log_debut_et_fin(tmp_path, encodage):
     f.write_text("DEBUT\n" + "ligne ordinaire é\n" * 60_000 + "PANNE ICI", encoding=encodage)
     texte = bj.Joints().etendre([utilisateur(message("Lis", f))])[0][0]["content"]
     assert "DEBUT" in texte and "PANNE ICI" in texte and "milieu du fichier" in texte
-    assert "ligne ordinaire é\nligne ordinaire é\nPANNE" in texte
-    assert len(texte) < bj.TEXTE_MAX + 500
+    assert "60000| ligne ordinaire é\nligne ordinaire é\nPANNE" in texte
+    assert len(texte) < bj.TEXTE_MAX * 1.25
+
+
+def test_log_coupe_numeros_de_ligne_justes(tmp_path):
+    f = tmp_path / "app.log"
+    f.write_text("\n".join(f"ligne {n}" + " x" * 20 for n in range(1, 3001)), encoding="utf-8")
+    texte = bj.Joints().etendre([utilisateur(message("Lis", f))])[0][0]["content"]
+    reprise = int(re.search(r"reprend à la ligne (\d+)", texte).group(1))
+    assert f"{reprise}| ligne {reprise} " in texte and f"ligne {reprise - 1} " not in texte
+    for n, vrai in re.findall(r"(?m)^(\d+)\| ligne (\d+) ", texte):
+        assert n == vrai
+    assert "« N| » ajouté" in texte
+
+
+def test_code_joint_sans_numeros(tmp_path):
+    f = tmp_path / "a.py"
+    f.write_text("a = 1\nb = 2\n", encoding="utf-8")
+    texte = bj.Joints().etendre([utilisateur(message("Lis", f))])[0][0]["content"]
+    assert "a = 1\nb = 2" in texte and "N|" not in texte and "masqués" not in texte
 
 
 def test_image_jointe_ou_annoncee(tmp_path):
@@ -110,7 +129,8 @@ def test_cle_dans_un_log_masquee(tmp_path):
     cle = "sk-or-v1-" + "a1b2c3d4" * 8
     f = tmp_path / "app.log"
     f.write_text(f"key={cle}", encoding="utf-8")
-    assert cle not in str(bj.Joints().etendre([utilisateur(message("Lis", f))])[0])
+    envoye = str(bj.Joints().etendre([utilisateur(message("Lis", f))])[0])
+    assert cle not in envoye and "dans le fichier, ils sont en clair" in envoye
 
 
 def test_meme_demande_identique_puis_relue(tmp_path):

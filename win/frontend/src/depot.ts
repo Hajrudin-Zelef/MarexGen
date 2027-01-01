@@ -4,11 +4,11 @@
 // fichier a été lâché sans qu'aucun chemin ne revienne (sinon : « rien ne
 // se passe », impossible de savoir où ça bloque).
 
-export const DELAI_CHEMIN_MS = 3000
+export const DELAI_CHEMIN_MS = 1200
 const DELAI_SURVOL_MS = 250 // dragover se répète ~toutes les 50 ms pendant le survol
 
 export const AVIS_SANS_CHEMIN =
-  'Fichier lâché, mais Windows n’a pas transmis son chemin. Utilise + → Joindre des fichiers. ' +
+  'Fichier lâché, mais Windows ne l’a pas transmis. Utilise + → Joindre des fichiers. ' +
   '(Si MarexGen est lancé en administrateur, Windows bloque le glisser-déposer depuis l’Explorateur.)'
 
 function porteDesFichiers(e: Event): boolean {
@@ -17,17 +17,18 @@ function porteDesFichiers(e: Event): boolean {
 }
 
 export interface SuiviGlisser {
-  recu: () => void // chemins arrivés de Wails : pas d'avis
+  recu: () => File[] // chemins arrivés de Wails : pas d'avis ; rend les fichiers lâchés
   arreter: () => void
 }
 
 export function suivreGlisser(
   cible: Window,
   surSurvol: (actif: boolean) => void,
-  surSansChemin: () => void,
+  surSansChemin: (fichiers: File[]) => void,
 ): SuiviGlisser {
   let minuteurSurvol: number | undefined
   let minuteurChemin: number | undefined
+  let laches: File[] = []
   const finSurvol = () => {
     cible.clearTimeout(minuteurSurvol)
     minuteurSurvol = undefined
@@ -42,10 +43,13 @@ export function suivreGlisser(
   const depot = (e: Event) => {
     if (!porteDesFichiers(e)) return
     finSurvol()
+    laches = Array.from((e as DragEvent).dataTransfer?.files ?? [])
     cible.clearTimeout(minuteurChemin)
     minuteurChemin = cible.setTimeout(() => {
       minuteurChemin = undefined
-      surSansChemin()
+      const fichiers = laches
+      laches = []
+      surSansChemin(fichiers)
     }, DELAI_CHEMIN_MS)
   }
   cible.addEventListener('dragenter', survol)
@@ -55,6 +59,9 @@ export function suivreGlisser(
     recu: () => {
       cible.clearTimeout(minuteurChemin)
       minuteurChemin = undefined
+      const fichiers = laches
+      laches = []
+      return fichiers
     },
     arreter: () => {
       cible.removeEventListener('dragenter', survol)

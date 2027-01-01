@@ -1315,7 +1315,7 @@ export default function Conversation({
         {raisonnements?.[cleReaction]?.texte && (
           <button type="button" className="bouton-raisonnement-reponse" data-raisonnement={cleReaction}
             onClick={() => surOuvrirRaisonnement?.(cleReaction)}>
-            Raisonnement{raisonnements[cleReaction]?.duree !== undefined
+            Réflexion{raisonnements[cleReaction]?.duree !== undefined
               ? ` · ${Math.round(raisonnements[cleReaction].duree)} s` : ''}
           </button>
         )}
@@ -1386,6 +1386,9 @@ export default function Conversation({
         )}
         {metaBloc && (metaEnEntier || !rangeePresente || metaOuverte) && (
           <div className={`bloc-meta${rangeePresente ? ' meta-ouverte' : ''}`}>{metaBloc.contenu}</div>
+        )}
+        {estDerniere && estDernierGroupe && !enTour && rangeePresente && (
+          <p className="avis-ia">SAM est une IA et peut commettre des erreurs.</p>
         )}
         {estDerniere && estDernierGroupe && !enTour && !choixBloques && choixActifs &&
           !dernierArrete && choix.length > 0 && (

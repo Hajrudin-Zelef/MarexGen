@@ -95,6 +95,7 @@ import NavigateurDirect, { type DirectEtat } from './components/NavigateurDirect
 import PresenceBulle from './components/PresenceBulle'
 import type { DemandeAutorisation } from './components/VoletAutorisation'
 import type { BrowseStatut, CacheInfo, Competence, Depenses, ResultatDictee, ResultatVocal, SectionParametres, StatutDictee } from './parametres'
+import { lireContenus } from './contenus'
 import { ajouterFichiers, composerMessage, estCarteVoix, extraireBlocFichiers, extraireCartesFichier } from './pieces'
 import type { Collage, Fichier } from './pieces'
 import type { InfoFichier } from './wails'
@@ -199,6 +200,7 @@ const LARGEUR_ETROITE = 900
 // Wails) ; n change à chaque dépôt, même pour les mêmes chemins.
 export interface DepotFichiers {
   chemins: string[]
+  contenus?: File[] // lus seulement si aucun chemin n'est utilisable
   n: number
 }
 
@@ -2116,11 +2118,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // Dépôt de fichiers (App.tsx) : décrits par Go puis joints ; la barre
   // mini repasse en panneau pour montrer la saisie.
   useEffect(() => {
-    if (!depot || depot.chemins.length === 0) return
+    const contenus = depot?.contenus ?? []
+    if (!depot || (depot.chemins.length === 0 && contenus.length === 0)) return
     let vivant = true
     if (modeRef.current === 'mini') void app.DefinirMode('compact')
-    void app
-      .DecrireFichiers(depot.chemins)
+    const lire = depot.chemins.length === 0
+      ? lireContenus(contenus)
+      : app.DecrireFichiers(depot.chemins).then((infos) =>
+        contenus.length > 0 && infos.length > 0 && infos.every((i) => i.erreur === 'chemin non autorisé')
+          ? lireContenus(contenus)
+          : infos)
+    void lire
       .then((infos) => {
         if (vivant) joindre(infos)
       })
@@ -2131,6 +2139,25 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       vivant = false
     }
   }, [depot, joindre])
+
+  // Ctrl+V d'une image ou d'un fichier copié. Un texte copié (même avec son
+  // image, comme depuis Word ou Excel) se colle normalement.
+  useEffect(() => {
+    const coller = (e: ClipboardEvent) => {
+      const contenus = Array.from(e.clipboardData?.files ?? [])
+      const cible = e.target instanceof Element ? e.target : null
+      const ailleurs = cible?.closest('input, textarea, select, [contenteditable="true"]')
+      if (e.defaultPrevented || contenus.length === 0 || panneauRef.current !== null) return
+      if (ailleurs && !ailleurs.closest('.barre-saisie')) return
+      if (e.clipboardData?.getData('text/plain').trim()) return
+      e.preventDefault()
+      void lireContenus(contenus)
+        .then(joindre)
+        .catch(() => setAvisSaisie('image copiée illisible'))
+    }
+    document.addEventListener('paste', coller)
+    return () => document.removeEventListener('paste', coller)
+  }, [joindre])
 
   const arreter = useCallback(() => {
     // Lot 14c : clic sur Arrêter = bloc disparu aussitôt ; le nettoyage Go
@@ -3434,12 +3461,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           </div>
         )}
         {colonneRaisonnement !== null && raisonnements[colonneRaisonnement] && (
-          <aside className="colonne-raisonnement" role="dialog" aria-label="Raisonnement">
+          <aside className="colonne-raisonnement" role="dialog" aria-label="Réflexion">
             <div className="colonne-raisonnement-entete">
-              <h2>Raisonnement</h2>
+              <h2>Réflexion</h2>
               <span>{enTour ? dureeRaisonnement
                 : Math.round(raisonnements[colonneRaisonnement].duree ?? dureeRaisonnement)} s</span>
-              <button type="button" aria-label="Fermer le raisonnement"
+              <button type="button" aria-label="Fermer la réflexion"
                 onClick={() => fermerColonneRaisonnement(true)}>✕</button>
             </div>
             <div className="colonne-raisonnement-texte" ref={zoneRaisonnementRef}

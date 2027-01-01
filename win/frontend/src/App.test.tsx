@@ -162,6 +162,29 @@ describe('glisser-déposer : retour visible (correctif)', () => {
   })
 })
 
+describe('image lâchée sans chemin (page web, capture)', () => {
+  it('son contenu part au Chat au lieu d’un avis', async () => {
+    localStorage.setItem('marexgen:connecte', '1')
+    vi.mocked(app.SessionRetenue).mockResolvedValue(true)
+    render(<App />)
+    await screen.findByText('Chat monté')
+    const image = new File(['abc'], 'photo.png', { type: 'image/png' })
+    const e = new Event('drop', { bubbles: true, cancelable: true })
+    Object.defineProperty(e, 'dataTransfer', { value: { types: ['Files'], files: [image] } })
+    vi.useFakeTimers()
+    try {
+      act(() => {
+        window.dispatchEvent(e)
+        vi.advanceTimersByTime(5000)
+      })
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(propsChat?.depot).toMatchObject({ chemins: [], contenus: [image] })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('accueil au démarrage (pas la dernière session)', () => {
   it('login frais : Chat reçoit reprise=false (on atterrit sur l’accueil)', async () => {
     vi.mocked(app.CoffreExiste).mockResolvedValue(true)

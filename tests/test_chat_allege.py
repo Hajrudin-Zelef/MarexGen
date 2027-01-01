@@ -27,9 +27,17 @@ class Modele(FauxInterpreter):
         reponse = reponse.pop(0) if len(reponse) > 1 else reponse[0]
         base = {"role": "assistant", "type": "message"}
         yield {**base, "start": True}
-        for i in range(0, len(reponse), 3):
-            yield {**base, "content": reponse[i:i + 3]}
-        self.messages.append({**base, "content": reponse})
+        # Comme Open Interpreter : le premier morceau EST le message gardé, et
+        # les suivants y sont collés pendant que l'appli le tient encore.
+        garde = None
+        for morceau in ["", *(reponse[i:i + 3] for i in range(0, len(reponse), 3))]:
+            ch = {**base, "content": morceau}
+            if garde is None:
+                garde = ch
+                self.messages.append(ch)
+            else:
+                garde["content"] += morceau
+            yield ch
         yield {**base, "end": True}
         if texte in self.code:
             self.messages.append({"role": "assistant", "type": "code", "content": "1"})
@@ -173,3 +181,12 @@ def test_commande_corpus_du_chat_est_du_python_valide(tmp_path, monkeypatch):
     assert ligne.startswith(bridge._CONSIGNES_OUTILS)
     pont.parametres["mode_agent"] = "agent"
     assert "Commande : " in bridge.Pont.consignes_corpus(pont)[0]
+
+
+def test_debut_de_reponse_jamais_en_double(tmp_path):
+    """Vu le 01/01 : « 👋 SSalut », « EnvirEnviron »."""
+    p, _ = ouvrir(tmp_path, reponses={"Explique le RAID": ["👋 **Salut !** Environ 17"]})
+    send(p, "Explique le RAID", 2)
+    recu = "".join(e["texte"] for e in p.evenements() if e.get("name") == "texte_delta")
+    assert recu == "👋 **Salut !** Environ 17"
+    p.fermer()

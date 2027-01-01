@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -39,6 +40,7 @@ const (
 	capturesJours         = 30     // les captures PNG plus vieilles sont supprimées
 	fichiersJointsMax     = 20
 	dibCoteMax            = 20_000
+	contenuJointMax       = 20 << 20 // octets d'un fichier collé ou lâché sans chemin
 )
 
 // ResultatPressePapiers : retour de LirePressePapiers.
@@ -125,7 +127,8 @@ func purgerCaptures(dossier string, maintenant time.Time) {
 	}
 	limite := maintenant.AddDate(0, 0, -capturesJours)
 	for _, e := range entrees {
-		if e.IsDir() || !strings.HasPrefix(e.Name(), "capture-") || filepath.Ext(e.Name()) != ".png" {
+		capture := strings.HasPrefix(e.Name(), "capture-") && filepath.Ext(e.Name()) == ".png"
+		if e.IsDir() || !capture && !strings.HasPrefix(e.Name(), prefixeJoint) {
 			continue
 		}
 		if info, err := e.Info(); err == nil && info.ModTime().Before(limite) {
@@ -352,6 +355,73 @@ func (a *App) DecrireFichiers(chemins []string) []InfoFichier {
 		infos = append(infos, info)
 	}
 	return infos
+}
+
+const prefixeJoint = "joint-"
+
+// nomJoint : nom sûr pour Windows, sans dossier ni caractère interdit.
+func nomJoint(nom string) string {
+	if i := strings.LastIndexAny(nom, `/\`); i >= 0 {
+		nom = nom[i+1:]
+	}
+	nom = strings.Map(func(r rune) rune {
+		if r < 32 || strings.ContainsRune(`<>:"|?*[]`, r) {
+			return '_'
+		}
+		return r
+	}, nom)
+	nom = strings.Trim(nom, ". ")
+	if nom == "" {
+		return "fichier"
+	}
+	if r := []rune(nom); len(r) > 80 { // garder l'extension
+		nom = string(r[len(r)-80:])
+	}
+	return nom
+}
+
+// JoindreContenu : fichier collé (Ctrl+V) ou lâché sans que Windows donne son
+// chemin (image d'une page web, d'une capture). Son contenu est copié dans
+// <données>/captures, purgé comme les captures, puis joint comme les autres.
+func (a *App) JoindreContenu(nom, base64Contenu string) InfoFichier {
+	info := InfoFichier{Nom: nomJoint(nom)}
+	if fichiers.Executable(info.Nom) {
+		info.Erreur = "programme ou script : joins-le avec + → Joindre des fichiers"
+		return info
+	}
+	if base64.StdEncoding.DecodedLen(len(base64Contenu)) > contenuJointMax+2 {
+		info.Erreur = "trop lourd (20 Mo au plus) : joins-le avec + → Joindre des fichiers"
+		return info
+	}
+	donnees, err := base64.StdEncoding.DecodeString(base64Contenu)
+	if err != nil || len(donnees) == 0 {
+		info.Erreur = "contenu vide ou illisible"
+		return info
+	}
+	dossier := filepath.Join(a.dossierDonnees(), "captures")
+	if err := os.MkdirAll(dossier, 0o755); err != nil {
+		info.Erreur = "dossier des captures inaccessible"
+		return info
+	}
+	purgerCaptures(dossier, time.Now())
+	var alea [4]byte
+	if _, err := rand.Read(alea[:]); err != nil {
+		info.Erreur = "entropie indisponible"
+		return info
+	}
+	chemin := filepath.Join(dossier, fmt.Sprintf("%s%s-%x-%s", prefixeJoint,
+		time.Now().Format("20060102-150405"), alea, info.Nom))
+	if err := os.WriteFile(chemin, donnees, 0o644); err != nil {
+		info.Erreur = "enregistrement impossible : " + err.Error()
+		return info
+	}
+	id, err := a.registreFichiers().MarquerVu(chemin)
+	if err != nil {
+		info.Erreur = err.Error()
+		return info
+	}
+	info.ID, info.Chemin, info.Taille = id, chemin, int64(len(donnees))
+	return info
 }
 
 // ChoisirFichiers : sélecteur de fichiers Windows (menu « + »). Annuler =

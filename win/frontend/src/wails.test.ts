@@ -419,7 +419,7 @@ describe('lot 10 : surDepotFichiers', () => {
     expect(() => off()).not.toThrow()
   })
 
-  it('abonnement sans cible CSS, chemins vides filtrés, dépôt vide ignoré, OnFileDropOff au retrait', async () => {
+  it('abonnement sans cible CSS, chemins vides filtrés, dépôt vide ignoré, écouteur de Go jamais retiré', async () => {
     const { surDepotFichiers } = await import('./wails')
     let rappel: ((x: number, y: number, chemins: string[]) => void) | null = null
     const OnFileDrop = vi.fn((cb: (x: number, y: number, chemins: string[]) => void) => {
@@ -434,7 +434,13 @@ describe('lot 10 : surDepotFichiers', () => {
     rappel!(1, 2, [])
     expect(recus).toEqual([['C:\\a.txt']])
     off()
-    expect(OnFileDropOff).toHaveBeenCalledTimes(1)
+    rappel!(1, 2, ['C:\\b.txt'])
+    expect(recus).toHaveLength(1)
+    surDepotFichiers((c) => recus.push(c))
+    rappel!(1, 2, ['C:\\c.txt'])
+    expect(recus).toEqual([['C:\\a.txt'], ['C:\\c.txt']])
+    expect(OnFileDrop).toHaveBeenCalledTimes(1)
+    expect(OnFileDropOff).not.toHaveBeenCalled()
   })
 })
 

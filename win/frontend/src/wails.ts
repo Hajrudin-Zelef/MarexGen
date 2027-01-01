@@ -447,6 +447,7 @@ interface AppWails {
   LancerResumeMatin(): Promise<void>
   LireResume(id: string): Promise<void>
   LirePressePapiers(): Promise<ResultatPressePapiers>
+  JoindreContenu(nom: string, base64: string): Promise<InfoFichier>
   DecrireFichiers(chemins: string[]): Promise<InfoFichier[]>
   ChoisirFichiers(): Promise<InfoFichier[]>
   ApercuFichier(id: string): Promise<ApercuFichier>
@@ -581,7 +582,6 @@ declare global {
       EventsOn(nom: string, callback: (data: any) => void): void
       EventsOff(...noms: string[]): void
       OnFileDrop?(callback: (x: number, y: number, chemins: string[]) => void, useDropTarget: boolean): void
-      OnFileDropOff?(): void
       Quit(): void
       WindowReload(): void
     }
@@ -1050,6 +1050,7 @@ export const app: AppWails = {
   LancerResumeMatin: () => bindings().LancerResumeMatin(),
   LireResume: (id) => bindings().LireResume(id),
   LirePressePapiers: () => bindings().LirePressePapiers(),
+  JoindreContenu: (nom, base64) => bindings().JoindreContenu(nom, base64),
   DecrireFichiers: async (chemins) => (await bindings().DecrireFichiers(chemins)) ?? [],
   ChoisirFichiers: async () => (await bindings().ChoisirFichiers()) ?? [],
   ApercuFichier: (id) => bindings().ApercuFichier(id),
@@ -1549,14 +1550,24 @@ export function souscrire(nom: string, cb: (data: any) => void): () => void {
 // surDepotFichiers (lot 10) : fichiers lâchés n'importe où sur la fenêtre
 // (sans cible CSS) → chemins absolus. Un seul abonnement pour toute l'app
 // (App.tsx) : OnFileDrop de Wails n'en accepte qu'un. Hors WebView2 : rien.
+// Jamais OnFileDropOff : il retire aussi l'écouteur de Go (même nom
+// d'événement), qui autorise les fichiers lâchés. On change de destinataire.
+let receveurDepot: ((chemins: string[]) => void) | null = null
+let runtimeAbonne: unknown = null
 export function surDepotFichiers(cb: (chemins: string[]) => void): () => void {
   const runtime = window.runtime
   if (!runtime?.OnFileDrop) return () => undefined
-  runtime.OnFileDrop((_x, _y, chemins) => {
-    const propres = (Array.isArray(chemins) ? chemins : []).filter(
-      (c): c is string => typeof c === 'string' && c.trim() !== '',
-    )
-    if (propres.length > 0) cb(propres)
-  }, false)
-  return () => runtime.OnFileDropOff?.()
+  receveurDepot = cb
+  if (runtimeAbonne !== runtime) {
+    runtimeAbonne = runtime
+    runtime.OnFileDrop((_x, _y, chemins) => {
+      const propres = (Array.isArray(chemins) ? chemins : []).filter(
+        (c): c is string => typeof c === 'string' && c.trim() !== '',
+      )
+      if (propres.length > 0) receveurDepot?.(propres)
+    }, false)
+  }
+  return () => {
+    if (receveurDepot === cb) receveurDepot = null
+  }
 }

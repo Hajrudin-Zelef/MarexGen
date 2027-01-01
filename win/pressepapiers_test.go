@@ -231,3 +231,34 @@ func TestChoisirFichiers(t *testing.T) {
 		t.Fatalf("erreur : %+v", got)
 	}
 }
+
+func TestJoindreContenu(t *testing.T) {
+	app := appPressePapiers(t, contenuPressePapiers{}, nil)
+	info := app.JoindreContenu(`C:\x\..\ma:capture?.png`, "aGVsbG8=")
+	if info.Erreur != "" || info.Nom != "ma_capture_.png" || info.Taille != 5 || info.ID == "" ||
+		filepath.Dir(info.Chemin) != filepath.Join(app.dossierApp, "captures") {
+		t.Fatalf("joint : %+v", info)
+	}
+	if b, err := os.ReadFile(info.Chemin); err != nil || string(b) != "hello" {
+		t.Fatalf("contenu : %q %v", b, err)
+	}
+	if infos := app.DecrireFichiers([]string{info.Chemin}); len(infos) != 1 || infos[0].Erreur != "" {
+		t.Fatalf("chemin non reconnu : %+v", infos)
+	}
+	for nom, contenu := range map[string]string{
+		"a.exe": "aGVsbG8=", "vide.png": "", "abime.png": "***",
+		"lourd.png": strings.Repeat("A", (contenuJointMax+1024)/3*4),
+	} {
+		if r := app.JoindreContenu(nom, contenu); r.Erreur == "" || r.Chemin != "" {
+			t.Errorf("%s : refus attendu, eu %+v", nom, r.Erreur)
+		}
+	}
+	vieux := time.Now().AddDate(0, 0, -capturesJours-1)
+	if err := os.Chtimes(info.Chemin, vieux, vieux); err != nil {
+		t.Fatal(err)
+	}
+	app.JoindreContenu("b.png", "aGVsbG8=")
+	if _, err := os.Stat(info.Chemin); !os.IsNotExist(err) {
+		t.Fatal("vieux fichier joint non purgé")
+	}
+}

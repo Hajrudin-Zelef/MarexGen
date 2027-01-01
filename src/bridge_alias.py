@@ -11,6 +11,7 @@ chaque modèle : les fournisseurs n'ont pas le même ordre (essais réels du
 
 import copy
 import re
+import unicodedata
 
 import bridge_raisonnement
 
@@ -256,7 +257,9 @@ def petit_mot(texte, derniere_reponse="", mode="chat"):
 
 def verdict_marque(debut):
     """« attendre », « reflechir » ou « texte » pour un début de réponse."""
+    # Le modèle remet volontiers l'accent, une minuscule ou une espace.
     reste = re.sub(r"^[^\w\[]+", "", debut)
+    reste = re.sub(r"[\s\u0300-\u036f]", "", unicodedata.normalize("NFD", reste)).upper()
     if reste.startswith(MARQUE_REFLEXION):
         return "reflechir"
     if len(debut) <= 40 and MARQUE_REFLEXION.startswith(reste):

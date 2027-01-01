@@ -67,7 +67,11 @@ export default function App() {
   const [avisDepot, setAvisDepot] = useState('')
   const suiviGlisser = useRef<SuiviGlisser | null>(null)
   useEffect(() => {
-    const suivi = suivreGlisser(window, setSurvolDepot, () => setAvisDepot(AVIS_SANS_CHEMIN))
+    const suivi = suivreGlisser(window, setSurvolDepot, (contenus) => {
+      // Image d'une page web ou d'une capture : pas de chemin, mais un contenu.
+      if (contenus.length === 0) setAvisDepot(AVIS_SANS_CHEMIN)
+      else if (connecteRef.current) setDepot((avant) => ({ chemins: [], contenus, n: (avant?.n ?? 0) + 1 }))
+    })
     suiviGlisser.current = suivi
     return () => {
       suivi.arreter()
@@ -77,10 +81,10 @@ export default function App() {
   useEffect(
     () =>
       surDepotFichiers((chemins) => {
-        suiviGlisser.current?.recu()
+        const contenus = suiviGlisser.current?.recu() ?? []
         if (!connecteRef.current) return
         setAvisDepot('')
-        setDepot((avant) => ({ chemins, n: (avant?.n ?? 0) + 1 }))
+        setDepot((avant) => ({ chemins, contenus, n: (avant?.n ?? 0) + 1 }))
       }),
     [],
   )

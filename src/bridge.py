@@ -258,6 +258,12 @@ _RE_OUTILS_CHAT = re.compile(
     r"\b(?:" + _VERBES_ACTION + r")\b")
 
 
+def _copie_morceau(ch):
+    """Open Interpreter garde le premier morceau d'un message et y colle les
+    suivants : retenu tel quel, il ressortait avec le début en double."""
+    return dict(ch) if isinstance(ch, dict) else ch
+
+
 def separer_marque(texte):
     """« attendre », « outils » ou « texte » pour un début de réponse : la
     marque ne doit jamais s'afficher, même précédée d'un émoji."""
@@ -2528,7 +2534,7 @@ class Pont:
             retenus, debut = [], ""
             flux = avant(message, display=False, stream=True)
             for ch in flux:
-                retenus.append(ch)
+                retenus.append(_copie_morceau(ch))
                 genre = ch.get("type") if isinstance(ch, dict) else None
                 if genre == "message":
                     debut += str(ch.get("content") or "")
@@ -6055,7 +6061,7 @@ class Pont:
                 if decide:
                     yield ch
                     continue
-                retenus.append(ch)
+                retenus.append(_copie_morceau(ch))
                 if genre == "message":
                     debut += str(ch.get("content") or "")
                     verdict = separer_marque(debut)

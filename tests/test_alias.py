@@ -138,7 +138,8 @@ def ouvrir_auto(tmp_path, reflexion="auto", **options):
     return p, modele
 
 
-@pytest.mark.parametrize("marque", ["[[REFLECHIR]]", "🤔 [[REFLECHIR]]\n"])
+@pytest.mark.parametrize("marque", [
+    "[[REFLECHIR]]", "🤔 [[REFLECHIR]]\n", "[[REFLÉCHIR]]", "[[Réfléchir]]", "**[[ REFLE\u0301CHIR ]]**"])
 def test_auto_relance_avec_reflexion_sans_rien_afficher(tmp_path, marque):
     question = "Pourquoi mon RAID 5 se reconstruit en boucle"
     p, modele = ouvrir_auto(tmp_path, reponses={question: [marque, "Voici pourquoi."]})
@@ -146,7 +147,7 @@ def test_auto_relance_avec_reflexion_sans_rien_afficher(tmp_path, marque):
     assert len(modele.systemes) == 2
     assert ba.CONSIGNE_REFLEXION in modele.systemes[0]
     assert ba.CONSIGNE_REFLEXION not in modele.systemes[1]
-    assert "REFLECHIR" not in affiche(p)
+    assert "[[" not in affiche(p)
     assert [m["content"] for m in modele.messages] == [question, "Voici pourquoi."]
     p.fermer()
 
@@ -155,6 +156,14 @@ def test_auto_reponse_simple_un_seul_appel(tmp_path):
     p, modele = ouvrir_auto(tmp_path)
     send(p, "Quelle est la capitale du Ghana", 2)
     assert len(modele.systemes) == 1
+    p.fermer()
+
+
+def test_auto_debut_de_reponse_jamais_en_double(tmp_path):
+    p, _ = ouvrir_auto(tmp_path, reponses={"Autonomie onduleur": ["🔋 **Environ 17 minutes**"]})
+    send(p, "Autonomie onduleur", 2)
+    assert "".join(e["texte"] for e in p.evenements()
+                   if e.get("name") == "texte_delta") == "🔋 **Environ 17 minutes**"
     p.fermer()
 
 
