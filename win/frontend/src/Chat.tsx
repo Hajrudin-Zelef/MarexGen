@@ -344,6 +344,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [etatModules, setEtatModules] = useState<EtatModules | null>(null)
   const modulesEteints = listeModulesEteints(etatModules)
   const modulesEteintsRef = useRef<string[]>([])
+  // Lot 19-42b : la page de recherche web est gardée prête en mémoire, une
+  // fois MarexGen ouvert et calme.
+  useEffect(() => {
+    const attente = window.setTimeout(() => {
+      if (modulesEteintsRef.current.includes('actualites')) return
+      void app.RechercheWebPreparer?.().catch(() => undefined)
+    }, 5000)
+    return () => window.clearTimeout(attente)
+  }, [])
   modulesEteintsRef.current = modulesEteints
   const [carteApplis, setCarteApplis] = useState<CarteApplisChoisies | null>(null)
   useEffect(() => {

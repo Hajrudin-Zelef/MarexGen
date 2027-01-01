@@ -45,7 +45,6 @@ const (
 	swpNoZOrder      = 0x0004
 	wmReveil         = wmUser + 42
 
-	pageVide = "about:blank"
 	// Un lien « nouvel onglet » ouvrirait une fenêtre hors de MarexGen : il
 	// s'ouvre à la place de la page, « Retour » y ramène.
 	memeFenetre = `(()=>{if(window.top!==window)return;
@@ -116,13 +115,26 @@ func (v *vueWebWindows) poster(ordre func()) {
 	}
 }
 
-func (v *vueWebWindows) Ouvrir(adresse string, cadre CadreWeb) {
+// demarrer lance le fil s'il ne tourne pas ; vrai s'il vient d'être lancé.
+func (v *vueWebWindows) demarrer() bool {
 	v.mu.Lock()
-	if v.fini == nil {
-		v.fini = make(chan struct{})
-		go v.fil(v.fini)
+	defer v.mu.Unlock()
+	if v.fini != nil {
+		return false
 	}
-	v.mu.Unlock()
+	v.fini = make(chan struct{})
+	go v.fil(v.fini)
+	return true
+}
+
+func (v *vueWebWindows) Preparer() {
+	if v.demarrer() {
+		v.poster(func() { _ = v.page.Navigate(accueilWeb) })
+	}
+}
+
+func (v *vueWebWindows) Ouvrir(adresse string, cadre CadreWeb) {
+	v.demarrer()
 	v.poster(func() {
 		v.affichee, v.cadre = true, cadre
 		if err := v.page.Navigate(adresse); err != nil {
@@ -140,7 +152,17 @@ func (v *vueWebWindows) Placer(cadre CadreWeb) {
 	})
 }
 
-func (v *vueWebWindows) Retour() { v.poster(func() { v.executer("history.back()") }) }
+func (v *vueWebWindows) Retour(estDepart func(string) bool, auDepart func()) {
+	v.poster(func() {
+		if adresse, err := v.page.GetSource(); err == nil && estDepart(adresse) {
+			auDepart()
+			return
+		}
+		v.executer("history.back()")
+	})
+}
+
+func (v *vueWebWindows) Avancer() { v.poster(func() { v.executer("history.forward()") }) }
 
 func (v *vueWebWindows) Actualiser() { v.poster(func() { v.executer("location.reload()") }) }
 
@@ -148,7 +170,7 @@ func (v *vueWebWindows) Vider() {
 	v.poster(func() {
 		v.affichee = false
 		v.appliquer()
-		_ = v.page.Navigate(pageVide)
+		_ = v.page.Navigate(accueilWeb)
 	})
 }
 

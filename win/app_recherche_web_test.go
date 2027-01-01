@@ -10,16 +10,25 @@ type fausseVueWeb struct {
 	adresses []string
 	cadres   []CadreWeb
 	actions  []string
+	page     string
 }
 
 func (f *fausseVueWeb) Ouvrir(a string, c CadreWeb) {
 	f.adresses, f.cadres = append(f.adresses, a), append(f.cadres, c)
 }
 func (f *fausseVueWeb) Placer(c CadreWeb) { f.cadres = append(f.cadres, c) }
-func (f *fausseVueWeb) Retour()           { f.actions = append(f.actions, "retour") }
-func (f *fausseVueWeb) Actualiser()       { f.actions = append(f.actions, "actualiser") }
-func (f *fausseVueWeb) Vider()            { f.actions = append(f.actions, "vider") }
-func (f *fausseVueWeb) Fermer()           { f.actions = append(f.actions, "fermer") }
+func (f *fausseVueWeb) Preparer()         { f.actions = append(f.actions, "preparer") }
+func (f *fausseVueWeb) Avancer()          { f.actions = append(f.actions, "avancer") }
+func (f *fausseVueWeb) Retour(estDepart func(string) bool, auDepart func()) {
+	if estDepart(f.page) {
+		auDepart()
+		return
+	}
+	f.actions = append(f.actions, "retour")
+}
+func (f *fausseVueWeb) Actualiser() { f.actions = append(f.actions, "actualiser") }
+func (f *fausseVueWeb) Vider()      { f.actions = append(f.actions, "vider") }
+func (f *fausseVueWeb) Fermer()     { f.actions = append(f.actions, "fermer") }
 
 type emissionsWeb struct{ recues []map[string]any }
 
@@ -64,19 +73,27 @@ func TestRechercheWebOrdreActionsEtRetour(t *testing.T) {
 	if c := vue.cadres[1]; c.Visible || c.Gauche != 800 || c.Echelle != 1 {
 		t.Errorf("cadre mal borné : %+v", c)
 	}
-	app.surEtatWeb(etatWeb{Adresse: vue.adresses[0] + "&ia=web"})
 	app.surEtatWeb(etatWeb{Adresse: "https://www.exemple.fr/secret?jeton=1"})
-	app.surEtatWeb(etatWeb{Adresse: "about:blank"})
-	if len(emis.recues) != 2 || emis.recues[0]["retour"] != false ||
-		emis.recues[1]["retour"] != true || emis.recues[1]["site"] != "exemple.fr" {
+	// Une deuxième recherche, un site, l'onglet Images : une page en arrière.
+	app.RechercheWebOuvrir("onduleur", CadreWeb{Rang: 7})
+	for _, page := range []string{vue.adresses[1], "https://exemple.fr/?q=raid+5", vue.adresses[0] + "&ia=images"} {
+		vue.page = page
+		app.RechercheWebAction("retour")
+	}
+	// La première liste : retour aux articles.
+	vue.page = vue.adresses[0] + "&ia=web"
+	app.RechercheWebAction("retour")
+	if len(emis.recues) != 2 || emis.recues[0]["site"] != "exemple.fr" || emis.recues[1]["fermer"] != true {
 		t.Errorf("événements : %v", emis.recues)
 	}
-	for _, a := range []string{"retour", "actualiser", "fermer", "autre"} {
+	app.RechercheWebPreparer() // déjà ouverte : sans effet
+	for _, a := range []string{"avancer", "actualiser", "fermer", "autre"} {
 		app.RechercheWebAction(a)
 	}
+	app.RechercheWebPreparer()
 	app.fermerRechercheWeb()
 	app.fermerRechercheWeb()
-	if got := strings.Join(vue.actions, " "); got != "retour actualiser vider fermer" {
+	if got := strings.Join(vue.actions, " "); got != "retour retour retour avancer actualiser vider preparer fermer" {
 		t.Errorf("actions : %s", got)
 	}
 }

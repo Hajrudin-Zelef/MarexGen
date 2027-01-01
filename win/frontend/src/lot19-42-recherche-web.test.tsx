@@ -31,11 +31,9 @@ describe('lot 19-42 : recherche web', () => {
     const vue = render(<RechercheWeb depart="raid 5" visible surFermer={surFermer} />)
     expect(vi.mocked(app.RechercheWebOuvrir).mock.calls[0]?.[0]).toBe('raid 5')
     const bouton = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
-    expect(bouton('Page d’avant').disabled).toBe(true)
-    act(() => recevoir({ site: 'exemple.fr', retour: true, erreur: '' }))
-    fireEvent.click(bouton('Page d’avant'))
-    fireEvent.click(bouton('Actualiser'))
-    expect(vi.mocked(app.RechercheWebAction).mock.calls).toEqual([['retour'], ['actualiser']])
+    act(() => recevoir({ site: 'exemple.fr', erreur: '' }))
+    for (const nom of ['Retour', 'Page suivante', 'Actualiser la page']) fireEvent.click(bouton(nom))
+    expect(vi.mocked(app.RechercheWebAction).mock.calls).toEqual([['retour'], ['avancer'], ['actualiser']])
     expect(screen.getByText('exemple.fr')).toBeTruthy()
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: ' onduleur ' } })
@@ -44,7 +42,8 @@ describe('lot 19-42 : recherche web', () => {
     expect(appels[1]?.[0]).toBe('onduleur')
     expect(appels[1]![1].rang).toBeGreaterThan(appels[0]![1].rang)
     fireEvent.click(bouton('Fermer'))
-    expect(surFermer).toHaveBeenCalledOnce()
+    act(() => recevoir({ fermer: true })) // « Retour » depuis les premiers résultats
+    expect(surFermer).toHaveBeenCalledTimes(2)
     vue.unmount()
     expect(app.RechercheWebAction).toHaveBeenLastCalledWith('fermer')
   })

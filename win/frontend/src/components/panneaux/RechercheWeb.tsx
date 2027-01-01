@@ -33,15 +33,26 @@ export function mesurer(zone: HTMLElement, visible: boolean): Omit<CadreWeb, 'ra
   }
 }
 
+function Fleche({ trait }: { trait: string }) {
+  return (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={trait} />
+    </svg>
+  )
+}
+
 export default function RechercheWeb({ depart, visible, surFermer }: {
   depart: string
   visible: boolean
   surFermer: () => void
 }) {
   const [question, setQuestion] = useState(depart)
-  const [etat, setEtat] = useState({ site: '', retour: false, erreur: '' })
+  const [etat, setEtat] = useState({ site: '', erreur: '' })
   const zone = useRef<HTMLDivElement | null>(null)
   const visibleRef = useRef(visible)
+  const surFermerRef = useRef(surFermer)
+  surFermerRef.current = surFermer
   const dernier = useRef('')
 
   const cadre = (): CadreWeb => {
@@ -59,17 +70,19 @@ export default function RechercheWeb({ depart, visible, surFermer }: {
   function chercher(texte: string) {
     const propre = texte.trim()
     if (!propre || !zone.current) return
-    setEtat({ site: '', retour: false, erreur: '' })
+    setEtat({ site: '', erreur: '' })
     app.RechercheWebOuvrir(propre, cadre())
       .then((rep) => {
-        if (rep?.erreur) setEtat({ site: '', retour: false, erreur: rep.erreur })
+        if (rep?.erreur) setEtat({ site: '', erreur: rep.erreur })
       })
-      .catch(() => setEtat({ site: '', retour: false, erreur: 'La recherche web ne répond pas.' }))
+      .catch(() => setEtat({ site: '', erreur: 'La recherche web ne répond pas.' }))
   }
 
   useEffect(() => {
-    const arreter = souscrire('recherche:web', (d: Partial<typeof etat>) =>
-      setEtat({ site: d.site ?? '', retour: d.retour === true, erreur: d.erreur ?? '' }))
+    const arreter = souscrire('recherche:web', (d: Partial<typeof etat> & { fermer?: boolean }) => {
+      if (d.fermer) surFermerRef.current()
+      else setEtat({ site: d.site ?? '', erreur: d.erreur ?? '' })
+    })
     chercher(depart)
     return () => {
       arreter()
@@ -108,14 +121,24 @@ export default function RechercheWeb({ depart, visible, surFermer }: {
     }
   }, [])
 
-  const agir = (action: 'retour' | 'actualiser') =>
+  const agir = (action: 'retour' | 'avancer' | 'actualiser') =>
     void app.RechercheWebAction(action).catch(() => undefined)
 
   return (
-    <section className="web-page" aria-label="Recherche sur le web">
+    <section className={`web-page${visible ? ' a-l-ecran' : ''}`} aria-label="Recherche sur le web">
       <header className="web-barre">
-        <button type="button" disabled={!etat.retour} onClick={() => agir('retour')}>Page d’avant</button>
-        <button type="button" disabled={!etat.site} onClick={() => agir('actualiser')}>Actualiser</button>
+        <button type="button" className="web-fleche" title="Page d’avant" onClick={() => agir('retour')}>
+          <Fleche trait="M20 12H5M11 5.5 4.5 12l6.5 6.5" />
+          Retour
+        </button>
+        <button type="button" className="web-fleche" aria-label="Page suivante" title="Page suivante"
+          onClick={() => agir('avancer')}>
+          <Fleche trait="M4 12h15M13 5.5l6.5 6.5-6.5 6.5" />
+        </button>
+        <button type="button" className="web-fleche" aria-label="Actualiser la page" title="Actualiser la page"
+          onClick={() => agir('actualiser')}>
+          <Fleche trait="M20 11A8 8 0 1 0 18 17.3M20 4.5V11h-6.5" />
+        </button>
         <form className="actu-recherche" role="search" onSubmit={(e) => {
           e.preventDefault()
           chercher(question)

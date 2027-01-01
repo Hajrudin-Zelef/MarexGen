@@ -494,7 +494,8 @@ interface AppWails {
   // Lot 19-42 : page DuckDuckGo dans Actualités (Windows).
   RechercheWebOuvrir(question: string, cadre: CadreWeb): Promise<{ valeur?: string; erreur?: string }>
   RechercheWebPlacer(cadre: CadreWeb): Promise<void>
-  RechercheWebAction(action: 'retour' | 'actualiser' | 'fermer'): Promise<void>
+  RechercheWebPreparer(): Promise<void>
+  RechercheWebAction(action: 'retour' | 'avancer' | 'actualiser' | 'fermer'): Promise<void>
   ActualitesMarquerVues(): Promise<void>
   ActualitesOuvrir(id: string): Promise<void>
   ActualitesMasquer(id: string, masque: boolean): Promise<void>
@@ -1112,6 +1113,7 @@ export const app: AppWails = {
   ActualitesActualiser: () => bindings().ActualitesActualiser(),
   RechercheWebOuvrir: (question, cadre) => bindings().RechercheWebOuvrir(question, cadre),
   RechercheWebPlacer: (cadre) => bindings().RechercheWebPlacer(cadre),
+  RechercheWebPreparer: () => bindings().RechercheWebPreparer(),
   RechercheWebAction: (action) => bindings().RechercheWebAction(action),
   ActualitesMarquerVues: () => bindings().ActualitesMarquerVues(),
   ActualitesOuvrir: (id) => bindings().ActualitesOuvrir(id),

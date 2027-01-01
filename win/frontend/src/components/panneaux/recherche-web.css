@@ -16,6 +16,16 @@
   gap: 8px;
   padding: 8px 14px;
 }
+/* Un seul « Retour » à l'écran : celui de la page web. */
+.zone-chat:has(.web-page.a-l-ecran) > .barre-retour {
+  display: none;
+}
+.web-page .web-fleche {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
 .web-barre .actu-recherche {
   max-width: none;
   min-height: 38px;
