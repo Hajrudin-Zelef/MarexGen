@@ -232,7 +232,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     await screen.findByRole('textbox', { name: 'Message' })
 
     await ouvrirPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     expect(app.NouvelleSession).toHaveBeenCalled()
     await screen.findByRole('textbox', { name: 'Message' })
   })

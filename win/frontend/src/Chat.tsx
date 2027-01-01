@@ -3436,7 +3436,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           attenteReponse={pagePleine && attendReponse}
           majPrete={etatMaj.pastille}
           modulesEteints={modulesEteints}
-          chatVide={vide}
           surListe={listePossible ? () => {
             if (pagePleine) {
               allerAuChat()

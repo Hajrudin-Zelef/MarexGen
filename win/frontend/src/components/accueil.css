@@ -336,7 +336,8 @@
   color: var(--mp-texte);
   background: var(--mp-piste);
 }
-.colonne-discussions .discussions-nouvelle {
+:is(.colonne-discussions, .tiroir) > .discussions-nouvelle {
+  flex: none;
   min-height: 38px;
   font: inherit;
   font-size: 14px;
@@ -347,7 +348,7 @@
   border-radius: 10px;
   cursor: pointer;
 }
-.colonne-discussions .discussions-nouvelle:hover {
+:is(.colonne-discussions, .tiroir) > .discussions-nouvelle:hover {
   background: var(--accent-fonce);
 }
 .colonne-discussions input[type='search'] {

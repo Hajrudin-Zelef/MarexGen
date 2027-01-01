@@ -286,8 +286,7 @@ describe('lot 19-38 : écran Résumés du matin, nouveau design', () => {
 describe('lot 19-35 : page dans Chat, plus récent ouvert seul, Refaire reste', () => {
   it('ouvre le plus récent et affiche le résumé reçu', async () => {
     await ouvrirChat()
-    fireEvent.click(screen.getByRole('button', { name: 'Suivi' }))
-    fireEvent.click(screen.getByRole('button', { name: /Résumés du matin/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Résumé du matin/ }))
     await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r1'))
     expect(document.querySelector('.page-resumes')).toBeTruthy()
     expect(document.querySelector('.chat-contenu')?.className).toContain('chat-masque')
@@ -298,8 +297,7 @@ describe('lot 19-35 : page dans Chat, plus récent ouvert seul, Refaire reste', 
 
   it('Refaire le résumé reste sur la page et affiche le nouveau à resume_pret', async () => {
     await ouvrirChat()
-    fireEvent.click(screen.getByRole('button', { name: 'Suivi' }))
-    fireEvent.click(screen.getByRole('button', { name: /Résumés du matin/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Résumé du matin/ }))
     await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r1'))
     emettre('ok', { resume_page: RESUME })
     await screen.findByText('Finir le devis')
@@ -318,8 +316,7 @@ describe('lot 19-35 : page dans Chat, plus récent ouvert seul, Refaire reste', 
 
   it('lecture refusée : dite sur la page, pas dans la discussion', async () => {
     await ouvrirChat()
-    fireEvent.click(screen.getByRole('button', { name: 'Suivi' }))
-    fireEvent.click(screen.getByRole('button', { name: /Résumés du matin/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Résumé du matin/ }))
     await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r1'))
     emettre('erreur', { id: 9, message: 'résumé introuvable' })
     expect(screen.getByRole('alert').textContent).toBe('résumé introuvable')

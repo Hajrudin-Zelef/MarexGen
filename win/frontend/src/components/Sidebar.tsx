@@ -1,6 +1,6 @@
-// Lot 19-31 : barre fine (nouveau, accueil, discussions, travail, suivi) et
-// tiroirs qui s'ouvrent à côté, par-dessus la page. Elle remplace la grande
-// colonne et sa version repliée. Tiroirs fermés : dans la page mais inertes.
+// Lot 19-41 : barre fine, une entrée par page. « Travail » ouvre son menu au
+// survol ; « Discussions » ouvre un tiroir quand la liste n'a pas sa colonne.
+// Menus fermés : dans la page mais inertes.
 // Présentationnel : la liste et les actions viennent de Chat.tsx.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -32,7 +32,6 @@ interface SidebarProps {
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
   attenteReponse?: boolean // point sur « Discussions » (page pleine ouverte, SAM attend)
   modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
-  chatVide?: boolean // page Nouveau : aucune discussion commencée
   // Lot 19-37 : la liste a sa colonne à côté du chat ; sans cette action, la
   // place manque et « Discussions » ouvre le tiroir.
   surListe?: () => void
@@ -49,10 +48,8 @@ function Icone({ chemins }: { chemins: string[] }) {
   )
 }
 const ICONES: Record<string, string[]> = {
-  nouveau: ['M12 5v14M5 12h14'],
   discussions: ['M4 5h16v11H11l-4 4v-4H4z'],
   travail: ['M4 8h16v12H4z', 'M9 8V5h6v3', 'M4 13h16'],
-  suivi: ['M4 20V11M10 20V5M16 20v-7M3 20h18'],
   resumes: ['M3 18h18M6.5 18a5.5 5.5 0 0 1 11 0', 'M12 4v4M4.5 9.5l2 2M19.5 9.5l-2 2'],
   accueil: ['M3 10.5 12 3l9 7.5', 'M5 9.5V21h14V9.5'],
   memoire: ['M12 3a7 7 0 0 1 7 7c0 2.4-1.2 3.9-2.4 5.2-.9 1-1.6 1.8-1.6 3.3H9c0-1.5-.7-2.3-1.6-3.3C6.2 13.9 5 12.4 5 10a7 7 0 0 1 7-7Z', 'M9 21h6'],
@@ -66,19 +63,16 @@ const ICONES: Record<string, string[]> = {
   agenda: ['M5 5h14v16H5z', 'M5 10h14', 'M8 3v4M16 3v4', 'M8.5 14h.01M12 14h.01M15.5 14h.01M8.5 17.5h.01M12 17.5h.01'],
 }
 
-export type Tiroir = 'discussions' | 'travail' | 'suivi'
+export type Tiroir = 'discussions' | 'travail'
 type Page = Exclude<PageMenu, 'accueil' | 'chat'>
 
 const TRAVAIL: Array<{ nom: string; cible: Page }> = [
   { nom: 'Documents', cible: 'documents' },
   { nom: 'Agenda', cible: 'agenda' },
 ]
-const SUIVI: Array<{ nom: string; cible: Page }> = [
-  { nom: 'Actualités', cible: 'actualites' },
-  { nom: 'Mon PC', cible: 'monpc' },
-  { nom: 'Mémoire', cible: 'memoire' },
-  { nom: 'Résumés du matin', cible: 'resumes' },
-]
+// Le temps d'aller du bouton au menu sans qu'il se ferme, et de traverser la
+// barre sans qu'il s'ouvre.
+const SURVOL = { ouvrir: 90, fermer: 280 }
 
 function IconeActualiser() {
   return (
@@ -135,11 +129,17 @@ export default function Sidebar({
   majPrete = false,
   humeur = 'repos',
   modulesEteints = [],
-  chatVide = false,
   surListe,
 }: SidebarProps) {
   const zone = useRef<HTMLElement | null>(null)
   const [tiroir, setTiroir] = useState<Tiroir | null>(null)
+  const minuterie = useRef<number | undefined>(undefined)
+  const changer = (suite: Tiroir | null, delai = 0) => {
+    window.clearTimeout(minuterie.current)
+    if (delai) minuterie.current = window.setTimeout(() => setTiroir(suite), delai)
+    else setTiroir(suite)
+  }
+  useEffect(() => () => window.clearTimeout(minuterie.current), [])
 
   useEffect(() => {
     if (!tiroir) return
@@ -158,20 +158,14 @@ export default function Sidebar({
     }
   }, [tiroir])
 
-  const visibles = (liste: typeof TRAVAIL) => liste.filter((e) => !modulesEteints.includes(e.cible))
-  const travail = visibles(TRAVAIL)
-  // Lot 19-35 : l'entrée de la page reste visible sans résumé, tant que
-  // le module Agenda est allumé.
-  const suivi = SUIVI.filter((e) =>
-    e.cible === 'resumes'
-      ? !modulesEteints.includes('agenda')
-      : !modulesEteints.includes(e.cible))
-  const groupeActif = pageActive === 'accueil' ? null
-    : pageActive === 'chat' ? (chatVide ? null : 'discussions')
-    : TRAVAIL.some((e) => e.cible === pageActive) ? 'travail' : 'suivi'
+  // La page des résumés dépend du module Agenda.
+  const allume = (cible: Page) => !modulesEteints.includes(cible === 'resumes' ? 'agenda' : cible)
+  const travail = TRAVAIL.filter((e) => allume(e.cible))
+  const groupeActif: Tiroir | null = pageActive === 'chat' ? 'discussions'
+    : TRAVAIL.some((e) => e.cible === pageActive) ? 'travail' : null
 
   const fermerPuis = (action: () => void) => () => {
-    setTiroir(null)
+    changer(null)
     action()
   }
   const bouton = (nom: Tiroir, libelle: string, point = '') => {
@@ -184,7 +178,9 @@ export default function Sidebar({
         aria-label={nom === 'discussions' && attenteReponse ? 'Discussions, SAM attend ta réponse' : undefined}
         onClick={nom === 'discussions' && surListe
           ? fermerPuis(surListe)
-          : () => setTiroir(ouvert ? null : nom)}
+          // Le survol a déjà ouvert « Travail » : un clic de souris ne le
+          // referme pas. Au clavier (detail 0), la touche bascule.
+          : (e) => changer(ouvert && (nom === 'discussions' || e.detail === 0) ? null : nom)}
       >
         <Icone chemins={ICONES[nom] ?? []} />
         {libelle}
@@ -193,11 +189,11 @@ export default function Sidebar({
       </button>
     )
   }
-  const entree = ({ nom, cible }: { nom: string; cible: Page }) => (
+  const entree = ({ nom, cible }: { nom: string; cible: Page }, classe = '') => (
     <button
       key={cible}
       type="button"
-      className={`nav-item${pageActive === cible ? ' actif' : ''}`}
+      className={`${classe}nav-item${pageActive === cible && (!classe || !tiroir) ? ' actif' : ''}`}
       aria-label={
         cible === 'agenda' && retardAgenda > 0
           ? `Agenda, ${retardAgenda} en retard`
@@ -214,6 +210,7 @@ export default function Sidebar({
       {cible === 'agenda' && <PastilleAgenda nombre={retardAgenda} />}
     </button>
   )
+  const page = (nom: string, cible: Page) => allume(cible) && entree({ nom, cible }, 'barre-bouton ')
   const volet = (nom: Tiroir, titre: string, contenu: ReactNode) => (
     <section
       key={nom}
@@ -231,19 +228,9 @@ export default function Sidebar({
       ref={zone}
       onClickCapture={(e) => {
         // Le menu de SAM s'ouvre au même endroit que les tiroirs.
-        if ((e.target as Element).closest('.profil-declencheur')) setTiroir(null)
+        if ((e.target as Element).closest('.profil-declencheur')) changer(null)
       }}
     >
-      <button
-        type="button"
-        className={`barre-bouton${pageActive === 'chat' && chatVide && !tiroir ? ' actif' : ''}`}
-        aria-label="Nouvelle session"
-        title="Nouvelle discussion"
-        onClick={fermerPuis(surNouvelleSession)}
-      >
-        <Icone chemins={ICONES.nouveau ?? []} />
-        Nouveau
-      </button>
       <nav aria-label="Pages">
         <button
           type="button"
@@ -253,14 +240,26 @@ export default function Sidebar({
           <Icone chemins={ICONES.accueil ?? []} />
           Accueil
         </button>
+        {page('Résumé du matin', 'resumes')}
+        {page('Actualités', 'actualites')}
+        {page('Mon PC', 'monpc')}
         {bouton('discussions', 'Discussions')}
-        {travail.length > 0 && bouton('travail', 'Travail', retardAgenda > 0 ? 'du retard' : '')}
-        {bouton('suivi', 'Suivi',
-          resumeNouveau || nouveautesActu > 0 ? 'du nouveau' : '')}
-        {volet('travail', 'Mon travail', travail.map(entree))}
-        {volet('suivi', 'Suivi', suivi.map(entree))}
+        {travail.length > 0 && (
+          <div
+            className="barre-groupe"
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') changer('travail', SURVOL.ouvrir) }}
+            onPointerLeave={(e) => { if (e.pointerType === 'mouse') changer(tiroir === 'travail' ? null : tiroir, SURVOL.fermer) }}
+          >
+            {bouton('travail', 'Travail', retardAgenda > 0 ? 'du retard' : '')}
+            {volet('travail', 'Mon travail', travail.map((e) => entree(e)))}
+          </div>
+        )}
+        {page('Mémoire', 'memoire')}
       </nav>
-      {!surListe && volet('discussions', 'Tes discussions', (
+      {!surListe && volet('discussions', 'Tes discussions', <>
+        <button type="button" className="discussions-nouvelle" onClick={fermerPuis(surNouvelleSession)}>
+          Nouvelle discussion
+        </button>
         <ListeDiscussions
           sessions={vraiesDiscussions(sessions)}
           sessionActive={sessionActive}
@@ -268,7 +267,7 @@ export default function Sidebar({
           surSupprimer={(id) => fermerPuis(() => surDemanderSuppression(id))()}
           surRenommer={surRenommerSession}
         />
-      ))}
+      </>)}
       <AvatarMenu
         modeleActif={modeleActif}
         relance={relance}

@@ -95,15 +95,14 @@ describe('point 12 : menu de gauche 6 entrées', () => {
       .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
     expect(noms).toEqual([
       'Accueil',
-      'Discussions',
-      'Travail',
-      'Suivi',
-      'Documents',
-      'Agenda, 3 en retard',
+      'Résumé du matin',
       'Actualités, 150 nouveautés',
       'Mon PC',
+      'Discussions',
+      'Travail',
+      'Documents',
+      'Agenda, 3 en retard',
       'Mémoire',
-      'Résumés du matin',
     ])
     // Actualités : un point, aucun nombre visible, pas de 99+.
     expect(nav.querySelector('.nav-point-actu')).not.toBeNull()

@@ -143,7 +143,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     const retour = await screen.findByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     expect(retour.value).toBe('brouillon en cours')
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Nouvelle session' }).className).toContain('actif')
+    expect(screen.getByRole('button', { name: 'Discussions' }).className).toContain('actif')
   })
 
   it('une session et « + » ramènent au chat', async () => {
@@ -155,7 +155,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
 
     await ouvrirPage()
-    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     expect(app.NouvelleSession).toHaveBeenCalled()
     await screen.findByRole('textbox', { name: 'Message' })
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()

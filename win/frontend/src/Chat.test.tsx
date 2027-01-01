@@ -658,7 +658,7 @@ describe('accueil (lot 14f) : salutation, raccourcis, modes', () => {
 
   it('« Nouvelle session » (colonne gauche) et « Compacter » (Mémoire > Contexte) restent accessibles', async () => {
     await connecter()
-    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     expect(app.NouvelleSession).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole('button', { name: 'Mémoire' }))
     fireEvent.click(screen.getByRole('tab', { name: 'Contexte' }))
@@ -712,7 +712,7 @@ describe('sessions récentes', () => {
     emettre('texte_delta', { texte: 'conversation en cours' })
     expect(await screen.findByText('conversation en cours')).toBeTruthy()
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Nouvelle session' })[0]!)
+    fireEvent.click(screen.getAllByRole('button', { name: 'Nouvelle discussion' })[0]!)
     emettre('ok', { name: 'ok', id: 6, session: 's2', titre: '' })
 
     await waitFor(() => expect(screen.queryByText('conversation en cours')).toBeNull())
@@ -1891,7 +1891,7 @@ describe('correctifs revue (M3 surOK, m4 doc)', () => {
     // le panneau reste monté et se rafraîchit quand même.
     fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     emettre('ok', { session: 'sess_nouvelle', titre: '' })
 
     // Rouverte, la Mémoire montre les données fraîches.
@@ -2239,26 +2239,37 @@ describe('sidebar : icône actualiser', () => {
 describe('lot 19-31 : barre fine et tiroirs', () => {
   const tiroirs = () => [...document.querySelectorAll('.tiroir.ouvert')].map((t) => t.getAttribute('aria-label'))
 
-  it('un tiroir à la fois ; second clic, Échap, clic dehors ou choix le ferment', async () => {
+  it('un menu à la fois ; Échap, clic dehors ou choix le ferment', async () => {
     await connecter()
     const bouton = (nom: string) => screen.getByRole('button', { name: nom })
     expect(tiroirs()).toEqual([])
+    fireEvent.click(bouton('Discussions'))
+    expect(tiroirs()).toEqual(['Tes discussions'])
     fireEvent.click(bouton('Travail'))
     expect(tiroirs()).toEqual(['Mon travail'])
-    fireEvent.click(bouton('Suivi'))
-    expect(tiroirs()).toEqual(['Suivi'])
-    fireEvent.click(bouton('Suivi'))
-    expect(tiroirs()).toEqual([])
-    fireEvent.click(bouton('Discussions'))
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(tiroirs()).toEqual([])
     fireEvent.click(bouton('Discussions'))
     fireEvent.mouseDown(document.querySelector('main') as HTMLElement)
     expect(tiroirs()).toEqual([])
-    fireEvent.click(bouton('Suivi'))
+    fireEvent.click(bouton('Travail'))
     fireEvent.click(bouton('Mémoire'))
     expect(tiroirs()).toEqual([])
     expect(await screen.findByRole('dialog', { name: 'Mémoire' })).toBeTruthy()
+  })
+
+  it('« Travail » s’ouvre au survol, reste ouvert au clic, se ferme en partant', async () => {
+    await connecter()
+    const groupe = document.querySelector('.barre-groupe') as HTMLElement
+    const souris = (type: string, bouge: boolean) =>
+      fireEvent(groupe, Object.assign(new MouseEvent(type, { bubbles: bouge }), { pointerType: 'mouse' }))
+    souris('pointerover', true)
+    await waitFor(() => expect(tiroirs()).toEqual(['Mon travail']))
+    fireEvent.click(screen.getByRole('button', { name: 'Travail' }), { detail: 1 })
+    expect(tiroirs()).toEqual(['Mon travail'])
+    souris('pointerout', true)
+    expect(tiroirs()).toEqual(['Mon travail'])
+    await waitFor(() => expect(tiroirs()).toEqual([]))
   })
 
   it('un tiroir fermé est inerte', async () => {
@@ -2390,7 +2401,7 @@ describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
     fireEvent.mouseUp(window, { button: 3 })
     expect(document.querySelector('.page-accueil')).toBeTruthy()
 
-    clic('Nouvelle session') // choisi dans la barre : un nouveau départ
+    clic('Nouvelle discussion') // choisi dans la barre : un nouveau départ
     expect(screen.queryByRole('button', { name: /^Retour/ })).toBeNull()
   })
 
@@ -4297,9 +4308,8 @@ describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discussions' }))
     await waitFor(() => expect(titres()).toEqual(['RAID 5', 'Résumé du matin — 30/12/2026']))
     emettre('resume_pret', { session: 'r1', titre: 'Résumé', discret: true })
-    expect(await screen.findByRole('img', { name: 'du nouveau' })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /^Suivi/ }))
-    fireEvent.click(screen.getByRole('button', { name: /^Résumés du matin/ }))
+    expect(await screen.findByRole('img', { name: '1 nouveauté' })).toBeTruthy()
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Pages' })).getByRole('button', { name: /^Résumé du matin/ }))
     await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r1'))
     emettre('ok', {
       resume_page: {
@@ -5897,7 +5907,7 @@ describe('lot 14m-bis corrections v2', () => {
       raisonnements: { [CLE_Q1]: { texte: 'ancien raisonnement', duree: 2 } } })
     await screen.findByText('R1')
     expect(screen.getByRole('button', { name: /^Réflexion( · |$)/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Réflexion( · |$)/ })).toBeNull())
     // Même première question dans la nouvelle conversation : pas d'ancien texte.
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Q1' } })
@@ -6313,7 +6323,7 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent?.trim()),
-    ).toEqual(['Accueil', 'Discussions', 'Travail', 'Suivi', 'Documents', 'Agenda', 'Actualités', 'Mon PC', 'Mémoire', 'Résumés du matin'])
+    ).toEqual(['Accueil', 'Résumé du matin', 'Actualités', 'Mon PC', 'Discussions', 'Travail', 'Documents', 'Agenda', 'Mémoire'])
 
     // Documents : Documents / Suivi annuel / Tableur
     fireEvent.click(within(nav).getByRole('button', { name: 'Documents' }))

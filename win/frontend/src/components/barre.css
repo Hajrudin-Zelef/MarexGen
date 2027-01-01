@@ -44,6 +44,8 @@
   background: none;
   border: 0;
   border-radius: 14px;
+  line-height: 1.2;
+  text-align: center;
   cursor: pointer;
 }
 .colonne-gauche.barre .barre-bouton .nav-icone {
@@ -67,6 +69,7 @@
   outline-offset: -2px;
 }
 .barre .barre-point,
+.barre .barre-bouton .nav-point-actu,
 .barre .barre-bouton .nav-point-attente {
   position: absolute;
   top: 8px;
@@ -154,6 +157,21 @@
   border-right: 1px solid var(--mp-bord);
   box-shadow: 14px 0 30px -12px rgba(8, 16, 34, 0.35);
   visibility: hidden;
+}
+/* « Travail » : petit menu collé à son bouton, la souris y va tout droit. */
+.barre-groupe {
+  position: relative;
+}
+.barre .barre-groupe > .tiroir {
+  top: 0;
+  bottom: auto;
+  left: calc(100% + 10px);
+  width: 218px;
+  padding: 12px 10px;
+  background: var(--mp-carte);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--relief);
 }
 .barre .tiroir.ouvert {
   visibility: visible;

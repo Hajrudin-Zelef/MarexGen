@@ -1,0 +1,119 @@
+/* Lot 19-41 : l'habit de l'Accueil pour toutes les pages — cartes blanches
+   sans contour sur le fond teinté, pastilles à six côtés, boutons à coins
+   doux. La classe doublée passe devant les styles des pages, chargés après.
+   Le Tableur, le chat et les états colorés (choisi, erreur) n'y sont pas. */
+.mp-theme {
+  --hexagone: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+/* ── Fond uni dans les pages (le chat garde son réglage) ── */
+.mp-theme :is(.monpc-page, .actu-page, .panneau-plein, .doc-corps, .resumes-page) > .monpc-fond,
+.mp-theme .monpc-cadre .monpc-fond {
+  display: none;
+}
+
+/* ── Cartes ── */
+.mp-theme.mp-theme :is(.documents-carte, .documents-resultat, .suivi-carte, .contrats-carte, .doc-filtres,
+  .prix-table-zone, .prix-bloc, .signature-volet, .liste-detail-zone, .liste-miniature,
+  .cal-mois, .cal-heures, .cal-mini, .agenda-volet, .notes-editeur, .agenda-liste-ligne,
+  .monpc-carte, .monpc-plein, .monpc-bas-page, .monpc-outil,
+  .resumes-bloc, .resumes-anciens, .resumes-vide, .resumes-plus-anciens,
+  .fournisseur-carte, .documents-site, .modules-ligne, .alias-carte,
+  .actu-article, .actu-carte, .classeur-vide, .carte-raccourci):not(.doc-tableur *),
+.mp-theme.mp-theme :is(.cal-cote > section, .monpc-accordeon > details),
+.mp-theme.mp-theme .classeur :is(.classeur-groupe ul, .classeur-notes li),
+.mp-theme.mp-theme .panneau-plein .contenu-panneau > :is(form, ul > li) {
+  background: var(--mp-carte);
+  border-color: transparent;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.mp-theme.mp-theme :is(.monpc-rail, .parametres-nav) {
+  background: var(--mp-carte);
+  border-color: transparent;
+  border-radius: 14px;
+}
+.mp-theme.mp-theme .resumes-jour-bande:not(.actif, .sans-resume),
+.mp-theme.mp-theme .doc-garde {
+  border-color: transparent;
+}
+/* Ce qui se clique montre l'accent au survol, comme les tuiles de l'Accueil. */
+.mp-theme.mp-theme :is(.monpc-outil, .resumes-plus-anciens, .resumes-jour-bande, .actu-carte, .actu-article, .carte-raccourci, .doc-garde):not(.sans-resume):hover,
+.mp-theme.mp-theme .monpc-accordeon > details:hover,
+.mp-theme.mp-theme .panneau-plein .contenu-panneau > ul > li:hover {
+  border-color: var(--accent);
+}
+
+/* ── Titres des cartes ── */
+.mp-theme.mp-theme :is(.resumes-bloc h2, .prix-bloc h3, .classeur-groupe h3, .monpc-accordeon summary h3) {
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+/* ── Pastilles à six côtés ── */
+.mp-theme.mp-theme .monpc-ico {
+  width: 36px;
+  height: 40px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 0;
+  clip-path: var(--hexagone);
+}
+.mp-theme.mp-theme .monpc-rond-etat.monpc-n-vert {
+  background: #0e8f6c;
+}
+.mp-theme.mp-theme .monpc-ico.monpc-n-orange {
+  background: #b8610a;
+}
+.mp-theme.mp-theme .monpc-ico.monpc-n-rouge {
+  background: #b03a33;
+}
+.mp-theme.mp-theme .monpc-ico:is(.monpc-n-inconnu, .monpc-n-info) {
+  background: #5b6a7e;
+}
+.mp-theme.mp-theme .monpc-ico.monpc-rond-etat > span {
+  color: #fff;
+  background: none;
+}
+.mp-theme.mp-theme .carte-raccourci .monpc-ico {
+  width: 27px;
+  height: 30px;
+}
+.mp-theme.mp-theme .classeur-tuile {
+  width: 31px;
+  height: 34px;
+  color: #fff;
+  background: var(--teinte);
+  border-radius: 0;
+  clip-path: var(--hexagone);
+}
+.mp-theme.mp-theme .classeur-tuile.grande {
+  width: 46px;
+  height: 51px;
+}
+.mp-theme.mp-theme .doc-tuile {
+  height: 40px;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 0;
+  clip-path: var(--hexagone);
+}
+
+/* ── Boutons ── */
+.mp-theme.mp-theme :is(.monpc-b, .em-bouton, .documents-bouton, .classeur-bouton, .classeur-rayons button,
+  .cal-filtres button, .gardien-bouton, .reglages-action, .fournisseur-regler, .bouton-panneau,
+  .volet-boutons button, .panneau-entete button, .agenda-barre button, .agenda-action-auto,
+  .actu-actualiser, .actu-reglages, .actu-actions button, .actu-pastille, .actu-onglet,
+  .bouton-choisir-modele, .parametres-segments button, .parametres-bascule, .parametres-champ > button,
+  .moteur-actions button, .resumes-bouton, .resumes-refaire, .liste-affichage, .parametres-nav-item):not(.doc-tableur *) {
+  border-radius: 10px;
+}
+.mp-theme.mp-theme .monpc-b:not(.monpc-fort) {
+  background: var(--mp-carte);
+  border: 1px solid var(--mp-bord);
+}
+.mp-theme.mp-theme .monpc-b:not(.monpc-fort):hover:not(:disabled) {
+  border-color: var(--accent);
+  box-shadow: none;
+}
