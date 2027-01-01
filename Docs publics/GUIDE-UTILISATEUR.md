@@ -304,8 +304,8 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
   l'ajout à la main (date + texte) et la suppression (✕ puis Confirmer).
 - **Actualités** : menu de gauche → **Actualités** (juste sous Agenda,
   simple point si nouveautés) : une page pleine place du chat, le
-  chat reste conservé derrière (retour par Accueil, une session ou « + » ;
-  petit point sur Accueil si SAM attend ta réponse). Les nouvelles
+  chat reste conservé derrière (retour par Discussions, une session ou
+  « Nouveau » ; petit point sur Discussions si SAM attend ta réponse). Les nouvelles
   arrivent toutes seules
   (57 sources : Tech, IA, Sécurité, Sciences, Sport, Côte d'Ivoire et
   Afrique, Monde et économie, Énergies, Copieurs), relevées au
@@ -558,9 +558,15 @@ Paramètres › Recherche web › Cache des recherches : les réponses de recher
 Quand SAM a une suite utile à proposer (approfondir, choisir, faire l'action suivante), sa réponse finit par une question courte et 2 ou 3 boutons arrondis sous la dernière réponse, au-dessus de Copier / Relancer. Un clic envoie le texte du bouton comme un message — sans toucher à ce que tu as commencé à taper dans la barre ni aux fichiers joints. Les boutons disparaissent dès qu'un message part, n'apparaissent pas pendant un tour, une demande d'autorisation, « continuer ou non » ou la saisie du mot de passe Godmode, et ne reviennent pas après un arrêt. Ils réapparaissent au rechargement d'une session dont la dernière réponse en a. Paramètres › Agent › « Proposer des réponses en un clic » (activé par défaut) : désactivé, la consigne n'est plus envoyée et aucun bouton ne s'affiche.
 
 
-## Accueil, fond avec halo (lot 14f)
+## Accueil, la page de départ (lot 19-37)
 
-Session vide : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), puis **4 cartes de raccourcis** en grille 2×2 (une colonne sous 520 px ; en compact, titre seul) — **Chercher dans mes documents** (Trouver une réponse dans le corpus), **Comparer des produits** (Prix, caractéristiques, photos), **État de mon PC** (Disque, mémoire, services), **Naviguer vers…** (Ouvrir une page avec le navigateur) — un clic place le texte dans la barre avec le curseur, sans envoyer. **Chat | Agent** est sur la ligne de l'indicateur au-dessus de la barre (voir Barre de saisie). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, **Mémoire > Contexte** (et /compact) ; les commandes / restent partout.
+MarexGen s'ouvre sur **Accueil** : Bonjour et la date, **Demander à SAM**, **Reprendre** la dernière discussion (et ce que fait SAM : il y travaille, il attend ta réponse), **Ta journée**, **À savoir** (état du PC, résumé du matin, actualités, classeur), **Créer** (devis, fiche d'intervention, rapport, tableur) et **Derniers documents**. Un bloc sans rien à dire ne s'affiche pas. Aller sur Accueil ne ferme jamais la discussion en cours.
+
+**Tes discussions** : la liste est à côté du chat, avec une recherche. Tire son bord droit pour changer la largeur (double-clic : largeur de départ). Le bouton près du titre la replie, **Discussions** dans la barre la rouvre. Dans une petite fenêtre, ou quand la colonne de réglages est ouverte, elle s'ouvre par-dessus en cliquant sur **Discussions**.
+
+## Nouveau, fond avec halo (lot 14f)
+
+Page **Nouveau** : au centre, « Bonjour, {prénom} » (ou « Bonsoir » selon l'heure locale ; prénom réglable dans Paramètres › Apparence, 30 caractères max, vide = « Bonjour » seul), puis **4 cartes de raccourcis** en grille 2×2 (une colonne sous 520 px ; en compact, titre seul) — **Chercher dans mes documents** (Trouver une réponse dans le corpus), **Comparer des produits** (Prix, caractéristiques, photos), **État de mon PC** (Disque, mémoire, services), **Naviguer vers…** (Ouvrir une page avec le navigateur) — un clic place le texte dans la barre avec le curseur, sans envoyer. **Chat | Agent** est sur la ligne de l'indicateur au-dessus de la barre (voir Barre de saisie). Au premier message, la barre descend en bas de la fenêtre (transition 200 ms, coupée si tu as demandé moins d'animations) et le halo devient discret. « Nouvelle session » reste dans la colonne de gauche (et /nouvelle) ; pour compacter le contexte, **Mémoire > Contexte** (et /compact) ; les commandes / restent partout.
 
 **Fond avec halo** : dégradé radial fixe teinté par la palette choisie (aucune image, aucun flou), discret en conversation. Paramètres › Apparence › « Fond avec halo » (activé par défaut : désactivé = fond uni). Le texte, secondaire compris, garde un contraste d'au moins 4,5:1 sur le halo au point le plus fort, pour les 7 palettes, en clair comme en sombre.
 

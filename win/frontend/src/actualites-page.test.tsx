@@ -1,6 +1,6 @@
 // Lot 17-bis : « Actualités » est une page pleine place du chat (pas un
 // panneau) — chat monté caché et inerte derrière, retour par la barre
-// latérale seulement, point sur « Accueil » si SAM attend, onglet et
+// latérale seulement, point sur « Discussions » si SAM attend, onglet et
 // position retrouvés, autres panneaux inchangés.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -94,6 +94,7 @@ afterEach(() => {
 async function ouvrirChat(): Promise<void> {
   render(<Chat surDeconnexion={vi.fn()} />)
   await screen.findByText('Discussions')
+  fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
   await screen.findByRole('textbox', { name: 'Message' })
 }
@@ -137,11 +138,12 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
 
     await ouvrirPage()
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' }))
 
     const retour = await screen.findByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     expect(retour.value).toBe('brouillon en cours')
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Accueil' }).className).toContain('actif')
+    expect(screen.getByRole('button', { name: 'Nouvelle session' }).className).toContain('actif')
   })
 
   it('une session et « + » ramènent au chat', async () => {
@@ -159,7 +161,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
   })
 
-  it('SAM attend une autorisation : point sur « Accueil », rien dans la page', async () => {
+  it('SAM attend une autorisation : point sur « Discussions », rien dans la page', async () => {
     await ouvrirChat()
     await ouvrirPage()
 
@@ -170,13 +172,13 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
       mode: 'agent',
     })
 
-    const accueil = await screen.findByRole('button', { name: 'Accueil — SAM attend ta réponse' })
-    expect(accueil.querySelector('.nav-point-attente')).toBeTruthy()
+    const discussions = await screen.findByRole('button', { name: 'Discussions, SAM attend ta réponse' })
+    expect(discussions.querySelector('.nav-point-attente')).toBeTruthy()
     // Rien dans la page : le volet reste derrière, invisible.
     expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull()
     expect(document.querySelector('.page-actualites')?.textContent).not.toContain('sortie.txt')
 
-    fireEvent.click(accueil)
+    fireEvent.click(discussions)
     await screen.findByRole('dialog', { name: 'Confirmation d’écriture' })
   })
 
@@ -196,6 +198,8 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
       expect(document.querySelector('.chat-contenu')?.textContent).toContain('et sa suite'))
 
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+    expect(screen.getByText('SAM y travaille')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Reprendre' }))
     await screen.findByText(/Réponse en cours et sa suite/)
   })
 
@@ -209,6 +213,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     zone.scrollTop = 321
 
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' }))
     await screen.findByRole('textbox', { name: 'Message' })
     await ouvrirPage()
 
@@ -232,7 +237,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mémoire' })).toBeNull())
-    expect(screen.getByRole('button', { name: 'Accueil' }).className).toContain('actif')
+    expect(screen.getByRole('button', { name: 'Nouvelle session' }).className).toContain('actif')
   })
 
   it('bouton réglages : Paramètres > Actualités, fermeture = retour au chat', async () => {

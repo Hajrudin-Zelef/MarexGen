@@ -1,4 +1,4 @@
-/* Lot 19-31 : barre fine foncée, tiroirs à côté, et « Ta journée ».
+/* Lot 19-31 : barre fine foncée, tiroirs à côté.
    La couleur foncée vient de l'accent : elle suit la palette choisie. */
 .mp-theme {
   --nav-fond: color-mix(in srgb, var(--accent) 34%, #0a1226);
@@ -78,9 +78,9 @@
   border-radius: 50%;
 }
 
-/* Robot en haut : son visage et ce qu'il fait ; le clic ouvre le menu. */
+/* Robot en bas, petit : son visage et ce qu'il fait ; le clic ouvre le menu. */
 .colonne-gauche.barre .profil-pied {
-  margin: 0 0 6px;
+  margin: auto 0 0;
   padding: 0;
   border: 0;
 }
@@ -105,6 +105,7 @@
   overflow-wrap: anywhere;
 }
 .barre .avatar-robot {
+  width: 42px;
   margin: 0;
 }
 .barre .avatar-cadre .pastille {
@@ -115,7 +116,7 @@
 }
 .barre .profil-pied.ouvert .profil-panneau {
   position: absolute;
-  top: 0;
+  bottom: 8px;
   left: calc(100% + 8px);
   display: block;
   width: 262px;
@@ -177,7 +178,7 @@
 .barre .tiroir .liste-sessions {
   flex: 1;
 }
-.barre .liste-jour {
+.liste-jour {
   flex: none;
   margin: 12px 8px 3px;
   font-size: 12.5px;
@@ -185,11 +186,11 @@
   color: var(--mp-texte2);
   list-style: none;
 }
-.barre .liste-jour:first-child {
+.liste-jour:first-child {
   margin-top: 0;
 }
 
-/* Accueil : raccourcis en pastilles, puis la journée sous la saisie. */
+/* Page Nouveau : raccourcis en pastilles. */
 .mp-theme .accueil-hero {
   gap: 14px;
 }
@@ -216,112 +217,20 @@
 }
 .mp-theme .accueil-hero .carte-raccourci .carte-titre {
   align-self: center;
+  margin: 0;
   font-size: 14px;
+  line-height: 1.25;
 }
 .mp-theme .accueil-hero .carte-raccourci .carte-detail {
   display: none;
 }
-.chat-contenu.accueil-vide > .barre-zone:has(+ .accueil-journee) {
-  margin-bottom: 0;
-}
-.accueil-journee {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-  gap: 14px 26px;
-  width: 100%;
-  max-width: 816px;
-  margin: 10px auto auto;
-  padding: 0 28px 26px;
-}
-.accueil-journee h2 {
-  margin: 0 0 6px;
-  font-size: 16px;
-  font-weight: 700;
-}
-.accueil-journee button {
-  width: 100%;
-  font: inherit;
-  text-align: left;
-  color: var(--mp-texte);
-  background: none;
-  border: 0;
-  border-radius: 12px;
-  cursor: pointer;
-}
-.accueil-journee button:hover {
-  background: var(--mp-piste);
-}
-.accueil-journee button:focus-visible {
-  outline: 2px solid var(--accent);
-}
-.journee-liste {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.journee-liste li + li {
-  border-top: 1px solid var(--mp-trait);
-}
-.journee-liste button {
-  display: flex;
-  gap: 14px;
-  padding: 9px 8px;
-}
-.journee-heure {
-  flex: none;
-  min-width: 74px;
-  font-weight: 700;
-  color: var(--mp-vert-texte);
-}
-.journee-heure.retard {
-  color: var(--mp-rouge);
-}
-.journee-titre {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.accueil-journee .journee-vide {
-  padding: 9px 8px;
-  color: var(--mp-texte2);
-}
-.savoir-liste {
-  display: grid;
-  gap: 8px;
-}
-.accueil-journee .savoir-liste button {
-  padding: 10px 14px;
-  background: var(--mp-carte);
-}
-.accueil-journee .savoir-liste button:hover {
-  background: var(--mp-pill-vert);
-}
-.savoir-liste button > * {
-  display: block;
-}
-.savoir-liste span {
-  overflow: hidden;
-  font-size: 13px;
-  color: var(--mp-texte2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.accueil-journee .savoir-liste .fort,
-.accueil-journee .savoir-liste .fort:hover {
-  color: #fff;
-  background: var(--nav-fond);
-}
-.savoir-liste .fort span {
-  color: rgba(255, 255, 255, 0.82);
-}
-
 @media (max-height: 640px) {
   .colonne-gauche.barre .barre-bouton {
     min-height: 50px;
     padding: 4px 2px;
   }
   .barre .avatar-robot {
-    width: 46px;
+    width: 34px;
   }
 }
 @media (max-width: 760px) {

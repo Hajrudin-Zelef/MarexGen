@@ -79,6 +79,7 @@ afterEach(() => {
 async function ouvrirChat(): Promise<void> {
   render(<Chat surDeconnexion={vi.fn()} />)
   await screen.findByText('Discussions')
+  fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
 }
 
@@ -274,6 +275,7 @@ describe('lot 19-35 : page dans Chat, plus récent ouvert seul, Refaire reste', 
       { id: 'r-jour', titre: `Résumé du matin — ${aujourdhui}`, 'modifié': new Date().toISOString(), resume: true },
     ])
     await ouvrirChat()
+    fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
     const carte = await screen.findByRole('button', { name: /Ton résumé du matin/ })
     fireEvent.click(carte)
     await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r-jour'))

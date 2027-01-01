@@ -3,12 +3,13 @@
 // colonne et sa version repliée. Tiroirs fermés : dans la page mais inertes.
 // Présentationnel : la liste et les actions viennent de Chat.tsx.
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import type { SessionInfo } from '../wails'
 import type { Panneau } from '../Chat'
 import type { PageMenu } from '../navigation'
 import type { HumeurRobot } from '../etat-robot'
 import AvatarMenu from './AvatarMenu'
+import { ListeDiscussions, vraiesDiscussions } from './Discussions'
 
 interface SidebarProps {
   sessions: SessionInfo[]
@@ -29,9 +30,12 @@ interface SidebarProps {
   retardAgenda?: number // point 12 : nombre de rappels échus
   humeur?: HumeurRobot
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
-  attenteReponse?: boolean // lot 17-bis : point sur « Accueil » (page pleine ouverte, SAM attend)
+  attenteReponse?: boolean // point sur « Discussions » (page pleine ouverte, SAM attend)
   modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
-  tiroirDemande?: { nom: Tiroir; n: number } | null // ouvert depuis l'accueil
+  chatVide?: boolean // page Nouveau : aucune discussion commencée
+  // Lot 19-37 : la liste a sa colonne à côté du chat ; sans cette action, la
+  // place manque et « Discussions » ouvre le tiroir.
+  surListe?: () => void
 }
 
 // Icônes SVG inline 16 px, trait fin, currentColor (lot 11c).
@@ -63,7 +67,7 @@ const ICONES: Record<string, string[]> = {
 }
 
 export type Tiroir = 'discussions' | 'travail' | 'suivi'
-type Page = Exclude<PageMenu, 'accueil'>
+type Page = Exclude<PageMenu, 'accueil' | 'chat'>
 
 const TRAVAIL: Array<{ nom: string; cible: Page }> = [
   { nom: 'Documents', cible: 'documents' },
@@ -75,87 +79,6 @@ const SUIVI: Array<{ nom: string; cible: Page }> = [
   { nom: 'Mémoire', cible: 'memoire' },
   { nom: 'Résumés du matin', cible: 'resumes' },
 ]
-
-// Intercalaires de la liste, déjà triée de la plus récente à la plus ancienne.
-export function groupeDe(modifie: string, maintenant = new Date()): string {
-  const date = new Date(modifie)
-  if (Number.isNaN(date.getTime())) return 'Plus ancien'
-  const minuit = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-  const jours = Math.round((minuit(maintenant) - minuit(date)) / 86_400_000)
-  if (jours <= 0) return 'Aujourd’hui'
-  if (jours === 1) return 'Hier'
-  return jours < 7 ? 'Cette semaine' : 'Plus ancien'
-}
-
-function SessionItem({
-  session,
-  actif,
-  surOuvrir,
-  surSupprimer,
-  surRenommer,
-}: {
-  session: SessionInfo
-  actif: boolean
-  surOuvrir: (id: string) => void
-  surSupprimer: (id: string) => void
-  surRenommer: (id: string, titre: string) => void
-}) {
-  const [edition, setEdition] = useState(false)
-  const [brouillon, setBrouillon] = useState(session.titre)
-
-  function valider() {
-    setEdition(false)
-    const titre = brouillon.trim()
-    if (titre && titre !== session.titre) surRenommer(session.id, titre)
-  }
-
-  function auClavier(evenement: KeyboardEvent<HTMLInputElement>) {
-    if (evenement.key === 'Enter') valider()
-    if (evenement.key === 'Escape') setEdition(false)
-  }
-
-  if (edition) {
-    return (
-      <li className="session-item">
-        <input
-          value={brouillon}
-          autoFocus
-          onChange={(e) => setBrouillon(e.target.value)}
-          onKeyDown={auClavier}
-          onBlur={valider}
-          aria-label="Nouveau titre"
-        />
-      </li>
-    )
-  }
-  const titre = session.titre || 'Nouvelle session'
-  return (
-    <li
-      className={`session-item${actif ? ' actif' : ''}`}
-      aria-current={actif ? 'true' : undefined}
-    >
-      <button type="button" className="session-titre" onClick={() => surOuvrir(session.id)}>
-        {titre}
-      </button>
-      <button
-        type="button"
-        className="bouton-session"
-        aria-label={`Renommer ${titre}`}
-        onClick={() => setEdition(true)}
-      >
-        ✎
-      </button>
-      <button
-        type="button"
-        className="bouton-session"
-        aria-label={`Supprimer ${titre}`}
-        onClick={() => surSupprimer(session.id)}
-      >
-        ✕
-      </button>
-    </li>
-  )
-}
 
 function IconeActualiser() {
   return (
@@ -212,15 +135,11 @@ export default function Sidebar({
   majPrete = false,
   humeur = 'repos',
   modulesEteints = [],
-  tiroirDemande = null,
+  chatVide = false,
+  surListe,
 }: SidebarProps) {
   const zone = useRef<HTMLElement | null>(null)
   const [tiroir, setTiroir] = useState<Tiroir | null>(null)
-  const [demandeVue, setDemandeVue] = useState(0)
-  if (tiroirDemande && tiroirDemande.n !== demandeVue) {
-    setDemandeVue(tiroirDemande.n)
-    setTiroir(tiroirDemande.nom)
-  }
 
   useEffect(() => {
     if (!tiroir) return
@@ -239,8 +158,6 @@ export default function Sidebar({
     }
   }, [tiroir])
 
-  // Lot 19-29 : un résumé où la personne a répondu reste une discussion.
-  const discussions = sessions.filter((s) => !s.resume || s.discute)
   const visibles = (liste: typeof TRAVAIL) => liste.filter((e) => !modulesEteints.includes(e.cible))
   const travail = visibles(TRAVAIL)
   // Lot 19-35 : l'entrée de la page reste visible sans résumé, tant que
@@ -250,6 +167,7 @@ export default function Sidebar({
       ? !modulesEteints.includes('agenda')
       : !modulesEteints.includes(e.cible))
   const groupeActif = pageActive === 'accueil' ? null
+    : pageActive === 'chat' ? (chatVide ? null : 'discussions')
     : TRAVAIL.some((e) => e.cible === pageActive) ? 'travail' : 'suivi'
 
   const fermerPuis = (action: () => void) => () => {
@@ -262,12 +180,16 @@ export default function Sidebar({
       <button
         type="button"
         className={`barre-bouton${ouvert || (!tiroir && groupeActif === nom) ? ' actif' : ''}`}
-        aria-expanded={ouvert}
-        onClick={() => setTiroir(ouvert ? null : nom)}
+        aria-expanded={nom === 'discussions' && surListe ? undefined : ouvert}
+        aria-label={nom === 'discussions' && attenteReponse ? 'Discussions, SAM attend ta réponse' : undefined}
+        onClick={nom === 'discussions' && surListe
+          ? fermerPuis(surListe)
+          : () => setTiroir(ouvert ? null : nom)}
       >
         <Icone chemins={ICONES[nom] ?? []} />
         {libelle}
         {point && <span className="barre-point" role="img" aria-label={point} />}
+        {nom === 'discussions' && attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
       </button>
     )
   }
@@ -303,34 +225,6 @@ export default function Sidebar({
       {contenu}
     </section>
   )
-  const liste = (elements: SessionInfo[], vide: string, parJour: boolean) => {
-    if (elements.length === 0) return <p className="liste-sessions-vide">{vide}</p>
-    let jour = ''
-    return (
-      <ul className="liste-sessions">
-        {elements.flatMap((session) => {
-          const groupe = parJour ? groupeDe(session['modifié']) : ''
-          const lignes: ReactNode[] = []
-          if (groupe !== jour) {
-            jour = groupe
-            lignes.push(<li key={`jour-${groupe}`} className="liste-jour">{groupe}</li>)
-          }
-          lignes.push(
-            <SessionItem
-              key={session.id}
-              session={session}
-              actif={session.id === sessionActive}
-              surOuvrir={(id) => fermerPuis(() => surOuvrirSession(id))()}
-              surSupprimer={(id) => fermerPuis(() => surDemanderSuppression(id))()}
-              surRenommer={surRenommerSession}
-            />,
-          )
-          return lignes
-        })}
-      </ul>
-    )
-  }
-
   return (
     <aside
       className="colonne-gauche barre"
@@ -340,6 +234,41 @@ export default function Sidebar({
         if ((e.target as Element).closest('.profil-declencheur')) setTiroir(null)
       }}
     >
+      <button
+        type="button"
+        className={`barre-bouton${pageActive === 'chat' && chatVide && !tiroir ? ' actif' : ''}`}
+        aria-label="Nouvelle session"
+        title="Nouvelle discussion"
+        onClick={fermerPuis(surNouvelleSession)}
+      >
+        <Icone chemins={ICONES.nouveau ?? []} />
+        Nouveau
+      </button>
+      <nav aria-label="Pages">
+        <button
+          type="button"
+          className={`barre-bouton nav-item${pageActive === 'accueil' && !tiroir ? ' actif' : ''}`}
+          onClick={fermerPuis(() => surPage('accueil'))}
+        >
+          <Icone chemins={ICONES.accueil ?? []} />
+          Accueil
+        </button>
+        {bouton('discussions', 'Discussions')}
+        {travail.length > 0 && bouton('travail', 'Travail', retardAgenda > 0 ? 'du retard' : '')}
+        {bouton('suivi', 'Suivi',
+          resumeNouveau || nouveautesActu > 0 ? 'du nouveau' : '')}
+        {volet('travail', 'Mon travail', travail.map(entree))}
+        {volet('suivi', 'Suivi', suivi.map(entree))}
+      </nav>
+      {!surListe && volet('discussions', 'Tes discussions', (
+        <ListeDiscussions
+          sessions={vraiesDiscussions(sessions)}
+          sessionActive={sessionActive}
+          surOuvrir={(id) => fermerPuis(() => surOuvrirSession(id))()}
+          surSupprimer={(id) => fermerPuis(() => surDemanderSuppression(id))()}
+          surRenommer={surRenommerSession}
+        />
+      ))}
       <AvatarMenu
         modeleActif={modeleActif}
         relance={relance}
@@ -358,35 +287,6 @@ export default function Sidebar({
           <IconeActualiser />
         </button>
       </AvatarMenu>
-      <button
-        type="button"
-        className="barre-bouton"
-        aria-label="Nouvelle session"
-        title="Nouvelle discussion"
-        onClick={fermerPuis(surNouvelleSession)}
-      >
-        <Icone chemins={ICONES.nouveau ?? []} />
-        Nouveau
-      </button>
-      <nav aria-label="Pages">
-        <button
-          type="button"
-          className={`barre-bouton nav-item${pageActive === 'accueil' && !tiroir ? ' actif' : ''}`}
-          aria-label={attenteReponse ? 'Accueil — SAM attend ta réponse' : undefined}
-          onClick={fermerPuis(() => surPage('accueil'))}
-        >
-          <Icone chemins={ICONES.accueil ?? []} />
-          Accueil
-          {attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
-        </button>
-        {bouton('discussions', 'Discussions')}
-        {travail.length > 0 && bouton('travail', 'Travail', retardAgenda > 0 ? 'du retard' : '')}
-        {bouton('suivi', 'Suivi',
-          resumeNouveau || nouveautesActu > 0 ? 'du nouveau' : '')}
-        {volet('travail', 'Mon travail', travail.map(entree))}
-        {volet('suivi', 'Suivi', suivi.map(entree))}
-      </nav>
-      {volet('discussions', 'Tes discussions', liste(discussions, 'Aucune discussion.', true))}
     </aside>
   )
 }

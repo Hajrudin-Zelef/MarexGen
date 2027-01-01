@@ -15,6 +15,7 @@ import type { Rappel } from './rappels'
 
 export type PageMenu =
   | 'accueil'
+  | 'chat' // lot 19-37 : la discussion ; « accueil » est la page vitrine
   | 'documents'
   | 'agenda'
   | 'actualites'

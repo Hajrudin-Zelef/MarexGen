@@ -240,6 +240,7 @@ async function connecter(): Promise<void> {
   fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
   fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
   await screen.findByText('Discussions')
+  fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
   // leur enregistrement, sinon le premier emettre() du test peut courir avant
   // que l'effet n'ait flushé (flocon observé au hasard selon la machine).
@@ -953,6 +954,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
     await screen.findByText('Discussions')
+  fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
 
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-palette')).toBe('violet')
@@ -2274,7 +2276,7 @@ describe('lot 19-31 : barre fine et tiroirs', () => {
       id, titre: `Rdv ${id}`, debut: `${jour}T${heure}`, occurrence: '', statut: 'a_venir',
       journee_entiere: false, en_retard: false, client: '', ...plus,
     })
-    vi.mocked(app.AgendaOutil).mockResolvedValueOnce({
+    vi.mocked(app.AgendaOutil).mockResolvedValue({
       occurrences: [
         rdv('b', '15:00'), rdv('a', '09:30'), rdv('f', '10:00', { statut: 'fait' }),
         rdv('x', '10:00', { statut: 'annule' }), rdv('r', '08:00', { en_retard: true }),
@@ -2282,9 +2284,121 @@ describe('lot 19-31 : barre fine et tiroirs', () => {
       ],
     })
     await connecter()
+    fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
     const bloc = await screen.findByRole('region', { name: 'Ta journée' })
     await waitFor(() => expect(within(bloc).getAllByRole('listitem').map((li) => li.textContent))
       .toEqual(['En retardRdv r', '09:30Rdv a', '15:00Rdv b']))
+  })
+})
+
+describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
+  const LARGEUR = window.innerWidth
+  const clic = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
+  const avecSessions = () => vi.mocked(app.ListerSessions).mockResolvedValue([
+    { id: 's1', titre: 'Réseau agence', 'modifié': new Date().toISOString() },
+    { id: 's2', titre: 'Devis onduleur', 'modifié': '2026-01-02T09:00:00Z' },
+  ])
+  beforeEach(() => {
+    localStorage.removeItem('marexgen:discussions-repliees')
+    localStorage.removeItem('marexgen:discussions-largeur')
+  })
+  afterEach(() => {
+    window.innerWidth = LARGEUR
+  })
+
+  it('l’appli s’ouvre sur l’Accueil ; Reprendre ouvre la dernière discussion', async () => {
+    avecSessions()
+    vi.mocked(app.Authentifier).mockResolvedValue({ nom: 'auth_ok' })
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
+    clic('Se connecter')
+    const reprise = await screen.findByRole('region', { name: 'Dernière discussion' })
+    expect(reprise.textContent).toContain('Réseau agence')
+    expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
+    clic('Reprendre')
+    expect(app.OuvrirSession).toHaveBeenCalledWith('s1')
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy()
+  })
+
+  it('l’Accueil ne ferme pas la discussion et dit ce que fait SAM', async () => {
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Je commence' })
+    clic('Accueil')
+    expect(screen.getByText('SAM y travaille')).toBeTruthy()
+    vi.mocked(app.OuvrirSession).mockClear()
+    vi.mocked(app.NouvelleSession).mockClear()
+    clic('Reprendre')
+    expect(await screen.findByText('Je commence')).toBeTruthy()
+    expect(app.OuvrirSession).not.toHaveBeenCalled()
+    expect(app.NouvelleSession).not.toHaveBeenCalled()
+  })
+
+  it('un avis se voit sur l’Accueil ou dans le chat, jamais deux fois', async () => {
+    await connecter()
+    act(() => ecouteurs.get('rappels:du')?.({
+      rappels: [{ id: 'd1', quand: '2026-12-22T15:00:00+00:00', texte: 'Appeler exemple' }],
+    }))
+    expect(screen.getAllByText('Appeler exemple')).toHaveLength(1)
+    clic('Accueil')
+    expect(screen.getAllByText('Appeler exemple')).toHaveLength(1)
+    expect(document.querySelector('.page-accueil')?.textContent).toContain('Appeler exemple')
+  })
+
+  it('Créer ouvre Documents', async () => {
+    vi.mocked(app.DocumentsOutil).mockResolvedValue({ erreur: 'indisponible' })
+    await connecter()
+    clic('Accueil')
+    clic('Devis')
+    expect(screen.getByRole('button', { name: 'Documents' }).className).toContain('actif')
+    await waitFor(() => expect(app.DocumentsOutil).toHaveBeenCalledWith('formulaire', { type: 'devis' }))
+  })
+
+  it('fenêtre large : liste à côté du chat, recherche, largeur, repli gardé', async () => {
+    window.innerWidth = 1400
+    avecSessions()
+    await connecter()
+    const colonne = screen.getByRole('complementary', { name: 'Tes discussions' })
+    await within(colonne).findByRole('button', { name: 'Réseau agence' })
+    fireEvent.change(within(colonne).getByLabelText('Chercher une discussion'), { target: { value: 'RESEAU' } })
+    expect(within(colonne).queryByRole('button', { name: 'Devis onduleur' })).toBeNull()
+    expect(within(colonne).getByRole('button', { name: 'Réseau agence' })).toBeTruthy()
+
+    const poignee = within(colonne).getByRole('separator', { name: 'Largeur de la liste' })
+    fireEvent.mouseDown(poignee, { button: 0, clientX: 300 })
+    fireEvent.mouseMove(window, { clientX: 900 })
+    fireEvent.mouseUp(window)
+    expect(poignee.getAttribute('aria-valuenow')).toBe('420')
+    fireEvent.doubleClick(poignee)
+    expect(poignee.getAttribute('aria-valuenow')).toBe('260')
+
+    clic('Replier la liste')
+    expect(screen.queryByRole('complementary', { name: 'Tes discussions' })).toBeNull()
+    expect(localStorage.getItem('marexgen:discussions-repliees')).toBe('1')
+    clic('Discussions')
+    expect(screen.getByRole('complementary', { name: 'Tes discussions' })).toBeTruthy()
+
+    clic('Accueil')
+    expect(screen.queryByRole('complementary', { name: 'Tes discussions' })).toBeNull()
+    clic('Discussions')
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy()
+    expect(screen.getByRole('complementary', { name: 'Tes discussions' })).toBeTruthy()
+
+    window.innerWidth = 1000
+    fireEvent(window, new Event('resize'))
+    expect(screen.queryByRole('complementary', { name: 'Tes discussions' })).toBeNull()
+    clic('Discussions')
+    expect(document.querySelector('.tiroir.ouvert')?.getAttribute('aria-label')).toBe('Tes discussions')
+  })
+
+  it('supprimer depuis l’Accueil : la question se voit', async () => {
+    avecSessions()
+    await connecter()
+    clic('Accueil')
+    clic('Discussions')
+    fireEvent.click(await screen.findByRole('button', { name: 'Supprimer Devis onduleur' }))
+    expect(app.CompterMemos).toHaveBeenCalledWith('s2')
+    expect(document.querySelector('.page-accueil')).toBeNull()
   })
 })
 
@@ -2769,6 +2883,7 @@ describe('lot 10 : glisser-déposer, fichiers joints et presse-papiers', () => {
     fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
     await screen.findByText('Discussions')
+  fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
     await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
     expect(app.DecrireFichiers).not.toHaveBeenCalled()
   })
@@ -6277,6 +6392,7 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
       expect(screen.getByRole('button', { name: 'Mon PC' }).className).toContain('actif'),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
+    fireEvent.click(screen.getByRole('button', { name: /^(Demander à SAM|Reprendre)$/ }))
 
     // Proposition de document SAM dans le chat → Documents
     emettre('tour_debut')

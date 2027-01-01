@@ -68,8 +68,9 @@ function lireEffets(brut: unknown): EffetAutorisation[] {
     }]
   })
 }
-import Sidebar, { type Tiroir } from './components/Sidebar'
-import AccueilJournee from './components/AccueilJournee'
+import Sidebar from './components/Sidebar'
+import PageAccueil, { ACCUEIL_VIDE, type DiscussionAReprendre } from './components/PageAccueil'
+import ColonneDiscussions, { groupeDe, LISTE_LARGEUR, vraiesDiscussions } from './components/Discussions'
 import ResumesMatin from './components/panneaux/ResumesMatin'
 import PanneauOnglets from './components/PanneauOnglets'
 import {
@@ -135,9 +136,10 @@ import { useEffetsMonPC, useEntree } from './components/panneaux/monpc-effets'
 import './chat.css'
 import './menus.css'
 
-export type Panneau = 'memoire' | 'contexte' | 'agenda' | 'taches' | 'corpus' | 'rappels' | 'notes' | 'actualites' | 'monpc' | 'resumes' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
+export type Panneau = 'vitrine' | 'memoire' | 'contexte' | 'agenda' | 'taches' | 'corpus' | 'rappels' | 'notes' | 'actualites' | 'monpc' | 'resumes' | 'documents' | 'parametres' | 'profil' | 'preferences' | 'apropos' | 'aide' | null
 
 const TITRES: Record<Exclude<Panneau, null>, string> = {
+  vitrine: 'Accueil',
   memoire: 'Mémoire',
   contexte: 'Contexte',
   agenda: 'Agenda',
@@ -195,6 +197,9 @@ function bornerZoom(n: number): number {
 }
 // Fenêtre complète plus étroite que ça : marges réduites.
 const LARGEUR_ETROITE = 900
+// Sous cette largeur, la liste des discussions laisse la place au chat.
+const LARGEUR_LISTE = 1060
+const CLE_LISTE_REPLIEE = 'marexgen:discussions-repliees'
 
 // Lot 10 : fichiers lâchés sur la fenêtre (App.tsx tient l'unique abonnement
 // Wails) ; n change à chaque dépôt, même pour les mêmes chemins.
@@ -273,6 +278,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     }
   }, [])
   const [etroit, setEtroit] = useState(() => window.innerWidth < LARGEUR_ETROITE)
+  const [listeSansPlace, setListeSansPlace] = useState(() => window.innerWidth < LARGEUR_LISTE)
   // Barre mini : notifications arrivées pendant la mise en barre.
   const [notifsMini, setNotifsMini] = useState(0)
   const [derniereNotif, setDerniereNotif] = useState('')
@@ -302,14 +308,18 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [resumeChargement, setResumeChargement] = useState(false)
   const [resumeErreur, setResumeErreur] = useState('')
   const resumeAttenteRef = useRef(false)
-  const [panneau, setPanneau] = useState<Panneau>(null)
+  // Lot 19-37 : l'appli s'ouvre sur l'Accueil (la vitrine). Une actualisation
+  // revient dans la discussion qui était ouverte.
+  const [departChat] = useState(() => compact || (reprise && sessionMemorisee() !== null))
+  const [panneau, setPanneau] = useState<Panneau>(departChat ? null : 'vitrine')
   const [resumeDemande, setResumeDemande] = useState(false) // « Refaire » cliqué, pas encore prêt
   // Point 12 : menu 6 entrées ; Agenda et Mémoire regroupent les
   // anciens volets en onglets, dernier onglet retrouvé après
   // redémarrage. ouvrirVolet est le chemin unique : menu, raccourcis,
   // notifications, résumé du matin, liens du chat, commandes SAM et
   // aide ouvrent tous le bon onglet par ici.
-  const [pageMenu, setPageMenu] = useState<PageMenu>('accueil')
+  const [pageMenu, setPageMenu] = useState<PageMenu>(departChat ? 'chat' : 'accueil')
+  const memoireAccueil = useRef(ACCUEIL_VIDE)
   // Lot 19-6 : modules au choix. État tenu par Go (modules.json liste
   // unique), relu au démarrage et à chaque modules:maj. Inconnu = tout
   // allumé. La carte des applis choisies suit la même mécanique.
@@ -382,7 +392,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     }
     if (volet && moduleDuVolet[volet] &&
         modulesEteintsRef.current.includes(moduleDuVolet[volet] as string)) {
-      setPageMenu('accueil')
+      setPageMenu('chat')
       setPanneau(null)
       return
     }
@@ -403,8 +413,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setResumeErreur('')
         resumeAttenteRef.current = false
       }
-    } else if (volet === null) {
+    } else if (volet === 'vitrine') {
       setPageMenu('accueil')
+    } else if (volet === null) {
+      setPageMenu('chat')
     }
     // Paramètres/Profil/Préférences/À propos/Aide : la page du menu
     // derrière ne change pas.
@@ -412,7 +424,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   }, [])
   const ouvrirPage = useCallback(
     (page: PageMenu) => {
-      if (page === 'accueil') ouvrirVolet(null)
+      if (page === 'accueil') ouvrirVolet('vitrine')
+      else if (page === 'chat') ouvrirVolet(null)
       else if (page === 'agenda') ouvrirVolet(ongletAgenda)
       else if (page === 'memoire') ouvrirVolet(ongletMemoire)
       else ouvrirVolet(page)
@@ -515,6 +528,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // (prérempli, ou brouillon du rapport de la semaine préparé).
   const [demandeDocument, setDemandeDocument] = useState<{
     cle: number; type: string; donnees?: Record<string, unknown>; brouillonId?: string
+    document?: Record<string, unknown>
   } | null>(null)
   // Lot 18-5 B : rendez-vous prérempli depuis une visite de contrat.
   const [demandeAgenda, setDemandeAgenda] = useState<{
@@ -525,19 +539,20 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // derrière, l'entrée de la page est active à la place d'« Accueil ».
   // L'Agenda aussi : une semaine ne tient pas dans un volet. En fenêtre
   // compacte il reste un volet, sinon il n'y serait plus accessible.
+  const enVitrine = panneau === 'vitrine'
   const agendaPlein = !compact && (panneau === 'agenda' || panneau === 'taches'
     || panneau === 'rappels' || panneau === 'notes')
   // Lot 18-4 B : Mémoire en page entière comme l'Agenda ; en fenêtre
   // compacte elle reste un volet.
   const memoirePleine = !compact && (panneau === 'memoire'
     || panneau === 'contexte' || panneau === 'corpus')
-  const pagePleine = panneau === 'actualites' || panneau === 'monpc'
+  const pagePleine = panneau === 'vitrine' || panneau === 'actualites' || panneau === 'monpc'
     || panneau === 'resumes' || panneau === 'documents' || agendaPlein || memoirePleine
   // En fenêtre compacte, pas de barre latérale donc pas de retour depuis
   // une page pleine — on la quitte (le chat compact reprend).
   if (compact && pagePleine) {
     setPanneau(null)
-    if (pageMenu !== 'accueil') setPageMenu('accueil')
+    if (pageMenu !== 'chat') setPageMenu('chat')
   }
   const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
   const [rappelsDus, setRappelsDus] = useState<Rappel[]>([])
@@ -737,6 +752,27 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [largeurPanneau, setLargeurPanneau] = useState(() =>
     lireLargeur('marexgen:panneau-largeur', 340, 260, 640),
   )
+  const [largeurListe, setLargeurListe] = useState(() =>
+    lireLargeur('marexgen:discussions-largeur', LISTE_LARGEUR.defaut, LISTE_LARGEUR.min, LISTE_LARGEUR.max),
+  )
+  const changerLargeurListe = useCallback((n: number) => {
+    setLargeurListe(ecrireLargeur('marexgen:discussions-largeur', n, LISTE_LARGEUR.min, LISTE_LARGEUR.max))
+  }, [])
+  const [listeRepliee, setListeRepliee] = useState(() => {
+    try {
+      return localStorage.getItem(CLE_LISTE_REPLIEE) === '1'
+    } catch {
+      return false
+    }
+  })
+  const replierListe = useCallback((repliee: boolean) => {
+    setListeRepliee(repliee)
+    try {
+      localStorage.setItem(CLE_LISTE_REPLIEE, repliee ? '1' : '0')
+    } catch {
+      // Stockage indisponible : pour cette fois seulement.
+    }
+  }, [])
   const changerLargeurPanneau = useCallback((n: number) => {
     setLargeurPanneau(ecrireLargeur('marexgen:panneau-largeur', n, 260, 640))
   }, [])
@@ -1769,7 +1805,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         .catch(() => undefined)
       void app.ActualitesMarquerVues().catch(() => undefined)
     }
-    else if (panneau === 'monpc') {
+    else if (panneau === 'monpc' || (panneau === 'vitrine' && !modulesEteintsRef.current.includes('monpc'))) {
       lireBinding(() => app.MonPCEtat())
         .then((etat) => {
           if (etat) setMonpcEtat(etat)
@@ -2120,6 +2156,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   useEffect(() => {
     const contenus = depot?.contenus ?? []
     if (!depot || (depot.chemins.length === 0 && contenus.length === 0)) return
+    if (panneauRef.current === 'vitrine') ouvrirVolet(null) // le fichier joint se voit dans le chat
     let vivant = true
     if (modeRef.current === 'mini') void app.DefinirMode('compact')
     const lire = depot.chemins.length === 0
@@ -2138,7 +2175,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     return () => {
       vivant = false
     }
-  }, [depot, joindre])
+  }, [depot, joindre, ouvrirVolet])
 
   // Ctrl+V d'une image ou d'un fichier copié. Un texte copié (même avec son
   // image, comme depuis Word ou Excel) se colle normalement.
@@ -2818,13 +2855,15 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
 
   // Fenêtre complète étroite : marges de la conversation réduites.
   useEffect(() => {
-    const surRedim = () => setEtroit(window.innerWidth < LARGEUR_ETROITE)
+    const surRedim = () => {
+      setEtroit(window.innerWidth < LARGEUR_ETROITE)
+      setListeSansPlace(window.innerWidth < LARGEUR_LISTE)
+    }
     window.addEventListener('resize', surRedim)
     return () => window.removeEventListener('resize', surRedim)
   }, [])
   const contenuChatRef = useRef<HTMLDivElement | null>(null)
   useEffetsMonPC(contenuChatRef, !pagePleine, enTour)
-  const [tiroirDemande, setTiroirDemande] = useState<{ nom: Tiroir; n: number } | null>(null)
 
   // Barre mini : décidée par l'app Go (inactivite.go, faits Windows :
   // curseur sur la fenêtre, premier plan + saisie récente, tour en cours).
@@ -2991,72 +3030,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           </div>
         )
 
-  return (
-    <div
-      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : reglagesOuverts ? ' avec-reglages' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}`}
-      data-theme={parametres.theme}
-      data-palette={parametres.palette}
-      style={{
-        ['--zoom-compact' as string]: String(zoom / 100),
-      }}
-    >
-      <Sidebar
-          sessions={sessions}
-          resumeNouveau={resumeNouveau}
-          humeur={humeurRobot}
-          sessionActive={sessionActive}
-          pageActive={pageMenu}
-          surPage={(page) => {
-            ouvrirPage(page)
-          }}
-          surPanneau={(cible) => {
-            ouvrirPanneauMenu(cible)
-          }}
-          retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
-          surNouvelleSession={() => {
-            // Lot 17-bis : « + » quitte une page pleine (Actualités,
-            // Mon PC) ; les autres panneaux, eux, ne changent pas.
-            if (pagePleine) ouvrirVolet(null)
-            nouvelleSession()
-          }}
-          surOuvrirSession={(id) => {
-            if (pagePleine) ouvrirVolet(null)
-            ouvrirSession(id)
-          }}
-          surDemanderSuppression={demanderSuppression}
-          surRenommerSession={renommerSession}
-          modeleActif={nomAlias(aliasActif)}
-          relance={relance}
-          surDeconnexion={async () => {
-            arreterVoix()
-            await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
-            surDeconnexion()        // retour à l'écran de connexion
-          }}
-          surActualiser={() => app.actualiser()}
-          nouveautesActu={actuEnAttente && panneau !== 'actualites'
-            ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
-            : actuEtat.nouveautes}
-          attenteReponse={pagePleine &&
-            (autorisation !== null || suiteProposee || godmodeAttente)}
-          majPrete={etatMaj.pastille}
-          modulesEteints={modulesEteints}
-          tiroirDemande={tiroirDemande}
-        />
-      <main
-        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${pagePleine ? ' page-pleine-affichee' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
-        ref={zoneChatRef}
-      >
-        {/* Lot 17-bis : page pleine affichée (Actualités, Mon PC) =
-            chat monté derrière, caché et inerte (texte, fichiers,
-            position, réponse en cours conservés ; le flux continue).
-            Rien du chat n'apparaît. */}
-        <div
-          className={`chat-contenu${vide ? ' accueil-vide' : ''}${pagePleine ? ' chat-masque' : ''}`}
-          ref={contenuChatRef}
-          inert={pagePleine}
-          aria-hidden={pagePleine || undefined}
-        >
-        <Fond />
+  // Lot 19-37 : ces avis se montrent sur l'Accueil quand il est affiché, sinon
+  // dans le chat ; jamais aux deux endroits.
+  const avisHaut = (
+      <>
         {etatMaj.message_a_jour && (
           <div className="bandeau-maj" role="status">
             <span className="bandeau-maj-texte">
@@ -3160,6 +3137,247 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </button>
           </div>
         )}
+      </>
+  )
+  const avisMilieu = (
+      <>
+        {parametres.permission_migration === true && !migrationFermee && (
+          <div className="bandeau-migration" role="status">
+            <span>{'SAM travaille maintenant tout seul. Il te demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer.'}</span>
+            <button
+              type="button"
+              onClick={() => {
+                changerParametre('permission', 'lecture')
+                setMigrationFermee(true)
+              }}
+            >
+              Revenir à Plan
+            </button>
+            <button
+              type="button"
+              aria-label="Fermer"
+              onClick={() => setMigrationFermee(true)}
+            >
+              ✕
+            </button>
+          </div>
+        )}
+        {carteApplis?.visible && (
+          <div className="carte-spontanee carte-applis" role="status">
+            <p className="carte-spontanee-texte">
+              <strong>{carteApplis.titre}</strong>
+            </p>
+            <p className="carte-spontanee-texte">{carteApplis.message}</p>
+            {carteApplis.peut_reprendre && (
+              <div className="volet-boutons">
+                <button
+                  type="button"
+                  className="bouton-continuer"
+                  onClick={() => {
+                    void app.LancerApplisChoisies(true)
+                      .then(setCarteApplis).catch(() => undefined)
+                  }}
+                >
+                  Installer maintenant
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </>
+  )
+  const avisRecherches = (
+      <>
+        {recherchesSpontanees.map((r) => (
+          <div key={r.id} className="carte-spontanee">
+            <p className="carte-spontanee-texte">
+              {r.sujet ? `Tu parlais de ${r.sujet}, j’ai trouvé ceci : ` : ''}
+              {r.texte}
+            </p>
+            {r.sources.length > 0 && (
+              <ul className="carte-spontanee-sources">
+                {r.sources.map((src) => (
+                  <li key={src.url}>
+                    <a
+                      href={src.url}
+                      onClick={(e) => {
+                        e.preventDefault()
+                        void app.OuvrirLien(src.url)
+                      }}
+                    >
+                      {src.titre}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => {
+                  setRecherchesSpontanees((avant) => avant.filter((x) => x.id !== r.id))
+                  ouvrirVolet(null)
+                  const liens = r.sources.map((src) => src.url).join(' ')
+                  envoyerMessage(
+                    `Parlons de ${r.sujet || 'ta recherche'} : ${r.texte}${liens ? ` Sources : ${liens}` : ''}`,
+                  )
+                }}
+              >
+                En parler
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRecherchesSpontanees((avant) => avant.filter((x) => x.id !== r.id))
+                  void app.RechercheSpontaneeRefuser(r.id)
+                }}
+              >
+                Pas intéressé
+              </button>
+            </div>
+          </div>
+        ))}
+      </>
+  )
+  const avisRappels = (
+      <>
+        {rappelsDus.length > 0 && (
+          <div className="proposition-tache" role="status">
+            <span>
+              {rappelsDus.length === 1 ? 'Rappel' : `${rappelsDus.length} rappels`} :{' '}
+              {rappelsDus.map((r, i) => (
+                <span key={r.id}>
+                  {i > 0 && ' · '}
+                  <strong>{r.texte}</strong> ({heureRappel(r.quand)}
+                  {r.manque ? ', manqué' : ''})
+                </span>
+              ))}
+            </span>
+            <div className="volet-boutons">
+              <button
+                type="button"
+                className="bouton-continuer"
+                onClick={() => ouvrirVolet('rappels')}
+              >
+                Voir dans Agenda &gt; Rappels
+              </button>
+              <button type="button" onClick={() => setRappelsDus([])}>
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+  )
+
+  // La discussion à reprendre : celle qui est ouverte, sinon la plus récente.
+  const discussions = vraiesDiscussions(sessions)
+  const attendReponse = autorisation !== null || suiteProposee || godmodeAttente
+  const derniere = vide ? discussions[0] : sessions.find((x) => x.id === sessionActive)
+  const aReprendre: DiscussionAReprendre | null = vide && !derniere ? null : {
+    titre: derniere?.titre || (vide ? 'Nouvelle session' : 'Discussion en cours'),
+    etat: attendReponse ? 'SAM attend ta réponse'
+      : enTour ? 'SAM y travaille'
+        : vide ? `Dernière discussion, ${groupeDe(derniere?.['modifié'] ?? '').toLowerCase()}` : 'Discussion en cours',
+  }
+  const lancerNouvelle = () => {
+    // Lot 17-bis : « + » quitte une page pleine ; les autres panneaux, eux,
+    // ne changent pas.
+    if (pagePleine) ouvrirVolet(null)
+    nouvelleSession()
+  }
+  const allerSession = (id: string) => {
+    if (pagePleine) ouvrirVolet(null)
+    // Déjà ouverte derrière la page : on y revient, sans la recharger
+    // pendant que SAM y travaille.
+    if (!pagePleine || vide || id !== sessionActive) ouvrirSession(id)
+  }
+  // Clé à molette ou réflexion ouverte, fenêtre étroite : la liste cède la
+  // place et « Discussions » ouvre le tiroir.
+  const listePossible = !compact && !listeSansPlace && !reglagesOuverts && colonneRaisonnement === null
+  const listeVisible = listePossible && !listeRepliee && !pagePleine
+
+  return (
+    <div
+      className={`ecran-chat mp-theme${colonneRaisonnement !== null ? ' avec-raisonnement' : reglagesOuverts ? ' avec-reglages' : ''}${compact ? ' compact' : ''}${etroit && !compact ? ' etroit' : ''}${listeVisible ? ' avec-liste' : ''}`}
+      data-theme={parametres.theme}
+      data-palette={parametres.palette}
+      style={{
+        ['--zoom-compact' as string]: String(zoom / 100),
+      }}
+    >
+      <Sidebar
+          sessions={sessions}
+          resumeNouveau={resumeNouveau}
+          humeur={humeurRobot}
+          sessionActive={sessionActive}
+          pageActive={pageMenu}
+          surPage={(page) => {
+            ouvrirPage(page)
+          }}
+          surPanneau={(cible) => {
+            ouvrirPanneauMenu(cible)
+          }}
+          retardAgenda={nombreRetardAgenda(rappels, new Date(), retardsAgenda)}
+          surNouvelleSession={lancerNouvelle}
+          surOuvrirSession={allerSession}
+          surDemanderSuppression={(id) => {
+            if (pagePleine) ouvrirVolet(null) // la question se pose dans le chat
+            demanderSuppression(id)
+          }}
+          surRenommerSession={renommerSession}
+          modeleActif={nomAlias(aliasActif)}
+          relance={relance}
+          surDeconnexion={async () => {
+            arreterVoix()
+            await app.Deconnecter() // §7.6 : oublie le mot de passe retenu
+            surDeconnexion()        // retour à l'écran de connexion
+          }}
+          surActualiser={() => app.actualiser()}
+          nouveautesActu={actuEnAttente && panneau !== 'actualites'
+            ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
+            : actuEtat.nouveautes}
+          attenteReponse={pagePleine && attendReponse}
+          majPrete={etatMaj.pastille}
+          modulesEteints={modulesEteints}
+          chatVide={vide}
+          surListe={listePossible ? () => {
+            if (pagePleine) {
+              ouvrirVolet(null)
+              replierListe(false)
+            } else replierListe(!listeRepliee)
+          } : pagePleine && attendReponse ? () => ouvrirVolet(null) : undefined}
+        />
+      {listeVisible && (
+        <ColonneDiscussions
+          sessions={discussions}
+          sessionActive={sessionActive}
+          largeur={largeurListe}
+          surLargeur={changerLargeurListe}
+          surReplier={() => replierListe(true)}
+          surNouvelle={lancerNouvelle}
+          surOuvrir={allerSession}
+          surSupprimer={demanderSuppression}
+          surRenommer={renommerSession}
+        />
+      )}
+      <main
+        className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${pagePleine ? ' page-pleine-affichee' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
+        ref={zoneChatRef}
+      >
+        {/* Lot 17-bis : page pleine affichée (Actualités, Mon PC) =
+            chat monté derrière, caché et inerte (texte, fichiers,
+            position, réponse en cours conservés ; le flux continue).
+            Rien du chat n'apparaît. */}
+        <div
+          className={`chat-contenu${vide ? ' accueil-vide' : ''}${pagePleine ? ' chat-masque' : ''}`}
+          ref={contenuChatRef}
+          inert={pagePleine}
+          aria-hidden={pagePleine || undefined}
+        >
+        <Fond />
+        {!enVitrine && avisHaut}
         {compact ? (
           <div className="barre-compacte">
             <span
@@ -3220,49 +3438,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             Mode compact
           </button>
         )}
-        {parametres.permission_migration === true && !migrationFermee && (
-          <div className="bandeau-migration" role="status">
-            <span>{'SAM travaille maintenant tout seul. Il te demande seulement avant de supprimer, modifier un de tes fichiers, envoyer ou payer.'}</span>
-            <button
-              type="button"
-              onClick={() => {
-                changerParametre('permission', 'lecture')
-                setMigrationFermee(true)
-              }}
-            >
-              Revenir à Plan
-            </button>
-            <button
-              type="button"
-              aria-label="Fermer"
-              onClick={() => setMigrationFermee(true)}
-            >
-              ✕
-            </button>
-          </div>
-        )}
-        {carteApplis?.visible && (
-          <div className="carte-spontanee carte-applis" role="status">
-            <p className="carte-spontanee-texte">
-              <strong>{carteApplis.titre}</strong>
-            </p>
-            <p className="carte-spontanee-texte">{carteApplis.message}</p>
-            {carteApplis.peut_reprendre && (
-              <div className="volet-boutons">
-                <button
-                  type="button"
-                  className="bouton-continuer"
-                  onClick={() => {
-                    void app.LancerApplisChoisies(true)
-                      .then(setCarteApplis).catch(() => undefined)
-                  }}
-                >
-                  Installer maintenant
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+        {!enVitrine && avisMilieu}
         {vide ? (
           <Accueil
             humeur={humeurRobot}
@@ -3317,55 +3493,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surOuvrirSection={ouvrirSectionParametres}
           />
         )}
-        {vide && recherchesSpontanees.map((r) => (
-          <div key={r.id} className="carte-spontanee">
-            <p className="carte-spontanee-texte">
-              {r.sujet ? `Tu parlais de ${r.sujet}, j’ai trouvé ceci : ` : ''}
-              {r.texte}
-            </p>
-            {r.sources.length > 0 && (
-              <ul className="carte-spontanee-sources">
-                {r.sources.map((src) => (
-                  <li key={src.url}>
-                    <a
-                      href={src.url}
-                      onClick={(e) => {
-                        e.preventDefault()
-                        void app.OuvrirLien(src.url)
-                      }}
-                    >
-                      {src.titre}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div className="volet-boutons">
-              <button
-                type="button"
-                className="bouton-continuer"
-                onClick={() => {
-                  setRecherchesSpontanees((avant) => avant.filter((x) => x.id !== r.id))
-                  const liens = r.sources.map((src) => src.url).join(' ')
-                  envoyerMessage(
-                    `Parlons de ${r.sujet || 'ta recherche'} : ${r.texte}${liens ? ` Sources : ${liens}` : ''}`,
-                  )
-                }}
-              >
-                En parler
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setRecherchesSpontanees((avant) => avant.filter((x) => x.id !== r.id))
-                  void app.RechercheSpontaneeRefuser(r.id)
-                }}
-              >
-                Pas intéressé
-              </button>
-            </div>
-          </div>
-        ))}
+        {vide && !enVitrine && avisRecherches}
         {etapesReportees.map((e) => (
           <div key={e.id} className="carte-reportee">
             <p className="carte-reportee-texte">
@@ -3589,32 +3717,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             </div>
           </div>
         )}
-        {rappelsDus.length > 0 && (
-          <div className="proposition-tache" role="status">
-            <span>
-              {rappelsDus.length === 1 ? 'Rappel' : `${rappelsDus.length} rappels`} :{' '}
-              {rappelsDus.map((r, i) => (
-                <span key={r.id}>
-                  {i > 0 && ' · '}
-                  <strong>{r.texte}</strong> ({heureRappel(r.quand)}
-                  {r.manque ? ', manqué' : ''})
-                </span>
-              ))}
-            </span>
-            <div className="volet-boutons">
-              <button
-                type="button"
-                className="bouton-continuer"
-                onClick={() => ouvrirVolet('rappels')}
-              >
-                Voir dans Agenda &gt; Rappels
-              </button>
-              <button type="button" onClick={() => setRappelsDus([])}>
-                Fermer
-              </button>
-            </div>
-          </div>
-        )}
+        {!enVitrine && avisRappels}
         {!pagePleine && banniereAlertes}
         {propositionDocument && panneau !== 'documents' && (
           <div className="proposition-tache" role="status">
@@ -3757,20 +3860,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surErreurVocale={erreurVocale}
         />
         )}</SaisieVivante>
-        {vide && !compact && (
-          <AccueilJournee
-            agenda={!modulesEteints.includes('agenda')}
-            resume={sessions.find((x) => x.resume)}
-            nouveautes={modulesEteints.includes('actualites') ? 0 : actuEtat.nouveautes}
-            version={`${pagePleine}-${taches.length}-${rappels.length}-${classeurVersion}`}
-            surResumes={() => ouvrirVolet('resumes')}
-            surAgenda={() => ouvrirVolet('agenda')}
-            surActualites={() => ouvrirVolet('actualites')}
-            surFiche={ouvrirFicheClasseur}
-            surDiscussions={() => setTiroirDemande((d) => ({ nom: 'discussions', n: (d?.n ?? 0) + 1 }))}
-            aDesDiscussions={sessions.some((x) => !x.resume || x.discute)}
-          />
-        )}
         {/* une demande d'autorisation passe toujours devant l'aperçu */}
         {apercu && !autorisation && (
           <Apercu
@@ -3790,6 +3879,48 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           <VoletAutorisation demande={autorisation} surReponse={repondreAutorisation} />
         )}
         </div>
+        {enVitrine && (
+          <div className="page-accueil">
+            <PageAccueil
+              humeur={humeurRobot}
+              prenom={parametres.prenom_accueil ?? ''}
+              reprise={aReprendre}
+              agenda={!modulesEteints.includes('agenda')}
+              documents={!modulesEteints.includes('documents')}
+              resume={sessions.find((x) => x.resume)}
+              nouveautes={modulesEteints.includes('actualites') ? 0 : actuEtat.nouveautes}
+              etatPC={modulesEteints.includes('monpc') || monpcEtat.niveau === 'inconnu' ? null : monpcEtat}
+              version={`${taches.length}-${rappels.length}-${classeurVersion}`}
+              memoire={memoireAccueil}
+              surDemander={() => {
+                ouvrirVolet(null)
+                if (!vide) nouvelleSession()
+              }}
+              surReprendre={() => {
+                ouvrirVolet(null)
+                if (vide && derniere) ouvrirSession(derniere.id)
+              }}
+              surResumes={() => ouvrirVolet('resumes')}
+              surAgenda={() => ouvrirVolet('agenda')}
+              surActualites={() => ouvrirVolet('actualites')}
+              surFiche={ouvrirFicheClasseur}
+              surMonPC={() => ouvrirVolet('monpc')}
+              surCreer={(type) => {
+                setDemandeDocument({ cle: Date.now(), type })
+                ouvrirVolet('documents')
+              }}
+              surDocument={(document) => {
+                setDemandeDocument({ cle: Date.now(), type: String(document.type ?? ''), document })
+                ouvrirVolet('documents')
+              }}
+            >
+              {avisHaut}
+              {avisMilieu}
+              {avisRappels}
+              {avisRecherches}
+            </PageAccueil>
+          </div>
+        )}
         {/* Lot 17-bis : la page Actualités prend toute la place du chat,
             bord à bord à droite de la barre latérale — ni cadre, ni
             ombre, ni fermeture. Retour par la barre latérale seulement

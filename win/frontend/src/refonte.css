@@ -234,38 +234,38 @@
   animation: monpc-ic-tour 0.7s var(--mp-e-sortie);
 }
 /* Seules les sessions défilent : le menu et le profil restent visibles. */
-.colonne-gauche .liste-sessions {
+:is(.colonne-gauche, .colonne-discussions) .liste-sessions {
   flex: 1 1 120px;
   min-height: 96px;
   gap: 2px;
   overflow: hidden auto;
   scrollbar-width: thin;
 }
-.colonne-gauche .session-item {
+:is(.colonne-gauche, .colonne-discussions) .session-item {
   flex: none;
   border-radius: 12px;
 }
-.colonne-gauche .session-item:hover {
+:is(.colonne-gauche, .colonne-discussions) .session-item:hover {
   background: var(--mp-piste);
 }
-.colonne-gauche .session-item.actif {
+:is(.colonne-gauche, .colonne-discussions) .session-item.actif {
   background: var(--mp-pill-vert);
   box-shadow: none;
 }
-.colonne-gauche .session-titre {
+:is(.colonne-gauche, .colonne-discussions) .session-titre {
   font-size: 13.5px;
   line-height: 1.35;
   white-space: normal;
   overflow: visible;
   overflow-wrap: anywhere;
 }
-.colonne-gauche .session-item .bouton-session {
+:is(.colonne-gauche, .colonne-discussions) .session-item .bouton-session {
   flex: none;
   width: 26px;
   height: 26px;
   border-radius: 50%;
 }
-.colonne-gauche .session-item:focus-within .bouton-session {
+:is(.colonne-gauche, .colonne-discussions) .session-item:focus-within .bouton-session {
   visibility: visible;
 }
 /* Bas de la barre : profil, état, actualiser, menu déroulant. */

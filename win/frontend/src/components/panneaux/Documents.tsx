@@ -78,6 +78,7 @@ interface Props {
   demandeExterne?: {
     cle: number; type: string
     donnees?: Record<string, unknown>; brouillonId?: string
+    document?: Record<string, unknown> // lot 19-37 : document récent de l'accueil
   } | null
   surPropositionSamTraitee: () => void
   // Lot 18-5 B : visite de contrat mise dans l'agenda (formulaire rempli).
@@ -739,7 +740,8 @@ export default function Documents({
   useEffect(() => {
     if (!demandeExterne || demandeExterne.cle === demandeTraitee.current) return
     demandeTraitee.current = demandeExterne.cle
-    changerOnglet('documents')
+    changerOnglet(demandeExterne.type === 'tableur' ? 'tableur' : 'documents')
+    if (demandeExterne.type === 'tableur') return
     void (async () => {
       // Un document en cours de saisie est d'abord gardé en brouillon.
       if (vue === 'edition') await enregistrerBrouillon()
@@ -748,6 +750,10 @@ export default function Documents({
       } else if (demandeExterne.donnees) {
         await ouvrirEdition(
           demandeExterne.type, demandeExterne.donnees as Donnees, '', '', null)
+      } else if (demandeExterne.document) {
+        await ouvrirDocument(demandeExterne.document, false)
+      } else {
+        await nouveau(demandeExterne.type)
       }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps

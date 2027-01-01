@@ -9,6 +9,7 @@ interface PoigneeRedimProps {
   largeur: number
   min: number
   max: number
+  defaut?: number // double-clic : retour à cette largeur
   sens: 1 | -1
   cote: 'droite' | 'gauche'
   surLargeur: (largeur: number) => void
@@ -19,6 +20,7 @@ export default function PoigneeRedim({
   largeur,
   min,
   max,
+  defaut,
   sens,
   cote,
   surLargeur,
@@ -65,6 +67,7 @@ export default function PoigneeRedim({
       tabIndex={0}
       className={`poignee-redim ${cote}`}
       onMouseDown={auBoutonBas}
+      onDoubleClick={defaut === undefined ? undefined : () => surLargeur(defaut)}
       onKeyDown={auClavier}
     />
   )
