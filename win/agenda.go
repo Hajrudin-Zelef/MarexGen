@@ -35,6 +35,9 @@ var commandesNotes = map[string]bool{
 
 func (a *App) executerAgendaNotes(script string, stdin []byte,
 	args ...string) (map[string]any, error) {
+	if rep, fait, err := a.repondreVite(script, stdin, args); fait {
+		return rep, err
+	}
 	python := a.pythonMedia
 	if python == "" {
 		python = "python"

@@ -77,6 +77,9 @@ func (a *App) executerDocuments(stdin []byte, args ...string) (map[string]any, e
 	if a.executerDocumentsFn != nil {
 		return a.executerDocumentsFn(stdin, args...)
 	}
+	if rep, fait, err := a.repondreVite("documents.py", stdin, args); fait {
+		return rep, err
+	}
 	python := a.pythonMedia
 	if python == "" {
 		python = "python"

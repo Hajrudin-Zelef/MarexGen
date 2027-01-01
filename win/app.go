@@ -84,7 +84,8 @@ const essaisRepriseDefaut = 30
 
 // App, voir la doc du type ci-dessus.
 type App struct {
-	web rechercheWeb // lot 19-42 : DuckDuckGo dans Actualités
+	web    rechercheWeb  // lot 19-42 : DuckDuckGo dans Actualités
+	rapide *pythonRapide // lot 19-44 : Python gardé en mémoire ; nil : non
 
 	pont        ConnexionPont
 	surveillant SurveillantPont

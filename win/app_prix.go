@@ -39,6 +39,9 @@ var commandesPrix = map[string]bool{
 // Délai de 45 s : « chercher » lit plusieurs sites (35 s au plus
 // côté prix.py).
 func (a *App) executerPrix(stdin []byte, args ...string) (map[string]any, error) {
+	if rep, fait, err := a.repondreVite("prix.py", stdin, args); fait {
+		return rep, err
+	}
 	python := a.pythonMedia
 	if python == "" {
 		python = "python"

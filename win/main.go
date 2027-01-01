@@ -413,6 +413,7 @@ func main() {
 		},
 		OnStartup: func(ctx context.Context) {
 			relais.regler(ctx)
+			app.demarrerPythonRapide()
 			// Lot 14j-1 : dépôt de fichiers enregistré côté Go uniquement.
 			runtime.OnFileDrop(ctx, func(_ int, _ int, chemins []string) {
 				app.marquerFichiersChoisis(chemins)
@@ -477,6 +478,9 @@ func main() {
 				app.raccourciParler.Retirer()
 			}
 			app.fermerRechercheWeb()
+			if app.rapide != nil {
+				app.rapide.Fermer()
+			}
 			app.sauverFenetre() // si on quitte en mode compact
 			app.Fermer()        // termine le relais (contrat de fermeture Evenements())
 			surveillant.Arreter()
