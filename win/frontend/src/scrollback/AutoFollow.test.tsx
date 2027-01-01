@@ -120,6 +120,16 @@ describe('AutoFollow (câblage DOM du scrollback, spec §5)', () => {
     expect(envoyer).toHaveBeenCalledWith({ type: 'utilisateurRemonte' })
   })
 
+  it('texte court : la molette ne gèle rien, et un gel resté se lève', () => {
+    const etat = scrollbackReducer(etatInitial(), { type: 'texteDelta', texte: 'x' })
+    const { conteneur, envoyer, vue } = rendu(etat)
+    stubScroll(conteneur, { top: 0, hauteur: 100, client: 100 })
+    fireEvent.wheel(conteneur, { deltaY: -120 })
+    expect(envoyer).not.toHaveBeenCalled()
+    vue.rerender(<AutoFollow etat={{ ...etat, suiviAuto: false, nonVus: 4 }} envoyer={envoyer}><div>x</div></AutoFollow>)
+    expect(envoyer).toHaveBeenCalledWith({ type: 'retourAuBas' })
+  })
+
   it('bouton « Nouveau contenu ↓ (n) » quand gelé avec du non-vu ; clic → retourAuBas + saut au bas', () => {
     const etat = { ...etatInitial(), suiviAuto: false, nonVus: 2 }
     const { conteneur, envoyer } = rendu(etat)

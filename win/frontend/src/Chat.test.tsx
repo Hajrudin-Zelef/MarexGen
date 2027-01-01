@@ -4,6 +4,8 @@ import App from './App'
 import Chat from './Chat'
 import { app, souscrire, surDepotFichiers } from './wails'
 import type { SessionInfo } from './wails'
+import { clesReaction } from './components/Conversation'
+import type { Bloc } from './scrollback/reducteur'
 import { RangeeSources, sourcesDesEtapes } from './components/Etapes'
 import { PARAMETRES_DEFAUT, PERMISSIONS } from './parametres'
 import { SAMAGENT_DEFAUT, type Samagent } from './samagent'
@@ -5401,6 +5403,20 @@ describe('lot 14m : icônes, méta repliée, pouces, partage', () => {
     for (const b of screen.getAllByRole('button', { name: 'Données' })) {
       expect(b.getAttribute('aria-expanded')).toBe('true')
     }
+  })
+
+  it('discussion rouverte : « Données » revient avec la réponse', async () => {
+    await connecter()
+    const question = [{ id: 'message-1', genre: 'message', role: 'user', contenu: 'Ma question', fige: true },
+      { id: 'message-2', genre: 'message', role: 'assistant', contenu: 'R', fige: true }] as Bloc[]
+    emettre('session_chargee', {
+      titre: 'T', session: 's1',
+      messages: [{ role: 'user', content: 'Ma question' }, { role: 'assistant', content: 'Ma réponse' }],
+      metas: { [clesReaction(question).get(1)!]: { repondu: true, code_execute: false, temps: 1.1, modele: 'M1' } },
+    })
+    await screen.findByText('Ma réponse')
+    fireEvent.click(screen.getByRole('button', { name: 'Données' }))
+    await waitFor(() => expect(document.querySelector('.bloc-meta')?.textContent).toBe('↳ M1 · 1.1s'))
   })
 
   it('rangée présente (arrêté, carte seule) : méta affichée, « Arrêté » visible, Données seulement hors arrêt', async () => {

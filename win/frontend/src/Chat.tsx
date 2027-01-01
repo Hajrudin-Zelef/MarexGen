@@ -645,6 +645,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [ficheClasseurDemandee, setFicheClasseurDemandee] = useState<string | null>(null)
   const [classeurVersion, setClasseurVersion] = useState(0)
   // Lot 14m-bis : colonne Raisonnement (texte à part, jamais dans la réponse).
+  const [metas, setMetas] = useState<Record<string, MetaTour>>({}) // « Données » des réponses relues
   const [raisonnements, setRaisonnements] = useState<Record<string, { texte: string; duree?: number }>>({})
   const [colonneRaisonnement, setColonneRaisonnement] = useState<string | null>(null)
   const colonneAuto = useRef(false)
@@ -1004,6 +1005,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         setReactions({})
         reactionsRef.current = {}
         setRaisonnements({})
+        setMetas({})
         setColonneRaisonnement(null)
         setRelance(null)
         setPontEpuise(false)
@@ -1615,6 +1617,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           }
         }
         setRaisonnements(propresRais)
+        // Le pont a déjà vérifié chaque champ (_metas_valides).
+        setMetas(d.metas && typeof d.metas === 'object' ? d.metas as Record<string, MetaTour> : {})
         setColonneRaisonnement(null)
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
@@ -2347,6 +2351,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     setReactions({})
     reactionsRef.current = {}
     setRaisonnements({})
+    setMetas({})
     setColonneRaisonnement(null)
     setNotesClasseur([])
     setLimiteClasseur('')
@@ -3591,6 +3596,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             surOuvrirClasseur={ouvrirFicheClasseur}
             surAnnulerNote={annulerNoteClasseur}
             raisonnements={raisonnements}
+            metas={metas}
             surOuvrirRaisonnement={(cle) => {
               colonneAuto.current = false
               suiviRaisonnement.current = true

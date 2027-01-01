@@ -267,11 +267,21 @@
   overflow: visible;
   overflow-wrap: anywhere;
 }
+/* Par-dessus la fin du titre : il garde toute la largeur de la ligne. */
+:is(.colonne-gauche, .colonne-discussions) .session-item {
+  position: relative;
+}
 :is(.colonne-gauche, .colonne-discussions) .session-item .bouton-session {
-  flex: none;
+  position: absolute;
+  top: 3px;
+  right: 4px;
   width: 26px;
   height: 26px;
-  border-radius: 50%;
+  background: var(--mp-carte);
+  border-radius: 8px;
+}
+:is(.colonne-gauche, .colonne-discussions) .session-item .session-titre + .bouton-session {
+  right: 32px;
 }
 :is(.colonne-gauche, .colonne-discussions) .session-item:focus-within .bouton-session {
   visibility: visible;

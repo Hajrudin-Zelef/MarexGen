@@ -5000,6 +5000,29 @@ def test_l14mbis_raisonnement_secret_coupe_masque_et_enregistre(tmp_path):
     assert p.session_active["messages"] == []
 
 
+def test_donnees_de_la_reponse_gardees_avec_la_discussion(pont):
+    """La ligne « Données » (modèle, temps, tokens) revient à la réouverture."""
+    p = pont()
+    authentifier(p, 1)
+    p.push({"name": "send", "id": 2, "texte": "bonjour"})
+    meta = p.nom("tour_fin")["meta"]
+    sid = p.injection["sessions"].lister()[0]["id"]
+    avant = len(p.evenements())
+    p.push({"name": "open_session", "id": 3, "session": sid})
+    metas = p.nom("session_chargee", depuis=avant)["metas"]
+    assert len(metas) == 1
+    (gardee,) = metas.values()
+    assert gardee["temps"] == meta["temps"] and gardee["repondu"] is meta["repondu"]
+
+
+def test_donnees_de_la_reponse_champs_connus_seulement():
+    valides = PontReel._metas_valides({
+        "d-a-1": {"temps": 1.2, "modele": "M", "cache": 3, "autre": "x", "cout": True},
+        "d-b-1": {"modele": "sans temps"}, "clé !": {"temps": 1}, "d-c-1": "texte"})
+    assert valides == {"d-a-1": {"temps": 1.2, "modele": "M", "cache": 3}}
+    assert PontReel._metas_valides(None) == {}
+
+
 def test_14n_consigne_vocale_tour_seulement(pont):
     """Lot 14n : consigne vocale sur le tour dicté seulement, absente de la
     session et du tour suivant."""

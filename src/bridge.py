@@ -971,6 +971,42 @@ class Pont:
         self.etat_pont["raisonnement_tour"] = {
             "texte": "", "modele": None, "debut": None, "fin": None, "tronque": False}
 
+    @staticmethod
+    def _metas_valides(brut):
+        """Lignes « Données » enregistrées {clé de la réponse: meta} : 200
+        réponses au plus, champs connus seulement. Ancienne session : {}."""
+        if not isinstance(brut, dict):
+            return {}
+        valides = {}
+        for cle, meta in list(brut.items())[-200:]:
+            if not (isinstance(cle, str) and 1 <= len(cle) <= 64
+                    and all(c.isalnum() or c in "_-" for c in cle)
+                    and isinstance(meta, dict)):
+                continue
+            propre = {c: meta[c] for c in ("repondu", "code_execute", "arrete")
+                      if isinstance(meta.get(c), bool)}
+            for c in ("temps", "tokens_entree", "tokens_sortie", "tokens_total",
+                      "cache", "cout"):
+                if isinstance(meta.get(c), (int, float)) and not isinstance(meta[c], bool):
+                    propre[c] = meta[c]
+            for c in ("modele", "modele_reel", "fournisseur"):
+                if isinstance(meta.get(c), str):
+                    propre[c] = meta[c][:200]
+            if "temps" in propre:       # l'écran l'affiche toujours
+                valides[cle] = propre
+        return valides
+
+    def _enregistrer_meta(self, meta):
+        """Garde la ligne « Données » du tour avec la discussion : sans cela
+        elle disparaissait dès qu'on la rouvrait."""
+        cle = self.etat_pont.get("raisonnement_cle")
+        if not cle or self.session_active is None:
+            return
+        metas = self._metas_valides(self.session_active.get("metas"))
+        metas.pop(cle, None)
+        metas[cle] = meta
+        self.session_active["metas"] = self._metas_valides(metas)
+
     def _enregistrer_raisonnement(self):
         """Range le raisonnement du tour dans la session (à part des
         messages, masqué, borné) ; renvoie {cle, duree} ou None."""
@@ -1055,7 +1091,8 @@ class Pont:
                       "messages": self.transcript_de(session),
                       "reactions": self._reactions_valides(session.get("reactions")),
                       "reglages": bridge_alias.valider_session(session.get("reglages")),
-                      "raisonnements": self._raisonnements_valides(session.get("raisonnements"))})
+                      "raisonnements": self._raisonnements_valides(session.get("raisonnements")),
+                      "metas": self._metas_valides(session.get("metas"))})
 
     @staticmethod
     def transcript_de(session):
@@ -5851,6 +5888,7 @@ class Pont:
                 print(self.bilan_temps(meta), file=sys.stderr, flush=True)
             self.cumuler_depense(meta)
             raisonnement = self._enregistrer_raisonnement()
+            self._enregistrer_meta(meta)
             self.checkpointer(texte)
             fichiers_tour = []
             voix_tour = False

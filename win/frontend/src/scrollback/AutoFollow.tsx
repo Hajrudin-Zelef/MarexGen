@@ -88,6 +88,24 @@ export default function AutoFollow({ etat, envoyer, children, zoneRef, apiRef }:
     return () => observateur.disconnect()
   }, [etat.suiviAuto])
 
+  // Tout tient à l'écran (texte court, fenêtre agrandie) : aucun défilement
+  // ne viendra rendre la main, le bouton « ↓ » resterait pour rien.
+  useEffect(() => {
+    const zone = ref.current
+    if (etat.suiviAuto || !zone) return
+    const verifier = () => {
+      if (zone.clientHeight > 0 && zone.scrollHeight <= zone.clientHeight + TOLERANCE_PX) {
+        envoyer({ type: 'retourAuBas' })
+      }
+    }
+    verifier()
+    if (typeof ResizeObserver === 'undefined') return
+    const observateur = new ResizeObserver(verifier)
+    observateur.observe(zone)
+    if (zone.firstElementChild) observateur.observe(zone.firstElementChild)
+    return () => observateur.disconnect()
+  }, [etat.blocs, etat.suiviAuto, envoyer])
+
   const auScroll = (): void => {
     // le premier scroll qui suit un scroll programmatique est le nôtre : on le
     // consomme sans rien émettre ; le geste utilisateur suivant passe normalement.
@@ -109,7 +127,8 @@ export default function AutoFollow({ etat, envoyer, children, zoneRef, apiRef }:
     // molette vers le haut depuis le bas : gel immédiat (sinon le scroll
     // event d'un pixel suffit, mais ceci rend le départ instantané).
     const el = ref.current
-    if (e.deltaY < 0 && etat.suiviAuto && el && auBas(el)) {
+    // Rien au-dessus : la vue ne bouge pas, le suivi non plus.
+    if (e.deltaY < 0 && etat.suiviAuto && el && el.scrollTop > 0 && auBas(el)) {
       envoyer({ type: 'utilisateurRemonte' })
     }
   }

@@ -13,7 +13,7 @@ import remarkGfm from 'remark-gfm'
 import { flushSync } from 'react-dom'
 import AutoFollow, { type ApiDefilement } from '../scrollback/AutoFollow'
 import MesDemandes, { libellesDemandes } from './MesDemandes'
-import type { Bloc, EtatScrollback, EvenementScrollback } from '../scrollback/reducteur'
+import { formaterMeta, type Bloc, type EtatScrollback, type EvenementScrollback, type MetaTour } from '../scrollback/reducteur'
 import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
 import { masquerPropositionDocument } from '../documents'
 import { extraireChoix, masquerChoix } from '../choix'
@@ -77,6 +77,7 @@ interface ConversationProps {
   reactions?: Record<string, 1 | -1>
   surNoterReponse?: (id: string, valeur: number) => void
   raisonnements?: Record<string, { texte: string; duree?: number }>
+  metas?: Record<string, MetaTour> // discussion rouverte : données gardées par réponse
   surOuvrirRaisonnement?: (cle: string) => void
   // Lot 19-2 : carte « outil manquant » / « recherche sans clé » de SAM,
   // bouton vers Paramètres > Outils ou Paramètres > Recherche web.
@@ -1038,6 +1039,7 @@ export default function Conversation({
   reactions,
   surNoterReponse,
   raisonnements,
+  metas,
   surOuvrirRaisonnement,
   surOuvrirSection,
   notesClasseur,
@@ -1237,7 +1239,10 @@ export default function Conversation({
     // figée ET non arrêtée, et seulement s'il reste du texte après la dernière
     // étape (la vraie réponse). Affichage seulement : contenu/session intacts.
     // Pied de page de CE tour seulement (absent d'une session rouverte).
-    const metaBloc = groupe.meta
+    const cleReaction = clesReactions.get(groupe.debut) ?? groupe.cle
+    const metaGardee = metas?.[cleReaction]
+    const metaBloc = groupe.meta ?? (metaGardee
+      ? { contenu: formaterMeta(metaGardee), arrete: metaGardee.arrete === true } : null)
     const suite = blocs.slice(groupe.fin + 1)
     const tourSuivant = suite.findIndex((b) => b.genre === 'message' && b.role === 'user')
     const blocsApres = tourSuivant < 0 ? suite : suite.slice(0, tourSuivant)
@@ -1277,7 +1282,6 @@ export default function Conversation({
     // Données. Refus = fin normale : repliée derrière Données.
     const metaEnEntier = groupeArrete || erreurTour
     const metaTexte = metaEnEntier ? null : (metaBloc?.contenu ?? null)
-    const cleReaction = clesReactions.get(groupe.debut) ?? groupe.cle
     const questionDemande = question
     const sourcesConversation = sourcesListe
     const directIci = estDernierGroupe && direct
