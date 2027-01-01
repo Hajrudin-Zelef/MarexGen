@@ -94,11 +94,11 @@ describe('point 12 : menu de gauche 6 entrées', () => {
       .getAllByRole('button')
       .map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim())
     expect(noms).toEqual([
+      'Parler à SAM',
       'Accueil',
       'Résumé du matin',
       'Actualités, 150 nouveautés',
       'Mon PC',
-      'Discussions',
       'Travail',
       'Documents',
       'Agenda, 3 en retard',

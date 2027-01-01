@@ -1,5 +1,5 @@
 // Lot 19-41 : barre fine, une entrée par page. « Travail » ouvre son menu au
-// survol ; « Discussions » ouvre un tiroir quand la liste n'a pas sa colonne.
+// survol ; « Parler à SAM » ouvre un tiroir quand la liste n'a pas sa colonne.
 // Menus fermés : dans la page mais inertes.
 // Présentationnel : la liste et les actions viennent de Chat.tsx.
 import { useEffect, useRef, useState } from 'react'
@@ -30,10 +30,10 @@ interface SidebarProps {
   retardAgenda?: number // point 12 : nombre de rappels échus
   humeur?: HumeurRobot
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
-  attenteReponse?: boolean // point sur « Discussions » (page pleine ouverte, SAM attend)
+  attenteReponse?: boolean // point sur « Parler à SAM » (page pleine ouverte, SAM attend)
   modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
   // Lot 19-37 : la liste a sa colonne à côté du chat ; sans cette action, la
-  // place manque et « Discussions » ouvre le tiroir.
+  // place manque et « Parler à SAM » ouvre le tiroir.
   surListe?: () => void
 }
 
@@ -175,7 +175,7 @@ export default function Sidebar({
         type="button"
         className={`barre-bouton${ouvert || (!tiroir && groupeActif === nom) ? ' actif' : ''}`}
         aria-expanded={nom === 'discussions' && surListe ? undefined : ouvert}
-        aria-label={nom === 'discussions' && attenteReponse ? 'Discussions, SAM attend ta réponse' : undefined}
+        aria-label={nom === 'discussions' && attenteReponse ? 'Parler à SAM, SAM attend ta réponse' : undefined}
         onClick={nom === 'discussions' && surListe
           ? fermerPuis(surListe)
           // Le survol a déjà ouvert « Travail » : un clic de souris ne le
@@ -232,6 +232,7 @@ export default function Sidebar({
       }}
     >
       <nav aria-label="Pages">
+        {bouton('discussions', 'Parler à SAM')}
         <button
           type="button"
           className={`barre-bouton nav-item${pageActive === 'accueil' && !tiroir ? ' actif' : ''}`}
@@ -243,7 +244,6 @@ export default function Sidebar({
         {page('Résumé du matin', 'resumes')}
         {page('Actualités', 'actualites')}
         {page('Mon PC', 'monpc')}
-        {bouton('discussions', 'Discussions')}
         {travail.length > 0 && (
           <div
             className="barre-groupe"

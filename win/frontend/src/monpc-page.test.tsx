@@ -158,7 +158,7 @@ afterEach(() => {
 
 async function ouvrirChat(): Promise<void> {
   render(<Chat surDeconnexion={vi.fn()} />)
-  await screen.findByText('Discussions')
+  await screen.findByText('Parler à SAM')
   fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
   await screen.findByRole('textbox', { name: 'Message' })
@@ -227,11 +227,13 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Mon PC' })).toBeNull()
 
     await ouvrirPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Parler à SAM' }))
     fireEvent.click(screen.getByRole('button', { name: 'Session un' }))
     expect(app.OuvrirSession).toHaveBeenCalledWith('s1')
     await screen.findByRole('textbox', { name: 'Message' })
 
     await ouvrirPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Parler à SAM' }))
     fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     expect(app.NouvelleSession).toHaveBeenCalled()
     await screen.findByRole('textbox', { name: 'Message' })
@@ -512,7 +514,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     const champ = document.querySelector('.champ-message-saisie') as HTMLTextAreaElement
     expect(champ.value).toBe('')
     // Point sur Accueil : SAM attend une réponse.
-    expect(screen.getByRole('button', { name: 'Discussions, SAM attend ta réponse' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Parler à SAM, SAM attend ta réponse' })).toBeTruthy()
   })
 
   it('Demander à SAM bloqué pendant une autorisation', async () => {
@@ -525,7 +527,7 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     })
     const bouton = await screen.findByRole('button', { name: 'Demander à SAM par quoi commencer' })
     expect((bouton as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Discussions, SAM attend ta réponse' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Parler à SAM, SAM attend ta réponse' })).toBeTruthy()
     expect(app.EnvoyerMessage).not.toHaveBeenCalled()
   })
 })

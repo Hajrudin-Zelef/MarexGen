@@ -3388,7 +3388,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     if (!pagePleine || vide || id !== sessionActive) ouvrirSession(id)
   }
   // Clé à molette ou réflexion ouverte, fenêtre étroite : la liste cède la
-  // place et « Discussions » ouvre le tiroir.
+  // place et « Parler à SAM » ouvre le tiroir.
   const listePossible = !compact && !listeSansPlace && !reglagesOuverts && colonneRaisonnement === null
   const listeVisible = listePossible && !listeRepliee && !pagePleine
 
@@ -3441,7 +3441,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               allerAuChat()
               replierListe(false)
             } else replierListe(!listeRepliee)
-          } : pagePleine && attendReponse ? () => allerAuChat() : undefined}
+          } : pagePleine ? () => allerAuChat() : undefined}
         />
       {listeVisible && (
         <ColonneDiscussions

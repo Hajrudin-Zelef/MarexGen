@@ -1,6 +1,6 @@
 // Lot 17-bis : « Actualités » est une page pleine place du chat (pas un
 // panneau) — chat monté caché et inerte derrière, retour par la barre
-// latérale seulement, point sur « Discussions » si SAM attend, onglet et
+// latérale seulement, point sur « Parler à SAM » si SAM attend, onglet et
 // position retrouvés, autres panneaux inchangés.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
@@ -93,7 +93,7 @@ afterEach(() => {
 
 async function ouvrirChat(): Promise<void> {
   render(<Chat surDeconnexion={vi.fn()} />)
-  await screen.findByText('Discussions')
+  await screen.findByText('Parler à SAM')
   fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
   await screen.findByRole('textbox', { name: 'Message' })
@@ -143,25 +143,27 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     const retour = await screen.findByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement
     expect(retour.value).toBe('brouillon en cours')
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Discussions' }).className).toContain('actif')
+    expect(screen.getByRole('button', { name: 'Parler à SAM' }).className).toContain('actif')
   })
 
   it('une session et « + » ramènent au chat', async () => {
     await ouvrirChat()
     await ouvrirPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Parler à SAM' }))
     fireEvent.click(screen.getByRole('button', { name: 'Session un' }))
     expect(app.OuvrirSession).toHaveBeenCalledWith('s1')
     await screen.findByRole('textbox', { name: 'Message' })
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
 
     await ouvrirPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Parler à SAM' }))
     fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }))
     expect(app.NouvelleSession).toHaveBeenCalled()
     await screen.findByRole('textbox', { name: 'Message' })
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
   })
 
-  it('SAM attend une autorisation : point sur « Discussions », rien dans la page', async () => {
+  it('SAM attend une autorisation : point sur « Parler à SAM », rien dans la page', async () => {
     await ouvrirChat()
     await ouvrirPage()
 
@@ -172,7 +174,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
       mode: 'agent',
     })
 
-    const discussions = await screen.findByRole('button', { name: 'Discussions, SAM attend ta réponse' })
+    const discussions = await screen.findByRole('button', { name: 'Parler à SAM, SAM attend ta réponse' })
     expect(discussions.querySelector('.nav-point-attente')).toBeTruthy()
     // Rien dans la page : le volet reste derrière, invisible.
     expect(screen.queryByRole('dialog', { name: 'Confirmation d’écriture' })).toBeNull()

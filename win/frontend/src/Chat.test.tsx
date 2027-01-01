@@ -239,7 +239,7 @@ async function connecter(): Promise<void> {
   // (coffre configuré ici → Login) avant de remplir le formulaire.
   fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
   fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-  await screen.findByText('Discussions')
+  await screen.findByText('Parler à SAM')
   fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   // Les souscriptions « pont:* » sont posées dans un effet de Chat : attendre
   // leur enregistrement, sinon le premier emettre() du test peut courir avant
@@ -896,7 +896,7 @@ describe('(c) mot de passe faux → retour à la connexion avec erreur inline', 
     const alerte = await screen.findByRole('alert')
     expect(alerte.textContent).toContain('Mot de passe refusé.')
     expect(alerte.closest('.carte-login')).toBeTruthy()
-    expect(screen.queryByText('Discussions')).toBeNull()
+    expect(screen.queryByText('Parler à SAM')).toBeNull()
   })
 })
 
@@ -953,7 +953,7 @@ describe('paramètres & apparence (lot 1 : socle + thème sombre)', () => {
     render(<App />)
     fireEvent.change(await screen.findByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-    await screen.findByText('Discussions')
+    await screen.findByText('Parler à SAM')
   fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
 
     expect(document.querySelector('.ecran-chat')?.getAttribute('data-theme')).toBe('sombre')
@@ -2243,13 +2243,13 @@ describe('lot 19-31 : barre fine et tiroirs', () => {
     await connecter()
     const bouton = (nom: string) => screen.getByRole('button', { name: nom })
     expect(tiroirs()).toEqual([])
-    fireEvent.click(bouton('Discussions'))
+    fireEvent.click(bouton('Parler à SAM'))
     expect(tiroirs()).toEqual(['Tes discussions'])
     fireEvent.click(bouton('Travail'))
     expect(tiroirs()).toEqual(['Mon travail'])
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(tiroirs()).toEqual([])
-    fireEvent.click(bouton('Discussions'))
+    fireEvent.click(bouton('Parler à SAM'))
     fireEvent.mouseDown(document.querySelector('main') as HTMLElement)
     expect(tiroirs()).toEqual([])
     fireEvent.click(bouton('Travail'))
@@ -2401,6 +2401,7 @@ describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
     fireEvent.mouseUp(window, { button: 3 })
     expect(document.querySelector('.page-accueil')).toBeTruthy()
 
+    clic('Parler à SAM')
     clic('Nouvelle discussion') // choisi dans la barre : un nouveau départ
     expect(screen.queryByRole('button', { name: /^Retour/ })).toBeNull()
   })
@@ -2451,19 +2452,19 @@ describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
     clic('Replier la liste')
     expect(screen.queryByRole('complementary', { name: 'Tes discussions' })).toBeNull()
     expect(localStorage.getItem('marexgen:discussions-repliees')).toBe('1')
-    clic('Discussions')
+    clic('Parler à SAM')
     expect(screen.getByRole('complementary', { name: 'Tes discussions' })).toBeTruthy()
 
     clic('Accueil')
     expect(screen.queryByRole('complementary', { name: 'Tes discussions' })).toBeNull()
-    clic('Discussions')
+    clic('Parler à SAM')
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy()
     expect(screen.getByRole('complementary', { name: 'Tes discussions' })).toBeTruthy()
 
     window.innerWidth = 1000
     fireEvent(window, new Event('resize'))
     expect(screen.queryByRole('complementary', { name: 'Tes discussions' })).toBeNull()
-    clic('Discussions')
+    clic('Parler à SAM')
     expect(document.querySelector('.tiroir.ouvert')?.getAttribute('aria-label')).toBe('Tes discussions')
   })
 
@@ -2471,7 +2472,7 @@ describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
     avecSessions()
     await connecter()
     clic('Accueil')
-    clic('Discussions')
+    clic('Parler à SAM')
     fireEvent.click(await screen.findByRole('button', { name: 'Supprimer Devis onduleur' }))
     expect(app.CompterMemos).toHaveBeenCalledWith('s2')
     expect(document.querySelector('.page-accueil')).toBeNull()
@@ -2958,7 +2959,7 @@ describe('lot 10 : glisser-déposer, fichiers joints et presse-papiers', () => {
     act(() => deposer?.(['C:\\x.txt']))
     fireEvent.change(screen.getByLabelText('Mot de passe'), { target: { value: 'bon' } })
     fireEvent.click(screen.getByRole('button', { name: 'Se connecter' }))
-    await screen.findByText('Discussions')
+    await screen.findByText('Parler à SAM')
   fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
     await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
     expect(app.DecrireFichiers).not.toHaveBeenCalled()
@@ -4305,7 +4306,7 @@ describe('lot 14h : sessions (ligne active) et ligne de mode', () => {
     ])
     await connecter()
     const titres = () => [...document.querySelectorAll('.tiroir.ouvert .session-titre')].map((b) => b.textContent)
-    fireEvent.click(screen.getByRole('button', { name: 'Discussions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Parler à SAM' }))
     await waitFor(() => expect(titres()).toEqual(['RAID 5', 'Résumé du matin — 30/12/2026']))
     emettre('resume_pret', { session: 'r1', titre: 'Résumé', discret: true })
     expect(await screen.findByRole('img', { name: '1 nouveauté' })).toBeTruthy()
@@ -6323,7 +6324,7 @@ describe('lot 18-2 C point 12 : menu 6 entrées et onglets', () => {
       within(nav)
         .getAllByRole('button')
         .map((b) => b.textContent?.trim()),
-    ).toEqual(['Accueil', 'Résumé du matin', 'Actualités', 'Mon PC', 'Discussions', 'Travail', 'Documents', 'Agenda', 'Mémoire'])
+    ).toEqual(['Parler à SAM', 'Accueil', 'Résumé du matin', 'Actualités', 'Mon PC', 'Travail', 'Documents', 'Agenda', 'Mémoire'])
 
     // Documents : Documents / Suivi annuel / Tableur
     fireEvent.click(within(nav).getByRole('button', { name: 'Documents' }))

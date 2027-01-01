@@ -83,7 +83,7 @@ afterEach(() => {
 
 async function ouvrirChat(): Promise<void> {
   render(<Chat surDeconnexion={vi.fn()} />)
-  await screen.findByText('Discussions')
+  await screen.findByText('Parler à SAM')
   fireEvent.click(screen.getByRole('button', { name: 'Demander à SAM' })) // de l’Accueil au chat
   await waitFor(() => expect(ecouteurs.has('pont:erreur')).toBe(true))
 }
