@@ -3271,13 +3271,13 @@
 }
 .ecran-chat.compact .avis-ia { display: none; }
 
-/* Lot 19-37c : contour sobre autour des réponses. Une réponse encore vide
+/* Lot 19-37d : contour à peine visible autour des réponses. Une réponse encore vide
    (début du tour, carte seule) n'a pas de cadre. */
 .bloc-message.bloc-assistant:not(:empty) {
   margin: 4px 0 10px;
   padding: 16px 20px;
-  background: var(--mp-carte, var(--fond));
-  border: 1px solid var(--mp-bord, var(--bordure));
+  background: color-mix(in srgb, var(--mp-carte, var(--fond)) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--texte) 8%, transparent);
   border-radius: 12px;
 }
 .ecran-chat.compact .bloc-message.bloc-assistant:not(:empty) { padding: 10px 12px; }
