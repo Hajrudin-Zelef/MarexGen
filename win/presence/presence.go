@@ -20,6 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // Reglages : préférences de la présence, miroir exact du contrat
@@ -263,6 +265,7 @@ func (m *Moteur) Demarrer(stop <-chan struct{}) {
 	m.prochain = maintenant.Add(m.frequenceVerrouille())
 	m.mu.Unlock()
 	go func() {
+		defer socle.Rattraper("présence")
 		ticker := time.NewTicker(m.deps.IntervallePas)
 		defer ticker.Stop()
 		finPrecedente := time.Now().Round(0) // heure murale, comme le Gardien

@@ -45,6 +45,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey)
 
+import ecriture
 from activation import ALPHABET_CODE
 from bridge_coffre import chiffrer_coffre, dechiffrer_coffre
 from bridge_securite import enregistrer_secret_connu
@@ -359,14 +360,7 @@ def chemin_date_recente():
 
 
 def _ecrire_atomique(chemin, contenu):
-    dossier = os.path.dirname(os.path.abspath(chemin))
-    os.makedirs(dossier, exist_ok=True)
-    tmp = chemin + ".tmp"
-    with open(tmp, "wb") as f:
-        f.write(contenu)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, chemin)
+    ecriture.ecrire_atomique(os.path.abspath(chemin), contenu)
 
 
 def ecrire_licence(texte, chemin=None):

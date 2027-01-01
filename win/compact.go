@@ -5,6 +5,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+
+	"marexgen/win/socle"
 )
 
 // Modes de la fenêtre unique Wails : complet (fenêtre normale), compact
@@ -341,12 +343,7 @@ func (a *App) sauverFenetre() {
 		return
 	}
 	cible := filepath.Join(a.dossierFenetre, "fenetre.json")
-	tmp := cible + ".tmp"
-	if err := os.WriteFile(tmp, brut, 0o600); err != nil {
-		log.Printf("fenetre.json : %v", err)
-		return
-	}
-	if err := os.Rename(tmp, cible); err != nil {
+	if err := socle.EcrireAtomique(cible, brut, 0o600); err != nil {
 		log.Printf("fenetre.json : %v", err)
 	}
 }

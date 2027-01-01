@@ -3,6 +3,8 @@ package main
 import (
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // Barre mini (lot 7b, corrigé) : le passage compact → mini est décidé ici,
@@ -85,7 +87,7 @@ func (a *App) surveillerInactivite(stop <-chan struct{}) {
 		case <-stop:
 			return
 		case <-t.C:
-			a.verifierInactivite(time.Now())
+			socle.Proteger("inactivité", func() { a.verifierInactivite(time.Now()) })
 		}
 	}
 }

@@ -17,9 +17,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+
+	"marexgen/win/socle"
 )
 
 const (
@@ -99,6 +103,7 @@ func nouveauPythonRapide(preparer func() *exec.Cmd) *pythonRapide {
 // Chauffer démarre le processus en arrière-plan, s'il ne tourne pas.
 func (p *pythonRapide) Chauffer() {
 	go func() {
+		defer socle.Rattraper("démarrage du Python rapide")
 		<-p.tour
 		defer func() { p.tour <- struct{}{} }()
 		p.demarrer()
@@ -127,6 +132,7 @@ func (p *pythonRapide) demarrer() {
 	p.mu.Unlock()
 	lignes := make(chan []byte, 1)
 	go func() {
+		defer socle.Rattraper("lecture du Python rapide")
 		defer close(lignes)
 		lecteur := bufio.NewReaderSize(sortie, 1<<16)
 		for {
@@ -234,7 +240,7 @@ func (a *App) demarrerPythonRapide() {
 			script = filepath.Join(filepath.Dir(a.scriptMedia), "service_rapide.py")
 		}
 		cmd := exec.Command(python, script)
-		env := append(os.Environ(), "PYTHONIOENCODING=utf-8")
+		env := append(os.Environ(), "PYTHONIOENCODING=utf-8", "MAREXGEN_PID="+strconv.Itoa(os.Getpid()))
 		if a.dossierApp != "" {
 			env = append(env, "MAREXGEN_APP="+a.dossierApp)
 		} else {
@@ -278,4 +284,31 @@ func (a *App) repondreVite(script string, stdin []byte, args []string) (rep map[
 		return nil, false, nil
 	}
 	return map[string]any{"erreur": script + " indisponible"}, true, errRapidePerdu
+}
+
+// seuilLent : au-delà, la personne attend vraiment.
+const seuilLent = time.Second
+
+// chronoScript : le script et sa commande, jamais les données.
+func chronoScript(script string, args []string) func() {
+	if len(args) > 0 {
+		script += " " + args[0]
+	}
+	return socle.Chrono(script, seuilLent)
+}
+
+// NoterLenteur : l'écran s'est figé (Chat.tsx). Le nom de la page seulement.
+func (a *App) NoterLenteur(page string, ms int) {
+	page = strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || r == ' ' {
+			return r
+		}
+		return -1
+	}, page)
+	if r := []rune(page); len(r) > 30 {
+		page = string(r[:30])
+	}
+	if ms > 0 && ms < 600_000 {
+		socle.Lenteur("écran figé, "+page, time.Duration(ms)*time.Millisecond)
+	}
 }

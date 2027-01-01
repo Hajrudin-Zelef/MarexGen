@@ -20,6 +20,7 @@ import (
 	"marexgen/win/outils"
 	"marexgen/win/partage"
 	"marexgen/win/presence"
+	"marexgen/win/socle"
 	"marexgen/win/systeme"
 )
 
@@ -430,7 +431,7 @@ func (a *App) Demarrer() {
 	a.demarreRel = true
 	a.mu.Unlock()
 	a.assurerDossiersDocuments() // lot 18-1 : data/documents/… au démarrage
-	go a.relais()
+	go socle.Proteger("relais de SAM", a.relais)
 }
 
 // relais : boucle de lecture unique (voir Demarrer). Sort sur Fermer ; le canal
@@ -444,7 +445,7 @@ func (a *App) relais() {
 	for {
 		select {
 		case ev := <-a.pont.Evenements():
-			a.distribuer(ev)
+			socle.Proteger("message de SAM", func() { a.distribuer(ev) })
 		case tentative := <-crashes:
 			a.suspendreDirect("pont mort")
 			// etat porte "epuise" au 5e échec rapproché : le frontend
@@ -532,6 +533,7 @@ func (a *App) reauthentifierSiPossible() {
 		return
 	}
 	go func() {
+		defer socle.Rattraper("reconnexion de SAM")
 		defer func() {
 			a.mu.Lock()
 			a.reAuthEnCours = false
@@ -661,7 +663,7 @@ func (a *App) demarrerPing() {
 	}
 	a.pingDemarre = true
 	a.mu.Unlock()
-	go a.bouclePing()
+	go socle.Proteger("surveillance de SAM", a.bouclePing)
 }
 
 // bouclePing : ping toutes les delaiPing, réponse attendue delaiReponsePing.

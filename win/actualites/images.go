@@ -28,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // typeImageParContenu : type MIME et extension d'après les magic bytes.
@@ -593,6 +595,7 @@ func (m *Moteur) prefetch() {
 	for _, id := range aCharger {
 		groupe.Add(1)
 		go func(id string) {
+			defer socle.Rattraper("image d'article")
 			defer groupe.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()
@@ -605,6 +608,7 @@ func (m *Moteur) prefetch() {
 		}
 		groupe.Add(1)
 		go func(source Source) {
+			defer socle.Rattraper("logo de site")
 			defer groupe.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()

@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 const journalMaxLignes = 200
@@ -27,22 +29,7 @@ var verrouFichiersGardien sync.Mutex
 // ecrireAtomiqueGardien : .tmp puis renommage, quelques essais
 // espacés (sous Windows, un lecteur peut tenir le fichier ouvert).
 func ecrireAtomiqueGardien(chemin string, donnees []byte) error {
-	if err := os.MkdirAll(filepath.Dir(chemin), 0o755); err != nil {
-		return err
-	}
-	tmp := chemin + ".tmp"
-	if err := os.WriteFile(tmp, donnees, 0o644); err != nil {
-		return err
-	}
-	var err error
-	for essai := 0; essai < 5; essai++ {
-		if err = os.Rename(tmp, chemin); err == nil {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	os.Remove(tmp)
-	return err
+	return socle.EcrireAtomique(chemin, donnees, 0o644)
 }
 
 // fichierPannes : contenu de pannes.json (lu par SAM en lecture

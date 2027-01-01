@@ -20,6 +20,8 @@ import (
 
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"golang.org/x/sys/windows"
+
+	"marexgen/win/socle"
 )
 
 var (
@@ -122,8 +124,9 @@ func (v *vueWebWindows) demarrer() bool {
 	if v.fini != nil {
 		return false
 	}
-	v.fini = make(chan struct{})
-	go v.fil(v.fini)
+	fini := make(chan struct{})
+	v.fini = fini
+	go socle.Proteger("page web", func() { v.fil(fini) })
 	return true
 }
 

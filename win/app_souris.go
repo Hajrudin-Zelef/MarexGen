@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 const (
@@ -64,6 +66,7 @@ func (s *suiviSouris) Demarrer(stop <-chan struct{}) {
 	// Ni prise ni accord d'une séance précédente.
 	_ = os.Remove(s.fichier("souris.json"))
 	go func() {
+		defer socle.Rattraper("suivi de la souris")
 		horloge := time.NewTicker(cadenceSouris)
 		defer horloge.Stop()
 		for {
@@ -71,7 +74,7 @@ func (s *suiviSouris) Demarrer(stop <-chan struct{}) {
 			case <-stop:
 				return
 			case t := <-horloge.C:
-				s.battre(t)
+				socle.Proteger("suivi de la souris", func() { s.battre(t) })
 			}
 		}
 	}()
@@ -168,7 +171,9 @@ func (s *suiviSouris) terminer(texte string, maintenant time.Time) {
 		// SAM a fini sans l'avoir lu : il part comme un message normal.
 		message := s.texteBrut
 		s.ordre.Message = ""
-		go s.app.envoyer(map[string]any{"name": "send", "texte": message})
+		go socle.Proteger("message pendant la souris", func() {
+			s.app.envoyer(map[string]any{"name": "send", "texte": message})
+		})
 	}
 }
 

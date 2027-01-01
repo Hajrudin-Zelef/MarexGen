@@ -340,6 +340,7 @@ import licence as module_licence
 import agent_chat
 import bridge_alias
 import bridge_autorisations
+import ecriture
 from bridge_autorisations import (
     RAISON_ARTICLES, RAISON_MODIFICATION_FICHIER, RAISON_SIGNATURE, RAISON_SUPPRESSION_LISTE,
     analyser_action_sensible, commande_pc, demande_souris, geste_souris, phrase_souris, proposition_office, semble_ecriture)
@@ -1364,15 +1365,7 @@ class Pont:
             return {}
 
     def _ecrire_securite(self, donnees):
-        import json as _json
-        os.makedirs(self.dossier_app, exist_ok=True)
-        chemin = self._fichier_securite()
-        tmp = f"{chemin}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            _json.dump(donnees, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, chemin)
+        ecriture.ecrire_json(self._fichier_securite(), donnees)
 
     def _godmode_demander(self, commande):
         if not self._lire_securite().get("godmode"):
@@ -3050,19 +3043,9 @@ class Pont:
                           message="aucune clé saisie : le coffre ne servirait à rien")
             return
         try:
-            dossier = os.path.dirname(os.path.abspath(chemin))
-            if dossier:
-                os.makedirs(dossier, exist_ok=True)
-            tmp = chemin + ".tmp"
-            with open(tmp, "wb") as f:
-                f.write(chiffrer_coffre(secrets, mot_de_passe))
-            os.replace(tmp, chemin)
+            ecriture.ecrire_atomique(os.path.abspath(chemin),
+                                     chiffrer_coffre(secrets, mot_de_passe))
         except Exception as e:      # noqa : disque en échec → erreur explicite, pas de demi-coffre
-            try:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
-            except OSError:
-                pass
             self.repondre(commande, "erreur",
                           message=f"coffre non créé : {e}")
             return
@@ -3358,25 +3341,14 @@ class Pont:
             secrets[champs[fournisseur]] = cle
         secrets["api_key"] = (secrets.get("openrouter_api_key")
                               or secrets.get("deepseek_api_key") or "")
-        tmp = chemin + ".tmp"
         try:
-            dossier = os.path.dirname(os.path.abspath(chemin))
-            if dossier:
-                os.makedirs(dossier, exist_ok=True)
-            with open(tmp, "wb") as f:
-                f.write(chiffrer_coffre(secrets, mot_de_passe))
+            contenu = chiffrer_coffre(secrets, mot_de_passe)
             if os.path.exists(chemin):   # apparu entre-temps : jamais écraser
-                os.remove(tmp)
                 self.repondre(commande, "erreur",
                               message="un coffre existe déjà (supprime-le pour recommencer)")
                 return
-            os.replace(tmp, chemin)
+            ecriture.ecrire_atomique(os.path.abspath(chemin), contenu)
         except Exception:   # noqa : pas de demi-coffre, pas de détail
-            try:
-                if os.path.exists(tmp):
-                    os.remove(tmp)
-            except OSError:
-                pass
             self.repondre(commande, "erreur",
                           message="Le coffre n'a pas pu être créé. Réessaie.")
             return
@@ -4530,12 +4502,7 @@ class Pont:
 
     def _ecrire_etat_moteurs(self, donnees):
         try:
-            os.makedirs(self.dossier_app, exist_ok=True)
-            chemin = self._etat_moteurs_chemin()
-            tmp = f"{chemin}.{os.getpid()}.tmp"   # atomique (2 questions en parallèle)
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(donnees, f)
-            os.replace(tmp, chemin)
+            ecriture.ecrire_json(self._etat_moteurs_chemin(), donnees)
         except OSError:
             pass
 

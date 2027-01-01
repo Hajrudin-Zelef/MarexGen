@@ -31,6 +31,7 @@ func (a *App) executerTableur(stdin []byte, args ...string) (map[string]any, err
 	if a.executerTableurFn != nil {
 		return a.executerTableurFn(stdin, args...)
 	}
+	defer chronoScript("tableur_service.py", args)()
 	if rep, fait, err := a.repondreVite("tableur_service.py", stdin, args); fait {
 		return rep, err
 	}

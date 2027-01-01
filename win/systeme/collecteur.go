@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // Réglages de la collecte (lot 8).
@@ -86,8 +88,8 @@ func NouveauCollecteur(source Source, dossier string, notifier Notifier) *Collec
 // la fermeture de stop. Une panique dans une collecte (bug, API Windows
 // inattendue) est journalisée et n'arrête ni la boucle ni l'app.
 func (c *Collecteur) Demarrer(stop <-chan struct{}) {
-	go c.boucle(stop)
-	go c.boucleSante(stop) // lot 16A : relevés « Mon PC »
+	go socle.Proteger("relevé du PC", func() { c.boucle(stop) })
+	go socle.Proteger("santé du PC", func() { c.boucleSante(stop) }) // lot 16A : relevés « Mon PC »
 }
 
 func (c *Collecteur) boucle(stop <-chan struct{}) {
@@ -667,26 +669,9 @@ func (c *Collecteur) ajouterLigne(chemin string, v any) error {
 	return f.Close()
 }
 
-// EcrireAtomique : fichier .tmp puis renommage. Sous Windows le renommage
-// échoue si un lecteur (l'agent, le pont) tient le fichier ouvert à cet
-// instant : quelques essais espacés, comme le pont Python.
+// EcrireAtomique : l'écriture commune (socle), avec les droits d'un relevé.
 func EcrireAtomique(chemin string, donnees []byte) error {
-	if err := os.MkdirAll(filepath.Dir(chemin), 0o755); err != nil {
-		return err
-	}
-	tmp := chemin + ".tmp"
-	if err := os.WriteFile(tmp, donnees, 0o644); err != nil {
-		return err
-	}
-	var err error
-	for essai := 0; essai < 5; essai++ {
-		if err = os.Rename(tmp, chemin); err == nil {
-			return nil
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	os.Remove(tmp)
-	return err
+	return socle.EcrireAtomique(chemin, donnees, 0o644)
 }
 
 func arrondi(x float64) float64 {

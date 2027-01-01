@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"marexgen/win/socle"
 	"marexgen/win/systeme"
 )
 
@@ -910,6 +911,7 @@ func (s *surveillantRappels) annulerProgrammees(reglages ReglagesAlertes,
 	s.sauverEtatAgenda(e)
 	e.mu.Unlock()
 	go func() {
+		defer socle.Rattraper("annulation des alertes")
 		for _, sequence := range sequences {
 			ctx, annuler := context.WithTimeout(context.Background(),
 				12*time.Second)
@@ -984,6 +986,7 @@ func (s *surveillantRappels) lancerEnvoisNtfy(reglages ReglagesAlertes) {
 	}
 	e.mu.Unlock()
 	go func() {
+		defer socle.Rattraper("envoi des alertes")
 		defer func() {
 			e.mu.Lock()
 			e.envoiEnCours = false
@@ -1151,7 +1154,9 @@ func (s *surveillantRappels) synchroniserProgrammees(serveur string,
 	}
 	e.forcerProg = false
 	e.syncEnCours = true
-	go s.executerTravauxNtfy(serveur, reglages.NtfyCanal, travaux, reste)
+	go socle.Proteger("alertes du téléphone", func() {
+		s.executerTravauxNtfy(serveur, reglages.NtfyCanal, travaux, reste)
+	})
 }
 
 func (s *surveillantRappels) executerTravauxNtfy(serveur, canal string,

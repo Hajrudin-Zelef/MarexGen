@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // Domaines du diagnostic complet (maj = pause des mises à jour).
@@ -194,8 +196,8 @@ func (m *Moteur) Chercher() Etat {
 	m.enCoursDiag = true
 	m.mu.Unlock()
 	go func() {
+		defer socle.Rattraper("diagnostic du PC")
 		defer func() {
-			_ = recover() // un diagnostic en échec n'arrête pas l'app
 			m.mu.Lock()
 			m.enCoursDiag = false
 			m.mu.Unlock()
@@ -872,6 +874,7 @@ func (m *Moteur) Demarrer(stop <-chan struct{}) {
 	m.mu.Unlock()
 	m.ecrirePannes() // SAM ne lit pas les pannes d'une session passée
 	go func() {
+		defer socle.Rattraper("surveillance du PC")
 		ticker := time.NewTicker(m.deps.IntervalleSurveillance)
 		defer ticker.Stop()
 		finPrecedente := time.Now().Round(0) // heure murale
@@ -886,10 +889,7 @@ func (m *Moteur) Demarrer(stop <-chan struct{}) {
 			// l'attente réelle à l'intervalle prévu, sans compter la durée
 			// du contrôle précédent (un diagnostic peut être long).
 			veille := time.Now().Round(0).Sub(finPrecedente) > m.deps.IntervalleSurveillance+margeVeille
-			func() {
-				defer func() { _ = recover() }()
-				m.controleLeger(veille)
-			}()
+			socle.Proteger("contrôle du PC", func() { m.controleLeger(veille) })
 			finPrecedente = time.Now().Round(0)
 		}
 	}()

@@ -28,6 +28,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // interneSante : mémoire entre relevés, jamais montrée à l'écran
@@ -173,6 +175,7 @@ func (c *Collecteur) FermerSante() {
 	c.annulerSante()
 	fini := make(chan struct{})
 	go func() {
+		defer socle.Rattraper("fin des relevés")
 		c.travauxSante.Wait()
 		close(fini)
 	}()
@@ -322,6 +325,7 @@ func (c *Collecteur) lancerReleve(cles []string, manuel bool) bool {
 	}
 	c.travauxSante.Add(1)
 	go func() {
+		defer socle.Rattraper("relevé du PC")
 		defer c.travauxSante.Done()
 		defer c.relireEnAttente()
 		defer c.enCoursSante.Store(false)

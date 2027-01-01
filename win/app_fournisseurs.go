@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"marexgen/win/socle"
 )
 
 // Liste fermée des fournisseurs (brief lot 15 §2-3) : 3 en ligne, 5 locaux.
@@ -146,24 +148,7 @@ func (a *App) FournisseurCleEnregistrer(id, cle, hote string) map[string]any {
 	}
 	// Écriture atomique : temporaire 0600 dans le même dossier, puis renommage
 	// — un arrêt en pleine écriture ne laisse jamais une clé tronquée.
-	tmp, err := os.CreateTemp(dossier, ".fournisseur-*.tmp")
-	if err != nil {
-		return map[string]any{"erreur": "écriture impossible"}
-	}
-	nomTmp := tmp.Name()
-	defer os.Remove(nomTmp) // sans effet après renommage réussi
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return map[string]any{"erreur": "écriture impossible"}
-	}
-	if _, err := tmp.Write(chiffre); err != nil {
-		tmp.Close()
-		return map[string]any{"erreur": "écriture impossible"}
-	}
-	if err := tmp.Close(); err != nil {
-		return map[string]any{"erreur": "écriture impossible"}
-	}
-	if err := os.Rename(nomTmp, chemin); err != nil {
+	if err := socle.EcrireAtomique(chemin, chiffre, 0o600); err != nil {
 		return map[string]any{"erreur": "écriture impossible"}
 	}
 	// Transmise au pont pour la RAM (elle passe avant celle du coffre).

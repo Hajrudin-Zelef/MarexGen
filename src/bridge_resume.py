@@ -15,6 +15,8 @@ import os
 import re
 from datetime import datetime, timedelta
 
+import ecriture
+
 HEURE_RESUME = 6
 FICHIER_ETAT = "resume-matin.json"
 TITRE_MAX = 100
@@ -40,12 +42,8 @@ def doit_lancer(dossier_app, maintenant):
 def marquer_fait(dossier_app, maintenant):
     """Écrit le jour AVANT le tour : un résumé qui plante ne se relance pas
     toutes les minutes. Écriture atomique."""
-    os.makedirs(dossier_app, exist_ok=True)
-    chemin = os.path.join(dossier_app, FICHIER_ETAT)
-    tmp = chemin + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"jour": jour_de(maintenant)}, f)
-    os.replace(tmp, chemin)
+    ecriture.ecrire_json(os.path.join(dossier_app, FICHIER_ETAT),
+                         {"jour": jour_de(maintenant)})
 
 
 def _lignes_json(chemin):

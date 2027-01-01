@@ -88,6 +88,7 @@ import zlib
 RACINE = os.path.dirname(os.path.abspath(__file__))
 if RACINE not in sys.path:
     sys.path.insert(0, RACINE)
+import ecriture  # noqa: E402
 import suppression  # noqa: E402  (lot 18-2 G : corbeille partagée)
 import tableur_xlsx  # noqa: E402  (lot 18-2 : Excel devis et suivi)
 VERSION_MODELE = 1
@@ -217,39 +218,8 @@ def assurer_dossiers(annee=None):
     return base
 
 
-def _remplacer(source, cible):
-    """os.replace, avec reprise : Windows refuse tant qu'un autre processus
-    lit la cible (aperçu, liste, antivirus)."""
-    for essai in range(20):
-        try:
-            os.replace(source, cible)
-            return
-        except PermissionError:
-            if essai == 19:
-                raise
-            time.sleep(0.05)
-
-
 def _ecrire_atomique(chemin, donnees):
-    """Écriture atomique : temporaire du même dossier, fsync, remplacement."""
-    dossier = os.path.dirname(chemin) or "."
-    os.makedirs(dossier, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".marexgen-doc-", dir=dossier)
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(donnees)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-        _remplacer(tmp, chemin)
-    except Exception:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
-        raise
+    ecriture.ecrire_atomique(chemin, donnees)
 
 
 def _ecrire_json_atomique(chemin, objet):

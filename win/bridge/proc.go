@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // ProcessusPont est l'unité supervisée par le Superviseur — le contrat que
@@ -200,9 +202,13 @@ func (p *Pont) Demarrer() error {
 	p.termine = termine
 	p.mu.Unlock()
 
+	// sans filet : arrêtée par surprise, elle laisserait croire SAM en vie. Le
+	// décodage, seule partie à risque, est protégé ligne par ligne.
 	go p.lire(stdout, cmd, termine)
 	return nil
 }
+
+var errLigneIllisible = errors.New("ligne illisible")
 
 // lire consomme stdout du pont (une ligne = un message JSON) jusqu'à la mort
 // du processus, puis publie l'erreur de fin et ferme termine. Les lignes
@@ -218,11 +224,13 @@ func (p *Pont) Demarrer() error {
 // publier la fin : la relance part d'un pont réellement mort.
 func (p *Pont) lire(stdout io.Reader, cmd *exec.Cmd, termine chan struct{}) {
 	attente := make(chan error, 1)
-	go func() { attente <- cmd.Wait() }()
+	go func() { attente <- cmd.Wait() }() // sans filet : ne panique pas
 
 	scanner := newScannerLignes(stdout)
 	for scanner.Scan() {
-		message, err := decoderLigne(scanner.Bytes())
+		var message map[string]any
+		err := errLigneIllisible
+		socle.Proteger("ligne de SAM", func() { message, err = decoderLigne(scanner.Bytes()) })
 		if err != nil {
 			continue // ligne illisible : on l'ignore, le lecteur survit
 		}

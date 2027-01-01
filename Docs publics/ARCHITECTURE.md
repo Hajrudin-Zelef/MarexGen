@@ -37,6 +37,51 @@ directement : tout passe par un pont Python supervisé.
   backoff, état « épuisé » après 5 échecs), expose les bindings au frontend et
   relaie les événements `pont:*` en 1:1.
 
+## 1 bis. Les règles (lot 19-45)
+
+Elles valent pour tous ceux qui écrivent dans ce dépôt, personne ou agent.
+La stabilité passe avant la vitesse.
+
+| Étage | Son seul rôle | Ressource |
+|---|---|---|
+| 1. Écran (`win/frontend/`) | afficher, jamais de calcul lourd | GPU |
+| 2. Chef (`win/`, Go) | distribuer, protéger, relancer | peu de tout |
+| 3. Mémoire | garder prêt ce qui sert souvent | RAM |
+| 4. Ouvriers (`src/`, Python) | un rapide pour les clics, un processus à part par gros travail | cœurs du CPU |
+| 5. Données (`data/`) | la seule vraie version des fichiers | SSD |
+
+1. **L'écran n'attend jamais un gros travail.** Un binding Go rend la main ou
+   tourne dans son processus.
+2. **Ce que la personne fait passe avant le fond.** Un travail de fond a une
+   priorité basse et s'interrompt.
+3. **Le SSD a toujours raison.** Un cache se vérifie (date et taille du
+   fichier) ou se jette ; le vider ne perd rien.
+4. **Un cache a une limite**, écrite à côté de lui.
+5. **Une panne reste dans son étage.** Toute goroutine commence par
+   `defer socle.Rattraper("nom")`, le corps d'une boucle passe par
+   `socle.Proteger("nom", f)` : le tour est perdu, pas la boucle. Un processus
+   lancé par l'app s'arrête avec elle, même si elle est tuée.
+6. **Une écriture n'est jamais à moitié, ni deux fois.** Une seule fonction
+   par langage : `socle.EcrireAtomique` (Go), `ecriture.ecrire_atomique` et
+   `ecrire_json` (Python). Une écriture envoyée à un ouvrier qui meurt n'est
+   pas relancée ailleurs : elle rend une erreur.
+7. **Ce qui casse ou traîne laisse une trace** dans `marexgen.log` (à côté de
+   `pont.log`, 1 Mo puis un seul ancien) : pannes rattrapées, arrêt brutal,
+   action de plus d'une seconde (`socle.Chrono`), écran figé plus de 0,3 s
+   (`lenteurs.ts`). Des noms d'actions et de pages, jamais ce que la personne
+   écrit ou ouvre, jamais un secret.
+
+Pas encore aux règles, à convertir quand on y touche : les caches et états
+courts de `web.py`, `media.py`, `page_*.py` et `bridge_raisonnement.py`
+écrivent encore eux-mêmes ; `bridge_sessions.py` a déjà toutes les protections.
+
+Ouvrier rapide (lot 19-44) : `src/service_rapide.py`, piloté par
+`win/app_python_rapide.go`, garde `documents`, `agenda`, `notes`, `prix` et
+`tableur_service` chargés et appelle leur `main()`. Seules les commandes
+courtes de `commandesRapides` y passent ; occupé ou arrêté, l'app lance un
+Python comme avant. Ces modules ne doivent donc rien garder d'un appel à
+l'autre sans le vérifier.
+
 ## 2. Protocole IPC (JSON Lines)
 
 - Une ligne = `{"name": str, **args}` UTF-8, `\n` final. Version de protocole : 1.

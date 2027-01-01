@@ -9,10 +9,10 @@ les mêmes retries que ``bridge_sessions`` (verrous transitoires Windows).
 import json
 import math
 import os
-import time
 
 import bridge_alias
 import bridge_fournisseurs
+import ecriture
 
 CHEMIN_DEFAUT = os.path.join("data", "parametres.json")
 
@@ -70,8 +70,6 @@ CLES = (
 RELAIS_MODES = ("relais", "arret")
 
 # Retries du replace : mêmes valeurs que bridge_sessions (WinError 5 transitoire).
-RETRY_REPLACE = 4
-RETRY_PAUSE = 0.1
 
 LONGUEUR_MAX_LABEL = 120
 LONGUEUR_MAX_CHEMIN = 1000
@@ -399,21 +397,8 @@ class Parametres:
         """Valide puis écrit atomiquement ; retourne le dict réellement écrit."""
         valides = valider_parametres(valeurs)
         valides.pop("permission_migration", None)  # transitoire, jamais en dur
-        dossier = os.path.dirname(self.chemin)
-        if dossier:
-            os.makedirs(dossier, exist_ok=True)
-        tmp = self.chemin + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(valides, f, ensure_ascii=False, indent=2)
-        for essai in range(RETRY_REPLACE):
-            try:
-                os.replace(tmp, self.chemin)
-                return valides
-            except PermissionError:
-                if essai == RETRY_REPLACE - 1:
-                    raise
-                time.sleep(RETRY_PAUSE)
-        return valides  # pragma: no cover - boucle toujours retournée/levée
+        ecriture.ecrire_json(self.chemin, valides, indent=2)
+        return valides
 
     def definir(self, cle: str, valeur, labels_modeles=None, skills=None) -> dict:
         """Modifie UNE clé (valide le tout) et persiste ; clé inconnue → ValueError."""

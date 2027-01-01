@@ -23,6 +23,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"marexgen/win/socle"
 )
 
 // Taille maximale d'un fichier d'activation lu au premier lancement : le
@@ -192,24 +194,7 @@ func (a *App) ActivationPreparer(nom, fournisseur, cle, moteurRecherche, cleRech
 // puis renommage) — un arrêt en pleine écriture ne laisse jamais un
 // fichier d'activation tronqué à la place choisie.
 func ecrireActivation(dest string, contenu []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".activation-*.tmp")
-	if err != nil {
-		return err
-	}
-	nomTmp := tmp.Name()
-	defer os.Remove(nomTmp) // sans effet après renommage réussi
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(contenu); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(nomTmp, dest)
+	return socle.EcrireAtomique(dest, contenu, 0o600)
 }
 
 // ActivationChoisir : sélecteur Windows du fichier d'activation. Le chemin

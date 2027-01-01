@@ -60,6 +60,7 @@ func (s *Serveur) Demarrer() (string, error) {
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
+	// sans filet : net/http rattrape déjà chaque requête.
 	go s.mux.Serve(ecoute) //nolint:errcheck // Arreter() ferme l'écoute
 	return ecoute.Addr().String(), nil
 }

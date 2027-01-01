@@ -18,11 +18,12 @@ import argparse
 import json
 import os
 import re
-import secrets
 import sys
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+
+import ecriture
 
 TEXTE_MAX = 300
 RAPPELS_MAX = 500
@@ -156,20 +157,7 @@ class Rappels:
             return set()
 
     def _ecrire(self, rappels):
-        tmp = f"{self.chemin}.{secrets.token_hex(4)}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(rappels, f, ensure_ascii=False, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        for essai in range(4):
-            try:
-                os.replace(tmp, self.chemin)
-                return
-            except PermissionError:
-                if essai == 3:
-                    os.remove(tmp)
-                    raise
-                time.sleep(0.1)
+        ecriture.ecrire_json(self.chemin, rappels, indent=1)
 
     def _modifier(self, changement, maintenant=None):
         maintenant = maintenant or maintenant_local()

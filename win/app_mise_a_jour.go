@@ -51,6 +51,7 @@ import (
 	"time"
 
 	"marexgen/win/chemins"
+	"marexgen/win/socle"
 )
 
 // versionApp : posée à la construction par
@@ -1066,6 +1067,7 @@ func (a *App) majDemarrerTelechargement(appliquerApres bool) {
 	a.majMu.Unlock()
 	a.majEmettre()
 	go func() {
+		defer socle.Rattraper("téléchargement de la mise à jour")
 		var dernier time.Time
 		err := telechargerFichierMAJ(ctx, a.majClient(), a.majURLBase()+entree.Nom,
 			filepath.Join(a.majDossierTelechargements(), entree.Nom),
@@ -1142,7 +1144,7 @@ func (a *App) majTourTermine() {
 	attente, prete := a.majAttenteSAM, a.majPrete
 	a.majMu.Unlock()
 	if attente && prete {
-		go a.majAppliquerOuAttendre()
+		go socle.Proteger("application de la mise à jour", func() { a.majAppliquerOuAttendre() })
 	}
 }
 
@@ -1759,6 +1761,7 @@ func terminerApplicateurMAJ(cfg configApplicateurMAJ) int {
 				return nil, err
 			}
 			proc := &processusReelMAJ{cmd: cmd}
+			// sans filet : attendre un processus ne panique pas.
 			go func() {
 				_ = cmd.Wait()
 				proc.fini.Store(true)
@@ -1938,8 +1941,9 @@ func (a *App) demarrerMiseAJour() {
 	}
 	a.majReprendreAuDemarrage()
 	a.majChargerManifesteSauve()
-	go a.majDeclarerSante()
+	go socle.Proteger("santé de la mise à jour", a.majDeclarerSante)
 	go func() {
+		defer socle.Rattraper("recherche de mise à jour")
 		a.majVerifier(false) // au démarrage, en silence
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()

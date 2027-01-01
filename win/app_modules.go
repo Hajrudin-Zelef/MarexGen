@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"marexgen/win/chemins"
+	"marexgen/win/socle"
 )
 
 // ModuleInfo : un module de la liste unique, avec son état.
@@ -226,14 +227,7 @@ func (a *App) ecrireChoixModules(allumes map[string]bool) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(chemin), 0o755); err != nil {
-		return err
-	}
-	tmp := chemin + ".tmp"
-	if err := os.WriteFile(tmp, append(contenu, '\n'), 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, chemin)
+	return socle.EcrireAtomique(chemin, append(contenu, '\n'), 0o600)
 }
 
 // ModuleDefinir : interrupteur de Paramètres > Modules, effet immédiat
@@ -364,6 +358,7 @@ func (a *App) enregistrerFondModules(stopGlobal <-chan struct{}, demarreurs map[
 	a.chromiumChoisi()
 	if stopGlobal != nil {
 		go func() {
+			defer socle.Rattraper("arrêt des modules")
 			<-stopGlobal
 			a.arreterFondModules()
 		}()
@@ -572,6 +567,7 @@ func (a *App) telechargerChromium() {
 	}
 	dossier := a.dossierChromium()
 	go func() {
+		defer socle.Rattraper("téléchargement de Chromium")
 		err := commande(ctx, dossier, func(ligne string) {
 			if pourcent, ok := pourcentChromium(ligne); ok {
 				a.modulesMu.Lock()

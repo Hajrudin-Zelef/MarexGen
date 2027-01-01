@@ -31,6 +31,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 //go:embed cle_publique.txt
@@ -351,14 +353,7 @@ func (a *App) ecrireFichierLicence(fichier fichierLicence) error {
 }
 
 func ecrireAtomiqueLicence(chemin string, contenu []byte) error {
-	if err := os.MkdirAll(filepath.Dir(chemin), 0o755); err != nil {
-		return err
-	}
-	tmp := chemin + ".tmp"
-	if err := os.WriteFile(tmp, contenu, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, chemin)
+	return socle.EcrireAtomique(chemin, contenu, 0o600)
 }
 
 // Un saut en avant de plus de sautSuspect n'est retenu que si l'horloge

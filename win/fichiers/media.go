@@ -157,6 +157,7 @@ func (s *ServeurMedia) Demarrer() error {
 		Handler:           http.HandlerFunc(s.servir),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	// sans filet : net/http rattrape déjà chaque requête.
 	go func(srv *http.Server, l net.Listener) {
 		_ = srv.Serve(l)
 	}(s.srv, ln)

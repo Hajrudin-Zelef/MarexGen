@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/energye/systray"
+
+	"marexgen/win/socle"
 )
 
 // Icône de notification Windows (zone de notification, près de l'horloge).
@@ -35,6 +37,7 @@ type actionsTray struct {
 // menu Ouvrir / Lancer au démarrage (case) / Quitter.
 func demarrerTray(actions actionsTray) {
 	go func() {
+		defer socle.Rattraper("icône")
 		// La fenêtre de l'icône et sa boucle GetMessage doivent rester sur le
 		// MÊME thread système : sans verrou, la goroutine peut changer de
 		// thread entre la création de la fenêtre et la boucle, et l'icône ne
@@ -52,9 +55,9 @@ func surTrayPret(actions actionsTray) {
 	systray.SetTooltip("MarexGen")
 	systray.SetOnClick(func(menu systray.IMenu) {
 		if actions.estCache() {
-			go actions.afficher()
+			go socle.Proteger("icône", func() { actions.afficher() })
 		} else {
-			go actions.cacher()
+			go socle.Proteger("icône", func() { actions.cacher() })
 		}
 	})
 	systray.SetOnRClick(func(menu systray.IMenu) {
@@ -64,13 +67,13 @@ func surTrayPret(actions actionsTray) {
 	})
 	systray.CreateMenu()
 	ouvrir := systray.AddMenuItem("Ouvrir MarexGen", "Afficher la fenêtre")
-	ouvrir.Click(func() { go actions.afficher() })
+	ouvrir.Click(func() { go socle.Proteger("icône", func() { actions.afficher() }) })
 	compact := systray.AddMenuItem("Mode compact", "Petite fenêtre toujours au premier plan")
-	compact.Click(func() { go actions.basculerCompact() })
+	compact.Click(func() { go socle.Proteger("icône", func() { actions.basculerCompact() }) })
 	parler := systray.AddMenuItem("Parler à SAM", "Lui parler à la voix")
 	parler.Click(func() {
 		if actions.parler != nil {
-			go actions.parler()
+			go socle.Proteger("icône", func() { actions.parler() })
 		}
 	})
 	auto := systray.AddMenuItemCheckbox(
@@ -91,7 +94,7 @@ func surTrayPret(actions actionsTray) {
 	})
 	systray.AddSeparator()
 	quitter := systray.AddMenuItem("Quitter", "Fermer MarexGen complètement")
-	quitter.Click(func() { go actions.quitter() })
+	quitter.Click(func() { go socle.Proteger("icône", func() { actions.quitter() }) })
 }
 
 // Fin de l'icône : WM_DESTROY de la fenêtre de l'icône, une fois l'icône

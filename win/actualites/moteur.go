@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"marexgen/win/fichiers"
+	"marexgen/win/socle"
 	"marexgen/win/systeme"
 )
 
@@ -153,6 +154,7 @@ func (m *Moteur) lancerTravail(travail func()) {
 	}
 	m.debutTravail()
 	go func() {
+		defer socle.Rattraper("actualités")
 		defer m.finTravail()
 		travail()
 	}()
@@ -214,6 +216,7 @@ func (m *Moteur) Fermer() {
 	m.annulerCtx()
 	fini := make(chan struct{})
 	go func() {
+		defer socle.Rattraper("fin des actualités")
 		m.AttendreTravaux()
 		close(fini)
 	}()
@@ -1049,6 +1052,7 @@ func (m *Moteur) relever(forcer bool) {
 	for _, source := range aRelever {
 		groupe.Add(1)
 		go func(source Source) {
+			defer socle.Rattraper("relevé d'un site")
 			defer groupe.Done()
 			semaphore <- struct{}{}
 			defer func() { <-semaphore }()

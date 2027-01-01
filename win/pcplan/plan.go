@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 type Plan struct {
@@ -132,32 +134,11 @@ func verrou(chemin string) (func(), error) {
 }
 
 func ecrireAtomique(chemin string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(chemin), 0o755); err != nil {
-		return err
-	}
 	brut, err := json.MarshalIndent(v, "", " ")
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(chemin), filepath.Base(chemin)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpNom := tmp.Name()
-	if _, err := tmp.Write(brut); err != nil {
-		tmp.Close()
-		_ = os.Remove(tmpNom)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpNom)
-		return err
-	}
-	if err := os.Rename(tmpNom, chemin); err != nil {
-		_ = os.Remove(tmpNom)
-		return err
-	}
-	return nil
+	return socle.EcrireAtomique(chemin, brut, 0o600)
 }
 
 func ecrirePlansSiChange(chemin string, original []byte, existe bool, plans []Plan) error {
@@ -390,7 +371,7 @@ func (s *Surveillant) Tick() {
 			}
 			s.enCours[p.ID] = true
 			gardes = append(gardes, p)
-			go s.essayerRadio(p)
+			go socle.Proteger("radio programmée", func() { s.essayerRadio(p) })
 			continue
 		}
 		// Arrêt / redémarrage.
@@ -471,6 +452,7 @@ func (s *Surveillant) Tick() {
 
 func (s *Surveillant) Demarrer(stop <-chan struct{}) {
 	go func() {
+		defer socle.Rattraper("actions programmées")
 		t := time.NewTicker(500 * time.Millisecond)
 		defer t.Stop()
 		for {
@@ -478,7 +460,7 @@ func (s *Surveillant) Demarrer(stop <-chan struct{}) {
 			case <-stop:
 				return
 			case <-t.C:
-				s.Tick()
+				socle.Proteger("actions programmées", s.Tick)
 			}
 		}
 	}()

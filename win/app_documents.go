@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // Lot 18-1 (patch A) : documents professionnels. Go ne fait que relayer
@@ -77,6 +79,7 @@ func (a *App) executerDocuments(stdin []byte, args ...string) (map[string]any, e
 	if a.executerDocumentsFn != nil {
 		return a.executerDocumentsFn(stdin, args...)
 	}
+	defer chronoScript("documents.py", args)()
 	if rep, fait, err := a.repondreVite("documents.py", stdin, args); fait {
 		return rep, err
 	}
@@ -290,12 +293,7 @@ func (a *App) DocumentsExporterModeles() map[string]any {
 	if err != nil {
 		return map[string]any{"erreur": "export illisible"}
 	}
-	tmp := chemin + ".tmp-marexgen"
-	if err := os.WriteFile(tmp, append(brut, '\n'), 0o600); err != nil {
-		return map[string]any{"erreur": "export impossible : " + err.Error()}
-	}
-	if err := os.Rename(tmp, chemin); err != nil {
-		_ = os.Remove(tmp)
+	if err := socle.EcrireAtomique(chemin, append(brut, '\n'), 0o600); err != nil {
 		return map[string]any{"erreur": "export impossible : " + err.Error()}
 	}
 	return map[string]any{"exporte": true, "nom": filepath.Base(chemin)}

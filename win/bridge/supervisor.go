@@ -3,6 +3,8 @@ package bridge
 import (
 	"sync"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 // États du superviseur, exposés pour l'UI.
@@ -96,7 +98,7 @@ func (s *Superviseur) Demarrer() {
 	}
 	s.demarre = true
 	s.mu.Unlock()
-	go s.boucle()
+	go socle.Proteger("relance de SAM", s.boucle)
 }
 
 // boucle : démarre le pont, attend sa mort, publie le crash, relance après

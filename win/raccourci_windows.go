@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"marexgen/win/socle"
 )
 
 // Raccourci global Windows : RegisterHotKey sans fenêtre (hWnd = NULL) —
@@ -61,6 +63,7 @@ func (r *raccourciWindows) Enregistrer(modificateurs, touche uint32, rappel func
 	resultat := make(chan error, 1)
 	fini := make(chan struct{})
 	go func() {
+		defer socle.Rattraper("raccourci clavier")
 		runtime.LockOSThread() // jamais déverrouillé : le thread meurt avec la goroutine
 		defer close(fini)
 		var m msgWin
@@ -81,7 +84,7 @@ func (r *raccourciWindows) Enregistrer(modificateurs, touche uint32, rappel func
 				break
 			}
 			if m.message == wmHotkey && m.wParam == uintptr(r.id) && rappel != nil {
-				go rappel() // jamais de travail dans la boucle de messages
+				go socle.Proteger("raccourci clavier", rappel) // jamais de travail dans la boucle de messages
 			}
 		}
 		procUnregisterHotKey.Call(0, uintptr(r.id))

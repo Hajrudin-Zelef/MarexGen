@@ -495,6 +495,7 @@ interface AppWails {
   RechercheWebOuvrir(question: string, cadre: CadreWeb): Promise<{ valeur?: string; erreur?: string }>
   RechercheWebPlacer(cadre: CadreWeb): Promise<void>
   RechercheWebPreparer(): Promise<void>
+  NoterLenteur(page: string, ms: number): Promise<void>
   RechercheWebAction(action: 'retour' | 'avancer' | 'actualiser' | 'fermer'): Promise<void>
   ActualitesMarquerVues(): Promise<void>
   ActualitesOuvrir(id: string): Promise<void>
@@ -1114,6 +1115,7 @@ export const app: AppWails = {
   RechercheWebOuvrir: (question, cadre) => bindings().RechercheWebOuvrir(question, cadre),
   RechercheWebPlacer: (cadre) => bindings().RechercheWebPlacer(cadre),
   RechercheWebPreparer: () => bindings().RechercheWebPreparer(),
+  NoterLenteur: (page, ms) => bindings().NoterLenteur(page, ms),
   RechercheWebAction: (action) => bindings().RechercheWebAction(action),
   ActualitesMarquerVues: () => bindings().ActualitesMarquerVues(),
   ActualitesOuvrir: (id) => bindings().ActualitesOuvrir(id),

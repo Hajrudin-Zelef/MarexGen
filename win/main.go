@@ -36,6 +36,7 @@ import (
 	"marexgen/win/bridge"
 	"marexgen/win/chemins"
 	"marexgen/win/outils"
+	"marexgen/win/socle"
 	"marexgen/win/systeme"
 )
 
@@ -163,6 +164,10 @@ func main() {
 	// Lot 18-2 E : l'ouverture de pont.log (rotation du fichier) est
 	// différée à OnStartup, juste avant le démarrage du pont — la
 	// fenêtre s'affiche d'abord, avec le rond « Chargement… ».
+	// Lot 19-45 : ce que l'app signale va dans marexgen.log, à côté.
+	if journal, err := socle.OuvrirJournal(dossierLog); err == nil {
+		defer journal.Close()
+	}
 	var logPont *os.File
 	surveillant := bridge.NouveauSuperviseurPour(pont)
 	relais := &relaisWails{}
@@ -418,7 +423,7 @@ func main() {
 			runtime.OnFileDrop(ctx, func(_ int, _ int, chemins []string) {
 				app.marquerFichiersChoisis(chemins)
 			})
-			go app.direct.NettoyerAuDemarrage() // lot 14c : mxlive-* restants
+			go socle.Proteger("nettoyage du direct", app.direct.NettoyerAuDemarrage) // lot 14c : mxlive-* restants
 			if fichierLog, errLog := bridge.OuvrirLogPont(dossierLog); errLog != nil {
 				log.Printf("pont.log inaccessible (%v) : stderr du pont sur la console", errLog)
 			} else {
@@ -447,7 +452,7 @@ func main() {
 			// dès qu'on l'éteint dans Paramètres > Modules.
 			app.enregistrerFondModules(stopSysteme,
 				app.demarreursFondModules(demarrerCollecte))
-			go app.surveillerInactivite(stopSysteme)
+			go socle.Proteger("inactivité", func() { app.surveillerInactivite(stopSysteme) })
 			demarrerTray(actionsTray{
 				afficher:  afficher,
 				cacher:    cacher,

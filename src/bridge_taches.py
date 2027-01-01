@@ -16,10 +16,10 @@ import threading
 import time
 from datetime import date, datetime
 
+import ecriture
+
 TEXTE_MAX = 300
 TACHES_MAX = 200
-RETRY_REPLACE = 4
-RETRY_PAUSE = 0.1
 
 
 def _maintenant():
@@ -102,26 +102,7 @@ class Taches:
             pass
 
     def _ecrire(self, taches):
-        dossier = os.path.dirname(self.chemin)
-        if dossier:
-            os.makedirs(dossier, exist_ok=True)
-        tmp = f"{self.chemin}.{secrets.token_hex(4)}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(taches, f, ensure_ascii=False, indent=1)
-            f.flush()
-            os.fsync(f.fileno())
-        for essai in range(RETRY_REPLACE):
-            try:
-                os.replace(tmp, self.chemin)
-                return
-            except PermissionError:
-                if essai == RETRY_REPLACE - 1:
-                    try:
-                        os.remove(tmp)
-                    except OSError:
-                        pass
-                    raise
-                time.sleep(RETRY_PAUSE)
+        ecriture.ecrire_json(self.chemin, taches, indent=1)
 
     # ── API ──
     def lister(self):

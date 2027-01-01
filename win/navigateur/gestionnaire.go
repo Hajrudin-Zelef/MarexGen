@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"marexgen/win/socle"
 )
 
 const (
@@ -304,7 +306,7 @@ func (g *Gestionnaire) Texte(texte string) {
 	g.mu.Unlock()
 
 	if startNeeded && session != nil {
-		go session.derouler()
+		go socle.Proteger("navigateur en direct", session.derouler)
 	}
 	if pauseTriggered && session != nil {
 		session.interrompreCommande()

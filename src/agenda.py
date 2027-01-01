@@ -32,6 +32,8 @@ import unicodedata
 from contextlib import contextmanager
 from datetime import date, datetime, time as heure, timedelta
 
+import ecriture
+
 ELEMENTS_MAX = 5000
 TITRE_MAX = 200
 TEXTE_MAX = 2000
@@ -123,25 +125,7 @@ def lire_entree():
 
 
 def ecrire_atomique(chemin, donnees):
-    dossier = os.path.dirname(chemin) or "."
-    os.makedirs(dossier, exist_ok=True)
-    tmp = f"{chemin}.{secrets.token_hex(4)}.tmp"
-    with open(tmp, "wb") as f:
-        f.write(donnees)
-        f.flush()
-        os.fsync(f.fileno())
-    for essai in range(4):
-        try:
-            os.replace(tmp, chemin)
-            return
-        except PermissionError:
-            if essai == 3:
-                try:
-                    os.remove(tmp)
-                except OSError:
-                    pass
-                raise
-            time.sleep(0.1)
+    ecriture.ecrire_atomique(chemin, donnees)
 
 
 def ecrire_json_atomique(chemin, objet):

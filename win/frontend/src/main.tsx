@@ -18,9 +18,11 @@ import './components/accueil.css'
 import './components/panneaux/recherche-web.css'
 import './habit.css'
 import { app } from './wails'
+import { suivreLenteurs } from './lenteurs'
 import { installerRepos } from './repos'
 
 installerRepos()
+suivreLenteurs()
 
 // Icône de notification : signaler focus/visibilité à l'App Go, qui décide
 // des bulles Windows (seulement si la fenêtre est cachée ou sans focus).

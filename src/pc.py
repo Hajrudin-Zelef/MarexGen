@@ -30,6 +30,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import ecriture
 import rappels
 import souris
 from fichiers import Erreur
@@ -157,13 +158,7 @@ def dossier_pc(dossier=None):
 
 
 def _ecrire_atomique(chemin, donnees):
-    os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    tmp = f"{chemin}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(donnees, f, ensure_ascii=False, indent=1)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, chemin)
+    ecriture.ecrire_json(chemin, donnees, indent=1)
 
 
 def _lire_json(chemin, defaut):

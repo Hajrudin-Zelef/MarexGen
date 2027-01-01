@@ -67,6 +67,7 @@ import time
 import zipfile
 import xml.etree.ElementTree as ET
 
+import ecriture
 import fichiers
 import outils
 import suppression
@@ -2603,20 +2604,7 @@ class Moteur:
 
     def enregistrer(self, chemin, octets):
         """Écrit le résultat vérifié (temporaire puis publication)."""
-        dossier = os.path.dirname(chemin) or "."
-        fd, tmp = tempfile.mkstemp(prefix=".marexgen-office-", dir=dossier)
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(octets)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, chemin)
-        except Exception:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-            raise
+        ecriture.ecrire_atomique(chemin, octets)
 
     def fermer(self):
         pass

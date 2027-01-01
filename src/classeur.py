@@ -22,14 +22,13 @@ import os
 import re
 import secrets
 import sys
-import tempfile
 import threading
-import time
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
+import ecriture
 from bridge_securite import SECRETS_CONNUS, detecter_secrets
 
 RAYONS = ("materiel", "pannes", "clients", "fournisseurs",
@@ -401,31 +400,7 @@ def _parser_fiche(chemin: str, rayon: str, nom: str) -> Fiche | None:
 
 
 def _ecrire_atomique(chemin: str, contenu: str) -> None:
-    dossier = os.path.dirname(chemin)
-    os.makedirs(dossier, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=dossier)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
-            f.write(contenu)
-            f.flush()
-            try:
-                os.fsync(f.fileno())
-            except OSError:
-                pass
-        for essai in range(4):
-            try:
-                os.replace(tmp, chemin)
-                return
-            except PermissionError:
-                if essai == 3:
-                    raise
-                time.sleep(0.05)
-    finally:
-        try:
-            if os.path.exists(tmp):
-                os.remove(tmp)
-        except OSError:
-            pass
+    ecriture.ecrire_atomique(chemin, contenu)
 
 
 def est_sensible(texte: str) -> bool:
