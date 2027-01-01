@@ -25,6 +25,7 @@ import {
   jourLisible,
   libelleNiveau,
   niveauMonPC,
+  pluriel,
   questionGenerale,
   questionSection,
   resumeGardien,
@@ -37,6 +38,7 @@ import type {
 } from '../../monpc'
 import { BoutonAnnulerReparation, CartePanneGardien, useGardien } from '../Gardien'
 import type { GardienMonPC } from '../Gardien'
+import BulleEtat from '../BulleEtat'
 import { DetailPlace, DetailSection, Kv, lignesSection, msLisible } from './MonPCDetails'
 import ParametresMonPC from './ParametresMonPC'
 import { Dessin, Fond, Icone, IconeTrois, Ondes, Rond, RondEtat } from './monpc-dessins'
@@ -285,149 +287,72 @@ const suiviActif = (vue: Vue) => Boolean(vue.gardien.etat?.reparationEnCours || 
 
 // ── Tableau de bord ───────────────────────────────────────────────
 
-function CarteSection({ vue, section }: { vue: Vue; section: BaseSection }) {
-  const page = PAGE_WINDOWS_SECTION[section.cle]
-  return (
-    <>
-      <Rond nom={section.cle} niveau={section.niveau} />
-      <div><h3>{section.nom}</h3><p>{section.phrase}</p></div>
-      <Etiquette niveau={section.niveau}>{libelleNiveau(section.niveau)}</Etiquette>
-      <Menu
-        nom={section.nom}
-        choix={[
-          { nom: 'Voir le détail', faire: () => vue.voir(section.cle) },
-          ...(page ? [{ nom: page.libelle, faire: () => vue.ouvrirPage(page.cle) }] : []),
-          { nom: 'Demander à SAM', off: vue.demandeBloquee, faire: () => vue.demander(questionSection(section)) },
-        ]}
-      />
-    </>
-  )
+const PHRASES_ETAT: Record<string, string> = {
+  rouge: 'Ton PC a besoin de toi.',
+  orange: 'Ton PC est à surveiller.',
+  vert: 'Ton PC va bien.',
 }
+// Ordre des tuiles. Cinq sections : celles qui ont un souci y sont toujours,
+// les autres complètent ; une absente (pas de batterie) laisse sa place.
+const TUILES = ['maj', 'securite', 'place', 'batterie', 'plantages', 'reseau', 'applis', 'disque', 'imprimantes', 'appareils']
 
-function CarteReseau({ vue, section }: { vue: Vue; section: BaseSection }) {
-  const reseau = vue.etat.reseau
-  const carte = reseau?.carte
-  return (
-    <section className="monpc-carte monpc-haute monpc-lueur">
-      <Balai actif={vue.enCours} />
-      <div className="monpc-rang"><CarteSection vue={vue} section={section} /></div>
-      <div className="monpc-deux">
-        {section.erreur ? <p>{section.erreur}</p> : !dateLisible(section.releveLe) ? <p>Pas encore relevé.</p> : (
-          <>
-            {carte ? (
-              <div>
-                <p>Carte utilisée : <strong>{carte.type === 'wifi' ? 'Wi-Fi' : 'Câble'}</strong></p>
-                <p className="monpc-petit">
-                  {[carte.debitMbps !== undefined && `${carte.debitMbps} Mbps`, carte.bande].filter(Boolean).join(' · ')}
-                </p>
-              </div>
-            ) : (
-              <p>
-                {reseau?.localisationRefusee
-                  ? 'Carte non lisible : la localisation est désactivée dans Windows.'
-                  : 'Aucune carte active détectée.'}
-              </p>
-            )}
-            {carte?.signalPourcent !== undefined && (
-              <div>
-                <p>Signal</p>
-                <p className="monpc-avec">
-                  <span className="monpc-barre-signal">
-                    <i style={{ width: `${Math.min(100, Math.max(0, carte.signalPourcent))}%` }} />
-                  </span>
-                  <strong>{carte.signalPourcent} %</strong>
-                </p>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
-
+// Lot 19-40b : première page. L'état en grand, six tuiles, le Gardien.
 function EcranBord({ vue }: { vue: Vue }) {
   const { sections, voir, niveau } = vue
-  const grave = vue.pannes.find((p) => p.gravite !== 'info')
-  const conseil = vue.conseils[0]
-  const premier = grave
-    ? { niveau: grave.gravite, titre: grave.titre, suite: grave.solution }
-    : conseil ? { niveau: 'info', titre: conseil.phrase, suite: conseil.raison } : null
-  const securite = sections.find((s) => s.cle === 'securite')
-  const reseau = sections.find((s) => s.cle === 'reseau')
+  const rangees = TUILES.flatMap((cle) => sections.filter((x) => x.cle === cle))
+  const souci = (x: BaseSection) => x.niveau === 'rouge' || x.niveau === 'orange'
+  const gardees = new Set([...rangees.filter(souci), ...rangees.filter((x) => !souci(x))].slice(0, 5))
+  const tuiles = rangees.filter((x) => gardees.has(x))
   return (
-    <>
-      {suiviActif(vue) ? <SuiviReparation vue={vue} /> : premier && (
-        <div className="monpc-carte monpc-bandeau monpc-lueur">
-          <RondEtat niveau={premier.niveau} />
-          <p><strong>{premier.titre}</strong><br />{premier.suite}</p>
+    <div className="monpc-une">
+      <section className="monpc-une-tete" aria-label="État général">
+        <BulleEtat niveau={niveau} />
+        <div role="status">
+          <h2 className="monpc-titre" tabIndex={-1}>{PHRASES_ETAT[niveau] ?? (vue.enCours ? 'Vérification en cours…' : 'Ton PC n’est pas encore vérifié.')}</h2>
+          <p>{phraseGenerale(vue)}</p>
+          {vue.conseils.length > 0 && <p>{pluriel(vue.conseils.length, 'conseil', 'conseils')}</p>}
           <Bouton fort onClick={() => voir('faire')}>Que faire ?</Bouton>
         </div>
-      )}
-      <div className="monpc-bord">
-        <div className="monpc-pile monpc-large">
-          <section className="monpc-carte monpc-rang monpc-lueur">
-            <Balai actif={vue.enCours} />
-            <Rond nom="verif" />
-            <div><h3>Sections</h3><p>{texteReleve(vue)}</p></div>
-            <BoutonVerifier vue={vue} />
-            <Menu
-              nom="Sections"
-              choix={[
-                { nom: 'Voir les sections', faire: () => voir('sections') },
-                { nom: 'Historique (30 jours)', faire: () => voir('historique') },
-                { nom: 'Bilan de la semaine', faire: () => voir('bilan') },
-              ]}
-            />
-          </section>
-          <section className="monpc-carte monpc-rang monpc-lueur">
-            <Balai actif={vue.gardien.enDiagnostic} />
-            <Rond nom="reparations" />
-            <div>
-              <h3>Gardien du PC</h3>
-              {!vue.gardien.enDiagnostic && <p>{resumeGardien(vue.gardien.etat)}</p>}
-              <p className="monpc-petit">{texteDiagnostic(vue)}</p>
-            </div>
-            <BoutonChercher vue={vue} />
-            <Menu
-              nom="Gardien du PC"
-              choix={[
-                { nom: 'Voir les pannes', faire: () => voir('faire') },
-                { nom: 'Dernières réparations', faire: () => voir('reparations') },
-              ]}
-            />
-          </section>
-          {securite && (
-            <section className="monpc-carte monpc-rang monpc-lueur">
-              <Balai actif={vue.enCours} />
-              <CarteSection vue={vue} section={securite} />
-            </section>
-          )}
-          {reseau && <CarteReseau vue={vue} section={reseau} />}
-        </div>
-        <section className="monpc-carte monpc-score monpc-lueur" aria-label="État général">
-          <div className={`monpc-haut monpc-verdict monpc-n-${niveau}`} role="status">
-            <span key={vue.marque} className="monpc-halo" aria-hidden="true" />
-            <h2 className={`monpc-titre monpc-etat monpc-n-${niveau}`} tabIndex={-1}>{libelleNiveau(niveau)}</h2>
-            <Jauge vue={vue} />
-            <p className="monpc-phrase-generale">{phraseGenerale(vue)}</p>
-            <Lien onClick={() => voir('faire')}>Que faire ?</Lien>
-          </div>
-          <div className="monpc-bas">
-            <ul>
-              {sections.slice(0, 5).map((s) => (
-                <li key={s.cle}>
-                  <button type="button" onClick={() => voir(s.cle)}>
-                    <Icone nom={s.cle} taille={19} /><span>{s.nom}</span><Etat niveau={s.niveau} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <Lien onClick={() => voir('sections')}>Voir les {sections.length} sections</Lien>
-          </div>
-        </section>
+      </section>
+      {suiviActif(vue) && <SuiviReparation vue={vue} />}
+      <div className="monpc-tuiles">
+        <button type="button" onClick={() => voir('verif')}>
+          <Icone nom="verif" taille={46} gras={1.3} />Vérifier
+        </button>
+        {tuiles.map((x) => (
+          <button key={x.cle} type="button" onClick={() => voir(x.cle)}>
+            <Icone nom={x.cle} taille={46} gras={1.3} />{x.nom}
+            {x.niveau !== 'vert' && <Etat niveau={x.niveau} />}
+          </button>
+        ))}
       </div>
-    </>
+      <p className="monpc-une-plus">
+        <Bouton fort onClick={() => voir('sections')}>Toutes les sections ({sections.length})</Bouton>
+      </p>
+      <section className="monpc-carte monpc-rang">
+        <Balai actif={vue.gardien.enDiagnostic} />
+        <Rond nom="reparations" />
+        <div>
+          <h3>Gardien du PC</h3>
+          {!vue.gardien.enDiagnostic && <p>{resumeGardien(vue.gardien.etat)}</p>}
+          <p className="monpc-petit">{texteDiagnostic(vue)}</p>
+        </div>
+        <BoutonChercher vue={vue} />
+        <Menu
+          nom="Gardien du PC"
+          choix={[
+            { nom: 'Voir les pannes', faire: () => voir('faire') },
+            { nom: 'Dernières réparations', faire: () => voir('reparations') },
+          ]}
+        />
+      </section>
+      <footer className="monpc-une-bas">
+        <span>{texteReleve(vue)}</span>
+        <Lien onClick={() => voir('bilan')}>Bilan de la semaine</Lien>
+        <Lien onClick={() => voir('historique')}>Historique</Lien>
+        <Lien onClick={() => voir('alertes')}>Alertes</Lien>
+      </footer>
+    </div>
   )
 }
 

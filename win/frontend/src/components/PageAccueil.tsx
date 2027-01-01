@@ -11,6 +11,7 @@ import { formaterDateDocument } from './panneaux/Documents'
 import type { EtatSante } from '../monpc'
 import { dateResumeSession, JOURS_SEMAINE } from '../resumes'
 import { salutation } from './Accueil'
+import BulleEtat from './BulleEtat'
 import { Icone } from './panneaux/monpc-dessins'
 
 const LIGNES_MAX = 5
@@ -65,10 +66,6 @@ const TITRES_PC: Record<Niveau, string> = {
   rouge: 'Ton PC a besoin de toi',
   inconnu: 'Ton PC n’est pas encore vérifié',
 }
-const SIGNES_PC: Record<Niveau, string> = {
-  vert: 'M5 12.5l4.5 4.5L19 7.5', orange: 'M12 6v7.5M12 17.5v.1', rouge: 'M12 6v7.5M12 17.5v.1',
-  inconnu: 'M7 12h.1M12 12h.1M17 12h.1',
-}
 const POINTS_PC = 3
 
 // Ce qui ne va pas d'abord, puis ce qui va bien.
@@ -79,36 +76,33 @@ export function pointsPC(etat: EtatSante): Array<{ cle: string; nom: string; phr
     .slice(0, POINTS_PC)
 }
 
-function BulleEtat({ niveau }: { niveau: Niveau }) {
-  return (
-    <svg className={`bulle-etat ${niveau}`} viewBox="0 0 215 200" aria-hidden="true">
-      <path className="bulle-halo" d="M60 10Q100-8 140 12L188 44Q216 66 207 106L190 156Q176 190 138 192L72 196Q34 194 18 160L4 96Q0 54 30 32Z" />
-      <path className="bulle-forme" d="M74 24Q106 10 136 26L176 54Q196 72 190 104L176 148Q164 174 134 176L80 178Q48 176 36 150L22 98Q18 62 44 44Z" />
-      <path className="bulle-ecran" d="M66 60h84a9 9 0 0 1 9 9v50a9 9 0 0 1-9 9H66a9 9 0 0 1-9-9V69a9 9 0 0 1 9-9ZM96 128h24v11H96ZM82 139h52a3 3 0 0 1 0 6H82a3 3 0 0 1 0-6Z" />
-      <g transform="translate(84 70)">
-        <path className="bulle-signe" transform="scale(2)" d={SIGNES_PC[niveau]} />
-      </g>
-    </svg>
-  )
-}
+type Ton = 'bleu' | 'vert' | 'violet' | 'orange' | 'gris'
 
-function Carte({ titre, children, action, surClic }: {
-  titre: string; children: ReactNode; action?: string; surClic?: () => void
+function Carte({ titre, icone, ton, children, actions = [] }: {
+  titre: string; icone: string; ton: Ton; children: ReactNode
+  actions?: Array<[nom: string, faire: () => void]>
 }) {
   return (
     <section className="vitrine-carte" aria-label={titre}>
-      <div>
+      <span className={`vitrine-pastille ${ton}`}><Icone nom={icone} taille={19} gras={2} /></span>
+      <div className="vitrine-corps">
         <h2>{titre}</h2>
         {children}
       </div>
-      {action && <button type="button" className="vitrine-bouton" onClick={surClic}>{action}</button>}
+      {actions.length > 0 && (
+        <div className="vitrine-boutons">
+          {actions.map(([nom, faire]) => (
+            <button key={nom} type="button" className="vitrine-bouton" onClick={faire}>{nom}</button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
 
 export default function PageAccueil({
   prenom, reprise, agenda, documents, resume, nouveautes, etatPC, version, memoire, children,
-  surDemander, surReprendre, surResumes, surAgenda, surActualites, surFiche, surMonPC, surCreer, surDocument,
+  surDemander, surReprendre, surResumes, surAgenda, surActualites, surFiche, surMonPC, surCreer, surDocument, surDocuments,
 }: {
   prenom: string
   reprise: DiscussionAReprendre | null
@@ -129,6 +123,7 @@ export default function PageAccueil({
   surMonPC: () => void
   surCreer: (type: string) => void
   surDocument: (document: Record<string, any>) => void
+  surDocuments: () => void
 }) {
   const [donnees, setDonnees] = useState(memoire.current)
   const maintenant = new Date()
@@ -214,48 +209,49 @@ export default function PageAccueil({
         </section>
       )}
       {reprise && (
-        <Carte titre="Dernière discussion" action="Reprendre" surClic={surReprendre}>
+        <Carte titre="Dernière discussion" icone="sam" ton="bleu" actions={[['Reprendre', surReprendre]]}>
           <p className="vitrine-fort">{reprise.titre}</p>
-          <p className="point" role="status">{reprise.etat}</p>
+          <p className="vitrine-info" role="status">{reprise.etat}</p>
         </Carte>
       )}
       {agenda && (
-        <Carte titre="Ta journée" action={elements.length === 0 ? 'Ajouter un rendez-vous' : 'Ouvrir l’agenda'} surClic={surAgenda}>
-          {elements.length === 0 ? <p className="point inconnu">Rien de prévu aujourd’hui</p> : (
+        <Carte titre="Ta journée" icone="semaine" ton="vert"
+          actions={[[elements.length === 0 ? 'Ajouter un rendez-vous' : 'Ouvrir l’agenda', surAgenda]]}>
+          {elements.length === 0 ? <p className="vitrine-info">Rien de prévu aujourd’hui</p> : (
             <ul>
               {elements.slice(0, LIGNES_MAX).map((e) => (
-                <li key={`${e.id}-${e.occurrence}`} className={`point${e.en_retard ? ' rouge' : ''}`}>
-                  <span><strong>{quand(e)}</strong> {e.titre}{e.client ? `, ${e.client}` : ''}</span>
+                <li key={`${e.id}-${e.occurrence}`} className={`vitrine-info${e.en_retard ? ' retard' : ''}`}>
+                  <strong>{quand(e)}</strong> {e.titre}{e.client ? `, ${e.client}` : ''}
                 </li>
               ))}
-              {reste > 0 && <li className="point inconnu">et {reste} de plus</li>}
+              {reste > 0 && <li className="vitrine-info">et {reste} de plus</li>}
             </ul>
           )}
         </Carte>
       )}
-      {resumeDuJour && (
-        <Carte titre="Résumé du matin" action="Lire le résumé" surClic={surResumes}>
-          <p className="point">Il est prêt</p>
-        </Carte>
-      )}
-      {nouveautes > 0 && (
-        <Carte titre="Actualités" action="Lire les actualités" surClic={surActualites}>
-          <p className="point">{nouveautes} {nouveautes > 1 ? 'nouveaux articles' : 'nouvel article'}</p>
+      {(resumeDuJour || nouveautes > 0) && (
+        <Carte titre="À lire" icone="idee" ton="violet" actions={[
+          ...(resumeDuJour ? [['Lire le résumé', surResumes] as [string, () => void]] : []),
+          ...(nouveautes > 0 ? [['Actualités', surActualites] as [string, () => void]] : []),
+        ]}>
+          {resumeDuJour && <p className="vitrine-info">Ton résumé du matin est prêt</p>}
+          {nouveautes > 0 && (
+            <p className="vitrine-info">{nouveautes} {nouveautes > 1 ? 'nouveaux articles' : 'nouvel article'}</p>
+          )}
         </Carte>
       )}
       {fiche && (
-        <Carte titre="Dans ton classeur" action="Ouvrir la fiche" surClic={() => surFiche(fiche.cle)}>
+        <Carte titre="Dans ton classeur" icone="notes" ton="gris" actions={[['Ouvrir la fiche', () => surFiche(fiche.cle)]]}>
           <p className="vitrine-fort">{fiche.titre}</p>
-          {fiche.apercu && <p className="vitrine-apercu">{fiche.apercu}</p>}
+          {fiche.apercu && <p className="vitrine-info vitrine-apercu">{fiche.apercu}</p>}
         </Carte>
       )}
       {documents && donnees.documents.length > 0 && (
-        <Carte titre="Derniers documents">
+        <Carte titre="Derniers documents" icone="documents" ton="orange" actions={[['Tous mes documents', surDocuments]]}>
           <ul className="vitrine-documents">
             {donnees.documents.map((d) => (
               <li key={String(d.chemin_json)}>
                 <button type="button" onClick={() => surDocument(d)}>
-                  <Icone nom="documents" />
                   <span>{d.titre}</span>
                   <small>{formaterDateDocument(d.date)}</small>
                 </button>

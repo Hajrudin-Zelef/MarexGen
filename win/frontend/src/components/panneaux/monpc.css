@@ -1714,3 +1714,102 @@ details.monpc-trois > summary:hover {
 .monpc-reglages .monpc-param-case span {
   flex: 1;
 }
+
+/* ── Lot 19-40b : première page ── */
+.monpc-une {
+  display: grid;
+  gap: 16px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+.monpc-une-tete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  overflow: hidden;
+  min-height: 232px;
+  padding: 0 28px 0 0;
+  background: var(--mp-carte);
+  border-radius: 14px;
+}
+.monpc-une-tete .bulle-etat {
+  width: 262px;
+  margin: -14px 0 -16px -8px;
+}
+.monpc-une-tete > div[role='status'] {
+  flex: 1;
+  min-width: min(100%, 250px);
+  padding: 18px 0;
+}
+.monpc-une-tete p {
+  margin: 6px 0 0;
+}
+.monpc-une-tete .monpc-titre {
+  margin: 0;
+}
+.monpc-une-tete .monpc-b {
+  margin-top: 14px;
+}
+.monpc-tuiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.monpc-tuiles button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 136px;
+  padding: 16px 10px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--mp-texte);
+  overflow-wrap: anywhere;
+  background: var(--mp-carte);
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(20, 30, 50, 0.16);
+  cursor: pointer;
+}
+.monpc-tuiles button:hover {
+  border-color: var(--accent);
+}
+.monpc-tuiles button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.monpc-tuiles .monpc-etat {
+  font-size: 13.5px;
+}
+.monpc-une-plus {
+  margin: 0;
+  text-align: center;
+}
+.monpc-une-plus .monpc-b {
+  display: inline-flex;
+}
+.monpc-une-bas {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  color: var(--mp-texte2);
+}
+.monpc-une-bas > span {
+  margin-right: auto;
+}
+@container (max-width: 560px) {
+  .monpc-tuiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .monpc-une-tete {
+    padding: 0 20px;
+  }
+  .monpc-une-tete .bulle-etat {
+    width: 200px;
+  }
+}

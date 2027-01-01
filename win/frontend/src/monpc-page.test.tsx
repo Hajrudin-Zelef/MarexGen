@@ -208,7 +208,8 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     expect(libelles.indexOf('Mon PC')).toBe(libelles.indexOf('Actualités') + 1)
     // Tableau de bord : état général, heure du relevé, Gardien.
     expect(screen.getByText(/Relevé à/)).toBeTruthy()
-    expect(screen.getByRole('heading', { level: 2, name: 'À corriger' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Ton PC a besoin de toi.' })).toBeTruthy()
+    expect(document.querySelectorAll('.monpc-tuiles button')).toHaveLength(6)
     expect(screen.getByRole('heading', { name: 'Gardien du PC' })).toBeTruthy()
     // Aucun onglet : une barre étroite, l'écran affiché est annoncé.
     expect(screen.queryByRole('tab')).toBeNull()
@@ -255,12 +256,12 @@ describe('lot 16A : page Mon PC à la place du chat', () => {
     await ouvrirChat()
     await ouvrirPage()
 
-    const lignes = Array.from(document.querySelectorAll('.monpc-score li')).map((e) => e.textContent)
+    const lignes = Array.from(document.querySelectorAll('.monpc-tuiles button')).map((e) => e.textContent)
     expect(lignes).toEqual([
-      'SécuritéÀ corriger', 'ApplicationsÀ surveiller', 'PlantagesÀ surveiller',
-      'Place occupéeNon lu', 'Mises à jour WindowsOK',
+      'Vérifier', 'Mises à jour Windows', 'SécuritéÀ corriger', 'Place occupéeNon lu',
+      'PlantagesÀ surveiller', 'ApplicationsÀ surveiller',
     ])
-    fireEvent.click(screen.getByRole('button', { name: 'Voir les 6 sections' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Toutes les sections (6)' }))
     const noms = (famille: string) => within(screen.getByRole('region', { name: famille }))
       .getAllByRole('button').map((b) => b.getAttribute('aria-label')?.split(' : ')[0])
     expect(noms('Protection')).toEqual([

@@ -4015,6 +4015,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                 setDemandeDocument({ cle: Date.now(), type })
                 ouvrirVolet('documents')
               }}
+              surDocuments={() => ouvrirVolet('documents')}
               surDocument={(document) => {
                 setDemandeDocument({ cle: Date.now(), type: String(document.type ?? ''), document })
                 ouvrirVolet('documents')
