@@ -92,6 +92,27 @@ func estDepartWeb(adresse, premiere string) bool {
 	return q.Get("q") == premiere && (q.Get("ia") == "" || q.Get("ia") == "web")
 }
 
+// pisteursWeb : régies de publicité et mesureurs d'audience. Ils pèsent
+// souvent plus lourd que l'article ; leurs adresses ne répondent pas dans la
+// page de recherche, et nulle part ailleurs.
+var pisteursWeb = []string{
+	"doubleclick.net", "googlesyndication.com", "googleadservices.com", "googletagservices.com",
+	"google-analytics.com", "googletagmanager.com", "adservice.google.com", "amazon-adsystem.com",
+	"adnxs.com", "criteo.com", "criteo.net", "taboola.com", "outbrain.com", "pubmatic.com",
+	"rubiconproject.com", "openx.net", "casalemedia.com", "smartadserver.com", "teads.tv",
+	"scorecardresearch.com", "hotjar.com", "quantserve.com", "moatads.com", "adform.net",
+	"3lift.com", "bidswitch.net", "connect.facebook.net",
+}
+
+// regleSansPisteurs : option du moteur web, lue une fois à son démarrage.
+func regleSansPisteurs() string {
+	var regles []string
+	for _, h := range pisteursWeb {
+		regles = append(regles, "MAP "+h+" ~NOTFOUND", "MAP *."+h+" ~NOTFOUND")
+	}
+	return `--host-resolver-rules="` + strings.Join(regles, ",") + `"`
+}
+
 func cadreValide(c CadreWeb) CadreWeb {
 	borner := func(v, maxi int) int { return max(0, min(v, maxi)) }
 	c.X, c.Y = borner(c.X, 20000), borner(c.Y, 20000)

@@ -634,6 +634,7 @@
   position: absolute;
   inset: 0;
   visibility: hidden;
+  content-visibility: hidden; /* ni mise en page ni dessin */
   pointer-events: none;
 }
 

@@ -38,7 +38,7 @@ import { arreter as arreterVoix, abonnerEtatVoix, lire as lireVoix, pause as pau
 import { viserPanne } from './gardien-cible'
 import { texteSansEtapes } from './components/Etapes'
 import { DetecteurSilence, estCommandeSlash, estStopOuMerci } from './parler'
-import type { MetaTour } from './scrollback/reducteur'
+import type { EvenementScrollback, MetaTour } from './scrollback/reducteur'
 import type { EffetAutorisation } from './components/VoletAutorisation'
 
 // Lot 19-5 : étape reportée (« Plus tard » ou volet sans réponse),
@@ -68,6 +68,7 @@ function lireEffets(brut: unknown): EffetAutorisation[] {
     }]
   })
 }
+import Gel from './components/Gel'
 import Sidebar from './components/Sidebar'
 import PageAccueil, { ACCUEIL_VIDE, type DiscussionAReprendre } from './components/PageAccueil'
 import ColonneDiscussions, { groupeDe, LISTE_LARGEUR, vraiesDiscussions } from './components/Discussions'
@@ -233,7 +234,43 @@ interface ProprietesChat {
 export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'complet', opacite = 100, surOpacite, depot = null }: ProprietesChat) {
   const compact = modeFenetre !== 'complet'
   const mini = modeFenetre === 'mini'
-  const [etat, envoyer] = useReducer(scrollbackReducer, undefined, etatInitial)
+  const [etat, reduire] = useReducer(scrollbackReducer, undefined, etatInitial)
+  // Lot 19-43 : SAM peut envoyer plus de 100 morceaux par seconde. Ils sont
+  // réunis toutes les 32 ms, et toujours posés avant l'événement suivant.
+  const tampon = useRef({ texte: '', pensee: {} as Record<string, string>, minuteur: 0, pose: 0 })
+  const poser = useCallback(() => {
+    const t = tampon.current
+    window.clearTimeout(t.minuteur)
+    const { texte: recu, pensee } = t
+    Object.assign(t, { texte: '', pensee: {}, minuteur: 0, pose: performance.now() })
+    if (recu) reduire({ type: 'texteDelta', texte: recu })
+    if (Object.keys(pensee).length > 0) {
+      setRaisonnements((avant) => {
+        const suite = { ...avant }
+        for (const [cle, plus] of Object.entries(pensee)) {
+          suite[cle] = { texte: (avant[cle]?.texte ?? '') + plus, duree: avant[cle]?.duree }
+        }
+        return suite
+      })
+    }
+  }, [])
+  const poserBientot = useCallback(() => {
+    const t = tampon.current
+    if (t.minuteur) return
+    const attente = t.pose + 32 - performance.now()
+    if (attente <= 0) poser()
+    else t.minuteur = window.setTimeout(poser, attente)
+  }, [poser])
+  const envoyer = useCallback((evenement: EvenementScrollback) => {
+    if (evenement.type === 'texteDelta') {
+      tampon.current.texte += evenement.texte
+      poserBientot()
+      return
+    }
+    poser()
+    reduire(evenement)
+  }, [poser, poserBientot])
+  useEffect(() => () => window.clearTimeout(tampon.current.minuteur), [])
   const [enTour, setEnTour] = useState(false)
   // Lot 19-30 : humeur du robot (barre et accueil).
   const [activiteRobot, setActiviteRobot] = useState<ActiviteRobot>('reflechit')
@@ -1243,11 +1280,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         if (!cle || !texte) return
         const premier = debutRaisonnement.current === null
         if (premier) debutRaisonnement.current = Date.now()
-        setRaisonnements((avant) => ({
-          ...avant,
-          [cle]: { texte: (premier ? '' : (avant[cle]?.texte ?? '')) + texte,
-                   duree: premier ? undefined : avant[cle]?.duree },
-        }))
+        if (premier) {
+          tampon.current.pensee = {}
+          setRaisonnements((avant) => ({ ...avant, [cle]: { texte, duree: undefined } }))
+        } else {
+          tampon.current.pensee[cle] = (tampon.current.pensee[cle] ?? '') + texte
+          poserBientot()
+        }
         if (premier && !colonneFermeeTour.current && panneauRef.current === null &&
             modeRef.current === 'complet' && window.innerWidth >= 1000) {
           colonneAuto.current = true
@@ -1258,6 +1297,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       souscrire('pont:raisonnement_reset', (d: Record<string, unknown>) => {
         const cle = typeof d.cle === 'string' ? d.cle : ''
         if (!cle) return
+        delete tampon.current.pensee[cle]
         debutRaisonnement.current = null
         setRaisonnements((avant) => {
           const suite = { ...avant }
@@ -4054,6 +4094,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             inert={panneau !== 'actualites'}
             aria-hidden={panneau !== 'actualites' || undefined}
           >
+            <Gel visible={panneau === 'actualites'}>
             <Actualites
               etat={actuEtat}
               nouvelles={actuEnAttente ? compterNouvelles(actuEtat.articles, actuEnAttente.articles) : 0}
@@ -4085,12 +4126,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surOuvrirParametres={() => ouvrirSectionParametres('actualites')}
               ouvrirLiensSignal={ouvrirLiensSignal}
             />
+            </Gel>
           </div>
         )}
         {pagePleine && banniereAlertes}
         {/* Lot 18-4 B : Mémoire page entière, hors de chat-contenu
             comme l'Agenda (sinon la page est inerte) ; volet en compact. */}
         {memoireMontee && (
+          <Gel visible={panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus'}>
           <PanneauOnglets
             titre="Mémoire"
             visible={panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus'}
@@ -4171,9 +4214,11 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               ) },
             ]}
           />
+          </Gel>
         )}
         {/* Lot 18-4 A : l'Agenda, page pleine montée une fois. */}
         {agendaMontee && (
+          <Gel visible={panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes'}>
           <PanneauOnglets
             titre="Agenda"
             visible={panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes'}
@@ -4236,6 +4281,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               { cle: 'notes', icone: 'notes', nom: 'Notes', contenu: <Notes /> },
             ]}
           />
+          </Gel>
         )}
         {/* Lot 16A : la page « Mon PC », même mécanique qu'Actualités
             (pleine place, montée une fois puis cachée derrière le
@@ -4247,6 +4293,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             inert={panneau !== 'documents'}
             aria-hidden={panneau !== 'documents' || undefined}
           >
+            <Gel visible={panneau === 'documents'}>
             <Documents
               visible={panneau === 'documents'}
               surLireDocument={ouvrirApercu}
@@ -4274,6 +4321,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               propositionSam={propositionDocument}
               surPropositionSamTraitee={() => setPropositionDocument(null)}
             />
+            </Gel>
           </div>
         )}
         {monpcMontee && (
@@ -4282,6 +4330,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             inert={panneau !== 'monpc'}
             aria-hidden={panneau !== 'monpc' || undefined}
           >
+            <Gel visible={panneau === 'monpc'}>
             <MonPC
               etat={monpcEtat}
               demandeBloquee={enTour || autorisation !== null || suiteProposee || godmodeAttente}
@@ -4290,6 +4339,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               surDemander={demanderMonPC}
               surIgnorerConseil={ignorerConseilMonPC}
             />
+            </Gel>
           </div>
         )}
         {panneau === 'resumes' && (

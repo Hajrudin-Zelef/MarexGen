@@ -331,6 +331,7 @@ func (v *vueWebWindows) creer() (err error) {
 	if err := os.MkdirAll(c.DataPath, 0o700); err != nil {
 		return err
 	}
+	c.AdditionalBrowserArgs = []string{regleSansPisteurs()}
 	c.SetGlobalPermission(edge.CoreWebView2PermissionStateDeny) // micro, caméra, position…
 	c.NavigationCompletedCallback = func(sender *edge.ICoreWebView2, _ *edge.ICoreWebView2NavigationCompletedEventArgs) {
 		if adresse, err := sender.GetSource(); err == nil && v.affichee {

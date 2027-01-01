@@ -35,6 +35,7 @@
   position: absolute;
   inset: 0;
   visibility: hidden;
+  content-visibility: hidden; /* ni mise en page ni dessin */
   pointer-events: none;
 }
 
@@ -637,7 +638,7 @@
 /* Lecture d'un article + liens du jour */
 /* La liste reste montée derrière la lecture, à sa place exacte. */
 .actu-liste-enveloppe { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
-.actu-liste-enveloppe.cachee { position: absolute; inset: 0; visibility: hidden; pointer-events: none; }
+.actu-liste-enveloppe.cachee { position: absolute; inset: 0; visibility: hidden; content-visibility: hidden; pointer-events: none; }
 .actu-lecture-colonne { max-width: 660px; margin: 0 auto; padding: 0 20px 48px; }
 .actu-lecture-barre {
   position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px;

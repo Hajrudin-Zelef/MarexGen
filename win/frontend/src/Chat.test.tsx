@@ -2360,7 +2360,7 @@ describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
     emettre('tour_debut')
     emettre('texte_delta', { texte: 'Je commence' })
     clic('Accueil')
-    expect(screen.getByText('SAM y travaille')).toBeTruthy()
+    expect(await screen.findByText('SAM y travaille')).toBeTruthy()
     vi.mocked(app.OuvrirSession).mockClear()
     vi.mocked(app.NouvelleSession).mockClear()
     clic('Reprendre')
@@ -2731,7 +2731,7 @@ describe('modes de fenêtre (lots 7/7b)', () => {
     expect(document.querySelector('.ecran-chat')).toBe(racine)
     // Plus aucune règle ne cache les anciens messages.
     expect(screen.getByText(/Premier message/)).toBeTruthy()
-    expect(screen.getByText(/Second message/)).toBeTruthy()
+    expect(await screen.findByText(/Second message/)).toBeTruthy()
 
     const barre = within(document.querySelector('.barre-compacte') as HTMLElement)
     const arreter = barre.getByRole('button', { name: 'Arrêter' }) as HTMLButtonElement

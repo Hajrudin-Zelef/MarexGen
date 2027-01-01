@@ -97,3 +97,14 @@ func TestRechercheWebOrdreActionsEtRetour(t *testing.T) {
 		t.Errorf("actions : %s", got)
 	}
 }
+
+func TestRegleSansPisteursNeCasseNiRechercheNiOption(t *testing.T) {
+	regle := regleSansPisteurs()
+	if strings.Count(regle, `"`) != 2 || !strings.HasSuffix(regle, `"`) ||
+		!strings.Contains(regle, "MAP *.doubleclick.net ~NOTFOUND") {
+		t.Errorf("option mal formée : %s", regle)
+	}
+	if strings.Contains(regle, "duckduckgo") {
+		t.Error("DuckDuckGo ne doit jamais être bloqué")
+	}
+}
