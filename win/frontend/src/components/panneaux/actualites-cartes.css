@@ -1,0 +1,294 @@
+/* Lot 19-39 : Actualités en cartes, la une et la recherche.
+   Fluidité : photos chargées à l'approche, cartes hors écran non dessinées,
+   seule l'opacité de la une bouge. */
+.mp-theme .actu-colonne {
+  max-width: 1080px;
+}
+.actu-entete {
+  align-items: center;
+}
+.actu-recherche {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: 8px;
+  max-width: 440px;
+  min-height: 42px;
+  padding: 0 14px;
+  color: var(--mp-texte2);
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 14px;
+}
+.actu-recherche:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.actu-recherche svg {
+  flex: none;
+}
+.actu-recherche input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 0;
+  font: inherit;
+  font-size: 15px;
+  color: var(--mp-texte);
+  background: none;
+  border: 0;
+  outline: 0 !important;
+}
+.actu-trouves {
+  margin: 2px 4px 0;
+  font-size: 14px;
+  color: var(--mp-texte2);
+}
+.actu-trouves button {
+  margin-left: 8px;
+  padding: 2px 6px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--accent);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* ── La une ── */
+.actu-une {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: clamp(280px, 46vh, 420px);
+  color: #fff;
+  background: var(--nav-fond);
+  border-radius: 20px;
+  box-shadow: 0 14px 28px -18px var(--nav-fond);
+  isolation: isolate;
+}
+.actu-une-photo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  cursor: pointer;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.22s ease-out;
+}
+.actu-une-photo.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+.actu-une-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.actu-une-texte {
+  padding: 64px 24px 20px;
+  background: linear-gradient(transparent, rgba(4, 10, 24, 0.66) 34%, rgba(4, 10, 24, 0.86));
+  border-radius: 0 0 20px 20px;
+  pointer-events: none;
+}
+.actu-une-texte button {
+  pointer-events: auto;
+}
+.actu-une-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.actu-une h2 {
+  margin: 0;
+}
+.actu-une-titre {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 0;
+  font: inherit;
+  font-size: clamp(21px, 2.6vw, 29px);
+  font-weight: 700;
+  line-height: 1.22;
+  text-align: left;
+  color: inherit;
+  overflow-wrap: anywhere;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.actu-une-titre:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.actu-une :is(.actu-une-titre, .actu-une-fleche):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.actu-une-bas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.actu-une .actu-actions {
+  margin: 0;
+}
+.mp-theme .actu-une .actu-actions button,
+.mp-theme .actu-une .actu-points {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.4);
+}
+.actu-une .actu-menu {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + 6px);
+  left: 0;
+}
+.actu-une-rang {
+  margin-left: auto;
+  font-size: 14px;
+}
+.actu-une-fleche {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 38px;
+  padding: 0;
+  color: #17181c;
+  background: rgba(255, 255, 255, 0.92);
+  border: 0;
+  border-radius: 11px;
+  cursor: pointer;
+}
+.actu-une-fleche:hover {
+  background: #fff;
+}
+
+/* ── Les cartes : deux tailles, motif de dix ── */
+.actu-cartes {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 16px;
+}
+.actu-une + .actu-cartes {
+  margin-top: 4px;
+}
+.actu-carte {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  grid-column: span 2;
+  min-width: 0;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 18px;
+  box-shadow: 0 8px 18px -14px color-mix(in srgb, var(--accent) 45%, rgba(10, 20, 40, 0.6));
+  content-visibility: auto;
+  contain-intrinsic-size: auto 330px;
+}
+.actu-carte:is(:nth-child(10n + 2), :nth-child(10n + 6)) {
+  grid-column: span 4;
+}
+.actu-carte:hover {
+  border-color: var(--accent);
+}
+/* Le menu « … » dépasse de la carte. */
+.actu-carte:has(.actu-menu) {
+  z-index: 3;
+  content-visibility: visible;
+}
+.actu-carte-photo {
+  flex: none;
+  height: 168px;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--mp-rond);
+  border-radius: 16px 16px 0 0;
+}
+.actu-carte .actu-image {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  object-fit: cover;
+  border-radius: 0;
+}
+.actu-carte-corps {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 12px 16px 14px;
+}
+.actu-carte .actu-meta {
+  flex-wrap: wrap;
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.actu-carte .actu-titre-ligne {
+  flex: none;
+}
+.mp-theme .actu-carte .actu-titre {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 1.3;
+  -webkit-line-clamp: 4;
+}
+.actu-carte .actu-description {
+  font-size: 14px;
+  -webkit-line-clamp: 2;
+}
+.actu-carte.sans-photo .actu-description {
+  -webkit-line-clamp: 7;
+}
+.actu-carte .actu-aussi {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--mp-texte2);
+}
+.actu-carte .actu-actions {
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: 12px;
+}
+.actu-carte .actu-menu-points {
+  margin-left: auto;
+}
+
+@media (max-width: 900px) {
+  .actu-carte,
+  .actu-carte:is(:nth-child(10n + 2), :nth-child(10n + 6)) {
+    grid-column: span 3;
+  }
+}
+@media (max-width: 620px) {
+  .actu-carte,
+  .actu-carte:is(:nth-child(10n + 2), :nth-child(10n + 6)) {
+    grid-column: span 6;
+  }
+  .actu-recherche {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .actu-une-photo {
+    transition: none;
+  }
+}
+[data-effets='non'] .actu-une-photo {
+  transition: none;
+}

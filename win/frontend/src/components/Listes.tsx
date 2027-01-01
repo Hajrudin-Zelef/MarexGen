@@ -156,8 +156,10 @@ export function ChoixAffichage({
   surChoix,
   etat,
   libelle = 'Affichage de la liste',
+  nomMiniatures = 'Miniatures',
 }: {
   affichage: AffichageListe
+  nomMiniatures?: string
   miniatures?: boolean
   surChoix: (a: AffichageListe) => void
   etat: EtatListe<unknown>
@@ -175,7 +177,7 @@ export function ChoixAffichage({
               className={affichage === cle ? 'actif' : ''}
               onClick={() => surChoix(cle)}
             >
-              {nom}
+              {cle === 'miniatures' ? nomMiniatures : nom}
             </button>
           ),
         )}

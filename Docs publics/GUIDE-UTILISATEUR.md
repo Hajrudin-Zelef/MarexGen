@@ -335,6 +335,10 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
 - **Lecture d'un article** : page épurée, titres, gras, listes et citations
   gardés ; **−** et **+** changent la taille du texte (gardée). Les images
   sont réduites avant d'être affichées et arrivent après le texte.
+- **Actualités en cartes** : une grande une en haut (flèches pour changer
+  d'article, elle ne tourne pas toute seule), puis des cartes ; **Liste** et
+  **Détail** restent au choix. **Chercher dans les actualités** fouille tous
+  les sujets et les blogs déjà reçus, sans internet ; Échap efface.
 - **Blogs** : dans **Actualités**, onglet **Blogs**. Une liste à part, jamais
   mêlée à « Tout ». **Choisir mes blogs** : un clic allume ou éteint un
   site ; un site éteint n'est pas chargé. Tu peux ajouter l'adresse d'un

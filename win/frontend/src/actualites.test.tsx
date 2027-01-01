@@ -193,7 +193,7 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     return props
   }
 
-  it('en-tête de page, articles du fil, logo lettre 32 px et « il y a »', () => {
+  it('en-tête de page, articles du fil, logo lettre et « il y a »', () => {
     const props = rendre()
     expect(screen.getByRole('heading', { level: 1, name: 'Actualités' })).toBeTruthy()
     expect(screen.getByText(/^Mis à jour à \d{2}:\d{2}$/)).toBeTruthy()
@@ -205,11 +205,47 @@ describe('lot 17-bis : page Actualités (fil une colonne)', () => {
     expect(screen.getByText('Article a')).toBeTruthy()
     expect(screen.getAllByText('il y a 12 min').length).toBeGreaterThan(0)
     const pastille = screen.getAllByText('E')[0] as HTMLElement // pastille lettre
-    expect(pastille.style.width).toBe('32px')
+    expect(pastille.style.width).toBe('18px')
     expect(screen.getByRole('tab', { name: 'Tout' })).toBeTruthy()
-    // Pas de grande carte à la une, pas de cadre : que des articles du fil.
+    // Trop peu d'articles pour une une : seulement des cartes.
     expect(document.querySelector('.actu-une')).toBeNull()
-    expect(document.querySelectorAll('.actu-article')).toHaveLength(2)
+    expect(document.querySelectorAll('.actu-carte')).toHaveLength(2)
+  })
+
+  it('lot 19-39 : à la une, flèches, puis les autres en cartes sans doublon', () => {
+    const noms = 'abcdefghij'.split('')
+    rendre({ etat: etatAvec(noms.map((n) => article(n, 'tech',
+      n === 'c' ? { image: 'http://127.0.0.1:1/actualites/c' } : {}))) })
+    const une = screen.getByRole('region', { name: 'À la une' })
+    const titre = () => une.querySelector('.actu-une-titre')?.textContent
+    expect(titre()).toBe('Article c') // déjà sa photo : en premier
+    expect(une.textContent).toContain('1 sur 5')
+    expect(document.querySelectorAll('.actu-carte')).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: 'Article suivant' }))
+    expect(titre()).toBe('Article a')
+    fireEvent.click(screen.getByRole('button', { name: 'Article précédent' }))
+    expect(titre()).toBe('Article c')
+    fireEvent.click(screen.getByRole('button', { name: 'Article c' }))
+    expect(app.ActualitesLire).toHaveBeenCalledWith('c')
+  })
+
+  it('lot 19-39 : recherche dans tous les sujets, sans accents ; Échap efface', () => {
+    rendre({ etat: etatAvec([
+      article('a', 'tech', { titre: 'Une batterie à énergie solaire' }),
+      article('b', 'sport', { titre: 'Le match', description: 'Énergie du solaire' }),
+      article('c', 'tech', { titre: 'Autre chose' }),
+    ]) })
+    fireEvent.click(screen.getByRole('tab', { name: 'Tech' }))
+    const champ = screen.getByRole('searchbox', { name: 'Chercher dans les actualités' })
+    fireEvent.change(champ, { target: { value: 'ENERGIE solaire' } })
+    expect(screen.getByText(/2 articles pour/)).toBeTruthy()
+    expect(screen.getByText('Le match')).toBeTruthy()
+    expect(screen.queryByText('Autre chose')).toBeNull()
+    fireEvent.change(champ, { target: { value: 'zzz' } })
+    expect(screen.getByText(/Aucun article pour/)).toBeTruthy()
+    fireEvent.keyDown(champ, { key: 'Escape' })
+    expect(screen.getByText('Autre chose')).toBeTruthy()
+    expect(screen.queryByText('Le match')).toBeNull() // retour à l'onglet Tech
   })
 
   it('article sans image : rien, pas de fond coloré ni icône sujet', () => {

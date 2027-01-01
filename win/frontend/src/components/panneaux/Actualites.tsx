@@ -1,5 +1,5 @@
-// Page Actualités (lot 17, devenue page pleine au lot 17-bis) : une
-// seule colonne centrée (760 px au plus) qui défile sur toute la
+// Page Actualités (lot 17, devenue page pleine au lot 17-bis ; cartes, une
+// et recherche au lot 19-39) : une colonne centrée qui défile sur toute la
 // hauteur, onglets et sous-filtres collés en haut, logo du site (32 px)
 // dans la marge gauche de chaque article, bouton « N nouvelles » sans
 // saut de liste, pages et affichage du lot 18-2 G, Résumer / « ... » > Pas intéressé + Annuler 5 s.
@@ -7,8 +7,8 @@
 // (caché) quand on quitte la page, donc onglet, sous-filtre et position
 // de défilement sont retrouvés au retour. Les actions ponctuelles
 // (ouvrir, masquer, image d'un article visible) passent par les bindings.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent } from 'react'
+import { memo, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import type { KeyboardEvent, RefObject } from 'react'
 import { app } from '../../wails'
 import {
   ONGLETS,
@@ -16,10 +16,13 @@ import {
   CATEGORIES_BLOGS,
   LIBELLES_SUJET,
   categorieBlog,
+  chercherArticles,
+  choisirUne,
   filtrerArticles,
   filtrerBlogs,
   heureMiseAJour,
   ilYA,
+  indexerArticles,
   ordonnerTout,
 } from '../../actualites'
 import type { ArticleActu, ArticleLecture, EtatActu, SourceActu } from '../../actualites'
@@ -159,22 +162,19 @@ interface CarteProps {
   surPasInteresse: (article: ArticleActu) => void
 }
 
-function Carte({ article, source, maintenant, resumeBloque, visible, miniature, surOuvrir, surResumer, surPasInteresse }: CarteProps) {
+// Photo d'un article : demandée seulement quand il approche de l'écran (Go
+// la télécharge, flux puis og:image une seule fois, et rend une adresse
+// locale à jeton). Page cachée : aucune demande — l'observateur, lui,
+// verrait quand même la géométrie de la page masquée.
+function useImageArticle(article: ArticleActu, visible: boolean, ref: RefObject<HTMLElement | null>) {
   const [image, setImage] = useState(article.image ?? '')
-  const [imageCassee, setImageCassee] = useState(false)
-  const ref = useRef<HTMLElement | null>(null)
+  const [cherchee, setCherchee] = useState(Boolean(article.image)) // réponse connue, photo ou non
   const demande = useRef(false)
-
   const [imagePrecedente, setImagePrecedente] = useState(article.image)
   if (imagePrecedente !== article.image) {
     setImagePrecedente(article.image)
     if (article.image) setImage(article.image)
   }
-
-  // Article visible sans image : Go télécharge (candidates du flux,
-  // sinon og:image une seule fois) et rend une adresse locale à jeton.
-  // Page cachée (chat affiché) : aucune demande — l'observateur, lui,
-  // verrait quand même la géométrie de la page masquée.
   useEffect(() => {
     if (!visible || image || demande.current) return
     const element = ref.current
@@ -188,6 +188,7 @@ function Carte({ article, source, maintenant, resumeBloque, visible, miniature, 
           if (r.valeur) setImage(r.valeur)
         })
         .catch(() => undefined)
+        .finally(() => setCherchee(true))
     }
     if (typeof IntersectionObserver === 'undefined') {
       charger()
@@ -200,41 +201,131 @@ function Carte({ article, source, maintenant, resumeBloque, visible, miniature, 
           charger()
         }
       },
-      { rootMargin: '200px' },
+      { rootMargin: '400px' },
     )
     observateur.observe(element)
     return () => observateur.disconnect()
-  }, [article.id, image, visible])
+  }, [article.id, image, visible, ref])
+  return { image, attendue: !image && !cherchee, oublier: () => { setImage(''); setCherchee(true) } }
+}
 
-  const afficheImage = image && !imageCassee
+// À la une : les photos des cinq articles sont prêtes, on ne fait que
+// changer laquelle se voit. Elle ne tourne jamais toute seule.
+function PhotoUne({ article, visible, active, surOuvrir }: {
+  article: ArticleActu; visible: boolean; active: boolean; surOuvrir: () => void
+}) {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const { image, oublier } = useImageArticle(article, visible, ref)
+  return (
+    <div ref={ref} className={`actu-une-photo${active ? ' active' : ''}`} onClick={surOuvrir}>
+      {image && <img src={image} alt="" decoding="async" onError={oublier} />}
+    </div>
+  )
+}
+
+function Une({ articles, sources, maintenant, visible, resumeBloque, surOuvrir, surResumer, surPasInteresse }: {
+  articles: ArticleActu[]
+  sources: Map<string, SourceActu>
+  maintenant: number
+  visible: boolean
+  resumeBloque: boolean
+  surOuvrir: (article: ArticleActu) => void
+  surResumer: (article: ArticleActu) => void
+  surPasInteresse: (article: ArticleActu) => void
+}) {
+  const [rang, setRang] = useState(0)
+  const n = Math.min(rang, articles.length - 1)
+  const article = articles[n]
+  if (!article) return null
+  const aller = (pas: number) => setRang((n + pas + articles.length) % articles.length)
+  return (
+    <section className="actu-une" aria-label="À la une">
+      {articles.map((a, i) => (
+        <PhotoUne key={a.id} article={a} visible={visible} active={i === n} surOuvrir={() => surOuvrir(a)} />
+      ))}
+      <div className="actu-une-texte">
+        <p className="actu-une-source">
+          <LogoSource source={sources.get(article.sourceId)} taille={20} />
+          {article.source}, {ilYA(article.date, maintenant)}
+        </p>
+        <h2 aria-live="polite">
+          <button type="button" className="actu-une-titre" onClick={() => surOuvrir(article)}>
+            {article.titre}
+          </button>
+        </h2>
+        <div className="actu-une-bas">
+          <span className="actu-actions">
+            <button type="button" disabled={resumeBloque} aria-label={`Résumer « ${article.titre} »`}
+              onClick={() => surResumer(article)}>
+              Résumer
+            </button>
+          </span>
+          <MenuPoints article={article} surPasInteresse={surPasInteresse} />
+          <span className="actu-une-rang">{n + 1} sur {articles.length}</span>
+          <button type="button" className="actu-une-fleche" aria-label="Article précédent" onClick={() => aller(-1)}>
+            <Fleche sens="gauche" />
+          </button>
+          <button type="button" className="actu-une-fleche" aria-label="Article suivant" onClick={() => aller(1)}>
+            <Fleche sens="droite" />
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Fleche({ sens }: { sens: 'gauche' | 'droite' }) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={sens === 'gauche' ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7'} />
+    </svg>
+  )
+}
+
+// memo : taper une recherche ou ouvrir un menu ne redessine pas les autres.
+const Carte = memo(function Carte({ article, source, maintenant, resumeBloque, visible, miniature, surOuvrir, surResumer, surPasInteresse }: CarteProps) {
+  const ref = useRef<HTMLElement | null>(null)
+  const { image, attendue, oublier } = useImageArticle(article, visible, ref)
   const ouvrir = () => surOuvrir(article)
   if (miniature) {
     return (
-      <article ref={ref} className="liste-miniature">
-        <div className="liste-miniature-image">
-          {afficheImage ? (
-            <img src={image} alt="" loading="lazy" onClick={ouvrir}
-              onError={() => setImageCassee(true)} />
-          ) : (
-            <LogoSource source={source} taille={48} />
+      <article ref={ref} className={`actu-carte${image || attendue ? '' : ' sans-photo'}`}>
+        {(image || attendue) && (
+          <div className="actu-carte-photo" onClick={ouvrir}>
+            {image && <img src={image} alt="" loading="lazy" decoding="async" className="actu-image" onError={oublier} />}
+          </div>
+        )}
+        <div className="actu-carte-corps">
+          <p className="actu-meta">
+            <LogoSource source={source} taille={18} />
+            <span className="actu-source">{article.source}</span>
+            <time dateTime={article.date}>{ilYA(article.date, maintenant)}</time>
+            {article.en && <span className="actu-en" title="Article en anglais">EN</span>}
+          </p>
+          <h2 className="actu-titre-ligne">
+            <button type="button" className={`actu-titre${article.ouvert ? ' actu-ouvert' : ''}`}
+              onClick={ouvrir}
+              aria-label={`${article.titre} — ${article.source}, ${ilYA(article.date, maintenant)}`}>
+              {article.titre}
+            </button>
+          </h2>
+          {article.description && (
+            <p className="actu-description" onClick={ouvrir}>{article.description}</p>
           )}
+          {article.aussiSur && article.aussiSur.length > 0 && (
+            <p className="actu-aussi">aussi sur : {article.aussiSur.join(', ')}</p>
+          )}
+          <span className="actu-actions">
+            <button type="button" disabled={resumeBloque}
+              aria-label={`Résumer « ${article.titre} »`}
+              title={resumeBloque ? 'Indisponible pour le moment' : undefined}
+              onClick={() => surResumer(article)}>
+              Résumer
+            </button>
+            <MenuPoints article={article} surPasInteresse={surPasInteresse} />
+          </span>
         </div>
-        <span className="liste-miniature-titre">
-          <button type="button" className={`actu-titre${article.ouvert ? ' actu-ouvert' : ''}`}
-            onClick={ouvrir}
-            aria-label={`${article.titre} — ${article.source}, ${ilYA(article.date, maintenant)}`}>
-            {article.titre}
-          </button>
-          <small> {article.source} · {ilYA(article.date, maintenant)}</small>
-        </span>
-        <span className="liste-miniature-actions">
-          <button type="button" disabled={resumeBloque}
-            aria-label={`Résumer « ${article.titre} »`}
-            onClick={() => surResumer(article)}>
-            Résumer
-          </button>
-          <MenuPoints article={article} surPasInteresse={surPasInteresse} />
-        </span>
       </article>
     )
   }
@@ -274,14 +365,15 @@ function Carte({ article, source, maintenant, resumeBloque, visible, miniature, 
             {article.description}
           </p>
         )}
-        {afficheImage && (
+        {image && (
           <img
             src={image}
             alt=""
             loading="lazy"
+            decoding="async"
             className="actu-image"
             onClick={ouvrir}
-            onError={() => setImageCassee(true)}
+            onError={oublier}
           />
         )}
         <span className="actu-actions">
@@ -298,7 +390,7 @@ function Carte({ article, source, maintenant, resumeBloque, visible, miniature, 
       </div>
     </article>
   )
-}
+})
 
 function IconeReglages() {
   return (
@@ -384,14 +476,22 @@ export default function Actualites({
     return map
   }, [etat.sources])
 
+  // Recherche dans tout ce qui est déjà reçu, tous sujets et blogs. La frappe
+  // passe avant la liste, qui suit dès que l'écran est libre.
+  const [recherche, setRecherche] = useState('')
+  const demandee = useDeferredValue(recherche.trim())
+  const champRecherche = useRef<HTMLInputElement | null>(null)
+  const enRecherche = demandee !== ''
+  const index = useMemo(() => (enRecherche ? indexerArticles(etat.articles) : []), [enRecherche, etat.articles])
   const articles = useMemo(() => {
-    const visibles = etat.articles
+    const visibles = (demandee ? chercherArticles(etat.articles, index, demandee) : etat.articles)
       .filter((a) => !masques.has(a.id))
       .map((a) => (ouverts.has(a.id) ? { ...a, ouvert: true } : a))
+    if (demandee) return visibles
     if (onglet === 'blogs') return filtrerBlogs(visibles, etat.sources, sousFiltre)
     const filtres = filtrerArticles(visibles, onglet, sousFiltre)
     return onglet === 'tout' ? ordonnerTout(filtres) : filtres
-  }, [etat.articles, etat.sources, masques, ouverts, onglet, sousFiltre])
+  }, [etat.articles, etat.sources, masques, ouverts, onglet, sousFiltre, demandee, index])
 
   // Sous-filtres des blogs : seulement les catégories qui en ont un allumé.
   const sousFiltres = useMemo(() => {
@@ -403,14 +503,17 @@ export default function Actualites({
 
   // Lot 18-2 G : pages (10/50/100/200) et affichage gardés par volet ;
   // onglet ou sous-filtre : retour à la page 1.
-  const etatListe = useListe('actualites', articles, {
+  // Clé neuve au lot 19-39 : la page s'ouvre en cartes pour tout le monde.
+  const etatListe = useListe('actualites-cartes', articles, {
     miniatures: true,
-    cleFiltre: `${onglet}|${sousFiltre ?? ''}`,
+    defaut: 'miniatures',
+    cleFiltre: `${onglet}|${sousFiltre ?? ''}|${demandee}`,
   })
 
   function choisirOnglet(id: string) {
     setOnglet(id)
     setSousFiltre(null)
+    setRecherche('')
     if (zone.current) zone.current.scrollTop = 0
   }
 
@@ -475,6 +578,17 @@ export default function Actualites({
     void app.ActualitesMasquer(id, false).catch(() => undefined)
   }
 
+  // Mêmes fonctions d'un rendu à l'autre, sinon memo ne sert à rien.
+  const derniers = useRef({ ouvrir, surResumer, pasInteresse })
+  useEffect(() => {
+    derniers.current = { ouvrir, surResumer, pasInteresse }
+  })
+  const actions = useMemo(() => ({
+    surOuvrir: (a: ArticleActu) => derniers.current.ouvrir(a),
+    surResumer: (a: ArticleActu) => derniers.current.surResumer(a),
+    surPasInteresse: (a: ArticleActu) => derniers.current.pasInteresse(a),
+  }), [])
+
   const entete = (
     <header className="actu-entete">
       <div className="actu-entete-texte">
@@ -485,6 +599,28 @@ export default function Actualites({
           {etat.enCours ? 'Mise à jour…' : heureMiseAJour(etat.dernierReleve)}
         </span>
       </div>
+      <form className="actu-recherche" role="search" onSubmit={(e) => e.preventDefault()}>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+          strokeLinecap="round" aria-hidden="true">
+          <path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.5 15.5 20 20" />
+        </svg>
+        <input
+          ref={champRecherche}
+          type="search"
+          value={recherche}
+          placeholder="Chercher dans les actualités"
+          aria-label="Chercher dans les actualités"
+          onChange={(e) => {
+            setRecherche(e.target.value)
+            if (zone.current) zone.current.scrollTop = 0
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !recherche) return
+            e.preventDefault()
+            setRecherche('')
+          }}
+        />
+      </form>
       <span className="actu-entete-actions">
         <button type="button" className="actu-actualiser" onClick={() => setVue('liens')}>
           Liens du jour
@@ -522,7 +658,9 @@ export default function Actualites({
     )
   }
 
-  const rendus = etatListe.affiches
+  const enCartes = etatListe.affichage === 'miniatures'
+  const une = enCartes && !demandee && etatListe.page === 1 ? choisirUne(etatListe.affiches) : []
+  const rendus = une.length > 0 ? etatListe.affiches.filter((a) => !une.includes(a)) : etatListe.affiches
   const indexLu = articleLu ? articles.findIndex((a) => a.id === articleLu.id) : -1
   return (
     <div className="actu-page" ref={page}>
@@ -572,9 +710,9 @@ export default function Actualites({
                   key={o.id}
                   type="button"
                   role="tab"
-                  aria-selected={onglet === o.id}
+                  aria-selected={!demandee && onglet === o.id}
                   aria-controls="actu-fil"
-                  className={`actu-onglet${onglet === o.id ? ' actif' : ''}`}
+                  className={`actu-onglet${!demandee && onglet === o.id ? ' actif' : ''}`}
                   onClick={() => choisirOnglet(o.id)}
                 >
                   {o.nom}
@@ -585,6 +723,7 @@ export default function Actualites({
               <ChoixAffichage
                 affichage={etatListe.affichage}
                 miniatures
+                nomMiniatures="Cartes"
                 surChoix={etatListe.setAffichage}
                 etat={etatListe}
                 libelle="Affichage des actualités"
@@ -595,7 +734,18 @@ export default function Actualites({
                 </button>
               )}
             </div>
-            {sousFiltres.length > 0 && (
+            {demandee && (
+              <p className="actu-trouves" role="status">
+                {articles.length === 0 ? 'Aucun article' : `${articles.length} article${articles.length > 1 ? 's' : ''}`} pour « {demandee} »
+                <button type="button" onClick={() => {
+                  setRecherche('')
+                  champRecherche.current?.focus()
+                }}>
+                  Effacer
+                </button>
+              </p>
+            )}
+            {!demandee && sousFiltres.length > 0 && (
               <div className="actu-sous-filtres" role="group" aria-label="Sous-sujets">
                 {sousFiltres.map((s) => (
                   <button
@@ -631,7 +781,9 @@ export default function Actualites({
           >
             {articles.length === 0 ? (
               <p className="panneau-vide">
-                {etat.enCours
+                {demandee
+                  ? 'Essaie un autre mot, ou un mot plus court.'
+                  : etat.enCours
                   ? 'Relevé des sources en cours…'
                   : onglet === 'blogs'
                     ? 'Aucun billet pour le moment. Allume des sites avec « Choisir mes blogs ».'
@@ -679,24 +831,32 @@ export default function Actualites({
                   </tbody>
                 </table>
               </div>
-            ) : etatListe.affichage === 'miniatures' ? (
-              <ul className="liste-miniatures">
-                {rendus.map((article) => (
-                  <li key={article.id} style={{ display: 'contents' }}>
+            ) : enCartes ? (
+              <>
+                <Une
+                  key={`${onglet}|${sousFiltre ?? ''}`}
+                  articles={une}
+                  sources={sourcesParId}
+                  maintenant={maintenant}
+                  visible={visible && vue === 'liste'}
+                  resumeBloque={resumeBloque}
+                  {...actions}
+                />
+                <div className="actu-cartes">
+                  {rendus.map((article) => (
                     <Carte
+                      key={article.id}
                       article={article}
                       source={sourcesParId.get(article.sourceId)}
                       maintenant={maintenant}
                       resumeBloque={resumeBloque}
                       visible={visible && vue === 'liste'}
                       miniature
-                      surOuvrir={ouvrir}
-                      surResumer={surResumer}
-                      surPasInteresse={pasInteresse}
+                      {...actions}
                     />
-                  </li>
-                ))}
-              </ul>
+                  ))}
+                </div>
+              </>
             ) : (
               rendus.map((article) => (
                 <Carte
@@ -706,9 +866,7 @@ export default function Actualites({
                   maintenant={maintenant}
                   resumeBloque={resumeBloque}
                   visible={visible && vue === 'liste'}
-                  surOuvrir={ouvrir}
-                  surResumer={surResumer}
-                  surPasInteresse={pasInteresse}
+                  {...actions}
                 />
               ))
             )}

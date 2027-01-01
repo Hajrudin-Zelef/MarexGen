@@ -229,6 +229,31 @@ export function ordonnerTout(articles: ArticleActu[]): ArticleActu[] {
   return sortie
 }
 
+// Recherche : chaque mot doit se trouver dans le titre, le texte ou la
+// source, sans tenir compte des accents ni des majuscules.
+export function simplifier(texte: string): string {
+  return texte.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+export function indexerArticles(articles: ArticleActu[]): string[] {
+  return articles.map((a) => simplifier(
+    [a.titre, a.description, a.source, ...(a.aussiSur ?? [])].filter(Boolean).join(' ')))
+}
+export function chercherArticles(
+  articles: ArticleActu[], index: string[], recherche: string,
+): ArticleActu[] {
+  const mots = simplifier(recherche).split(/\s+/).filter(Boolean)
+  return articles.filter((_, i) => mots.every((m) => index[i]?.includes(m)))
+}
+
+// À la une : cinq articles parmi les plus récents de la page, ceux qui ont
+// déjà leur photo d'abord. Trop peu d'articles : pas de une.
+export const UNE_MIN = 8
+export function choisirUne(articles: ArticleActu[]): ArticleActu[] {
+  if (articles.length < UNE_MIN) return []
+  const recents = articles.slice(0, 12)
+  return [...recents.filter((a) => a.image), ...recents.filter((a) => !a.image)].slice(0, 5)
+}
+
 // ilYA : « il y a 12 min », « il y a 3 h », « il y a 2 j ».
 export function ilYA(dateISO: string, maintenant: number): string {
   const t = Date.parse(dateISO)
