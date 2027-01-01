@@ -3283,3 +3283,19 @@
 .ecran-chat.compact .bloc-message.bloc-assistant:not(:empty) { padding: 10px 12px; }
 .bloc-assistant > :last-child,
 .bloc-assistant > :last-child > :last-child { margin-bottom: 0; }
+
+/* Lot 19-39 : Ctrl + molette dans le chat (--zoom-texte, réglé par Chat.tsx). */
+.ecran-chat:not(.compact) .flux :is(.bloc-message, .bulle-utilisateur) { zoom: var(--zoom-texte, 1); }
+.zoom-montre {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 8;
+  padding: 6px 14px;
+  font: 600 13.5px/1.3 var(--police-texte);
+  color: var(--accent-contraste);
+  background: var(--accent);
+  border-radius: 14px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}

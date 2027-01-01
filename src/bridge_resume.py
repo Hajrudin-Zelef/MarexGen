@@ -127,6 +127,101 @@ def _ligne_disque(d):
     return ligne
 
 
+def _nombre(valeur):
+    if isinstance(valeur, bool) or not isinstance(valeur, (int, float)):
+        return None
+    return valeur
+
+
+def _formater_nombre(valeur):
+    nombre = _nombre(valeur)
+    if nombre is None:
+        return ""
+    if float(nombre).is_integer():
+        return str(int(nombre))
+    return str(nombre)
+
+
+def _lire_json_objet(chemin):
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            objet = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return objet if isinstance(objet, dict) else {}
+
+
+def problemes_pc(dossier_systeme):
+    """Problèmes du PC pour l'écran (lot 19-38) : 3 au plus, rouges
+    d'abord. Deux sources lues telles quelles, jamais d'exception :
+    `sante.json` (sections rouge/orange ; le détail batterie et
+    plantages vit à la racine du fichier, voir win/systeme) et les
+    disques de `instantane.json`."""
+    problemes = []
+    try:
+        sante = _lire_json_objet(os.path.join(str(dossier_systeme), "sante.json"))
+        sections = sante.get("sections")
+        if isinstance(sections, list):
+            for niveau in ("rouge", "orange"):
+                for section in sections:
+                    if not isinstance(section, dict) \
+                            or section.get("niveau") != niveau:
+                        continue
+                    cle = str(section.get("cle") or "").strip()
+                    titre = str(section.get("nom") or "").strip() or cle
+                    if not cle or not titre:
+                        continue
+                    chiffre = ""
+                    if cle == "batterie":
+                        detail = sante.get("batterie")
+                        pourcent = _nombre(detail.get("santePourcent")) \
+                            if isinstance(detail, dict) else None
+                        if pourcent is not None:
+                            chiffre = f"{_formater_nombre(pourcent)} %"
+                    elif cle == "plantages":
+                        detail = sante.get("plantages")
+                        arrets = _nombre(detail.get("arrets30Jours")) \
+                            if isinstance(detail, dict) else None
+                        if arrets is not None and arrets > 0:
+                            chiffre = _formater_nombre(arrets)
+                    problemes.append({
+                        "cle": cle,
+                        "titre": titre,
+                        "chiffre": chiffre,
+                        "detail": str(section.get("phrase") or "").strip(),
+                        "niveau": niveau,
+                    })
+    except Exception:               # noqa : fichier abîmé → source ignorée
+        pass
+    try:
+        instantane = _lire_json_objet(
+            os.path.join(str(dossier_systeme), "instantane.json"))
+        disques = instantane.get("disques")
+        if isinstance(disques, list):
+            for disque in disques:
+                if not isinstance(disque, dict):
+                    continue
+                libre_pourcent = _nombre(disque.get("libre_pourcent"))
+                if libre_pourcent is None or libre_pourcent >= 15:
+                    continue
+                lecteur = str(disque.get("lecteur") or "").strip().rstrip(":")
+                if not lecteur:
+                    continue
+                libre_go = _formater_nombre(disque.get("libre_go"))
+                total_go = _formater_nombre(disque.get("total_go"))
+                problemes.append({
+                    "cle": f"disque-{lecteur.lower()}",
+                    "titre": f"Disque {lecteur}",
+                    "chiffre": f"{libre_go} Go" if libre_go else "",
+                    "detail": f"libres sur {total_go} Go" if total_go else "libres",
+                    "niveau": "rouge" if libre_pourcent < 10 else "orange",
+                })
+    except Exception:               # noqa : fichier abîmé → source ignorée
+        pass
+    problemes.sort(key=lambda p: 0 if p["niveau"] == "rouge" else 1)
+    return problemes[:3]
+
+
 def _liste_textes(valeur):
     """Liste de textes propre ; une entrée absente ou tordue est ignorée."""
     if not isinstance(valeur, (list, tuple)):
@@ -181,6 +276,7 @@ def donnees_du_jour(maintenant, taches, dossier_app, rappels=None,
         "rappels": _liste_textes(rappels),
         "alertes": alertes,
         "pc": pc,
+        "problemes_pc": problemes_pc(systeme),
     }
 
 
@@ -213,8 +309,11 @@ def page_resume(session):
                     reponse = contenu.strip()
                     break
     # Ancien résumé : ni données ni priorité à part, son texte reste entier.
-    priorite, texte = separer_priorite(reponse) if donnees is not None \
-        else ("", reponse)
+    if donnees is not None:
+        priorite, reste = separer_priorite(reponse)
+        hier, texte = separer_hier(reste)
+    else:
+        priorite, hier, texte = "", "", reponse
     date = ""
     if donnees and isinstance(donnees.get("date"), str) \
             and len(donnees["date"]) >= 10:
@@ -226,6 +325,7 @@ def page_resume(session):
         "titre": titre or "Résumé du matin",
         "date": date,
         "priorite": priorite,
+        "hier": hier,
         "texte": texte,
         "donnees": donnees,
     }
@@ -247,6 +347,22 @@ def separer_priorite(reponse):
     return "", "\n".join(lignes)
 
 
+_RE_HIER = re.compile(r"^\W*HIER\b[^\w:]*:\s*(.+)$", re.IGNORECASE)
+
+
+def separer_hier(reponse):
+    """Sépare la ligne « HIER : … » (parmi les trois premières) du reste,
+    comme la priorité : émoji, gras et accents acceptés."""
+    lignes = str(reponse or "").strip().splitlines()
+    pleines = [i for i, ligne in enumerate(lignes) if ligne.strip()][:3]
+    for i in pleines:
+        m = _RE_HIER.match(lignes[i].strip())
+        hier = m.group(1).strip(" *_") if m else ""
+        if hier:
+            return hier, "\n".join(lignes[:i] + lignes[i + 1:]).strip()
+    return "", "\n".join(lignes)
+
+
 def date_du_titre(titre):
     m = re.search(r"Résumé du matin\s*—\s*(\d{2})/(\d{2})/(\d{4})",
                   str(titre or ""))
@@ -262,16 +378,14 @@ def construire_message(maintenant, taches, dossier_app, rappels=None,
     hier = jour_de(maintenant - timedelta(days=1))
     parties = [
         f"RÉSUMÉ DU MATIN — {maintenant.strftime('%d/%m/%Y %H:%M')}.",
-        "Commence par la TOUTE PREMIÈRE ligne « PRIORITÉ : <une phrase courte> ». "
-        "Puis fais mon résumé du matin, en français facile et COURT (12 lignes max) : "
-        "1) mes tâches à faire, les plus importantes d'abord ; "
-        "2) le travail qui n'est peut-être pas fini d'après les fenêtres d'hier "
-        "(dis bien que c'est une supposition) ; "
-        "3) les alertes et l'état du PC ; 4) les rendez-vous du jour, "
-        "les retards et les échéances de la semaine ; "
-        "5) une priorité conseillée pour la journée. "
+        "Réponds en DEUX lignes seulement, en français facile :\n"
+        "PRIORITÉ : <une phrase courte, une seule chose à faire aujourd'hui>\n"
+        "HIER : <une phrase sur le travail d'hier d'après les fenêtres ; "
+        "dis bien que c'est une supposition>\n"
+        "Rien d'autre : les chiffres et les listes sont déjà affichés par "
+        "l'appli, ne les répète pas. "
         "Réponds seulement avec les données ci-dessous : n'exécute aucun code, ne lance "
-        "aucune commande, ne modifie rien. Si une rubrique est vide, dis-le en une ligne.",
+        "aucune commande, ne modifie rien.",
         "",
         "TÂCHES À FAIRE :",
     ]
@@ -297,7 +411,7 @@ def construire_message(maintenant, taches, dossier_app, rappels=None,
     oubli = phrase_liens_oublies(dossier_app, maintenant)
     if oubli:
         parties += ["", "LIENS DU JOUR (phrase déjà écrite, recopie-la "
-                    "telle quelle dans ton résumé) :", oubli]
+                    "telle quelle sur une 3e ligne, après HIER) :", oubli]
     return "\n".join(parties)
 
 

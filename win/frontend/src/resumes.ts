@@ -3,6 +3,14 @@
 // défaut, de la date de dernière modification de la session.
 import type { SessionInfo } from './wails'
 
+export interface ProblemePC {
+  cle: string
+  titre: string
+  chiffre: string
+  detail: string
+  niveau: string
+}
+
 export interface DonneesResume {
   date: string
   rendez_vous: string[]
@@ -12,6 +20,7 @@ export interface DonneesResume {
   rappels: string[]
   alertes: string[]
   pc: string[]
+  problemes_pc: ProblemePC[]
 }
 
 export interface ResumePage {
@@ -19,6 +28,7 @@ export interface ResumePage {
   titre: string
   date: string
   priorite: string
+  hier: string
   texte: string
   donnees: DonneesResume | null
 }
@@ -129,6 +139,86 @@ export function dateJour(iso: string): string {
   return `${Number(m[3])} ${MOIS_FR[mois - 1]} ${m[1]}`
 }
 
+// Lot 19-38 : les 7 derniers jours du calendrier, aujourd'hui à droite.
+// Un jour sans résumé garde sa place, grisé et non cliquable à l'écran.
+export interface JourBande {
+  date: string
+  session: SessionInfo | null
+}
+
+export function bandeSeptJours(jours: JourResume[], aujourdhui: string): JourBande[] {
+  const parDate = new Map(jours.map((j) => [j.date, j.session]))
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(aujourdhui ?? '')
+  if (!m) return []
+  const fin = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  const bande: JourBande[] = []
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(fin - i * 86400000)
+    const date = d.toISOString().slice(0, 10)
+    bande.push({ date, session: parDate.get(date) ?? null })
+  }
+  return bande
+}
+
+export type GenreAFaire = 'retard' | 'rendez-vous' | 'tache' | 'rappel'
+
+export interface ElementAFaire {
+  texte: string
+  genre: GenreAFaire
+}
+
+// « À faire » : retards, rendez-vous, tâches, rappels, dans cet ordre.
+// Un même texte n'apparaît qu'une fois (la première place gagne) ; la
+// ligne « … et N de plus » des listes bornées n'est pas un élément.
+export function aFaire(donnees: DonneesResume): ElementAFaire[] {
+  const groupes: [GenreAFaire, string[]][] = [
+    ['retard', donnees.retards],
+    ['rendez-vous', donnees.rendez_vous],
+    ['tache', donnees.taches],
+    ['rappel', donnees.rappels],
+  ]
+  const vus = new Set<string>()
+  const elements: ElementAFaire[] = []
+  for (const [genre, lignes] of groupes) {
+    for (const ligne of lignes) {
+      const texte = ligne.trim()
+      if (!texte || /^… et \d+ de plus$/.test(texte)) continue
+      const cle = texte.toLocaleLowerCase('fr')
+      if (vus.has(cle)) continue
+      vus.add(cle)
+      elements.push({ texte, genre })
+    }
+  }
+  return elements
+}
+
+// Ce que les listes bornées ne montrent pas (« … et 4 de plus »).
+export function aFaireEnPlus(donnees: DonneesResume): number {
+  return [donnees.retards, donnees.rendez_vous].reduce((total, lignes) => {
+    const reste = /^… et (\d+) de plus$/.exec(lignes[lignes.length - 1] ?? '')
+    return total + (reste ? Number(reste[1]) : 0)
+  }, 0)
+}
+
+function normaliserProblemesPC(valeur: unknown): ProblemePC[] {
+  if (!Array.isArray(valeur)) return []
+  const problemes: ProblemePC[] = []
+  for (const brut of valeur) {
+    if (!brut || typeof brut !== 'object' || Array.isArray(brut)) continue
+    const o = brut as Record<string, unknown>
+    const titre = texte(o.titre).trim()
+    if (!titre) continue
+    problemes.push({
+      cle: texte(o.cle).trim(),
+      titre,
+      chiffre: texte(o.chiffre).trim(),
+      detail: texte(o.detail).trim(),
+      niveau: texte(o.niveau).trim(),
+    })
+  }
+  return problemes.slice(0, 3)
+}
+
 export function normaliserDonneesResume(brut: unknown): DonneesResume | null {
   if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return null
   const o = brut as Record<string, unknown>
@@ -141,6 +231,7 @@ export function normaliserDonneesResume(brut: unknown): DonneesResume | null {
     rappels: listeTextes(o.rappels),
     alertes: listeTextes(o.alertes),
     pc: listeTextes(o.pc),
+    problemes_pc: normaliserProblemesPC(o.problemes_pc),
   }
 }
 
@@ -154,6 +245,7 @@ export function normaliserResumePage(brut: unknown): ResumePage | null {
     titre: texte(o.titre),
     date: texte(o.date),
     priorite: texte(o.priorite),
+    hier: texte(o.hier),
     texte: texte(o.texte),
     donnees: normaliserDonneesResume(o.donnees),
   }

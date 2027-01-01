@@ -1,6 +1,7 @@
-/* Lot 19-35 : page « Résumés du matin » (pleine place du chat, comme
-   Actualités et Mon PC). Variables --mp-* du thème .mp-theme ; clair et
-   sombre suivent la palette. Aucun backdrop-filter, aucune animation. */
+/* Lot 19-38 : page « Résumés du matin », nouveau design. Même habit que
+   l'Accueil (vitrine) : fond vivant, blocs blancs bordure 1,5 px
+   var(--mp-contour), coins 16 px, ombre légère, icônes Rond. Aucune
+   couleur en dur, sauf le blanc sur la carte bleu nuit. */
 .page-resumes {
   display: flex;
   flex-direction: column;
@@ -22,41 +23,161 @@
 }
 
 .resumes-page {
-  display: flex;
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
 }
 
-.resumes-jours {
-  flex: 0 0 230px;
-  min-width: 0;
-  overflow-y: auto;
-  padding: 18px 12px 24px 18px;
-  border-right: 1px solid var(--mp-bord);
+.page-resumes > .resumes-page > .monpc-fond {
+  z-index: auto;
+}
+
+.fond-uni .resumes-page > .monpc-fond {
+  display: none;
+}
+
+.resumes-defile {
+  position: relative;
+  height: 100%;
+  overflow: hidden auto;
+}
+
+.resumes-colonne {
+  display: grid;
+  gap: 18px;
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 26px 32px 40px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.resumes-colonne button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.resumes-colonne button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── Bande de 7 jours ── */
+.resumes-bande {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.resumes-plus-anciens {
+  flex: none;
+  align-self: center;
+  min-height: 38px;
+  padding: 0 14px;
+  font-weight: 600;
+  color: var(--mp-texte);
   background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 12px;
+}
+
+.resumes-plus-anciens:hover {
+  border-color: var(--accent);
+}
+
+.resumes-jour-bande {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 8px 2px 10px;
+  color: var(--mp-texte);
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 14px;
+}
+
+.resumes-jour-bande:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.resumes-jour-bande.actif {
+  color: var(--accent-contraste);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.resumes-jour-bande.sans-resume {
+  color: var(--mp-texte2);
+  background: transparent;
+  border-color: var(--mp-bord);
+  cursor: default;
+  opacity: 0.55;
+}
+
+.resumes-jour-court {
+  font-size: 12.5px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.resumes-jour-numero {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.resumes-point {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mp-vert);
+}
+
+.resumes-jour-bande.actif .resumes-point {
+  background: #fff;
+}
+
+/* ── Liste « Plus anciens », groupée par mois ── */
+.resumes-anciens {
+  padding: 16px 18px;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--accent) 45%, rgba(10, 20, 40, 0.6));
 }
 
 .resumes-jours-vide {
   margin: 0;
   color: var(--mp-texte2);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .resumes-mois {
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
-.resumes-mois h2::first-letter {
-  text-transform: uppercase;
+.resumes-mois:last-child {
+  margin-bottom: 0;
 }
 
 .resumes-mois h2 {
   margin: 0 0 6px 6px;
   color: var(--mp-texte2);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.resumes-mois h2::first-letter {
+  text-transform: uppercase;
 }
 
 .resumes-mois ul {
@@ -79,10 +200,8 @@
   border-radius: 10px;
   background: transparent;
   color: var(--mp-texte);
-  font: inherit;
   font-size: 14px;
   text-align: left;
-  cursor: pointer;
 }
 
 .resumes-jour:hover {
@@ -95,45 +214,35 @@
   font-weight: 700;
 }
 
-.resumes-jour:focus-visible,
-.resumes-bouton:focus-visible,
-.resumes-bloc:focus-visible {
-  outline: 2px solid var(--mp-vert);
-  outline-offset: 2px;
-}
-
-.resumes-point {
+.resumes-jour .resumes-point {
+  position: static;
   flex: none;
-  width: 8px;
-  height: 8px;
   margin-left: 8px;
-  border-radius: 50%;
-  background: var(--mp-vert);
 }
 
+/* ── Document ── */
 .resumes-contenu {
-  flex: 1;
   min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 22px 28px 36px;
 }
 
 .resumes-document {
-  max-width: 760px;
-  margin: 0 auto;
+  display: grid;
+  gap: 18px;
 }
 
-.resumes-entete {
-  margin-bottom: 8px;
+.resumes-carte {
+  padding: 22px 24px;
+  color: #fff;
+  background: var(--nav-fond);
+  border-radius: 16px;
+  box-shadow: 0 12px 24px -14px var(--nav-fond);
 }
 
 .resumes-date {
   display: block;
-  color: var(--mp-texte);
-  font-size: 24px;
-  font-weight: 700;
-  line-height: 1.25;
+  font-size: 15px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .resumes-date::first-letter {
@@ -141,29 +250,219 @@
 }
 
 .resumes-priorite {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0 0 18px;
-  padding: 12px 16px;
-  border: 1px solid var(--mp-contour);
-  border-radius: 14px;
-  background: var(--mp-pill-vert);
-  color: var(--mp-vert-texte);
-  font-size: 16px;
+  margin: 8px 0 0;
 }
 
 .resumes-priorite-label {
-  font-size: 12px;
+  display: block;
+  font-size: 12.5px;
   font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.82);
+}
+
+.resumes-priorite strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 28px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.resumes-carte-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.resumes-bouton {
+  min-height: 40px;
+  padding: 0 18px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 11px;
+}
+
+.resumes-bouton-carte {
+  color: var(--nav-fond);
+  background: #fff;
+}
+
+.resumes-bouton-carte-contour {
+  color: #fff;
+  background: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.65);
+}
+
+.resumes-bouton-carte-contour:hover:not(:disabled) {
+  border-color: #fff;
+}
+
+.resumes-bouton:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.resumes-bouton-fort {
+  color: var(--accent-contraste);
+  background: var(--accent);
+}
+
+.resumes-bouton-fort:hover:not(:disabled) {
+  background: var(--accent-fonce);
+}
+
+/* ── Blocs blancs, comme l'Accueil ── */
+.resumes-bloc {
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--accent) 45%, rgba(10, 20, 40, 0.6));
+}
+
+.resumes-bloc h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.resumes-bloc .monpc-ico {
+  width: 36px;
+  height: 36px;
+}
+
+.resumes-bloc-vide {
+  margin: 4px 0 2px;
+  color: var(--mp-texte2);
+}
+
+.resumes-lignes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resumes-lignes > li {
+  border-top: 1px solid var(--mp-trait);
+}
+
+.resumes-lignes > li:first-child {
+  border-top: 0;
+}
+
+.resumes-ligne {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 6px;
+  text-align: left;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+}
+
+.resumes-ligne:hover {
+  background: var(--mp-piste);
+}
+
+.resumes-ligne-texte {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.resumes-etiquette-retard {
+  flex: none;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--mp-rouge);
+  background: var(--mp-rouge-fond);
+  border-radius: 9px;
+}
+
+.resumes-voir-autres {
+  justify-content: center;
+  font-weight: 600;
+  color: var(--mp-texte2);
+}
+
+/* ── Problèmes du PC, côte à côte ── */
+.resumes-problemes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.resumes-probleme {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  padding: 14px;
+  text-align: left;
+  color: inherit;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 14px;
+}
+
+.resumes-probleme:hover {
+  border-color: var(--accent);
+}
+
+.resumes-probleme-chiffre {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.resumes-probleme-chiffre.niveau-rouge {
+  color: var(--mp-rouge);
+}
+
+.resumes-probleme-chiffre.niveau-orange {
+  color: var(--mp-orange);
+}
+
+.resumes-probleme-titre {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.resumes-probleme-detail {
+  font-size: 13.5px;
+  color: var(--mp-texte2);
+  overflow-wrap: anywhere;
+}
+
+/* ── Hier et texte ── */
+.resumes-hier {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .resumes-texte {
-  margin-bottom: 21px;
-  font-size: 15px;
+  margin-top: 10px;
   line-height: 1.6;
   overflow-wrap: anywhere;
+}
+
+.resumes-bloc > .resumes-texte:first-child {
+  margin-top: 0;
 }
 
 .resumes-texte :is(p, ul, ol) {
@@ -188,155 +487,84 @@
   background: var(--mp-piste);
 }
 
-.resumes-blocs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin-bottom: 20px;
-}
-
-.resumes-bloc {
+/* ── Pied discret ── */
+.resumes-pied {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--mp-bord);
-  border-radius: 14px;
-  background: var(--mp-carte);
-  color: var(--mp-texte);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.resumes-bloc:hover {
-  border-color: var(--mp-contour);
-  background: var(--mp-rond);
-}
-
-.resumes-bloc-titre {
-  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  margin-bottom: 3px;
+  gap: 8px 18px;
+  padding: 0 4px;
   font-size: 13.5px;
-  font-weight: 700;
-}
-
-.resumes-bloc-titre strong {
-  color: var(--mp-vert-texte);
-}
-
-.resumes-bloc-ligne,
-.resumes-bloc-reste {
-  max-width: 100%;
-  font-size: 13px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-
-.resumes-bloc-reste {
   color: var(--mp-texte2);
 }
 
-.resumes-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.resumes-bouton {
-  min-height: 38px;
-  padding: 7px 14px;
-  border: 1px solid var(--mp-bord);
-  border-radius: 19px;
-  background: var(--mp-carte);
+.resumes-refaire {
+  min-height: 36px;
+  padding: 0 14px;
+  font-weight: 600;
   color: var(--mp-texte);
-  font: inherit;
-  font-size: 13.5px;
-  cursor: pointer;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 11px;
 }
 
-.resumes-bouton:hover:not(:disabled) {
-  border-color: var(--mp-contour);
-  background: var(--mp-rond);
+.resumes-refaire:hover:not(:disabled) {
+  border-color: var(--accent);
 }
 
-.resumes-bouton:disabled {
+.resumes-refaire:disabled {
   cursor: default;
   opacity: 0.55;
 }
 
-.resumes-bouton-fort {
-  border-color: var(--mp-vert-bouton);
-  background: var(--mp-vert-bouton);
-  color: #fff;
-  font-weight: 600;
-}
-
-.resumes-bouton-fort:hover:not(:disabled) {
-  border-color: var(--mp-vert-fonce);
-  background: var(--mp-vert-fonce);
-}
-
+/* ── Chargement, erreur, vide ── */
 .resumes-message {
-  max-width: 760px;
-  margin: 22px auto;
+  margin: 22px 4px;
   color: var(--mp-texte2);
-  font-size: 14px;
 }
 
 .resumes-erreur {
-  max-width: 760px;
-  margin: 0 auto 14px;
-  padding: 10px 14px;
-  border: 1px solid var(--mp-rouge-arc);
-  border-radius: 12px;
+  margin: 0 0 14px;
+  padding: 12px 16px;
+  border: 1.5px solid var(--mp-rouge-arc);
+  border-radius: 16px;
   background: var(--mp-rouge-fond);
   color: var(--mp-rouge);
-  font-size: 13.5px;
 }
 
 .resumes-vide {
-  max-width: 760px;
-  margin: 40px auto;
-  padding: 24px;
-  border: 1px solid var(--mp-bord);
-  border-radius: 16px;
-  background: var(--mp-carte);
+  margin-top: 22px;
+  padding: 28px 24px;
   text-align: center;
+  background: var(--mp-carte);
+  border: 1.5px solid var(--mp-contour);
+  border-radius: 16px;
+  box-shadow: 0 10px 22px -14px color-mix(in srgb, var(--accent) 45%, rgba(10, 20, 40, 0.6));
 }
 
 .resumes-vide p {
-  margin: 0 0 14px;
-  color: var(--mp-texte);
-  font-size: 15px;
+  margin: 0 0 16px;
 }
 
-@media (max-width: 820px) {
-  .resumes-page {
-    flex-direction: column;
-    overflow-y: auto;
+@media (max-width: 760px) {
+  .resumes-colonne {
+    padding: 20px 18px 32px;
   }
 
-  .resumes-jours {
-    flex: none;
-    max-height: 34vh;
-    padding: 12px 16px;
-    border-right: 0;
-    border-bottom: 1px solid var(--mp-bord);
+  .resumes-bande {
+    flex-wrap: wrap;
   }
 
-  .resumes-contenu {
-    flex: none;
-    overflow: visible;
-    padding: 16px 18px 28px;
+  .resumes-plus-anciens {
+    flex: 1 1 100%;
   }
 
-  .resumes-blocs {
-    grid-template-columns: 1fr;
+  .resumes-jour-bande {
+    flex: 1 1 0;
+  }
+
+  .resumes-priorite strong {
+    font-size: 26px;
   }
 }

@@ -199,13 +199,14 @@ CONSIGNE_FORMAT_REPONSE = (
     "d'abord, à CHAQUE demande, même déjà faite plus haut ; puis UNE ligne "
     "tirée du résultat, sans titre ni liste, ni question, ni « À retenir ». "
     "FORMAT des autres réponses, paragraphes courts et mots simples. "
-    "1) D'abord la réponse directe, en une ou deux phrases, avec un émoji du "
-    "sujet au début et le mot clé en gras. 2) S'il y a plus à dire : 1 à 4 "
-    "titres « ## émoji Titre court », puis une liste dont chaque ligne est "
-    "« émoji **Mot** : explication simple en une phrase » (numérotée si "
+    "1) D'abord la réponse directe, en une ou deux phrases, avec un "
+    "émoji au début et le mot clé en gras. 2) S'il y a plus à dire : 1 à 4 "
+    "titres « ## émoji Titre court », puis une liste, chaque ligne : "
+    "« **Mot** : explication en une phrase » (numérotée si "
     "l'ordre compte). 3) Si la réponse a des titres, une ligne "
-    "« 👉 **À retenir :** l'idée principale ». 4) Pour finir, la question de "
-    "suite en gras, avec un émoji. Une phrase suffit : une phrase. Jamais "
+    "« **À retenir :** l'idée principale ». 4) Enfin, la question de "
+    "suite en gras. ÉMOJIS avec mesure : jamais devant les lignes de "
+    "liste, même si tu l'as fait avant. Une phrase suffit : une phrase. Jamais "
     "de remplissage pour suivre ce plan.")
 
 # Lot 14e : réponses en un clic — ajoutée en toute DERNIÈRE ligne des
@@ -5222,10 +5223,9 @@ class Pont:
             ':::carte {"type":"chiffres","tuiles":[{"valeur":"128","libelle":"cœurs","badge":{"texte":"+33 %","ton":"vert"}}]} :::',
             "CARTES rappels : jamais de ``` pour une carte, jamais de carte "
             "pour une réponse courte, au plus 3 cartes par réponse.",
-            "ÉMOJIS : dans chaque réponse, un émoji Unicode en couleur au début "
-            "de la première phrase, de chaque titre et de chaque ligne de liste, "
-            "choisi pour le sens (🍎 fruit, 🖨️ imprimante) ; 1 par ligne ; jamais "
-            "dans le code, les commandes, les fichiers que tu crées, le JSON des "
+            "ÉMOJIS : avec mesure, en couleur : un au début de la réponse, un par "
+            "titre, choisi pour le sens ; pas devant les lignes de liste ; "
+            "jamais dans le code, les commandes, les fichiers que tu crées, le JSON des "
             "cartes (sauf \"icone\"), les chiffres, les liens ni les sources. "
             "Sujet grave (panne sérieuse, santé, deuil, client mécontent) : "
             "seulement ⚠️ ✅ ❌ 👉.",

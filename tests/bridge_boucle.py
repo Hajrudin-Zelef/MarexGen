@@ -1561,8 +1561,8 @@ def test_17bis_consigne_code_a_montrer_tous_modes(pont):
 def test_16a_consigne_format_reponse_tous_modes(pont):
     """Lot 16A B3 : une ligne, agent et Chat."""
     from bridge import CONSIGNE_FORMAT_REPONSE
-    for motif in ("réponse directe", "## émoji Titre", "émoji **Mot** :",
-                  "👉 **À retenir :**", "sans titre ni liste"):
+    for motif in ("réponse directe", "« ## émoji Titre court »", "« **Mot** :",
+                  "**À retenir :**", "ÉMOJIS avec mesure", "jamais devant les lignes de liste", "sans titre ni liste"):
         assert motif in CONSIGNE_FORMAT_REPONSE, motif
     assert len(CONSIGNE_FORMAT_REPONSE) <= 850
     assert "\n" not in CONSIGNE_FORMAT_REPONSE
@@ -5290,7 +5290,7 @@ def test_l19_35_resume_lire_ancien_resume(pont):
     page = rep["resume_page"]
     assert page == {
         "id": "sess_ancien", "titre": "Résumé du matin — 01/01/2020",
-        "date": "2020-01-01", "priorite": "", "texte": "Bonjour ancien résumé.",
+        "date": "2020-01-01", "priorite": "", "hier": "", "texte": "Bonjour ancien résumé.",
         "donnees": None,
     }
 
@@ -5354,7 +5354,7 @@ def test_l19_35_resume_matin_range_donnees_dans_session(pont):
     donnees = session["resume_donnees"]
     assert set(donnees) == {
         "date", "rendez_vous", "taches", "retards", "semaine",
-        "rappels", "alertes", "pc",
+        "rappels", "alertes", "pc", "problemes_pc",
     }
     assert isinstance(donnees["date"], str) and len(donnees["date"]) == 10
     for cle in ("rendez_vous", "taches", "retards", "semaine",

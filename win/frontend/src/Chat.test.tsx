@@ -2291,6 +2291,28 @@ describe('lot 19-31 : barre fine et tiroirs', () => {
   })
 })
 
+describe('lot 19-39 : taille du texte du chat', () => {
+  it('Ctrl + molette dans la discussion seulement ; Ctrl+0 revient à 100 %', async () => {
+    localStorage.removeItem('marexgen:zoom-texte')
+    await connecter()
+    emettre('tour_debut')
+    emettre('texte_delta', { texte: 'Texte à agrandir' })
+    const bloc = await screen.findByText('Texte à agrandir')
+    const taille = () => (document.querySelector('.ecran-chat') as HTMLElement).style.getPropertyValue('--zoom-texte')
+    expect(taille()).toBe('1')
+    expect(fireEvent.wheel(bloc, { deltaY: -100 })).toBe(true)
+    expect(taille()).toBe('1')
+    expect(fireEvent.wheel(bloc, { deltaY: -100, ctrlKey: true })).toBe(false)
+    expect(taille()).toBe('1.1')
+    expect(screen.getByText('Texte 110 %')).toBeTruthy()
+    expect(localStorage.getItem('marexgen:zoom-texte')).toBe('110')
+    fireEvent.wheel(document.querySelector('.colonne-gauche') as HTMLElement, { deltaY: -100, ctrlKey: true })
+    expect(taille()).toBe('1.1')
+    fireEvent.keyDown(window, { key: '0', ctrlKey: true })
+    expect(taille()).toBe('1')
+  })
+})
+
 describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
   const LARGEUR = window.innerWidth
   const clic = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))

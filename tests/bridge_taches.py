@@ -168,6 +168,9 @@ def test_donnees_du_jour_normales(tmp_path):
         "alertes": ["Disque C: presque plein : Il reste 5 Go"],
         "pc": ["PC allumé depuis 2 h 5 min", "mémoire libre : 41.5 %",
                "disque C: : 5 Go libres (4.8 % libre, 95.2 % occupé)"],
+        "problemes_pc": [{"cle": "disque-c", "titre": "Disque C",
+                          "chiffre": "5 Go", "detail": "libres",
+                          "niveau": "rouge"}],
     }
 
 
@@ -181,6 +184,7 @@ def test_donnees_du_jour_absentes_ou_abimees(tmp_path):
         "rappels": [],
         "alertes": [],
         "pc": [],
+        "problemes_pc": [],
     }
     assert bridge_resume.donnees_du_jour(
         datetime(2026, 12, 23, 6, 30), [], str(tmp_path)) == vide
@@ -201,11 +205,14 @@ def test_donnees_du_jour_absentes_ou_abimees(tmp_path):
     assert resultat["retards"] == [] and resultat["semaine"] == []
 
 
-def test_message_demande_priorite_en_toute_premiere_ligne(tmp_path):
+def test_message_demande_deux_lignes_priorite_et_hier(tmp_path):
     msg = bridge_resume.construire_message(
         datetime(2026, 12, 23, 6, 30), [], str(tmp_path))
     assert msg.startswith("RÉSUMÉ DU MATIN — 23/12/2026")
-    assert "PRIORITÉ :" in msg and "12 lignes max" in msg
+    assert "DEUX lignes seulement" in msg
+    assert "PRIORITÉ :" in msg and "HIER :" in msg
+    assert "supposition" in msg
+    assert "12 lignes" not in msg
     assert "n'exécute aucun code" in msg
 
 
@@ -226,3 +233,96 @@ def test_ancien_resume_garde_sa_ligne_priorite():
         "id": "a", "titre": "Résumé du matin — 01/01/2020",
         "historique": [{"agent": "Priorité : Finir\nSuite"}]})
     assert (page["priorite"], page["texte"]) == ("", "Priorité : Finir\nSuite")
+
+
+# ── lot 19-38 : problèmes du PC, séparation HIER ──
+def test_problemes_pc_absent_ou_abime(tmp_path):
+    assert bridge_resume.problemes_pc(str(tmp_path)) == []
+    (tmp_path / "sante.json").write_text("{abîmé", encoding="utf-8")
+    (tmp_path / "instantane.json").write_text("[1, 2]", encoding="utf-8")
+    assert bridge_resume.problemes_pc(str(tmp_path)) == []
+    # Une source abîmée n'empêche pas l'autre.
+    (tmp_path / "instantane.json").write_text(json.dumps({"disques": [
+        {"lecteur": "C:", "libre_go": 12, "total_go": 237,
+         "libre_pourcent": 5.1}]}), encoding="utf-8")
+    assert bridge_resume.problemes_pc(str(tmp_path)) == [
+        {"cle": "disque-c", "titre": "Disque C", "chiffre": "12 Go",
+         "detail": "libres sur 237 Go", "niveau": "rouge"}]
+
+
+def test_problemes_pc_ordre_rouge_avant_orange_et_3_max(tmp_path):
+    (tmp_path / "sante.json").write_text(json.dumps({
+        "sections": [
+            {"cle": "reseau", "nom": "Réseau", "niveau": "orange",
+             "phrase": "Wi-Fi faible.", "present": True},
+            {"cle": "batterie", "nom": "Batterie", "niveau": "orange",
+             "phrase": "Batterie usée.", "present": True},
+            {"cle": "securite", "nom": "Sécurité", "niveau": "rouge",
+             "phrase": "Antivirus arrêté.", "present": True},
+            {"cle": "plantages", "nom": "Plantages", "niveau": "rouge",
+             "phrase": "Arrêts brutaux.", "present": True},
+            {"cle": "maj", "nom": "Mises à jour Windows", "niveau": "vert",
+             "phrase": "À jour.", "present": True},
+        ],
+        "batterie": {"santePourcent": 62},
+        "plantages": {"arrets30Jours": 4},
+    }), encoding="utf-8")
+    (tmp_path / "instantane.json").write_text(json.dumps({"disques": [
+        {"lecteur": "D:", "libre_go": 30, "total_go": 237,
+         "libre_pourcent": 12.7},
+        {"lecteur": "E:", "libre_go": 100, "total_go": 237,
+         "libre_pourcent": 42.2},
+    ]}), encoding="utf-8")
+    problemes = bridge_resume.problemes_pc(str(tmp_path))
+    assert [(p["cle"], p["chiffre"], p["niveau"]) for p in problemes] == [
+        ("securite", "", "rouge"),
+        ("plantages", "4", "rouge"),
+        ("reseau", "", "orange"),
+    ]
+    assert problemes[0]["detail"] == "Antivirus arrêté."
+
+
+def test_problemes_pc_batterie_et_plantages_sans_chiffre(tmp_path):
+    (tmp_path / "sante.json").write_text(json.dumps({
+        "sections": [
+            {"cle": "batterie", "nom": "Batterie", "niveau": "orange",
+             "phrase": "Batterie usée.", "present": True},
+            {"cle": "plantages", "nom": "Plantages", "niveau": "orange",
+             "phrase": "Des plantages.", "present": True},
+        ],
+        "batterie": {},
+        "plantages": {"arrets30Jours": 0},
+    }), encoding="utf-8")
+    assert [p["chiffre"] for p in bridge_resume.problemes_pc(str(tmp_path))] == ["", ""]
+
+
+@pytest.mark.parametrize("reponse, attendu", [
+    ("HIER : Tu as travaillé sur le devis, je suppose.\nSuite",
+     ("Tu as travaillé sur le devis, je suppose.", "Suite")),
+    ("🌙 **HIER :** Fenêtres Excel, sans doute.\nSuite",
+     ("Fenêtres Excel, sans doute.", "Suite")),
+    ("**🌙 Hier : Fenêtres Excel**\nSuite", ("Fenêtres Excel", "Suite")),
+    ("Rien ici\nSuite", ("", "Rien ici\nSuite")),
+    ("", ("", ""))])
+def test_separer_hier(reponse, attendu):
+    assert bridge_resume.separer_hier(reponse) == attendu
+
+
+def test_page_resume_separe_priorite_hier_et_reste():
+    page = bridge_resume.page_resume({
+        "id": "a", "titre": "Résumé du matin — 01/01/2027",
+        "resume_donnees": {"date": "2027-01-01"},
+        "historique": [{"agent": "PRIORITÉ : Finir le devis\n"
+                                 "HIER : Excel ouvert, je suppose.\n"
+                                 "Tu as encore 1 jour de liens à envoyer."}]})
+    assert page["priorite"] == "Finir le devis"
+    assert page["hier"] == "Excel ouvert, je suppose."
+    assert page["texte"] == "Tu as encore 1 jour de liens à envoyer."
+
+
+def test_ancien_resume_hier_vide_texte_entier():
+    page = bridge_resume.page_resume({
+        "id": "a", "titre": "Résumé du matin — 01/01/2020",
+        "historique": [{"agent": "Priorité : Finir\nHIER : Excel\nSuite"}]})
+    assert page["hier"] == ""
+    assert page["texte"] == "Priorité : Finir\nHIER : Excel\nSuite"

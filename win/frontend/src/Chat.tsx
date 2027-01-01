@@ -181,11 +181,12 @@ export type ModeFenetre = 'complet' | 'compact' | 'mini' | 'guide'
 
 // Zoom du mode compact : 70 à 160 %, pas de 10, mémorisé.
 const CLE_ZOOM = 'marexgen:zoom-compact'
+const CLE_ZOOM_TEXTE = 'marexgen:zoom-texte' // lot 19-39 : chat en grande fenêtre
 const ZOOM_MIN = 70
 const ZOOM_MAX = 160
-function lireZoom(): number {
+function lireZoom(cle = CLE_ZOOM): number {
   try {
-    const n = Number(localStorage.getItem(CLE_ZOOM))
+    const n = Number(localStorage.getItem(cle))
     if (Number.isFinite(n) && n >= ZOOM_MIN && n <= ZOOM_MAX) return n
   } catch {
     /* stockage indisponible */
@@ -267,7 +268,14 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const [godmodeActif, setGodmodeActif] = useState(false)
   const [bulleSysteme, setBulleSysteme] = useState<string | null>(null)
   const dernierEnvoiBrut = useRef('')
-  const [zoom, setZoom] = useState(lireZoom)
+  const [zoom, setZoom] = useState(() => lireZoom())
+  const [zoomTexte, setZoomTexte] = useState(() => lireZoom(CLE_ZOOM_TEXTE))
+  const [zoomMontre, setZoomMontre] = useState(0) // change à chaque réglage : « 110 % » un instant
+  useEffect(() => {
+    if (zoomMontre === 0) return
+    const minuteur = window.setTimeout(() => setZoomMontre(0), 1200)
+    return () => window.clearTimeout(minuteur)
+  }, [zoomMontre])
   const changerZoom = useCallback((n: number) => {
     const z = bornerZoom(n)
     setZoom(z)
@@ -2891,6 +2899,39 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     }
   }, [modeFenetre, zoom, changerZoom])
 
+  // Lot 19-39 : même geste dans le chat en grande fenêtre ; seul le texte de
+  // la discussion change. Les autres pages gardent leur molette.
+  useEffect(() => {
+    if (modeFenetre !== 'complet' || panneau !== null) return
+    const regler = (n: number) => {
+      const z = bornerZoom(n)
+      setZoomTexte(z)
+      setZoomMontre((avant) => avant + 1)
+      try {
+        localStorage.setItem(CLE_ZOOM_TEXTE, String(z))
+      } catch {
+        /* stockage indisponible */
+      }
+    }
+    const molette = (e: WheelEvent) => {
+      if (!e.ctrlKey || e.deltaY === 0) return
+      if (!(e.target instanceof Element) || !e.target.closest('.conversation')) return
+      e.preventDefault()
+      regler(zoomTexte + (e.deltaY < 0 ? 10 : -10))
+    }
+    const touche = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.key !== '0') return
+      e.preventDefault()
+      regler(100)
+    }
+    window.addEventListener('wheel', molette, { passive: false })
+    window.addEventListener('keydown', touche)
+    return () => {
+      window.removeEventListener('wheel', molette)
+      window.removeEventListener('keydown', touche)
+    }
+  }, [modeFenetre, panneau, zoomTexte])
+
   const vide = etat.blocs.length === 0
   // Lot 14f : barre centrée sur l'accueil puis en bas au premier message —
   // transition 200 ms (FLIP), coupée si l'utilisateur a demandé moins d'animations.
@@ -3305,6 +3346,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
       data-palette={parametres.palette}
       style={{
         ['--zoom-compact' as string]: String(zoom / 100),
+        ['--zoom-texte' as string]: String(zoomTexte / 100),
       }}
     >
       <Sidebar
@@ -3377,6 +3419,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           aria-hidden={pagePleine || undefined}
         >
         <Fond />
+        {zoomMontre > 0 && <span className="zoom-montre" role="status">Texte {zoomTexte} %</span>}
         {!enVitrine && avisHaut}
         {compact ? (
           <div className="barre-compacte">
