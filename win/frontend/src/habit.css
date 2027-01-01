@@ -8,7 +8,8 @@
 
 /* ── Fond uni dans les pages (le chat garde son réglage) ── */
 .mp-theme :is(.monpc-page, .actu-page, .panneau-plein, .doc-corps, .resumes-page) > .monpc-fond,
-.mp-theme .monpc-cadre .monpc-fond {
+.mp-theme .monpc-cadre .monpc-fond,
+.ecran-login .monpc-fond {
   display: none;
 }
 

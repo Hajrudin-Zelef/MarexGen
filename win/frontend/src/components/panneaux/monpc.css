@@ -42,15 +42,15 @@
    page (Documents). */
 .monpc-page,
 .mp-theme {
-  --mp-teinte: color-mix(in srgb, var(--accent) 4%, #f6f7f6);
+  --mp-teinte: #f6f5f1; /* fond choisi par l'utilisateur, le même pour toutes les palettes */
   --mp-carte: #fff;
-  --mp-piste: color-mix(in srgb, var(--accent) 8%, #eaecea);
+  --mp-piste: color-mix(in srgb, var(--accent) 5%, #ebe9e3);
   --mp-rond: color-mix(in srgb, var(--accent) 17%, #fbfcfb);
   --mp-texte: #1b2520;
   --mp-texte2: #59635d;
-  --mp-bord: color-mix(in srgb, var(--accent) 12%, #d6d9d6);
+  --mp-bord: color-mix(in srgb, var(--accent) 6%, #d9d6ce);
   --mp-bord-fort: #737c76;
-  --mp-trait: color-mix(in srgb, var(--accent) 7%, #e6e8e6);
+  --mp-trait: color-mix(in srgb, var(--accent) 3%, #e8e6df);
   --mp-contour: color-mix(in srgb, var(--accent) 48%, #d6d9d6);
   --mp-vert: var(--accent);
   --mp-vert-bouton: var(--accent);

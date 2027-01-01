@@ -509,7 +509,7 @@
   border-radius: 20px 20px 6px 20px;
 }
 .mp-theme .zone-chat.en-conversation {
-  --fond-page: color-mix(in srgb, var(--mp-teinte) 45%, var(--mp-carte));
+  --fond-page: var(--mp-teinte);
 }
 .mp-theme .zone-chat > :is(.panneau, .page-actualites, .page-documents, .page-monpc) {
   --fond-page: var(--mp-teinte);
