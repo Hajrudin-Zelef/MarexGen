@@ -114,9 +114,9 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     expect(screen.queryByRole('textbox', { name: 'Message' })).toBeNull()
     expect(screen.queryByRole('heading', { name: /Bonjour|Bonsoir/ })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Mode compact' })).toBeNull()
-    // Ni fermeture, ni bouton retour.
+    // Pas de fermeture ; Retour ramène à la page d'avant (lot 19-40).
     expect(screen.queryByRole('button', { name: 'Fermer le panneau' })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Retour/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retour à la discussion' })).toBeTruthy()
     // Pas un panneau latéral : pas de dialog Actualités.
     expect(screen.queryByRole('dialog', { name: 'Actualités' })).toBeNull()
     // Le chat reste monté derrière, caché et inerte.
@@ -237,10 +237,10 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mémoire' })).toBeNull())
-    expect(screen.getByRole('button', { name: 'Nouvelle session' }).className).toContain('actif')
+    expect(screen.getByRole('heading', { level: 1, name: 'Actualités' })).toBeTruthy()
   })
 
-  it('bouton réglages : Paramètres > Actualités, fermeture = retour au chat', async () => {
+  it('bouton réglages : Paramètres > Actualités, fermeture = retour à la page', async () => {
     await ouvrirChat()
     await ouvrirPage()
     fireEvent.click(screen.getByRole('button', { name: 'Réglages des actualités' }))
@@ -251,8 +251,7 @@ describe('lot 17-bis : page Actualités à la place du chat', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Fermer le panneau' }))
-    await screen.findByRole('textbox', { name: 'Message' })
-    expect(screen.queryByRole('heading', { level: 1, name: 'Actualités' })).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Actualités' })).toBeTruthy()
   })
 
   it('Résumer : retour au chat et envoi par le chemin existant', async () => {

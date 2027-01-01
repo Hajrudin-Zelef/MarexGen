@@ -196,6 +196,15 @@ function lireZoom(cle = CLE_ZOOM): number {
 function bornerZoom(n: number): number {
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(n / 10) * 10))
 }
+function pageDe(volet: Panneau): string {
+  if (volet === null) return 'chat'
+  if (volet === 'taches' || volet === 'rappels' || volet === 'notes') return 'agenda'
+  return volet === 'contexte' || volet === 'corpus' ? 'memoire' : volet
+}
+const RETOUR_VERS: Record<string, string> = {
+  chat: 'à la discussion', vitrine: 'à l’Accueil', agenda: 'à l’Agenda', memoire: 'à la Mémoire',
+  documents: 'aux Documents', actualites: 'aux Actualités', monpc: 'à Mon PC', resumes: 'aux Résumés',
+}
 // Fenêtre complète plus étroite que ça : marges réduites.
 const LARGEUR_ETROITE = 900
 // Sous cette largeur, la liste des discussions laisse la place au chat.
@@ -326,6 +335,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // redémarrage. ouvrirVolet est le chemin unique : menu, raccourcis,
   // notifications, résumé du matin, liens du chat, commandes SAM et
   // aide ouvrent tous le bon onglet par ici.
+  const panneauRef = useRef<Panneau>(panneau) // M3 : lu dans les souscriptions (pas de stale)
   const [pageMenu, setPageMenu] = useState<PageMenu>(departChat ? 'chat' : 'accueil')
   const memoireAccueil = useRef(ACCUEIL_VIDE)
   // Lot 19-6 : modules au choix. État tenu par Go (modules.json liste
@@ -390,7 +400,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   ) {
     setMemoireMontee(true)
   }
-  const ouvrirVolet = useCallback((volet: Panneau) => {
+  // Lot 19-40 : pages visitées, pour « Retour ». Les onglets d'une même page
+  // comptent pour une ; l'Accueil est le départ, il vide la pile.
+  const [pile, setPile] = useState<Panneau[]>([])
+  const montrerVolet = useCallback((volet: Panneau) => {
     // Lot 19-6 : un module éteint n'a pas de page (menu, raccourcis,
     // notifications, liens du chat passent tous par ici).
     const moduleDuVolet: Partial<Record<Exclude<Panneau, null>, string>> = {
@@ -430,6 +443,24 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     // derrière ne change pas.
     setPanneau(volet)
   }, [])
+  const ouvrirVolet = useCallback((volet: Panneau) => {
+    const depuis = panneauRef.current
+    if (volet === 'vitrine') setPile([])
+    else if (pageDe(depuis) !== pageDe(volet)) setPile((avant) => [...avant.slice(-19), depuis])
+    panneauRef.current = volet
+    montrerVolet(volet)
+  }, [montrerVolet])
+  const reculer = useCallback(() => {
+    const avant = pile[pile.length - 1] ?? null
+    setPile(pile.slice(0, -1))
+    panneauRef.current = avant
+    montrerVolet(avant)
+  }, [pile, montrerVolet])
+  // Chat choisi dans la barre ou la liste : un nouveau départ, sans Retour.
+  const allerAuChat = useCallback(() => {
+    ouvrirVolet(null)
+    setPile([])
+  }, [ouvrirVolet])
   const ouvrirPage = useCallback(
     (page: PageMenu) => {
       if (page === 'accueil') ouvrirVolet('vitrine')
@@ -560,6 +591,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // une page pleine — on la quitte (le chat compact reprend).
   if (compact && pagePleine) {
     setPanneau(null)
+    setPile([])
     if (pageMenu !== 'chat') setPageMenu('chat')
   }
   const actuEtatRef = useRef<EtatActu>(ETAT_ACTU_VIDE)
@@ -708,7 +740,6 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     titre: string
     nombre: number | null
   } | null>(null)
-  const panneauRef = useRef<Panneau>(null) // M3 : lu dans les souscriptions (pas de stale)
   // M4 : ref stable + focus à l'ouverture seulement (une callback-ref inline
   // rejouerait focus() à chaque rendu : texte_delta, tour_fin, refresh…).
   const refCarteModale = useRef<HTMLDivElement | null>(null)
@@ -2870,6 +2901,26 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
     window.addEventListener('resize', surRedim)
     return () => window.removeEventListener('resize', surRedim)
   }, [])
+  const retourVisible = !compact && pile.length > 0 && !enVitrine && (pagePleine || panneau === null)
+  useEffect(() => {
+    if (!retourVisible) return
+    const touche = (e: KeyboardEvent) => {
+      if (!e.altKey || e.key !== 'ArrowLeft' || e.defaultPrevented) return
+      e.preventDefault()
+      reculer()
+    }
+    const souris = (e: MouseEvent) => {
+      if (e.button !== 3) return
+      e.preventDefault()
+      reculer()
+    }
+    window.addEventListener('keydown', touche)
+    window.addEventListener('mouseup', souris)
+    return () => {
+      window.removeEventListener('keydown', touche)
+      window.removeEventListener('mouseup', souris)
+    }
+  }, [retourVisible, reculer])
   const contenuChatRef = useRef<HTMLDivElement | null>(null)
   useEffetsMonPC(contenuChatRef, !pagePleine, enTour)
 
@@ -3325,11 +3376,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   const lancerNouvelle = () => {
     // Lot 17-bis : « + » quitte une page pleine ; les autres panneaux, eux,
     // ne changent pas.
-    if (pagePleine) ouvrirVolet(null)
+    if (pagePleine) allerAuChat()
+    else setPile([])
     nouvelleSession()
   }
   const allerSession = (id: string) => {
-    if (pagePleine) ouvrirVolet(null)
+    if (pagePleine) allerAuChat()
+    else setPile([])
     // Déjà ouverte derrière la page : on y revient, sans la recharger
     // pendant que SAM y travaille.
     if (!pagePleine || vide || id !== sessionActive) ouvrirSession(id)
@@ -3386,10 +3439,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           chatVide={vide}
           surListe={listePossible ? () => {
             if (pagePleine) {
-              ouvrirVolet(null)
+              allerAuChat()
               replierListe(false)
             } else replierListe(!listeRepliee)
-          } : pagePleine && attendReponse ? () => ouvrirVolet(null) : undefined}
+          } : pagePleine && attendReponse ? () => allerAuChat() : undefined}
         />
       {listeVisible && (
         <ColonneDiscussions
@@ -3408,6 +3461,17 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         className={`zone-chat${vide ? ' accueil-vide' : ' en-conversation'}${parametres.fond_halo === false ? ' fond-uni' : ''}${pagePleine ? ' page-pleine-affichee' : ''}${panneau === 'actualites' ? ' page-actualites-affichee' : ''}`}
         ref={zoneChatRef}
       >
+        {retourVisible && (
+          <div className="barre-retour">
+            <button type="button" onClick={reculer} title="Alt + flèche gauche">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1"
+                strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 12H5M11 5.5 4.5 12l6.5 6.5" />
+              </svg>
+              Retour {RETOUR_VERS[pageDe(pile[pile.length - 1] ?? null)] ?? ''}
+            </button>
+          </div>
+        )}
         {/* Lot 17-bis : page pleine affichée (Actualités, Mon PC) =
             chat monté derrière, caché et inerte (texte, fichiers,
             position, réponse en cours conservés ; le flux continue).
@@ -3599,7 +3663,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             />
             <div className="panneau-entete">
               <h2>{TITRES[panneau]}</h2>
-              <button type="button" onClick={() => ouvrirVolet(null)} aria-label="Fermer le panneau">
+              <button type="button" onClick={reculer} aria-label="Fermer le panneau">
                 ✕
               </button>
             </div>
@@ -3678,10 +3742,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             className="modale-overlay"
             data-testid="modale-parametres"
             onMouseDown={(e) => {
-              if (e.target === e.currentTarget) ouvrirVolet(null)
+              if (e.target === e.currentTarget) reculer()
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') ouvrirVolet(null)
+              if (e.key === 'Escape') reculer()
             }}
           >
             <div
@@ -3704,7 +3768,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
                   </button>
                 )}
                 <h2>{TITRES[panneau]}</h2>
-                <button type="button" onClick={() => ouvrirVolet(null)} aria-label="Fermer le panneau">
+                <button type="button" onClick={reculer} aria-label="Fermer le panneau">
                   ✕
                 </button>
               </div>
@@ -3925,14 +3989,13 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
         {enVitrine && (
           <div className="page-accueil">
             <PageAccueil
-              humeur={humeurRobot}
               prenom={parametres.prenom_accueil ?? ''}
               reprise={aReprendre}
               agenda={!modulesEteints.includes('agenda')}
               documents={!modulesEteints.includes('documents')}
               resume={sessions.find((x) => x.resume)}
               nouveautes={modulesEteints.includes('actualites') ? 0 : actuEtat.nouveautes}
-              etatPC={modulesEteints.includes('monpc') || monpcEtat.niveau === 'inconnu' ? null : monpcEtat}
+              etatPC={modulesEteints.includes('monpc') ? null : monpcEtat}
               version={`${taches.length}-${rappels.length}-${classeurVersion}`}
               memoire={memoireAccueil}
               surDemander={() => {
@@ -4018,7 +4081,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             visible={panneau === 'memoire' || panneau === 'contexte' || panneau === 'corpus'}
             actif={ongletMemoire}
             surOnglet={(cle) => ouvrirVolet(cle as OngletMemoire)}
-            surFermer={() => ouvrirVolet(null)}
+            surFermer={reculer}
             pleine={!compact}
             style={compact ? { width: largeurPanneau } : undefined}
             avantEntete={compact ? (
@@ -4101,7 +4164,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             visible={panneau === 'agenda' || panneau === 'taches' || panneau === 'rappels' || panneau === 'notes'}
             actif={ongletAgenda}
             surOnglet={(cle) => ouvrirVolet(cle as OngletAgenda)}
-            surFermer={() => ouvrirVolet(null)}
+            surFermer={reculer}
             pleine={!compact}
             nouveau={{ nom: 'Rendez-vous', surClic: () => {
               setDemandeAgenda({ cle: Date.now(), visite: { titre: '', type_rdv: 'autre' } })

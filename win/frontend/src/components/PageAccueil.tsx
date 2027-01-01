@@ -1,4 +1,5 @@
-// Lot 19-37 : l'Accueil, page vitrine. Seulement de vraies données (agenda,
+// Lot 19-37, refait au 19-40 : l'Accueil, page vitrine. En haut, une grande
+// forme dit l'état du PC ; puis quatre tuiles et de larges cartes. Seulement de vraies données (agenda,
 // résumé, actualités, classeur, PC, documents) ; un bloc sans rien à dire
 // n'apparaît pas. La discussion en cours reste ouverte derrière.
 import { useEffect, useState } from 'react'
@@ -7,11 +8,10 @@ import { app, type SessionInfo } from '../wails'
 import { MOIS_FR, type ElementAgenda } from '../agenda'
 import { normaliserEtatClasseur, type ResumeFicheClasseur } from '../classeur'
 import { formaterDateDocument } from './panneaux/Documents'
-import type { HumeurRobot } from '../etat-robot'
+import type { EtatSante } from '../monpc'
 import { dateResumeSession, JOURS_SEMAINE } from '../resumes'
 import { salutation } from './Accueil'
-import Robot from './Robot'
-import { Fond, Rond } from './panneaux/monpc-dessins'
+import { Icone } from './panneaux/monpc-dessins'
 
 const LIGNES_MAX = 5
 const DOCUMENTS_MAX = 4
@@ -58,31 +58,65 @@ function quand(e: ElementAgenda): string {
   return e.journee_entiere ? 'Aujourd’hui' : e.debut.slice(11, 16) || 'Aujourd’hui'
 }
 
-function Savoir({ icone, titre, detail, niveau, surClic }: {
-  icone: string; titre: string; detail?: string; niveau?: string; surClic: () => void
+type Niveau = 'vert' | 'orange' | 'rouge' | 'inconnu'
+const TITRES_PC: Record<Niveau, string> = {
+  vert: 'Ton PC va bien',
+  orange: 'Ton PC est à surveiller',
+  rouge: 'Ton PC a besoin de toi',
+  inconnu: 'Ton PC n’est pas encore vérifié',
+}
+const SIGNES_PC: Record<Niveau, string> = {
+  vert: 'M5 12.5l4.5 4.5L19 7.5', orange: 'M12 6v7.5M12 17.5v.1', rouge: 'M12 6v7.5M12 17.5v.1',
+  inconnu: 'M7 12h.1M12 12h.1M17 12h.1',
+}
+const POINTS_PC = 3
+
+// Ce qui ne va pas d'abord, puis ce qui va bien.
+export function pointsPC(etat: EtatSante): Array<{ cle: string; nom: string; phrase: string; niveau: string }> {
+  const sections = etat.sections ?? []
+  return ['rouge', 'orange', 'vert']
+    .flatMap((niveau) => sections.filter((x) => x.niveau === niveau))
+    .slice(0, POINTS_PC)
+}
+
+function BulleEtat({ niveau }: { niveau: Niveau }) {
+  return (
+    <svg className={`bulle-etat ${niveau}`} viewBox="0 0 215 200" aria-hidden="true">
+      <path className="bulle-halo" d="M60 10Q100-8 140 12L188 44Q216 66 207 106L190 156Q176 190 138 192L72 196Q34 194 18 160L4 96Q0 54 30 32Z" />
+      <path className="bulle-forme" d="M74 24Q106 10 136 26L176 54Q196 72 190 104L176 148Q164 174 134 176L80 178Q48 176 36 150L22 98Q18 62 44 44Z" />
+      <path className="bulle-ecran" d="M66 60h84a9 9 0 0 1 9 9v50a9 9 0 0 1-9 9H66a9 9 0 0 1-9-9V69a9 9 0 0 1 9-9ZM96 128h24v11H96ZM82 139h52a3 3 0 0 1 0 6H82a3 3 0 0 1 0-6Z" />
+      <g transform="translate(84 70)">
+        <path className="bulle-signe" transform="scale(2)" d={SIGNES_PC[niveau]} />
+      </g>
+    </svg>
+  )
+}
+
+function Carte({ titre, children, action, surClic }: {
+  titre: string; children: ReactNode; action?: string; surClic?: () => void
 }) {
   return (
-    <li>
-      <button type="button" onClick={surClic}>
-        <Rond nom={icone} niveau={niveau} />
-        <span className="vitrine-texte">{titre}{detail && <small>{detail}</small>}</span>
-      </button>
-    </li>
+    <section className="vitrine-carte" aria-label={titre}>
+      <div>
+        <h2>{titre}</h2>
+        {children}
+      </div>
+      {action && <button type="button" className="vitrine-bouton" onClick={surClic}>{action}</button>}
+    </section>
   )
 }
 
 export default function PageAccueil({
-  humeur, prenom, reprise, agenda, documents, resume, nouveautes, etatPC, version, memoire, children,
+  prenom, reprise, agenda, documents, resume, nouveautes, etatPC, version, memoire, children,
   surDemander, surReprendre, surResumes, surAgenda, surActualites, surFiche, surMonPC, surCreer, surDocument,
 }: {
-  humeur: HumeurRobot
   prenom: string
   reprise: DiscussionAReprendre | null
   agenda: boolean // module allumé
   documents: boolean // module allumé
   resume?: SessionInfo
   nouveautes: number
-  etatPC: { niveau: string; phrase: string } | null
+  etatPC: EtatSante | null // null = module Mon PC éteint
   version: string // change quand une tâche, un rappel ou une fiche change
   memoire: MutableRefObject<DonneesAccueil> // dernier affichage : pas de page vide au retour
   children?: ReactNode // avis de l'appli (mise à jour, rappels dus…)
@@ -137,115 +171,99 @@ export default function PageAccueil({
 
   const { elements, fiche } = donnees
   const resumeDuJour = agenda && resume && dateResumeSession(resume) === jour
-  const aSavoir = Boolean(resumeDuJour) || nouveautes > 0 || fiche !== null || etatPC !== null
+  const niveau: Niveau = etatPC && etatPC.niveau in TITRES_PC ? etatPC.niveau : 'inconnu'
+  const salut = salutation(maintenant.getHours(), prenom)
+  const reste = elements.length - LIGNES_MAX
   return (
-    <>
-    <Fond />
-    <div className="vitrine-defile">
     <div className="vitrine">
-      <header className="vitrine-bloc">
-        <div className="vitrine-robot"><Robot humeur={humeur} /></div>
-        <div className="vitrine-bonjour">
-          <h1>{salutation(maintenant.getHours(), prenom)}</h1>
-          <p>{dateLongue(maintenant)}</p>
+      <header className="vitrine-tete">
+        {etatPC && <BulleEtat niveau={niveau} />}
+        <div className="vitrine-etat">
+          {etatPC ? (
+            <>
+              <p className="vitrine-salut">{salut}, {dateLongue(maintenant).toLowerCase()}</p>
+              <h1>{niveau === 'inconnu' && etatPC.enCours ? 'Vérification de ton PC…' : TITRES_PC[niveau]}</h1>
+              <ul>
+                {pointsPC(etatPC).map((x) => (
+                  <li key={x.cle} className={`point ${x.niveau}`}>
+                    <span><strong>{x.nom}</strong> : {x.phrase}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <>
+              <h1>{salut}</h1>
+              <p className="vitrine-salut">{dateLongue(maintenant)}</p>
+            </>
+          )}
+          <div className="vitrine-actions">
+            <button type="button" className="vitrine-demander" onClick={surDemander}>Demander à SAM</button>
+            {etatPC && <button type="button" className="vitrine-bouton" onClick={surMonPC}>Voir mon PC</button>}
+          </div>
         </div>
-        <button type="button" className="vitrine-demander" onClick={surDemander}>Demander à SAM</button>
       </header>
       {children}
-      {reprise && (
-        <section className="vitrine-reprise" aria-label="Dernière discussion">
-          <Rond nom="sam" />
-          <div>
-            <strong>{reprise.titre}</strong>
-            <span role="status">{reprise.etat}</span>
-          </div>
-          <button type="button" onClick={surReprendre}>Reprendre</button>
-        </section>
-      )}
-      {(agenda || aSavoir) && (
-        <div className="vitrine-colonnes">
-          {agenda && (
-            <section className="vitrine-bloc" aria-label="Ta journée">
-              <h2>Ta journée</h2>
-              {elements.length === 0 ? (
-                <button type="button" className="journee-vide" onClick={surAgenda}>
-                  Rien de prévu aujourd'hui. Ajouter un rendez-vous
-                </button>
-              ) : (
-                <ul>
-                  {elements.slice(0, LIGNES_MAX).map((e) => (
-                    <li key={`${e.id}-${e.occurrence}`}>
-                      <button type="button" onClick={surAgenda}>
-                        <span className={`journee-heure${e.en_retard ? ' retard' : ''}`}>{quand(e)}</span>
-                        <span className="vitrine-texte">{e.titre}{e.client ? `, ${e.client}` : ''}</span>
-                      </button>
-                    </li>
-                  ))}
-                  {elements.length > LIGNES_MAX && (
-                    <li>
-                      <button type="button" onClick={surAgenda}>
-                        Voir les {elements.length - LIGNES_MAX} autres
-                      </button>
-                    </li>
-                  )}
-                </ul>
-              )}
-            </section>
-          )}
-          {aSavoir && (
-            <section className="vitrine-bloc" aria-label="À savoir">
-              <h2>À savoir</h2>
-              <ul>
-                {etatPC && (
-                  <Savoir icone="tout" niveau={etatPC.niveau} titre="Ton PC" detail={etatPC.phrase} surClic={surMonPC} />
-                )}
-                {resumeDuJour && (
-                  <Savoir icone="idee" titre="Ton résumé du matin est prêt" surClic={surResumes} />
-                )}
-                {nouveautes > 0 && (
-                  <Savoir icone="monde" surClic={surActualites}
-                    titre={`${nouveautes} ${nouveautes > 1 ? 'nouveaux articles' : 'nouvel article'}`}
-                    detail="Dans Actualités" />
-                )}
-                {fiche && (
-                  <Savoir icone="notes" titre={`Dans ton classeur : ${fiche.titre}`} detail={fiche.apercu}
-                    surClic={() => surFiche(fiche.cle)} />
-                )}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
       {documents && (
-        <section aria-label="Créer">
-          <h2>Créer</h2>
-          <div className="vitrine-creer">
-            {CREER.map(([type, nom, icone]) => (
-              <button key={type} type="button" onClick={() => surCreer(type)}>
-                <Rond nom={icone} />{nom}
-              </button>
-            ))}
-          </div>
+        <section className="vitrine-tuiles" aria-label="Créer">
+          {CREER.map(([type, nom, icone]) => (
+            <button key={type} type="button" onClick={() => surCreer(type)}>
+              <Icone nom={icone} taille={28} />{nom}
+            </button>
+          ))}
         </section>
+      )}
+      {reprise && (
+        <Carte titre="Dernière discussion" action="Reprendre" surClic={surReprendre}>
+          <p className="vitrine-fort">{reprise.titre}</p>
+          <p className="point" role="status">{reprise.etat}</p>
+        </Carte>
+      )}
+      {agenda && (
+        <Carte titre="Ta journée" action={elements.length === 0 ? 'Ajouter un rendez-vous' : 'Ouvrir l’agenda'} surClic={surAgenda}>
+          {elements.length === 0 ? <p className="point inconnu">Rien de prévu aujourd’hui</p> : (
+            <ul>
+              {elements.slice(0, LIGNES_MAX).map((e) => (
+                <li key={`${e.id}-${e.occurrence}`} className={`point${e.en_retard ? ' rouge' : ''}`}>
+                  <span><strong>{quand(e)}</strong> {e.titre}{e.client ? `, ${e.client}` : ''}</span>
+                </li>
+              ))}
+              {reste > 0 && <li className="point inconnu">et {reste} de plus</li>}
+            </ul>
+          )}
+        </Carte>
+      )}
+      {resumeDuJour && (
+        <Carte titre="Résumé du matin" action="Lire le résumé" surClic={surResumes}>
+          <p className="point">Il est prêt</p>
+        </Carte>
+      )}
+      {nouveautes > 0 && (
+        <Carte titre="Actualités" action="Lire les actualités" surClic={surActualites}>
+          <p className="point">{nouveautes} {nouveautes > 1 ? 'nouveaux articles' : 'nouvel article'}</p>
+        </Carte>
+      )}
+      {fiche && (
+        <Carte titre="Dans ton classeur" action="Ouvrir la fiche" surClic={() => surFiche(fiche.cle)}>
+          <p className="vitrine-fort">{fiche.titre}</p>
+          {fiche.apercu && <p className="vitrine-apercu">{fiche.apercu}</p>}
+        </Carte>
       )}
       {documents && donnees.documents.length > 0 && (
-        <section className="vitrine-bloc" aria-label="Derniers documents">
-          <h2>Derniers documents</h2>
-          <ul>
+        <Carte titre="Derniers documents">
+          <ul className="vitrine-documents">
             {donnees.documents.map((d) => (
               <li key={String(d.chemin_json)}>
                 <button type="button" onClick={() => surDocument(d)}>
-                  <Rond nom="documents" />
-                  <span className="vitrine-texte">{d.titre}</span>
-                  <span className="vitrine-date">{formaterDateDocument(d.date)}</span>
+                  <Icone nom="documents" />
+                  <span>{d.titre}</span>
+                  <small>{formaterDateDocument(d.date)}</small>
                 </button>
               </li>
             ))}
           </ul>
-        </section>
+        </Carte>
       )}
     </div>
-    </div>
-    </>
   )
 }

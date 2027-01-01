@@ -562,9 +562,11 @@ Paramètres › Recherche web › Cache des recherches : les réponses de recher
 Quand SAM a une suite utile à proposer (approfondir, choisir, faire l'action suivante), sa réponse finit par une question courte et 2 ou 3 boutons arrondis sous la dernière réponse, au-dessus de Copier / Relancer. Un clic envoie le texte du bouton comme un message — sans toucher à ce que tu as commencé à taper dans la barre ni aux fichiers joints. Les boutons disparaissent dès qu'un message part, n'apparaissent pas pendant un tour, une demande d'autorisation, « continuer ou non » ou la saisie du mot de passe Godmode, et ne reviennent pas après un arrêt. Ils réapparaissent au rechargement d'une session dont la dernière réponse en a. Paramètres › Agent › « Proposer des réponses en un clic » (activé par défaut) : désactivé, la consigne n'est plus envoyée et aucun bouton ne s'affiche.
 
 
-## Accueil, la page de départ (lot 19-37)
+## Accueil, la page de départ (lots 19-37 et 19-40)
 
-MarexGen s'ouvre sur **Accueil** : Bonjour et la date, **Demander à SAM**, **Reprendre** la dernière discussion (et ce que fait SAM : il y travaille, il attend ta réponse), **Ta journée**, **À savoir** (état du PC, résumé du matin, actualités, classeur), **Créer** (devis, fiche d'intervention, rapport, tableur) et **Derniers documents**. Un bloc sans rien à dire ne s'affiche pas. Aller sur Accueil ne ferme jamais la discussion en cours.
+MarexGen s'ouvre sur **Accueil**. En haut, une grande forme montre l'état de ton PC : verte (tout va bien), orange (à surveiller), rouge (à régler), grise (pas encore vérifié) ; à côté, ce qui ne va pas d'abord, avec **Demander à SAM** et **Voir mon PC**. Dessous, quatre tuiles pour créer (devis, fiche d'intervention, rapport, tableur), puis de larges cartes : dernière discussion (et ce que fait SAM), ta journée, résumé du matin, actualités, classeur, derniers documents. Une carte sans rien à dire ne s'affiche pas. Aller sur Accueil ne ferme jamais la discussion en cours.
+
+**Retour** : quand une page en ouvre une autre, un bouton en haut ramène à celle d'avant (aussi **Alt + flèche gauche** ou le bouton précédent de la souris). Fermer Paramètres ou un volet ramène aussi à la page d'avant.
 
 **Tes discussions** : la liste est à côté du chat, avec une recherche. Tire son bord droit pour changer la largeur (double-clic : largeur de départ). Le bouton près du titre la replie, **Discussions** dans la barre la rouvre. Dans une petite fenêtre, ou quand la colonne de réglages est ouverte, elle s'ouvre par-dessus en cliquant sur **Discussions**.
 

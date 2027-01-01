@@ -2287,7 +2287,7 @@ describe('lot 19-31 : barre fine et tiroirs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
     const bloc = await screen.findByRole('region', { name: 'Ta journée' })
     await waitFor(() => expect(within(bloc).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['En retardRdv r', '09:30Rdv a', '15:00Rdv b']))
+      .toEqual(['En retard Rdv r', '09:30 Rdv a', '15:00 Rdv b']))
   })
 })
 
@@ -2365,6 +2365,49 @@ describe('lot 19-37 : accueil en vitrine et liste des discussions', () => {
     clic('Accueil')
     expect(screen.getAllByText('Appeler exemple')).toHaveLength(1)
     expect(document.querySelector('.page-accueil')?.textContent).toContain('Appeler exemple')
+  })
+
+  it('lot 19-40 : Retour à l’Accueil, aussi au clavier et à la souris', async () => {
+    await connecter()
+    clic('Accueil')
+    expect(screen.queryByRole('button', { name: /^Retour/ })).toBeNull()
+    clic(/^(Ajouter un rendez-vous|Ouvrir l’agenda)$/)
+    await screen.findByRole('dialog', { name: 'Agenda' })
+    fireEvent.click(screen.getByRole('tab', { name: 'Tâches' })) // même page : pas une étape de plus
+    clic('Retour à l’Accueil')
+    expect(document.querySelector('.page-accueil')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Retour/ })).toBeNull()
+
+    clic('Demander à SAM')
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeTruthy()
+    fireEvent.keyDown(window, { key: 'ArrowLeft', altKey: true })
+    expect(document.querySelector('.page-accueil')).toBeTruthy()
+
+    clic('Mémoire')
+    clic('Agenda')
+    clic('Retour à la Mémoire')
+    await screen.findByRole('dialog', { name: 'Mémoire' })
+    fireEvent.mouseUp(window, { button: 3 })
+    expect(document.querySelector('.page-accueil')).toBeTruthy()
+
+    clic('Nouvelle session') // choisi dans la barre : un nouveau départ
+    expect(screen.queryByRole('button', { name: /^Retour/ })).toBeNull()
+  })
+
+  it('lot 19-40 : l’état du PC, les problèmes d’abord', async () => {
+    const section = (cle: string, nom: string, niveau: string) => ({ cle, nom, niveau, phrase: `phrase ${cle}`, present: true })
+    vi.mocked(app.MonPCEtat).mockResolvedValue({
+      niveau: 'rouge', phrase: '', sections: [
+        section('maj', 'Windows', 'vert'), section('place', 'Place', 'orange'),
+        section('batterie', 'Batterie', 'rouge'), section('reseau', 'Réseau', 'inconnu'), section('disque', 'Disque', 'vert'),
+      ],
+    } as never)
+    await connecter()
+    clic('Accueil')
+    expect(await screen.findByRole('heading', { name: 'Ton PC a besoin de toi' })).toBeTruthy()
+    expect(document.querySelector('.bulle-etat')?.getAttribute('class')).toContain('rouge')
+    expect([...document.querySelectorAll('.vitrine-etat li strong')].map((x) => x.textContent))
+      .toEqual(['Batterie', 'Place', 'Windows'])
   })
 
   it('Créer ouvre Documents', async () => {

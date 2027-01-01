@@ -334,7 +334,7 @@ describe('lot 19-35 : page dans Chat, plus récent ouvert seul, Refaire reste', 
     ])
     await ouvrirChat()
     fireEvent.click(screen.getByRole('button', { name: 'Accueil' }))
-    const carte = await screen.findByRole('button', { name: /Ton résumé du matin/ })
+    const carte = await screen.findByRole('button', { name: 'Lire le résumé' })
     fireEvent.click(carte)
     await waitFor(() => expect(app.LireResume).toHaveBeenCalledWith('r-jour'))
     expect(document.querySelector('.page-resumes')).toBeTruthy()
