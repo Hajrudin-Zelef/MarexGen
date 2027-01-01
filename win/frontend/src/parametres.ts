@@ -35,6 +35,7 @@ export interface Parametres {
   voix_vitesse?: number // lot 14l : 0.7 à 1.5 (défaut 1)
   voix_auto?: boolean // lot 14l : lire les réponses (défaut non)
   voix_continuer?: boolean // lot 14n : continuer la conversation vocale (défaut oui)
+  collectes_actives?: boolean // lot 19-50 : SAM se sert des collectes du PC (défaut oui)
   meta_ouverte?: boolean // lot 14m : ligne de méta dépliée (défaut non)
   raisonnement?: Record<string, boolean> // lot 14m : réglage par « Fournisseur|label »
   page_sans_fenetre?: boolean // lot 14d : lire les pages sans ouvrir de fenêtre (défaut oui)
@@ -232,6 +233,7 @@ export const PARAMETRES_DEFAUT: Parametres = {
   voix_vitesse: 1,
   voix_auto: false,
   voix_continuer: true,
+  collectes_actives: true,
   meta_ouverte: false,
   raisonnement: {},
   page_sans_fenetre: true,

@@ -355,7 +355,8 @@ def test_aucune_image_dans_exports_et_messages(donnees):
     for nom in ("bridge.py", "bridge_consignes.py", "bridge_pont_commun.py",
                 "bridge_pont_accords.py", "bridge_pont_sessions.py",
                 "bridge_pont_licence.py", "bridge_pont_modeles.py",
-                "bridge_pont_corpus.py", "bridge_pont_consignes.py"):
+                "bridge_pont_corpus.py", "bridge_pont_consignes.py",
+                "bridge_pont_collectes.py"):
         bridge = (RACINE / "src" / nom).read_text(encoding="utf-8")
         assert "signature-cachet-lire" not in bridge
         assert "signature-cachet-enregistrer" not in bridge

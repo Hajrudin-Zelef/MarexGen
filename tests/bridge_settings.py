@@ -133,6 +133,7 @@ def test_valeurs_valides_conservees():
         "voix_vitesse": 1.0,
         "voix_auto": False,
         "voix_continuer": True,
+        "collectes_actives": True,
         "meta_ouverte": False,
         "raisonnement": {},
         "page_sans_fenetre": True,

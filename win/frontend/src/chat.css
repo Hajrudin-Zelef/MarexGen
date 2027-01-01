@@ -1361,6 +1361,24 @@
   margin-bottom: 10px;
 }
 
+/* Lot 19-50 : les collectes, encadrées au-dessus des documents. */
+.corpus-collectes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--bordure);
+  border-radius: 10px;
+}
+.corpus-collectes p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--texte-secondaire);
+}
+
 .panneau-corpus .corpus-etat {
   font-size: 12px;
   margin-bottom: 10px;

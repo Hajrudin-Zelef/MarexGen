@@ -7,9 +7,40 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { dateLisible } from '../../corpus'
-import type { EtatCorpus, ResultatCorpus } from '../../corpus'
+import type { EtatCollectes, EtatCorpus, ResultatCorpus } from '../../corpus'
+
+const milliers = (n: number) => n.toLocaleString('fr-FR')
+
+function MesCollectes({ etat, actives, surActiver }: {
+  etat: EtatCollectes; actives: boolean; surActiver: (actives: boolean) => void
+}) {
+  return (
+    <section className="corpus-collectes" aria-label="Mes collectes">
+      <div>
+        <strong>Mes collectes</strong>
+        <p>
+          {!actives
+            ? 'SAM ne s’en sert pas.'
+            : etat.enCours && !etat.prete
+              ? `Première préparation… ${etat.total > 0 ? `${milliers(etat.total - etat.reste)} fiches sur ${milliers(etat.total)}` : ''}`
+              : etat.prete
+                ? `${milliers(etat.fiches)} fiches${etat.derniere ? `, mises à jour le ${dateLisible(etat.derniere)}` : ''}${etat.enCours ? ' (mise à jour en cours)' : ''}`
+                : 'Préparation dans une minute.'}
+        </p>
+        {actives && etat.erreur && !etat.enCours && (
+          <p className="corpus-erreur">{etat.erreur}. SAM garde la copie actuelle.</p>
+        )}
+      </div>
+      <button type="button" className="parametres-bascule" aria-pressed={actives} onClick={() => surActiver(!actives)}>
+        SAM s’en sert
+      </button>
+    </section>
+  )
+}
 
 interface CorpusProps {
+  collectesActives: boolean
+  surCollectes: (actives: boolean) => void
   dossier: string // réglage corpus_dossier ('' = dossier par défaut)
   etat: EtatCorpus | null
   resultats: ResultatCorpus[] | null
@@ -21,7 +52,7 @@ interface CorpusProps {
   surEffacer: () => void
 }
 
-export default function Corpus({ dossier, etat, resultats, surChoisirDossier, surRevenirDefaut, surOuvrirDossier, surReindexer, surChercher, surEffacer }: CorpusProps) {
+export default function Corpus({ collectesActives, surCollectes, dossier, etat, resultats, surChoisirDossier, surRevenirDefaut, surOuvrirDossier, surReindexer, surChercher, surEffacer }: CorpusProps) {
   const [question, setQuestion] = useState('')
   const [sousDossier, setSousDossier] = useState('')
   const [deplie, setDeplie] = useState<number | null>(null)
@@ -37,6 +68,9 @@ export default function Corpus({ dossier, etat, resultats, surChoisirDossier, su
   return (
     <div className="contenu-panneau panneau-corpus">
       <div className="corpus-haut">
+      {etat?.collectes && (
+        <MesCollectes etat={etat.collectes} actives={collectesActives} surActiver={surCollectes} />
+      )}
       <p className="corpus-aide">
         Range tes documents dans les tiroirs du dossier (technique, procedures, clients,
         rag-interne, corpus) : MarexGen lit tes PDF, Word (.docx), Markdown et textes

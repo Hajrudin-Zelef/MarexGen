@@ -924,6 +924,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               ) },
               { cle: 'corpus', icone: 'corpus', nom: 'Corpus', contenu: (
             <Corpus
+              collectesActives={parametres.collectes_actives !== false}
+              surCollectes={(oui) => changerParametre('collectes_actives', oui)}
               dossier={parametres.corpus_dossier ?? ''}
               etat={corpus}
               resultats={resultatsCorpus}

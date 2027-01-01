@@ -7,6 +7,8 @@ import os
 import sys
 import subprocess
 import threading
+
+import collectes
 from bridge_consignes import (_copie_morceau, separer_marque)
 from bridge_pont_commun import (RACINE, InvalidToken, agent_chat,
     bridge_alias, ecriture, bridge_fournisseurs, bridge_raisonnement,
@@ -787,6 +789,14 @@ class PontModeles:
                 os.environ["MAREXGEN_CACHE"] = dossier_cache
             else:
                 os.environ.pop("MAREXGEN_CACHE", None)
+            changement = True
+        # Lot 19-50 : collectes de ce PC, cherchées avant le serveur.
+        base = self.collectes_base() if self.collectes_actives() else ""
+        if os.environ.get(collectes.VARIABLE, "") != base:
+            if base:
+                os.environ[collectes.VARIABLE] = base
+            else:
+                os.environ.pop(collectes.VARIABLE, None)
             changement = True
         if changement:
             self._nws_env_perime = True

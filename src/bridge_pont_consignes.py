@@ -7,6 +7,8 @@ import re
 import sys
 import threading
 import time
+
+import collectes
 from bridge_consignes import (CONSIGNE_VIE_PRIVEE_LOI,
     CONSIGNE_CONTENU_INTERDIT, CONSIGNE_ACTION_SENSIBLE,
     DEBUT_REGLE_CONFIRMATION, REGLE_CARTE, CONSIGNE_RAISONNEMENT,
@@ -22,12 +24,14 @@ class PontConsignes:
         """Deux corpus, deux commandes : dire lequel, sinon l'agent
         cherche les collectes du serveur dans les documents du PC."""
         if self.parametres.get("mode_agent") == "chat" \
-                or not (self.web_rapide_actif() and self.nws_actif()):
+                or not self.corpus_externe_actif():
             return []
+        ou = ("à part de ses documents" if self.collectes_actives()
+              else "sur le serveur")
         web = os.path.join(RACINE, "src", "web.py")
         return [
-            "DEUX CORPUS, ne les confonds pas. 1) CORPUS EXTERNE, sur le "
-            "serveur : les collectes d'articles de l'utilisateur. « corpus "
+            f"DEUX CORPUS, ne les confonds pas. 1) CORPUS EXTERNE, {ou} "
+            ": les collectes d'articles de l'utilisateur. « corpus "
             "externe », « corpus du serveur », « mes collectes », « mes "
             "articles », ou corpus suivi d'un nom que tu ne connais pas, "
             "veille, actualité ou sujet général → "
@@ -65,9 +69,12 @@ class PontConsignes:
         question = re.sub(r"\s+", " ", bridge_joints.separer(texte)[0]).strip()[:300]
         mots = [m for m in re.findall(r"\w+", question.lower())
                 if len(m) > 2 and m not in MOTS_SANS_RECHERCHE]
-        if len(mots) < 2:
+        # Sur ce PC la recherche est immédiate : « c'est quoi le MCP ? » suffit.
+        if len(mots) < 2 and not (
+                self.collectes_actives() and collectes.termes_de(question)
+                and re.search(r"\?|quoi|qu.est|d[ée]fini|expliq|parle", question.lower())):
             return ""
-        externe = self.web_rapide_actif() and self.nws_actif()
+        externe = self.corpus_externe_actif()
         trouve = []
         locaux = []
 

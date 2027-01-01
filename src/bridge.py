@@ -87,11 +87,12 @@ from bridge_pont_accords import PontAccords
 from bridge_pont_sessions import PontSessions
 from bridge_pont_licence import PontLicence
 from bridge_pont_modeles import PontModeles
+from bridge_pont_collectes import PontCollectes
 from bridge_pont_corpus import PontCorpus
 from bridge_pont_consignes import PontConsignes
 
 
-class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, PontConsignes):
+class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, PontCollectes, PontConsignes):
     """État du pont + boucle principale (cœur de ``boucle``)."""
 
     # Délai maximal d'attente de l'import d'Open Interpreter à
@@ -206,6 +207,10 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 print(f"corpus : dossier par défaut inaccessible : {e}",
                       file=sys.stderr)
         self.auth_en_cours = False              # pas d'indexation pendant l'auth
+        # Lot 19-50 : ses collectes, copiées sur ce PC (corpus-nws).
+        self.collectes_en_cours = False
+        self.collectes_essai = None             # time.monotonic() du dernier essai
+        self.noter_collectes()
         # Lot 12 : rappels (les bulles sont affichées par l'app Go).
         self.rappels = Rappels(self.dossier_app)
         # Lot 19-20 : classeur de SAM, commun à toutes les discussions ; une

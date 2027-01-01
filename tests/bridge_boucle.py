@@ -1228,6 +1228,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
         "voix_vitesse": 1.0,
         "voix_auto": False,
         "voix_continuer": True,
+        "collectes_actives": True,
         "meta_ouverte": False,
         "raisonnement": {},
         "page_sans_fenetre": True,

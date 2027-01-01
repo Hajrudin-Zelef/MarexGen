@@ -656,12 +656,12 @@ def fusionner(resultats):
 def suite_externe(question):
     """Rien ici : si le corpus du serveur est configuré, la commande
     exacte pour y chercher (l'agent n'a pas à la deviner)."""
-    if not os.environ.get("MAREXGEN_NWS_CLE"):
+    if not (os.environ.get("MAREXGEN_NWS_CLE") or os.environ.get("MAREXGEN_COLLECTES")):
         return ""
     web = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web.py")
     mots = question.replace('"', " ").strip()
     return ("Ici, ce sont seulement les documents du PC. Avant de répondre, "
-            "cherche dans le corpus externe (les collectes, sur le serveur) : "
+            "cherche dans le corpus externe (les collectes) : "
             f'"{sys.executable}" "{web}" corpus "{mots}"')
 
 

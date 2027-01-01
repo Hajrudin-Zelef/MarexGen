@@ -52,6 +52,7 @@ CLES = (
     "voix_vitesse",
     "voix_auto",
     "voix_continuer",
+    "collectes_actives",
     "meta_ouverte",
     "raisonnement",
     "page_sans_fenetre",
@@ -208,6 +209,7 @@ def parametres_defaut() -> dict:
         "voix_vitesse": 1.0,        # lot 14l : vitesse 0.7 à 1.5
         "voix_auto": False,         # lot 14l : lire les réponses (défaut non)
         "voix_continuer": True,     # lot 14n : continuer la conversation vocale
+        "collectes_actives": True,  # lot 19-50 : SAM se sert des collectes du PC
         "meta_ouverte": False,      # lot 14m : ligne de méta dépliée
         "raisonnement": {},         # lot 14m : réglage par "Fournisseur|label"
         "page_sans_fenetre": True,  # lot 14d : lire les pages sans fenêtre (page.py)
@@ -334,6 +336,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "voix_vitesse": _voix_vitesse(brut.get("voix_vitesse")),
         "voix_auto": brut.get("voix_auto") if isinstance(brut.get("voix_auto"), bool) else defauts["voix_auto"],
         "voix_continuer": brut.get("voix_continuer") if isinstance(brut.get("voix_continuer"), bool) else defauts["voix_continuer"],
+        "collectes_actives": brut.get("collectes_actives") if isinstance(brut.get("collectes_actives"), bool) else defauts["collectes_actives"],
         "meta_ouverte": brut.get("meta_ouverte") if isinstance(brut.get("meta_ouverte"), bool) else defauts["meta_ouverte"],
         "raisonnement": _raisonnement(brut.get("raisonnement")),
         "page_sans_fenetre": brut.get("page_sans_fenetre") if isinstance(brut.get("page_sans_fenetre"), bool) else defauts["page_sans_fenetre"],

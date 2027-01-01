@@ -1,6 +1,18 @@
 // Lot 11 : état du corpus de documents (miroir de statut_corpus du pont).
 
+// Lot 19-50 : les collectes de l'utilisateur, copiées sur ce PC.
+export interface EtatCollectes {
+  fiches: number
+  total: number
+  reste: number
+  prete: boolean
+  enCours: boolean
+  derniere: string
+  erreur: string
+}
+
 export interface EtatCorpus {
+  collectes?: EtatCollectes | null // null = pas de copie sur ce PC
   dossier: string
   parDefaut: boolean
   sousDossiers: Array<{ nom: string; fichiers: number; morceaux: number }>
@@ -36,7 +48,17 @@ function objets(v: unknown): Array<Record<string, unknown>> {
 export function lireEtatCorpus(brut: unknown): EtatCorpus | null {
   if (typeof brut !== 'object' || brut === null) return null
   const d = brut as Record<string, unknown>
+  const c = (typeof d.collectes === 'object' && d.collectes !== null ? d.collectes : {}) as Record<string, unknown>
   return {
+    collectes: c.presentes === true ? {
+      fiches: nombre(c.fiches),
+      total: nombre(c.total),
+      reste: nombre(c.reste),
+      prete: c.prete === true,
+      enCours: c.en_cours === true,
+      derniere: String(c.mise_a_jour ?? ''),
+      erreur: String(c.erreur ?? ''),
+    } : null,
     dossier: String(d.dossier ?? ''),
     parDefaut: Boolean(d.par_defaut),
     sousDossiers: objets(d.sous_dossiers).map((s) => ({

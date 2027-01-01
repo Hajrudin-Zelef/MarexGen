@@ -95,6 +95,7 @@ class PontCorpus:
                                         self.INTERVALLE_PLANIFICATEUR)
         while not self.arret_planificateur.wait(intervalle):
             for tache in (self.verifier_resume_matin, self.verifier_corpus,
+                          self.verifier_collectes,
                           self.verifier_recherche_spontanee):
                 try:
                     tache()
@@ -326,6 +327,7 @@ class PontCorpus:
         etat["par_defaut"] = not self.corpus_dossier_choisi()
         etat["a_jour"] = etat.get("dossier_indexe") == os.path.abspath(dossier)
         etat["en_cours"] = self.corpus_en_cours
+        etat["collectes"] = self.statut_collectes()
         etat["erreur"] = self.corpus_erreur or etat.pop("erreur_base", "")
         return etat
 

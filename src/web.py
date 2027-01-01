@@ -121,6 +121,11 @@ def _cle_moteur(nom):
     return os.environ.get(f"MAREXGEN_CLE_{nom.upper()}", "")
 
 
+def _collectes_locales():
+    """Index des collectes de ce PC, posé par le pont quand il est prêt."""
+    return os.path.isfile(os.environ.get("MAREXGEN_COLLECTES", ""))
+
+
 def _base_nws(entree=None):
     if isinstance(entree, dict) and entree.get("url"):
         return str(entree["url"])
@@ -577,7 +582,19 @@ def _chercher_une(route, question, n, frais, echeance=None):
     """(sources, synthese, entete_cache, erreur) pour une question.
 
     « chercher » : chaîne de moteurs dans l'ordre, arrêt au premier ≥ 1.
-    corpus/profond : NWS seul (inchangé)."""
+    corpus/profond : NWS seul (inchangé) ; corpus : les collectes de ce PC
+    d'abord (lot 19-50), le serveur si elles ne donnent rien."""
+    if route == "corpus" and _collectes_locales():
+        import collectes
+        try:
+            trouvees = collectes.chercher(question, n)
+        except Exception as e:      # noqa : index abîmé, le serveur répond
+            print(f"collectes : {type(e).__name__}", file=sys.stderr)
+            trouvees = []
+        if trouvees or not _cle_moteur("nws"):
+            return [{"titre": t["titre"] + (f" ({t['date']})" if t["date"] else ""),
+                     "domaine": _domaine(t["url"]), "extrait": t["extrait"],
+                     "url": _url_propre(t["url"])} for t in trouvees], "", "", None
     if not frais:
         entree_cache = _lire_cache(route, question, n)
         if entree_cache:
@@ -764,7 +781,8 @@ def main(argv=None):
                    for m in _lire_moteurs()):
             print("Recherche web indisponible : aucune clé configurée.")
             return 2
-    elif not _cle_moteur("nws"):
+    elif not _cle_moteur("nws") and not (
+            args.commande == "corpus" and _collectes_locales()):
         print("Recherche web indisponible : aucune clé configurée.")
         return 2
     # Deux textes = deux recherches. Au-delà (guillemets oubliés) ou hors

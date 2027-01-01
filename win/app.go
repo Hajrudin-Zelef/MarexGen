@@ -353,6 +353,7 @@ type Parametres struct {
 	VoixVitesse       float64         `json:"voix_vitesse"`
 	VoixAuto          bool            `json:"voix_auto"`
 	VoixContinuer     bool            `json:"voix_continuer"`
+	CollectesActives  bool            `json:"collectes_actives"`
 	MetaOuverte       bool            `json:"meta_ouverte"`
 	Raisonnement      map[string]bool `json:"raisonnement"`
 	// Lot 18-3 B : fichier ouvert dans Office + Filee (Réglages > Documents).
@@ -374,6 +375,7 @@ func parametresDefaut() Parametres {
 		ModeAgent: "agent", Permission: "auto", SkillsActifs: []string{},
 		ResumeMatin: true, ExecutionsMax: 150, DureeMaxTour: 7200, LignesApercu: 3, RechercheSpontanee: true,
 		ClasseurActif:    true,
+		CollectesActives: true,
 		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
 	}
 }
@@ -1316,6 +1318,9 @@ func parametresDepuis(brut any) Parametres {
 	}
 	if v, ok := d["voix_continuer"].(bool); ok {
 		p.VoixContinuer = v
+	}
+	if v, ok := d["collectes_actives"].(bool); ok {
+		p.CollectesActives = v
 	}
 	if v, ok := d["meta_ouverte"].(bool); ok {
 		p.MetaOuverte = v
