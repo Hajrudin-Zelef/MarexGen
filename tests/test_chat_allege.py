@@ -174,7 +174,7 @@ def test_commande_corpus_du_chat_est_du_python_valide(tmp_path, monkeypatch):
         parametres={"mode_agent": "chat"}, corpus_nb=2, corpus_sous_dossiers=[],
         corpus_base="C:\\Users\\SAV\\data\\corpus.db", corpus_dossier=lambda: "D",
         module_allume=lambda nom: False)
-    monkeypatch.setattr(bridge.sys, "executable", "C:\\Users\\x\\python.exe")
+    monkeypatch.setattr("bridge_pont_corpus.sys.executable", "C:\\Users\\x\\python.exe")
     ligne = bridge.Pont.consignes_corpus(pont)[0]
     code = ligne.split("En Python : ")[1].split(" ; ajoute")[0]
     compile(code, "corpus", "exec")

@@ -1289,6 +1289,8 @@ def test_n4_settings_set_cle_inconnue_est_une_erreur(pont):
 
 def test_n5_settings_set_skills_filtre_les_inconnus(pont, monkeypatch):
     monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_accords.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_modeles.skills_disponibles", lambda: ["code-review"])
     p = pont()
 
     p.push({"name": "settings_set", "id": 2, "cle": "skills_actifs",
@@ -1337,6 +1339,8 @@ def test_n8_chargement_elague_les_skills_disparus(pont, tmp_path, monkeypatch):
     chemin.write_text(json.dumps({"skills_actifs": ["disparu", "code-review"]}),
                       encoding="utf-8")
     monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_accords.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_modeles.skills_disponibles", lambda: ["code-review"])
 
     p = pont()
     p.push({"name": "settings_get", "id": 1})
@@ -1350,6 +1354,8 @@ def test_n9_une_ecriture_autre_cle_ne_ressuscite_pas_un_skill_disparu(
     chemin.write_text(json.dumps({"skills_actifs": ["disparu", "code-review"]}),
                       encoding="utf-8")
     monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_accords.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_modeles.skills_disponibles", lambda: ["code-review"])
 
     p = pont()
     assert p.injection["parametres"].charger(skills=["code-review"])["skills_actifs"] == [
@@ -1373,7 +1379,7 @@ def test_n10_skills_disponibles_indisponible_rend_none(monkeypatch):
     def boom(_chemin):
         raise OSError("dossier verrouillé")
 
-    monkeypatch.setattr(bridge.os, "listdir", boom)
+    monkeypatch.setattr("bridge_pont_commun.os.listdir", boom)
 
     assert bridge.skills_disponibles() is None
 
@@ -1382,6 +1388,8 @@ def test_n11_skills_indisponibles_ne_suppriment_rien(pont, tmp_path, monkeypatch
     chemin = tmp_path / "parametres.json"
     chemin.write_text(json.dumps({"skills_actifs": ["code-review"]}), encoding="utf-8")
     monkeypatch.setattr("bridge.skills_disponibles", lambda: None)
+    monkeypatch.setattr("bridge_pont_accords.skills_disponibles", lambda: None)
+    monkeypatch.setattr("bridge_pont_modeles.skills_disponibles", lambda: None)
 
     p = pont()
     p.push({"name": "settings_set", "id": 1, "cle": "theme", "valeur": "sombre"})
@@ -1429,6 +1437,8 @@ def test_n13_consignes_defaut_web_activee_lecture_seule(pont):
 def test_n14_consignes_chat_lecture_web_coupe_skills(pont, monkeypatch):
     """T8 : mode chat + lecture seule + web coupée + skills → les quatre lignes."""
     monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review", "tdd"])
+    monkeypatch.setattr("bridge_pont_accords.skills_disponibles", lambda: ["code-review", "tdd"])
+    monkeypatch.setattr("bridge_pont_modeles.skills_disponibles", lambda: ["code-review", "tdd"])
     p = pont()
     authentifier(p, 1)
     for cle, valeur in [("mode_agent", "chat"), ("permission", "lecture"),
@@ -1992,7 +2002,7 @@ def test_n20_navigateurs_disponibles_contient_toujours_chromium(pont, monkeypatc
     Hermétique : ne dépend ni du PATH ni des fichiers présents (Windows simulé
     sans binaire — voir n20b/n20c pour la branche nt)."""
     import bridge
-    monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    monkeypatch.setattr("bridge_pont_commun.shutil.which", lambda *_: None)
     monkeypatch.setattr(os.path, "isfile", lambda p: False)
     p = pont()
     p.push({"name": "navigateurs", "id": 1})
@@ -2006,6 +2016,8 @@ def test_n21_consignes_navigateur_selon_le_choix(pont, monkeypatch):
     """chromium → navigateur.py ; chrome → channel visible ; web coupée → rien."""
     import bridge
     monkeypatch.setattr(bridge, "navigateurs_disponibles",
+                        lambda: ["chromium", "chrome"])
+    monkeypatch.setattr("bridge_pont_consignes.navigateurs_disponibles",
                         lambda: ["chromium", "chrome"])
     p = pont()
     authentifier(p, 1)
@@ -2101,6 +2113,7 @@ def test_n26_navigateur_indisponible_replie_sur_chromium(pont, monkeypatch):
     (navigateur.py), pas un channel='chrome' voué à l'échec."""
     import bridge
     monkeypatch.setattr(bridge, "navigateurs_disponibles", lambda: ["chromium"])
+    monkeypatch.setattr("bridge_pont_consignes.navigateurs_disponibles", lambda: ["chromium"])
     p = pont()
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 2, "cle": "navigateur",
@@ -2489,6 +2502,8 @@ def test_b4_consignes_skills_donnent_le_chemin(pont, monkeypatch):
     """Le modèle ne peut pas deviner où vivent les skills : la consigne donne
     le chemin du SKILL.md de chaque skill actif (audit : noms seuls insuffisants)."""
     monkeypatch.setattr("bridge.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_accords.skills_disponibles", lambda: ["code-review"])
+    monkeypatch.setattr("bridge_pont_modeles.skills_disponibles", lambda: ["code-review"])
     p = pont()
     authentifier(p, 1)
     p.push({"name": "settings_set", "id": 10, "cle": "skills_actifs",
@@ -2509,7 +2524,7 @@ def test_n20b_windows_simule_chrome_installe_sans_path(pont, monkeypatch):
     import bridge
     p = pont()
     monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    monkeypatch.setattr("bridge_pont_commun.shutil.which", lambda *_: None)
     monkeypatch.setattr(os.path, "isfile",
                         lambda p: "Chrome" in p and p.endswith("chrome.exe"))
     p.push({"name": "navigateurs", "id": 1})
@@ -2525,7 +2540,7 @@ def test_n20c_sans_navigateur_meme_sous_windows(pont, monkeypatch):
     import bridge
     p = pont()
     monkeypatch.setattr(os, "name", "nt")
-    monkeypatch.setattr(bridge.shutil, "which", lambda *_: None)
+    monkeypatch.setattr("bridge_pont_commun.shutil.which", lambda *_: None)
     monkeypatch.setattr(os.path, "isfile", lambda p: False)
     p.push({"name": "navigateurs", "id": 1})
     rep = p.reponse(1)

@@ -348,9 +348,13 @@ def test_aucune_image_dans_exports_et_messages(donnees):
         assert corps not in json.dumps(sortie)
     # Recherche automatique dans le code livré : les commandes de la
     # page ne sont ni dans la consigne SAM ni journalisées.
-    bridge = (RACINE / "src" / "bridge.py").read_text(encoding="utf-8")
-    assert "signature-cachet-lire" not in bridge
-    assert "signature-cachet-enregistrer" not in bridge
+    for nom in ("bridge.py", "bridge_consignes.py", "bridge_pont_commun.py",
+                "bridge_pont_accords.py", "bridge_pont_sessions.py",
+                "bridge_pont_licence.py", "bridge_pont_modeles.py",
+                "bridge_pont_corpus.py", "bridge_pont_consignes.py"):
+        bridge = (RACINE / "src" / nom).read_text(encoding="utf-8")
+        assert "signature-cachet-lire" not in bridge
+        assert "signature-cachet-enregistrer" not in bridge
     # Aucun journal : documents.py n'importe pas logging et les
     # fonctions signature n'écrivent rien sur la sortie standard.
     texte = (RACINE / "src" / "documents.py").read_text(encoding="utf-8")
