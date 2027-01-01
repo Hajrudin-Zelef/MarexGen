@@ -1748,6 +1748,8 @@
 .source-logo{position:relative;width:16px;height:16px;flex:none}
 .source-logo img{position:absolute;inset:0;border-radius:3px}
 .source-lettre{width:16px;height:16px;border-radius:50%;background:var(--bordure);display:inline-flex;align-items:center;justify-content:center;font-size:10px;line-height:1}
+.sources-reponse{align-items:center;font-size:12px;color:var(--texte-secondaire)}
+.sources-reponse span.source-pastille{cursor:default}
 .source-domaine{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-nombre{font-size:11px;color:var(--texte-secondaire)}
 .source-pages{flex-basis:100%;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:2px 0 0 6px}

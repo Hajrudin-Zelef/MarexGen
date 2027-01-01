@@ -209,6 +209,7 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         self.auth_en_cours = False              # pas d'indexation pendant l'auth
         # Lot 19-50 : ses collectes, copiées sur ce PC (corpus-nws).
         self.collectes_en_cours = False
+        self.sources_proposees = []             # extraits donnés à SAM ce tour
         self.collectes_essai = None             # time.monotonic() du dernier essai
         self.noter_collectes()
         # Lot 12 : rappels (les bulles sont affichées par l'app Go).
@@ -482,6 +483,14 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             for c in ("modele", "modele_reel", "fournisseur"):
                 if isinstance(meta.get(c), str):
                     propre[c] = meta[c][:200]
+            sources = [{"titre": s["titre"][:200],
+                        "url": s["url"][:600] if s["url"].startswith("http") else ""}
+                       for s in (meta.get("sources") if isinstance(meta.get("sources"), list)
+                                 else [])[:3]
+                       if isinstance(s, dict) and isinstance(s.get("titre"), str)
+                       and isinstance(s.get("url"), str)]
+            if sources:
+                propre["sources"] = sources
             if "temps" in propre:       # l'écran l'affiche toujours
                 valides[cle] = propre
         return valides
@@ -1479,6 +1488,10 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 print(self.bilan_temps(meta), file=sys.stderr, flush=True)
             self.cumuler_depense(meta)
             raisonnement = self._enregistrer_raisonnement()
+            if repondu and isinstance(self.historique[-1], dict):
+                sources = self.sources_utilisees(self.historique[-1].get("agent"))
+                if sources:
+                    meta["sources"] = sources
             self._enregistrer_meta(meta)
             self.checkpointer(texte)
             fichiers_tour = []

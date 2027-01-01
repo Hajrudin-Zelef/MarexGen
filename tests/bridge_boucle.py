@@ -1516,6 +1516,26 @@ def test_mode_chat_corpus_externe_cherche_par_le_pont(pont, monkeypatch):
     assert "CE QUE TU SAIS" not in demander("serveur muet pendant la question")
 
 
+def test_19_50c_sources_choisies_et_gardees():
+    """L'appli retient les extraits vraiment repris, pas les voisins."""
+    pont = PontReel.__new__(PontReel)
+    question = "Quel onduleur pour 20 kVA ?"
+    bon = {"titre": "Onduleurs pour salles serveurs (2026-12-18)", "url": "https://aopl.tech/a",
+           "extrait": "Double conversion, norme IEC 62040-3, classe VFI, charge 70 à 80 %, "
+                      "redondance N+1, batteries VRLA ou lithium."}
+    autre = {"titre": "Kit de sangles", "url": "https://x.org", "extrait": "Câbles et rails."}
+    pont.sources_proposees = [(question, autre), (question, bon)]
+    reponse = ("Un modèle à double conversion, classe VFI, norme IEC 62040-3, chargé à 80 %, "
+               "avec redondance et batteries lithium ou VRLA.")
+    assert pont.sources_utilisees(reponse) == [{"titre": bon["titre"], "url": bon["url"]}]
+    assert pont.sources_utilisees("Je ne sais pas.") == []
+    pont.sources_proposees = []
+    assert pont.sources_utilisees(reponse) == []
+    gardees = PontReel._metas_valides({"c1": {"temps": 1, "sources": [
+        {"titre": "A", "url": "javascript:alert(1)"}, {"titre": 3}, "x"]}})
+    assert gardees["c1"]["sources"] == [{"titre": "A", "url": ""}]
+
+
 def test_18_2_consigne_documents_produits_suivi(pont):
     p = pont()
     authentifier(p, 1)

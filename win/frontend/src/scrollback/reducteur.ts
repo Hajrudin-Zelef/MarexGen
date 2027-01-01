@@ -21,6 +21,7 @@ export interface Bloc {
   fige: boolean
   role?: 'user' | 'assistant' // lot 11c : bulle de l'utilisateur vs réponse SAM
   arrete?: boolean // lot 14e : tour arrêté (bloc méta) → pas de boutons CHOIX
+  sources?: SourceReponse[] // lot 19-50c : collectes dont SAM s'est servi
 }
 
 export interface EtatScrollback {
@@ -28,6 +29,8 @@ export interface EtatScrollback {
   suiviAuto: boolean
   nonVus: number
 }
+
+export interface SourceReponse { titre: string; url: string }
 
 // Miroir exact du meta `tour_fin` de src/bridge.py (meta_tour, spec §4.2) :
 // champs absents quand le backend ne les expose pas (pas d'appel tracé).
@@ -44,6 +47,7 @@ export interface MetaTour {
   cache?: number
   cout?: number
   arrete?: boolean // lot 11d : tour coupé (bouton/garde-fou)
+  sources?: SourceReponse[]
 }
 
 // Message du transcript rejoué à l'ouverture d'une session (lot rapidité :
@@ -221,6 +225,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
           contenu: formaterMeta(evenement.meta),
           fige: true,
           arrete: evenement.meta.arrete === true,
+          sources: evenement.meta.sources,
         },
       ])
     }

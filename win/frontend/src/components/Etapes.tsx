@@ -414,6 +414,34 @@ function LogoSource({ domaine }: { domaine: string }) {
 
 // Une pastille par site. Une seule page : le clic l'ouvre ; plusieurs : le
 // clic déplie leurs titres sous la rangée.
+export function siteDe(url: string): string {
+  if (!/^https?:\/\//.test(url)) return ''
+  try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' }
+}
+
+// Lot 19-50c : en mode Chat, l'appli dit elle-même d'où vient la réponse.
+export function SourcesReponse({ sources }: { sources: { titre: string; url: string }[] }) {
+  return (
+    <div className="rangee-sources sources-reponse" aria-label="Sources de la réponse">
+      <span>Sources</span>
+      {sources.map((s, i) => {
+        const site = siteDe(s.url)
+        const texte = site ? `${site} · ${s.titre}` : s.titre
+        return site ? (
+          <button key={i} type="button" className="source-pastille" title={`${s.titre}\n${s.url}`}
+            onClick={() => void app.OuvrirLien(s.url)}>
+            <span className="source-domaine">{texte}</span>
+          </button>
+        ) : (
+          <span key={i} className="source-pastille" title={s.titre}>
+            <span className="source-domaine">{texte}</span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 export function RangeeSources({ etapes }: { etapes: Etape[] }) {
   const [deplie, setDeplie] = useState(false)
   const [siteOuvert, setSiteOuvert] = useState('')

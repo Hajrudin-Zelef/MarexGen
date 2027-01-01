@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Corpus from './components/panneaux/Corpus'
+import { SourcesReponse } from './components/Etapes'
 import { lireEtatCorpus } from './corpus'
 
 const rien = () => undefined
@@ -34,5 +35,13 @@ describe('Mes collectes (lot 19-50)', () => {
   it('reste invisible sans copie sur le PC', () => {
     montrer({ presentes: false })
     expect(screen.queryByLabelText('Mes collectes')).toBeNull()
+  })
+
+  it('montre les sources de la réponse, cliquables seulement avec une adresse', () => {
+    render(<SourcesReponse sources={[
+      { titre: 'Onduleurs (2026-12-18)', url: 'https://www.aopl.tech/a' }, { titre: 'Guide UPS', url: '' }]} />)
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button').textContent).toBe('aopl.tech · Onduleurs (2026-12-18)')
+    expect(screen.getByText('Guide UPS')).toBeTruthy()
   })
 })

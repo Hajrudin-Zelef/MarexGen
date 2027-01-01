@@ -93,7 +93,7 @@ def racine(mot):
     return r
 
 
-def _racines_de(texte):
+def racines_de(texte):
     """Racines d'un texte. « 5.6 » reste d'un bloc (5v6) ; un chiffre seul se
     colle au mot d'avant : « RAID 5 » donne raid et raid5, comme « RAID5 »."""
     sortie, avant = [], ""
@@ -114,7 +114,7 @@ def termes_de(question, maximum=14):
     """Racines utiles d'une question, sans doublon ni mot de politesse."""
     utile = re.sub(r"[^\W\d_]+", lambda m: "" if _sans_accents(m.group().lower())
                    in _VIDES_QUESTION else m.group(), question or "")
-    return list(dict.fromkeys(_racines_de(utile)))[:maximum]
+    return list(dict.fromkeys(racines_de(utile)))[:maximum]
 
 
 # ── lecture d'une fiche ──────────────────────────────────────────────────────
@@ -295,9 +295,9 @@ def actualiser(dossier, base, git=True):
                          fiche["date"], fiche["url"])).lastrowid
                     conn.execute(
                         "INSERT INTO mots (rowid, etiquettes, titre, texte) VALUES (?, ?, ?, ?)",
-                        (numero, " ".join(_racines_de(f"{titre_fr} {mots_fr} {resume}")),
-                         " ".join(_racines_de(fiche["titre"])),
-                         " ".join(_racines_de(fiche["corps"]))))
+                        (numero, " ".join(racines_de(f"{titre_fr} {mots_fr} {resume}")),
+                         " ".join(racines_de(fiche["titre"])),
+                         " ".join(racines_de(fiche["corps"]))))
                 _poser(conn, reste=max(0, len(a_faire) - debut - LOT))
         with conn:
             if a_faire:
@@ -343,7 +343,7 @@ def _passages(corps, poids, maximum=EXTRAIT):
         p = re.sub(r"\s+", " ", brut).strip()
         if len(p) < 40 or re.match(r"#+ [^\n]*$", brut.strip()) or re.match(r"[-*] \*\*(Source|Site|Type|Language|Verif|Coll)", p):
             continue
-        presents = set(_racines_de(p))
+        presents = set(racines_de(p))
         note = sum(w for t, w in poids.items() if t in presents)
         notes.append((-note, rang, p))
     notes.sort()
@@ -400,7 +400,7 @@ def chercher(question, n=6, base=None):
         # Les mots doivent se trouver ensemble (titre et résumé, ou un même
         # paragraphe) : un guide de 200 pages contient tous les mots.
         extrait, note_passage = _passages(fiche["corps"], poids)
-        tete = set(_racines_de(f"{titre} {resume} {fiche['titre']}"))
+        tete = set(racines_de(f"{titre} {resume} {fiche['titre']}"))
         sujet = sum(w for t, w in poids.items() if t in tete) / somme
         couverture = max(note_passage / somme, sujet)
         if couverture < 0.5:
@@ -420,7 +420,7 @@ def chercher(question, n=6, base=None):
     trouves.sort(key=lambda t: -t[0])
     sortie, titres = [], []
     for _, r in trouves:
-        mots = set(_racines_de(r["titre"]))
+        mots = set(racines_de(r["titre"]))
         # Même article collecté deux fois, titre à peine différent.
         if any(len(mots & m) >= 0.75 * len(mots | m) for m in titres):
             continue
