@@ -25,7 +25,7 @@ export default function ModelesDesAlias({ parametres, modeles, surParametre }: {
     <>
       <p className="parametres-note">
         SAM essaie le principal, puis ses secours s'il ne répond pas. Un modèle sans clé est grisé :
-        ajoute sa clé dans l'onglet « Clés ».
+        ajoute sa clé dans l'onglet « Clés API ».
       </p>
       {MODES.map((mode) => (
         <section key={mode.id} aria-label={mode.nom}>

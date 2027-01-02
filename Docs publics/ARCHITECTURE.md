@@ -99,6 +99,15 @@ l'autre sans le vérifier.
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
   backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
 
+### Les Paramètres en onglets (lot 19-53)
+
+Le menu est rangé dans `GROUPES` (`Parametres.tsx`). Un volet à plusieurs
+sujets passe par `OngletsVolet` : mêmes onglets partout, pages gardées
+montées. `demanderOnglet(volet, onglet)` ouvre un volet au bon onglet. Ce
+qui s'enregistre à la main a `BarreEnregistrer` en haut de son onglet ; dans
+Documents, une saisie non enregistrée est retrouvée au retour. Ne pas
+ajouter un deuxième style d'onglets ni un bouton Enregistrer en bas de page.
+
 ### Les preuves (lot 19-52)
 
 `preuves.py` compare une réponse avec ce qui a vraiment été lu : prix,

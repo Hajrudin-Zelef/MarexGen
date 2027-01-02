@@ -101,7 +101,7 @@ retard, rien si zéro) ; **Actualités** un simple point si nouveau.
 | **Documents** | **Documents** / **Suivi annuel** / **Tableur** |
 | **Agenda** | **Agenda** / **Tâches** / **Rappels** / **Notes** |
 | **Mémoire** | **Mémoire** (souvenirs de l'agent) / **Contexte** (usage, **Compacter**) / **Corpus** |
-| **Paramètres** | 11 sections (voir §5), par le menu de l'avatar |
+| **Paramètres** | quatre groupes (SAM, Travail, Connexions, Application), un volet par sujet, des onglets en haut du volet, par le menu de l'avatar |
 | **Profil / Préférences / À propos / Aide** | informations et aides, par le menu de l'avatar |
 
 ## 5. Paramètres (11 sections)

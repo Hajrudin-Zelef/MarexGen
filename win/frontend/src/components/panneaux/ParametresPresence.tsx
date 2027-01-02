@@ -17,6 +17,7 @@ import {
 } from '../../presence'
 import type { ReglagesPresence } from '../../presence'
 import '../presence.css'
+import OngletsVolet from './OngletsVolet'
 
 export default function ParametresPresence() {
   const [reglages, setReglages] = useState<ReglagesPresence | null>(null)
@@ -101,6 +102,19 @@ export default function ParametresPresence() {
         )}
       </div>
 
+      {erreur && (
+        <p className="parametres-note" role="alert">{erreur}</p>
+      )}
+
+      <OngletsVolet
+        volet="presence"
+        nom="Parties de Présence"
+        onglets={[
+          {
+            id: 'messages',
+            nom: 'Messages',
+            contenu: (
+              <>
       <div className="parametres-champ">
         <span className="parametres-label">Fréquence</span>
         <div className="parametres-segments" role="group" aria-label="Fréquence des messages">
@@ -123,6 +137,31 @@ export default function ParametresPresence() {
         )}
       </div>
 
+      <div className="parametres-champ">
+        <span className="parametres-label">Types de messages</span>
+        {SORTES_PRESENCE.map((sorte) => (
+          <label
+            key={sorte.cle}
+            className={`presence-param-case${inactif ? ' desactivee' : ''}`}
+          >
+            <input
+              type="checkbox"
+              checked={reglages[sorte.cle]}
+              disabled={inactif}
+              onChange={(e) => appliquer({ ...reglages, [sorte.cle]: e.target.checked })}
+            />
+            <span>{sorte.libelle}</span>
+          </label>
+        ))}
+      </div>
+              </>
+            ),
+          },
+          {
+            id: 'nuit',
+            nom: 'Pause et nuit',
+            contenu: (
+              <>
       <div className="parametres-champ">
         <span className="parametres-label">Pause</span>
         <p className="parametres-note" role="status">
@@ -199,27 +238,11 @@ export default function ParametresPresence() {
           </label>
         </div>
       </div>
-
-      <div className="parametres-champ">
-        <span className="parametres-label">Types de messages</span>
-        {SORTES_PRESENCE.map((sorte) => (
-          <label
-            key={sorte.cle}
-            className={`presence-param-case${inactif ? ' desactivee' : ''}`}
-          >
-            <input
-              type="checkbox"
-              checked={reglages[sorte.cle]}
-              disabled={inactif}
-              onChange={(e) => appliquer({ ...reglages, [sorte.cle]: e.target.checked })}
-            />
-            <span>{sorte.libelle}</span>
-          </label>
-        ))}
-        {erreur && (
-          <p className="parametres-note" role="alert">{erreur}</p>
-        )}
-      </div>
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }

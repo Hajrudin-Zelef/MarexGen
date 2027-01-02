@@ -12,6 +12,7 @@ import { app } from '../../wails'
 import { ALERTES_GARDIEN, ALERTES_MONPC, REGLAGES_ALERTES_DEFAUT } from '../../monpc'
 import type { ReglagesAlertesSante } from '../../monpc'
 import './monpc.css'
+import OngletsVolet from './OngletsVolet'
 
 export default function ParametresMonPC({ page = false, visible = true }: {
   page?: boolean // écran « Alertes » de Mon PC : cartes et interrupteurs
@@ -111,18 +112,50 @@ export default function ParametresMonPC({ page = false, visible = true }: {
       </p>
       <div className="parametres-champ">
         {toutCouper}
-        {alertes}
         {coupe && <p className="parametres-note">{noteCoupe}</p>}
-        <p className="parametres-note">
-          Alertes du Gardien du PC (une case par domaine, activées par
-          défaut ; « Tout couper » les coupe aussi) :
-        </p>
-        {alertesGardien}
-        {bilan}
         {erreur && (
           <p className="parametres-note" role="alert">{erreur}</p>
         )}
       </div>
+      <OngletsVolet
+        volet="monpc"
+        nom="Parties de Mon PC"
+        onglets={[
+          {
+            id: 'alertes',
+            nom: 'Alertes',
+            contenu: (
+              <>
+                <div className="parametres-champ">{alertes}</div>
+              </>
+            ),
+          },
+          {
+            id: 'gardien',
+            nom: 'Gardien',
+            contenu: (
+              <>
+                <p className="parametres-note">
+                  Une case par domaine surveillé, activées par défaut.
+                </p>
+                <div className="parametres-champ">{alertesGardien}</div>
+              </>
+            ),
+          },
+          {
+            id: 'bilan',
+            nom: 'Bilan de la semaine',
+            contenu: (
+              <>
+                <p className="parametres-note">
+                  Ce bilan reste allumé même quand tu coupes les alertes.
+                </p>
+                <div className="parametres-champ">{bilan}</div>
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }

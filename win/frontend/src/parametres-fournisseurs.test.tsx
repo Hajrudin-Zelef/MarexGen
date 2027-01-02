@@ -74,10 +74,10 @@ function rendre(parametres: Parametres = PARAMETRES_DEFAUT, modeles: Modele[] | 
   return { surParametre }
 }
 
-async function onglet(nom: 'Clés' | 'Sur mon PC') {
+async function onglet(nom: 'Clés API' | 'IA sur mon PC') {
   await waitFor(() => expect(app.FournisseursEtat).toHaveBeenCalled())
-  fireEvent.click(screen.getByRole('button', { name: nom }))
-  await screen.findByRole('heading', { name: nom === 'Clés' ? 'En ligne' : 'IA sur mon PC' })
+  fireEvent.click(screen.getByRole('tab', { name: nom }))
+  await screen.findByRole('group', { name: 'Fournisseurs' })
 }
 
 function regler(nom: string) {
@@ -128,21 +128,23 @@ describe('libellés d’état et hôte', () => {
 })
 
 describe('cartes fournisseurs', () => {
-  it('cartes repliées, états affichés, clé en indice seulement, aucun test automatique', async () => {
+  it('une fiche à la fois, états affichés, clé en indice seulement, aucun test automatique', async () => {
     rendre()
-    await onglet('Clés')
+    await onglet('Clés API')
     expect(within(carte('deepseek')).getByText('Prêt')).toBeTruthy()
+    expect(document.querySelector('[data-fournisseur="openrouter"]')).toBeNull()
+    regler('OpenRouter')
     expect(within(carte('openrouter')).getByText('Clé absente')).toBeTruthy()
+    regler('OpenCode Go')
     expect(within(carte('opencode')).getByText('Limite atteinte')).toBeTruthy()
-    expect(within(carte('deepseek')).queryByLabelText('Clé de DeepSeek')).toBeNull()
     regler('DeepSeek')
     expect(within(carte('deepseek')).getByText(/••••wxyz/)).toBeTruthy()
     const champCle = within(carte('deepseek')).getByLabelText('Clé de DeepSeek') as HTMLInputElement
     expect(champCle.type).toBe('password')
     expect(champCle.value).toBe('')
-    await onglet('Sur mon PC')
-    expect(carte('ollama').querySelector('.fournisseur-etat')?.textContent).toBe('Éteint')
+    await onglet('IA sur mon PC')
     regler('Ollama')
+    expect(carte('ollama').querySelector('.fournisseur-etat')?.textContent).toBe('Éteint')
     expect((within(carte('ollama')).getByLabelText('Contexte de Ollama') as HTMLInputElement).value).toBe('8192')
     expect((within(carte('ollama')).getByLabelText('Délai de Ollama') as HTMLInputElement).value).toBe('180')
     expect(app.FournisseurTester).not.toHaveBeenCalled()
@@ -150,33 +152,38 @@ describe('cartes fournisseurs', () => {
 
   it('même URL 8080 signalée sur les cartes concernées', async () => {
     rendre()
-    await onglet('Sur mon PC')
+    await onglet('IA sur mon PC')
     expect(within(carte('llamacpp')).getByText(/Même URL/)).toBeTruthy()
+    regler('Strata')
     expect(within(carte('strata')).getByText(/Même URL/)).toBeTruthy()
+    regler('Ollama')
     expect(within(carte('ollama')).queryByText(/Même URL/)).toBeNull()
   })
 
-  it('Tester au clic : résultat, modèle, durée et catalogue en datalist', async () => {
+  it('Tester au clic : résultat, modèle, durée et catalogue à cocher', async () => {
     rendre()
-    await onglet('Clés')
+    await onglet('Clés API')
     regler('OpenCode Go')
     fireEvent.click(within(carte('opencode')).getByRole('button', { name: 'Tester OpenCode Go' }))
     expect(await within(carte('opencode')).findByText(/Test : Prêt/)).toBeTruthy()
     expect(within(carte('opencode')).getByText(/Modèle : auto\/chat:free/)).toBeTruthy()
     expect(within(carte('opencode')).getByText(/Durée : 1,2 s/)).toBeTruthy()
-    expect(within(carte('opencode')).getByText(/Catalogue lu au test : 3 modèles/)).toBeTruthy()
-    const options = carte('opencode').querySelectorAll('datalist option')
-    expect([...options].map((o) => (o as HTMLOptionElement).value)).toContain('auto/reasoning:free')
+    expect(within(carte('opencode')).getByText(/Liste lue au test : 3 modèles/)).toBeTruthy()
+    const propose = within(carte('opencode')).getByRole('checkbox', { name: 'auto/reasoning:free' }) as HTMLInputElement
+    expect(propose.checked).toBe(false)
     expect(app.FournisseurTester).toHaveBeenCalledWith('opencode')
   })
 
   it('Enregistrer persiste réglages et clé saisie, puis vide le champ clé', async () => {
     const { surParametre } = rendre()
-    await onglet('Clés')
+    await onglet('Clés API')
     regler('OpenRouter')
-    fireEvent.change(within(carte('openrouter')).getByLabelText('Modèle 1 de OpenRouter'), {
+    // Décoché puis remplacé : le nouveau prend la même place.
+    fireEvent.click(within(carte('openrouter')).getByRole('checkbox', { name: FOURNISSEURS_DEFAUT.openrouter?.modeles[0] }))
+    fireEvent.change(within(carte('openrouter')).getByLabelText('Ajouter un modèle à OpenRouter'), {
       target: { value: 'modele/un' },
     })
+    fireEvent.click(within(carte('openrouter')).getByRole('button', { name: 'Ajouter' }))
     fireEvent.change(within(carte('openrouter')).getByLabelText('Clé de OpenRouter'), {
       target: { value: 'cle-factice-test' },
     })
@@ -197,10 +204,11 @@ describe('cartes fournisseurs', () => {
 
   it('« Revenir à la clé du coffre » seulement si source appli, appelle le binding', async () => {
     rendre()
-    await onglet('Clés')
+    await onglet('Clés API')
     regler('OpenCode Go')
     regler('DeepSeek')
     expect(within(carte('deepseek')).queryByRole('button', { name: 'Revenir à la clé du coffre' })).toBeNull()
+    regler('OpenCode Go')
     fireEvent.click(within(carte('opencode')).getByRole('button', { name: 'Revenir à la clé du coffre' }))
     await waitFor(() => expect(app.FournisseurCleSupprimer).toHaveBeenCalledWith('opencode'))
     expect(await within(carte('opencode')).findByText(/retour à la clé du coffre/)).toBeTruthy()
@@ -208,7 +216,7 @@ describe('cartes fournisseurs', () => {
 
   it('changement d’hôte avec clé appli : averti, rien enregistré sans ressaisie', async () => {
     const { surParametre } = rendre()
-    await onglet('Clés')
+    await onglet('Clés API')
     regler('OpenCode Go')
     fireEvent.change(within(carte('opencode')).getByLabelText('URL de OpenCode Go'), {
       target: { value: 'https://autre-hote.example/v1' },
@@ -230,12 +238,13 @@ describe('cartes fournisseurs', () => {
 
   it('actif/éteint d’une locale persisté à l’Enregistrer', async () => {
     const { surParametre } = rendre()
-    await onglet('Sur mon PC')
+    await onglet('IA sur mon PC')
     regler('Ollama')
     fireEvent.click(within(carte('ollama')).getByRole('button', { name: 'Activer Ollama' }))
-    fireEvent.change(within(carte('ollama')).getByLabelText('Modèle 1 de Ollama'), {
+    fireEvent.change(within(carte('ollama')).getByLabelText('Ajouter un modèle à Ollama'), {
       target: { value: 'llama3.2:3b' },
     })
+    fireEvent.click(within(carte('ollama')).getByRole('button', { name: 'Ajouter' }))
     fireEvent.click(within(carte('ollama')).getByRole('button', { name: 'Enregistrer Ollama' }))
     await waitFor(() => expect(surParametre).toHaveBeenCalledWith('fournisseurs', expect.anything()))
     const dict = surParametre.mock.calls.find((c) => c[0] === 'fournisseurs')?.[1] as Record<
@@ -283,17 +292,17 @@ describe('mes modèles', () => {
     expect(ecrit(surParametre).chat.nano.modeles).toEqual(['deepseek/deepseek-flash', 'openrouter/qwen/qwen4-35b-a3b'])
   })
 
-  it('« Ajouter un modèle » : case en plus, une case vide ne s’enregistre pas', async () => {
+  it('« Ajouter un modèle » : à la suite des autres, sans doublon', async () => {
     const { surParametre } = rendre()
-    await onglet('Clés')
+    await onglet('Clés API')
     regler('DeepSeek')
-    const ajouter = within(carte('deepseek')).getByRole('button', { name: 'Ajouter un modèle à DeepSeek' })
-    fireEvent.click(ajouter)
-    fireEvent.click(ajouter)
-    fireEvent.change(screen.getByLabelText('Modèle 3 de DeepSeek'), { target: { value: 'nouveau' } })
+    for (const nom of ['deuxieme', 'nouveau', 'nouveau']) {
+      fireEvent.change(screen.getByLabelText('Ajouter un modèle à DeepSeek'), { target: { value: nom } })
+      fireEvent.click(within(carte('deepseek')).getByRole('button', { name: 'Ajouter' }))
+    }
     fireEvent.click(within(carte('deepseek')).getByRole('button', { name: 'Enregistrer DeepSeek' }))
     await waitFor(() => expect(surParametre).toHaveBeenCalled())
-    expect(surParametre.mock.lastCall?.[1].deepseek.modeles).toEqual(['deepseek-chat', '', 'nouveau'])
+    expect(surParametre.mock.lastCall?.[1].deepseek.modeles).toEqual(['deepseek-chat', 'deuxieme', 'nouveau'])
   })
 })
 

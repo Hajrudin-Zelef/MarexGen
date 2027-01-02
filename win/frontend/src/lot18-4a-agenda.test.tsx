@@ -130,6 +130,7 @@ describe('agenda (lot 18-4 A)', () => {
       /Envoyer les alertes sur mon téléphone/)
     expect((actif as HTMLInputElement).checked).toBe(false)
     expect(screen.getByText(/sans internet, l'ancienne alerte/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Téléphone' }))
     fireEvent.click(screen.getByRole('button', { name: 'Tester' }))
     await waitFor(() => expect(mocks.alertesTester).toHaveBeenCalled())
   })

@@ -15,6 +15,7 @@ import {
 } from '../../actualites'
 import type { EtatActu } from '../../actualites'
 import { LogoSource } from './Actualites'
+import OngletsVolet from './OngletsVolet'
 import './actualites.css'
 
 export default function ParametresActualites() {
@@ -94,6 +95,137 @@ export default function ParametresActualites() {
         </p>
       </div>
 
+      {erreur && <p className="parametres-note" role="alert">{erreur}</p>}
+      <OngletsVolet
+        volet="actualites"
+        nom="Parties des actualités"
+        onglets={[
+          {
+            id: 'sources',
+            nom: 'Sources',
+            contenu: (
+              <>
+      {sujets.map((sujet) => {
+        const sources = etat.sources.filter((s) => s.sujet === sujet.id)
+        if (sources.length === 0) return null
+        const sousSujets = [...new Set(sources.map((s) => s.sousSujet ?? ''))]
+        return (
+          <div key={sujet.id}>
+            <h4>{sujet.nom}</h4>
+            {sousSujets.map((sous) => (
+              <div key={sous}>
+                {sous && <p className="parametres-note">{LIBELLES_SUJET[sous] ?? sous}</p>}
+                <div className="sources-grille">
+                  {sources.filter((s) => (s.sousSujet ?? '') === sous).map((source) => (
+                    <div key={source.id} className={`source-carte${source.actif ? ' allumee' : ''}`}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={source.actif}
+                          onChange={(e) =>
+                            appliquer(app.ActualitesSourceActif(source.id, e.target.checked))
+                          }
+                        />
+                        <LogoSource source={source} taille={30} />
+                        <span className="volet-ligne-texte">
+                          <span>
+                            <span className="actu-param-nom">{source.nom}</span>
+                            {source.en && <span className="actu-en">EN</span>}
+                          </span>
+                          <small>{etatSource(source, maintenant)}</small>
+                        </span>
+                      </label>
+                      {source.manuel && (
+                        <button
+                          type="button"
+                          className="actu-param-retirer"
+                          aria-label={`Retirer ${source.nom}`}
+                          onClick={() => {
+                            app
+                              .ActualitesRetirerSource(source.id)
+                              .then((r) => {
+                                setEtat(r.etat)
+                                if (r.erreur) setErreur(r.erreur)
+                              })
+                              .catch(() => undefined)
+                          }}
+                        >
+                          Retirer
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )
+      })}
+
+      <p className="parametres-note">
+        Les blogs se choisissent dans Actualités &gt; Blogs &gt; Choisir mes blogs.
+      </p>
+
+      <div className="parametres-champ">
+        <button
+          type="button"
+          onClick={() => {
+            if (!confirmationReset) {
+              setConfirmationReset(true)
+              return
+            }
+            setConfirmationReset(false)
+            appliquer(app.ActualitesReinitialiserSources())
+          }}
+          onBlur={() => setConfirmationReset(false)}
+        >
+          {confirmationReset
+            ? 'Confirmer : flux ajoutés retirés, cases recochées'
+            : "Remettre la liste d'origine"}
+        </button>
+      </div>
+              </>
+            ),
+          },
+          {
+            id: 'ajouter',
+            nom: 'Ajouter un site',
+            contenu: (
+              <>
+      <div className="parametres-champ">
+        <span className="parametres-label">Ajouter un flux</span>
+        <form className="actu-param-ajout" onSubmit={ajouter}>
+          <input
+            type="url"
+            aria-label="Adresse du flux RSS ou Atom"
+            placeholder="https://exemple.fr/feed"
+            value={adresse}
+            onChange={(e) => setAdresse(e.target.value)}
+          />
+          <select
+            aria-label="Sujet du flux"
+            value={categorie}
+            onChange={(e) => setCategorie(e.target.value)}
+          >
+            {CATEGORIES_AJOUT.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nom}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="bouton-panneau" disabled={!adresse.trim() || ajoutEnCours}>
+            {ajoutEnCours ? 'Test du flux…' : 'Tester et ajouter'}
+          </button>
+        </form>
+      </div>
+              </>
+            ),
+          },
+          {
+            id: 'lecture',
+            nom: 'Lecture et rappel',
+            contenu: (
+              <>
       <div className="parametres-champ">
         <button
           type="button"
@@ -168,119 +300,11 @@ export default function ParametresActualites() {
           </label>
         </p>
       </div>
-
-      {sujets.map((sujet) => {
-        const sources = etat.sources.filter((s) => s.sujet === sujet.id)
-        if (sources.length === 0) return null
-        let sousPrecedent = ''
-        return (
-          <div key={sujet.id} className="parametres-champ">
-            <span className="parametres-label">{sujet.nom}</span>
-            {sources.map((source) => {
-              const sous = source.sousSujet ?? ''
-              const entete = sous !== sousPrecedent ? sous : ''
-              sousPrecedent = sous
-              return (
-                <div key={source.id}>
-                  {entete && (
-                    <p className="parametres-note" style={{ marginTop: 8 }}>
-                      {LIBELLES_SUJET[entete] ?? entete}
-                    </p>
-                  )}
-                  <div className="actu-param-source">
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={source.actif}
-                        onChange={(e) =>
-                          appliquer(app.ActualitesSourceActif(source.id, e.target.checked))
-                        }
-                      />
-                      <LogoSource source={source} taille={20} />
-                      <span className="actu-param-nom">{source.nom}</span>
-                      {source.en && <span className="actu-en">EN</span>}
-                      <span className="actu-param-etat">{etatSource(source, maintenant)}</span>
-                    </label>
-                    {source.manuel && (
-                      <button
-                        type="button"
-                        className="actu-param-retirer"
-                        aria-label={`Retirer ${source.nom}`}
-                        onClick={() => {
-                          app
-                            .ActualitesRetirerSource(source.id)
-                            .then((r) => {
-                              setEtat(r.etat)
-                              if (r.erreur) setErreur(r.erreur)
-                            })
-                            .catch(() => undefined)
-                        }}
-                      >
-                        Retirer
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )
-      })}
-
-      <p className="parametres-note">
-        Les blogs se choisissent dans Actualités &gt; Blogs &gt; Choisir mes blogs.
-      </p>
-
-      <div className="parametres-champ">
-        <span className="parametres-label">Ajouter un flux</span>
-        <form className="actu-param-ajout" onSubmit={ajouter}>
-          <input
-            type="url"
-            aria-label="Adresse du flux RSS ou Atom"
-            placeholder="https://exemple.fr/feed"
-            value={adresse}
-            onChange={(e) => setAdresse(e.target.value)}
-          />
-          <select
-            aria-label="Sujet du flux"
-            value={categorie}
-            onChange={(e) => setCategorie(e.target.value)}
-          >
-            {CATEGORIES_AJOUT.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.nom}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="bouton-panneau" disabled={!adresse.trim() || ajoutEnCours}>
-            {ajoutEnCours ? 'Test du flux…' : 'Tester et ajouter'}
-          </button>
-        </form>
-        {erreur && (
-          <p className="parametres-note" role="alert">
-            {erreur}
-          </p>
-        )}
-      </div>
-
-      <div className="parametres-champ">
-        <button
-          type="button"
-          onClick={() => {
-            if (!confirmationReset) {
-              setConfirmationReset(true)
-              return
-            }
-            setConfirmationReset(false)
-            appliquer(app.ActualitesReinitialiserSources())
-          }}
-          onBlur={() => setConfirmationReset(false)}
-        >
-          {confirmationReset
-            ? 'Confirmer : flux ajoutés retirés, cases recochées'
-            : "Remettre la liste d'origine"}
-        </button>
-      </div>
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }

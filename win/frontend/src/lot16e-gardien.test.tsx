@@ -551,6 +551,7 @@ describe('lot 16E : Paramètres > Mon PC, cases du Gardien', () => {
       'Gardien : son',
       'Gardien : écran bleu ou noir',
     ]
+    fireEvent.click(await screen.findByRole('tab', { name: 'Gardien' }))
     for (const libelle of libelles) {
       const case_ = await screen.findByRole('checkbox', { name: libelle })
       expect((case_ as HTMLInputElement).checked).toBe(true)
@@ -579,6 +580,7 @@ describe('lot 16E : Paramètres > Mon PC, cases du Gardien', () => {
       ancien as unknown as typeof REGLAGES_ALERTES_DEFAUT,
     )
     render(<ParametresMonPC />)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Gardien' }))
     const case_ = await screen.findByRole('checkbox', { name: 'Gardien : Wi-Fi et réseau' })
     expect((case_ as HTMLInputElement).checked).toBe(true)
   })

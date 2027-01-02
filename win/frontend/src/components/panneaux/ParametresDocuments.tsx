@@ -1,12 +1,15 @@
-// Paramètres > Documents : société, service, responsable, logo, préfixe
+// Paramètres > Documents, un onglet par sujet (lot 19-53) : société,
+// modèles, clients, fournisseurs, prix et marges, nos sites, fichiers.
+// Société, service, responsable, logo, préfixe
 // et prochain numéro de devis, « Imprimer vierge » (lot 18-1) et
 // « Nos sites » pour les produits du devis (lot 18-2). Même style que
 // les autres pages de Paramètres. L'éditeur de modèles A4 arrive ensuite.
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { app, type ReglagesDocuments } from '../../wails'
 import type { Fichier } from '../../pieces'
 import SignatureCachet from './SignatureCachet'
 import EditeurModeles from './EditeurModeles'
+import OngletsVolet, { BarreEnregistrer } from './OngletsVolet'
 import {
   BarrePages,
   BoutonCorbeille,
@@ -54,6 +57,29 @@ const nombreOuVide = (v: string): number | '' | null => {
   return Number.isFinite(n) ? n : null
 }
 
+// Saisies pas encore enregistrées, gardées le temps que l'appli reste
+// ouverte : quitter la page puis revenir ne perd rien.
+interface Saisies {
+  societe: {
+    societe: Record<string, string>
+    service: Record<string, string>
+    responsable: Record<string, string>
+    prefixe: string
+    prefixeCmt: string
+    prefixeClm: string
+    prochain: string
+  }
+  sites: Array<Record<string, string>>
+  prix: {
+    fournisseurs: SiteFournisseur[]
+    margeGenerale: string
+    margesCategories: Array<{ categorie: string; marge_pct: string }>
+    arrondiPrix: string
+    tvaAchat: string
+  }
+}
+let gardees: Partial<Saisies> = {}
+
 export default function ParametresDocuments({ surLireDocument }: Props) {
   const [etat, setEtat] = useState<ReglagesDocuments | null>(null)
   const [societe, setSociete] = useState<Record<string, string>>({})
@@ -88,6 +114,10 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [fileeOccupe, setFileeOccupe] = useState(false)
   const [messageFilee, setMessageFilee] = useState('')
   const [modelesOuvert, setModelesOuvert] = useState(false)
+  const [onglet, setOnglet] = useState('societe')
+  const [fournisseurOuvert, setFournisseurOuvert] = useState<number | null>(null)
+  // Dernier état enregistré de chaque partie, pour dire ce qui a changé.
+  const [reference, setReference] = useState({ societe: '', sites: '', prix: '' })
   // Lot 18-2 G : liste des clients (proposés à la saisie des documents).
   const [clients, setClients] = useState<any[]>([])
   const [rechercheClients, setRechercheClients] = useState('')
@@ -111,34 +141,60 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     cleFiltre: rechercheClients,
   })
 
-  const appliquer = (r: ReglagesDocuments) => {
+  const poserSociete = (v: Saisies['societe']) => {
+    setSociete(v.societe)
+    setService(v.service)
+    setResponsable(v.responsable)
+    setPrefixe(v.prefixe)
+    setPrefixeCmt(v.prefixeCmt)
+    setPrefixeClm(v.prefixeClm)
+    setProchain(v.prochain)
+  }
+  const poserPrix = (v: Saisies['prix']) => {
+    setFournisseurs(v.fournisseurs)
+    setMargeGenerale(v.margeGenerale)
+    setMargesCategories(v.margesCategories)
+    setArrondiPrix(v.arrondiPrix)
+    setTvaAchat(v.tvaAchat)
+  }
+
+  // `garder` : la réponse vient du logo ou du thème, pas du bouton
+  // Enregistrer ; les champs en cours de saisie ne bougent pas.
+  const appliquer = (r: ReglagesDocuments, garder = false) => {
     setEtat(r)
     if (r.reglages) {
-      setSociete({ ...r.reglages.societe })
-      setService({ ...r.reglages.service })
-      setResponsable({ ...r.reglages.responsable })
-      setPrefixe(r.reglages.devis?.prefixe ?? 'DEV')
-      setPrefixeCmt(
-        r.reglages.contrat_maintenance?.prefixe ??
+      const numero = /-(\d+)$/.exec(r.prochain_numero ?? '')
+      const lu: Saisies['societe'] = {
+        societe: { ...r.reglages.societe },
+        service: { ...r.reglages.service },
+        responsable: { ...r.reglages.responsable },
+        prefixe: r.reglages.devis?.prefixe ?? 'DEV',
+        prefixeCmt:
+          r.reglages.contrat_maintenance?.prefixe ??
           (r.reglages as any).contrats?.maintenance?.prefixe ??
           'CMT',
-      )
-      setPrefixeClm(
-        r.reglages.contrat_location?.prefixe ??
+        prefixeClm:
+          r.reglages.contrat_location?.prefixe ??
           (r.reglages as any).contrats?.location?.prefixe ??
           'CLM',
-      )
-    }
-    if (r.prochain_numero) {
-      const m = /-(\d+)$/.exec(r.prochain_numero)
-      setProchain(m ? String(Number(m[1])) : '')
+        prochain: numero ? String(Number(numero[1])) : '',
+      }
+      setReference((p) => ({ ...p, societe: JSON.stringify(lu) }))
+      if (garder) setSociete((s) => ({ ...s, logo: lu.societe.logo ?? '' }))
+      else poserSociete(lu)
     }
     if (r.erreur) setMessage(r.erreur)
   }
 
+  const appliquerSites = (liste: Array<Record<string, string>>) => {
+    setSites(liste)
+    setReference((p) => ({ ...p, sites: JSON.stringify(liste) }))
+  }
+
   const appliquerFournisseurs = (r: Record<string, any>) => {
-    if (Array.isArray(r.sites)) {
-      setFournisseurs(r.sites.map((site: any) => ({
+    const reg = r.reglages ?? {}
+    const lu: Saisies['prix'] = {
+      fournisseurs: (Array.isArray(r.sites) ? r.sites : []).map((site: any) => ({
         id: site.id ?? undefined,
         nom: String(site.nom ?? ''),
         adresse: String(site.adresse ?? ''),
@@ -146,38 +202,61 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         prix: String(site.prix ?? 'inconnu'),
         devise: String(site.devise ?? 'XOF'),
         pays: String(site.pays ?? ''),
-      })))
+      })),
+      margeGenerale: typeof reg.marge_pct === 'number' ? String(reg.marge_pct) : '',
+      margesCategories:
+        (Array.isArray(reg.marges_categories) ? reg.marges_categories : [])
+          .map((m: any) => ({
+            categorie: String(m.categorie ?? ''),
+            marge_pct: typeof m.marge_pct === 'number' ? String(m.marge_pct) : '',
+          })),
+      arrondiPrix: String(reg.arrondi ?? 100),
+      tvaAchat: String(reg.tva_achat_pct ?? 18),
     }
-    const reg = r.reglages ?? {}
-    setMargeGenerale(
-      typeof reg.marge_pct === 'number' ? String(reg.marge_pct) : '',
-    )
-    setMargesCategories(
-      (Array.isArray(reg.marges_categories) ? reg.marges_categories : [])
-        .map((m: any) => ({
-          categorie: String(m.categorie ?? ''),
-          marge_pct: typeof m.marge_pct === 'number' ? String(m.marge_pct) : '',
-        })),
-    )
-    setArrondiPrix(String(reg.arrondi ?? 100))
-    setTvaAchat(String(reg.tva_achat_pct ?? 18))
+    poserPrix(lu)
+    setReference((p) => ({ ...p, prix: JSON.stringify(lu) }))
     if (Array.isArray(r.avertissements) && r.avertissements.length > 0) {
       setMessageFournisseurs(r.avertissements.join(' '))
     }
   }
 
+  const saisies: Saisies = {
+    societe: { societe, service, responsable, prefixe, prefixeCmt, prefixeClm, prochain },
+    sites,
+    prix: { fournisseurs, margeGenerale, margesCategories, arrondiPrix, tvaAchat },
+  }
+  const change = (cle: keyof Saisies) =>
+    reference[cle] !== '' && JSON.stringify(saisies[cle]) !== reference[cle]
+  const modifie = { societe: change('societe'), sites: change('sites'), prix: change('prix') }
+  const aGarder = useRef<Partial<Saisies>>({})
+  useEffect(() => {
+    aGarder.current = {
+      ...(modifie.societe ? { societe: saisies.societe } : {}),
+      ...(modifie.sites ? { sites: saisies.sites } : {}),
+      ...(modifie.prix ? { prix: saisies.prix } : {}),
+    }
+  })
+
   useEffect(() => {
     let vivant = true
+    const retrouvees = gardees
     void prixOutil('fournisseurs-lire', {}).then((r) => {
       if (!vivant) return
       if (r.erreur) setMessageFournisseurs(String(r.erreur))
-      else appliquerFournisseurs(r)
+      else {
+        appliquerFournisseurs(r)
+        if (retrouvees.prix) poserPrix(retrouvees.prix)
+      }
     }).catch(() => undefined)
     void app.DocumentsLire().then((r) => {
-      if (vivant) appliquer(r)
+      if (!vivant) return
+      appliquer(r)
+      if (r.reglages && retrouvees.societe) poserSociete(retrouvees.societe)
     })
     void app.DocumentsOutil('sites-lire', {}).then((r) => {
-      if (vivant && Array.isArray(r.sites)) setSites(r.sites)
+      if (!vivant || !Array.isArray(r.sites)) return
+      appliquerSites(r.sites)
+      if (retrouvees.sites) setSites(retrouvees.sites)
     })
     void app.DocumentsOutil('clients-lister', {}).then((r) => {
       if (vivant && Array.isArray(r.clients)) setClients(r.clients)
@@ -195,7 +274,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       .catch(() => undefined)
     return () => {
       vivant = false
+      gardees = aGarder.current
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const enregistrer = async () => {
@@ -222,7 +303,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       annee: etat.annee,
     })
     setOccupe(false)
-    appliquer(r)
+    // Refusé : rien de ce qui est saisi ne se perd.
+    if (r.erreur) setMessage(r.erreur)
+    else appliquer(r)
     if (!r.erreur) setMessage('Enregistré. Les prochains documents utiliseront ces réglages.')
   }
 
@@ -230,7 +313,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     setOccupe(true)
     const r = await app.DocumentsChoisirLogo()
     setOccupe(false)
-    if (r.reglages) appliquer(r)
+    if (r.reglages) appliquer(r, modifie.societe)
     setMessage(r.erreur ?? (r.reglages ? 'Logo enregistré.' : ''))
   }
 
@@ -238,7 +321,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     setOccupe(true)
     const r = await app.DocumentsImporterTheme()
     setOccupe(false)
-    if (r.reglages) appliquer(r)
+    if (r.reglages) appliquer(r, modifie.societe)
     setMessage(r.erreur ?? (r.reglages ? 'Thème importé.' : ''))
   }
 
@@ -270,7 +353,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     setOccupe(false)
     if (r.erreur) setMessageSites(r.erreur)
     else {
-      setSites(r.sites ?? nouveaux)
+      appliquerSites(r.sites ?? nouveaux)
       setMessageSites('Sites enregistrés. SAM cherchera les produits dessus, en lecture seule.')
     }
   }
@@ -329,6 +412,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       copie[cible] = a
       return copie
     })
+    setFournisseurOuvert((o) => (o === index ? index + sens : o === index + sens ? index : o))
   }
 
   const confirmerSuppression = async () => {
@@ -384,31 +468,115 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
     )
   }
 
-  return (
-    <section className="documents-parametres">
-      {suppression && (
-        <QuestionSuppression
-          nom={suppression.nom}
-          avertissement={
-            suppression.genre === 'client'
-              ? 'Attention : ce client ne sera plus proposé à la saisie. ' +
-                'Les documents déjà créés ne bougent pas.'
-              : 'Attention : SAM ne cherchera plus les produits sur ce site.'
-          }
-          surReponse={(oui) => {
-            if (oui) void confirmerSuppression()
-            else setSuppression(null)
-          }}
-        />
-      )}
-      <h3>Documents</h3>
+  const pageSociete = (
+    <>
       <p className="parametres-note">
-        Devis, fiche d'intervention, rapport hebdomadaire, compte rendu de
-        réunion et rapport de visite. La société, le service et le
-        responsable sont saisis une fois et servent aux 5 modèles. Un champ
-        vide disparaît du document, sans trou ni séparateur. L'éditeur de
-        modèles sur page A4 se règle avec le bouton Modèles.
+        Saisis une fois, repris dans tous tes documents. Un champ vide
+        disparaît du document, sans trou ni séparateur.
       </p>
+      <BarreEnregistrer
+        nom="Enregistrer"
+        modifie={modifie.societe}
+        occupe={occupe}
+        surEnregistrer={() => void enregistrer()}
+      >
+        <button type="button" disabled={occupe} onClick={() => void importerTheme()}>
+          Importer un thème…
+        </button>
+      </BarreEnregistrer>
+      <h4>Société</h4>
+      {CHAMPS_SOCIETE.map(([cle, libelle]) =>
+        champ(libelle, societe[cle] ?? '', (v) =>
+          setSociete((s) => ({ ...s, [cle]: v })),
+        ),
+      )}
+      <div className="parametres-champ">
+        <span className="parametres-label">Logo</span>
+        <p className="parametres-note">
+          {societe.logo
+            ? 'Un logo est enregistré et paraît sur les documents.'
+            : 'Aucun logo : « VOTRE LOGO » est affiché à la place.'}{' '}
+          PNG ou JPEG, 2 Mo et 4000 px au plus.
+        </p>
+        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void choisirLogo()}>
+          Choisir le logo…
+        </button>
+      </div>
+
+      <h4>Service</h4>
+      {champ('Nom du service (en gras dans l’en-tête)', service.nom ?? '', (v) =>
+        setService((s) => ({ ...s, nom: v })),
+      )}
+      {champ('E-mail du service (en-tête)', service.email ?? '', (v) =>
+        setService((s) => ({ ...s, email: v })),
+      )}
+
+      <h4>Responsable</h4>
+      {champ('Nom du responsable', responsable.nom ?? '', (v) =>
+        setResponsable((s) => ({ ...s, nom: v })),
+      )}
+      {champ('Fonction du responsable', responsable.fonction ?? '', (v) =>
+        setResponsable((s) => ({ ...s, fonction: v })),
+      )}
+      {champ('E-mail du responsable (près de sa signature)', responsable.email ?? '', (v) =>
+        setResponsable((s) => ({ ...s, email: v })),
+      )}
+
+      <h4>Numéro de devis</h4>
+      <p className="parametres-note">
+        Prochain numéro{etat.annee ? ` pour ${etat.annee}` : ''} :{' '}
+        <strong>{etat.prochain_numero ?? '—'}</strong>. Le compteur repart à
+        001 chaque année ; un numéro déjà utilisé n'est jamais redonné.
+      </p>
+      {champ('Préfixe du devis (6 lettres au plus)', prefixe, setPrefixe)}
+      {champ(
+        'Préfixe du contrat de maintenance (6 lettres au plus)',
+        prefixeCmt,
+        setPrefixeCmt,
+      )}
+      {champ(
+        'Préfixe du contrat de location (6 lettres au plus)',
+        prefixeClm,
+        setPrefixeClm,
+      )}
+      <p className="parametres-note">
+        Exemples : {prefixeCmt || 'CMT'}2027-001 pour un contrat de
+        maintenance, {prefixeClm || 'CLM'}2027-001 pour un contrat de
+        location. Un numéro supprimé n’est jamais réutilisé.
+      </p>
+      <div className="parametres-champ">
+        <label className="parametres-label">
+          Prochain compteur (pour reprendre une numérotation)
+        </label>
+        <input
+          type="number"
+          min={1}
+          value={prochain}
+          onChange={(e) => setProchain(e.target.value)}
+        />
+      </div>
+
+      <h4>Signature et cachet</h4>
+      <p className="parametres-note">
+        Ta signature et le cachet, posés seulement si tu coches la case
+        avant de générer un document. La même page est dans Documents.
+      </p>
+      <div className="parametres-champ">
+        <button
+          type="button"
+          className="parametres-bascule"
+          aria-expanded={signatureOuverte}
+          onClick={() => setSignatureOuverte((o) => !o)}
+        >
+          {signatureOuverte ? 'Fermer Signature et cachet' : 'Ouvrir Signature et cachet'}
+        </button>
+      </div>
+      {signatureOuverte && <SignatureCachet />}
+    </>
+  )
+
+  const pageModeles = (
+    <>
       <div className="parametres-champ">
         <span className="parametres-label">Modèles de documents</span>
         <p className="parametres-note">
@@ -420,12 +588,525 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
           Modèles
         </button>
       </div>
-      {(etat.avertissements ?? []).map((a) => (
-        <p className="parametres-note" role="alert" key={a}>
-          {a}
-        </p>
-      ))}
+      <h4>Modèle vierge</h4>
+      <p className="parametres-note">
+        Le modèle en Word et PDF, sans donnée d'exemple, avec logo et société
+        et des lignes vides à remplir à la main.
+      </p>
+      <div className="parametres-champ documents-vierge">
+        <select
+          aria-label="Type de document vierge"
+          value={typeVierge}
+          onChange={(e) => setTypeVierge(e.target.value)}
+        >
+          {(etat.types ?? []).map((t) => (
+            <option key={t.type} value={t.type}>
+              {t.nom}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void imprimerVierge()}>
+          Imprimer vierge
+        </button>
+      </div>
+    </>
+  )
 
+  const pageClients = (
+    <>
+      <p className="parametres-note">
+        Les clients proposés à la saisie d'un document (nom, contact,
+        téléphone, adresse repris tout seuls). Ils sont ajoutés quand un
+        document est créé.
+      </p>
+      <div className="documents-filtres">
+        <input
+          type="search"
+          aria-label="Rechercher un client"
+          placeholder="Rechercher…"
+          value={rechercheClients}
+          onChange={(e) => setRechercheClients(e.target.value)}
+        />
+        <ChoixAffichage
+          affichage={etatClients.affichage}
+          surChoix={etatClients.setAffichage}
+          etat={etatClients}
+          libelle="Affichage des clients"
+        />
+      </div>
+      {etatClients.total === 0 ? (
+        <p className="parametres-note">
+          {rechercheClients
+            ? 'Aucun client pour cette recherche.'
+            : 'Aucun client pour le moment.'}
+        </p>
+      ) : etatClients.affichage === 'detail' ? (
+        <div className="liste-detail-zone">
+          <table className="liste-detail">
+            <thead>
+              <tr>
+                <th>Nom</th>
+                <th>Contact</th>
+                <th>Téléphone</th>
+                <th>Adresse</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {etatClients.affiches.map((c) => (
+                <tr key={c.id ?? c.nom}>
+                  <td>{c.nom}</td>
+                  <td>{c.contact || '—'}</td>
+                  <td>{c.telephone || '—'}</td>
+                  <td>{c.adresse || '—'}</td>
+                  <td className="liste-detail-actions">
+                    <BoutonCorbeille
+                      nom={c.nom}
+                      onClick={() =>
+                        setSuppression({ genre: 'client', nom: c.nom, client: c })
+                      }
+                    />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul className="documents-cartes">
+          {etatClients.affiches.map((c) => (
+            <li key={c.id ?? c.nom} className="documents-carte">
+              <span className="documents-carte-titre">
+                {c.nom}
+                <small>
+                  {c.contact ? ` · ${c.contact}` : ''}
+                  {c.telephone ? ` · ${c.telephone}` : ''}
+                </small>
+              </span>
+              <BoutonCorbeille
+                nom={c.nom}
+                onClick={() =>
+                  setSuppression({ genre: 'client', nom: c.nom, client: c })
+                }
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      <BarrePages etat={etatClients} libelle="Pages des clients" />
+    </>
+  )
+
+  const pageFournisseurs = (
+    <>
+      <p className="parametres-note">
+        Les sites où tu achètes, pour chercher leurs prix dans
+        Documents &gt; Prix, en lecture seule : aucun panier, aucune
+        commande, aucune connexion. 20 sites au plus, dans ton ordre.
+        L’adresse de recherche est facultative : mets {'{mots}'} là où
+        les mots cherchés doivent aller.
+      </p>
+      <BarreEnregistrer
+        nom="Enregistrer les fournisseurs"
+        modifie={modifie.prix}
+        occupe={fournisseursOccupe}
+        surEnregistrer={() => void enregistrerFournisseurs()}
+      >
+        <button
+          type="button"
+          disabled={fournisseurs.length >= 20}
+          onClick={() => {
+            setFournisseurOuvert(fournisseurs.length)
+            setFournisseurs((liste) => [
+              ...liste,
+              {
+                nom: '', adresse: '', recherche: '',
+                prix: 'inconnu', devise: 'XOF', pays: '',
+              },
+            ])
+          }}
+        >
+          Ajouter un fournisseur
+        </button>
+      </BarreEnregistrer>
+      {fournisseurs.length === 0 && (
+        <p className="parametres-note">
+          Aucun fournisseur pour le moment. Clique sur « Ajouter un fournisseur ».
+        </p>
+      )}
+      {fournisseurs.length >= 20 && (
+        <p className="parametres-note">20 fournisseurs au plus.</p>
+      )}
+      {fournisseurs.map((site, i) => (
+        <div className="documents-site prix-site" key={site.id ?? i}>
+          <div className="volet-ligne">
+            <span className="volet-pastille" aria-hidden="true">
+              {(site.nom || site.adresse.replace(/^https?:\/\/(www\.)?/, '') || '?').charAt(0).toUpperCase()}
+            </span>
+            <span className="volet-ligne-texte">
+              <strong>{site.nom || 'Nouveau fournisseur'}</strong>
+              <small>
+                {[
+                  site.adresse || 'Adresse à remplir',
+                  site.devise,
+                  site.prix === 'inconnu' ? 'HT ou TTC à préciser' : site.prix.toUpperCase(),
+                ].filter(Boolean).join(' · ')}
+              </small>
+            </span>
+            <button
+              type="button"
+              className="parametres-bascule"
+              aria-expanded={fournisseurOuvert === i}
+              aria-label={`${fournisseurOuvert === i ? 'Fermer' : 'Modifier'} ${site.nom || 'ce fournisseur'}`}
+              onClick={() => setFournisseurOuvert((o) => (o === i ? null : i))}
+            >
+              {fournisseurOuvert === i ? 'Fermer' : 'Modifier'}
+            </button>
+          </div>
+          {fournisseurOuvert === i && (
+          <>
+          <div className="parametres-champ">
+            <label className="parametres-label">Nom du fournisseur</label>
+            <input
+              type="text"
+              value={site.nom}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, nom: e.target.value } : f)),
+                )
+              }
+            />
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label">Adresse du site</label>
+            <input
+              type="text"
+              placeholder="https://…"
+              value={site.adresse}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, adresse: e.target.value } : f)),
+                )
+              }
+            />
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label">
+              Adresse de recherche (facultatif, avec {'{mots}'})
+            </label>
+            <input
+              type="text"
+              placeholder="https://…/recherche?q={mots}"
+              value={site.recherche}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, recherche: e.target.value } : f)),
+                )
+              }
+            />
+          </div>
+          <div className="documents-site-choix">
+            <label className="parametres-label">
+              Prix affichés{' '}
+              <select
+                aria-label="Prix fournisseur HT ou TTC"
+                value={site.prix}
+                onChange={(e) =>
+                  setFournisseurs((liste) =>
+                    liste.map((f, j) => (j === i ? { ...f, prix: e.target.value } : f)),
+                  )
+                }
+              >
+                <option value="ht">HT</option>
+                <option value="ttc">TTC</option>
+                <option value="inconnu">Je ne sais pas</option>
+              </select>
+            </label>
+            <label className="parametres-label">
+              Devise{' '}
+              <input
+                type="text"
+                aria-label="Devise du fournisseur"
+                list="prix-devises"
+                maxLength={8}
+                value={site.devise}
+                onChange={(e) =>
+                  setFournisseurs((liste) =>
+                    liste.map((f, j) => (j === i ? { ...f, devise: e.target.value } : f)),
+                  )
+                }
+              />
+            </label>
+            <label className="parametres-label">
+              Pays{' '}
+              <input
+                type="text"
+                aria-label="Pays du fournisseur"
+                value={site.pays}
+                onChange={(e) =>
+                  setFournisseurs((liste) =>
+                    liste.map((f, j) => (j === i ? { ...f, pays: e.target.value } : f)),
+                  )
+                }
+              />
+            </label>
+          </div>
+          <div className="documents-site-choix prix-site-actions">
+            <button
+              type="button"
+              className="parametres-bascule"
+              aria-label={`Monter ${site.nom || 'ce fournisseur'}`}
+              disabled={i === 0}
+              onClick={() => deplacerFournisseur(i, -1)}
+            >
+              Monter
+            </button>
+            <button
+              type="button"
+              className="parametres-bascule"
+              aria-label={`Descendre ${site.nom || 'ce fournisseur'}`}
+              disabled={i === fournisseurs.length - 1}
+              onClick={() => deplacerFournisseur(i, 1)}
+            >
+              Descendre
+            </button>
+            <button
+              type="button"
+              className="parametres-bascule"
+              onClick={() => {
+                setFournisseurs((liste) => liste.filter((_, j) => j !== i))
+                setFournisseurOuvert(null)
+              }}
+            >
+              Retirer
+            </button>
+          </div>
+          </>
+          )}
+        </div>
+      ))}
+      <datalist id="prix-devises">
+        <option value="XOF" />
+        <option value="EUR" />
+        <option value="USD" />
+      </datalist>
+    </>
+  )
+
+  const pagePrix = (
+    <>
+      <p className="parametres-note">
+        Ce que SAM applique pour passer d’un prix d’achat à un prix de vente.
+      </p>
+      <BarreEnregistrer
+        nom="Enregistrer les prix et marges"
+        modifie={modifie.prix}
+        occupe={fournisseursOccupe}
+        surEnregistrer={() => void enregistrerFournisseurs()}
+      />
+      <div className="prix-reglages">
+        <div className="parametres-champ">
+          <label className="parametres-label">
+            Marge générale % (vide = à choisir à chaque prix)
+          </label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={margeGenerale}
+            onChange={(e) => setMargeGenerale(e.target.value)}
+          />
+        </div>
+        <div className="parametres-champ">
+          <label className="parametres-label">Arrondi du prix de vente (FCFA)</label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={arrondiPrix}
+            onChange={(e) => setArrondiPrix(e.target.value)}
+          />
+        </div>
+        <div className="parametres-champ">
+          <label className="parametres-label">TVA achat %</label>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={tvaAchat}
+            onChange={(e) => setTvaAchat(e.target.value)}
+          />
+        </div>
+      </div>
+      <p className="parametres-note">
+        Marge par catégorie (facultatif) : elle remplace la marge
+        générale pour les produits de cette catégorie.
+      </p>
+      {margesCategories.map((m, i) => (
+        <div className="documents-site-choix prix-categorie" key={i}>
+          <label className="parametres-label">
+            Catégorie{' '}
+            <input
+              type="text"
+              aria-label="Catégorie de marge"
+              value={m.categorie}
+              onChange={(e) =>
+                setMargesCategories((liste) =>
+                  liste.map((c, j) =>
+                    j === i ? { ...c, categorie: e.target.value } : c),
+                )
+              }
+            />
+          </label>
+          <label className="parametres-label">
+            Marge %{' '}
+            <input
+              type="text"
+              inputMode="decimal"
+              aria-label="Marge de la catégorie"
+              value={m.marge_pct}
+              onChange={(e) =>
+                setMargesCategories((liste) =>
+                  liste.map((c, j) =>
+                    j === i ? { ...c, marge_pct: e.target.value } : c),
+                )
+              }
+            />
+          </label>
+          <button
+            type="button"
+            className="parametres-bascule"
+            onClick={() =>
+              setMargesCategories((liste) => liste.filter((_, j) => j !== i))
+            }
+          >
+            Retirer
+          </button>
+        </div>
+      ))}
+      <div className="parametres-champ documents-site-actions">
+        <button
+          type="button"
+          className="parametres-bascule"
+          onClick={() =>
+            setMargesCategories((liste) => [
+              ...liste, { categorie: '', marge_pct: '' },
+            ])
+          }
+        >
+          Ajouter une catégorie
+        </button>
+      </div>
+    </>
+  )
+
+  const pageSites = (
+    <>
+      <p className="parametres-note">
+        Les sites de la société où SAM cherche les produits du devis
+        (« ajoute 3 … au devis »), en lecture seule : aucun panier, aucune
+        commande, aucune connexion. Indique si les prix affichés sont HT
+        ou TTC ; en cas de doute, laisse « Je ne sais pas » et SAM te le
+        demandera avant d'ajouter la ligne.
+      </p>
+      <BarreEnregistrer
+        nom="Enregistrer les sites"
+        modifie={modifie.sites}
+        occupe={occupe}
+        surEnregistrer={() => void enregistrerSites(sites)}
+      >
+        <button
+          type="button"
+          disabled={occupe}
+          onClick={() =>
+            setSites((liste) => [
+              ...liste,
+              { adresse: '', nom: '', usage: 'e-commerce', prix: 'inconnu' },
+            ])
+          }
+        >
+          Ajouter un site
+        </button>
+      </BarreEnregistrer>
+      {sites.map((site, i) => (
+        <div className="documents-site" key={site.id ?? i}>
+          <div className="parametres-champ">
+            <label className="parametres-label">Adresse du site</label>
+            <input
+              type="text"
+              placeholder="https://…"
+              value={site.adresse ?? ''}
+              onChange={(e) =>
+                setSites((liste) =>
+                  liste.map((s, j) => (j === i ? { ...s, adresse: e.target.value } : s)),
+                )
+              }
+            />
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label">Nom du site</label>
+            <input
+              type="text"
+              value={site.nom ?? ''}
+              onChange={(e) =>
+                setSites((liste) =>
+                  liste.map((s, j) => (j === i ? { ...s, nom: e.target.value } : s)),
+                )
+              }
+            />
+          </div>
+          <div className="documents-site-choix">
+            <label className="parametres-label">
+              Usage{' '}
+              <select
+                aria-label="Usage du site"
+                value={site.usage ?? 'e-commerce'}
+                onChange={(e) =>
+                  setSites((liste) =>
+                    liste.map((s, j) => (j === i ? { ...s, usage: e.target.value } : s)),
+                  )
+                }
+              >
+                <option value="vitrine">Vitrine</option>
+                <option value="e-commerce">E-commerce</option>
+                <option value="B2B">B2B</option>
+              </select>
+            </label>
+            <label className="parametres-label">
+              Prix affichés{' '}
+              <select
+                aria-label="Prix HT ou TTC"
+                value={site.prix ?? 'inconnu'}
+                onChange={(e) =>
+                  setSites((liste) =>
+                    liste.map((s, j) => (j === i ? { ...s, prix: e.target.value } : s)),
+                  )
+                }
+              >
+                <option value="ht">HT</option>
+                <option value="ttc">TTC</option>
+                <option value="inconnu">Je ne sais pas</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="parametres-bascule"
+              disabled={occupe}
+              onClick={() =>
+                setSuppression({
+                  genre: 'site',
+                  nom: site.nom || site.adresse || 'ce site',
+                  indexSite: i,
+                })
+              }
+            >
+              Retirer
+            </button>
+          </div>
+        </div>
+      ))}
+    </>
+  )
+
+  const pageFichiers = (
+    <>
       <h4>Microsoft Office</h4>
       <div className="parametres-champ">
         <p className="parametres-note" role="status">
@@ -536,585 +1217,64 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
           <p className="parametres-note" role="status">{messageFilee}</p>
         )}
       </div>
+    </>
+  )
 
-      <h4>Société</h4>
-      {CHAMPS_SOCIETE.map(([cle, libelle]) =>
-        champ(libelle, societe[cle] ?? '', (v) =>
-          setSociete((s) => ({ ...s, [cle]: v })),
-        ),
-      )}
-      <div className="parametres-champ">
-        <span className="parametres-label">Logo</span>
-        <p className="parametres-note">
-          {societe.logo
-            ? 'Un logo est enregistré et paraît sur les documents.'
-            : 'Aucun logo : « VOTRE LOGO » est affiché à la place.'}{' '}
-          PNG ou JPEG, 2 Mo et 4000 px au plus.
-        </p>
-        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void choisirLogo()}>
-          Choisir le logo…
-        </button>
-      </div>
+  // Un seul message, celui de l'onglet ouvert.
+  const messageOnglet =
+    onglet === 'fournisseurs' || onglet === 'prix' ? messageFournisseurs
+      : onglet === 'sites' ? messageSites
+        : message
 
-      <h4>Service</h4>
-      {champ('Nom du service (en gras dans l’en-tête)', service.nom ?? '', (v) =>
-        setService((s) => ({ ...s, nom: v })),
-      )}
-      {champ('E-mail du service (en-tête)', service.email ?? '', (v) =>
-        setService((s) => ({ ...s, email: v })),
-      )}
-
-      <h4>Responsable</h4>
-      {champ('Nom du responsable', responsable.nom ?? '', (v) =>
-        setResponsable((s) => ({ ...s, nom: v })),
-      )}
-      {champ('Fonction du responsable', responsable.fonction ?? '', (v) =>
-        setResponsable((s) => ({ ...s, fonction: v })),
-      )}
-      {champ('E-mail du responsable (près de sa signature)', responsable.email ?? '', (v) =>
-        setResponsable((s) => ({ ...s, email: v })),
-      )}
-
-      <h4>Numéro de devis</h4>
-      <p className="parametres-note">
-        Prochain numéro{etat.annee ? ` pour ${etat.annee}` : ''} :{' '}
-        <strong>{etat.prochain_numero ?? '—'}</strong>. Le compteur repart à
-        001 chaque année ; un numéro déjà utilisé n'est jamais redonné.
-      </p>
-      {champ('Préfixe du devis (6 lettres au plus)', prefixe, setPrefixe)}
-      {champ(
-        'Préfixe du contrat de maintenance (6 lettres au plus)',
-        prefixeCmt,
-        setPrefixeCmt,
-      )}
-      {champ(
-        'Préfixe du contrat de location (6 lettres au plus)',
-        prefixeClm,
-        setPrefixeClm,
-      )}
-      <p className="parametres-note">
-        Exemples : {prefixeCmt || 'CMT'}2027-001 pour un contrat de
-        maintenance, {prefixeClm || 'CLM'}2027-001 pour un contrat de
-        location. Un numéro supprimé n’est jamais réutilisé.
-      </p>
-      <div className="parametres-champ">
-        <label className="parametres-label">
-          Prochain compteur (pour reprendre une numérotation)
-        </label>
-        <input
-          type="number"
-          min={1}
-          value={prochain}
-          onChange={(e) => setProchain(e.target.value)}
-        />
-      </div>
-
-      <div className="parametres-champ">
-        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void enregistrer()}>
-          Enregistrer
-        </button>
-        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void importerTheme()}>
-          Importer un thème…
-        </button>
-      </div>
-
-      <h4>Signature et cachet</h4>
-      <p className="parametres-note">
-        Ta signature et le cachet, posés seulement si tu coches la case
-        avant de générer un document. La même page est dans Documents.
-      </p>
-      <div className="parametres-champ">
-        <button
-          type="button"
-          className="parametres-bascule"
-          aria-expanded={signatureOuverte}
-          onClick={() => setSignatureOuverte((o) => !o)}
-        >
-          {signatureOuverte ? 'Fermer Signature et cachet' : 'Ouvrir Signature et cachet'}
-        </button>
-      </div>
-      {signatureOuverte && <SignatureCachet />}
-
-      <h4>Nos sites</h4>
-      <p className="parametres-note">
-        Les sites de la société où SAM cherche les produits du devis
-        (« ajoute 3 … au devis »), en lecture seule : aucun panier, aucune
-        commande, aucune connexion. Indique si les prix affichés sont HT
-        ou TTC ; en cas de doute, laisse « Je ne sais pas » et SAM te le
-        demandera avant d'ajouter la ligne.
-      </p>
-      {sites.map((site, i) => (
-        <div className="documents-site" key={site.id ?? i}>
-          <div className="parametres-champ">
-            <label className="parametres-label">Adresse du site</label>
-            <input
-              type="text"
-              placeholder="https://…"
-              value={site.adresse ?? ''}
-              onChange={(e) =>
-                setSites((liste) =>
-                  liste.map((s, j) => (j === i ? { ...s, adresse: e.target.value } : s)),
-                )
-              }
-            />
-          </div>
-          <div className="parametres-champ">
-            <label className="parametres-label">Nom du site</label>
-            <input
-              type="text"
-              value={site.nom ?? ''}
-              onChange={(e) =>
-                setSites((liste) =>
-                  liste.map((s, j) => (j === i ? { ...s, nom: e.target.value } : s)),
-                )
-              }
-            />
-          </div>
-          <div className="documents-site-choix">
-            <label className="parametres-label">
-              Usage{' '}
-              <select
-                aria-label="Usage du site"
-                value={site.usage ?? 'e-commerce'}
-                onChange={(e) =>
-                  setSites((liste) =>
-                    liste.map((s, j) => (j === i ? { ...s, usage: e.target.value } : s)),
-                  )
-                }
-              >
-                <option value="vitrine">Vitrine</option>
-                <option value="e-commerce">E-commerce</option>
-                <option value="B2B">B2B</option>
-              </select>
-            </label>
-            <label className="parametres-label">
-              Prix affichés{' '}
-              <select
-                aria-label="Prix HT ou TTC"
-                value={site.prix ?? 'inconnu'}
-                onChange={(e) =>
-                  setSites((liste) =>
-                    liste.map((s, j) => (j === i ? { ...s, prix: e.target.value } : s)),
-                  )
-                }
-              >
-                <option value="ht">HT</option>
-                <option value="ttc">TTC</option>
-                <option value="inconnu">Je ne sais pas</option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className="parametres-bascule"
-              disabled={occupe}
-              onClick={() =>
-                setSuppression({
-                  genre: 'site',
-                  nom: site.nom || site.adresse || 'ce site',
-                  indexSite: i,
-                })
-              }
-            >
-              Retirer
-            </button>
-          </div>
-        </div>
-      ))}
-      <div className="parametres-champ documents-site-actions">
-        <button
-          type="button"
-          className="parametres-bascule"
-          disabled={occupe}
-          onClick={() =>
-            setSites((liste) => [
-              ...liste,
-              { adresse: '', nom: '', usage: 'e-commerce', prix: 'inconnu' },
-            ])
+  return (
+    <section className="documents-parametres">
+      {suppression && (
+        <QuestionSuppression
+          nom={suppression.nom}
+          avertissement={
+            suppression.genre === 'client'
+              ? 'Attention : ce client ne sera plus proposé à la saisie. ' +
+                'Les documents déjà créés ne bougent pas.'
+              : 'Attention : SAM ne cherchera plus les produits sur ce site.'
           }
-        >
-          Ajouter un site
-        </button>
-        <button
-          type="button"
-          className="parametres-bascule"
-          disabled={occupe}
-          onClick={() => void enregistrerSites(sites)}
-        >
-          Enregistrer les sites
-        </button>
-      </div>
-      {messageSites && (
-        <p className="parametres-note" role="status">
-          {messageSites}
-        </p>
-      )}
-
-      <h4>Fournisseurs</h4>
-      <p className="parametres-note">
-        Les sites où tu achètes, pour chercher leurs prix dans
-        Documents &gt; Prix, en lecture seule : aucun panier, aucune
-        commande, aucune connexion. 20 sites au plus, dans ton ordre.
-        L’adresse de recherche est facultative : mets {'{mots}'} là où
-        les mots cherchés doivent aller.
-      </p>
-      {fournisseurs.map((site, i) => (
-        <div className="documents-site prix-site" key={site.id ?? i}>
-          <div className="parametres-champ">
-            <label className="parametres-label">Nom du fournisseur</label>
-            <input
-              type="text"
-              value={site.nom}
-              onChange={(e) =>
-                setFournisseurs((liste) =>
-                  liste.map((f, j) => (j === i ? { ...f, nom: e.target.value } : f)),
-                )
-              }
-            />
-          </div>
-          <div className="parametres-champ">
-            <label className="parametres-label">Adresse du site</label>
-            <input
-              type="text"
-              placeholder="https://…"
-              value={site.adresse}
-              onChange={(e) =>
-                setFournisseurs((liste) =>
-                  liste.map((f, j) => (j === i ? { ...f, adresse: e.target.value } : f)),
-                )
-              }
-            />
-          </div>
-          <div className="parametres-champ">
-            <label className="parametres-label">
-              Adresse de recherche (facultatif, avec {'{mots}'})
-            </label>
-            <input
-              type="text"
-              placeholder="https://…/recherche?q={mots}"
-              value={site.recherche}
-              onChange={(e) =>
-                setFournisseurs((liste) =>
-                  liste.map((f, j) => (j === i ? { ...f, recherche: e.target.value } : f)),
-                )
-              }
-            />
-          </div>
-          <div className="documents-site-choix">
-            <label className="parametres-label">
-              Prix affichés{' '}
-              <select
-                aria-label="Prix fournisseur HT ou TTC"
-                value={site.prix}
-                onChange={(e) =>
-                  setFournisseurs((liste) =>
-                    liste.map((f, j) => (j === i ? { ...f, prix: e.target.value } : f)),
-                  )
-                }
-              >
-                <option value="ht">HT</option>
-                <option value="ttc">TTC</option>
-                <option value="inconnu">Je ne sais pas</option>
-              </select>
-            </label>
-            <label className="parametres-label">
-              Devise{' '}
-              <input
-                type="text"
-                aria-label="Devise du fournisseur"
-                list="prix-devises"
-                maxLength={8}
-                value={site.devise}
-                onChange={(e) =>
-                  setFournisseurs((liste) =>
-                    liste.map((f, j) => (j === i ? { ...f, devise: e.target.value } : f)),
-                  )
-                }
-              />
-            </label>
-            <label className="parametres-label">
-              Pays{' '}
-              <input
-                type="text"
-                aria-label="Pays du fournisseur"
-                value={site.pays}
-                onChange={(e) =>
-                  setFournisseurs((liste) =>
-                    liste.map((f, j) => (j === i ? { ...f, pays: e.target.value } : f)),
-                  )
-                }
-              />
-            </label>
-          </div>
-          <div className="documents-site-choix prix-site-actions">
-            <button
-              type="button"
-              className="parametres-bascule"
-              aria-label={`Monter ${site.nom || 'ce fournisseur'}`}
-              disabled={i === 0}
-              onClick={() => deplacerFournisseur(i, -1)}
-            >
-              Monter
-            </button>
-            <button
-              type="button"
-              className="parametres-bascule"
-              aria-label={`Descendre ${site.nom || 'ce fournisseur'}`}
-              disabled={i === fournisseurs.length - 1}
-              onClick={() => deplacerFournisseur(i, 1)}
-            >
-              Descendre
-            </button>
-            <button
-              type="button"
-              className="parametres-bascule"
-              onClick={() =>
-                setFournisseurs((liste) => liste.filter((_, j) => j !== i))
-              }
-            >
-              Retirer
-            </button>
-          </div>
-        </div>
-      ))}
-      <datalist id="prix-devises">
-        <option value="XOF" />
-        <option value="EUR" />
-        <option value="USD" />
-      </datalist>
-      <div className="parametres-champ documents-site-actions">
-        <button
-          type="button"
-          className="parametres-bascule"
-          disabled={fournisseurs.length >= 20}
-          onClick={() =>
-            setFournisseurs((liste) => [
-              ...liste,
-              {
-                nom: '', adresse: '', recherche: '',
-                prix: 'inconnu', devise: 'XOF', pays: '',
-              },
-            ])
-          }
-        >
-          Ajouter un fournisseur
-        </button>
-        {fournisseurs.length >= 20 && (
-          <span className="parametres-note">20 fournisseurs au plus.</span>
-        )}
-      </div>
-
-      <div className="prix-reglages">
-        <div className="parametres-champ">
-          <label className="parametres-label">
-            Marge générale % (vide = à choisir à chaque prix)
-          </label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={margeGenerale}
-            onChange={(e) => setMargeGenerale(e.target.value)}
-          />
-        </div>
-        <div className="parametres-champ">
-          <label className="parametres-label">Arrondi du prix de vente (FCFA)</label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={arrondiPrix}
-            onChange={(e) => setArrondiPrix(e.target.value)}
-          />
-        </div>
-        <div className="parametres-champ">
-          <label className="parametres-label">TVA achat %</label>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={tvaAchat}
-            onChange={(e) => setTvaAchat(e.target.value)}
-          />
-        </div>
-      </div>
-      <p className="parametres-note">
-        Marge par catégorie (facultatif) : elle remplace la marge
-        générale pour les produits de cette catégorie.
-      </p>
-      {margesCategories.map((m, i) => (
-        <div className="documents-site-choix prix-categorie" key={i}>
-          <label className="parametres-label">
-            Catégorie{' '}
-            <input
-              type="text"
-              aria-label="Catégorie de marge"
-              value={m.categorie}
-              onChange={(e) =>
-                setMargesCategories((liste) =>
-                  liste.map((c, j) =>
-                    j === i ? { ...c, categorie: e.target.value } : c),
-                )
-              }
-            />
-          </label>
-          <label className="parametres-label">
-            Marge %{' '}
-            <input
-              type="text"
-              inputMode="decimal"
-              aria-label="Marge de la catégorie"
-              value={m.marge_pct}
-              onChange={(e) =>
-                setMargesCategories((liste) =>
-                  liste.map((c, j) =>
-                    j === i ? { ...c, marge_pct: e.target.value } : c),
-                )
-              }
-            />
-          </label>
-          <button
-            type="button"
-            className="parametres-bascule"
-            onClick={() =>
-              setMargesCategories((liste) => liste.filter((_, j) => j !== i))
-            }
-          >
-            Retirer
-          </button>
-        </div>
-      ))}
-      <div className="parametres-champ documents-site-actions">
-        <button
-          type="button"
-          className="parametres-bascule"
-          onClick={() =>
-            setMargesCategories((liste) => [
-              ...liste, { categorie: '', marge_pct: '' },
-            ])
-          }
-        >
-          Ajouter une catégorie
-        </button>
-        <button
-          type="button"
-          className="parametres-bascule"
-          disabled={fournisseursOccupe}
-          onClick={() => void enregistrerFournisseurs()}
-        >
-          Enregistrer les fournisseurs
-        </button>
-      </div>
-      {messageFournisseurs && (
-        <p className="parametres-note" role="status">
-          {messageFournisseurs}
-        </p>
-      )}
-
-      <h4>Clients</h4>
-      <p className="parametres-note">
-        Les clients proposés à la saisie d'un document (nom, contact,
-        téléphone, adresse repris tout seuls). Ils sont ajoutés quand un
-        document est créé.
-      </p>
-      <div className="documents-filtres">
-        <input
-          type="search"
-          aria-label="Rechercher un client"
-          placeholder="Rechercher…"
-          value={rechercheClients}
-          onChange={(e) => setRechercheClients(e.target.value)}
+          surReponse={(oui) => {
+            if (oui) void confirmerSuppression()
+            else setSuppression(null)
+          }}
         />
-        <ChoixAffichage
-          affichage={etatClients.affichage}
-          surChoix={etatClients.setAffichage}
-          etat={etatClients}
-          libelle="Affichage des clients"
-        />
-      </div>
-      {etatClients.total === 0 ? (
-        <p className="parametres-note">
-          {rechercheClients
-            ? 'Aucun client pour cette recherche.'
-            : 'Aucun client pour le moment.'}
-        </p>
-      ) : etatClients.affichage === 'detail' ? (
-        <div className="liste-detail-zone">
-          <table className="liste-detail">
-            <thead>
-              <tr>
-                <th>Nom</th>
-                <th>Contact</th>
-                <th>Téléphone</th>
-                <th>Adresse</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {etatClients.affiches.map((c) => (
-                <tr key={c.id ?? c.nom}>
-                  <td>{c.nom}</td>
-                  <td>{c.contact || '—'}</td>
-                  <td>{c.telephone || '—'}</td>
-                  <td>{c.adresse || '—'}</td>
-                  <td className="liste-detail-actions">
-                    <BoutonCorbeille
-                      nom={c.nom}
-                      onClick={() =>
-                        setSuppression({ genre: 'client', nom: c.nom, client: c })
-                      }
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <ul className="documents-cartes">
-          {etatClients.affiches.map((c) => (
-            <li key={c.id ?? c.nom} className="documents-carte">
-              <span className="documents-carte-titre">
-                {c.nom}
-                <small>
-                  {c.contact ? ` · ${c.contact}` : ''}
-                  {c.telephone ? ` · ${c.telephone}` : ''}
-                </small>
-              </span>
-              <BoutonCorbeille
-                nom={c.nom}
-                onClick={() =>
-                  setSuppression({ genre: 'client', nom: c.nom, client: c })
-                }
-              />
-            </li>
-          ))}
-        </ul>
       )}
-      <BarrePages etat={etatClients} libelle="Pages des clients" />
-
-      <h4>Modèle vierge</h4>
+      <h3>Documents</h3>
       <p className="parametres-note">
-        Le modèle en Word et PDF, sans donnée d'exemple, avec logo et société
-        et des lignes vides à remplir à la main.
+        Tout ce qui sert à tes devis, tes fiches et tes rapports.
       </p>
-      <div className="parametres-champ documents-vierge">
-        <select
-          aria-label="Type de document vierge"
-          value={typeVierge}
-          onChange={(e) => setTypeVierge(e.target.value)}
-        >
-          {(etat.types ?? []).map((t) => (
-            <option key={t.type} value={t.type}>
-              {t.nom}
-            </option>
-          ))}
-        </select>
-        <button type="button" className="parametres-bascule" disabled={occupe} onClick={() => void imprimerVierge()}>
-          Imprimer vierge
-        </button>
-      </div>
-      {message && (
+      {(etat.avertissements ?? []).map((a) => (
+        <p className="parametres-note" role="alert" key={a}>
+          {a}
+        </p>
+      ))}
+      {messageOnglet && (
         <p className="parametres-note" role="status">
-          {message}
+          {messageOnglet}
         </p>
       )}
+      <OngletsVolet
+        volet="documents"
+        nom="Parties de Documents"
+        actif={onglet}
+        surChange={(id) => {
+          setOnglet(id)
+          setMessage('')
+        }}
+        onglets={[
+          { id: 'societe', nom: 'Société', contenu: pageSociete },
+          { id: 'modeles', nom: 'Modèles', contenu: pageModeles },
+          { id: 'clients', nom: 'Clients', contenu: pageClients },
+          { id: 'fournisseurs', nom: 'Fournisseurs', contenu: pageFournisseurs },
+          { id: 'prix', nom: 'Prix et marges', contenu: pagePrix },
+          { id: 'sites', nom: 'Nos sites', contenu: pageSites },
+          { id: 'fichiers', nom: 'Fichiers', contenu: pageFichiers },
+        ]}
+      />
     </section>
   )
 }

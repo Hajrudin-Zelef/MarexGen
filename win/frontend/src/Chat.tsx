@@ -37,6 +37,7 @@ import Memoire from './components/panneaux/Memoire'
 import MonPC from './components/panneaux/MonPC'
 import Notes from './components/panneaux/Notes'
 import Parametres from './components/panneaux/Parametres'
+import { demanderOnglet } from './components/panneaux/OngletsVolet'
 import Rappels from './components/panneaux/Rappels'
 import ResumesMatin from './components/panneaux/ResumesMatin'
 import Taches from './components/panneaux/Taches'
@@ -200,6 +201,12 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   // place et « Parler à SAM » ouvre le tiroir.
   const listePossible = !compact && !listeSansPlace && !reglagesOuverts && colonneRaisonnement === null
   const listeVisible = listePossible && !listeRepliee && !pagePleine
+
+  // Micro sans Hex : droit à l'onglet qui l'installe.
+  const ouvrirReglagesMicro = () => {
+    demanderOnglet('dictee', 'toi')
+    ouvrirSectionParametres('dictee')
+  }
 
   return (
     <div
@@ -504,7 +511,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               </span>
             )}
             {messageParler.includes('Hex est absent') && (
-              <button type="button" onClick={() => ouvrirSectionParametres('dictee')}>
+              <button type="button" onClick={() => ouvrirReglagesMicro()}>
                 Paramètres &gt; Voix
               </button>
             )}
@@ -775,7 +782,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           erreurDictee={erreurDictee}
           modeAudio={parametres.mode_audio ?? 'dictee'}
           surDictee={basculerDictee}
-          surMicroAbsent={() => ouvrirSectionParametres('dictee')}
+          surMicroAbsent={() => ouvrirReglagesMicro()}
           surAnnulerDictee={annulerDictee}
           surDemarrerVocal={demarrerVocal}
           surVocal={envoyerVocal}

@@ -438,6 +438,7 @@ describe('lot 17 : Paramètres > Actualités', () => {
     fireEvent.change(screen.getByLabelText('Adresse du flux RSS ou Atom'), {
       target: { value: 'https://exemple.fr/nouveau' },
     })
+    fireEvent.click(screen.getByRole('tab', { name: 'Ajouter un site' }))
     fireEvent.click(screen.getByRole('button', { name: 'Tester et ajouter' }))
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('404'))
     expect(app.ActualitesAjouterSource).toHaveBeenCalledWith('https://exemple.fr/nouveau', 'tech')

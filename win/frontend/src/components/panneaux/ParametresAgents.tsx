@@ -15,6 +15,7 @@ import {
   type Parametres, type SectionParametres, type SourceAgentReglage,
 } from '../../parametres'
 import type { Modele } from './Modeles'
+import OngletsVolet, { demanderOnglet } from './OngletsVolet'
 
 interface Props {
   parametres: Parametres
@@ -258,7 +259,7 @@ export default function ParametresAgents({ parametres, surParametre, modeles, su
   if (!defauts || !defauts.agents || Object.keys(defauts.agents).length === 0) {
     return (
       <section>
-        <h3>Agents</h3>
+        <h3>Gestion AGENTICS</h3>
         <p className="panneau-vide">Chargement des réglages des agents…</p>
       </section>
     )
@@ -284,7 +285,7 @@ export default function ParametresAgents({ parametres, surParametre, modeles, su
   }
   return (
     <section>
-      <h3>Agents</h3>
+      <h3>Gestion AGENTICS</h3>
       <Note>
         SAM est le chef : il peut confier une partie du travail à ces agents, qui
         lisent et cherchent seulement. SAM seul te parle. Changer les instructions
@@ -292,11 +293,6 @@ export default function ParametresAgents({ parametres, surParametre, modeles, su
         ni acheter, ni lancer quoi que ce soit. Un agent éteint n'est pas proposé
         à SAM et son appel est refusé.
       </Note>
-      <Note>
-        Seuls tes changements sont gardés : une mise à jour peut améliorer les
-        textes d'origine sans jamais écraser les tiens.
-      </Note>
-
       <div className="parametres-champ">
         <button
           type="button"
@@ -308,6 +304,42 @@ export default function ParametresAgents({ parametres, surParametre, modeles, su
         </button>
       </div>
 
+      <OngletsVolet
+        volet="agents"
+        nom="Parties de la gestion des agents"
+        onglets={[
+          {
+            id: 'agents',
+            nom: 'Les 10 agents',
+            contenu: (
+              <>
+      <Note>
+        Seuls tes changements sont gardés : une mise à jour peut améliorer les
+        textes d'origine sans jamais écraser les tiens.
+      </Note>
+
+      {resolus.agents.map((agent) => (
+        <ReglageAgent
+          key={agent.id}
+          agent={agent}
+          modifies={resolus.modifies[agent.id] ?? []}
+          limites={limites}
+          modeles={modeles}
+          surChamp={(champ, valeur) => poser(['agents', agent.id, champ], valeur)}
+          surRetour={() => surParametre(
+            'agents',
+            revenirOriginalAgents(changements, defauts, agent.id, limites, monnaies),
+          )}
+        />
+      ))}
+              </>
+            ),
+          },
+          {
+            id: 'reglages',
+            nom: 'Réglages',
+            contenu: (
+              <>
       <div className="parametres-champ">
         <span className="parametres-label">Mode Chat : quand appeler les agents</span>
         <div className="parametres-segments">
@@ -345,29 +377,22 @@ export default function ParametresAgents({ parametres, surParametre, modeles, su
 
       <div className="parametres-champ">
         <span className="parametres-label">Sites fournisseurs</span>
-        <button type="button" onClick={() => surSection('documents')}>
+        <button type="button" onClick={() => {
+            demanderOnglet('documents', 'fournisseurs')
+            surSection('documents')
+          }}>
           Voir les sites fournisseurs
         </button>
         <Note>
           La liste des sites où l'Acheteur cherche les prix est celle de
-          Paramètres &gt; Documents. Il n'y en a qu'une.
+          Paramètres &gt; Documents &gt; Fournisseurs. Il n'y en a qu'une.
         </Note>
       </div>
-
-      {resolus.agents.map((agent) => (
-        <ReglageAgent
-          key={agent.id}
-          agent={agent}
-          modifies={resolus.modifies[agent.id] ?? []}
-          limites={limites}
-          modeles={modeles}
-          surChamp={(champ, valeur) => poser(['agents', agent.id, champ], valeur)}
-          surRetour={() => surParametre(
-            'agents',
-            revenirOriginalAgents(changements, defauts, agent.id, limites, monnaies),
-          )}
-        />
-      ))}
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }

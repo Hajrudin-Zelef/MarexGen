@@ -244,6 +244,7 @@ describe('volet Paramètres > Agents', () => {
       />,
     )
     expect(screen.getByRole('button', { name: 'Agents allumés' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: 'Réglages' }))
     fireEvent.click(screen.getByRole('button', { name: 'Seulement si je le demande' }))
     expect(surParametre).toHaveBeenCalledWith('agents', { mode_chat: 'demande' })
     fireEvent.change(screen.getByLabelText('Monnaie des prix'), { target: { value: 'EUR' } })
@@ -252,6 +253,7 @@ describe('volet Paramètres > Agents', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Voir les sites fournisseurs' }))
     expect(surSection).toHaveBeenCalledWith('documents')
     // Les 10 agents sont là, vérificateur sans source par défaut.
+    fireEvent.click(screen.getByRole('tab', { name: 'Les 10 agents' }))
     expect(screen.getByRole('button', { name: /^▸ Agent verificateur$/ })).toBeTruthy()
   })
 

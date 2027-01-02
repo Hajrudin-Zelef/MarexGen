@@ -388,6 +388,7 @@ describe('Suivi, clients, mémoire, agenda', () => {
     })
     render(<ParametresDocuments />)
     expect(await screen.findByText('Client Test')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Clients' }))
     const groupe = screen.getByRole('group', { name: 'Affichage des clients' })
     expect(within(groupe).queryByRole('button', { name: 'Miniatures' }))
       .toBeNull()

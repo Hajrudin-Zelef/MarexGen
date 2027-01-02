@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { ReglagesAlertes } from '../../wails'
+import OngletsVolet from './OngletsVolet'
 import './agenda.css'
 
 const TYPES: Array<[string, string]> = [
@@ -74,6 +75,15 @@ export default function ParametresAlertes() {
       {erreur && <p className="rappel-erreur" role="alert">{erreur}</p>}
       {message && <p role="status">{message}</p>}
 
+      <OngletsVolet
+        volet="alertes"
+        nom="Parties des alertes"
+        onglets={[
+          {
+            id: 'rappels',
+            nom: 'Rappels',
+            contenu: (
+              <>
       <h4>Rappels par défaut</h4>
       <label className="agenda-case">
         <input
@@ -107,7 +117,14 @@ export default function ParametresAlertes() {
           }}
         />
       </label>
-
+              </>
+            ),
+          },
+          {
+            id: 'echeances',
+            nom: 'Échéances et contrats',
+            contenu: (
+              <>
       <h4>Échéances automatiques</h4>
       {([
         ['auto_devis', "Fin de validité d'un devis"],
@@ -148,7 +165,14 @@ export default function ParametresAlertes() {
           />
         </label>
       ))}
-
+              </>
+            ),
+          },
+          {
+            id: 'telephone',
+            nom: 'Téléphone',
+            contenu: (
+              <>
       <h4>Alertes sur le téléphone (ntfy)</h4>
       <p className="parametres-note">
         Facultatif, coupé par défaut. Mets l'adresse de ton serveur ntfy,
@@ -249,6 +273,11 @@ export default function ParametresAlertes() {
         Si tu changes un rendez-vous sans internet, l'ancienne alerte
         peut quand même arriver.
       </p>
+              </>
+            ),
+          },
+        ]}
+      />
     </section>
   )
 }

@@ -1412,10 +1412,10 @@ describe('compte & info (lot 3 : crédit, coffre, FAQ, navigateur, prompt)', () 
     const panneau = await ouvrirParametresSectionLot3('FAQ')
 
     for (const entree of [
-      'POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?',
-      'PLAN, ÇA BLOQUE QUOI ?',
-      'OÙ SE PASSE LA RECHERCHE WEB ?',
-      'PROMPT COMPACT, ÇA CHANGE QUOI ?',
+      'Pourquoi SAM me demande avant d’écrire ?',
+      'Plan, ça bloque quoi ?',
+      'Où se passe la recherche web ?',
+      'Prompt compact, ça change quoi ?',
     ]) {
       expect(within(panneau).getByText(entree)).toBeTruthy()
     }
@@ -2079,6 +2079,7 @@ describe('réglage audio (dicter vs vocal)', () => {
     const panneau = await ouvrirSectionAgent()
 
     expect(within(panneau).getByText(/Audio/)).toBeTruthy()
+    fireEvent.click(within(panneau).getByRole('tab', { name: 'Tu parles à SAM' }))
     fireEvent.click(within(panneau).getByRole('button', { name: 'Vocal' }))
 
     await waitFor(() =>
@@ -2646,6 +2647,7 @@ describe('paramètres réorganisés (Agent allégé + Navigateur + Voix)', () =>
     expect(within(panneau).getByRole('heading', { name: 'Voix' })).toBeTruthy()
     emettre('ok', { installe: false, relais: false, navigateurs: [] })
     expect(app.StatutDictee).toHaveBeenCalled()
+    fireEvent.click(within(panneau).getByRole('tab', { name: 'Tu parles à SAM' }))
     fireEvent.click(within(panneau).getByRole('button', { name: 'Vocal' }))
     await waitFor(() =>
       expect(app.ParametresEcrire).toHaveBeenCalledWith('mode_audio', 'vocal'),
@@ -2684,6 +2686,7 @@ describe('garde-fou réorganisation : aucun réglage perdu', () => {
 
     // mode_audio
     aller('Voix')
+    fireEvent.click(within(panneau).getByRole('tab', { name: 'Tu parles à SAM' }))
     expect(within(panneau).getByRole('button', { name: 'Vocal' })).toBeTruthy()
     expect(within(panneau).getByRole('button', { name: 'Dicter' })).toBeTruthy()
 

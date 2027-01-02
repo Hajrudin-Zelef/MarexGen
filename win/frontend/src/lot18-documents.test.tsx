@@ -105,6 +105,7 @@ describe('lot 18-1 : Paramètres Documents', () => {
     expect(screen.getByDisplayValue('Votre entreprise')).toBeTruthy()
     expect(screen.getByDisplayValue('Votre service')).toBeTruthy()
     expect(screen.getByDisplayValue('DEV')).toBeTruthy()
+    fireEvent.click(screen.getByRole('tab', { name: 'Modèles' }))
     expect(screen.getByRole('button', { name: 'Imprimer vierge' })).toBeTruthy()
   })
 
@@ -123,6 +124,7 @@ describe('lot 18-1 : Paramètres Documents', () => {
       prochain_numero?: number
     }
     expect(envoi.prochain_numero).toBe(7)
+    fireEvent.click(screen.getByRole('tab', { name: 'Modèles' }))
     fireEvent.click(screen.getByRole('button', { name: 'Imprimer vierge' }))
     await waitFor(() =>
       expect(surLire).toHaveBeenCalledWith(

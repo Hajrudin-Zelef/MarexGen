@@ -5,8 +5,8 @@
 // La clé saisie part seulement vers le binding (DPAPI côté Go), n'est
 // jamais réaffichée : seul l'indice (4 derniers caractères au plus)
 // revient. Tester seulement au clic, jamais automatiquement.
-// Quatre onglets : Modèle de SAM, Clés, Sur mon PC, Autre PC. Une carte
-// repliée ne montre que l'essentiel ; ses champs s'ouvrent avec « Régler ».
+// Quatre onglets : Modèles, Clés API, IA sur mon PC, Autre PC. Une
+// pastille par fournisseur, la fiche du fournisseur choisi dessous.
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
 import type { FournisseurEtat, ResultatTestFournisseur } from '../../wails'
@@ -17,6 +17,7 @@ import { FOURNISSEURS_ACTIVATION, MOTEURS_RECHERCHE } from '../../activation'
 import type { FournisseurReglage, Parametres } from '../../parametres'
 import type { Modele } from './Modeles'
 import ModelesDesAlias from './ModelesDesAlias'
+import OngletsVolet from './OngletsVolet'
 
 interface Brouillon {
   actif: boolean
@@ -396,20 +397,12 @@ interface ParametresFournisseursProps {
   modeles?: Modele[] | null
 }
 
-type Onglet = 'modele' | 'cles' | 'pc' | 'autre'
-
-const ONGLETS: readonly { id: Onglet; nom: string }[] = [
-  { id: 'modele', nom: 'Mes modèles' },
-  { id: 'cles', nom: 'Clés' },
-  { id: 'pc', nom: 'Sur mon PC' },
-  { id: 'autre', nom: 'Autre PC' },
-]
-
 export default function ParametresFournisseurs({
   parametres, surParametre, modeles = null,
 }: ParametresFournisseursProps) {
-  const [onglet, setOnglet] = useState<Onglet>('modele')
-  const [ouvertes, setOuvertes] = useState<Record<string, boolean>>({})
+  const [choisis, setChoisis] = useState<Record<string, string>>({}) // par groupe
+  const [filtres, setFiltres] = useState<Record<string, string>>({})
+  const [ajouts, setAjouts] = useState<Record<string, string>>({})
   const [etats, setEtats] = useState<FournisseurEtat[] | null>(null)
   const [brouillons, setBrouillons] = useState<Record<string, Brouillon>>({})
   const [cles, setCles] = useState<Record<string, string>>({})
@@ -587,9 +580,25 @@ export default function ParametresFournisseurs({
   const carte = (etat: FournisseurEtat) => {
     const brouillon = brouillons[etat.id] ?? brouillonDe(etat)
     const catalogue = catalogues[etat.id] ?? []
-    const suggestions = catalogue
-    const ouverte = ouvertes[etat.id] === true
-    const resume = (etat.modeles ?? []).filter((m) => m !== '').join(' · ')
+    const retenus = brouillon.modeles.filter((m) => m.trim() !== '')
+    const filtre = filtres[etat.id] ?? ''
+    const ajout = (ajouts[etat.id] ?? '').trim()
+    const plein = retenus.length >= MODELES_MAX
+    const proposes = [...new Set([...(etat.modeles ?? []).filter(Boolean), ...retenus, ...catalogue])]
+    // Les deux premières places gardent leur rang : une place vidée
+    // reprend le modèle d'origine, comme avant.
+    const cocher = (modele: string) => {
+      const libre = brouillon.modeles.slice(0, 2).indexOf('')
+      majBrouillon(etat.id, {
+        modeles: libre >= 0
+          ? brouillon.modeles.map((m, n) => (n === libre ? modele : m))
+          : [...brouillon.modeles, modele],
+      })
+    }
+    const decocher = (modele: string) =>
+      majBrouillon(etat.id, {
+        modeles: brouillon.modeles.flatMap((m, n) => (m !== modele ? [m] : n < 2 ? [''] : [])),
+      })
     const resultat = resultats[etat.id]
     const enCours = occupes[etat.id] === true
     const modifie =
@@ -612,15 +621,6 @@ export default function ParametresFournisseurs({
           <span className="fournisseur-etat" data-etat={etat.etat}>
             {libelleEtatFournisseur(etat.etat)}
           </span>
-          <button
-            type="button"
-            className="fournisseur-regler"
-            aria-expanded={ouverte}
-            aria-label={`${ouverte ? 'Fermer' : 'Régler'} ${etat.nom}`}
-            onClick={() => setOuvertes((p) => ({ ...p, [etat.id]: !ouverte }))}
-          >
-            {ouverte ? 'Fermer' : 'Régler'}
-          </button>
         </div>
         {etat.message && <p className="parametres-note">{etat.message}</p>}
         {(etat.meme_url || memeUrlLocale) && (
@@ -629,13 +629,43 @@ export default function ParametresFournisseurs({
             (llama.cpp, Strata et Basalt partagent le port 8080 par défaut).
           </p>
         )}
-        {!ouverte ? (
-          <p className="fournisseur-resume">
-            {etat.indice_cle ? `Clé ${etat.indice_cle} · ` : ''}
-            {resume || 'Aucun modèle'}
-          </p>
-        ) : (
-          <>
+            <div className="volet-barre">
+              <span className="volet-barre-etat" data-modifie={modifie || cles[etat.id] ? true : undefined}>
+                {modifie || cles[etat.id]
+                  ? 'Changements pas encore enregistrés : « Tester » porte sur ce qui est enregistré'
+                  : 'Tout est enregistré'}
+              </span>
+              <button
+                type="button"
+                aria-label={`Tester ${etat.nom}`}
+                disabled={enCours}
+                onClick={() => void tester(etat)}
+              >
+                Tester
+              </button>
+              <button
+                type="button"
+                className="volet-enregistrer"
+                aria-label={`Enregistrer ${etat.nom}`}
+                disabled={enCours}
+                onClick={() => void enregistrer(etat)}
+              >
+                Enregistrer
+              </button>
+            </div>
+            {resultat && (
+              <p className="parametres-note" role="status">
+                Test : {libelleEtatFournisseur(resultat.etat)}
+                {resultat.message ? ` — ${resultat.message}` : ''}
+                {resultat.modele ? ` · Modèle : ${resultat.modele}` : ''}
+                {resultat.duree_ms ? ` · Durée : ${formaterDuree(resultat.duree_ms)}` : ''}
+              </p>
+            )}
+            {messages[etat.id] && (
+              <p className="parametres-note" role="alert">
+                {messages[etat.id]}
+              </p>
+            )}
             <div className="fournisseur-actif">
               <button
                 type="button"
@@ -670,47 +700,63 @@ export default function ParametresFournisseurs({
                 </button>
               )}
             </div>
-            {brouillon.modeles.map((modele, i) => (
-              <div className="parametres-champ" key={i}>
-                <label className="parametres-label" htmlFor={`fourn-modele${i + 1}-${etat.id}`}>
-                  Modèle {i + 1}
-                </label>
-                <input
-                  id={`fourn-modele${i + 1}-${etat.id}`}
-                  aria-label={`Modèle ${i + 1} de ${etat.nom}`}
-                  list={suggestions.length > 0 ? `fourn-catalogue-${etat.id}` : undefined}
-                  value={modele}
-                  onChange={(e) =>
-                    majBrouillon(etat.id, {
-                      modeles: brouillon.modeles.map((m, n) => (n === i ? e.target.value : m)),
-                    })
-                  }
-                />
-              </div>
-            ))}
-            {brouillon.modeles.length < MODELES_MAX && (
-              <button
-                type="button"
-                className="bouton-panneau"
-                aria-label={`Ajouter un modèle à ${etat.nom}`}
-                onClick={() => majBrouillon(etat.id, { modeles: [...brouillon.modeles, ''] })}
-              >
-                Ajouter un modèle
-              </button>
-            )}
-            {suggestions.length > 0 && (
-              <datalist id={`fourn-catalogue-${etat.id}`}>
-                {suggestions.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
-            )}
-            {catalogue.length > 0 && (
+            <div className="parametres-champ">
+              <span className="parametres-label">Modèles disponibles</span>
               <p className="parametres-note">
-                Catalogue lu au test : {catalogue.length} modèle{catalogue.length > 1 ? 's' : ''} —
-                choisis dans la liste ou saisis à la main.
+                Coche ceux que tu veux utiliser, {MODELES_MAX} au plus.
+                {catalogue.length === 0
+                  ? ' Clique sur « Tester » pour lire toute la liste du fournisseur.'
+                  : ` Liste lue au test : ${catalogue.length} modèle${catalogue.length > 1 ? 's' : ''}.`}
               </p>
-            )}
+              {proposes.length > 8 && (
+                <input
+                  type="search"
+                  aria-label={`Rechercher un modèle de ${etat.nom}`}
+                  placeholder="Rechercher un modèle…"
+                  value={filtre}
+                  onChange={(e) => setFiltres((p) => ({ ...p, [etat.id]: e.target.value }))}
+                />
+              )}
+              <ul className="cles-modeles" aria-label={`Modèles de ${etat.nom}`}>
+                {proposes
+                  .filter((m) => m.toLowerCase().includes(filtre.trim().toLowerCase()))
+                  .map((m) => {
+                    const coche = brouillon.modeles.includes(m)
+                    return (
+                      <li key={m}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={coche}
+                            disabled={!coche && plein}
+                            onChange={() => (coche ? decocher(m) : cocher(m))}
+                          />
+                          {m}
+                        </label>
+                      </li>
+                    )
+                  })}
+              </ul>
+              <form
+                className="cles-ajout"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  if (!ajout || plein) return
+                  if (!brouillon.modeles.includes(ajout)) cocher(ajout)
+                  setAjouts((p) => ({ ...p, [etat.id]: '' }))
+                }}
+              >
+                <input
+                  aria-label={`Ajouter un modèle à ${etat.nom}`}
+                  placeholder="Autre modèle : écris son nom exact"
+                  value={ajouts[etat.id] ?? ''}
+                  onChange={(e) => setAjouts((p) => ({ ...p, [etat.id]: e.target.value }))}
+                />
+                <button type="submit" className="bouton-panneau" disabled={!ajout || plein}>
+                  Ajouter
+                </button>
+              </form>
+            </div>
             <details className="fournisseur-avance">
               <summary>Avancé</summary>
               <div className="parametres-champ">
@@ -757,60 +803,52 @@ export default function ParametresFournisseurs({
                 </div>
               )}
             </details>
-            <div className="fournisseur-actions">
-              <button
-                type="button"
-                aria-label={`Tester ${etat.nom}`}
-                disabled={enCours}
-                onClick={() => void tester(etat)}
-              >
-                Tester
-              </button>
-              <button
-                type="button"
-                aria-label={`Enregistrer ${etat.nom}`}
-                disabled={enCours}
-                onClick={() => void enregistrer(etat)}
-              >
-                Enregistrer
-              </button>
-            </div>
-            {modifie && (
-              <p className="parametres-note">
-                Modifications non enregistrées : Tester porte sur la configuration enregistrée.
-              </p>
-            )}
-            {resultat && (
-              <p className="parametres-note" role="status">
-                Test : {libelleEtatFournisseur(resultat.etat)}
-                {resultat.message ? ` — ${resultat.message}` : ''}
-                {resultat.modele ? ` · Modèle : ${resultat.modele}` : ''}
-                {resultat.duree_ms ? ` · Durée : ${formaterDuree(resultat.duree_ms)}` : ''}
-              </p>
-            )}
-            {messages[etat.id] && (
-              <p className="parametres-note" role="alert">
-                {messages[etat.id]}
-              </p>
-            )}
-          </>
-        )}
       </div>
     )
   }
 
-  return (
-    <>
-      <div className="parametres-segments fournisseur-onglets" role="group" aria-label="Parties de la page">
-        {ONGLETS.map((o) => (
-          <button key={o.id} type="button" aria-pressed={onglet === o.id} onClick={() => setOnglet(o.id)}>
-            {o.nom}
-          </button>
-        ))}
-      </div>
+  // Une pastille par fournisseur, et la fiche d'un seul à la fois.
+  const choixFournisseur = (groupe: 'ligne' | 'pc') => {
+    const liste = (etats ?? []).filter((f) => f.groupe === groupe)
+    const choisi = liste.find((f) => f.id === choisis[groupe]) ?? liste[0]
+    return (
+      <>
+        <div className="cles-choix" role="group" aria-label="Fournisseurs">
+          {liste.map((f) => {
+            const pret = groupe === 'ligne' ? Boolean(f.indice_cle) : f.actif
+            return (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={f.id === choisi?.id}
+                aria-label={`Régler ${f.nom}`}
+                title={groupe === 'ligne'
+                  ? (pret ? 'Clé en place' : 'Pas de clé')
+                  : (pret ? 'Allumé' : 'Éteint')}
+                onClick={() => setChoisis((p) => ({ ...p, [groupe]: f.id }))}
+              >
+                <span className="volet-pastille" aria-hidden="true">{f.nom.charAt(0).toUpperCase()}</span>
+                {f.nom}
+                <span className={`cles-point${pret ? ' pret' : ''}`} aria-hidden="true" />
+              </button>
+            )
+          })}
+        </div>
+        {choisi && carte(choisi)}
+      </>
+    )
+  }
 
-      {onglet === 'modele' && (
-        <>
+  return (
+      <OngletsVolet
+        volet="api"
+        nom="Parties de API et Modèles"
+        onglets={[
+          {
+            id: 'modele',
+            nom: 'Modèles',
+            contenu: (
+              <>
           <ModelesDesAlias parametres={parametres} modeles={modeles} surParametre={surParametre} />
       <div className="parametres-champ">
         <span className="parametres-label">Si le modèle choisi échoue</span>
@@ -856,42 +894,50 @@ export default function ParametresFournisseurs({
         </select>
         <p className="parametres-note">Enregistré pour plus tard, sans effet pour l’instant.</p>
       </div>
-        </>
-      )}
-
-      {onglet === 'cles' &&
-        (!etats ? (
-          <p className="panneau-vide">Chargement des fournisseurs…</p>
-        ) : (
-          <>
-            <h4>En ligne</h4>
-            <p className="parametres-note">
-              Une clé par fournisseur, jamais affichée en entier. Ses modèles se choisissent ensuite
-              avec la clé à molette, à côté du message.
-            </p>
-            {etats.filter((f) => f.groupe === 'ligne').map(carte)}
-          </>
-        ))}
-
-      {onglet === 'pc' &&
-        (!etats ? (
-          <p className="panneau-vide">Chargement des fournisseurs…</p>
-        ) : (
-          <>
-            <h4>IA sur mon PC</h4>
-            <p className="parametres-note">
-              IA locales éteintes par défaut : SAM ne les lance pas et ne les cherche pas au
-              démarrage. Une IA locale ne répond que si tu la choisis dans le sélecteur du chat.
-            </p>
-            {etats.filter((f) => f.groupe === 'pc').map(carte)}
-          </>
-        ))}
-
-      {/* Toujours monté : le code d'activation, affiché une seule fois,
-          ne doit pas disparaître quand on change d'onglet. */}
-      <div hidden={onglet !== 'autre'}>
-        <PreparerAutrePC />
-      </div>
-    </>
+              </>
+            ),
+          },
+          {
+            id: 'cles',
+            nom: 'Clés API',
+            contenu: (
+              <>
+              <p className="parametres-note">
+                Point plein : la clé est en place. Une clé n’est jamais affichée en
+                entier. Les modèles cochés se choisissent ensuite à côté du message.
+              </p>
+              {etats ? choixFournisseur('ligne') : (
+                <p className="panneau-vide">Chargement des fournisseurs…</p>
+              )}
+              </>
+            ),
+          },
+          {
+            id: 'pc',
+            nom: 'IA sur mon PC',
+            contenu: (
+              <>
+              <p className="parametres-note">
+                IA locales éteintes par défaut : SAM ne les lance pas et ne les cherche
+                pas au démarrage. Une IA locale ne répond que si tu la choisis dans le
+                sélecteur du chat. Point plein : allumée.
+              </p>
+              {etats ? choixFournisseur('pc') : (
+                <p className="panneau-vide">Chargement des fournisseurs…</p>
+              )}
+              </>
+            ),
+          },
+          {
+            id: 'autre',
+            nom: 'Autre PC',
+            contenu: (
+              <>
+              <PreparerAutrePC />
+              </>
+            ),
+          },
+        ]}
+      />
   )
 }

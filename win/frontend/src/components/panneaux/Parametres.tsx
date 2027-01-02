@@ -7,7 +7,9 @@ import { MODES_AUDIO, NAVIGATEURS, PALETTES, PERMISSIONS } from '../../parametre
 import type { Modele } from './Modeles'
 import { useEffect, useState, useRef } from 'react'
 import { app } from '../../wails'
+import { correspondRecherche } from '../../listes'
 import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
+import OngletsVolet from './OngletsVolet'
 import ParametresActualites from './ParametresActualites'
 import ParametresAgents from './ParametresAgents'
 import ParametresMonPC from './ParametresMonPC'
@@ -47,29 +49,51 @@ interface ParametresProps {
   modulesEteints?: string[]
 }
 
-const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
-  { id: 'apparence', nom: 'Apparence' },
-  { id: 'modules', nom: 'Modules' },
-  { id: 'agent', nom: 'Agent' },
-  { id: 'agents', nom: 'Agents' },
-  { id: 'navigateur', nom: 'Navigateur' },
-  { id: 'recherche', nom: 'Recherche web' },
-  { id: 'actualites', nom: 'Actualités' },
-  { id: 'monpc', nom: 'Mon PC' },
-  { id: 'presence', nom: 'Présence' },
-  { id: 'alertes', nom: 'Alertes' },
-  { id: 'dictee', nom: 'Voix' },
-  { id: 'api', nom: 'API et Modèles' },
-  { id: 'competences', nom: 'Compétences' },
-  { id: 'credit', nom: 'Crédit API' },
-  { id: 'coffre', nom: 'Coffre' },
-  { id: 'faq', nom: 'FAQ' },
-  { id: 'connecteurs', nom: 'Connecteurs' },
-  { id: 'remote', nom: 'Remote' },
-  { id: 'documents', nom: 'Documents' },
-  { id: 'outils', nom: 'Outils' },
-  { id: 'licence', nom: 'Ma licence' },
-  { id: 'mises-a-jour', nom: 'Mises à jour' },
+// Lot 19-53 : le menu rangé par groupes, chaque volet à un seul endroit.
+type Section = { id: SectionParametres; nom: string }
+const GROUPES: Array<{ nom: string; sections: Section[] }> = [
+  {
+    nom: 'SAM',
+    sections: [
+      { id: 'agent', nom: 'Agent' },
+      { id: 'agents', nom: 'Gestion AGENTICS' },
+      { id: 'competences', nom: 'Compétences' },
+      { id: 'dictee', nom: 'Voix' },
+      { id: 'presence', nom: 'Présence' },
+    ],
+  },
+  {
+    nom: 'Travail',
+    sections: [
+      { id: 'documents', nom: 'Documents' },
+      { id: 'actualites', nom: 'Actualités' },
+      { id: 'alertes', nom: 'Alertes' },
+      { id: 'monpc', nom: 'Mon PC' },
+    ],
+  },
+  {
+    nom: 'Connexions',
+    sections: [
+      { id: 'api', nom: 'API et Modèles' },
+      { id: 'credit', nom: 'Crédit API' },
+      { id: 'coffre', nom: 'Coffre' },
+      { id: 'navigateur', nom: 'Navigateur' },
+      { id: 'recherche', nom: 'Recherche web' },
+      { id: 'connecteurs', nom: 'Connecteurs' },
+      { id: 'remote', nom: 'Remote' },
+    ],
+  },
+  {
+    nom: 'Application',
+    sections: [
+      { id: 'apparence', nom: 'Apparence' },
+      { id: 'modules', nom: 'Modules' },
+      { id: 'outils', nom: 'Outils' },
+      { id: 'licence', nom: 'Ma licence' },
+      { id: 'mises-a-jour', nom: 'Mises à jour' },
+      { id: 'faq', nom: 'FAQ' },
+    ],
+  },
 ]
 // Lot 19-3 : « Donner une licence » n'apparaît que si la clé secrète
 // du vendeur est sur ce PC (réponse du pont, jamais devinée ici).
@@ -158,7 +182,6 @@ function SamParle({
   }
   return (
     <>
-      <h4>SAM parle</h4>
       <Note>
         Voix locales de Windows : gratuit, sans internet, ton texte reste sur le
         PC. Les voix en ligne envoient le texte à Microsoft.
@@ -288,6 +311,76 @@ function SamParle({
   )
 }
 
+function ListeCompetences({ competences, actives, surBasculer }: {
+  competences: Competence[]
+  actives: string[]
+  surBasculer: (nom: string) => void
+}) {
+  const [recherche, setRecherche] = useState('')
+  const liste = (choisies: Competence[], vide: string) =>
+    choisies.length === 0 ? (
+      <p className="panneau-vide">{vide}</p>
+    ) : (
+      <ul className="competences-liste">
+        {choisies.map((competence) => {
+          const actif = actives.includes(competence.nom)
+          return (
+            <li key={competence.nom}>
+              <span className="item-texte">{competence.nom}</span>
+              <span className="detail-contexte">{competence.description}</span>
+              <button
+                type="button"
+                aria-pressed={actif}
+                aria-label={`${actif ? 'Désactiver' : 'Activer'} ${competence.nom}`}
+                onClick={() => surBasculer(competence.nom)}
+              >
+                {actif ? '✓' : 'Activer'}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  return (
+    <OngletsVolet
+      volet="competences"
+      nom="Parties des compétences"
+      depart={actives.length > 0 ? 'actives' : 'toutes'}
+      onglets={[
+        {
+          id: 'actives',
+          nom: 'Actives',
+          contenu: liste(
+            competences.filter((c) => actives.includes(c.nom)),
+            'Aucune compétence active. Choisis-les dans « Toutes ».',
+          ),
+        },
+        {
+          id: 'toutes',
+          nom: 'Toutes',
+          contenu: (
+            <>
+              <input
+                type="search"
+                className="volet-recherche"
+                aria-label="Rechercher une compétence"
+                placeholder="Rechercher…"
+                value={recherche}
+                onChange={(e) => setRecherche(e.target.value)}
+              />
+              {liste(
+                competences.filter((c) =>
+                  correspondRecherche(`${c.nom} ${c.description ?? ''}`, recherche)),
+                'Aucune compétence pour cette recherche.',
+              )}
+            </>
+          ),
+        },
+      ]}
+    />
+  )
+}
+
 export default function Parametres({ parametres, surParametre, modeles, competences, surBasculerSkill, depenses, coffre, cache, navigateurs, browse, dictee, partage, surPartager, surArreterPartage, section, surSection, surLireDocument, etatModules = null, surEtatModules, modulesEteints = [] }: ParametresProps) {
   const menu = useRef<HTMLElement | null>(null)
   useGlissement(menu, section, '.nav-glisse')
@@ -302,13 +395,18 @@ export default function Parametres({ parametres, surParametre, modeles, competen
     documents: 'documents',
     alertes: 'agenda',
   }
-  const sections = (vendeurVisible
-    ? [...SECTIONS, { id: 'donner-licence' as SectionParametres, nom: 'Donner une licence' }]
-    : SECTIONS
-  ).filter((s) => {
-    const module = sectionModule[s.id]
-    return !module || !modulesEteints.includes(module)
-  })
+  const groupes = GROUPES.map((g) => ({
+    nom: g.nom,
+    sections: [
+      ...g.sections,
+      ...(vendeurVisible && g.nom === 'Application'
+        ? [{ id: 'donner-licence' as SectionParametres, nom: 'Donner une licence' }]
+        : []),
+    ].filter((s) => {
+      const module = sectionModule[s.id]
+      return !module || !modulesEteints.includes(module)
+    }),
+  })).filter((g) => g.sections.length > 0)
   if (!parametres) {
     return (
       <div className="contenu-panneau">
@@ -320,7 +418,10 @@ export default function Parametres({ parametres, surParametre, modeles, competen
   return (
     <div className="parametres-corps">
       <nav ref={menu} className="parametres-nav" aria-label="Sections des paramètres">
-        {sections.map((s) => (
+        {groupes.map((g) => (
+          <div key={g.nom} className="parametres-nav-groupe" role="group" aria-label={g.nom}>
+            <span className="parametres-nav-titre" aria-hidden="true">{g.nom}</span>
+            {g.sections.map((s) => (
           <button
             key={s.id}
             type="button"
@@ -331,6 +432,8 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             {section === s.id && <span className="nav-glisse" aria-hidden="true" />}
             {s.nom}
           </button>
+        ))}
+          </div>
         ))}
       </nav>
 
@@ -415,6 +518,16 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'agent' && (
           <section>
             <h3>Agent</h3>
+            <Note>Comment SAM travaille, ce qu’il peut faire seul et ses limites.</Note>
+      <OngletsVolet
+        volet="agent"
+        nom="Parties de Agent"
+        onglets={[
+          {
+            id: 'travail',
+            nom: 'Au travail',
+            contenu: (
+              <>
             <div className="parametres-champ">
               <button
                 type="button"
@@ -526,8 +639,14 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 souvenirs complets (repli si un cas coince).
               </Note>
             </div>
-
-            <h3>Garde-fous</h3>
+              </>
+            ),
+          },
+          {
+            id: 'garde-fous',
+            nom: 'Garde-fous',
+            contenu: (
+              <>
             <div className="parametres-champ">
               <label className="parametres-label" htmlFor="executions-max">
                 Exécutions de code max par tour
@@ -567,8 +686,20 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 onChange={(e) => surParametre('lignes_apercu', Number(e.target.value))}
               />
             </div>
-            <h3>Sécurité</h3>
+              </>
+            ),
+          },
+          {
+            id: 'securite',
+            nom: 'Sécurité',
+            contenu: (
+              <>
             <SecuriteGodmode />
+              </>
+            ),
+          },
+        ]}
+      />
           </section>
         )}
 
@@ -728,8 +859,25 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'dictee' && (
           <section>
             <h3>Voix</h3>
+            <Note>La voix de SAM, et ta façon de lui parler.</Note>
+      <OngletsVolet
+        volet="dictee"
+        nom="Parties de Voix"
+        onglets={[
+          {
+            id: 'sam',
+            nom: 'SAM parle',
+            contenu: (
+              <>
             <SamParle parametres={parametres} surParametre={surParametre} />
-            <h4>Tu parles à SAM</h4>
+              </>
+            ),
+          },
+          {
+            id: 'toi',
+            nom: 'Tu parles à SAM',
+            contenu: (
+              <>
             <Note>
               Parler à SAM : dicte dans la barre (tu relis avant d’envoyer) ou
               envoie un vocal (SAM le transcrit lui-même). Le micro de la barre
@@ -786,6 +934,11 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 </>
               )}
             </div>
+              </>
+            ),
+          },
+        ]}
+      />
           </section>
         )}
 
@@ -812,26 +965,11 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             ) : competences.length === 0 ? (
               <p className="panneau-vide">Aucune compétence trouvée.</p>
             ) : (
-              <ul>
-                {competences.map((competence) => {
-                  const actif = parametres.skills_actifs.includes(competence.nom)
-                  return (
-                    <li key={competence.nom}>
-                      <span className="item-texte">{competence.nom}</span>
-                      <span className="detail-contexte">{competence.description}</span>
-                      <button
-                        type="button"
-                        className="bouton-choisir-modele"
-                        aria-pressed={actif}
-                        aria-label={`${actif ? 'Désactiver' : 'Activer'} ${competence.nom}`}
-                        onClick={() => surBasculerSkill(competence.nom)}
-                      >
-                        {actif ? '✓' : 'Activer'}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
+              <ListeCompetences
+                competences={competences}
+                actives={parametres.skills_actifs}
+                surBasculer={surBasculerSkill}
+              />
             )}
           </section>
         )}
@@ -889,7 +1027,18 @@ export default function Parametres({ parametres, surParametre, modeles, competen
         {section === 'faq' && (
           <section>
             <h3>FAQ</h3>
-            <h4 className="titre-fournisseur">POURQUOI SAM ME DEMANDE AVANT D’ÉCRIRE ?</h4>
+            <Note>Clique sur une question pour lire la réponse.</Note>
+      <OngletsVolet
+        volet="faq"
+        nom="Parties de la FAQ"
+        onglets={[
+          {
+            id: 'travail',
+            nom: 'SAM au travail',
+            contenu: (
+              <>
+            <details className="volet-question">
+              <summary>Pourquoi SAM me demande avant d’écrire ?</summary>
             <Note>
               En Auto, SAM ne demande que pour ce qui supprime, modifie un
               de tes fichiers, envoie, engage ou change le PC. La carte dit
@@ -898,13 +1047,40 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               pas le reste du travail. En Build, il demande avant tout code
               qui écrit ; en Plan, il propose de passer en Build.
             </Note>
-            <h4 className="titre-fournisseur">PLAN, ÇA BLOQUE QUOI ?</h4>
+            </details>
+            <details className="volet-question">
+              <summary>Plan, ça bloque quoi ?</summary>
             <Note>
               En Plan, SAM consulte et lit mais n’écrit rien sans le volet.
               C’est une consigne stricte injectée à chaque tour, pas une sandbox
               système : elle tient dans 99 % des cas, sans garantie matérielle.
             </Note>
-            <h4 className="titre-fournisseur">OÙ SE PASSE LA RECHERCHE WEB ?</h4>
+            </details>
+            <details className="volet-question">
+              <summary>Prompt compact, ça change quoi ?</summary>
+            <Note>
+              Compact = souvenirs plafonnés aux plus récents (~800 caractères).
+              Le reste du prompt système est intact. En cas de comportement
+              bizarre, décoche pour revenir au complet.
+            </Note>
+            </details>
+            <details className="volet-question">
+              <summary>D’où viennent mes souvenirs ?</summary>
+            <Note>
+              De Mémoire &gt; Mémoire (/memoriser) — relus à chaque tour. Les doublons
+              sont refusés, Oublier supprime par numéro.
+            </Note>
+            </details>
+              </>
+            ),
+          },
+          {
+            id: 'web',
+            nom: 'Web et voix',
+            contenu: (
+              <>
+            <details className="volet-question">
+              <summary>Où se passe la recherche web ?</summary>
             <Note>
               SAM a pour consigne d’utiliser le navigateur visible (onglet
               Navigateur) plutôt que du scraping en code — mais ce n’est pas une
@@ -912,7 +1088,9 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               invisible, signale-le. En visible sur ton profil, SAM voit tes
               sessions connectées.
             </Note>
-            <h4 className="titre-fournisseur">OÙ EST LA VOIX ?</h4>
+            </details>
+            <details className="volet-question">
+              <summary>Où est la voix ?</summary>
             <Note>
               Onglet Voix : SAM parle avec les voix françaises locales de Windows
               (voix, vitesse, essai, lecture automatique) ; Dicter insère la
@@ -920,23 +1098,28 @@ export default function Parametres({ parametres, surParametre, modeles, competen
               envoie l’audio et SAM le transcrit lui-même avec Hex pendant son
               tour. Sans Hex, le micro reste désactivé.
             </Note>
-            <h4 className="titre-fournisseur">PROMPT COMPACT, ÇA CHANGE QUOI ?</h4>
-            <Note>
-              Compact = souvenirs plafonnés aux plus récents (~800 caractères).
-              Le reste du prompt système est intact. En cas de comportement
-              bizarre, décoche pour revenir au complet.
-            </Note>
-            <h4 className="titre-fournisseur">D’OÙ VIENNENT MES SOUVENIRS ?</h4>
-            <Note>
-              De Mémoire &gt; Mémoire (/memoriser) — relus à chaque tour. Les doublons
-              sont refusés, Oublier supprime par numéro.
-            </Note>
-            <h4 className="titre-fournisseur">LE PONT EST LENT AU DÉMARRAGE ?</h4>
+            </details>
+              </>
+            ),
+          },
+          {
+            id: 'depannage',
+            nom: 'Dépannage',
+            contenu: (
+              <>
+            <details className="volet-question">
+              <summary>Le pont est lent au démarrage ?</summary>
             <Note>
               Normal au premier lancement (imports lourds + antivirus, 10 s et
               plus) : l’app retente ~60 s avant d’échouer. Un crash relance le
               pont et ré-authentifie automatiquement.
             </Note>
+            </details>
+              </>
+            ),
+          },
+        ]}
+      />
           </section>
         )}
 

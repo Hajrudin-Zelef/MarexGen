@@ -303,6 +303,7 @@ describe('lot 16b : page Mon PC — conseils, réseau, imprimantes, appareils, b
     fireEvent.click(appareil)
     await waitFor(() => expect(app.MonPCDefinirReglagesAlertes).toHaveBeenCalledWith(
       expect.objectContaining({ appareilEnErreur: false })))
+    fireEvent.click(screen.getByRole('tab', { name: 'Bilan de la semaine' }))
     const bulle = screen.getByRole('checkbox', { name: 'Bulle du bilan de la semaine (le lundi)' })
     fireEvent.click(bulle)
     await waitFor(() => expect(app.MonPCDefinirReglagesAlertes).toHaveBeenCalledWith(

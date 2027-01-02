@@ -328,6 +328,7 @@ describe('Paramètres > Présence', () => {
     render(<ParametresPresence />)
     expect(await screen.findByText(/En pause jusqu/)).toBeTruthy()
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Pause et nuit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reprendre maintenant' }))
     await waitFor(() => expect(app.PresencePause).toHaveBeenCalledWith('reprendre'))
     expect(await screen.findByText('Pas en pause.')).toBeTruthy()
