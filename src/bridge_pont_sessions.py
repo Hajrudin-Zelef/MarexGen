@@ -106,6 +106,10 @@ class PontSessions:
         if not identifiant_valide(sid):
             self.repondre(commande, "erreur", message="identifiant de session invalide")
             return
+        # Lot 19-51 : dès la demande, le groupe de cette discussion
+        # est arrêté et son résultat jeté (la suppression du fichier
+        # reste sérialisée ci-dessous).
+        self._agents_discussion_supprimee(sid)
         # Sérialisé : supprimer la session active pendant un tour passerait
         # session_active à None et perdrait le checkpoint du tour.
         with self.verrou_file:
@@ -133,6 +137,9 @@ class PontSessions:
             if etait:
                 self.emettre({"name": "godmode", "actif": False, "attente": False})
             self.activer_session(session)
+            # Lot 19-51 : ouverte par l'utilisateur = lue (sauf
+            # fenêtre connue pas au premier plan).
+            self._agents_discussion_ouverte(session.get("id"))
             self.repondre(commande, titre=session.get("titre", ""))
         except Exception as e:      # noqa : une commande reçoit toujours une réponse
             self.repondre(commande, "erreur", message=str(e))

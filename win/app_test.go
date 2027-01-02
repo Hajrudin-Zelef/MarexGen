@@ -738,9 +738,44 @@ func TestParametresLireParseLaReponse(t *testing.T) {
 			ExecutionsMax: 150, DureeMaxTour: 7200, LignesApercu: 3, RechercheSpontanee: true,
 			ClasseurActif: true, CollectesActives: true,
 			NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
+			Agents: map[string]any{},
 		}
 		if !reflect.DeepEqual(p, veu) {
 			t.Fatalf("ParametresLire = %+v, veux %+v", p, veu)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("ParametresLire bloqué sans réponse")
+	}
+}
+
+// Lot 19-51 : changements agents dans les paramètres, textes
+// d'origine/limites/monnaies à côté dans settings_get.
+func TestParametresLireAgents(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+
+	resultat := make(chan *Parametres, 1)
+	go func() { resultat <- app.ParametresLire() }()
+
+	pont.attendreCommande(t)
+	pont.repondre("ok", map[string]any{
+		"parametres": map[string]any{
+			"agents": map[string]any{"monnaie": "EUR"},
+		},
+		"agents_defauts":  map[string]any{"actifs": true},
+		"agents_limites":  map[string]any{"mots_max": float64(2000)},
+		"agents_monnaies": []any{"XOF", "EUR"},
+	})
+
+	select {
+	case lu := <-resultat:
+		if lu == nil {
+			t.Fatal("ParametresLire = nil")
+		}
+		if lu.Agents["monnaie"] != "EUR" ||
+			lu.AgentsDefauts["actifs"] != true ||
+			len(lu.AgentsMonnaies) != 2 ||
+			lu.AgentsMonnaies[0] != "XOF" {
+			t.Fatalf("agents mal lus : %+v", *lu)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("ParametresLire bloqué sans réponse")
@@ -942,5 +977,58 @@ func TestOuvrirLien(t *testing.T) {
 	app.OuvrirLien("data:text/html,x")
 	if len(ouverts) != 2 || ouverts[0] != "https://mediatec-ci.com/produit" {
 		t.Fatalf("ouverts = %v", ouverts)
+	}
+}
+
+// Lot 19-51 : bindings agents vers le pont, non_lus des sessions,
+// catégories de licence (arrêter toujours permis).
+func TestCommandesAgents(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	app.AgentsArreter("g1")
+	if cmd := pont.attendreCommande(t); cmd["name"] != "agents_arreter" || cmd["groupe_id"] != "g1" {
+		t.Fatalf("agents_arreter : %v", cmd)
+	}
+	app.AgentsRepondreMaintenant("g1")
+	if cmd := pont.attendreCommande(t); cmd["name"] != "agents_repondre_maintenant" {
+		t.Fatalf("agents_repondre_maintenant : %v", cmd)
+	}
+	app.FenetreEtat(true, "chat", "s1")
+	if cmd := pont.attendreCommande(t); cmd["name"] != "fenetre_etat" ||
+		cmd["premier_plan"] != true || cmd["page"] != "chat" || cmd["discussion"] != "s1" {
+		t.Fatalf("fenetre_etat : %v", cmd)
+	}
+	app.DiscussionLue("s1")
+	if cmd := pont.attendreCommande(t); cmd["name"] != "discussion_lue" || cmd["session"] != "s1" {
+		t.Fatalf("discussion_lue : %v", cmd)
+	}
+	app.AgentsEtat("s1")
+	if cmd := pont.attendreCommande(t); cmd["name"] != "agents_etat" || cmd["session"] != "s1" {
+		t.Fatalf("agents_etat : %v", cmd)
+	}
+	for nom, attendu := range map[string]string{
+		"agents_arreter":             "toujours",
+		"agents_repondre_maintenant": "toujours",
+		"fenetre_etat":               "toujours",
+		"discussion_lue":             "toujours",
+		"agents_etat":                "lecture",
+	} {
+		if categorie := categorieCommandePont(nom); categorie != attendu {
+			t.Fatalf("%s : catégorie %s, attendue %s", nom, categorie, attendu)
+		}
+	}
+}
+
+func TestListerSessionsNonLus(t *testing.T) {
+	app, pont, _, _ := nouvelleAppDeTest(t)
+	go func() {
+		pont.attendreCommande(t)
+		pont.repondre("ok", map[string]any{"sessions": []any{
+			map[string]any{"id": "s1", "titre": "Une", "modifié": "2027-01-02", "non_lus": float64(3)},
+			map[string]any{"id": "s2", "titre": "Deux", "modifié": "2027-01-01"},
+		}})
+	}()
+	sessions := app.ListerSessions()
+	if len(sessions) != 2 || sessions[0].NonLus != 3 || sessions[1].NonLus != 0 {
+		t.Fatalf("non_lus des sessions : %+v", sessions)
 	}
 }

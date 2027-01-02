@@ -9,6 +9,7 @@ import { useEffect, useState, useRef } from 'react'
 import { app } from '../../wails'
 import { abonnerEtatVoix, lire as lireVoix, lireVoixDisponibles, rafraichirVoix, surVoixChangees, type EtatVoix, type GroupesVoix } from '../../voix'
 import ParametresActualites from './ParametresActualites'
+import ParametresAgents from './ParametresAgents'
 import ParametresMonPC from './ParametresMonPC'
 import ParametresPresence from './ParametresPresence'
 import ParametresAlertes from './ParametresAlertes'
@@ -50,6 +51,7 @@ const SECTIONS: Array<{ id: SectionParametres; nom: string }> = [
   { id: 'apparence', nom: 'Apparence' },
   { id: 'modules', nom: 'Modules' },
   { id: 'agent', nom: 'Agent' },
+  { id: 'agents', nom: 'Agents' },
   { id: 'navigateur', nom: 'Navigateur' },
   { id: 'recherche', nom: 'Recherche web' },
   { id: 'actualites', nom: 'Actualités' },
@@ -568,6 +570,15 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             <h3>Sécurité</h3>
             <SecuriteGodmode />
           </section>
+        )}
+
+        {section === 'agents' && (
+          <ParametresAgents
+            parametres={parametres}
+            surParametre={surParametre}
+            modeles={modeles}
+            surSection={surSection}
+          />
         )}
 
         {section === 'recherche' && (

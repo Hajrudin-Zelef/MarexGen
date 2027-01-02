@@ -10,6 +10,7 @@ import json
 import math
 import os
 
+import agents_reglages
 import bridge_alias
 import bridge_fournisseurs
 import ecriture
@@ -63,6 +64,7 @@ CLES = (
     "filee_confirme",
     "fournisseurs",
     "samagent",
+    "agents",
     "recherche_spontanee",
     "classeur_actif",
     "auto_migration_faite",
@@ -223,6 +225,9 @@ def parametres_defaut() -> dict:
         "fournisseurs": bridge_fournisseurs.fournisseurs_defaut(),
         # Lot 19-33 : Samagent nano/pro par mode, et réglages avancés.
         "samagent": bridge_alias.defaut(),
+        # Lot 19-51 : agents de SAM — seuls les changements de
+        # l'utilisateur sont gardés ({} = les 10 agents d'origine).
+        "agents": {},
         # Lot 19-5 : recherche spontanée activée au départ (partie D).
         "recherche_spontanee": True,
         # Lot 19-20 : SAM prend des notes dans le classeur (défaut oui).
@@ -347,6 +352,7 @@ def valider_parametres(brut, labels_modeles=None, skills=None) -> dict:
         "filee_confirme": (_texte(brut.get("filee_confirme")) or "").strip()[:LONGUEUR_MAX_CHEMIN],
         "fournisseurs": _fournisseurs(brut),
         "samagent": bridge_alias.valider(brut.get("samagent")),
+        "agents": agents_reglages.valider(brut.get("agents")),
         "theme": _choix(brut.get("theme"), THEMES, defauts["theme"]),
         "palette": _choix(brut.get("palette"), PALETTES, defauts["palette"]),
         "modele_prioritaire": modele,

@@ -99,6 +99,32 @@ l'autre sans le vérifier.
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
   backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
 
+### Les agents de SAM (lot 19-51)
+
+Dix agents en lecture seule (`src/agents_consignes.py` consignes,
+`agents_reglages.py` réglages — seuls les changements de l'utilisateur
+sont gardés dans `parametres.json` clé `agents` —, `agents_outils.py`
+outils bornés, `agents_moteur.py` moteur : 3 en même temps, 4 par
+demande, délais, coût inconnu dit inconnu). Le pont
+(`src/bridge_pont_agents.py`, mixin de `Pont`) reconnaît l'appel
+`agents_lancer([...])` seul dans son bloc, lu par `ast.literal_eval`,
+jamais exécuté, sans carte d'accord ; mode Agent = arrière-plan puis
+tour d'annonce dans la discussion d'origine (discret si une autre est
+ouverte), mode Chat et Vérificateur = attente sur place. Commandes :
+`agents_repondre_maintenant`, `agents_arreter` (toujours permis),
+`agents_etat`, `fenetre_etat`, `discussion_lue`. Événements :
+`agents_etat` (bloc persistant, ancre `apres_messages`),
+`agents_resultat_pret`, `agents_info`, `agents_correction` (retirer la
+réponse corrigée), `non_lus` (pastille seule ; `list_sessions` porte
+`non_lus` par discussion, ordre inchangé). Fichiers du dossier de
+données, écriture atomique : `agents_blocs.json` (30 blocs par
+discussion), `agents_en_cours.json` (groupe arrêté par la fermeture,
+ligne au retour, jamais relancé), `non_lus.json` (compteurs hors
+fichier de discussion, fichier abîmé = zéro). Coût compté dans la
+discussion d'origine, lignes agents et sources reprises dans
+`tour_fin.meta`. Contrôle des prix/totaux/dates de la réponse contre
+les preuves : une seule correction, dans le doute rien.
+
 ## 3. Composants Go (`win/`)
 
 | Package | Rôle |

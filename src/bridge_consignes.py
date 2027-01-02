@@ -187,7 +187,9 @@ _CONSIGNES_OUTILS = (
     "Ne fais pas de scraping", "Commence chaque bloc de code",
     "RAPPELS (Agenda", "LIENS DU JOUR", "ÉTAT DU PC",
     "CORPUS (Mémoire", "Dossiers du corpus", "Choix du dossier",
-    "Désaccord entre sources", "Dossier actualites")
+    "Désaccord entre sources", "Dossier actualites",
+    # Lot 19-51 : consigne du chef des agents, retirée en Chat simple.
+    "AGENTS :")
 MARQUE_OUTILS = "[[OUTILS]]"
 CONSIGNE_OUTILS_A_LA_DEMANDE = (
     "OUTILS À LA DEMANDE : réponds avec ce que tu sais et ce qui est dans la "
@@ -206,6 +208,11 @@ _RE_OUTILS_CHAT = re.compile(
     r"actu\w*|nouvelles|news|récent\w*|recent\w*|derni[eè]re?s?|aujourd'hui|météo|meteo|"
     r"rappel\w*|corpus|documents?|dossiers?|fichiers?|mes (?:notes|articles|collectes|tâches)|"
     r"(?:mon|ce|le) (?:pc|ordinateur)|imprimante|disque|capture|gardien)\b|"
+    # Lot 19-51 : demande claire d'agents (« utilise les agents »,
+    # « lance l'agent prix », « fais vérifier ») : outils dès le
+    # premier appel, consigne du chef comprise.
+    r"\b(?:utilise[rz]?|lance[rz]?|appelle[rz]?)\s+(?:les|des|tes|un|une|l'|le|la)\s+agents?\b|"
+    r"\bfais(?:-le|-la)?\s+vérifier\b|\bavec\s+(?:les|tes)\s+agents\b|"
     r"\b(?:" + _VERBES_ACTION + r")\b")
 
 

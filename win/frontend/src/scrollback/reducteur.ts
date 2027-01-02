@@ -14,6 +14,8 @@
 //   sortie-N (console), meta-N (pied de page de fin de tour),
 //   erreur-N / crash-N / suite-N (blocs figés d'emblée).
 
+import { lignesDonneesAgents, type MetaAgent } from '../agents'
+
 export interface Bloc {
   id: string
   genre: 'message' | 'activite' | 'meta'
@@ -48,6 +50,11 @@ export interface MetaTour {
   cout?: number
   arrete?: boolean // lot 11d : tour coupé (bouton/garde-fou)
   sources?: SourceReponse[]
+  // Lot 19-51 : temps, modèle et coût de chaque agent (volet
+  // « Données »), total et coût inconnu dit inconnu.
+  agents?: MetaAgent[]
+  agents_cout_total?: number
+  agents_cout_inconnu?: boolean
 }
 
 // Message du transcript rejoué à l'ouverture d'une session (lot rapidité :
@@ -77,6 +84,9 @@ export type EvenementScrollback =
   | { type: 'chargerTranscript'; messages: MessageTranscript[] }
   | { type: 'messageUtilisateur'; texte: string }
   | { type: 'retirerDernierMessageUtilisateur' }
+  // Lot 19-51 : réponse corrigée par le pont (agents_correction) —
+  // l'ancienne disparaît, la corrigée la remplace, jamais deux.
+  | { type: 'retirerDerniereReponse' }
   | { type: 'utilisateurRemonte' }
   | { type: 'retourAuBas' }
 
@@ -170,7 +180,10 @@ export function formaterMeta(meta: MetaTour): string {
     const cout = meta.cout >= 0.01 ? meta.cout.toFixed(4) : meta.cout.toFixed(5)
     parties.push(`Coût estimé : $${cout}`)
   }
-  return `↳ ${parties.join(' · ')}${meta.arrete ? ' · Arrêté' : ''}`
+  const tete = `↳ ${parties.join(' · ')}${meta.arrete ? ' · Arrêté' : ''}`
+  const agents = lignesDonneesAgents(
+    meta.agents, meta.agents_cout_total, meta.agents_cout_inconnu)
+  return agents.length > 0 ? [tete, ...agents].join('\n') : tete
 }
 
 // ── réducteur ────────────────────────────────────────────────────────────────
@@ -295,6 +308,15 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
       // Lot 11h : message refusé par le pont (secret détecté) → retiré de
       // l'écran, il n'a jamais été envoyé ni enregistré.
       const i = etat.blocs.map((b) => b.genre === 'message' && b.role === 'user').lastIndexOf(true)
+      if (i < 0) return etat
+      return { ...etat, blocs: [...etat.blocs.slice(0, i), ...etat.blocs.slice(i + 1)] }
+    }
+
+    case 'retirerDerniereReponse': {
+      // Seulement la réponse en cours d'écriture : une réponse figée
+      // d'un tour passé ne disparaît jamais sur cet événement.
+      const i = trouverDernier(
+        etat.blocs, (b) => b.genre === 'message' && b.role !== 'user' && !b.fige)
       if (i < 0) return etat
       return { ...etat, blocs: [...etat.blocs.slice(0, i), ...etat.blocs.slice(i + 1)] }
     }

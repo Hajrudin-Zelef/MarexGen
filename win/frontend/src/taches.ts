@@ -45,8 +45,17 @@ export function extrairePropositions(texte: string, existantes: Tache[] = []): s
 // l'avait tapé. On montre la même ligne courte qu'au tour_debut.
 const DEBUT_RESUME_MATIN = /^RÉSUMÉ DU MATIN — \d{2}\/\d{2}\/\d{4}/
 
+// Lot 19-51 : message interne qui annonce le résultat des agents
+// (src/bridge_pont_agents.py, MARQUE_RESULTAT) : l'écran ne montre
+// que « Résultat : titre », à la réouverture, dans l'historique
+// (Mes demandes) et sur le téléphone aussi.
+const DEBUT_RESULTAT_AGENTS = /^\[RÉSULTAT AGENTS — ([^\]\n]+)\]/
+
 export function libelleMessageUtilisateur(texte: string): string {
-  return DEBUT_RESUME_MATIN.test(texte) ? 'Résumé du matin' : texte
+  if (DEBUT_RESUME_MATIN.test(texte)) return 'Résumé du matin'
+  const resultat = DEBUT_RESULTAT_AGENTS.exec(texte)
+  if (resultat) return `Résultat : ${(resultat[1] ?? '').trim()}`
+  return texte
 }
 
 // Lot 11c : masquer les lignes « TÂCHE PROPOSÉE » du texte AFFICHÉ (le texte

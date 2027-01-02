@@ -329,6 +329,8 @@ type SessionInfo struct {
 	// Lot 19-29 : les résumés du matin ont leur propre liste.
 	Resume  bool `json:"resume"`
 	Discute bool `json:"discute"`
+	// Lot 19-51 : réponses complètes non lues (pastille dans la liste).
+	NonLus int `json:"non_lus"`
 }
 
 // Parametres : miroir exact de l'objet settings de src/bridge_settings.py.
@@ -365,6 +367,14 @@ type Parametres struct {
 	// Lot 19-20 : SAM prend des notes dans le classeur (défaut oui).
 	ClasseurActif       bool `json:"classeur_actif"`
 	PermissionMigration bool `json:"permission_migration,omitempty"`
+	// Lot 19-51 : agents de SAM. Agents ne garde que les changements
+	// de l'utilisateur ({} = les 10 agents d'origine) ; les textes
+	// d'origine, limites et monnaies arrivent à côté dans
+	// settings_get, pour le volet « Agents ».
+	Agents         map[string]any `json:"agents"`
+	AgentsDefauts  map[string]any `json:"agents_defauts,omitempty"`
+	AgentsLimites  map[string]any `json:"agents_limites,omitempty"`
+	AgentsMonnaies []string       `json:"agents_monnaies,omitempty"`
 }
 
 // parametresDefaut : mêmes valeurs que parametres_defaut() du pont — utilisées
@@ -377,6 +387,7 @@ func parametresDefaut() Parametres {
 		ClasseurActif:    true,
 		CollectesActives: true,
 		NavigateurDirect: true, PageSansFenetre: true, VoixVitesse: 1.0, VoixContinuer: true, Raisonnement: map[string]bool{}, OfficeFichierOuvert: "demander",
+		Agents: map[string]any{},
 	}
 }
 
@@ -864,6 +875,33 @@ func (a *App) Arreter() {
 	}
 }
 
+// Lot 19-51 : agents de SAM. Boutons du bloc et signalement de la
+// fenêtre pour les messages non lus. Arrêter (et répondre
+// maintenant) est toujours permis, licence finie comprise :
+// catégories dans app_licence.go, vérifiées par envoyer.
+func (a *App) AgentsRepondreMaintenant(groupeID string) {
+	a.envoyer(map[string]any{"name": "agents_repondre_maintenant", "groupe_id": groupeID})
+}
+
+func (a *App) AgentsArreter(groupeID string) {
+	a.envoyer(map[string]any{"name": "agents_arreter", "groupe_id": groupeID})
+}
+
+func (a *App) AgentsEtat(session string) {
+	a.envoyer(map[string]any{"name": "agents_etat", "session": session})
+}
+
+// FenetreEtat : l'écran signale fenêtre au premier plan, page
+// affichée (« chat » ou autre) et discussion ouverte.
+func (a *App) FenetreEtat(premierPlan bool, page, discussion string) {
+	a.envoyer(map[string]any{"name": "fenetre_etat",
+		"premier_plan": premierPlan, "page": page, "discussion": discussion})
+}
+
+func (a *App) DiscussionLue(session string) {
+	a.envoyer(map[string]any{"name": "discussion_lue", "session": session})
+}
+
 // Godmode (lot 11h) : vérifié par le pont, jamais par le modèle.
 func (a *App) GodmodeDefinir(password, passwordCoffre, ancien string) {
 	a.envoyer(map[string]any{"name": "godmode_definir", "password": password,
@@ -924,8 +962,12 @@ func (a *App) ListerSessions() []SessionInfo {
 		modifie, _ := d["modifié"].(string)
 		resume, _ := d["resume"].(bool)
 		discute, _ := d["discute"].(bool)
+		nonLus, _ := d["non_lus"].(float64)
+		if nonLus < 0 {
+			nonLus = 0
+		}
 		sessions = append(sessions, SessionInfo{ID: id, Titre: titre, Modifie: modifie,
-			Resume: resume, Discute: discute})
+			Resume: resume, Discute: discute, NonLus: int(nonLus)})
 	}
 	return sessions
 }
@@ -1244,6 +1286,20 @@ func (a *App) ParametresLire() *Parametres {
 		return nil
 	}
 	p := parametresDepuis(rep["parametres"])
+	// Lot 19-51 : textes d'origine des agents, à côté des paramètres.
+	if brut, ok := rep["agents_defauts"].(map[string]any); ok {
+		p.AgentsDefauts = brut
+	}
+	if brut, ok := rep["agents_limites"].(map[string]any); ok {
+		p.AgentsLimites = brut
+	}
+	if brut, ok := rep["agents_monnaies"].([]any); ok {
+		for _, item := range brut {
+			if nom, ok := item.(string); ok && nom != "" {
+				p.AgentsMonnaies = append(p.AgentsMonnaies, nom)
+			}
+		}
+	}
 	a.definirDirectActif(p.NavigateurDirect)
 	return &p
 }
@@ -1352,6 +1408,9 @@ func parametresDepuis(brut any) Parametres {
 			}
 		}
 		p.SkillsActifs = skills
+	}
+	if brut, ok := d["agents"].(map[string]any); ok {
+		p.Agents = brut
 	}
 	return p
 }

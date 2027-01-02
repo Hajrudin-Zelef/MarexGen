@@ -1193,6 +1193,7 @@ def test_n1_settings_get_rend_les_defauts_sans_authentification(pont):
     assert rep["source"] == "lecture"
     assert rep["parametres"] == {
         "samagent": bridge_alias.defaut(),
+        "agents": {},   # lot 19-51 : changements seulement
         "theme": "clair",
         "palette": "bleu",
         "modele_prioritaire": "",

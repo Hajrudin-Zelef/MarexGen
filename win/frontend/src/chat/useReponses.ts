@@ -15,7 +15,11 @@ import type { useTour } from './useTour'
 import type { usePages } from './usePages'
 import type { useEtats } from './useEtats'
 
-export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof usePages> & ReturnType<typeof useEtats>) {
+export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof usePages> & ReturnType<typeof useEtats> & {
+  // Lot 19-51 : réponses des commandes agents (useAgents).
+  surReponseAgents?: (d: Record<string, unknown>) => void
+  consommerDiscussionLue?: (session: string) => boolean
+}) {
   const { actionUtilisateur, apercu, appliquerParametres, autorisation, colonneRaisonnement,
   debutRaisonnement, enTour, envoyer, fermerColonneRaisonnement, godmodeAttente, lectureAuto,
   lectureInitiale, panneau, panneauRef, rafraichirSessions, raisonnements, reactionsRef, reglagesOuverts,
@@ -26,7 +30,7 @@ export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof us
   setRappels, setReactions, setReglagesOuverts, setReglagesSession, setRelance, setResultatsCorpus,
   setResumeChargement, setResumeErreur, setResumeNouveau, setResumePage, setResumePageId, setSessionActive,
   setSuppression, setTaches, setVoixEtat, setWebSearch, suiviRaisonnement, suppression, tachesRef,
-  zoneRaisonnementRef } = p
+  zoneRaisonnementRef, surReponseAgents, consommerDiscussionLue } = p
   // ── routage des réponses de commandes (pont:ok, corrélées par id côté Go) ──
   // Une clé de charge = une commande : modeles (list_models), items
   // (memory_list), file (send mis en file §7.5), session (new_session —
@@ -40,6 +44,14 @@ export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof us
   // L'ok vide (send direct, stop, continue) : rien à faire.
   const surOK = useCallback(
     (d: Record<string, unknown>) => {
+      // Lot 19-51 : agents_etat répond {session, blocs, groupe} et les
+      // boutons {groupe_id, session} — avant la branche new_session,
+      // qui confondrait ces réponses avec une nouvelle discussion.
+      if (Array.isArray(d.blocs)) {
+        surReponseAgents?.(d)
+        return
+      }
+      if (typeof d.groupe_id === 'string' || d.deja_fini === true) return
       if (d.resume_page && typeof d.resume_page === 'object') {
         const page = normaliserResumePage(d.resume_page)
         if (page) {
@@ -77,11 +89,22 @@ export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof us
         // Toute donnée du pont est plus fraîche que la lecture initiale en vol :
         // la résolution tardive de ParametresLire ne doit pas l'écraser.
         lectureInitiale.current = false
+        // Lot 19-51 : textes d'origine des agents, à côté des
+        // paramètres dans settings_get (pas dans settings_set).
+        const avecAgents = {
+          ...(d.parametres as Reglages),
+          ...(d.agents_defauts && typeof d.agents_defauts === 'object'
+            ? { agents_defauts: d.agents_defauts } : {}),
+          ...(d.agents_limites && typeof d.agents_limites === 'object'
+            ? { agents_limites: d.agents_limites } : {}),
+          ...(Array.isArray(d.agents_monnaies)
+            ? { agents_monnaies: d.agents_monnaies } : {}),
+        } as Reglages
         if (d.source === 'lecture') {
           // Lecture initiale : son payload peut être périmé si l'utilisateur a
           // déjà agi. On ne l'applique que sans action.
           if (!actionUtilisateur.current) {
-            appliquerParametres(d.parametres as Reglages)
+            appliquerParametres(avecAgents)
           }
         } else {
           // Réponse d'écriture (settings_set) ou d'autorisation (élévation du
@@ -89,7 +112,7 @@ export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof us
           // fenêtre de montage (M1 : sinon une lecture initiale tardive
           // écraserait l'élévation, et le bouclier resterait stale).
           actionUtilisateur.current = true
-          const p = d.parametres as Reglages
+          const p = avecAgents
           appliquerParametres(p)
           setPermission(String(p.permission || 'auto'))
           setWebSearch(Boolean(p.web_defaut))
@@ -126,6 +149,9 @@ export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof us
       // memory_count AVANT new_session : les deux portent {session} (string),
       // seul le compteur porte en plus {nombre}.
       if (typeof d.nombre === 'number' && typeof d.session === 'string') {
+        // Lot 19-51 : discussion_lue répond {session, nombre: 0},
+        // comme memory_count ; la réponse attendue part par ici.
+        if (consommerDiscussionLue?.(d.session)) return
         const { session: sid, nombre } = d as { session: string; nombre: number }
         setSuppression((demande) =>
           demande && demande.id === sid ? { ...demande, nombre } : demande,
@@ -219,7 +245,7 @@ export function useReponses(p: ReturnType<typeof useTour> & ReturnType<typeof us
         app.ListerModeles() // les slots ont été réordonnés : liste à jour
       }
     },
-    [rafraichirSessions, appliquerParametres],
+    [rafraichirSessions, appliquerParametres, surReponseAgents, consommerDiscussionLue],
   )
 
   // La permission de lecture auto s'éteint vite : revenir au chat (après les

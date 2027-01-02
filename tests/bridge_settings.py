@@ -98,6 +98,7 @@ def test_valeurs_valides_conservees():
 
     assert valeurs == {
         "samagent": bridge_alias.defaut(),
+        "agents": {},   # lot 19-51 : changements seulement
         "theme": "sombre",
         "palette": "violet",
         "modele_prioritaire": "deepseek-chat",

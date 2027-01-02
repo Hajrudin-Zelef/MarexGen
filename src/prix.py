@@ -41,6 +41,7 @@ RACINE = os.path.dirname(os.path.abspath(__file__))
 if RACINE not in sys.path:
     sys.path.insert(0, RACINE)
 import documents  # noqa: E402
+import page_lecture  # noqa: E402
 import page_securite  # noqa: E402
 
 Erreur = documents.Erreur
@@ -62,17 +63,11 @@ REGLAGES_DEFAUT = {"marge_pct": "", "marges_categories": [],
                    "arrondi": 100, "tva_achat_pct": 18}
 
 
-class _RefusSite(Exception):
-    """Le site refuse la lecture automatique : à ouvrir, jamais contourné.
-
-    Pas une Erreur : documents._chercher_sur_site rattrape Erreur pour
-    essayer une autre page du même site ; un refus doit tout arrêter
-    (pas de second essai)."""
-
-    def __init__(self, url, raison=""):
-        super().__init__(raison or "le site refuse la lecture")
-        self.url = url
-        self.raison = raison
+# Le site refuse la lecture automatique : à ouvrir, jamais contourné.
+# Pas une Erreur : documents._chercher_sur_site rattrape Erreur pour
+# essayer une autre page du même site ; un refus doit tout arrêter
+# (pas de second essai). Lecture commune : page_lecture (lot 19-51).
+_RefusSite = page_lecture.RefusSite
 
 
 # ── dossiers et magasins ────────────────────────────────────────────────────
@@ -243,61 +238,27 @@ def fournisseurs_ecrire(brut):
 
 
 # ── lecture sûre d'une page (https publique, un seul essai) ─────────────────
-class _RedirectionSure(documents._MemeSite):
-    """Comme documents._MemeSite (jamais un autre site), plus : https
-    seulement et contrôles de page_securite à chaque redirection."""
+# Le code vit dans page_lecture.py, partagé avec les agents (lot 19-51) ;
+# ici on garde les noms et les erreurs de prix.py, sans changement.
+class _RedirectionSure(page_lecture.RedirectionSure):
+    """Comme page_lecture.RedirectionSure, erreurs en prix.Erreur."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.lower().startswith("https://"):
-            raise Erreur("le site renvoie vers une adresse non https")
         try:
-            page_securite.valider_url(newurl)
-        except page_securite.ErreurPage as e:
+            return super().redirect_request(req, fp, code, msg, headers,
+                                            newurl)
+        except page_lecture.Erreur as e:
             raise Erreur(str(e))
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def _lire_page_secure(url, delai=DELAI_PAGE):
     """HTML d'une page https publique (2 Mo au plus), sans cookie, sans
     connexion, sans faux navigateur. Refus du site -> _RefusSite."""
     try:
-        page_securite.valider_url(url)
-    except page_securite.ErreurPage as e:
+        return page_lecture.lire_page_https(
+            url, delai, "MarexGen/1.0 (lecture prix fournisseurs)")
+    except page_lecture.Erreur as e:
         raise Erreur(str(e))
-    if not url.lower().startswith("https://"):
-        raise Erreur("adresse non https refusée")
-    requete = urllib.request.Request(url, headers={
-        "User-Agent": "MarexGen/1.0 (lecture prix fournisseurs)",
-        "Accept": "text/html"})
-    try:
-        ouvreur = urllib.request.build_opener(_RedirectionSure)
-        with ouvreur.open(requete, timeout=delai) as reponse:
-            type_contenu = reponse.headers.get_content_type()
-            if type_contenu not in ("text/html", "application/xhtml+xml"):
-                raise Erreur("page illisible (pas du HTML)")
-            octets = reponse.read(TAILLE_PAGE_MAX + 1)
-    except (Erreur, _RefusSite):
-        raise
-    except urllib.error.HTTPError as e:
-        # 503 : le plus souvent la page « vérification » d'un anti-robot.
-        if e.code in (401, 403, 429, 503):
-            raise _RefusSite(url, f"le site refuse la lecture "
-                                  f"(réponse {e.code})")
-        if e.code == 404:
-            raise Erreur("page absente sur ce site")
-        raise Erreur(f"site en panne (réponse {e.code})")
-    except Exception:
-        raise Erreur("site injoignable")
-    page = octets[:TAILLE_PAGE_MAX].decode("utf-8", errors="replace")
-    # Page de contrôle anti-robot servie en 200 : même refus, un seul essai.
-    sans_scripts = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", page)
-    titre = re.search(r"(?is)<title[^>]*>(.*?)</title>", sans_scripts)
-    texte = html_module.unescape(re.sub(r"<[^>]+>", " ", sans_scripts))
-    cause = page_securite.refus_site(
-        200, titre.group(1) if titre else "", texte)
-    if cause:
-        raise _RefusSite(url, cause)
-    return page
 
 
 # ── extraction du prix : JSON-LD, microdonnées, cartes ──────────────────────

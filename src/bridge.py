@@ -90,9 +90,10 @@ from bridge_pont_modeles import PontModeles
 from bridge_pont_collectes import PontCollectes
 from bridge_pont_corpus import PontCorpus
 from bridge_pont_consignes import PontConsignes
+from bridge_pont_agents import PontAgents
 
 
-class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, PontCollectes, PontConsignes):
+class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, PontCollectes, PontConsignes, PontAgents):
     """État du pont + boucle principale (cœur de ``boucle``)."""
 
     # Délai maximal d'attente de l'import d'Open Interpreter à
@@ -287,6 +288,8 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         self.plafond_atteint = None         # "executions" | "duree" | None
         self.attente_mot_de_passe = False
         self.reserves_flux = {}             # nom de flux → fin non émise (masquage flux)
+        # Lot 19-51 : agents de SAM (moteur, groupe en cours, non-lus).
+        self._agents_init()
 
     # ── émission (sérialisée : lecteur et tours écrivent tous les deux) ──
     def emettre(self, objet):
@@ -297,6 +300,13 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         if threading.get_ident() in self.zombies:
             return
         if getattr(self, "resume_discret", False) and isinstance(objet, dict) \
+                and objet.get("name") in self.EVENEMENTS_DU_TOUR:
+            return
+        # Lot 19-51 : tour qui annonce un résultat dans une autre
+        # discussion — rien de son tour dans la discussion ouverte ;
+        # agents_etat / agents_resultat_pret / non_lus passent.
+        if getattr(self, "agents_tour_discret", False) \
+                and isinstance(objet, dict) \
                 and objet.get("name") in self.EVENEMENTS_DU_TOUR:
             return
         if isinstance(objet, dict) and objet.get("name") == "refus":
@@ -437,6 +447,10 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             t = str(t or "")
             if re.match(r"RÉSUMÉ DU MATIN — \d{2}/\d{2}/\d{4}", t):
                 t = "Résumé du matin"
+            # Lot 19-51 : message interne d'annonce de résultat.
+            m = re.match(r"\[RÉSULTAT AGENTS — ([^\]]+)\]", t)
+            if m:
+                t = "Résultat : " + m.group(1)
             return re.sub(r"\s+", " ", t).strip()
         cible = normaliser(texte)
         occurrence = 1 + sum(1 for d in precedentes if normaliser(d) == cible)
@@ -486,11 +500,36 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             sources = [{"titre": s["titre"][:200],
                         "url": s["url"][:600] if s["url"].startswith("http") else ""}
                        for s in (meta.get("sources") if isinstance(meta.get("sources"), list)
-                                 else [])[:3]
+                                 else [])[:6]
                        if isinstance(s, dict) and isinstance(s.get("titre"), str)
                        and isinstance(s.get("url"), str)]
             if sources:
                 propre["sources"] = sources
+            # Lot 19-51 : temps, modèle et coût de chaque agent dans
+            # le volet « Données » (cout absent/None = inconnu).
+            agents = []
+            for a in (meta.get("agents")
+                      if isinstance(meta.get("agents"), list) else [])[:8]:
+                if not isinstance(a, dict):
+                    continue
+                ligne = {c: a[c][:200] for c in
+                         ("agent", "nom", "titre", "etat", "modele",
+                          "fournisseur") if isinstance(a.get(c), str)}
+                if isinstance(a.get("duree_s"), (int, float)) \
+                        and not isinstance(a.get("duree_s"), bool):
+                    ligne["duree_s"] = a["duree_s"]
+                ligne["cout"] = a["cout"] if isinstance(
+                    a.get("cout"), (int, float)) \
+                    and not isinstance(a.get("cout"), bool) else None
+                agents.append(ligne)
+            if agents:
+                propre["agents"] = agents
+                if isinstance(meta.get("agents_cout_total"),
+                              (int, float)):
+                    propre["agents_cout_total"] = \
+                        meta["agents_cout_total"]
+                propre["agents_cout_inconnu"] = bool(
+                    meta.get("agents_cout_inconnu"))
             if "temps" in propre:       # l'écran l'affiche toujours
                 valides[cle] = propre
         return valides
@@ -549,10 +588,13 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             session = self.sessions.lire(entrees[0]["id"])
             if session is not None and not self._session_est_resume(session):
                 self.activer_session(session)
+                # Lot 19-51 : groupe arrêté avec l'appli, dit au retour.
+                self._agents_retour_fermeture()
                 return
         self.session_active = self.sessions.creer()
         self.session_active["session_opencode"] = agent_chat.SESSION_OPENCODE
         self.basculer_memoire(self.session_active)
+        self._agents_retour_fermeture()
 
     def _reset_travail_19_5(self):
         """Lot 19-5 : nouveau travail — accords, refus, créations et étapes
@@ -591,7 +633,11 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                       "reactions": self._reactions_valides(session.get("reactions")),
                       "reglages": bridge_alias.valider_session(session.get("reglages")),
                       "raisonnements": self._raisonnements_valides(session.get("raisonnements")),
-                      "metas": self._metas_valides(session.get("metas"))})
+                      "metas": self._metas_valides(session.get("metas")),
+                      # Lot 19-51 : bloc des agents de cette
+                      # discussion (encore là après redémarrage).
+                      "agents_blocs": self._agents_blocs_discussion(
+                          session.get("id"))})
 
     @staticmethod
     def transcript_de(session):
@@ -703,7 +749,18 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         elif nom == "authenticate":
             self.commande_authenticate(commande)
         elif nom == "list_sessions":
-            self.repondre(commande, sessions=self.sessions.lister())
+            self.repondre(commande, sessions=self._agents_liste_sessions(
+                self.sessions.lister()))
+        elif nom == "agents_repondre_maintenant":
+            self.commande_agents_repondre_maintenant(commande)
+        elif nom == "agents_arreter":
+            self.commande_agents_arreter(commande)
+        elif nom == "agents_etat":
+            self.commande_agents_etat(commande)
+        elif nom == "fenetre_etat":
+            self.commande_fenetre_etat(commande)
+        elif nom == "discussion_lue":
+            self.commande_discussion_lue(commande)
         elif nom == "resume_lire":
             self.commande_resume_lire(commande)
         elif nom == "open_session":
@@ -753,7 +810,16 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         elif nom == "session_reglages":
             self.commande_session_reglages(commande)
         elif nom == "settings_get":
-            self.repondre(commande, parametres=self.parametres, source="lecture")
+            # Lot 19-51 : parametres.agents ne garde que les
+            # changements ; les textes d'origine partent à côté,
+            # pour le volet « Agents » (retour à l'original).
+            import agents_reglages as _agents_reglages
+            self.repondre(commande, parametres=self.parametres,
+                          source="lecture",
+                          agents_defauts=_agents_reglages.defauts(),
+                          agents_limites=_agents_reglages.LIMITES,
+                          agents_monnaies=list(
+                              _agents_reglages.MONNAIES))
         elif nom == "settings_set":
             self.commande_settings_set(commande)
         elif nom in ("taches_lister", "tache_ajouter", "tache_basculer", "tache_supprimer", "tache_date"):
@@ -829,6 +895,18 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         if detecter_secrets(texte):
             self.emettre({"name": "secret_bloque"})
             self.repondre(commande, "erreur", message="secret_bloque")
+            return
+        if getattr(self, "agents_tour_discret", False):
+            # Lot 19-51 : pendant le tour qui annonce un résultat
+            # dans une autre discussion, un message part dans la
+            # file comme un tour normal (discussion ouverte), jamais
+            # dans messages_pendant_travail de la mauvaise discussion.
+            with self.verrou_file:
+                self.en_attente += 1
+                self.file_tours.put(
+                    ("tour", (texte, commande.get("vocal") is True),
+                     commande.get("id")))
+            self.repondre(commande, file=True)
             return
         if self.tour_actif and not self.tour_resume:
             # Lot 19-5 : message pendant le travail — pris en compte à
@@ -989,6 +1067,9 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         self.emettre({"name": "tour_fin", "meta": meta, "tour": self.tour_cid})
 
     def commande_stop(self, commande):
+        # Lot 19-51 : mode Chat, les agents attendus s'arrêtent avec
+        # SAM ; mode Agent, le groupe en arrière-plan continue.
+        self._agents_stop()
         # Arrêter simple = coupe + synthèse (si une étape a eu lieu) ;
         # double appui = arrêt sec ; appui pendant la synthèse = coupe net.
         if self.synthese_en_cours:
@@ -1179,6 +1260,10 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                     self.faire_delete_session(charge)
                 elif genre == "resume_matin":
                     self.faire_resume_matin(charge)
+                elif genre == "agents_resultat":
+                    # Lot 19-51 : annonce du résultat, après le tour
+                    # en cours et les messages déjà en attente.
+                    self.faire_agents_resultat(charge)
                 elif genre == "traduire":
                     self.commande_traduire(charge)
                 elif genre == "reprendre_etape":
@@ -1359,8 +1444,15 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             allegees += 1
         return allegees
 
-    def faire_tour(self, texte, cid=None, resume=False, vocal=False):
+    def faire_tour(self, texte, cid=None, resume=False, vocal=False,
+                   agents_contexte=None):
         self.mode_tour = self.parametres.get("mode_agent") or "agent"
+        # Lot 19-51 : contexte agents du tour (demande claire, déjà
+        # lancés, résultats) + résumés prêts donnés avec ce message.
+        suffixe_agents = self._agents_tour_debut(
+            texte, resume=resume, contexte=agents_contexte)
+        texte_sam = texte + suffixe_agents
+        repondu_tour = False
         note_payload = None
         self._note_du_tour = None
         self.tour_actif = True
@@ -1406,13 +1498,19 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 # Première question : dans la liste tout de suite, et pas
                 # perdue si l'appli s'arrête avant la réponse.
                 try:
-                    self.sessions.titrer_automatiquement(session, texte)
+                    titre_tour = (agents_contexte or {}).get(
+                        "titre_resultat") or texte
+                    self.sessions.titrer_automatiquement(session, titre_tour)
                     self.sessions.sauver(session)
                 except OSError:
                     pass            # le checkpoint de fin de tour le dira
             debut = {"name": "tour_debut", "tour": cid}
             if resume:
                 debut["resume_matin"] = True
+            if (agents_contexte or {}).get("tour_resultat"):
+                debut["agents_resultat"] = True
+                debut["titre"] = agents_contexte.get("titre_resultat")
+                debut["session"] = (self.session_active or {}).get("id")
             self.emettre(debut)
             self.etat_pont.pop("arret_demande", None)
             self.etat_pont["continuer_event"] = threading.Event()
@@ -1422,7 +1520,9 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             self.etat_pont.pop("autorisation_sensible", None)
             self.basculer_memoire(self.session_active)
             # Tâche à la souris : le modèle agit sans longue réflexion.
-            self.souris_tour = demande_souris(
+            # Jamais pendant le tour qui annonce un résultat d'agents.
+            self.souris_tour = not (agents_contexte or {}).get(
+                "tour_resultat") and demande_souris(
                 texte, self.horloge() - getattr(self, "souris_ts", float("-inf")) < 900)
             self.etat_pont["souris_tour"] = self.souris_tour
             self.appliquer_alias(self.mode_tour)
@@ -1464,14 +1564,25 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             with self._reponse_de_l_appli(texte, fait), \
                     self._reflexion_auto(actif=not (fait or resume)), \
                     self._chat_allege(texte, actif=not (fait or resume)):
-                agent_chat.executer_tour(self.interpreter, texte, self.etat, self.sortie,
+                agent_chat.executer_tour(self.interpreter, texte_sam, self.etat, self.sortie,
                                          self.voyant, self.historique)
             if self.epoque_tour != epoque:
-                return  # zombie : ne rien écrire (messages/historique/session)
+                return False  # zombie : ne rien écrire (messages/historique/session)
+            self._agents_retirer_suffixe(texte, suffixe_agents)
             if not resume and not fait:
                 self._refaire_si_invente(texte, avant, messages_avant, epoque)
                 if self.epoque_tour != epoque:
-                    return
+                    return False
+                # Lot 19-51 : agents dits lancés sans l'être, puis
+                # prix/totaux/dates contre les preuves (une correction).
+                self._agents_refaire_si_invente(
+                    texte, avant, messages_avant, epoque)
+                if self.epoque_tour != epoque:
+                    return False
+                self._agents_controler_chiffres(
+                    texte, avant, messages_avant, epoque)
+                if self.epoque_tour != epoque:
+                    return False
             # Synthèse (11d) : arrêt simple ou garde-fou, au moins une étape,
             # pas de double appui. Réponse normale dans la session, consigne
             # interne jamais affichée (message user retiré après coup).
@@ -1479,8 +1590,9 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                     and self.executions_tour >= 1 and not resume):
                 self._faire_synthese(epoque)
                 if self.epoque_tour != epoque:
-                    return
+                    return False
             repondu = len(self.historique) > avant
+            repondu_tour = repondu
             meta = self.meta_tour(repondu)
             if self.arret_raison is not None:
                 meta["arrete"] = True
@@ -1492,6 +1604,9 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 sources = self.sources_utilisees(self.historique[-1].get("agent"))
                 if sources:
                     meta["sources"] = sources
+                # Lot 19-51 : agents dans « Données », sources reprises.
+                self._agents_preparer_meta(
+                    meta, self.historique[-1].get("agent"))
             self._enregistrer_meta(meta)
             self.checkpointer(texte)
             fichiers_tour = []
@@ -1506,6 +1621,13 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                    "session": (self.session_active or {}).get("id")}
             if resume:
                 fin["resume_matin"] = True
+            if (agents_contexte or {}).get("tour_resultat"):
+                fin["agents_resultat"] = True
+                # Notification Windows une fois, fenêtre pas au
+                # premier plan : Go décide avec ce titre.
+                fin["notification_titre"] = (
+                    "Résultat : "
+                    + str(agents_contexte.get("titre_resultat") or ""))
             if fichiers_tour:
                 fin["fichiers"] = fichiers_tour
             if voix_tour:
@@ -1523,6 +1645,8 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                                   "id": identifiant,
                                   "phrase": etape["phrase"],
                                   "effets": etape["effets"]})
+            # Lot 19-51 : réponse complète non lue = pastille +1.
+            self._agents_tour_fin(repondu)
             self.emettre(fin)
             note, self._note_du_tour = self._note_du_tour, None
             if note:
@@ -1596,6 +1720,9 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 # zombie qui sort : son ident peut être recyclé par le
                 # prochain thread de tour, on le retire de la liste muette
                 self.zombies.discard(threading.get_ident())
+            if self.epoque_tour == epoque:
+                self.agents_tour = None
+        return repondu_tour
 
     def _rien_execute(self):
         return not (getattr(self.etat, "code_execute", False) or self.executions_tour

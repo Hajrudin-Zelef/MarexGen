@@ -396,6 +396,17 @@ class PontAccords:
 
         def run_enveloppe(*args, **kwargs):
             flux = bool(kwargs.get("stream") or (len(args) > 2 and args[2]))
+            # Lot 19-51 : groupe d'agents attendu sur place (mode
+            # Chat, Vérificateur) — l'attente se fait ici, pas dans
+            # la garde, en regardant l'annulation ; les notes
+            # (message écrit pendant l'attente) ferment la sortie.
+            attente = pont._agents_attendre_sortie() \
+                if hasattr(pont, "_agents_attendre_sortie") else None
+            if attente is not None:
+                pont.blocage_execution = None
+                sortie = [{"type": "console", "format": "output",
+                           "content": attente}]
+                return iter(sortie) if flux else sortie
             blocage = pont.blocage_execution
             if blocage is not None:
                 sortie = [{"type": "console", "format": "output", "content": blocage}]
@@ -518,6 +529,11 @@ class PontAccords:
             raise agent_chat.Annule()
         self.blocage_execution = None       # nouveau bloc, nouvelle décision
         self._installer_enveloppe_computer()
+        # Lot 19-51 : appel agents_lancer seul dans son bloc, après
+        # les refus de sécurité ci-dessus et avant les effets —
+        # jamais exécuté, aucune carte (lecture seule), tous modes.
+        if self._agents_garde(code, langage):
+            return
         code_hash = self._hash_texte(code)
         self._code_en_cours_hash = code_hash
         effets = self._effets_bloc(code, langage)

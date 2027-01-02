@@ -60,6 +60,7 @@ import { useActions } from './chat/useActions'
 import { useFichiers } from './chat/useFichiers'
 import { useVoix } from './chat/useVoix'
 import { useAffichage } from './chat/useAffichage'
+import { useAgents } from './chat/useAgents'
 import { creerAvis } from './chat/Avis'
 import './chat.css'
 import './menus.css'
@@ -104,9 +105,10 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
   setPropositionDocument, setPropositions, setRaccourci, setReglagesOuverts, setReglagesSession,
   setReponseSam, setResultatsCorpus, setSuppression, setTexteSaisi, skillsActifs, statutDictee,
   suiviRaisonnement, suppression, taches, vlcDispo, voixEtat, webSearch, zoneRaisonnementRef } = etats
-  const reponses = useReponses({ ...tour, ...pages, ...etats })
+  const agents = useAgents({ ...tour, ...pages, ...etats })
+  const reponses = useReponses({ ...tour, ...pages, ...etats, ...agents })
   const { fermerReglages } = reponses
-  useAbonnements({ ...tour, ...pages, ...etats, ...reponses })
+  useAbonnements({ ...tour, ...pages, ...etats, ...agents, ...reponses })
   const effets = useEffets({ ...tour, ...pages, ...etats, ...reponses, reprise })
   const actions = useActions({ ...tour, ...pages, ...etats, ...reponses, ...effets })
   const { demanderMonPC, envoyerMessage, ignorerConseilMonPC, ouvrirPanneauMenu, ouvrirSectionParametres,
@@ -241,6 +243,8 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
             ? compterNouvelles(actuEtat.articles, actuEnAttente.articles)
             : actuEtat.nouveautes}
           attenteReponse={pagePleine && attendReponse}
+          nonLusPoint={agents.nonLusTotal > 0 && (!listeVisible || agents.nonLusCaches)}
+          nonLusTotal={agents.nonLusTotal}
           majPrete={etatMaj.pastille}
           modulesEteints={modulesEteints}
           surListe={listePossible ? () => {
@@ -261,6 +265,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           surOuvrir={allerSession}
           surSupprimer={demanderSuppression}
           surRenommer={renommerSession}
+          surNonLusCaches={agents.setNonLusCaches}
         />
       )}
       <main
@@ -352,6 +357,7 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
           </button>
         )}
         {!enVitrine && avisMilieu}
+        {agents.avisAgents}
         {vide ? (
           <Accueil
             humeur={humeurRobot}
@@ -405,6 +411,9 @@ export default function Chat({ surDeconnexion, reprise = false, modeFenetre = 'c
               setColonneRaisonnement(cle)
             }}
             surOuvrirSection={ouvrirSectionParametres}
+            blocsAgents={agents.blocsAgents}
+            surRepondreMaintenantAgents={agents.repondreMaintenantAgents}
+            surArreterAgents={agents.arreterAgents}
           />
         )}
         {vide && !enVitrine && avisRecherches}

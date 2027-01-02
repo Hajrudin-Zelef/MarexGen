@@ -285,6 +285,8 @@ export interface SessionInfo {
   // Lot 19-29 : résumé du matin ; discute = la personne y a répondu.
   resume?: boolean
   discute?: boolean
+  // Lot 19-51 : réponses complètes non lues (pastille dans la liste).
+  non_lus?: number
 }
 
 // Lot 14d : flux écran du service page.py (binding EcranPageInfo,
@@ -367,6 +369,14 @@ interface AppWails {
   PoserAuto(actif: boolean): Promise<void>
   Continuer(valeur: boolean): Promise<void>
   NouvelleSession(): Promise<void>
+  // Lot 19-51 : agents de SAM (boutons du bloc, état de la fenêtre
+  // pour les non-lus). Arrêter est toujours permis, licence finie
+  // comprise (catégories dans win/app_licence.go).
+  AgentsRepondreMaintenant(groupeId: string): Promise<void>
+  AgentsArreter(groupeId: string): Promise<void>
+  AgentsEtat(session: string): Promise<void>
+  FenetreEtat(premierPlan: boolean, page: string, discussion: string): Promise<void>
+  DiscussionLue(session: string): Promise<void>
   ListerSessions(): Promise<SessionInfo[]>
   OuvrirSession(id: string): Promise<void>
   RenommerSession(id: string, titre: string): Promise<void>
@@ -713,6 +723,22 @@ export const app: AppWails = {
   PoserAuto: (actif) => bindings().PoserAuto(actif),
   Continuer: (valeur) => bindings().Continuer(valeur),
   NouvelleSession: () => bindings().NouvelleSession(),
+  // Lot 19-51 : hors Wails ou ancienne appli, rien ne casse.
+  AgentsRepondreMaintenant: async (groupeId) => {
+    try { await bindings().AgentsRepondreMaintenant(groupeId) } catch { /* hors appli */ }
+  },
+  AgentsArreter: async (groupeId) => {
+    try { await bindings().AgentsArreter(groupeId) } catch { /* hors appli */ }
+  },
+  AgentsEtat: async (session) => {
+    try { await bindings().AgentsEtat(session) } catch { /* hors appli */ }
+  },
+  FenetreEtat: async (premierPlan, page, discussion) => {
+    try { await bindings().FenetreEtat(premierPlan, page, discussion) } catch { /* hors appli */ }
+  },
+  DiscussionLue: async (session) => {
+    try { await bindings().DiscussionLue(session) } catch { /* hors appli */ }
+  },
   ListerSessions: async () => (await bindings().ListerSessions()) ?? [],
   OuvrirSession: (id) => bindings().OuvrirSession(id),
   RenommerSession: (id, titre) => bindings().RenommerSession(id, titre),

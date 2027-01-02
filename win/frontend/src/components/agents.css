@@ -1,0 +1,316 @@
+/* Lot 19-51 : bloc des agents, pastille non-lus, volet Agents.
+   Couleurs, tailles et formes existantes (variables du thème, clair
+   et sombre). Aucune animation en boucle ; le point « travaille »
+   pulse doucement, coupé par prefers-reduced-motion. */
+
+.bloc-agents {
+  margin: 6px 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--bordure);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--texte);
+  font-size: 13px;
+}
+
+.agents-titre {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.agents-lignes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.agents-ligne-bouton {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agents-ligne-bouton:hover {
+  background: var(--surface-elevee);
+}
+
+.agents-ligne-bouton:focus-visible,
+.agents-boutons button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.agents-point {
+  flex: none;
+  align-self: center;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--texte-secondaire);
+}
+
+.agents-point-travaille {
+  background: var(--accent);
+  animation: agents-pulse 1.6s ease-in-out infinite;
+}
+
+.agents-point-fini {
+  background: var(--accent);
+}
+
+.agents-point-echoue,
+.agents-point-pas_fini {
+  background: var(--erreur, var(--accent));
+}
+
+@keyframes agents-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agents-point-travaille {
+    animation: none;
+  }
+}
+
+.agents-nom {
+  font-weight: 600;
+}
+
+.agents-etat,
+.agents-temps {
+  color: var(--texte-secondaire);
+}
+
+.agents-temps {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.agents-chevron {
+  color: var(--texte-secondaire);
+}
+
+.agents-detail {
+  margin: 2px 0 8px 16px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--bordure);
+}
+
+.agents-detail-titre {
+  margin: 0 0 4px;
+  font-weight: 600;
+}
+
+.agents-resume,
+.agents-raison {
+  margin: 0 0 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.agents-raison,
+.agents-forfait,
+.agents-arretes {
+  color: var(--texte-secondaire);
+}
+
+.agents-forfait,
+.agents-arretes {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.agents-sources {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--texte-secondaire);
+  font-size: 12px;
+}
+
+.agents-boutons {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.agents-boutons button {
+  font: inherit;
+  font-size: 12.5px;
+  padding: 5px 12px;
+  border: 1px solid var(--bordure);
+  border-radius: 999px;
+  background: var(--surface-elevee);
+  color: var(--texte);
+  cursor: pointer;
+}
+
+.agents-boutons button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Ligne discrète « Résultat prêt : titre » (autre discussion). */
+.agents-resultat-pret {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--bordure);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--texte);
+  font-size: 13px;
+}
+
+.agents-resultat-pret button {
+  font: inherit;
+  font-weight: 600;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  text-align: left;
+}
+
+.agents-resultat-pret .agents-resultat-fermer {
+  margin-left: auto;
+  color: var(--texte-secondaire);
+  font-weight: 400;
+}
+
+/* Pastille des messages non lus, à droite de la discussion.
+   Couleur d'accent existante, lisible en clair et en sombre,
+   sans clignotement. */
+.session-non-lus {
+  flex: none;
+  margin-left: auto;
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-contraste, #fff);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-item .session-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Point sur le bouton des discussions (liste repliée ou non-lu caché). */
+.barre .barre-bouton .nav-point-non-lus {
+  position: absolute;
+  top: 8px;
+  right: 22px;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  background: var(--nav-vif, var(--accent));
+  border-radius: 50%;
+}
+
+/* Données des agents : plusieurs lignes sous le pied de page. */
+.bloc-meta {
+  white-space: pre-line;
+}
+
+/* Volet Paramètres > Agents. */
+.agents-reglage {
+  margin: 0 0 10px;
+  border: 1px solid var(--bordure);
+  border-radius: 12px;
+  padding: 8px 12px;
+}
+
+.agents-reglage-tete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.agents-reglage-ouvrir {
+  font: inherit;
+  font-weight: 600;
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--texte);
+  cursor: pointer;
+  text-align: left;
+}
+
+.agents-reglage-modifie {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.agents-reglage-tete .parametres-bascule {
+  margin-left: auto;
+}
+
+.agents-reglage-corps {
+  margin-top: 8px;
+}
+
+.agents-reglage-corps textarea,
+.agents-reglage-corps input[type='text'],
+.agents-reglage-corps input[type='number'],
+.agents-reglage-corps select {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid var(--bordure);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--texte);
+}
+
+.agents-sources-reglage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.agents-sources-reglage label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.agents-reglage-erreur {
+  color: var(--erreur, var(--accent));
+  font-size: 11.5px;
+  margin: 4px 0 0;
+}
+
+.agents-confirmation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}

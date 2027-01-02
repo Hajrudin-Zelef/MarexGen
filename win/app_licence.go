@@ -589,6 +589,10 @@ var commandesPontToujours = map[string]bool{
 	"licence_vendeur_registre": true, "licence_vendeur_renouveler": true,
 	"fournisseurs_cles": true, "recherche_cles": true, "nws_cle": true,
 	"stop": true, "autorisation_reponse": true, "continue": true,
+	// Lot 19-51 : arrêter les agents est toujours permis ;
+	// signaler fenêtre/discussion lue ne fait aucun travail.
+	"agents_arreter": true, "agents_repondre_maintenant": true,
+	"fenetre_etat": true, "discussion_lue": true,
 }
 
 var commandesPontLecture = map[string]bool{
@@ -601,6 +605,7 @@ var commandesPontLecture = map[string]bool{
 	"fournisseurs_etat": true,
 	"classeur_lister":   true, "classeur_lire": true, // lot 19-20
 	"resume_lire": true, // lot 19-35 : page Résumés du matin, lecture seule
+	"agents_etat": true, // lot 19-51 : blocs des agents, lecture seule
 	"new_session": true, // page vide : rien n'est écrit avant un envoi
 }
 

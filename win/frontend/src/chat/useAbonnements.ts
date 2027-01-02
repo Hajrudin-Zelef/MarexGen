@@ -21,7 +21,10 @@ import type { usePages } from './usePages'
 import type { useEtats } from './useEtats'
 import type { useReponses } from './useReponses'
 
-export function useAbonnements(p: ReturnType<typeof useTour> & ReturnType<typeof usePages> & ReturnType<typeof useEtats> & ReturnType<typeof useReponses>) {
+export function useAbonnements(p: ReturnType<typeof useTour> & ReturnType<typeof usePages> & ReturnType<typeof useEtats> & ReturnType<typeof useReponses> & {
+  // Lot 19-51 : blocs des agents de la discussion chargée (useAgents).
+  surSessionChargeeAgents?: (d: Record<string, unknown>) => void
+}) {
   const { actuEtatRef, colonneAuto, colonneFermeeTour, debutRaisonnement, demanderResume,
   demarrerEcouteParlerRef, dernierEnvoiBrut, directMasque, enTourRef, envoyer, erreurTourRef, etatParlerRef,
   fenetreAvantParler, fermerColonneRaisonnement, godmodeAttenteRef, memoriserFichiersConnus, modeRef,
@@ -36,7 +39,7 @@ export function useAbonnements(p: ReturnType<typeof useTour> & ReturnType<typeof
   setRaisonnements, setRappelsDus, setReactions, setRecherchesSpontanees, setReglagesSession, setRelance,
   setReponseSam, setResumeChargement, setResumeDemande, setResumeErreur, setResumeNouveau, setRetardsAgenda,
   setSessionActive, setSouris, setSuiteProposee, setTexteSaisi, sortieEtape, suiteProposeeRef,
-  suiviRaisonnement, surOK, tachesRef, tampon, texteTour, voixEtatRef } = p
+  suiviRaisonnement, surOK, surSessionChargeeAgents, tachesRef, tampon, texteTour, voixEtatRef } = p
   // ── souscriptions (une fois pour la vie de l'écran) ──
   useEffect(() => {
     // ligne/ligne_propre : lignes d'information du CLI (⏹, ⤷ bascule, ✗…)
@@ -77,6 +80,8 @@ export function useAbonnements(p: ReturnType<typeof useTour> & ReturnType<typeof
         // Lot 9 : le résumé du matin part du pont, pas de la saisie — une
         // ligne utilisateur l'annonce dans la conversation.
         if (d?.resume_matin === true) envoyer({ type: 'messageUtilisateur', texte: 'Résumé du matin' })
+        // Même ligne qu'à la réouverture (libelleMessageUtilisateur).
+        if (d?.agents_resultat === true) envoyer({ type: 'messageUtilisateur', texte: `Résultat : ${String(d.titre ?? '')}` })
         envoyer({ type: 'tourDebut' })
         enTourRef.current = true
         setEnTour(true)
@@ -491,6 +496,7 @@ export function useAbonnements(p: ReturnType<typeof useTour> & ReturnType<typeof
         setRaisonnements(propresRais)
         // Le pont a déjà vérifié chaque champ (_metas_valides).
         setMetas(d.metas && typeof d.metas === 'object' ? d.metas as Record<string, MetaTour> : {})
+        surSessionChargeeAgents?.(d)
         setColonneRaisonnement(null)
         setPropositions([]) // propositions liées à l'ancienne conversation
         setRelance(null)
@@ -616,7 +622,7 @@ export function useAbonnements(p: ReturnType<typeof useTour> & ReturnType<typeof
       souscrire('pont:ok', surOK),
     ]
     return () => desabonnements.forEach((desabonnement) => desabonnement())
-  }, [surOK, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers, ouvrirVolet, demanderResume])
+  }, [surOK, surSessionChargeeAgents, rafraichirSessions, memoriserFichiersConnus, resoudreFichiers, ouvrirVolet, demanderResume])
 
   // chargements initiaux : sessions (colonne gauche) + modèles (sélecteur) +
   // compétences (menu « + », M6 : le menu ne dépend plus d'une ouverture du panneau).

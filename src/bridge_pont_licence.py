@@ -25,7 +25,11 @@ class PontLicence:
         "licence_vendeur_renouveler",
         "fournisseurs_cles", "recherche_cles", "nws_cle",
         "stop", "autorisation_reponse", "continue", "continuer_travail",
-        "reprendre_etape"))
+        "reprendre_etape",
+        # Lot 19-51 : arrêter les agents est toujours permis ;
+        # signaler fenêtre/discussion lue ne fait aucun travail.
+        "agents_arreter", "agents_repondre_maintenant",
+        "fenetre_etat", "discussion_lue"))
     _COMMANDES_LECTURE = frozenset((
         "list_sessions", "open_session", "resume_lire",
         "memory_list", "memory_count",
@@ -33,6 +37,7 @@ class PontLicence:
         "context_info", "list_models", "settings_get", "taches_lister",
         "corpus_statut", "corpus_chercher", "rappels_lister",
         "classeur_lister", "classeur_lire",
+        "agents_etat",      # lot 19-51 : blocs des agents, lecture seule
         "new_session",      # page vide : rien n'est écrit avant un envoi
         "moteurs_statut", "fournisseurs_etat"))
     _COMMANDES_REGLAGES = frozenset((

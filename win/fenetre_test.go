@@ -131,3 +131,42 @@ func TestResumeMatinPasDAffichageAutoEtBulleDediee(t *testing.T) {
 		t.Fatalf("bulles = %v", notif.bulles)
 	}
 }
+
+// Lot 19-51 : résultat des agents — une seule bulle « Résultat :
+// titre », fenêtre pas au premier plan, que tour_fin arrive ou
+// seulement agents_resultat_pret (tour discret).
+func TestNotificationResultatAgentsUneFois(t *testing.T) {
+	app, notif := appAvecNotifieur(t)
+	app.fenetre.definirCache(true)
+	app.distribuer(map[string]any{"name": "tour_debut"})
+	app.distribuer(map[string]any{"name": "texte_delta", "texte": "Résultat : Prix\nVoici le prix."})
+	app.distribuer(map[string]any{"name": "tour_fin", "session": "s1",
+		"notification_titre": "Résultat : Prix"})
+	app.distribuer(map[string]any{"name": "agents_resultat_pret", "session": "s1",
+		"groupe_id": "g1", "titre": "Prix", "texte": "Résultat prêt : Prix"})
+	if notif.nb() != 1 || notif.bulles[0][0] != "Résultat : Prix" {
+		t.Fatalf("une seule bulle « Résultat : Prix » attendue : %v", notif.bulles)
+	}
+}
+
+func TestNotificationResultatAgentsDiscret(t *testing.T) {
+	app, notif := appAvecNotifieur(t)
+	app.fenetre.definirCache(true)
+	app.distribuer(map[string]any{"name": "agents_resultat_pret", "session": "s2",
+		"groupe_id": "g2", "titre": "Autonomie", "texte": "Résultat prêt : Autonomie"})
+	if notif.nb() != 1 || notif.bulles[0][0] != "Résultat : Autonomie" {
+		t.Fatalf("bulle du tour discret : %v", notif.bulles)
+	}
+}
+
+func TestNotificationResultatAgentsPremierPlan(t *testing.T) {
+	app, notif := appAvecNotifieur(t)
+	app.DefinirFocus(true)
+	app.distribuer(map[string]any{"name": "agents_resultat_pret", "session": "s3",
+		"groupe_id": "g3", "titre": "Prix", "texte": "Résultat prêt : Prix"})
+	app.distribuer(map[string]any{"name": "tour_fin", "session": "s3",
+		"notification_titre": "Résultat : Prix"})
+	if notif.nb() != 0 {
+		t.Fatalf("aucune bulle au premier plan : %v", notif.bulles)
+	}
+}

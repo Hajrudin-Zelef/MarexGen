@@ -31,6 +31,10 @@ interface SidebarProps {
   humeur?: HumeurRobot
   majPrete?: boolean // lot 19-4 : pastille mise à jour près du nom de SAM
   attenteReponse?: boolean // point sur « Parler à SAM » (page pleine ouverte, SAM attend)
+  // Lot 19-51 : messages non lus — point sur « Parler à SAM » quand la
+  // liste est repliée ou qu'un non-lu y est caché.
+  nonLusPoint?: boolean
+  nonLusTotal?: number
   modulesEteints?: string[] // lot 19-6 : entrées des modules éteints absentes
   // Lot 19-37 : la liste a sa colonne à côté du chat ; sans cette action, la
   // place manque et « Parler à SAM » ouvre le tiroir.
@@ -126,6 +130,8 @@ export default function Sidebar({
   nouveautesActu = 0,
   retardAgenda = 0,
   attenteReponse = false,
+  nonLusPoint = false,
+  nonLusTotal = 0,
   majPrete = false,
   humeur = 'repos',
   modulesEteints = [],
@@ -175,7 +181,11 @@ export default function Sidebar({
         type="button"
         className={`barre-bouton${ouvert || (!tiroir && groupeActif === nom) ? ' actif' : ''}`}
         aria-expanded={nom === 'discussions' && surListe ? undefined : ouvert}
-        aria-label={nom === 'discussions' && attenteReponse ? 'Parler à SAM, SAM attend ta réponse' : undefined}
+        aria-label={nom === 'discussions' && attenteReponse
+          ? 'Parler à SAM, SAM attend ta réponse'
+          : nom === 'discussions' && nonLusPoint && nonLusTotal > 0
+            ? `Parler à SAM, ${nonLusTotal} message${nonLusTotal > 1 ? 's' : ''} non lu${nonLusTotal > 1 ? 's' : ''}`
+            : undefined}
         onClick={nom === 'discussions' && surListe
           ? fermerPuis(surListe)
           // Le survol a déjà ouvert « Travail » : un clic de souris ne le
@@ -186,6 +196,7 @@ export default function Sidebar({
         {libelle}
         {point && <span className="barre-point" role="img" aria-label={point} />}
         {nom === 'discussions' && attenteReponse && <span className="nav-point-attente" aria-hidden="true" />}
+        {nom === 'discussions' && nonLusPoint && <span className="nav-point-non-lus" aria-hidden="true" />}
       </button>
     )
   }

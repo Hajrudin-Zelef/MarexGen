@@ -44,6 +44,14 @@ export interface Parametres {
   modele_documents?: string // lot 15 : « fournisseur/modèle », prêt pour le lot 18, sans effet
   fournisseurs?: Record<string, FournisseurReglage> // par id (voir FOURNISSEURS_INFO)
   samagent?: Samagent // lot 19-33 : alias nano/pro par mode, réglages avancés
+  // Lot 19-51 : agents de SAM. `agents` ne garde que les changements
+  // de l'utilisateur ({} = les 10 agents d'origine) ; les textes
+  // d'origine, les limites et les monnaies arrivent à côté dans
+  // settings_get (miroir de src/agents_reglages.py).
+  agents?: AgentsChangements
+  agents_defauts?: AgentsDefauts
+  agents_limites?: AgentsLimites
+  agents_monnaies?: string[]
   // Lot 18-3 B : fichier ouvert dans Office + Filee (Réglages > Documents).
   office_fichier_ouvert?: 'demander' | 'visible' | 'copie'
   filee_dossier?: string
@@ -331,6 +339,7 @@ export type SectionParametres =
   | 'apparence'
   | 'modules'
   | 'agent'
+  | 'agents'
   | 'navigateur'
   | 'recherche'
   | 'actualites'
@@ -427,4 +436,238 @@ export function cyclePermission(permission: string): Permission {
   const index = PERMISSIONS.findIndex((p) => p.id === permission)
   const suivant = PERMISSIONS[(index + 1) % PERMISSIONS.length]
   return suivant?.id ?? 'auto'
+}
+
+// ── Lot 19-51 : réglages des agents (miroir de src/agents_reglages.py) ──
+// On enregistre seulement ce que l'utilisateur a changé : une mise à
+// jour améliore les textes d'origine sans écraser les siens. Une
+// valeur fausse reprend son défaut, sans casser le reste. La sécurité
+// ne dépend pas des instructions : un agent lit et cherche seulement,
+// quoi qu'on écrive ici.
+
+export type SourceAgentReglage = 'internet' | 'collectes' | 'documents'
+export const SOURCES_AGENT: Array<{ id: SourceAgentReglage; nom: string }> = [
+  { id: 'internet', nom: 'Internet' },
+  { id: 'collectes', nom: 'Collectes' },
+  { id: 'documents', nom: 'Documents du PC' },
+]
+
+// Ordre des 10 agents du brief (les dictionnaires Go trient les clés,
+// l'ordre d'origine se dit donc ici ; les textes viennent du pont).
+export const ORDRE_AGENTS = [
+  'web', 'corpus', 'lecteur', 'logs', 'acheteur',
+  'reseau', 'energie', 'copieurs', 'appels_offres', 'verificateur',
+]
+
+export interface AgentReglage {
+  id: string
+  actif: boolean
+  nom: string
+  quand: string
+  instructions: string
+  sources: SourceAgentReglage[]
+  mots_max: number
+  modele: string // 'automatique' ou 'fournisseur/identifiant'
+}
+
+export type ChampAgent = 'actif' | 'nom' | 'quand' | 'instructions' | 'sources' | 'mots_max' | 'modele'
+export const CHAMPS_AGENT: ChampAgent[] = [
+  'actif', 'nom', 'quand', 'instructions', 'sources', 'mots_max', 'modele',
+]
+
+export interface AgentsDefauts {
+  actifs: boolean
+  mode_chat: 'necessaire' | 'demande'
+  monnaie: string
+  agents: Record<string, AgentReglage>
+}
+
+// Seulement les changements, rien d'autre (forme enregistrée).
+export interface AgentsChangements {
+  actifs?: boolean
+  mode_chat?: 'necessaire' | 'demande'
+  monnaie?: string
+  agents?: Record<string, Partial<Record<ChampAgent, unknown>>>
+}
+
+export interface AgentsLimites {
+  nom: number
+  quand: number
+  instructions: number
+  mots_max_min: number
+  mots_max_max: number
+  modele: number
+}
+
+export const AGENTS_LIMITES_DEFAUT: AgentsLimites = {
+  nom: 40, quand: 200, instructions: 6000,
+  mots_max_min: 50, mots_max_max: 1500, modele: 240,
+}
+
+export interface AgentsResolus {
+  actifs: boolean
+  mode_chat: 'necessaire' | 'demande'
+  monnaie: string
+  agents: AgentReglage[] // dans l'ordre du brief
+  modifies: Record<string, ChampAgent[]> // champs changés, par agent
+}
+
+function texteReglage(valeur: unknown, maxi: number): string | null {
+  if (typeof valeur !== 'string') return null
+  const propre = valeur.replace(/\0/g, '').trim()
+  return propre && propre.length <= maxi ? propre : null
+}
+
+function sourcesReglage(valeur: unknown): SourceAgentReglage[] | null {
+  if (!Array.isArray(valeur)) return null
+  const choisies = SOURCES_AGENT.map((s) => s.id).filter((id) => valeur.includes(id))
+  // Une source inconnue ou en double : valeur fausse, défaut repris.
+  if (choisies.length !== new Set(valeur).size) return null
+  return choisies
+}
+
+function modeleReglage(valeur: unknown, limites: AgentsLimites): string | null {
+  if (valeur === 'automatique') return 'automatique'
+  const propre = texteReglage(valeur, limites.modele)
+  if (!propre || !propre.includes('/') || /\s/.test(propre)) return null
+  const [fournisseur, ...reste] = propre.split('/')
+  return fournisseur && reste.join('/') ? propre : null
+}
+
+function champAgentValide(
+  champ: ChampAgent, valeur: unknown, limites: AgentsLimites,
+): unknown {
+  switch (champ) {
+    case 'actif': return typeof valeur === 'boolean' ? valeur : null
+    case 'nom': return texteReglage(valeur, limites.nom)
+    case 'quand': return texteReglage(valeur, limites.quand)
+    case 'instructions': return texteReglage(valeur, limites.instructions)
+    case 'sources': return sourcesReglage(valeur)
+    case 'mots_max':
+      return typeof valeur === 'number' && Number.isInteger(valeur)
+        && valeur >= limites.mots_max_min && valeur <= limites.mots_max_max
+        ? valeur : null
+    case 'modele': return modeleReglage(valeur, limites)
+  }
+}
+
+function memeValeur(a: unknown, b: unknown): boolean {
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i])
+  }
+  return a === b
+}
+
+// Changements nettoyés : valeurs fausses, inconnues ou égales au
+// défaut retirées (donc un retour à l'original efface le changement).
+export function validerChangementsAgents(
+  changements: AgentsChangements | undefined,
+  defauts: AgentsDefauts,
+  limites: AgentsLimites = AGENTS_LIMITES_DEFAUT,
+  monnaies?: string[],
+): AgentsChangements {
+  if (!changements || typeof changements !== 'object') return {}
+  const sortie: AgentsChangements = {}
+  if (typeof changements.actifs === 'boolean' && changements.actifs !== defauts.actifs) {
+    sortie.actifs = changements.actifs
+  }
+  if ((changements.mode_chat === 'necessaire' || changements.mode_chat === 'demande')
+    && changements.mode_chat !== defauts.mode_chat) {
+    sortie.mode_chat = changements.mode_chat
+  }
+  const monnaie = typeof changements.monnaie === 'string'
+    ? changements.monnaie.toUpperCase() : ''
+  if (monnaie && monnaie !== defauts.monnaie
+    && (!monnaies || monnaies.length === 0 || monnaies.includes(monnaie))) {
+    sortie.monnaie = monnaie
+  }
+  const agents = changements.agents
+  if (agents && typeof agents === 'object') {
+    const gardes: NonNullable<AgentsChangements['agents']> = {}
+    for (const [id, champs] of Object.entries(agents)) {
+      const origine = defauts.agents[id]
+      if (!origine || !champs || typeof champs !== 'object') continue
+      const propres: Partial<Record<ChampAgent, unknown>> = {}
+      for (const champ of CHAMPS_AGENT) {
+        if (!(champ in champs)) continue
+        const valeur = champAgentValide(champ, champs[champ], limites)
+        if (valeur !== null && !memeValeur(valeur, origine[champ])) {
+          propres[champ] = valeur
+        }
+      }
+      if (Object.keys(propres).length > 0) gardes[id] = propres
+    }
+    if (Object.keys(gardes).length > 0) sortie.agents = gardes
+  }
+  return sortie
+}
+
+// Réglages complets en vigueur : les défauts, les changements par-dessus.
+export function resoudreAgents(
+  changements: AgentsChangements | undefined,
+  defauts: AgentsDefauts,
+  limites: AgentsLimites = AGENTS_LIMITES_DEFAUT,
+  monnaies?: string[],
+): AgentsResolus {
+  const propres = validerChangementsAgents(changements, defauts, limites, monnaies)
+  const ids = [
+    ...ORDRE_AGENTS.filter((id) => defauts.agents[id]),
+    ...Object.keys(defauts.agents).filter((id) => !ORDRE_AGENTS.includes(id)).sort(),
+  ]
+  const modifies: Record<string, ChampAgent[]> = {}
+  const agents = ids.map((id) => {
+    const origine = defauts.agents[id] as AgentReglage
+    const champs = propres.agents?.[id] ?? {}
+    modifies[id] = CHAMPS_AGENT.filter((champ) => champ in champs)
+    return { ...origine, id, sources: [...origine.sources], ...champs } as AgentReglage
+  })
+  return {
+    actifs: propres.actifs ?? defauts.actifs,
+    mode_chat: propres.mode_chat ?? defauts.mode_chat,
+    monnaie: propres.monnaie ?? defauts.monnaie,
+    agents,
+    modifies,
+  }
+}
+
+// Un réglage à la fois : nouveaux changements après la pose d'une
+// valeur. Remettre la valeur d'origine efface le changement ; une
+// valeur fausse ne change rien.
+export function appliquerReglageAgents(
+  changements: AgentsChangements | undefined,
+  defauts: AgentsDefauts,
+  chemin: 'actifs' | 'mode_chat' | 'monnaie' | readonly ['agents', string, ChampAgent],
+  valeur: unknown,
+  limites: AgentsLimites = AGENTS_LIMITES_DEFAUT,
+  monnaies?: string[],
+): AgentsChangements {
+  const sortie = validerChangementsAgents(changements, defauts, limites, monnaies)
+  if (typeof chemin === 'string') {
+    return validerChangementsAgents(
+      { ...sortie, [chemin]: valeur } as AgentsChangements, defauts, limites, monnaies)
+  }
+  const [, id, champ] = chemin
+  if (!defauts.agents[id]) return sortie
+  const agents = { ...(sortie.agents ?? {}) }
+  agents[id] = { ...(agents[id] ?? {}), [champ]: valeur }
+  return validerChangementsAgents({ ...sortie, agents }, defauts, limites, monnaies)
+}
+
+// « Revenir à l'original » : efface les changements d'un agent (les
+// réglages généraux restent). La confirmation se fait à l'écran.
+export function revenirOriginalAgents(
+  changements: AgentsChangements | undefined,
+  defauts: AgentsDefauts,
+  agentId: string,
+  limites: AgentsLimites = AGENTS_LIMITES_DEFAUT,
+  monnaies?: string[],
+): AgentsChangements {
+  const sortie = validerChangementsAgents(changements, defauts, limites, monnaies)
+  if (sortie.agents) {
+    const agents = { ...sortie.agents }
+    delete agents[agentId]
+    if (Object.keys(agents).length > 0) sortie.agents = agents
+    else delete sortie.agents
+  }
+  return sortie
 }

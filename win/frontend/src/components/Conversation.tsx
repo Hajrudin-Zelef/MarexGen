@@ -45,6 +45,8 @@ import {
 } from '../apparition'
 import CodeBloc from './CodeBloc'
 import type { GroupeNotesClasseur } from '../classeur'
+import type { BlocAgents as BlocAgentsDonnees } from '../agents'
+import BlocAgents from './BlocAgents'
 
 interface ConversationProps {
   etat: EtatScrollback
@@ -86,6 +88,10 @@ interface ConversationProps {
   notesClasseur?: GroupeNotesClasseur[]
   surOuvrirClasseur?: (cle: string) => void
   surAnnulerNote?: (noteId: string) => void
+  // Lot 19-51 : blocs des agents de cette discussion, à leur place.
+  blocsAgents?: BlocAgentsDonnees[]
+  surRepondreMaintenantAgents?: (groupeId: string) => void
+  surArreterAgents?: (groupeId: string) => void
 }
 
 function texteDe(noeud: unknown): string {
@@ -1045,6 +1051,9 @@ export default function Conversation({
   notesClasseur,
   surOuvrirClasseur,
   surAnnulerNote,
+  blocsAgents = [],
+  surRepondreMaintenantAgents,
+  surArreterAgents,
 }: ConversationProps) {
   const blocs = etat.blocs
   // Référence stable : surChoix change à chaque début et fin de tour, et
@@ -1090,7 +1099,10 @@ export default function Conversation({
   // Groupes assistant + sorties (lot 11d) : étapes reconstruites, sorties
   // rattachées à la dernière étape ouverte.
   type Groupe = { cle: string; messages: Bloc[]; sorties: Bloc[]; debut: number; fin: number; meta?: Bloc }
-  const items: Array<{ genre: 'bloc'; bloc: Bloc; index: number } | { genre: 'groupe'; groupe: Groupe }> = []
+  type Item = { genre: 'bloc'; bloc: Bloc; index: number }
+    | { genre: 'groupe'; groupe: Groupe }
+    | { genre: 'agents'; bloc: BlocAgentsDonnees }
+  const items: Item[] = []
   for (let i = 0; i < blocs.length; i++) {
     const bloc = blocs[i] as Bloc
     const estAssistant = bloc.genre === 'message' && bloc.role !== 'user'
@@ -1142,6 +1154,35 @@ export default function Conversation({
       items.push({ genre: 'bloc', bloc, index: i })
     } else {
       items.push({ genre: 'bloc', bloc, index: i })
+    }
+  }
+
+  // Lot 19-51 : chaque bloc d'agents reste à sa place — ancre
+  // apres_messages (messages de la discussion au lancement, système
+  // compris) convertie en rang d'items affichés.
+  if (blocsAgents.length > 0) {
+    const poids = (item: Item): number => item.genre === 'groupe'
+      ? item.groupe.messages.length + item.groupe.sorties.length
+      : item.genre === 'bloc' && item.bloc.genre !== 'meta' ? 1 : 0
+    const tries = [...blocsAgents].sort((a, b) =>
+      (a.apres_messages ?? Number.MAX_SAFE_INTEGER) - (b.apres_messages ?? Number.MAX_SAFE_INTEGER)
+      || (a.lance_le ?? 0) - (b.lance_le ?? 0))
+    for (const blocAgents of tries) {
+      const cible = blocAgents.apres_messages === null
+        ? Number.MAX_SAFE_INTEGER
+        : Math.max(0, blocAgents.apres_messages - 1)
+      let cumul = 0
+      let rang = items.length
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i] as Item
+        if (item.genre === 'agents') continue
+        cumul += poids(item)
+        if (cumul >= cible) {
+          rang = i + 1
+          break
+        }
+      }
+      items.splice(rang, 0, { genre: 'agents', bloc: blocAgents })
     }
   }
 
@@ -1422,6 +1463,16 @@ export default function Conversation({
                   .slice(rang + 1)
                   .some((it) => it.genre === 'bloc' && it.bloc.genre === 'message')
                 return rendreGroupe(item.groupe, rang === dernierGroupeRang && !messageApres)
+              }
+              if (item.genre === 'agents') {
+                return (
+                  <BlocAgents
+                    key={`agents-${item.bloc.groupe_id}`}
+                    bloc={item.bloc}
+                    surRepondreMaintenant={surRepondreMaintenantAgents}
+                    surArreter={surArreterAgents}
+                  />
+                )
               }
               const bloc = item.bloc
               if (bloc.genre === 'message' && bloc.role === 'user') {

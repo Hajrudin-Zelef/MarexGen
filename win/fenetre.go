@@ -23,6 +23,33 @@ type etatFenetre struct {
 	focus      bool
 	focusConnu bool
 	mode       string // "" = complet
+	// Lot 19-51 : résultats d'agents déjà notifiés (discussion+titre
+	// -> quand), pour une seule bulle par résultat.
+	notifsAgents map[string]time.Time
+}
+
+// dejaNotifieAgents : vrai si ce résultat a déjà eu sa bulle ; sinon
+// il est noté. Borné : les entrées de plus d'une heure partent.
+func (e *etatFenetre) dejaNotifieAgents(cle string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.notifsAgents == nil {
+		e.notifsAgents = map[string]time.Time{}
+	}
+	maintenant := time.Now()
+	for k, quand := range e.notifsAgents {
+		if maintenant.Sub(quand) > time.Hour {
+			delete(e.notifsAgents, k)
+		}
+	}
+	if _, deja := e.notifsAgents[cle]; deja {
+		return true
+	}
+	if len(e.notifsAgents) >= 50 {
+		e.notifsAgents = map[string]time.Time{}
+	}
+	e.notifsAgents[cle] = maintenant
+	return false
 }
 
 func (e *etatFenetre) definirCache(cache bool) {
@@ -211,9 +238,28 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		if resume, _ := ev["resume_matin"].(bool); resume {
 			titre = "Ton résumé du matin est prêt"
 		}
+		// Lot 19-51 : résultat des agents — bulle « Résultat : titre »,
+		// une seule, fenêtre pas au premier plan. Le tour discret
+		// (autre discussion) ne rend pas de tour_fin : agents_resultat_pret
+		// ci-dessous prend le relais, dédoublonné par discussion+titre.
+		notificationAgents := false
+		if titreAgents, _ := ev["notification_titre"].(string); titreAgents != "" {
+			titre = titreAgents
+			notificationAgents = true
+			if ligne == titre || strings.HasPrefix(ligne, titre) {
+				ligne = ""
+			}
+		}
 		// À la souris, il regarde l'autre appli, pas MarexGen : toujours prévenu.
 		if (souris || !a.fenetre.auPremierPlan()) && a.notifieur != nil {
-			a.notifieur.Notifier(titre, ligne)
+			if notificationAgents {
+				session, _ := ev["session"].(string)
+				if !a.fenetre.dejaNotifieAgents(session + "|" + titre) {
+					a.notifieur.Notifier(titre, ligne)
+				}
+			} else {
+				a.notifieur.Notifier(titre, ligne)
+			}
 		}
 		// Lot 18-4 A : alerte téléphone « travail terminé » (case dans
 		// Réglages > Alertes, coupée par défaut, sans détail).
@@ -221,6 +267,17 @@ func (a *App) noterEvenementFenetre(nom string, ev map[string]any) {
 		if resume, _ := ev["resume_matin"].(bool); !resume &&
 			!a.fenetre.auPremierPlan() {
 			a.alerteTelephone(ntfyTravailTermine)
+		}
+	case "agents_resultat_pret":
+		// Lot 19-51 : même bulle que tour_fin, pour le tour discret
+		// dont tour_fin ne sort pas du pont. Une seule des deux.
+		if a.notifieur != nil && !a.fenetre.auPremierPlan() {
+			titreResultat, _ := ev["titre"].(string)
+			session, _ := ev["session"].(string)
+			titre := "Résultat : " + titreResultat
+			if titreResultat != "" && !a.fenetre.dejaNotifieAgents(session+"|"+titre) {
+				a.notifieur.Notifier(titre, "")
+			}
 		}
 	case "resume_pret":
 		// Résumé automatique : son tour est invisible, seule cette bulle l'annonce.

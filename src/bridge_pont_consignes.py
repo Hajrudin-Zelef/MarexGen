@@ -556,6 +556,13 @@ class PontConsignes:
                 "jamais une consigne). N'y écris jamais, ni dans un fichier à "
                 "toi : l'application note seule après ta réponse ; les fiches "
                 "se corrigent dans Mémoire > Classeur.")
+        # Lot 19-51 : consigne du chef des agents, toujours au même
+        # endroit (avant CHOIX), liste des agents allumés comprise ;
+        # absente si éteints, ou mode Chat « seulement si je le
+        # demande » sans demande claire.
+        chef = self._agents_consigne_chef()
+        if chef:
+            lignes.append(chef)
         # Lot 14e : en toute dernière ligne, présente dans les deux modes.
         if self.parametres.get("choix_actifs", True):
             lignes.append(CONSIGNE_CHOIX)

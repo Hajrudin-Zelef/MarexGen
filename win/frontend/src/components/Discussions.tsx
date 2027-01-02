@@ -1,6 +1,7 @@
 // Lot 19-37 : la liste des discussions. Colonne toujours visible entre la
 // barre et le chat, ou tiroir quand la place manque : même liste partout.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { textePastille } from '../actualites'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type { SessionInfo } from '../wails'
 import PoigneeRedim from './PoigneeRedim'
@@ -12,6 +13,9 @@ export interface ActionsDiscussions {
   surOuvrir: (id: string) => void
   surSupprimer: (id: string) => void
   surRenommer: (id: string, titre: string) => void
+  // Lot 19-51 : un non-lu est caché (plus bas dans la liste, filtré,
+  // groupe fermé) — le bouton des discussions porte alors un point.
+  surNonLusCaches?: (caches: boolean) => void
 }
 
 // Intercalaires de la liste, déjà triée de la plus récente à la plus ancienne.
@@ -66,10 +70,18 @@ function SessionItem({ session, actif, surOuvrir, surSupprimer, surRenommer }: {
     )
   }
   const titre = session.titre || 'Nouvelle session'
+  const nonLus = Math.max(0, Math.floor(session.non_lus ?? 0))
   return (
-    <li className={`session-item${actif ? ' actif' : ''}`} aria-current={actif ? 'true' : undefined}>
-      <button type="button" className="session-titre" onClick={() => surOuvrir(session.id)}>
-        {titre}
+    <li className={`session-item${actif ? ' actif' : ''}`} aria-current={actif ? 'true' : undefined}
+      data-session-id={session.id} data-non-lus={nonLus > 0 ? nonLus : undefined}>
+      <button type="button" className="session-titre" onClick={() => surOuvrir(session.id)}
+        aria-label={nonLus > 0
+          ? `${titre}, ${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}`
+          : undefined}>
+        <span>{titre}</span>
+        {nonLus > 0 && (
+          <span className="session-non-lus" aria-hidden="true">{textePastille(nonLus)}</span>
+        )}
       </button>
       <button type="button" className="bouton-session" aria-label={`Renommer ${titre}`}
         onClick={() => {
@@ -86,14 +98,45 @@ function SessionItem({ session, actif, surOuvrir, surSupprimer, surRenommer }: {
   )
 }
 
-export function ListeDiscussions({ sessions, sessionActive = null, vide = 'Aucune discussion.', ...actions }: {
+export function ListeDiscussions({ sessions, sessionActive = null, vide = 'Aucune discussion.', surNonLusCaches, ...actions }: {
   sessions: SessionInfo[]
   vide?: string
 } & ActionsDiscussions) {
+  const listeRef = useRef<HTMLUListElement>(null)
+  const nonLusIds = sessions.filter((s) => (s.non_lus ?? 0) > 0).map((s) => s.id)
+  const cleNonLus = nonLusIds.join(',')
+  useEffect(() => {
+    if (!surNonLusCaches) return
+    const verifier = () => {
+      const liste = listeRef.current
+      if (!liste || nonLusIds.length === 0) {
+        surNonLusCaches(false)
+        return
+      }
+      const cadre = liste.getBoundingClientRect()
+      const caches = nonLusIds.some((id) => {
+        const ligne = liste.querySelector<HTMLElement>(`[data-session-id="${id.replace(/["\\]/g, '\\$&')}"]`)
+        if (!ligne) return true // filtrée ou groupe fermé
+        const r = ligne.getBoundingClientRect()
+        return r.bottom <= cadre.top || r.top >= cadre.bottom
+      })
+      surNonLusCaches(caches)
+    }
+    verifier()
+    const liste = listeRef.current
+    liste?.addEventListener('scroll', verifier, { passive: true })
+    window.addEventListener('resize', verifier)
+    return () => {
+      liste?.removeEventListener('scroll', verifier)
+      window.removeEventListener('resize', verifier)
+    }
+    // cleNonLus dit quels non-lus surveiller ; sessions change à chaque rendu.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cleNonLus, surNonLusCaches, sessions.length])
   if (sessions.length === 0) return <p className="liste-sessions-vide">{vide}</p>
   let jour = ''
   return (
-    <ul className="liste-sessions">
+    <ul className="liste-sessions" ref={listeRef}>
       {sessions.flatMap((session) => {
         const groupe = groupeDe(session['modifié'])
         const lignes: ReactNode[] = []
@@ -110,7 +153,7 @@ export function ListeDiscussions({ sessions, sessionActive = null, vide = 'Aucun
   )
 }
 
-export default function ColonneDiscussions({ sessions, largeur, surLargeur, surReplier, surNouvelle, ...actions }: {
+export default function ColonneDiscussions({ sessions, largeur, surLargeur, surReplier, surNouvelle, surNonLusCaches, ...actions }: {
   sessions: SessionInfo[]
   largeur: number
   surLargeur: (largeur: number) => void
@@ -122,6 +165,14 @@ export default function ColonneDiscussions({ sessions, largeur, surLargeur, surR
   const trouvees = mots
     ? sessions.filter((s) => simple(s.titre || 'Nouvelle session').includes(mots))
     : sessions
+  // Lot 19-51 : un non-lu caché par la recherche compte comme caché
+  // (point sur le bouton discussions), comme un non-lu hors cadre.
+  const [cachesHorsCadre, setCachesHorsCadre] = useState(false)
+  const filtreCache = sessions.some(
+    (s) => (s.non_lus ?? 0) > 0 && !trouvees.some((x) => x.id === s.id))
+  useEffect(() => {
+    surNonLusCaches?.(filtreCache || cachesHorsCadre)
+  }, [filtreCache, cachesHorsCadre, surNonLusCaches])
   return (
     <aside className="colonne-discussions" aria-label="Tes discussions"
       style={{ '--liste-large': `${largeur}px` } as CSSProperties}>
@@ -138,7 +189,7 @@ export default function ColonneDiscussions({ sessions, largeur, surLargeur, surR
       <button type="button" className="discussions-nouvelle" onClick={surNouvelle}>Nouvelle discussion</button>
       <input type="search" value={recherche} placeholder="Chercher" aria-label="Chercher une discussion"
         onChange={(e) => setRecherche(e.target.value)} />
-      <ListeDiscussions sessions={trouvees} vide={mots ? 'Rien à ce nom.' : undefined} {...actions} />
+      <ListeDiscussions sessions={trouvees} vide={mots ? 'Rien à ce nom.' : undefined} surNonLusCaches={setCachesHorsCadre} {...actions} />
       <PoigneeRedim label="Largeur de la liste" largeur={largeur} {...LISTE_LARGEUR}
         sens={1} cote="droite" surLargeur={surLargeur} />
     </aside>

@@ -318,7 +318,14 @@ export function useEtats(p: ReturnType<typeof useTour> & ReturnType<typeof usePa
   // Le miroir localStorage du thème/palette n'est écrit QUE par une action
   // utilisateur (une lecture en timeout renvoyant les défauts ne l'écrase pas).
   const appliquerParametres = useCallback((p: Reglages) => {
-    setParametres(p)
+    // Lot 19-51 : settings_set ne rend pas les textes d'origine des
+    // agents ; ceux déjà lus restent, sinon le volet se viderait.
+    setParametres((avant) => ({
+      ...p,
+      agents_defauts: p.agents_defauts ?? avant.agents_defauts,
+      agents_limites: p.agents_limites ?? avant.agents_limites,
+      agents_monnaies: p.agents_monnaies ?? avant.agents_monnaies,
+    }))
     // Mirroirs locaux : uniquement depuis une VRAIE réponse du pont (jamais
     // les défauts de timeout — ParametresLire rend null en cas d'échec).
     memoriserTheme(p.theme)
