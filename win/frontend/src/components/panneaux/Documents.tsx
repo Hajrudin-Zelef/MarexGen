@@ -64,6 +64,7 @@ import { useEffetsMonPC, useEntree, useGlissement } from './monpc-effets'
 import './monpc.css'
 import './monpc-effets.css'
 import './documents.css'
+import './logo-site.css'
 
 interface Props {
   visible: boolean

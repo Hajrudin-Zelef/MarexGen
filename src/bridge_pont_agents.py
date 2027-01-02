@@ -51,6 +51,8 @@ import agents_consignes
 import agents_moteur
 import agents_outils
 import agents_reglages
+import cartes_meta
+import images_pages
 import preuves as controle_preuves
 from bridge_pont_commun import (agent_chat, bridge_joints, ecriture,
     identifiant_valide, masquer)
@@ -1399,6 +1401,31 @@ class PontAgents:
                     connues.add(s["url"])
         if sources:
             meta["sources"] = sources[:6]
+
+    def _cartes_meta(self, reponse, non_verifie):
+        """Lot 19-57 : photo et état de preuve des fiches de la
+        réponse finale (après correction des chiffres), pour
+        tour_fin.meta.cartes. Textes lus par adresse : sorties
+        d'outils de la discussion (ce tour et plus tôt, messages
+        « computer ») et lectures des agents de ce tour (``lu``).
+        Une panne ici ne gêne jamais la réponse : liste vide."""
+        try:
+            if not reponse or ":::carte" not in reponse:
+                return []
+            textes = []
+            messages = getattr(self.interpreter, "messages", None) or []
+            for m in messages:
+                if isinstance(m, dict) and m.get("role") == "computer":
+                    textes.append(agent_chat.contenu_texte(m))
+            tour = getattr(self, "agents_tour", None) or {}
+            for r in tour.get("resultats") or ():
+                textes.extend(r.get("lu") or ())
+            return cartes_meta.meta_cartes(
+                reponse, cartes_meta.textes_par_url(textes),
+                non_verifie=non_verifie or (),
+                image_pour=images_pages.image_pour)
+        except Exception:
+            return []
 
     def _agents_dit_lance_sans_fait(self, reponse):
         tour = getattr(self, "agents_tour", None)

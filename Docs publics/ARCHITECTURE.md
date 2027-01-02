@@ -99,6 +99,35 @@ l'autre sans le vérifier.
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
   backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
 
+### Les cartes (lot 19-57)
+
+SAM écrit des cartes `:::carte` en JSON ; une fiche peut porter `url` (la
+page du produit vraiment lue, `https` seulement) et `choix: true` (une
+seule, la meilleure). Le reste est rempli par l'application, jamais par
+le modèle, et sans recherche en plus. Quand une page est lue (outil
+`page_lire` des agents, page sans fenêtre à l'instantané),
+`images_pages.py` garde seulement l'adresse de sa photo dans
+`<données>/images_pages.json` (400 au plus, écriture atomique, fichier
+abîmé = repart de zéro) : JSON-LD `Product`, puis `og:image`, puis
+`twitter:image`, adresse complète en `https` validée par
+`page_securite.valider_url`. La même image pour deux pages du même site
+est générale et n'est utilisée pour aucune. L'étape images de l'ancienne
+consigne a disparu ; `images.py` reste, sans servir aux cartes.
+
+À la fin du tour, après la correction des chiffres, `cartes_meta.py` lit
+les fiches de la réponse finale (mêmes règles de découpage que l'écran,
+cartes citées dans un bloc de code exclues) et le pont ajoute
+`tour_fin.meta.cartes` (20 au plus) : `{url, valeur, image, prix}`.
+`prix` vaut `vu` seulement si le montant de la carte est dans le texte
+lu à cette adresse, avant sa marque de fin (ce tour ou plus tôt dans la discussion, comparaison
+par `preuves.py`) ; `a_verifier` si le prix ou l'adresse y est sans
+preuve, valeur déjà `non_verifie` comprise ; vide sans prix ou sans
+adresse. Dans le doute, `a_verifier`. La liste passe par le filtre
+`meta` du pont et est gardée avec la discussion, donc retrouvée à la
+réouverture ; une ancienne discussion n'en a pas, sans erreur. Côté
+écran, le lot affiche photo ou icône du type de produit, logo du
+vendeur, badges et cet état de preuve en pied de fiche.
+
 ### Le choix des fournisseurs (lot 19-54)
 
 La liste peut compter 200 sites ; `prix_sites.choisir` en garde 8 par

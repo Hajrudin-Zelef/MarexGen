@@ -429,8 +429,6 @@ class PontConsignes:
         lignes.extend(self.consignes_corpus())
         lignes.extend(self.consignes_web())
         lignes.extend(self.consignes_page())
-        python = sys.executable or "python"
-        images = os.path.join(RACINE, "src", "images.py")
         lignes.extend([
             "CARTES : pour comparer des produits ou présenter 2 à 6 éléments "
             "chiffrés, utilise des blocs qui commencent par une ligne :::carte "
@@ -438,14 +436,6 @@ class PontConsignes:
             "acceptée) ; n'utilise JAMAIS ``` pour une carte (``` = code "
             "exécuté) ; sinon markdown normal ; jamais de carte pour une "
             "réponse courte.",
-            "CARTES comparaison — images : avant les cartes, étape "
-            "OBLIGATOIRE « # Étape : Cherche les images des produits », UNE "
-            # Liste d'arguments : PowerShell/cmd abîment les guillemets du JSON.
-            f"exécution Python : print(subprocess.run([{python!r}, {images!r}, "
-            "json.dumps(produits)], capture_output=True, text=True, "
-            "encoding=\"utf-8\").stdout), produits = [{\"nom\", \"url_fiche\"}] "
-            "(url_fiche = page déjà consultée, \"\" sinon). Sortie « produit → url ou "
-            "(aucune) » ; aucune URL inventée ; (aucune) → pas de champ image.",
             "CARTES comparaison — chemin court, 5 exécutions au plus en tout : "
             "1 recherche, puis UNE fiche ouverte par produit (page officielle du "
             "fabricant d'abord, sinon un revendeur), "
@@ -453,12 +443,14 @@ class PontConsignes:
                "visuel) ; "
                if self.page_sans_fenetre_actif()
                else "lue avec browse snapshot ; ") +
-            "puis l'étape images ; puis les cartes. Interdit : scripts qui "
+            "puis les cartes. Interdit : scripts qui "
             "listent ou filtrent les liens d'une page, ouverture de pages en "
             "série, nouvel essai d'un site qui bloque. Ce qui manque reste « non "
             "vérifié » dans la carte.",
-            "CARTES comparaison — ordre : une carte « fiche » PAR produit avec "
-            "le lien image dans \"image\" ; puis, si utile, une carte "
+            "CARTES comparaison — ordre : une carte « fiche » PAR produit ; "
+            "`url` = la page du produit que tu as lue, jamais devinée ; "
+            "`choix: true` sur une seule fiche, et seulement si tu peux "
+            "dire pourquoi. Puis, si utile, une carte "
             "« encadre » pour les points communs/différences, \"valeur\" "
             "COURTE (14 caractères max) portant les DEUX produits (ex. "
             "« 4,0 / 3,8 GHz », « 128 / 256 MB »), jamais la valeur d'un "
@@ -466,9 +458,9 @@ class PontConsignes:
             "\"texte\" ; TOUJOURS terminer par une carte « sources » avec les "
             "URL exactes des pages réellement consultées (pas les pages Google "
             "Images), jamais d'URL devinée.",
-            'CARTES exemples : :::carte {"type":"fiche","image":"https://exemple.com/p.jpg","titre":"Canon C3530","badge":{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA","details":["A3 couleur"]} ::: ; '
+            'CARTES exemples : :::carte {"type":"fiche","url":"https://exemple.com/p","choix":true,"titre":"Canon C3530","badge":{"texte":"En stock","ton":"vert"},"valeur":"450 000 FCFA","details":["A3 couleur"]} ::: ; '
             ':::carte {"type":"encadre","titre":"Différences","elements":[{"titre":"Fréquence","valeur":"4,0 / 3,8 GHz","texte":"boost des deux modèles","ton":"bleu"}]} ::: ; '
-            ':::carte {"type":"sources","liens":[{"titre":"Produit","url":"https://mediatec-ci.com/p"}]} :::',
+            ':::carte {"type":"sources","liens":[{"titre":"Produit","url":"https://exemple.com/p"}]} :::',
             "CARTES schema (architecture ou flux) : "
             ':::carte {"type":"schema","titre":"Flux","etapes":[{"titre":"Collecte","texte":"scraping"}],"tuiles":[{"icone":"🔧","titre":"Pont","texte":"JSON Lines"}]} :::',
             "CARTES liste (menu, catalogue, offre avec coches, classement) : "

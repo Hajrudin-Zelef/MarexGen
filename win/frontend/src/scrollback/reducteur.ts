@@ -25,6 +25,7 @@ export interface Bloc {
   arrete?: boolean // lot 14e : tour arrêté (bloc méta) → pas de boutons CHOIX
   sources?: SourceReponse[] // lot 19-50c : collectes dont SAM s'est servi
   nonVerifie?: string[] // lot 19-52 : valeurs sans preuve, dites par l'appli
+  cartes?: MetaCarte[] // lot 19-57 : photo et état de preuve des fiches
 }
 
 export interface EtatScrollback {
@@ -34,6 +35,18 @@ export interface EtatScrollback {
 }
 
 export interface SourceReponse { titre: string; url: string }
+
+// Lot 19-57 : une fiche de la réponse, remplie par l'application à la
+// fin du tour (tour_fin.meta.cartes, 20 au plus, gardée avec la
+// discussion). L'écran retrouve sa fiche par url et valeur ; prix vaut
+// « vu », « a_verifier » ou « » (rien à dire). Ancienne discussion :
+// pas de liste, pas d'erreur.
+export interface MetaCarte {
+  url: string
+  valeur: string
+  image: string
+  prix: 'vu' | 'a_verifier' | ''
+}
 
 // Miroir exact du meta `tour_fin` de src/bridge.py (meta_tour, spec §4.2) :
 // champs absents quand le backend ne les expose pas (pas d'appel tracé).
@@ -52,6 +65,7 @@ export interface MetaTour {
   arrete?: boolean // lot 11d : tour coupé (bouton/garde-fou)
   sources?: SourceReponse[]
   non_verifie?: string[] // lot 19-52 : valeurs de la réponse sans preuve
+  cartes?: MetaCarte[] // lot 19-57 : photo et état de preuve des fiches
   // Lot 19-51 : temps, modèle et coût de chaque agent (volet
   // « Données »), total et coût inconnu dit inconnu.
   agents?: MetaAgent[]
@@ -242,6 +256,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
           arrete: evenement.meta.arrete === true,
           sources: evenement.meta.sources,
           nonVerifie: evenement.meta.non_verifie,
+          cartes: evenement.meta.cartes,
         },
       ])
     }

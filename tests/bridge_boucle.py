@@ -3214,8 +3214,8 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     assert "clients = " not in systeme
     assert "procedures prime sur technique" in systeme
     assert "CARTES :" in systeme and ":::carte" in systeme
-    assert "images.py" in systeme
-    assert "UNE" in systeme and "exécution" in systeme
+    assert "images.py" not in systeme      # lot 19-57 : plus d'étape images
+    assert "`url` = la page du produit que tu as lue, jamais devinée" in systeme
     assert "TOUJOURS terminer par une carte « sources »" in systeme
     assert "14 caractères max" in systeme
     assert "```carte" not in systeme
@@ -3428,8 +3428,9 @@ def test_l11f_js_images_et_consigne(pont):
     p.reponse(2)
     p.nom("tour_fin")
     systeme = p.interpreter().system_message
-    assert "étape OBLIGATOIRE « # Étape : Cherche les images des produits »" in systeme
-    assert "images.py" in systeme
+    assert "Cherche les images des produits" not in systeme   # lot 19-57
+    assert "images.py" not in systeme
+    assert "`choix: true` sur une seule fiche" in systeme
     assert "og:image" not in systeme  # lot 14 : script hors consigne
 
 
@@ -3775,7 +3776,7 @@ def test_l14_date_fraicheur_conseil(pont):
     consignes = systeme.split("CONSIGNES APP :\n", 1)[1]
     assert consignes.startswith("- DATE : nous sommes ")
     assert "FRAÎCHEUR" in systeme and "CONSEIL RISQUÉ" in systeme
-    assert "images.py" in systeme
+    assert "images.py" not in systeme      # lot 19-57
 
 
 def test_l14_cache_vider_laisse_etranger(pont, tmp_path):
@@ -3811,8 +3812,10 @@ def test_l14_consignes_web_desactive_et_taille(pont, monkeypatch):
     date = consignes.splitlines()[0]
     assert ":" not in date.split("DATE :", 1)[1]                  # pas d'heure
     assert "sans chercher" in consignes and "CONSEIL RISQUÉ" in consignes
-    images = next(l for l in consignes.splitlines() if "images.py" in l)
-    assert "capture_output=True" in images                        # sinon rien ne s'affiche
+    assert "images.py" not in consignes    # lot 19-57 : plus d'étape images
+    chemin_court = next(l for l in consignes.splitlines()
+                        if "CARTES comparaison — chemin court" in l)
+    assert "puis les cartes" in chemin_court
 
 
 def test_l14_changement_de_cache_recree_le_noyau(pont, tmp_path, monkeypatch):

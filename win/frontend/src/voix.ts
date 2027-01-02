@@ -469,7 +469,12 @@ function titresCarte(source: string): string[] {
         }
         continue
       }
-      if (typeof carte.titre === 'string' && carte.titre.trim()) titres.push(carte.titre.trim())
+      // Lot 19-57 : seul le titre est lu, jamais l'url de la fiche —
+      // même si une adresse traîne dans le titre, elle est retirée.
+      if (typeof carte.titre === 'string' && carte.titre.trim()) {
+        const titre = carte.titre.replace(/https?:\/\/[^\s)]+/gi, '').replace(/\s+/g, ' ').trim()
+        if (titre) titres.push(titre)
+      }
     }
     return titres
   } catch {

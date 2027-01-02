@@ -1643,41 +1643,7 @@
 }
 .corpus-carte .corpus-extrait.complet { display: block; overflow: visible; }
 
-/* cartes riches ```carte */
-.carte {
-  border: 1px solid var(--bordure); border-radius: 14px;
-  padding: 13px 15px; margin: 0 0 12px; background: var(--surface-elevee);
-}
-.carte-titre { font-weight: 700; margin-bottom: 10px; }
-.carte-elements { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; }
-.carte-sous { border-radius: 11px; padding: 10px 12px; }
-.carte-sous-titre { font-size: 12.5px; color: var(--texte-secondaire); }
-.carte-valeur { font-size: 21px; font-weight: 700; line-height: 1.25; }
-.carte-texte { font-size: 13px; color: var(--texte-secondaire); }
-.ton-bleu { background: #e8f0fe; } .ton-vert { background: #e6f4ea; }
-.ton-orange { background: #fef3e2; } .ton-rouge { background: #fce8e6; }
-.ton-neutre { background: var(--surface); }
-[data-theme='sombre'] .ton-bleu { background: #1c2a44; }
-[data-theme='sombre'] .ton-vert { background: #17301f; }
-[data-theme='sombre'] .ton-orange { background: #3a2a12; }
-[data-theme='sombre'] .ton-rouge { background: #3d1a18; }
-.carte-fiche { display: flex; gap: 13px; align-items: flex-start; }
-.carte-liste .carte-fiche { border: none; border-radius: 0; margin: 0; padding: 12px 2px; }
-.carte-liste .carte-fiche + .carte-fiche { border-top: 1px solid var(--bordure-fine); }
-.carte-image { width: 80px; height: 80px; object-fit: cover; border-radius: 10px; flex: none; }
-.carte-fiche-corps { min-width: 0; }
-.carte-fiche-tete { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.carte-fiche-titre { font-weight: 700; }
-.carte-badge { font-size: 11px; border-radius: 999px; padding: 1px 8px; }
-.carte-details { font-size: 12.5px; color: var(--texte-secondaire); }
-.carte-sources { display: flex; flex-wrap: wrap; gap: 7px; border: none; padding: 2px 0 10px; background: transparent; }
-.carte-source {
-  border: 1px solid var(--bordure); background: var(--surface);
-  color: var(--texte); border-radius: 999px; padding: 4px 11px;
-  font: inherit; font-size: 12.5px; cursor: pointer;
-}
-.carte-source:hover { border-color: var(--accent); color: var(--accent); }
-.carte-en-preparation { color: var(--texte-secondaire); font-style: italic; }
+/* Cartes riches : styles dans components/cartes.css (lot 19-57). */
 
 /* lot 11d : étapes visibles */
 .etapes { margin: 4px 0 10px; }
@@ -1707,32 +1673,6 @@
   color: var(--texte-secondaire);
   white-space: pre-wrap;
 }
-
-/* Lot 11e : valeur auto, fiche image contain */
-.carte-valeur{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.carte-valeur.moyenne{font-size:17px}
-.carte-valeur.normale{font-size:14px;font-weight:600}
-.carte-image{width:72px;height:72px;object-fit:contain;background:var(--surface);border-radius:10px;flex:none}
-
-/* Lot 11g : schema, liste, statuts, chiffres */
-.schema-etape{position:relative}
-.schema-etape+.schema-etape{margin-top:22px}
-.schema-etape+.schema-etape::before{content:"↓";position:absolute;top:-20px;left:50%;transform:translateX(-50%);color:var(--texte-secondaire);font-size:14px}
-.schema-boite{border:1px solid var(--bordure);border-radius:10px;padding:9px 12px;background:var(--surface)}
-.schema-etape-titre{font-weight:700}
-.schema-tuiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-@media (max-width:480px){.schema-tuiles{grid-template-columns:1fr}}
-.schema-tuile{display:flex;gap:9px;border:1px solid var(--bordure-fine);border-radius:10px;padding:9px 11px}
-.carte-icone{font-size:17px;line-height:1.3}
-.liste-element{display:flex;gap:11px;padding:8px 0}
-.liste-element+.liste-element{border-top:1px solid var(--bordure-fine)}
-.liste-marque{min-width:24px;color:var(--texte-secondaire);font-weight:700}
-.liste-titre{font-weight:700}
-.statut-ligne{padding:8px 0}
-.statut-ligne+.statut-ligne{border-top:1px solid var(--bordure-fine)}
-.statut-tete{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.carte-chiffres{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.chiffre-tuile{border:1px solid var(--bordure-fine);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:3px;align-items:flex-start}
 
 /* Lot 11h : Godmode + bulle système */
 .champ-message.godmode-actif{outline:2px solid #d4a017;outline-offset:1px;border-radius:8px}

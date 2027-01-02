@@ -85,6 +85,7 @@ import agents_consignes
 import agents_reglages
 import bridge_securite
 import energie
+import images_pages
 import preuves
 import page_lecture
 
@@ -430,6 +431,14 @@ def _page_lire(contexte, arguments):
             else:
                 page = page_lecture.lire_page_https(
                     url, agent_utilisateur="MarexGen/1.0 (lecture agent)")
+            # Lot 19-57 : la photo de la page, depuis le HTML déjà
+            # là, sans rouvrir. Une panne ici ne gêne jamais la
+            # lecture (dossier de données : convention MAREXGEN_APP /
+            # MAREXGEN_DATA, comme page_securite.dossier_donnees).
+            try:
+                images_pages.noter_page(url, html=page)
+            except Exception:
+                pass
             contexte.pages_lues[url] = page_lecture.texte_depuis_html(page)
         except page_lecture.RefusSite as e:
             # Un seul essai : le refus est gardé, jamais réessayé.

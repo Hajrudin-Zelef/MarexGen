@@ -20,6 +20,7 @@ import {
 } from '../Listes'
 import { correspondRecherche } from '../../listes'
 import './documents.css'
+import './logo-site.css'
 
 interface Props {
   surLireDocument?: (f: Fichier) => void

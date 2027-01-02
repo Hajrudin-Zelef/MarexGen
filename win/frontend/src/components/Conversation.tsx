@@ -13,7 +13,7 @@ import remarkGfm from 'remark-gfm'
 import { flushSync } from 'react-dom'
 import AutoFollow, { type ApiDefilement } from '../scrollback/AutoFollow'
 import MesDemandes, { libellesDemandes } from './MesDemandes'
-import { formaterMeta, type Bloc, type EtatScrollback, type EvenementScrollback, type MetaTour } from '../scrollback/reducteur'
+import { formaterMeta, type Bloc, type EtatScrollback, type EvenementScrollback, type MetaCarte, type MetaTour } from '../scrollback/reducteur'
 import { libelleMessageUtilisateur, masquerPropositions } from '../taches'
 import { masquerPropositionDocument } from '../documents'
 import { extraireChoix, masquerChoix } from '../choix'
@@ -28,7 +28,7 @@ import CarteYoutube from './CarteYoutube'
 import LecteurMedia from './LecteurMedia'
 import { ImagesMessage, PieceFichier } from './FichierCarte'
 import { app } from '../wails'
-import { Carte } from './Cartes'
+import { Carte, ContexteCartes, fichesCarte } from './Cartes'
 import { carteValide, decouperCartes, masquerLigneSources } from '../reponse'
 import { carteAideDe } from '../outils'
 import { carteModuleEteintDe } from '../modules'
@@ -299,6 +299,13 @@ interface SegmentsProps {
   surOuvrirSection?: (section: 'outils' | 'recherche') => void
   // Lot 19-26 : heures d'apparition des mots, pendant l'écriture seulement.
   journal?: Journal | null
+  // Lot 19-57 : cartes de la réponse — finie ou en cours d'écriture,
+  // meta.cartes du tour, rang de la première fiche « choix » et rang de
+  // la première fiche de ce texte dans la réponse.
+  cartesFini?: boolean
+  metaCartes?: MetaCarte[]
+  rangPremierChoix?: number
+  rangDepartFiches?: number
 }
 
 // Lot 19-2 : carte d'aide de SAM — un outil manque, ou la clé de
@@ -385,6 +392,10 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
   surChoix,
   surOuvrirSection,
   journal = null,
+  cartesFini,
+  metaCartes,
+  rangPremierChoix,
+  rangDepartFiches = 0,
 }: SegmentsProps) {
   const maintenant = Date.now()
   let lu = 0
@@ -394,9 +405,23 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
     lu = place + texte.length
     return place
   }
-  return (
-    <ContexteEcriture.Provider value={enEcriture}>
-      {decouperCartes(contenu).map((segment, i) =>
+  // Lot 19-57 : les cartes savent si la réponse est finie (photo, logo
+  // et preuve seulement alors), la meta du tour, et le rang du premier
+  // « choix ». Valeur stable : le memo des réponses figées tient.
+  const fini = cartesFini ?? !enEcriture
+  const contexteCartes = useMemo(
+    () => ({ fini, meta: metaCartes, rangPremierChoix }),
+    [fini, metaCartes, rangPremierChoix],
+  )
+  const segments = decouperCartes(contenu)
+  // Rang de la première fiche de chaque segment dans la réponse.
+  const rangs: number[] = []
+  let rang = rangDepartFiches
+  for (const segment of segments) {
+    rangs.push(rang)
+    if (segment.genre === 'carte') rang += fichesCarte(segment.contenu)?.length ?? 0
+  }
+  const rendreSegment = (segment: (typeof segments)[number], i: number) => (
         segment.genre === 'carte' ? (
           masquerSources && /"type"\s*:\s*"sources"/.test(segment.contenu) ? null :
           estCarteVoix(segment.contenu) ? null :
@@ -458,7 +483,7 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
             />
           ) : estCarteYoutube(segment.contenu) ? null :
           carteValide(segment.contenu) ? (
-            <Carte key={i} source={segment.contenu} />
+            <Carte key={i} source={segment.contenu} groupe rangDepart={rangs[i]} />
           ) : enEcriture ? (
             <span key={i} className="carte-en-preparation">Carte en préparation…</span>
           ) : (
@@ -490,8 +515,41 @@ const SegmentsAssistant = memo(function SegmentsAssistant({
           >
             {segment.contenu}
           </ReactMarkdown>
-        ),
-      )}
+        )
+  )
+  // Lot 19-57 : les fiches à la suite partagent une grille (deux
+  // colonnes seulement si chacune garde 300 px, voir cartes.css). Le
+  // groupe garde la clé de sa première fiche : quand la suivante
+  // arrive pendant l'écriture, la première ne se remonte pas.
+  const noeuds: ReactNode[] = []
+  let groupeFiches: ReactNode[] | null = null
+  let groupeCle = ''
+  const fermerGroupe = () => {
+    if (groupeFiches) {
+      noeuds.push(
+        <div key={groupeCle} className="carte-liste">{groupeFiches}</div>,
+      )
+      groupeFiches = null
+    }
+  }
+  segments.forEach((segment, i) => {
+    if (segment.genre === 'carte' && fichesCarte(segment.contenu)) {
+      if (!groupeFiches) {
+        groupeFiches = []
+        groupeCle = `fiches-${i}`
+      }
+      groupeFiches.push(rendreSegment(segment, i))
+    } else {
+      fermerGroupe()
+      noeuds.push(rendreSegment(segment, i))
+    }
+  })
+  fermerGroupe()
+  return (
+    <ContexteEcriture.Provider value={enEcriture}>
+      <ContexteCartes.Provider value={contexteCartes}>
+        {noeuds}
+      </ContexteCartes.Provider>
     </ContexteEcriture.Provider>
   )
 })
@@ -1012,6 +1070,31 @@ function classeActivite(bloc: Bloc): string {
   return 'bloc-suite'
 }
 
+// Lot 19-57 : les fiches d'une réponse, dans l'ordre — rang de la
+// première fiche « choix » (-1 si aucune, seule la première compte) et
+// rang de départ de chaque texte. Même découpage que l'écran : une
+// carte citée dans un bloc de code ne compte pas.
+export function rangsFiches(textes: string[]): {
+  rangPremierChoix: number
+  departs: number[]
+} {
+  let rang = 0
+  let rangPremierChoix = -1
+  const departs: number[] = []
+  for (const texte of textes) {
+    departs.push(rang)
+    if (!texte.includes(':::carte')) continue
+    for (const segment of decouperCartes(texte)) {
+      if (segment.genre !== 'carte') continue
+      for (const fiche of fichesCarte(segment.contenu) ?? []) {
+        if (fiche.choix === true && rangPremierChoix < 0) rangPremierChoix = rang
+        rang += 1
+      }
+    }
+  }
+  return { rangPremierChoix, departs }
+}
+
 // Une longue discussion n'affiche d'abord que sa fin : 200 échanges mis en
 // page d'un coup figeaient l'écran près d'une seconde. Le reste vient en
 // remontant, sans déplacer ce qu'on lit.
@@ -1283,7 +1366,7 @@ export default function Conversation({
     const cleReaction = clesReactions.get(groupe.debut) ?? groupe.cle
     const metaGardee = metas?.[cleReaction]
     const metaBloc = groupe.meta ?? (metaGardee
-      ? { contenu: formaterMeta(metaGardee), arrete: metaGardee.arrete === true, sources: metaGardee.sources, nonVerifie: metaGardee.non_verifie } : null)
+      ? { contenu: formaterMeta(metaGardee), arrete: metaGardee.arrete === true, sources: metaGardee.sources, nonVerifie: metaGardee.non_verifie, cartes: metaGardee.cartes } : null)
     const suite = blocs.slice(groupe.fin + 1)
     const tourSuivant = suite.findIndex((b) => b.genre === 'message' && b.role === 'user')
     const blocsApres = tourSuivant < 0 ? suite : suite.slice(0, tourSuivant)
@@ -1331,6 +1414,11 @@ export default function Conversation({
     const directIci = estDernierGroupe && direct
       ? <NavigateurDirect direct={direct} compact={compact} questionEnAttente={choixBloques} surMasquer={surMasquerDirect} />
       : null
+    // Lot 19-57 : pendant l'écriture, icône seule, ni logo demandé ni
+    // preuve ; à la fin du tour (groupe figé, meta arrivée ou discussion
+    // rouverte), photo, logo et preuve arrivent d'un coup. Ancienne
+    // discussion sans meta.cartes : pas de preuve, pas d'erreur.
+    const rangs = rangsFiches(vivant ? textes : textesFiges)
     if (vivant) {
       return (
         <div key={groupe.cle} className="reponse">
@@ -1347,6 +1435,9 @@ export default function Conversation({
               compact={compact}
               surChoix={surChoix}
               surOuvrirSection={surOuvrirSection}
+              cartesFini={false}
+              rangPremierChoix={rangs.rangPremierChoix}
+              rangDepartFiches={rangs.departs[i]}
             />
           ))}
           <ListeEtapes etapes={etapes} lignesApercu={lignesApercu} repliee={false} />
@@ -1382,6 +1473,10 @@ export default function Conversation({
             compact={compact}
             surChoix={surChoix}
             surOuvrirSection={surOuvrirSection}
+            cartesFini
+            metaCartes={metaBloc?.cartes}
+            rangPremierChoix={rangs.rangPremierChoix}
+            rangDepartFiches={rangs.departs[i]}
           />
         ))}
         {(metaBloc?.nonVerifie?.length ?? 0) > 0 && <NonVerifie valeurs={metaBloc?.nonVerifie ?? []} />}

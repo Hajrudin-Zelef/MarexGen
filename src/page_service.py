@@ -92,6 +92,7 @@ import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import images_pages
 import page_securite as secu
 from page_filtre import FiltreReseau
 from page_securite import ErreurPage
@@ -380,6 +381,9 @@ def decouper_texte(texte):
     return parties + [texte] if texte or not parties else parties
 
 
+FIN_TEXTE_LU = "(fin du texte lu)"
+
+
 def formater_page(page, prefixe="", partie=0):
     """page : {titre, url, texte, elements}. Le TEXTE passe d'abord ; les
     éléments (champs, puis boutons, puis liens) prennent la place qui reste :
@@ -394,6 +398,8 @@ def formater_page(page, prefixe="", partie=0):
         texte += f"Texte, partie {partie + 1} sur {len(parties)} :\n{parties[partie]}\n"
         if partie + 1 < len(parties):
             texte += "(suite du texte : page.py defiler)\n"
+        # Lot 19-57 : ce qui suit dans la même sortie n'est plus la page.
+        texte += FIN_TEXTE_LU + "\n"
     rang = {"champ": 0, "liste": 0, "bouton": 1}
     elements = sorted((e for e in page.get("elements") or [] if e.get("libelle") or e.get("genre") == "champ"),
                       key=lambda e: rang.get(e.get("genre"), 2))
@@ -460,9 +466,22 @@ _JS_EXTRACTION = r"""
   const zone = [document.querySelector('main, [role="main"]'),
                 articles.length === 1 ? articles[0] : null]
     .find(z => z && (z.innerText || '').trim().length > 600) || document.body;
+  // Lot 19-57 : les balises qui portent la photo du produit, lues
+  // dans la page déjà ouverte (jamais rouverte pour cela).
+  const meta = selecteur => {
+    const el = document.querySelector(selecteur);
+    return el ? (el.getAttribute('content') || '').slice(0, 2000) : '';
+  };
+  const balises = {
+    jsonld: [...document.querySelectorAll(
+        'script[type="application/ld+json"]')]
+      .slice(0, 8).map(s => (s.textContent || '').slice(0, 60000)),
+    og: meta('meta[property="og:image"]'),
+    twitter: meta('meta[name="twitter:image"]'),
+  };
   return {titre: document.title || '', url: location.href,
           texte: ((zone ? zone.innerText : '') || '').slice(0, 300000),
-          elements};
+          elements, balises};
 }
 """
 
@@ -1470,6 +1489,18 @@ class ServicePage:
     async def _lire_page(self, prefixe="", suite=False):
         page = await self.navigateur.instantane()
         await self._verifier_refus(page)
+        # Lot 19-57 : la photo de la page, depuis les balises de
+        # l'instantané (page déjà ouverte). Hors boucle (la
+        # validation peut résoudre un nom), et une panne ici ne gêne
+        # jamais la lecture.
+        try:
+            boucle = asyncio.get_running_loop()
+            await boucle.run_in_executor(
+                None, lambda: images_pages.noter_page(
+                    page.get("url"), balises=page.get("balises") or {},
+                    donnees=self.donnees, resolveur=self.resolveur))
+        except Exception:
+            pass
         # « defiler » donne la partie suivante ; toute autre lecture repart
         # du début.
         derniere = len(decouper_texte(page.get("texte"))) - 1

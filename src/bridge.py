@@ -477,6 +477,34 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             "texte": "", "modele": None, "debut": None, "fin": None, "tronque": False}
 
     @staticmethod
+    def _cartes_valides(brut):
+        """Lot 19-57 : meta.cartes nettoyée (20 au plus) — url https
+        seulement, image https ou vide, prix vu / a_verifier / vide.
+        Même filtre à la production, à l'enregistrement avec la
+        discussion et à la réouverture."""
+        cartes = []
+        for c in brut if isinstance(brut, list) else []:
+            if len(cartes) >= 20:
+                break
+            if not isinstance(c, dict):
+                continue
+            url = c.get("url")
+            if not isinstance(url, str) \
+                    or not url.lower().startswith("https://"):
+                continue
+            image = c.get("image")
+            cartes.append({
+                "url": url[:600],
+                "valeur": c["valeur"][:120]
+                if isinstance(c.get("valeur"), str) else "",
+                "image": image[:600] if isinstance(image, str)
+                and image.lower().startswith("https://") else "",
+                "prix": c["prix"] if c.get("prix") in
+                ("vu", "a_verifier", "") else "",
+            })
+        return cartes
+
+    @staticmethod
     def _metas_valides(brut):
         """Lignes « Données » enregistrées {clé de la réponse: meta} : 200
         réponses au plus, champs connus seulement. Ancienne session : {}."""
@@ -511,6 +539,9 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 if isinstance(v, str)]
             if sans_preuve:
                 propre["non_verifie"] = sans_preuve
+            cartes = Pont._cartes_valides(meta.get("cartes"))
+            if cartes:
+                propre["cartes"] = cartes
             # Lot 19-51 : temps, modèle et coût de chaque agent dans
             # le volet « Données » (cout absent/None = inconnu).
             agents = []
@@ -1616,6 +1647,14 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 # Lot 19-51 : agents dans « Données », sources reprises.
                 self._agents_preparer_meta(
                     meta, self.historique[-1].get("agent"))
+                # Lot 19-57 : photo et état de preuve des cartes, sur
+                # la réponse finale (correction des chiffres déjà
+                # faite plus haut), filtrés comme le reste de meta.
+                cartes = self._cartes_valides(self._cartes_meta(
+                    self.historique[-1].get("agent"),
+                    meta.get("non_verifie")))
+                if cartes:
+                    meta["cartes"] = cartes
             self._enregistrer_meta(meta)
             self.checkpointer(texte)
             fichiers_tour = []
