@@ -24,6 +24,7 @@ export interface Bloc {
   role?: 'user' | 'assistant' // lot 11c : bulle de l'utilisateur vs réponse SAM
   arrete?: boolean // lot 14e : tour arrêté (bloc méta) → pas de boutons CHOIX
   sources?: SourceReponse[] // lot 19-50c : collectes dont SAM s'est servi
+  nonVerifie?: string[] // lot 19-52 : valeurs sans preuve, dites par l'appli
 }
 
 export interface EtatScrollback {
@@ -50,6 +51,7 @@ export interface MetaTour {
   cout?: number
   arrete?: boolean // lot 11d : tour coupé (bouton/garde-fou)
   sources?: SourceReponse[]
+  non_verifie?: string[] // lot 19-52 : valeurs de la réponse sans preuve
   // Lot 19-51 : temps, modèle et coût de chaque agent (volet
   // « Données »), total et coût inconnu dit inconnu.
   agents?: MetaAgent[]
@@ -239,6 +241,7 @@ export function scrollbackReducer(etat: EtatScrollback, evenement: EvenementScro
           fige: true,
           arrete: evenement.meta.arrete === true,
           sources: evenement.meta.sources,
+          nonVerifie: evenement.meta.non_verifie,
         },
       ])
     }

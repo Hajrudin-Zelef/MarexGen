@@ -505,6 +505,12 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                        and isinstance(s.get("url"), str)]
             if sources:
                 propre["sources"] = sources
+            sans_preuve = [v[:60] for v in (
+                meta.get("non_verifie")
+                if isinstance(meta.get("non_verifie"), list) else [])[:8]
+                if isinstance(v, str)]
+            if sans_preuve:
+                propre["non_verifie"] = sans_preuve
             # Lot 19-51 : temps, modèle et coût de chaque agent dans
             # le volet « Données » (cout absent/None = inconnu).
             agents = []
@@ -1465,6 +1471,7 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
         self.arrets_tour = 0
         self.arret_raison = None
         self.synthese_en_cours = False
+        self.correction_en_cours = False
         self.tour_debut_ts = self.horloge()
         self.plafond_atteint = None
         self.blocage_execution = None
@@ -1579,7 +1586,7 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                     texte, avant, messages_avant, epoque)
                 if self.epoque_tour != epoque:
                     return False
-                self._agents_controler_chiffres(
+                self._controler_preuves(
                     texte, avant, messages_avant, epoque)
                 if self.epoque_tour != epoque:
                     return False

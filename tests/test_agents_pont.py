@@ -22,6 +22,7 @@ sys.path.insert(0, str(RACINE / "src"))
 
 import agent_chat  # noqa: E402
 import bridge_pont_agents as pont_agents  # noqa: E402
+import preuves as controle_preuves  # noqa: E402
 from bridge import Pont  # noqa: E402
 from bridge_sessions import Sessions  # noqa: E402
 from bridge_settings import Parametres, valider_parametres  # noqa: E402
@@ -205,16 +206,16 @@ def test_ecarts_chiffres_formats_totaux_dates():
                "soit 625000 XOF pièce. Livraison le 12/03/2027. "
                "Autre : 100 EUR."]
     # Mêmes écritures, total simple, quantité × prix : rien.
-    assert pont_agents.ecarts_chiffres(
+    assert controle_preuves.ecarts_chiffres(
         "Total 1.250.000 F CFA, livraison le 12 mars 2027.", preuves) == []
-    assert pont_agents.ecarts_chiffres(
+    assert controle_preuves.ecarts_chiffres(
         "2 × 625 000 FCFA = 1 250 000 FCFA.", preuves) == []
     # Inventés : signalés. Espace insécable comprise.
-    ecarts = pont_agents.ecarts_chiffres(
+    ecarts = controle_preuves.ecarts_chiffres(
         "Prix 999\u00a0000 FCFA, livraison le 20/03/2027.", preuves)
     assert len(ecarts) == 2
     # Doute : montant sans monnaie, pourcentage, année seule.
-    assert pont_agents.ecarts_chiffres(
+    assert controle_preuves.ecarts_chiffres(
         "Environ 999000, soit 20 % de plus en 2027.", preuves) == []
 
 
@@ -592,7 +593,7 @@ def test_arriere_plan_autre_discussion_tour_discret(tmp_path):
         assert par_id[discussion_a]["non_lus"] == 1
         # Coût compté dans la discussion d'origine.
         session_a = p.injection["sessions"].lire(discussion_a)
-        assert session_a["compteur"]["cout"] == pytest.approx(0.01)
+        assert session_a["compteur"]["cout"] == pytest.approx(0.03)  # correction + relecture
         # Réouverture : bloc persistant + réponse Résultat.
         p.push({"name": "open_session", "id": 16,
                 "session": discussion_a})
@@ -628,7 +629,7 @@ def test_chiffres_correction_une_fois_sources_meta(tmp_path):
         correction = p.nom("agents_correction")
         assert correction["raison"] == "chiffres"
         fin = p.nom("tour_fin")
-        assert fin["meta"]["agents_cout_total"] == pytest.approx(0.01)
+        assert fin["meta"]["agents_cout_total"] == pytest.approx(0.02)   # une relecture par l'agent
         assert any("exemple.invalid" in str(s.get("url") or "")
                    for s in fin["meta"].get("sources") or [])
         session = p.injection["sessions"].lire(fin["session"])
@@ -677,7 +678,7 @@ def test_deux_missions_au_meme_agent_gardent_deux_resultats(tmp_path):
 
 
 def test_ecarts_devis_taxe_parite_millions():
-    e = pont_agents.ecarts_chiffres
+    e = controle_preuves.ecarts_chiffres
     assert e("Total 3 500 000 FCFA : 10 x 150 000 FCFA = 1 500 000 FCFA, "
              "4 x 500 000 FCFA = 2 000 000 FCFA",
              ["a 150 000 FCFA, b 500 000 FCFA"]) == []
@@ -720,18 +721,95 @@ def test_bloc_en_cours_dit_arrete_apres_redemarrage(tmp_path):
     modele.relacher.set()
 
 
-def test_chiffres_sans_refaire_une_action(tmp_path, monkeypatch):
+def test_correction_garde_ce_qui_a_ete_lu_sans_rejouer(tmp_path, monkeypatch):
+    """Devis déjà créé : SAM réécrit sa réponse, l'action n'est pas refaite."""
     pont = faire_pont(tmp_path)
-    pont.sortie = SimpleNamespace(ligne_propre=lambda t: lignes.append(t))
-    lignes = []
+    pont.sortie = SimpleNamespace(ligne_propre=lambda t: None)
     pont.arret_raison = None
-    pont.agents_tour["resultats"] = [{"resume": "100 FCFA"}]
-    pont.historique = [{"agent": "Devis créé : 999 000 FCFA"}]
-    pont.executions_tour = 1            # un fichier créé par SAM
+    pont.executions_tour = 1
+    lus = [{"role": "user", "type": "message", "content": "devis"},
+           {"role": "computer", "type": "console", "format": "output",
+            "content": "Devis créé : total 100 000 FCFA"}]
+    pont.interpreter.messages = lus + [
+        {"role": "assistant", "type": "message", "content": "999 000 FCFA"}]
+    pont.historique = [{"user": "devis", "agent": "Total : 999 000 FCFA"}]
+    demandes = []
+
+    def tour(interpreter, texte, etat, sortie, voyant, historique):
+        demandes.append(texte)
+        assert interpreter.messages == lus
+        assert pont._agents_garde("print(1)", "python")     # aucun code
+        interpreter.messages += [
+            {"role": "user", "type": "message", "content": texte},
+            {"role": "assistant", "type": "message",
+             "content": "Total : 100 000 FCFA"}]
+        historique.append({"user": texte, "agent": "Total : 100 000 FCFA"})
+
+    monkeypatch.setattr(pont_agents.agent_chat, "executer_tour", tour)
+    pont._controler_preuves("devis", 0, 0, pont.epoque_tour)
+    assert "999 000 FCFA" in demandes[0] and len(demandes) == 1
+    assert pont.historique == [{"user": "devis", "agent": "Total : 100 000 FCFA"}]
+    assert [m["role"] for m in pont.interpreter.messages] == [
+        "user", "computer", "assistant"]
+    assert pont.agents_tour["non_verifie"] == []
+
+
+def test_correction_en_panne_rend_la_reponse_avec_sa_mise_en_garde(
+        tmp_path, monkeypatch):
+    pont = faire_pont(tmp_path, demande="combien ?")
+    pont.sortie = SimpleNamespace(ligne_propre=lambda t: None)
+    pont.arret_raison, pont.executions_tour = None, 0
+    pont.interpreter.messages = [
+        {"role": "user", "type": "message", "content": "combien ?"},
+        {"role": "assistant", "type": "message", "content": "450 000 FCFA"}]
+    pont.historique = [{"user": "combien ?", "agent": "450 000 FCFA"}]
     monkeypatch.setattr(pont_agents.agent_chat, "executer_tour",
-                        lambda *a: 1 / 0)
-    pont._agents_controler_chiffres("devis", 0, 0, pont.epoque_tour)
-    assert "999 000 FCFA" in lignes[0] and len(pont.historique) == 1
+                        lambda *a: None)
+    pont._controler_preuves("combien ?", 0, 0, pont.epoque_tour)
+    assert pont.historique[0]["agent"] == "450 000 FCFA"
+    assert pont.interpreter.messages[-1]["content"] == "450 000 FCFA"
+    meta = {}
+    pont._agents_preparer_meta(meta, "450 000 FCFA")
+    assert meta["non_verifie"] == ["450 000 FCFA"]
+    assert Pont._metas_valides({"a": {**meta, "temps": 1}})["a"][
+        "non_verifie"] == ["450 000 FCFA"]
+
+
+def test_energie_relue_par_le_verificateur_sans_que_sam_le_demande(tmp_path):
+    vus = []
+
+    def modele(slot, messages, outils, delai_s, catalogue=None):
+        vus.append(messages)
+        relecture = "vérificateur" in messages[0]["content"].lower()
+        return {"contenu": "ERREURS GRAVES : 48 V" if relecture else
+                "RÉSULTAT : 8 batteries en 48 V", "appels_outils": [],
+                "usage": {"entree": 1, "sortie": 1, "cache": 0, "cout_api": 0.0}}
+    pont = faire_pont(tmp_path, demande="calcule l'autonomie pour 8 kW",
+                      modele=modele)
+    sortie_bloc(pont, 'agents_lancer([{"agent": "energie", "titre": "Autonomie",'
+                      ' "mission": "Calcule pour 8 kW sur un bus 48 V"}])')
+    contexte = next(iter(pont.agents_groupes.values()))
+    assert attendre(lambda: contexte["fini"])
+    assert contexte["agents"] == ["energie", "verificateur"]
+    assert contexte["total_apres"] == 2
+    # L'agent a été prévenu que 48 V vient de SAM, puis relancé une fois.
+    assert "L'utilisateur n'a pas donné ces valeurs : 48 V" in vus[0][1]["content"]
+    assert len(vus) == 3, [v[-1]["content"][:80] for v in vus]
+    message = pont._agents_message_resultat(contexte, False)
+    assert "NON VÉRIFIÉ" in message and "ERREURS GRAVES" in message
+    assert not any("lu" in ligne for ligne in pont._agents_bloc(contexte)["lignes"])
+
+
+def test_titre_court_jamais_coupe_dans_un_mot(tmp_path):
+    pont = faire_pont(tmp_path)
+    sortie_bloc(pont, (
+        'agents_lancer([{"agent": "web", "mission": "a", "titre":'
+        ' "Prix onduleur 10 kVA online double conversion tour Abidjan"},'
+        ' {"agent": "web", "mission": "b", "titre": "Autonomie"}])'))
+    titre = pont.agents_tour["groupes"] and next(
+        iter(pont.agents_groupes.values()))["titre"]
+    assert titre.endswith("… et 1 autre") and len(titre) <= 60
+    assert titre.split("…")[0].split()[-1] in "Prix onduleur 10 kVA online double conversion tour Abidjan".split()
 
 
 def test_page_neuve_ne_garde_pas_l_ancienne_discussion_pour_lue(tmp_path):

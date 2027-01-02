@@ -442,6 +442,15 @@ export function SourcesReponse({ sources }: { sources: { titre: string; url: str
   )
 }
 
+// Lot 19-52 : l'appli dit elle-même ce que SAM n'a lu nulle part.
+export function NonVerifie({ valeurs }: { valeurs: string[] }) {
+  return (
+    <p className="non-verifie" role="note">
+      <strong>Non vérifié :</strong> {valeurs.join(', ')}. Aucune preuve trouvée, contrôle avant de t’en servir.
+    </p>
+  )
+}
+
 export function RangeeSources({ etapes }: { etapes: Etape[] }) {
   const [deplie, setDeplie] = useState(false)
   const [siteOuvert, setSiteOuvert] = useState('')

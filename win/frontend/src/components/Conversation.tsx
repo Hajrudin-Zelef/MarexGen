@@ -34,7 +34,7 @@ import { carteAideDe } from '../outils'
 import { carteModuleEteintDe } from '../modules'
 import { LECTURE_DIRECTE, texteALire, type EtatVoix } from '../voix'
 export { masquerLigneSources } from '../reponse'
-import { decouperEtapes, estPhraseDeTravail, ListeEtapes, RangeeSources, SourcesReponse, siteDe, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
+import { decouperEtapes, estPhraseDeTravail, ListeEtapes, NonVerifie, RangeeSources, SourcesReponse, siteDe, sourcesDesEtapes, texteSansEtapes, type Etape, type SourceConsultee } from './Etapes'
 import { markdownPartage } from '../partage'
 import NavigateurDirect, { type DirectEtat } from './NavigateurDirect'
 import { nettoyerCopieCode } from '../code-montre'
@@ -1283,7 +1283,7 @@ export default function Conversation({
     const cleReaction = clesReactions.get(groupe.debut) ?? groupe.cle
     const metaGardee = metas?.[cleReaction]
     const metaBloc = groupe.meta ?? (metaGardee
-      ? { contenu: formaterMeta(metaGardee), arrete: metaGardee.arrete === true, sources: metaGardee.sources } : null)
+      ? { contenu: formaterMeta(metaGardee), arrete: metaGardee.arrete === true, sources: metaGardee.sources, nonVerifie: metaGardee.non_verifie } : null)
     const suite = blocs.slice(groupe.fin + 1)
     const tourSuivant = suite.findIndex((b) => b.genre === 'message' && b.role === 'user')
     const blocsApres = tourSuivant < 0 ? suite : suite.slice(0, tourSuivant)
@@ -1384,6 +1384,7 @@ export default function Conversation({
             surOuvrirSection={surOuvrirSection}
           />
         ))}
+        {(metaBloc?.nonVerifie?.length ?? 0) > 0 && <NonVerifie valeurs={metaBloc?.nonVerifie ?? []} />}
         {sourcesReponse.length > 0 && <SourcesReponse sources={sourcesReponse} />}
         {rangeePresente && (
           <ActionsReponse

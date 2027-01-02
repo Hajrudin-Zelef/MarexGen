@@ -99,6 +99,17 @@ l'autre sans le vérifier.
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
   backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
 
+### Les preuves (lot 19-52)
+
+`preuves.py` compare une réponse avec ce qui a vraiment été lu : prix,
+dates, grandeurs électriques, nombre de batteries, références. Chaque agent
+est contrôlé sur ses propres lectures, puis SAM sur les siennes
+(`_controler_preuves`). Une seule correction, sans code ni action refaite ;
+ce qui reste s'affiche sous la réponse, « Non vérifié ». Dans le doute, rien
+n'est signalé. `energie.py` calcule les batteries : sans tension lue sur la
+fiche, pas de nombre. En mode Agent, le moteur lance lui-même le Vérificateur
+après Énergie, Réseau, Appels d'offres ou un devis.
+
 ### Les agents de SAM (lot 19-51)
 
 Dix agents en lecture seule (`src/agents_consignes.py` consignes,

@@ -249,7 +249,7 @@ def test_verificateur_recoit_reponse_et_preuves():
         reglages_mod.resoudre({}), slots_tous())
     resultat = groupe.attendre(5)
     assert resultat["resultats"][0]["modele"] == "opencode/minimax-m3"
-    assert faux.appels[0]["outils"] == ["calculer"]
+    assert faux.appels[0]["outils"] == ["calculer", "calcul_batteries"]
     mission = faux.appels[0]["messages"][-1]["content"]
     assert "RÉPONSE PRÉVUE" in mission and "PREUVES" in mission
 

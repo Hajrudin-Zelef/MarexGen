@@ -274,7 +274,9 @@ class PontConsignes:
             "certitude, tu utilises d'abord les outils à ta disposition "
             "(corpus, recherche web, navigateur, fichiers, PC) ; tu "
             "distingues clairement ce que tu as vérifié de ce que tu "
-            "supposes.")
+            "supposes : écris « hypothèse » ou « non vérifié » à côté de la "
+            "valeur. Un prix, une tension ou une référence que tu n'as pas "
+            "lus ne s'affirment jamais.")
         # Lot 14g : consignes fixes, tous modes et Godmode compris.
         lignes.extend([CONSIGNE_VIE_PRIVEE_LOI, CONSIGNE_CONTENU_INTERDIT, CONSIGNE_ACTION_SENSIBLE,
                        CONSIGNE_RAISONNEMENT])

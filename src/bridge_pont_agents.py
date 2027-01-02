@@ -38,6 +38,7 @@
 
 import ast
 import copy
+import datetime
 import json
 import os
 import re
@@ -45,12 +46,12 @@ import sys
 import threading
 import time
 import unicodedata
-from decimal import Decimal, InvalidOperation
 
 import agents_consignes
 import agents_moteur
 import agents_outils
 import agents_reglages
+import preuves as controle_preuves
 from bridge_pont_commun import (agent_chat, bridge_joints, ecriture,
     identifiant_valide, masquer)
 
@@ -225,179 +226,29 @@ def analyser_appel_agents(code, langage="python"):
 
 
 # ── contrôle des chiffres (fonction pure, partie 8) ──────────────────────────
-_MONNAIES = {
-    "fcfa": "XOF", "f cfa": "XOF", "xof": "XOF", "francs cfa": "XOF",
-    "eur": "EUR", "€": "EUR", "euros": "EUR", "euro": "EUR",
-    "usd": "USD", "$": "USD", "dollars": "USD", "dollar": "USD",
-    "gbp": "GBP", "£": "GBP", "chf": "CHF",
-}
-_EUR_XOF = Decimal("655.957")
-# Nombre français : 1 250 000 / 1.250.000 / 1250000 / 1 250,50.
-# Espaces insécables comprises (\s les couvre en Unicode).
-_RE_NOMBRE = (r"\d{1,3}(?:[ \u00a0\u202f.]\d{3})+(?:,\d{1,2})?"
-              r"|\d+(?:[.,]\d{1,2})?")
-_RE_MONTANT = re.compile(
-    r"(?P<nombre>" + _RE_NOMBRE + r")"
-    r"(?P<mult>\s*(?:millions?|milliards?|milliers?)(?:\s+de)?)?"
-    r"\s*(?P<monnaie>FCFA|F\s*CFA|XOF|francs?\s+CFA|EUR|€|euros?|"
-    r"USD|\$|dollars?|GBP|£|CHF)(?!\w)",
-    re.IGNORECASE)
-_RE_MONTANT_AVANT = re.compile(
-    r"(?P<monnaie>€|\$|£)\s*(?P<nombre>" + _RE_NOMBRE + r")")
-_MOIS_NUM = {nom: i + 1 for i, nom in enumerate((
-    "janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet",
-    "aout", "septembre", "octobre", "novembre", "decembre"))}
-_RE_DATE_NUM = re.compile(
-    r"\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b|\b(\d{4})-(\d{2})-(\d{2})\b")
-_RE_DATE_TEXTE = re.compile(
-    r"\b(\d{1,2})(?:er)?\s+(" + "|".join(_MOIS_NUM) + r")\s+(\d{4})\b")
+# Ces métiers sont toujours relus : une erreur y coûte cher.
+METIERS_RELUS = ("energie", "reseau", "appels_offres")
 
 
-def _valeur_nombre(texte):
-    """« 1 250 000 » / « 1.250.000 » / « 1 250,50 » -> Decimal, ou None."""
-    propre = re.sub(r"[\s\u00a0\u202f]", "", str(texte))
-    if "," in propre:
-        propre = propre.replace(".", "").replace(",", ".")
-    elif re.fullmatch(r"\d{1,3}(?:\.\d{3})+", propre):
-        propre = propre.replace(".", "")
-    try:
-        return Decimal(propre)
-    except InvalidOperation:
-        return None
-
-
-def _montants(texte):
-    """[(valeur Decimal, monnaie, texte affiché)] d'un texte."""
-    trouves = []
-    for m in _RE_MONTANT.finditer(str(texte or "")):
-        valeur = _valeur_nombre(m.group("nombre"))
-        if valeur is None:
-            continue
-        mult = _sans_accents(m.group("mult") or "")
-        if "milliard" in mult:
-            valeur *= Decimal(1_000_000_000)
-        elif "million" in mult:
-            valeur *= Decimal(1_000_000)
-        elif "millier" in mult:
-            valeur *= Decimal(1_000)
-        monnaie = _MONNAIES.get(
-            re.sub(r"\s+", " ", _sans_accents(m.group("monnaie"))).strip())
-        if monnaie:
-            trouves.append((valeur, monnaie, m.group(0).strip()))
-    for m in _RE_MONTANT_AVANT.finditer(str(texte or "")):
-        valeur = _valeur_nombre(m.group("nombre"))
-        if valeur is not None:
-            trouves.append((valeur, _MONNAIES[m.group("monnaie")],
-                            m.group(0).strip()))
-    return trouves
-
-
-def _dates(texte):
-    """[(aaaa-mm-jj, texte affiché)] ; dates impossibles ignorées."""
-    trouves = []
-    for m in _RE_DATE_NUM.finditer(str(texte or "")):
-        if m.group(1):
-            jour, mois, annee = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        else:
-            annee, mois, jour = int(m.group(4)), int(m.group(5)), int(m.group(6))
-        if 1 <= jour <= 31 and 1 <= mois <= 12:
-            trouves.append((f"{annee:04d}-{mois:02d}-{jour:02d}",
-                            m.group(0)))
-    for m in _RE_DATE_TEXTE.finditer(_sans_accents(texte)):
-        jour, mois, annee = int(m.group(1)), _MOIS_NUM[m.group(2)], int(m.group(3))
-        if 1 <= jour <= 31:
-            trouves.append((f"{annee:04d}-{mois:02d}-{jour:02d}",
-                            m.group(0)))
-    return trouves
-
-
-def ecarts_chiffres(reponse, preuves):
-    """Montants (avec monnaie) et dates de la réponse absents des
-    preuves et qui ne sont pas un total simple (somme, quantité ×
-    prix) de montants connus. Dans le doute, rien n'est signalé :
-    une fausse alerte coûte plus cher qu'un oubli."""
-    connus = {}
-
-    def noter(valeur, monnaie):
-        connus.setdefault(monnaie, []).append(valeur)
-        # Parité fixe : le même prix écrit dans l'autre monnaie est connu.
-        if monnaie == "EUR":
-            connus.setdefault("XOF", []).append(valeur * _EUR_XOF)
-        elif monnaie == "XOF":
-            connus.setdefault("EUR", []).append(valeur / _EUR_XOF)
-
-    for texte in preuves or ():
-        for valeur, monnaie, _ in _montants(texte):
-            noter(valeur, monnaie)
-    dates_connues = set()
-    for texte in preuves or ():
-        dates_connues.update(d for d, _ in _dates(texte))
-    # Quantités connues : entiers des preuves et de la réponse.
-    quantites = set()
-    for texte in list(preuves or ()) + [reponse]:
-        for brut in re.findall(r"(?<![\d.,])\d{1,6}(?![\d.,])",
-                               str(texte or "")):
-            quantites.add(int(brut))
-    taux = {Decimal(t.replace(",", ".")) / 100 for texte in
-            list(preuves or ()) + [reponse]
-            for t in re.findall(r"(\d{1,2}(?:[.,]\d{1,2})?)\s*%", str(texte or ""))}
-    a_voir = {}
-    for valeur, monnaie, affiche in _montants(reponse):
-        a_voir.setdefault((valeur, monnaie), affiche)
-    # Une ligne expliquée (quantité × prix) sert à expliquer le total, même
-    # écrit avant elle : on repasse tant qu'un montant s'explique.
-    avance = True
-    while a_voir and avance:
-        avance = False
-        for valeur, monnaie in list(a_voir):
-            if _montant_explique(valeur, connus.get(monnaie, []),
-                                 quantites, taux):
-                del a_voir[(valeur, monnaie)]
-                noter(valeur, monnaie)
-                avance = True
-    ecarts = list(a_voir.values())
-    for date_iso, affiche in _dates(reponse):
-        if date_iso not in dates_connues and affiche not in ecarts:
-            ecarts.append(affiche)
-    return ecarts[:8]
-
-
-def _montant_explique(valeur, valeurs, quantites, taux=()):
-    if not valeurs:
-        return False
-    # Taxe, remise ou marge dont le pourcentage est écrit.
-    for t in taux:
-        for connue in valeurs:
-            for attendue in (connue * t, connue * (1 + t), connue * (1 - t)):
-                if attendue and abs(valeur - attendue) <= abs(attendue) * Decimal("0.005"):
-                    return True
-    # Connu, ou arrondi proche d'un connu (doute : rien signaler).
-    for connue in valeurs:
-        if valeur == connue:
-            return True
-        if connue and abs(valeur - connue) <= abs(connue) * Decimal("0.005"):
-            return True
-    # Quantité × prix connu.
-    for prix in valeurs:
-        if prix > 0:
-            quotient = valeur / prix
-            if quotient == quotient.to_integral_value() \
-                    and 2 <= quotient <= 100000 \
-                    and int(quotient) in quantites:
-                return True
-    # Somme de montants connus (totaux de lignes) : sommes partielles
-    # bornées, chaque montant compté autant de fois qu'il apparaît.
-    sommes = {Decimal(0)}
-    for connue in valeurs[:40]:
-        nouvelles = {s + connue for s in sommes
-                     if s + connue <= valeur * Decimal("1.005")}
-        sommes |= nouvelles
-        if len(sommes) > 20000:
-            break
-        if any(abs(valeur - s) <= abs(s) * Decimal("0.005")
-               for s in sommes if s):
-            return True
-    return False
+def _demande_relecture(demande, resultats):
+    """La mission du Vérificateur, avec les passages vraiment lus."""
+    resumes = [f"{r['nom']} :\n{r['resume']}" for r in resultats
+               if r.get("resume")]
+    lus = [texte for r in resultats for texte in r.get("lu") or ()]
+    douteux = [v for r in resultats for v in r.get("non_prouves") or ()]
+    maxi = agents_moteur.PREUVES_MAX
+    return {
+        "agent": "verificateur", "titre": "Relecture",
+        "mission": "Question de l'utilisateur :\n" + demande[:3000]
+        + "\n\nRelis le travail des agents ci-dessous avant que SAM "
+        "réponde. Cherche surtout une valeur supposée présentée comme vraie, "
+        "deux agents qui ne vont pas ensemble (le matériel de l'un, le calcul "
+        "de l'autre) et un calcul faux."
+        + ("\nL'application n'a pas trouvé la preuve de : "
+           + ", ".join(douteux) + "." if douteux else ""),
+        "reponse_prevue": "\n\n".join(resumes)[:maxi],
+        "preuves": (controle_preuves.extraits(resumes, lus)
+                    or "(aucun passage lu)")[:maxi]}
 
 
 class PontAgents:
@@ -426,6 +277,7 @@ class PontAgents:
         self._non_lus = None              # chargé à la première lecture
         self._agents_blocs = None         # idem
         self._agents_disque = threading.Lock()  # agents et lecteur écrivent
+        self._agents_ecran = threading.Lock()   # états envoyés dans l'ordre
         self._agents_couts = {}           # discussion -> coût à ajouter
         self._agents_notes_tour = []      # (texte injecté, note) de ce tour
         self._agents_retour = None        # groupe arrêté par fermeture
@@ -644,6 +496,11 @@ class PontAgents:
         d'exécution, aucune carte. Appelé par garde_ecriture après
         les refus de sécurité, avant le calcul des effets."""
         self._agents_preparer()
+        if getattr(self, "correction_en_cours", False):
+            self._substituer(code, "Non exécuté : réécris seulement ta "
+                                   "réponse, sans code ni agent.")
+            self._compter_execution()
+            return True
         analyse = analyser_appel_agents(code, langage)
         if analyse is None:
             if self.agents_tour_discret:
@@ -740,11 +597,18 @@ class PontAgents:
         titre = demandes[0].get("titre") or reglages["agents"].get(
             demandes[0]["agent"], {}).get("nom", "Agents")
         if len(demandes) > 1:
-            titre = (f"{len(demandes)} agents : " + ", ".join(
-                d.get("titre") or d["agent"] for d in demandes))[:60]
+            reste = len(demandes) - 1
+            suite = f" et {reste} autre" + ("s" if reste > 1 else "")
+            if len(titre) + len(suite) > agents_moteur.TITRE_MAX:
+                titre = titre[:agents_moteur.TITRE_MAX - len(suite) - 1]
+                titre = titre.rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
+            titre += suite
         # Le titre est entre crochets dans la marque du message interne.
         titre = re.sub(r"\s+", " ", titre.replace("[", "(").replace("]", ")"))
-        controle = controle_auto_requis(
+        # Selon le métier aussi : « calcule l'autonomie » n'avait pas été
+        # reconnu dans les mots de la demande.
+        controle = any(d["agent"] in METIERS_RELUS for d in demandes) \
+            or controle_auto_requis(
             tour["demande"] + " " + " ".join(
                 (d.get("titre") or "") + " " + d.get("mission", "")
                 for d in demandes))
@@ -782,7 +646,13 @@ class PontAgents:
                 noms_clients=noms_clients,
                 collectes_base=self.collectes_base(),
                 corpus_base=self.corpus_base,
-                contexte_par_agent=contexte_par_agent)
+                contexte_par_agent=contexte_par_agent,
+                demande_utilisateur=self._agents_mots_utilisateur(
+                    tour["demande"]),
+                verification=(
+                    lambda resultats, d=tour["demande"]:
+                    _demande_relecture(d, resultats))
+                if controle and mode != "chat" else None)
         except agents_moteur.ErreurAgents as e:
             return str(e) + " Rien n'a été lancé."
         except Exception as e:      # un plantage reste dans les agents
@@ -857,6 +727,17 @@ class PontAgents:
             f"({d.get('titre') or d['agent']})" for d in demandes)
         return (f"Agents lancés : {noms}. Dis-le en une phrase et "
                 "continue. Leurs résultats arriveront tout seuls.")
+
+    def _agents_mots_utilisateur(self, demande):
+        """Ce que l'utilisateur a dit ici : ses valeurs sont des données, pas
+        des suppositions de SAM."""
+        textes = [demande]
+        for m in getattr(self.interpreter, "messages", None) or []:
+            if isinstance(m, dict) and m.get("role") == "user":
+                texte = agent_chat.contenu_texte(m)
+                if not texte.startswith(MARQUE_RESULTAT):
+                    textes.append(texte)
+        return "\n".join(textes)[-60_000:]
 
     # ── attente sur place (mode Chat, Vérificateur) ─────────────────────────
     def _agents_attendre_sortie(self):
@@ -942,6 +823,9 @@ class PontAgents:
                 f"({etats.get(r.get('etat'), r.get('etat'))}, "
                 f"{r.get('duree_s', 0):.0f} s)")
         corps = (r.get("resume") or "").strip()
+        if r.get("non_prouves"):
+            corps += ("\nNON VÉRIFIÉ par l'application, jamais lu par cet "
+                      "agent : " + ", ".join(r["non_prouves"]) + ".")
         if r.get("etat") == "echoue" and r.get("raison"):
             corps = (corps + "\n" if corps else "") + r["raison"]
         sources = [s for s in r.get("sources") or []
@@ -1044,6 +928,11 @@ class PontAgents:
             # « fini » est vrai, le dernier résumé manquait sinon.
             for r in resultat.get("resultats") or []:
                 contexte["resultats"].setdefault(r.get("cle"), r)
+                # Le Vérificateur ajouté en route par le moteur.
+                if r.get("cle") not in contexte["ordre"]:
+                    contexte["ordre"].append(r.get("cle"))
+                    contexte["agents"].append(r.get("agent"))
+                    contexte["total_apres"] += 1
             contexte["etat"] = resultat.get("etat") or "fini"
             if resultat.get("ligne_forfait"):
                 contexte["ligne_forfait"] = resultat["ligne_forfait"]
@@ -1214,10 +1103,17 @@ class PontAgents:
                 "brouillon complet) et « preuves » (les résumés "
                 "ci-dessus). Fais ses corrections GRAVES avant ta "
                 "réponse finale. Ne montre pas le brouillon.")
+        elif "verificateur" in contexte["agents"]:
+            lignes.append(
+                "Le Vérificateur a relu : fais ses corrections GRAVES, et dis "
+                "ce qu'il donne « non vérifié ». Ne parle pas de lui.")
         lignes.append(
-            f"Réponds maintenant à l'utilisateur, en commençant par "
-            f"« Résultat : {contexte['titre']} ». Tiens compte de ce "
-            "qu'il a dit pendant ce temps. Une seule réponse, dans "
+            "Réponds maintenant à l'utilisateur. Le titre du résultat est "
+            "déjà affiché, ne le répète pas. Tiens compte de ce "
+            "qu'il a dit pendant ce temps. Une valeur marquée « NON VÉRIFIÉ » "
+            "ou « hypothèse » n'est jamais un fait : dis-le, ou ne la donne "
+            "pas. Une fourchette de prix va du moins cher au plus cher des "
+            "offres que tu montres. Une seule réponse, dans "
             "tes mots, la conclusion d'abord ; ne colle pas les "
             "résumés. Un agent pas fini ou en échec : dis-le "
             "simplement, sans inventer ce qui manque.")
@@ -1330,11 +1226,22 @@ class PontAgents:
             "titre": contexte["titre"],
             "agents": [{"agent": a} for a in contexte["agents"]]})
 
+    def _agents_bloc_numerote(self, contexte):
+        """Plusieurs fils lisent l'état : le numéro, pris avant la lecture,
+        empêche un état ancien (« travaille ») d'effacer « a fini »."""
+        with self.agents_verrou:
+            contexte["numero"] = numero = contexte.get("numero", 0) + 1
+        return numero, self._agents_bloc(contexte)
+
     def _agents_emettre_etat(self, contexte):
         if contexte["supprimee"]:
             return
-        self.emettre({"name": "agents_etat",
-                      **self._agents_bloc(contexte)})
+        numero, bloc = self._agents_bloc_numerote(contexte)
+        with self._agents_ecran:
+            if numero < contexte.get("montre", 0):
+                return
+            contexte["montre"] = numero
+            self.emettre({"name": "agents_etat", **bloc})
 
     def _agents_charger_blocs(self):
         if self._agents_blocs is None:
@@ -1367,8 +1274,11 @@ class PontAgents:
         if contexte["supprimee"]:
             return
         # Le bloc prend le verrou du groupe : lu avant celui du disque.
-        bloc = self._agents_bloc(contexte)
+        numero, bloc = self._agents_bloc_numerote(contexte)
         with self._agents_disque:
+            if numero < contexte.get("ecrit", 0):
+                return
+            contexte["ecrit"] = numero
             blocs = self._agents_charger_blocs()
             liste = [b for b in blocs.get(contexte["discussion_id"], [])
                      if isinstance(b, dict)
@@ -1448,6 +1358,8 @@ class PontAgents:
         « Données », total, inconnu dit inconnu ; liens des agents
         repris dans la réponse dans la ligne « Sources »."""
         tour = getattr(self, "agents_tour", None)
+        if tour and tour.get("non_verifie"):
+            meta["non_verifie"] = tour["non_verifie"]
         if not tour or not tour.get("resultats"):
             return
         lignes, total, inconnu = [], 0.0, False
@@ -1537,77 +1449,122 @@ class PontAgents:
             return
         self._agents_nettoyer_controle(messages_avant, texte)
 
-    def _agents_controler_chiffres(self, texte, avant, messages_avant,
-                                   epoque):
-        """Prix, totaux, dates de la réponse contre les preuves :
-        une seule demande de correction, pas de boucle."""
+    def _preuves_du_tour(self, messages):
+        """Tout ce que SAM a vraiment eu sous les yeux."""
+        tour = self.agents_tour
+        preuves = [str(getattr(self.interpreter, "system_message", "") or ""),
+                   tour["demande"], *tour["preuves"]]
+        for r in tour["resultats"]:
+            preuves += [r.get("resume") or "", *(r.get("lu") or ())]
+            preuves += [f"{s.get('titre') or ''} {s.get('url') or ''} "
+                        f"{s.get('date') or ''}" for s in r.get("sources") or []]
+        preuves += [agent_chat.contenu_texte(m) for m in messages
+                    if isinstance(m, dict)]
+        jour = datetime.date.today()
+        for ecart in (-1, 0, 1):
+            preuves.append((jour + datetime.timedelta(ecart)).strftime("%d/%m/%Y"))
+        return preuves
+
+    def _valeurs_sans_preuve(self, reponse, messages, a_cherche):
+        """Prix : toujours contrôlés. Grandeurs et dates : quand SAM a
+        cherché ou quand il parle d'un modèle précis ; une explication de
+        cours (« 12 V × 2 A ») n'a pas besoin de source."""
+        if any(isinstance(m, dict) and (
+                m.get("type") == "image" or isinstance(m.get("content"), list)
+                and any(isinstance(x, dict) and "image" in str(x.get("type"))
+                        for x in m["content"])) for m in messages):
+            return []                   # lu sur une photo : pas de texte à comparer
+        tour = self.agents_tour
+        douteux = [v for r in tour["resultats"]
+                   for v in r.get("non_prouves") or ()]
+        return controle_preuves.ecarts(
+            reponse, self._preuves_du_tour(messages),
+            technique=a_cherche or controle_preuves.cite_un_modele(reponse),
+            dates=a_cherche, douteux=douteux)
+
+    def _controler_preuves(self, texte, avant, messages_avant, epoque):
+        """La réponse contre ce qui a été lu : une seule correction, puis
+        l'écran dit lui-même ce qui reste sans preuve."""
         tour = getattr(self, "agents_tour", None)
         if not tour or tour["correction_chiffres"] \
-                or not tour.get("resultats") \
                 or self.arret_raison is not None \
+                or self.interpreter is None or getattr(self, "souris_tour", False) \
                 or len(self.historique) != avant + 1:
             return
-        reponse = str(self.historique[-1].get("agent") or "")
-        preuves = [tour["demande"]] + list(tour["preuves"])
-        for r in tour["resultats"]:
-            preuves.append(r.get("resume") or "")
-            for s in r.get("sources") or []:
-                preuves.append(f"{s.get('titre') or ''} "
-                               f"{s.get('url') or ''} "
-                               f"{s.get('date') or ''}")
-        # Sorties des outils du tour + date du jour : connus.
-        messages = getattr(self.interpreter, "messages", []) or []
-        for m in messages[messages_avant:]:
-            if isinstance(m, dict) and (m.get("role") == "computer"
-                                        or m.get("type") == "console"):
-                preuves.append(agent_chat.contenu_texte(m))
-        import datetime as _dt
-        preuves.append(_dt.date.today().strftime("%d/%m/%Y"))
-        ecarts = ecarts_chiffres(reponse, preuves)
-        if not ecarts:
-            return
-        if self.executions_tour > tour["blocs_agents"]:
-            # SAM a aussi agi (fichier, devis…) : refaire le tour le
-            # referait. On prévient seulement.
-            tour["correction_chiffres"] = True
-            if self.sortie is not None:
-                self.sortie.ligne_propre(
-                    "  ⚠ À vérifier : pas trouvé dans les preuves : "
-                    + ", ".join(ecarts) + ".")
-            return
+        messages = self.interpreter.messages
         if len(messages) < messages_avant:
+            return                      # discussion allégée : rien à comparer
+        fin = len(messages)
+        while fin > messages_avant and isinstance(messages[fin - 1], dict) \
+                and messages[fin - 1].get("role") == "assistant" \
+                and messages[fin - 1].get("type") in (None, "message"):
+            fin -= 1
+        a_cherche = bool(tour["resultats"] or self.executions_tour)
+        reponse = str(self.historique[-1].get("agent") or "")
+        try:
+            ecarts = self._valeurs_sans_preuve(reponse, messages[:fin], a_cherche)
+        except Exception as e:          # un contrôle ne casse pas la réponse
+            print(f"preuves : contrôle impossible ({type(e).__name__})",
+                  file=sys.stderr)
+            return
+        if not ecarts or fin == len(messages):
+            tour["non_verifie"] = ecarts
             return
         tour["correction_chiffres"] = True
-        del messages[messages_avant:]
-        self.historique.pop()
+        # Ce qui a été lu reste : SAM réécrit, il ne refait aucune action.
+        ancienne = messages[fin:]
+        entree = self.historique.pop()
+        del messages[fin:]
         self.emettre({"name": "agents_correction",
-                      "session": tour["discussion_id"],
-                      "raison": "chiffres"})
+                      "session": tour["discussion_id"], "raison": "chiffres"})
         if self.sortie is not None:
             self.sortie.ligne_propre(
-                "  ↻ Des valeurs n'étaient pas dans les preuves : "
-                "je corrige.")
-        agent_chat.executer_tour(
-            self.interpreter,
-            texte + "\n\n[Contrôle de l'appli] Ces valeurs ne sont "
-            "pas dans les preuves : " + ", ".join(ecarts)
-            + ". Corrige, ou dis comment tu les as calculées. "
-            "Garde exactement les chiffres des résumés. N'appelle "
-            "aucun agent. Résumés :\n" + "\n".join(
-                self._agents_ligne_resultat(r)
-                for r in tour["resultats"]),
-            self.etat, self.sortie, self.voyant, self.historique)
+                "  ↻ Des valeurs n'ont pas de preuve : je corrige.")
+        # Le compte de tokens couvre les deux réponses.
+        appels = list(getattr(self.etat, "appels", None) or [])
+        execute = getattr(self.etat, "code_execute", False)
+        debut = getattr(self.etat, "t_tour", None)
+        lues = messages[:fin]
+        self.correction_en_cours = True
+        try:
+            agent_chat.executer_tour(
+                self.interpreter,
+                "[Contrôle de l'appli] Ta réponse contenait des valeurs qui ne "
+                "sont dans rien de ce que tu as lu : " + ", ".join(ecarts)
+                + ". Réécris la réponse complète, même forme. Pour chacune : "
+                "la bonne valeur si tu l'as lue, sinon retire-la ou écris "
+                "« hypothèse » ou « non vérifié » à côté. Sans la tension de "
+                "l'onduleur, ne donne aucun nombre de batteries. Aucun code, "
+                "aucun agent, et ne parle pas de ce contrôle.\n"
+                "Ta réponse était :\n" + reponse,
+                self.etat, self.sortie, self.voyant, self.historique)
+        finally:
+            self.correction_en_cours = False
         if self.epoque_tour != epoque:
             return
-        self._agents_nettoyer_controle(messages_avant, texte)
-        if len(self.historique) > avant:
-            reste = ecarts_chiffres(
-                str(self.historique[-1].get("agent") or ""), preuves)
-            if reste and self.sortie is not None:
-                self.sortie.ligne_propre(
-                    "  ⚠ Attention : certaines valeurs ne sont "
-                    "toujours pas dans les preuves : "
-                    + ", ".join(reste) + ".")
+        if isinstance(getattr(self.etat, "appels", None), list):
+            self.etat.appels[:0] = appels
+        self.etat.code_execute = execute or self.etat.code_execute
+        if debut:
+            self.etat.t_tour = debut
+        messages = self.interpreter.messages    # remplacés si compactés
+        messages[:] = [m for m in messages if not (
+            isinstance(m, dict) and m.get("role") == "user"
+            and str(m.get("content") or "").startswith("[Contrôle de l'appli]"))]
+        if len(self.historique) <= avant \
+                or not str(self.historique[-1].get("agent") or "").strip():
+            # Correction en panne : la première réponse revient, avec sa mise
+            # en garde, plutôt qu'un écran vide.
+            del self.historique[avant:]
+            self.historique.append(entree)
+            messages.extend(ancienne)
+            tour["non_verifie"] = ecarts
+            if self.sortie is not None:
+                self.emettre({"name": "texte_delta", "texte": reponse})
+            return
+        self.historique[-1]["user"] = texte
+        tour["non_verifie"] = self._valeurs_sans_preuve(
+            str(self.historique[-1].get("agent") or ""), lues, a_cherche)
 
     def _agents_nettoyer_controle(self, messages_avant, texte):
         messages = getattr(self.interpreter, "messages", []) or []

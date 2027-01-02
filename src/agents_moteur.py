@@ -103,6 +103,7 @@ import agents_consignes
 import agents_outils
 import agents_reglages
 import bridge_securite
+import preuves
 
 # ── les limites (partie 3), chacune avec sa raison ───────────────────────────
 AGENTS_SIMULTANES_MAX = 3       # 3 agents en même temps au plus
@@ -122,6 +123,8 @@ DELAI_RESUME_DEMANDE = 45       # entre le résumé demandé et la coupe
                                 # dernier : 30 s puis 45 s pour répondre)
 APPEL_MODELE_MAX = 120          # secondes par appel : un fournisseur muet ne
                                 # mange pas les 5 min, le secours a son tour
+DELAI_VERIFICATION = 120        # le Vérificateur lancé par l'application :
+                                # il relit, il ne cherche pas
 OUTILS_PAR_AGENT_MAX = 12       # appels d'outils par agent
 ESSAIS_PAR_MODELE_MAX = 2       # essais par modèle (réponse vide comprise)
 CHAT_SANS_DEMANDE_MAX = 2       # mode Chat sans demande claire : 2 agents
@@ -209,6 +212,9 @@ class _Agent:
         self.appels_modele = 0
         self.cout_connu = 0.0
         self.cout_inconnu = False
+        self.delai = DELAI_AGENT
+        self.relu = False               # une seule correction demandée
+        self.non_prouves = []           # valeurs du résumé jamais lues
 
     def ligne(self, maintenant):
         return {"cle": self.cle,
@@ -238,6 +244,8 @@ class _Agent:
             "attente_s": round(max(0.0, (self.debut_mission or fin)
                                    - self.lance_a), 1),
             "cout": cout, "raison": self.raison,
+            "non_prouves": list(self.non_prouves),
+            "lu": list(self.contexte.lu),
         }
 
 
@@ -263,6 +271,7 @@ class Groupe:
         self.agents = []
         self.places = {}                # fournisseur -> places prises
         self.travailleurs = 0
+        self.verification = None        # fabrique la demande de relecture
         self.etat_final = None          # fini / arrete / repondre_maintenant
         self.ligne_forfait = None
         self.lance_a = moteur.horloge()
@@ -358,7 +367,8 @@ class MoteurAgents:
                discussion_id="", titre_groupe="", demande_claire=True,
                tour_resultat=False, deja_lances=0, fichiers_joints=(),
                noms_clients="auto", collectes_base=None, corpus_base=None,
-               contexte_par_agent=None):
+               contexte_par_agent=None, demande_utilisateur="",
+               verification=None):
         demandes = self._valider(demandes, reglages, mode, demande_claire,
                                  tour_resultat, deja_lances)
         with self._verrou:
@@ -387,15 +397,23 @@ class MoteurAgents:
                     noms_clients=noms_clients,
                     collectes_base=collectes_base,
                     corpus_base=corpus_base)
+            contexte.demande = str(demande_utilisateur or "")
             groupe.agents.append(_Agent(demande, reglage, contexte,
                                         maintenant, rang))
+        relecteur = reglages["agents"].get("verificateur") or {}
+        if verification and relecteur.get("actif", True) \
+                and not any(d["agent"] == "verificateur" for d in demandes) \
+                and deja_lances + len(demandes) < AGENTS_PAR_DEMANDE_MAX:
+            groupe.verification = verification
         self._emettre([{"type": "groupe_debut", "groupe_id": groupe.id,
                         "discussion_id": discussion_id,
                         "titre": titre_groupe,
                         "lignes": groupe.etat()["lignes"]}])
+        # Copie : la supervision peut ajouter le Vérificateur, qu'elle lance.
+        premiers = list(groupe.agents)
         threading.Thread(target=self._superviser, args=(groupe,),
                          daemon=True, name="agents-supervision").start()
-        for agent in groupe.agents:
+        for agent in premiers:
             threading.Thread(target=self._travailler, args=(groupe, agent),
                              daemon=True,
                              name=f"agent-{agent.reglage['id']}").start()
@@ -564,9 +582,10 @@ class MoteurAgents:
                             if agent.debut_mission is None:
                                 agent.debut_mission = self.horloge()
                                 agent.echeance_resume = \
-                                    agent.debut_mission + DELAI_SANS_OUTIL
+                                    agent.debut_mission + agent.delai \
+                                    - (DELAI_AGENT - DELAI_SANS_OUTIL)
                                 agent.echeance_coupe = \
-                                    agent.debut_mission + DELAI_AGENT
+                                    agent.debut_mission + agent.delai
                             agent.etat = "travaille"
                             evenements.append(self._evenement_etat(
                                 groupe, agent))
@@ -644,7 +663,16 @@ class MoteurAgents:
                             groupe, agent, "pas_fini",
                             "pas fini dans le temps imparti ; sources "
                             "déjà trouvées jointes", evenements)
-                if all(a.etat in _ETATS_FINIS for a in groupe.agents):
+                relecteur = self._relecteur(groupe, maintenant) \
+                    if not [a for a in groupe.agents
+                            if a.etat not in _ETATS_FINIS] else None
+                if relecteur is not None:
+                    groupe.agents.append(relecteur)
+                    evenements.append(self._evenement_etat(groupe, relecteur))
+                    threading.Thread(
+                        target=self._travailler, args=(groupe, relecteur),
+                        daemon=True, name="agent-verificateur").start()
+                elif all(a.etat in _ETATS_FINIS for a in groupe.agents):
                     if groupe.etat_final is None:
                         groupe.etat_final = "fini"
                     groupe.fini_a = maintenant
@@ -674,6 +702,32 @@ class MoteurAgents:
             if groupe.termine:
                 return
 
+    def _relecteur(self, groupe, maintenant):
+        """Le Vérificateur lancé par l'application quand les autres ont fini :
+        SAM ne peut pas l'oublier. Rien après un bouton ou sans résumé."""
+        fabrique, groupe.verification = groupe.verification, None
+        if fabrique is None or groupe.etat_final is not None:
+            return None
+        resultats = [a.resultat(maintenant) for a in groupe.agents]
+        if not any(r["resume"] for r in resultats):
+            return None
+        try:
+            demande = fabrique(resultats)
+        except Exception as e:          # sans relecture plutôt que sans réponse
+            print(f"agents : relecture impossible ({type(e).__name__})",
+                  file=sys.stderr)
+            return None
+        reglage = groupe.reglages["agents"]["verificateur"]
+        contexte = agents_outils.ContexteOutils(
+            "verificateur", (), monnaie=groupe.reglages["monnaie"])
+        contexte.demande = demande["mission"]
+        contexte.lu = [demande["preuves"]]
+        agent = _Agent(demande, reglage, contexte, maintenant,
+                       len(groupe.agents))
+        agent.delai = DELAI_VERIFICATION
+        agent.dernier_applique = True   # pas la règle des 30 secondes
+        return agent
+
     # ── le travail d'un agent ────────────────────────────────────────────
     def _messages(self, groupe, agent):
         """Consigne (partie fixe + instructions), puis la mission en
@@ -682,6 +736,14 @@ class MoteurAgents:
         mission = demande["mission"]
         if demande.get("fichier"):
             mission += f"\n\nFichier à lire : {demande['fichier']}"
+        ajouts = preuves.suppositions(mission, agent.contexte.demande) \
+            if agent.contexte.demande \
+            and agent.reglage["id"] != "verificateur" else []
+        if ajouts:
+            mission += ("\n\n[Application] L'utilisateur n'a pas donné ces "
+                        "valeurs : " + ", ".join(ajouts) + ". Ne les prends "
+                        "pas pour vraies : trouve la bonne valeur, ou écris "
+                        "« hypothèse » à côté.")
         if agent.reglage["id"] == "verificateur":
             mission += ("\n\nRÉPONSE PRÉVUE :\n"
                         + (demande.get("reponse_prevue") or "")
@@ -811,7 +873,20 @@ class MoteurAgents:
                         "tool_call_id": str(appel.get("id") or ""),
                         "content": bridge_securite.masquer(texte)})
                 continue
+            ecarts = self._sans_preuve(agent, contenu)
+            if ecarts and not agent.relu and not sans_outil:
+                agent.relu = True
+                messages += [
+                    {"role": "assistant", "content": contenu},
+                    {"role": "user", "content":
+                     "[Contrôle de l'application] Ces valeurs ne sont ni dans "
+                     "la demande ni dans ce que tu as lu : "
+                     + ", ".join(ecarts) + ". Pour chacune : trouve la preuve "
+                     "avec un outil, ou écris « hypothèse » à côté, ou "
+                     "retire-la. Redonne ensuite le résumé complet."}]
+                continue
             if contenu.strip():
+                agent.non_prouves = ecarts
                 resume = agents_consignes.couper_resume(
                     contenu, agent.reglage["mots_max"],
                     hors_commandes=agent.reglage["id"] == "reseau")
@@ -829,6 +904,21 @@ class MoteurAgents:
                                   essayes, None, reponse_vide=True)
             if slot is None:
                 return
+
+    def _sans_preuve(self, agent, contenu):
+        """Valeurs du résumé jamais lues. Sans la demande de l'utilisateur
+        (essai du moteur seul), rien à comparer."""
+        if not agent.contexte.demande or not contenu.strip() \
+                or agent.reglage["id"] == "verificateur":
+            return []
+        try:
+            return preuves.ecarts(
+                contenu, [agent.contexte.demande, *agent.contexte.lu],
+                dates=False)
+        except Exception as e:          # un contrôle ne casse pas la mission
+            print(f"agents : contrôle impossible ({type(e).__name__})",
+                  file=sys.stderr)
+            return []
 
     def _message_appels(self, contenu, appels):
         return {

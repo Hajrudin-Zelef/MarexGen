@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Corpus from './components/panneaux/Corpus'
-import { SourcesReponse } from './components/Etapes'
+import { NonVerifie, SourcesReponse } from './components/Etapes'
 import { lireEtatCorpus } from './corpus'
+import { etatInitial, scrollbackReducer, type MetaTour } from './scrollback/reducteur'
 
 const rien = () => undefined
 function montrer(collectes: unknown, actives = true, surCollectes: (o: boolean) => void = rien) {
@@ -35,6 +36,13 @@ describe('Mes collectes (lot 19-50)', () => {
   it('reste invisible sans copie sur le PC', () => {
     montrer({ presentes: false })
     expect(screen.queryByLabelText('Mes collectes')).toBeNull()
+  })
+
+  it('dit les valeurs sans preuve (lot 19-52), gardées après la fin du tour', () => {
+    render(<NonVerifie valeurs={['48 V', '4,82 M XOF']} />)
+    expect(screen.getByRole('note').textContent).toContain('Non vérifié : 48 V, 4,82 M XOF.')
+    const etat = scrollbackReducer(etatInitial(), { type: 'tourFin', meta: { repondu: true, temps: 1, non_verifie: ['48 V'] } as MetaTour })
+    expect(etat.blocs.at(-1)?.nonVerifie).toEqual(['48 V'])
   })
 
   it('montre les sources de la réponse, cliquables seulement avec une adresse', () => {

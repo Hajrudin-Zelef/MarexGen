@@ -15,7 +15,8 @@ def contexte(agent="web", sources=("internet",), **kw):
 
 # ── qui a quel outil ─────────────────────────────────────────────────────────
 def test_outils_par_agent_et_sources():
-    assert outils.outils_autorises("verificateur", ()) == ("calculer",)
+    assert outils.outils_autorises("verificateur", ()) == (
+        "calculer", "calcul_batteries")
     assert "web_chercher" not in outils.outils_autorises(
         "lecteur", ("documents", "internet"))
     assert "page_lire" in outils.outils_autorises(
