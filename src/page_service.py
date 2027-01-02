@@ -365,7 +365,10 @@ def _ligne_element(el):
     genre = el.get("genre") or "élément"
     ligne = f"[{el['n']}] {genre} : {libelle or '(sans texte)'}"
     if el.get("href"):
-        ligne += f" -> {str(el['href'])[:100]}"
+        # Une adresse coupée en silence serait ouverte ou citée telle quelle.
+        href = str(el["href"])
+        ligne += f" -> {href}" if len(href) <= 200 \
+            else f" -> {href[:100]}… (adresse coupée : cliquer)"
     return ligne
 
 

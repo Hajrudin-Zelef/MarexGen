@@ -39,13 +39,13 @@ export interface SourceReponse { titre: string; url: string }
 // Lot 19-57 : une fiche de la réponse, remplie par l'application à la
 // fin du tour (tour_fin.meta.cartes, 20 au plus, gardée avec la
 // discussion). L'écran retrouve sa fiche par url et valeur ; prix vaut
-// « vu », « a_verifier » ou « » (rien à dire). Ancienne discussion :
+// « vu », « vu_liste », « a_verifier » ou « » (rien à dire). Ancienne discussion :
 // pas de liste, pas d'erreur.
 export interface MetaCarte {
   url: string
   valeur: string
   image: string
-  prix: 'vu' | 'a_verifier' | ''
+  prix: 'vu' | 'vu_liste' | 'a_verifier' | ''
 }
 
 // Miroir exact du meta `tour_fin` de src/bridge.py (meta_tour, spec §4.2) :

@@ -3215,7 +3215,7 @@ def test_l11b_consigne_tiroirs_non_vides_seulement(pont, tmp_path):
     assert "procedures prime sur technique" in systeme
     assert "CARTES :" in systeme and ":::carte" in systeme
     assert "images.py" not in systeme      # lot 19-57 : plus d'étape images
-    assert "`url` = la page du produit que tu as lue, jamais devinée" in systeme
+    assert "`url` = la page du produit, jamais une catégorie, jamais devinée" in systeme
     assert "TOUJOURS terminer par une carte « sources »" in systeme
     assert "14 caractères max" in systeme
     assert "```carte" not in systeme

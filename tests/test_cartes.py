@@ -259,6 +259,50 @@ def test_prix_vu_sur_une_autre_page_ne_compte_pas():
     assert meta(fiche(), [autre])[0]["prix"] == "a_verifier"
 
 
+LISTE = ("Titre : Onduleurs 10 kVA\nAdresse : https://www.boutique.exemple/liste\n"
+         "Texte, partie 1 sur 1 :\nMarques Alpha Beta Onduleurs 10 KVA "
+         "Onduleur 10KVA Monophasé Alpha - ECO Plus Batteries internes "
+         "1 999 000 F CFA 1 999 000 F CFA TTC 0 F CFA Taxes En stock "
+         "Onduleur 10 KVA Beta T200 2 299 000 F CFA 2 299 000 F CFA TTC "
+         "En stock Onduleur 10 KVA Beta T300 3 399 000 F CFA\n(fin du texte lu)\n")
+
+
+def etat_liste(titre, valeur, textes=(LISTE,), **kw):
+    carte = fiche(valeur=valeur).replace("Produit exemple", titre)
+    return meta(carte, textes, **kw)[0]["prix"]
+
+
+def test_prix_vu_sur_la_liste_du_site():
+    alpha = "Onduleur Alpha ECO Plus 10 kVA monophasé"
+    assert etat_liste(alpha, "1 999 000 F CFA") == "vu_liste"
+    assert etat_liste("Beta T300", "3 399 000 FCFA") == "vu_liste"
+    # Le prix du voisin, un prix absent, un nom absent ou trop court.
+    assert etat_liste("Beta T200", "3 399 000 FCFA") == "a_verifier"
+    assert etat_liste("Beta T300", "2 299 000 FCFA") == "a_verifier"
+    assert etat_liste(alpha, "5 789 000 FCFA") == "a_verifier"
+    assert etat_liste("Onduleur Gamma 10 kVA", "1 999 000 FCFA") == "a_verifier"
+    assert etat_liste("Onduleur", "1 999 000 FCFA") == "a_verifier"
+    # Autre site, valeur déjà douteuse, page du produit lue sans ce prix.
+    assert etat_liste(alpha, "1 999 000 FCFA", [
+        LISTE.replace("boutique.exemple", "autre.exemple")]) == "a_verifier"
+    assert etat_liste(alpha, "1 999 000 FCFA",
+                      non_verifie=["1999000 XOF"]) == "a_verifier"
+    assert etat_liste(alpha, "1 999 000 FCFA", [LISTE, LU_PAGE]) == "a_verifier"
+
+
+def test_avec_ou_sans_www_meme_page():
+    lu = LU_PAGE.replace("https://", "https://www.")
+    assert meta(fiche(), [lu])[0]["prix"] == "vu"
+    assert images_pages.normaliser_url("https://www.ci/a") == "https://www.ci/a"
+
+
+def test_lien_long_entier_ou_dit_coupe():
+    ligne = page_service._ligne_element
+    lien = "https://a.test/" + "x" * 120
+    assert ligne({"n": 1, "href": lien}).endswith(lien)
+    assert "coupée" in ligne({"n": 1, "href": lien + "y" * 200})
+
+
 def test_ce_qui_suit_la_page_ne_compte_pas():
     assert outils.MARQUE_FIN in LU_AGENT and page_service.FIN_TEXTE_LU in LU_PAGE
     for lu in (LU_AGENT.replace("1.250.000 F CFA", "sur demande"),

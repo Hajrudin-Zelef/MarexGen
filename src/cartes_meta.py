@@ -4,7 +4,7 @@
 pont lit les cartes « fiche » de la réponse finale et ajoute à
 ``tour_fin.meta`` une liste courte ``cartes`` (20 au plus) :
 ``{"url", "valeur", "image", "prix"}`` avec ``prix`` = ``"vu"``,
-``"a_verifier"`` ou ``""``. L'écran retrouve sa fiche par ``url`` et
+``"vu_liste"``, ``"a_verifier"`` ou ``""``. L'écran retrouve sa fiche par ``url`` et
 ``valeur``. SAM n'écrit jamais cet état.
 
 « Prix vu sur la page » seulement si le montant de la carte est dans
@@ -16,6 +16,10 @@ XOF »), jamais une deuxième lecture de prix. Dans le doute,
 converti dans une autre monnaie n'est pas vu, sauf si le montant
 d'origine est aussi écrit sur la carte et trouvé sur la page. Une
 valeur déjà dans ``non_verifie`` est toujours ``a_verifier``.
+
+« Prix vu sur la liste du site » (lot 19-58) : la page du produit n'a
+pas été lue, mais une liste du même site montre ce montant juste après
+le nom complet du produit.
 
 Les textes lus par page sont retrouvés par leur en-tête
 « Page : … / Adresse : … » (outil page_lire des agents) ou
@@ -190,7 +194,61 @@ def _converti_de(montant, origine):
         abs(attendu) * Decimal("0.01")
 
 
-def _etat_prix(fiche, textes_lus, sans_preuve):
+_VIDES_TITRE = frozenset(
+    "a au aux avec d de des du en et l la le les pour sur un une".split())
+AVANT_PRIX = 1000       # caractères relus avant un prix de liste
+ETENDUE_NOM = 200       # le nom tient là, sinon ses mots viennent d'ailleurs
+
+
+def _mots_places(texte):
+    """[(mot simple, place)] ; « 10KVA » = « 10 kVA »."""
+    places = []
+    for m in re.finditer(r"[^\W\d_]+|\d+", texte):
+        places.append((preuves._sans_accents(m.group()), m.start()))
+    return places
+
+
+def _nom_present(voulus, texte):
+    """Tous les mots du nom, ensemble dans ETENDUE_NOM caractères."""
+    vus = {}
+    for mot, place in _mots_places(texte):
+        if mot in voulus:
+            vus[mot] = place
+            if len(vus) == len(voulus) \
+                    and place - min(vus.values()) <= ETENDUE_NOM:
+                return True
+    return False
+
+
+def _prix_sur_liste(fiche, textes):
+    """Chaque montant de la valeur suit-il le nom du produit dans une
+    liste lue (au moins deux prix) ? Le nom est cherché entre le prix
+    d'un autre produit et celui-ci : jamais le prix du voisin."""
+    voulus = {mot for mot, _ in _mots_places(_texte_de(fiche.get("titre")))
+              if mot not in _VIDES_TITRE}
+    a_trouver = set(_montants_carte(fiche)[0])
+    if len(voulus) < 2 or not a_trouver:
+        return False
+    for texte in textes:
+        prix = sorted(
+            (m.start(), m.end(), (v, monnaie))
+            for regle in (preuves._RE_MONTANT, preuves._RE_MONTANT_AVANT)
+            for m in regle.finditer(texte)
+            for v, monnaie, _ in preuves._montants(m.group())[:1] if v)
+        if len({montant for _, _, montant in prix}) < 2:
+            continue                     # page d'un seul produit
+        debut, precedent = 0, None
+        for place, fin, montant in prix:
+            if precedent and montant != precedent[1]:
+                debut = precedent[0]
+            precedent = (fin, montant)
+            if montant in a_trouver and _nom_present(
+                    voulus, texte[max(debut, place - AVANT_PRIX):place]):
+                a_trouver.discard(montant)
+    return not a_trouver
+
+
+def _etat_prix(fiche, textes_lus, sans_preuve, textes_site=()):
     de_la_valeur, de_la_carte = _montants_carte(fiche)
     if not de_la_valeur:
         return ""                        # pas de prix : pas d'état
@@ -210,7 +268,9 @@ def _etat_prix(fiche, textes_lus, sans_preuve):
         if any(_converti_de(montant, origine)
                for origine in origines_vues):
             continue
-        return "a_verifier"
+        # Page du produit lue sans ce prix : la liste ne la contredit pas.
+        return "vu_liste" if not textes_lus \
+            and _prix_sur_liste(fiche, textes_site) else "a_verifier"
     return "vu"
 
 
@@ -222,6 +282,7 @@ def meta_cartes(reponse, textes_lus_par_url, non_verifie=(),
     Une fiche sans url https est ignorée ; sans prix, prix = ""."""
     sans_preuve = {(v, m) for valeur in non_verifie or ()
                    for v, m, _ in preuves._montants(str(valeur))}
+    par_url = textes_lus_par_url or {}
     entrees, vues = [], set()
     for fiche in fiches(reponse):
         url = _texte_de(fiche.get("url"))
@@ -247,8 +308,10 @@ def meta_cartes(reponse, textes_lus_par_url, non_verifie=(),
             "valeur": valeur,
             "image": image,
             "prix": _etat_prix(
-                fiche, (textes_lus_par_url or {}).get(normalisee, ()),
-                sans_preuve),
+                fiche, par_url.get(normalisee, ()), sans_preuve,
+                [texte for lue, textes in par_url.items()
+                 if images_pages._site(lue) == images_pages._site(normalisee)
+                 for texte in textes]),
         })
         if len(entrees) >= MAX_CARTES:
             break

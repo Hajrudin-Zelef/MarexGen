@@ -41,8 +41,9 @@ def _chemin(donnees=None):
 
 def normaliser_url(url):
     """Forme de comparaison d'une adresse de page : schéma et site en
-    minuscules, port par défaut et fragment retirés, le reste tel
-    quel. "" si illisible ou pas https."""
+    minuscules, « www. », port par défaut et fragment retirés, le
+    reste tel quel. "" si illisible ou pas https. Jamais ouverte :
+    certains sites ne répondent qu'avec « www. »."""
     brut = str(url or "").strip()
     if not brut or len(brut) > MAX_URL:
         return ""
@@ -56,6 +57,8 @@ def normaliser_url(url):
     if morceaux.username or morceaux.password:
         return ""
     hote = morceaux.hostname.lower()
+    if hote.startswith("www.") and "." in hote[4:]:
+        hote = hote[4:]
     if ":" in hote:                      # IPv6 littérale
         hote = f"[{hote}]"
     if port and port != 443:

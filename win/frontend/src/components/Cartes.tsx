@@ -221,10 +221,10 @@ function Fiche({ d, meilleurChoix }: { d: Record<string, unknown>; meilleurChoix
           {!contexte.fini && valeur && (
             <span className="carte-preuve attente" aria-hidden="true">Prix vu sur la page</span>
           )}
-          {meta?.prix === 'vu' && (
+          {(meta?.prix === 'vu' || meta?.prix === 'vu_liste') && (
             <span className="carte-preuve vu">
               <IconeTrace trace={TRACES_TON.vert} classe="carte-preuve-icone" />
-              Prix vu sur la page
+              {meta.prix === 'vu' ? 'Prix vu sur la page' : 'Prix vu sur la liste du site'}
             </span>
           )}
           {meta?.prix === 'a_verifier' && (

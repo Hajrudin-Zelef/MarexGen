@@ -447,8 +447,15 @@ class PontConsignes:
             "listent ou filtrent les liens d'une page, ouverture de pages en "
             "série, nouvel essai d'un site qui bloque. Ce qui manque reste « non "
             "vérifié » dans la carte.",
+            "CARTES fiche — page du produit : même pour un seul produit, ouvre "
+            "SA page avant la carte. Une liste ou une catégorie ne suffit pas : "
+            + ("clique le nom du produit (page.py cliquer), "
+               if self.page_sans_fenetre_actif() else "ouvre le produit, ")
+            + "c'est elle qui donne la photo, le prix et `url`. Si elle ne "
+            "s'ouvre pas : `url` = l'adresse du produit écrite dans la liste, "
+            "et dis-le.",
             "CARTES comparaison — ordre : une carte « fiche » PAR produit ; "
-            "`url` = la page du produit que tu as lue, jamais devinée ; "
+            "`url` = la page du produit, jamais une catégorie, jamais devinée ; "
             "`choix: true` sur une seule fiche, et seulement si tu peux "
             "dire pourquoi. Puis, si utile, une carte "
             "« encadre » pour les points communs/différences, \"valeur\" "

@@ -120,7 +120,9 @@ cartes citées dans un bloc de code exclues) et le pont ajoute
 `tour_fin.meta.cartes` (20 au plus) : `{url, valeur, image, prix}`.
 `prix` vaut `vu` seulement si le montant de la carte est dans le texte
 lu à cette adresse, avant sa marque de fin (ce tour ou plus tôt dans la discussion, comparaison
-par `preuves.py`) ; `a_verifier` si le prix ou l'adresse y est sans
+par `preuves.py`) ; `vu_liste` (lot 19-58) si la page du produit n'a pas
+été lue mais qu'une liste du même site (au moins deux prix) montre ce
+montant juste après le nom complet du produit ; `a_verifier` si le prix ou l'adresse y est sans
 preuve, valeur déjà `non_verifie` comprise ; vide sans prix ou sans
 adresse. Dans le doute, `a_verifier`. La liste passe par le filtre
 `meta` du pont et est gardée avec la discussion, donc retrouvée à la

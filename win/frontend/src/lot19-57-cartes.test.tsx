@@ -144,6 +144,14 @@ describe('lot 19-57 : fiche', () => {
     expect(screen.queryByText('Prix vu sur la page')).toBeNull()
   })
 
+  it('prix vu sur la liste du site seulement', () => {
+    const url = `https://${hoteNeuf()}/p`
+    const meta: MetaCarte[] = [{ url, valeur: '450 000 FCFA', image: '', prix: 'vu_liste' }]
+    rendreCarte(ficheJson({ url }), { fini: true, meta })
+    expect(screen.getByText('Prix vu sur la liste du site')).toBeTruthy()
+    expect(screen.queryByText('À vérifier')).toBeNull()
+  })
+
   it('photo en échec : ancienne image en repli, puis icône', () => {
     const hote = hoteNeuf()
     const url = `https://${hote}/p`

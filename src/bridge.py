@@ -479,7 +479,7 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
     @staticmethod
     def _cartes_valides(brut):
         """Lot 19-57 : meta.cartes nettoyée (20 au plus) — url https
-        seulement, image https ou vide, prix vu / a_verifier / vide.
+        seulement, image https ou vide, prix vu / vu_liste / a_verifier / vide.
         Même filtre à la production, à l'enregistrement avec la
         discussion et à la réouverture."""
         cartes = []
@@ -500,7 +500,7 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
                 "image": image[:600] if isinstance(image, str)
                 and image.lower().startswith("https://") else "",
                 "prix": c["prix"] if c.get("prix") in
-                ("vu", "a_verifier", "") else "",
+                ("vu", "vu_liste", "a_verifier", "") else "",
             })
         return cartes
 
