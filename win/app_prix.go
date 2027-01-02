@@ -22,7 +22,7 @@ import (
 	"time"
 )
 
-// Les 8 commandes de prix.py, rien d'autre.
+// Les 9 commandes de prix.py, rien d'autre.
 var commandesPrix = map[string]bool{
 	"fournisseurs-lire":   true,
 	"fournisseurs-ecrire": true, // appli seulement
@@ -32,6 +32,7 @@ var commandesPrix = map[string]bool{
 	"historique":          true,
 	"calculer":            true,
 	"oublier":             true, // appli seulement
+	"logos":               true,
 }
 
 // executerPrix lance src/prix.py (à côté de documents.py), données
@@ -105,7 +106,7 @@ func (a *App) PrixOutil(commande string, donnees map[string]any) map[string]any 
 	// réglages fournisseurs = réglages.
 	categorie := "travail"
 	switch commande {
-	case "fournisseurs-lire", "chercher", "lire", "historique", "calculer":
+	case "fournisseurs-lire", "chercher", "lire", "historique", "calculer", "logos":
 		categorie = "lecture"
 	case "fournisseurs-ecrire", "oublier":
 		categorie = "reglages"

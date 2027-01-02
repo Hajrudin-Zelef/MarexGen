@@ -107,6 +107,13 @@ recherche, d'après leurs rayons et leurs mots, sans modèle d'IA. Genres :
 complément), `contact` (jamais lu, rendu dans `a_contacter`). Aucun nom de
 site dans le code : tout vient de `<données>/prix/fournisseurs.json`.
 
+### Les logos des fournisseurs (lot 19-55)
+
+`prix_logos` prend l'icône annoncée par le site lui-même, une fois, et la
+garde dans `<données>/prix/logos`. Sans `lire`, la commande `logos` ne rend
+que les logos gardés, sans Internet. L'écran (`LogoSite.tsx`) demande les
+absents 8 par 8. Site sans logo ou qui refuse : initiale du nom.
+
 ### Les Paramètres en onglets (lot 19-53)
 
 Le menu est rangé dans `GROUPES` (`Parametres.tsx`). Un volet à plusieurs

@@ -5,6 +5,7 @@
 // « Nos sites » pour les produits du devis (lot 18-2). Même style que
 // les autres pages de Paramètres. L'éditeur de modèles A4 arrive ensuite.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { hoteSite, LogoSite, useLogosSites } from './LogoSite'
 import { app, type ReglagesDocuments } from '../../wails'
 import type { Fichier } from '../../pieces'
 import SignatureCachet from './SignatureCachet'
@@ -135,6 +136,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [messageFilee, setMessageFilee] = useState('')
   const [modelesOuvert, setModelesOuvert] = useState(false)
   const [onglet, setOnglet] = useState('societe')
+  const [adressesLues, setAdressesLues] = useState<string[]>([])
   const [rechercheFournisseurs, setRechercheFournisseurs] = useState('')
   const [fournisseurOuvert, setFournisseurOuvert] = useState<number | null>(null)
   // Dernier état enregistré de chaque partie, pour dire ce qui a changé.
@@ -214,6 +216,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
 
   const appliquerFournisseurs = (r: Record<string, any>) => {
     const reg = r.reglages ?? {}
+    setAdressesLues((Array.isArray(r.sites) ? r.sites : []).map((s: any) => String(s.adresse ?? '')))
     const lu: Saisies['prix'] = {
       fournisseurs: (Array.isArray(r.sites) ? r.sites : []).map((site: any) => ({
         id: site.id ?? undefined,
@@ -252,6 +255,8 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const change = (cle: keyof Saisies) =>
     reference[cle] !== '' && JSON.stringify(saisies[cle]) !== reference[cle]
   const modifie = { societe: change('societe'), sites: change('sites'), prix: change('prix') }
+  // Seulement les adresses enregistrées : rien ne part pendant la frappe.
+  const logosSites = useLogosSites(adressesLues, onglet === 'fournisseurs')
   const aGarder = useRef<Partial<Saisies>>({})
   useEffect(() => {
     aGarder.current = {
@@ -781,14 +786,12 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       ) ? null : (
         <div className="documents-site prix-site" key={site.id ?? i}>
           <div className="volet-ligne">
-            <span className="volet-pastille" aria-hidden="true">
-              {(site.nom || site.adresse.replace(/^https?:\/\/(www\.)?/, '') || '?').charAt(0).toUpperCase()}
-            </span>
+            <LogoSite nom={site.nom} adresse={site.adresse} logos={logosSites} />
             <span className="volet-ligne-texte">
               <strong>{site.nom || 'Nouveau fournisseur'}</strong>
               <small>
                 {[
-                  site.adresse || 'Adresse à remplir',
+                  hoteSite(site.adresse) || site.adresse || 'Adresse à remplir',
                   site.rayons.slice(0, 3).map(nomRayon).join(', '),
                   site.genre === 'contact' ? 'à contacter'
                     : site.prix === 'inconnu' ? 'HT ou TTC à préciser' : site.prix.toUpperCase(),

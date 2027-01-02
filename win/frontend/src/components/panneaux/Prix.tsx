@@ -6,6 +6,7 @@
 // ni le bénéfice.
 import { useEffect, useRef, useState } from 'react'
 import { app } from '../../wails'
+import { LogoSite, useLogosSites } from './LogoSite'
 
 // Ancienne appli sans le binding : erreur claire, pas d'exception.
 const prixOutil = (
@@ -140,6 +141,9 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
     }
   }, [])
 
+  const logosSites = useLogosSites([
+    ...offres.map((o) => o.url ?? ''), ...aOuvrir.map((s) => s.url), ...aContacter.map((s) => s.url),
+  ], cherche)
   const offre = choisie !== null ? offres[choisie] : undefined
 
   // Chaque prix lu entre dans l'historique, qui rend la hausse ou la baisse.
@@ -509,7 +513,12 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
                       <span className="prix-badge">La moins chère</span>
                     )}
                   </td>
-                  <td>{o.fournisseur || '—'}</td>
+                  <td>
+                    <span className="prix-fournisseur">
+                      {o.url && <LogoSite nom={o.fournisseur ?? ''} adresse={o.url} logos={logosSites} />}
+                      <strong>{o.fournisseur || '—'}</strong>
+                    </span>
+                  </td>
                   <td>
                     {typeof o.prix === 'number'
                       ? `${nombre(o.prix)} ${o.devise ?? ''}`.trim()
@@ -564,8 +573,9 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
           <h3>Sites à ouvrir toi-même</h3>
           {aOuvrir.map((s) => (
             <div key={s.url}>
-              <p className="documents-note">
-                {s.site} refuse la lecture automatique.{' '}
+              <p className="documents-note prix-site-ligne">
+                <LogoSite nom={s.site} adresse={s.url} logos={logosSites} />
+                <span><strong>{s.site}</strong> refuse la lecture automatique.</span>{' '}
                 <button
                   type="button"
                   className="documents-bouton"
@@ -638,8 +648,9 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
         <div className="prix-bloc">
           <h3>À contacter pour un devis</h3>
           {aContacter.map((s) => (
-            <p className="documents-note" key={s.url}>
-              {s.site}{' '}
+            <p className="documents-note prix-site-ligne" key={s.url}>
+              <LogoSite nom={s.site} adresse={s.url} logos={logosSites} />
+              <strong>{s.site}</strong>{' '}
               <button type="button" className="documents-bouton" onClick={() => ouvrirLien(s.url)}>
                 Ouvrir le site de {s.site}
               </button>

@@ -43,6 +43,7 @@ if RACINE not in sys.path:
 import documents  # noqa: E402
 import page_lecture  # noqa: E402
 import page_securite  # noqa: E402
+import prix_logos  # noqa: E402
 import prix_sites  # noqa: E402
 
 Erreur = documents.Erreur
@@ -1113,7 +1114,8 @@ def calculer(brut, telecharger=None):
 
 # ── CLI ─────────────────────────────────────────────────────────────────────
 COMMANDES = ("fournisseurs-lire", "fournisseurs-ecrire", "chercher",
-             "lire", "noter", "historique", "calculer", "oublier")
+             "lire", "noter", "historique", "calculer", "oublier",
+             "logos")
 
 
 def main(argv=None):
@@ -1135,6 +1137,7 @@ def main(argv=None):
             "historique": lambda: historique(donnees),
             "calculer": lambda: calculer(donnees),
             "oublier": lambda: oublier(donnees),
+            "logos": lambda: prix_logos.logos(donnees, _chemin("logos")),
         }
         print(json.dumps(fonctions[commande](), ensure_ascii=False))
         return 0
