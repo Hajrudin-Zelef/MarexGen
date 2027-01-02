@@ -91,6 +91,28 @@ describe('Paramètres > Documents', () => {
     expect(page().getByText('Tout est enregistré')).toBeTruthy()
   })
 
+  it('longue liste : recherche, rayons et mots gardés à l’enregistrement', async () => {
+    const sites = Array.from({ length: 12 }, (_, i) => ({
+      id: `s${i}`, nom: `Site ${i}`, adresse: `https://s${i}.example`, recherche: '', prix: 'inconnu',
+      devise: 'XOF', pays: '', genre: i === 3 ? 'contact' : 'boutique',
+      rayons: i === 3 ? ['solaire'] : ['reseau'], mots: ['switch'],
+    }))
+    vi.mocked(app.PrixOutil!).mockImplementation((async (commande: string, d: any) =>
+      commande === 'fournisseurs-ecrire' ? { ...d } : { sites, reglages: REGLAGES }) as never)
+    render(<ParametresDocuments />)
+    await screen.findByDisplayValue('Votre entreprise')
+    aller('Fournisseurs')
+    fireEvent.change(await page().findByLabelText('Rechercher un fournisseur'), { target: { value: 'solaire' } })
+    expect(page().getAllByRole('button', { name: /^Modifier/ })).toHaveLength(1)
+    fireEvent.click(page().getByRole('button', { name: 'Modifier Site 3' }))
+    fireEvent.click(page().getByRole('checkbox', { name: 'Services' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Enregistrer les fournisseurs' }))
+    await waitFor(() => expect(app.PrixOutil).toHaveBeenCalledWith('fournisseurs-ecrire', expect.anything()))
+    const envoyes = vi.mocked(app.PrixOutil!).mock.calls.find((c) => c[0] === 'fournisseurs-ecrire')?.[1] as any
+    expect(envoyes.sites).toHaveLength(12)
+    expect(envoyes.sites[3]).toMatchObject({ genre: 'contact', rayons: ['solaire', 'services'], mots: ['switch'] })
+  })
+
   it('page quittée sans enregistrer : la saisie revient, puis part une fois enregistrée', async () => {
     const rendu = render(<ParametresDocuments />)
     fireEvent.change(await screen.findByDisplayValue('Votre entreprise'), { target: { value: 'Autre nom' } })

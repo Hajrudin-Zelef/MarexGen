@@ -43,11 +43,12 @@ if RACINE not in sys.path:
 import documents  # noqa: E402
 import page_lecture  # noqa: E402
 import page_securite  # noqa: E402
+import prix_sites  # noqa: E402
 
 Erreur = documents.Erreur
 
 TAXES = ("ht", "ttc", "inconnu")
-SITES_MAX = 20
+SITES_MAX = 200                 # prix_sites n'en lit que quelques-uns
 HISTORIQUE_MAX = 5000
 OFFRES_MAX = 50
 DELAI_TOTAL = 35
@@ -130,6 +131,22 @@ def _valider_adresse(adresse, libelle="adresse du site"):
     return adresse
 
 
+def _classement(brut):
+    """Genre, rayons et mots d'un site (prix_sites) ; absents ou faux :
+    boutique sans rayon, toujours candidate."""
+    def liste(valeur, maxi):
+        valeur = valeur if isinstance(valeur, list) else []
+        propres = [documents._texte(v)[:60] for v in valeur
+                   if isinstance(v, str)]
+        return list(dict.fromkeys(v for v in propres if v))[:maxi]
+
+    genre = brut.get("genre")
+    return {"genre": genre if genre in prix_sites.GENRES else "boutique",
+            "rayons": [r for r in liste(brut.get("rayons"), 12)
+                       if r in prix_sites.RAYONS or r == "generaliste"],
+            "mots": liste(brut.get("mots"), 60)}
+
+
 def _valider_site_fournisseur(brut):
     if not isinstance(brut, dict):
         raise Erreur("site fournisseur : objet attendu")
@@ -157,7 +174,8 @@ def _valider_site_fournisseur(brut):
             or urllib.parse.urlsplit(adresse).hostname,
             "adresse": adresse, "recherche": recherche, "prix": prix,
             "devise": devise,
-            "pays": documents._texte(brut.get("pays"))[:60]}
+            "pays": documents._texte(brut.get("pays"))[:60],
+            **_classement(brut)}
 
 
 def _pct_ou_vide(valeur, libelle, maxi=1000):
@@ -758,6 +776,8 @@ def chercher(brut, lire_page=None, telecharger=None):
     if not sites:
         raise Erreur("aucun site fournisseur réglé "
                      "(Paramètres > Documents > Fournisseurs)")
+    total = len(sites)
+    sites, contacts = prix_sites.choisir(sites, mots)
     lire_page = lire_page or _lire_page_secure
     fin = time.monotonic() + DELAI_TOTAL
     resultats = [None] * len(sites)
@@ -774,7 +794,7 @@ def chercher(brut, lire_page=None, telecharger=None):
             resultats[index] = (site, [], site["adresse"],
                                 ["site injoignable"], None)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         futurs = [pool.submit(travail, i, s) for i, s in enumerate(sites)]
         concurrent.futures.wait(
             futurs, timeout=max(0, fin - time.monotonic()))
@@ -799,7 +819,10 @@ def chercher(brut, lire_page=None, telecharger=None):
             erreurs.append({"site": site["nom"],
                             "erreur": erreurs_site[-1]})
     return {"offres": offres[:OFFRES_MAX], "a_ouvrir": a_ouvrir,
-            "erreurs": erreurs, "date_lecture": _maintenant_minute()}
+            "erreurs": erreurs, "date_lecture": _maintenant_minute(),
+            "sites_lus": [s["nom"] for s in sites], "sites_total": total,
+            "a_contacter": [{"site": s["nom"], "url": s["adresse"]}
+                            for s in contacts]}
 
 
 def lire(brut, lire_page=None, telecharger=None):

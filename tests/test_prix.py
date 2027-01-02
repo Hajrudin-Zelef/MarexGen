@@ -459,9 +459,9 @@ def test_reservees_avec_appli(appli):
 
 
 def test_fournisseurs_validation(appli):
-    with pytest.raises(prix.Erreur, match="20 sites"):
+    with pytest.raises(prix.Erreur, match="200 sites"):
         prix.fournisseurs_ecrire({"sites": [
-            {"adresse": "exemple.test"}] * 21})
+            {"adresse": "exemple.test"}] * 201})
     with pytest.raises(prix.Erreur, match="mots"):
         prix.fournisseurs_ecrire({"sites": [{
             "adresse": "https://exemple.test",

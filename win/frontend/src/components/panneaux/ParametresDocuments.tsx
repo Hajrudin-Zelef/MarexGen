@@ -47,7 +47,27 @@ const prixOutil = (
 type SiteFournisseur = {
   id?: string; nom: string; adresse: string; recherche: string
   prix: string; devise: string; pays: string
+  genre: string; rayons: string[]; mots: string[]
 }
+
+// Lot 19-54 : mêmes identifiants que src/prix_sites.py.
+const FOURNISSEURS_MAX = 200
+const GENRES_SITE: Array<[string, string]> = [
+  ['boutique', 'Boutique : SAM y lit les prix'],
+  ['contact', 'À contacter : devis, pas de prix lus'],
+  ['occasion', 'Occasion : seulement si je la demande'],
+  ['comparateur', 'Comparateur : en complément'],
+]
+const RAYONS_SITE: Array<[string, string]> = [
+  ['informatique', 'Informatique'], ['telephonie', 'Téléphonie'], ['reseau', 'Réseau'],
+  ['solaire', 'Solaire'], ['energie', 'Onduleurs et groupes'],
+  ['electromenager', 'Électroménager'], ['bureau', 'Bureau'],
+  ['batiment', 'Bâtiment et électricité'], ['services', 'Services'],
+  ['generaliste', 'Généraliste'], ['divers', 'Divers'],
+]
+const nomRayon = (id: string) => RAYONS_SITE.find((r) => r[0] === id)?.[1] ?? id
+const listeTextes = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
 
 // Saisie française ; vide reste vide (marge pas encore choisie).
 const nombreOuVide = (v: string): number | '' | null => {
@@ -115,6 +135,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
   const [messageFilee, setMessageFilee] = useState('')
   const [modelesOuvert, setModelesOuvert] = useState(false)
   const [onglet, setOnglet] = useState('societe')
+  const [rechercheFournisseurs, setRechercheFournisseurs] = useState('')
   const [fournisseurOuvert, setFournisseurOuvert] = useState<number | null>(null)
   // Dernier état enregistré de chaque partie, pour dire ce qui a changé.
   const [reference, setReference] = useState({ societe: '', sites: '', prix: '' })
@@ -202,6 +223,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         prix: String(site.prix ?? 'inconnu'),
         devise: String(site.devise ?? 'XOF'),
         pays: String(site.pays ?? ''),
+        genre: String(site.genre ?? 'boutique'),
+        rayons: listeTextes(site.rayons),
+        mots: listeTextes(site.mots),
       })),
       margeGenerale: typeof reg.marge_pct === 'number' ? String(reg.marge_pct) : '',
       margesCategories:
@@ -382,6 +406,7 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
         recherche: site.recherche.trim(),
         devise: site.devise.trim().toUpperCase(),
         pays: site.pays.trim(),
+        mots: site.mots.map((m) => m.trim()).filter(Boolean),
       })),
       reglages: {
         marge_pct: marge,
@@ -702,7 +727,8 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       <p className="parametres-note">
         Les sites où tu achètes, pour chercher leurs prix dans
         Documents &gt; Prix, en lecture seule : aucun panier, aucune
-        commande, aucune connexion. 20 sites au plus, dans ton ordre.
+        commande, aucune connexion. Tu peux en mettre {FOURNISSEURS_MAX} : SAM lit
+        seulement ceux qui vendent le produit cherché, 8 au plus par recherche.
         L’adresse de recherche est facultative : mets {'{mots}'} là où
         les mots cherchés doivent aller.
       </p>
@@ -714,14 +740,16 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
       >
         <button
           type="button"
-          disabled={fournisseurs.length >= 20}
+          disabled={fournisseurs.length >= FOURNISSEURS_MAX}
           onClick={() => {
+            setRechercheFournisseurs('')
             setFournisseurOuvert(fournisseurs.length)
             setFournisseurs((liste) => [
               ...liste,
               {
                 nom: '', adresse: '', recherche: '',
                 prix: 'inconnu', devise: 'XOF', pays: '',
+                genre: 'boutique', rayons: [], mots: [],
               },
             ])
           }}
@@ -734,10 +762,23 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
           Aucun fournisseur pour le moment. Clique sur « Ajouter un fournisseur ».
         </p>
       )}
-      {fournisseurs.length >= 20 && (
-        <p className="parametres-note">20 fournisseurs au plus.</p>
+      {fournisseurs.length >= FOURNISSEURS_MAX && (
+        <p className="parametres-note">{FOURNISSEURS_MAX} fournisseurs au plus.</p>
       )}
-      {fournisseurs.map((site, i) => (
+      {fournisseurs.length > 8 && (
+        <input
+          type="search"
+          className="volet-recherche"
+          aria-label="Rechercher un fournisseur"
+          placeholder={`Rechercher parmi ${fournisseurs.length} fournisseurs (nom, rayon, produit)…`}
+          value={rechercheFournisseurs}
+          onChange={(e) => setRechercheFournisseurs(e.target.value)}
+        />
+      )}
+      {fournisseurs.map((site, i) => fournisseurOuvert !== i && !correspondRecherche(
+        [site.nom, site.adresse, ...site.rayons.map(nomRayon), ...site.mots].join(' '),
+        rechercheFournisseurs,
+      ) ? null : (
         <div className="documents-site prix-site" key={site.id ?? i}>
           <div className="volet-ligne">
             <span className="volet-pastille" aria-hidden="true">
@@ -748,8 +789,9 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
               <small>
                 {[
                   site.adresse || 'Adresse à remplir',
-                  site.devise,
-                  site.prix === 'inconnu' ? 'HT ou TTC à préciser' : site.prix.toUpperCase(),
+                  site.rayons.slice(0, 3).map(nomRayon).join(', '),
+                  site.genre === 'contact' ? 'à contacter'
+                    : site.prix === 'inconnu' ? 'HT ou TTC à préciser' : site.prix.toUpperCase(),
                 ].filter(Boolean).join(' · ')}
               </small>
             </span>
@@ -850,6 +892,61 @@ export default function ParametresDocuments({ surLireDocument }: Props) {
                 }
               />
             </label>
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label" htmlFor={`fournisseur-genre-${i}`}>Genre de site</label>
+            <select
+              id={`fournisseur-genre-${i}`}
+              value={site.genre}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i ? { ...f, genre: e.target.value } : f)),
+                )
+              }
+            >
+              {GENRES_SITE.map(([id, nom]) => <option key={id} value={id}>{nom}</option>)}
+            </select>
+          </div>
+          <div className="parametres-champ">
+            <span className="parametres-label">Rayons (le premier coché est le principal)</span>
+            <div className="fournisseur-rayons">
+              {RAYONS_SITE.map(([id, nom]) => (
+                <label key={id}>
+                  <input
+                    type="checkbox"
+                    checked={site.rayons.includes(id)}
+                    onChange={(e) =>
+                      setFournisseurs((liste) =>
+                        liste.map((f, j) => (j !== i ? f : {
+                          ...f,
+                          rayons: e.target.checked
+                            ? [...f.rayons, id]
+                            : f.rayons.filter((r) => r !== id),
+                        })),
+                      )
+                    }
+                  />
+                  {nom}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="parametres-champ">
+            <label className="parametres-label" htmlFor={`fournisseur-mots-${i}`}>
+              Produits et marques (séparés par des virgules)
+            </label>
+            <input
+              id={`fournisseur-mots-${i}`}
+              type="text"
+              value={site.mots.join(',')}
+              onChange={(e) =>
+                setFournisseurs((liste) =>
+                  liste.map((f, j) => (j === i
+                    ? { ...f, mots: e.target.value ? e.target.value.split(',') : [] }
+                    : f)),
+                )
+              }
+            />
           </div>
           <div className="documents-site-choix prix-site-actions">
             <button

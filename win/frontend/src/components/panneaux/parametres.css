@@ -638,6 +638,8 @@
 }
 .mp-theme.mp-theme .parametres-contenu .fournisseur-carte { border: 0; }
 .parametres-contenu :is(.documents-site, .agents-reglage-corps) .parametres-champ { padding: 8px 0; border: 0; }
+.fournisseur-rayons { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.fournisseur-rayons label { display: flex; align-items: center; gap: 7px; cursor: pointer; }
 .volet-ligne { display: flex; align-items: center; gap: 12px; }
 .volet-ligne-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .volet-ligne-texte strong { font-weight: 400; }

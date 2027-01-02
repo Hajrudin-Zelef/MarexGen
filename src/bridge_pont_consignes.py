@@ -767,9 +767,9 @@ class PontConsignes:
             "prix.py, jamais deviné. subprocess comme FICHIERS : "
             f"[{python!r}, {script!r}, \"chercher\"], "
             "input=json.dumps({\"mots\":…}) (JSON stdin) ; "
-            "\"fournisseurs-lire\", \"lire\" {url}, \"historique\" {mots}, "
+            "\"lire\" {url}, \"historique\" {mots}, "
             "\"calculer\" {achat,…} = prix de vente. Rien trouvé : web.py "
-            "seulement alors. Montre 3 à 5 offres (prix, HT/TTC, lien, "
+            "seulement alors. \"a_contacter\" = devis à demander. Montre 3 à 5 offres (prix, HT/TTC, lien, "
             "date), laisse choisir. HT/TTC inconnu ou marge absente : UNE "
             "question, ne choisis pas. Retenues : \"noter\" {offres}. "
             + a_ouvrir +

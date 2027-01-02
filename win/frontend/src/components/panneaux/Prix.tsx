@@ -93,6 +93,8 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
   const [reglages, setReglages] = useState<ReglagesPrix>({})
   const [offres, setOffres] = useState<Offre[]>([])
   const [aOuvrir, setAOuvrir] = useState<Array<{ site: string; url: string }>>([])
+  const [sitesLus, setSitesLus] = useState<{ noms: string[]; total: number }>({ noms: [], total: 0 })
+  const [aContacter, setAContacter] = useState<Array<{ site: string; url: string }>>([])
   const [erreursSites, setErreursSites] = useState<Array<{ site: string; erreur: string }>>([])
   const [vu, setVu] = useState({
     ouvert: '', designation: '', prix: '', devise: 'EUR', taxe: 'ttc', url: '',
@@ -174,6 +176,8 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
       const trouvees: Offre[] = Array.isArray(r.offres) ? r.offres : []
       setOffres(await garder(trouvees))
       setAOuvrir(Array.isArray(r.a_ouvrir) ? r.a_ouvrir : [])
+      setSitesLus({ noms: Array.isArray(r.sites_lus) ? r.sites_lus : [], total: Number(r.sites_total) || 0 })
+      setAContacter(Array.isArray(r.a_contacter) ? r.a_contacter : [])
       setErreursSites(Array.isArray(r.erreurs) ? r.erreurs : [])
       setCherche(true)
       setChoisie(null)
@@ -621,6 +625,25 @@ export default function Prix({ surAjouterDevis, brouillonDevisId }: Props) {
                 </form>
               )}
             </div>
+          ))}
+        </div>
+      )}
+      {cherche && sitesLus.noms.length > 0 && sitesLus.total > sitesLus.noms.length && (
+        <p className="documents-note">
+          Sites choisis pour ce produit ({sitesLus.noms.length} sur {sitesLus.total}) :{' '}
+          {sitesLus.noms.join(', ')}.
+        </p>
+      )}
+      {aContacter.length > 0 && (
+        <div className="prix-bloc">
+          <h3>À contacter pour un devis</h3>
+          {aContacter.map((s) => (
+            <p className="documents-note" key={s.url}>
+              {s.site}{' '}
+              <button type="button" className="documents-bouton" onClick={() => ouvrirLien(s.url)}>
+                Ouvrir le site de {s.site}
+              </button>
+            </p>
           ))}
         </div>
       )}

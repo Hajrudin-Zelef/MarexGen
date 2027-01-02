@@ -99,6 +99,14 @@ l'autre sans le vérifier.
 - `tour_fin {meta}` porte : `repondu`, `code_execute`, `temps`, et si le
   backend les expose `modele`, `tokens_entree/sortie/total`, `cache`, `cout`.
 
+### Le choix des fournisseurs (lot 19-54)
+
+La liste peut compter 200 sites ; `prix_sites.choisir` en garde 8 par
+recherche, d'après leurs rayons et leurs mots, sans modèle d'IA. Genres :
+`boutique` (lue), `occasion` (seulement si demandée), `comparateur` (en
+complément), `contact` (jamais lu, rendu dans `a_contacter`). Aucun nom de
+site dans le code : tout vient de `<données>/prix/fournisseurs.json`.
+
 ### Les Paramètres en onglets (lot 19-53)
 
 Le menu est rangé dans `GROUPES` (`Parametres.tsx`). Un volet à plusieurs

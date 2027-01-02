@@ -756,6 +756,12 @@ def _prix_chercher(contexte, arguments):
     for erreur in resultat.get("erreurs") or []:
         lignes.append(f"- {erreur.get('site') or 'Site'} : "
                       f"{erreur.get('erreur')}")
+    lus = resultat.get("sites_lus") or []
+    if lus:
+        lignes.append("Sites lus : " + ", ".join(map(str, lus)) + ".")
+    for contact in resultat.get("a_contacter") or []:
+        lignes.append(f"- À contacter pour un devis, prix non lus : "
+                      f"{contact.get('site')} ({contact.get('url')})")
     try:
         anciennes = (historique(mots) or {}).get("offres") or []
     except Exception:
