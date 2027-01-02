@@ -82,3 +82,45 @@ def test_outil_batteries_refuse_une_tension_inventee():
     demande["tension_v"] = 192
     assert "TOTAL : 16" in outils.executer(c, "calcul_batteries", demande)["texte"]
     assert preuves.tension_lue(Decimal(192), LU)
+
+
+def test_reference_contredit_la_puissance():
+    texte = ("Eaton 9E10KI — 10 kVA / 8 kW : 1 856 693 FCFA\n"
+             "Schneider SRVS10KI — 10 kVA / 10 kW\n"
+             "APC Easy UPS SRV6KI — 10 kVA / 10 kW : 2 838 746 FCFA\n"
+             "SRTG10KXLI, 10 000 VA ; E3SUPS10KH 10 kVA ; câble RJ45, 6 kVA")
+    assert preuves.incoherences(texte) == [
+        "SRV6KI annoncé à 10 kVA (référence : 6 kVA)"]
+    assert preuves.incoherences("Onduleur 10 kVA (SRV6KI)")
+    assert not preuves.incoherences("Le SRV6KI ne fait que 6 kVA, il te faut 10 kVA")
+    carte = ':::carte {"titre":"APC SRV6KI","valeur":"1 €","details":["10 kVA"]} :::'
+    assert preuves.incoherences(carte)
+
+
+def test_batteries_internes_trop_petites_pour_l_autonomie():
+    dit = "L'Eaton 9E10KI (20 blocs 12 V / 9 Ah) est le moins cher."
+    attendu = ["20 × 12 V 9 Ah = 2 160 Wh pour 4 000 Wh demandés"]
+    assert preuves.incoherences(dit, DEMANDE) == attendu
+    # Lu par un agent, oublié par SAM.
+    assert preuves.incoherences("L'Eaton 9E10KI est le moins cher.", DEMANDE,
+                                ["9E10KI : 20 × 12 V 9 Ah"]) == attendu
+    for franc in (dit + " Il faut un pack externe.", "16 batteries 12 V 100 Ah"):
+        assert preuves.incoherences(franc, DEMANDE) == []
+    assert preuves.incoherences(dit, "prix d'un onduleur 10 kVA") == []
+    assert all(preuves.est_incoherence(v) for v in attendu)
+
+
+def test_deuxieme_essai_du_2_janvier():
+    """Le reste de cette réponse était juste : aucune autre alerte."""
+    demande = DEMANDE
+    lu = ["Eaton 9E10KI 10000VA 8000W 2 830,51 € HT 20 x 12V 9Ah 240 V",
+          "SRVS10KI 10 kVA 10 kW 3 108,30 € HT", "SRV6KI 4 327,64 € 10 kVA 10 kW",
+          "rendement 0,949 Easy UPS 3S"]
+    reponse = ("4 000 Wh utiles. L'Eaton 9E10KI : 1 856 693 FCFA HT "
+               "(2 830,51 € HT).\n8 000 W × 0,5 h = 4 000 Wh.\n"
+               "4 167 Wh avec un rendement de 0,96 (hypothèse)\n"
+               "L'Eaton est donné avec 20 blocs 12 V / 9 Ah (240 V).\n"
+               "SRVS10KI — 10 kVA / 10 kW : 2 038 911 FCFA HT\n"
+               "SRV6KI — 10 kVA / 10 kW : 2 838 746 FCFA HT")
+    assert preuves.ecarts(reponse, [demande] + lu) == []
+    assert len(preuves.incoherences(reponse, demande)) == 2

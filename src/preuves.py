@@ -200,6 +200,9 @@ def _ecarts_techniques(phrases, preuves, douteux):
     for texte in preuves:
         for valeur, unite, _ in _techniques(texte):
             connus.setdefault(unite, set()).add(valeur)
+        # « 20 x 12 V 9 Ah » lu sur une fiche : ce sont 20 blocs.
+        for n, _, _ in _RE_BLOCS.findall(texte):
+            connus.setdefault("batteries", set()).add(Decimal(n))
         # Sortie de calcul courte, sans unité : « courant = 185.2 ».
         if len(texte) <= 1500:
             for brut in re.findall(r"\d+(?:[.,]\d+)?", texte):
@@ -258,6 +261,60 @@ def ecarts(reponse, preuves, technique=True, dates=True, douteux=()):
         sortie += [dits[(v, m)] for v, m, _ in _montants(doute) if (v, m) in dits]
         sortie += [r for r in _RE_REFERENCE.findall(doute) if r in references]
     return list(dict.fromkeys(sortie))[:8]
+
+
+# ── ce qui ne va pas ensemble, même bien lu ─────────────────────────────────
+# Onduleurs : la puissance est dans la référence (SRV6KI, 9E10KI, SRTG10KXLI).
+_RE_REF_KVA = re.compile(
+    r"(?<![\w-])(?=[A-Z0-9]*[A-Z])[A-Z0-9]*?[A-Z](\d{1,3})K(?!VA|W)[A-Z][A-Z0-9-]*(?![\w-])")
+_RE_KVA = re.compile(r"(\d{1,3}(?:[.,]\d+)?)\s*[kK][vV][aA]\b")
+_RE_BLOCS = re.compile(
+    r"(?<![\d.,])(\d{1,3})\s*(?:[x×]|blocs?|batteries|accus|[ée]l[ée]ments)\s*"
+    r"(?:de\s+)?(\d{1,2})\s*V\s*[/,x×-]?\s*(?:de\s+)?(\d{1,3}(?:[.,]\d)?)\s*Ah")
+_RE_DUREE = re.compile(r"(\d{1,3})\s*(min|minutes?|mn|h|heures?)\b")
+_RE_PACK = re.compile(r"(?:pack|batteries?|coffret|armoire|module)s?\s+"
+                      r"(?:de\s+batteries\s+)?(?:externes?|supplementaires?)"
+                      r"|insuffisan|ne suffi|trop peu|pas assez")
+
+
+def _fr(valeur):
+    return f"{valeur:,.0f}".replace(",", " ")
+
+
+def incoherences(reponse, demande="", autres=()):
+    """Une puissance qui contredit la référence, des batteries trop petites
+    pour l'autonomie demandée et rien qui le dit. 4 au plus."""
+    texte = _propre(reponse)
+    sortie = []
+    refs = list(_RE_REF_KVA.finditer(texte))
+    for i, m in enumerate(refs):
+        fin = refs[i + 1].start() if i + 1 < len(refs) else len(texte)
+        suite = re.split(r"\n\s*\n", texte[m.end():min(fin, m.end() + 250)])[0]
+        ligne = texte[texte.rfind("\n", 0, m.start()) + 1:m.start()]
+        kva = _RE_KVA.search(suite) or (
+            _RE_KVA.search(ligne) if not _RE_REF_KVA.search(ligne) else None)
+        attendu = Decimal(m.group(1))
+        if kva and attendu and Decimal(kva.group(1).replace(",", ".")) != attendu:
+            sortie.append(f"{m.group(0)} annoncé à {kva.group(1)} kVA "
+                          f"(référence : {m.group(1)} kVA)")
+    puissances = [v for v, u, _ in _techniques(demande) if u == "W"]
+    duree = _RE_DUREE.search(_sans_accents(demande))
+    if puissances and duree and not _RE_PACK.search(_sans_accents(texte)):
+        minutes = int(duree.group(1)) * (60 if duree.group(2)[0] == "h" else 1)
+        besoin = max(puissances) * minutes / 60
+        # Seulement les batteries d'un appareil dont la réponse parle.
+        for source in (texte, *(a for a in autres
+                                if any(r.group(0) in a for r in refs))):
+            for n, v, ah in _RE_BLOCS.findall(source):
+                energie = int(n) * int(v) * Decimal(ah.replace(",", "."))
+                if energie < besoin:
+                    sortie.append(f"{n} × {v} V {ah} Ah = {_fr(energie)} Wh pour "
+                                  f"{_fr(besoin)} Wh demandés")
+    return list(dict.fromkeys(sortie))[:4]
+
+
+def est_incoherence(libelle):
+    return " annoncé à " in libelle or libelle.endswith(" demandés")
 
 
 def cite_un_modele(texte):

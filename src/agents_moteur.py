@@ -882,7 +882,7 @@ class MoteurAgents:
                      "[Contrôle de l'application] Ces valeurs ne sont ni dans "
                      "la demande ni dans ce que tu as lu : "
                      + ", ".join(ecarts) + ". Pour chacune : trouve la preuve "
-                     "avec un outil, ou écris « hypothèse » à côté, ou "
+                     "avec un outil (ouvre la fiche du modèle exact), ou écris « hypothèse » à côté, ou "
                      "retire-la. Redonne ensuite le résumé complet."}]
                 continue
             if contenu.strip():
@@ -914,7 +914,7 @@ class MoteurAgents:
         try:
             return preuves.ecarts(
                 contenu, [agent.contexte.demande, *agent.contexte.lu],
-                dates=False)
+                dates=False) + preuves.incoherences(contenu)
         except Exception as e:          # un contrôle ne casse pas la mission
             print(f"agents : contrôle impossible ({type(e).__name__})",
                   file=sys.stderr)

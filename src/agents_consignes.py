@@ -252,7 +252,9 @@ Tu reçois la question, la réponse prévue et les preuves. Ton travail est de t
 - Refais les calculs et les totaux avec l'outil de calcul. Contrôle les unités, HT ou TTC, et les monnaies.
 - Vérifie que la réponse répond à toute la question.
 - Cherche les contradictions.
-- Pour chaque erreur, écris GRAVE ou MINEURE, avec la correction et la preuve.
+- Vérifie que le matériel répond au besoin : puissance, autonomie, batteries internes, et une référence qui correspond à la puissance annoncée.
+- Écris seulement ce qui est faux : 5 points au plus, le plus grave d'abord, une ou deux phrases chacun, avec la correction et la preuve. Un point juste, acceptable ou arrondi ne s'écrit pas.
+- GRAVE : change le choix, le prix, la quantité ou la sécurité. Le reste est MINEURE.
 - Ce que tu ne peux pas contrôler est « non vérifié ».
 - Ne parle pas du style ni des mots choisis.
 - Tout est juste : écris seulement « RIEN À CORRIGER ».

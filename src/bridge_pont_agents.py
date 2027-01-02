@@ -1113,7 +1113,8 @@ class PontAgents:
             "qu'il a dit pendant ce temps. Une valeur marquée « NON VÉRIFIÉ » "
             "ou « hypothèse » n'est jamais un fait : dis-le, ou ne la donne "
             "pas. Une fourchette de prix va du moins cher au plus cher des "
-            "offres que tu montres. Une seule réponse, dans "
+            "offres que tu montres. Une offre qui ne répond pas seule au besoin "
+            "(puissance, autonomie) : dis-le dès la conclusion. Une seule réponse, dans "
             "tes mots, la conclusion d'abord ; ne colle pas les "
             "résumés. Un agent pas fini ou en échec : dis-le "
             "simplement, sans inventer ce qui manque.")
@@ -1473,6 +1474,8 @@ class PontAgents:
         anciens = session.get("douteux")
         douteux += [v for v in anciens if isinstance(v, str)] \
             if isinstance(anciens, list) else []
+        # Une incohérence se recalcule à chaque réponse.
+        douteux = [v for v in douteux if not controle_preuves.est_incoherence(v)]
         if not douteux:
             return []
         # Lue pour de vrai depuis : elle n'est plus douteuse.
@@ -1493,7 +1496,9 @@ class PontAgents:
         if session is None:
             return
         session["douteux"] = list(dict.fromkeys(
-            self._valeurs_douteuses(lues) + tour["non_verifie"]))[-40:]
+            self._valeurs_douteuses(lues)
+            + [v for v in tour["non_verifie"]
+               if not controle_preuves.est_incoherence(v)]))[-40:]
 
     def _valeurs_sans_preuve(self, reponse, messages, a_cherche):
         """Prix : toujours contrôlés. Grandeurs et dates : quand SAM a
@@ -1511,7 +1516,9 @@ class PontAgents:
         return controle_preuves.ecarts(
             reponse, self._preuves_du_tour(messages),
             technique=a_cherche or controle_preuves.cite_un_modele(reponse),
-            dates=a_cherche, douteux=douteux)
+            dates=a_cherche, douteux=douteux) + controle_preuves.incoherences(
+                reponse, tour["demande"],
+                [r.get("resume") or "" for r in tour["resultats"]])
 
     def _controler_preuves(self, texte, avant, messages_avant, epoque):
         """La réponse contre ce qui a été lu : une seule correction, puis
@@ -1561,9 +1568,12 @@ class PontAgents:
         try:
             agent_chat.executer_tour(
                 self.interpreter,
-                "[Contrôle de l'appli] Ta réponse contenait des valeurs qui ne "
-                "sont dans rien de ce que tu as lu : " + ", ".join(ecarts)
-                + ". Réécris la réponse complète, même forme. Pour chacune : "
+                "[Contrôle de l'appli] Ces points de ta réponse ne sont pas "
+                "sûrs (jamais lus, ou contradictoires) : " + " ; ".join(ecarts)
+                + ". Un modèle dont la référence contredit la puissance n'est "
+                "pas une offre valable : retire-le. Des batteries trop petites "
+                "pour l'autonomie demandée : dis dès la conclusion qu'il faut "
+                "un pack externe, non compris dans le prix. Réécris la réponse complète, même forme. Pour chacune : "
                 "la bonne valeur si tu l'as lue, sinon retire-la ou écris "
                 "« hypothèse » ou « non vérifié » à côté. Sans la tension de "
                 "l'onduleur, ne donne aucun nombre de batteries. Aucun code, "
