@@ -717,7 +717,8 @@ def test_g1_sessions_liste_ouverture_renommage_suppression_nouvelle(pont, tmp_pa
     assert p.reponse(109)["name"] == "erreur"
 
     # nouvelle session : SESSION_OPENCODE régénéré comme le /reset du CLI, messages vidés
-    avant = agent_chat.SESSION_OPENCODE
+    # dès la suppression de l'ouverte (lot 19-52b) ; new_session la réutilise
+    avant = "code_a"
     p.push({"name": "new_session", "id": 110})
     rep = p.reponse(110)
     assert rep["name"] == "ok"
@@ -2422,9 +2423,9 @@ def test_r5_id_corrompu_ne_plante_pas_le_demarrage(pont, tmp_path, monkeypatch):
     assert "../evil" not in ids
 
 
-def test_r6_memory_add_sans_session_active_est_une_erreur(pont, tmp_path, monkeypatch):
-    """M6 : entre suppression de l'active et réouverture, un ajout est refusé
-    proprement au lieu de ressusciter le global."""
+def test_r6_memory_add_apres_suppression_va_dans_la_discussion_neuve(pont, tmp_path, monkeypatch):
+    """M6 : après suppression de l'active, un ajout va dans la discussion
+    neuve (lot 19-52b), jamais dans la mémoire globale."""
     import agent_chat
     monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
     p = pont(memoires=_memoires(None, tmp_path))
@@ -2439,13 +2440,12 @@ def test_r6_memory_add_sans_session_active_est_une_erreur(pont, tmp_path, monkey
     assert p.reponse(4)["name"] == "ok"
 
     p.push({"name": "memory_add", "id": 5, "texte": "orphelin"})
-    rep = p.reponse(5)
-    assert rep["name"] == "erreur"
+    assert p.reponse(5)["name"] == "ok"
     assert not os.path.exists(tmp_path / "memoire.txt")
 
 
-def test_r7_memory_list_sans_session_est_une_erreur(pont, tmp_path, monkeypatch):
-    """Complément M6 : list sans session ne lit pas l'orphelin global."""
+def test_r7_memory_list_apres_suppression_est_vide(pont, tmp_path, monkeypatch):
+    """Complément M6 : la discussion neuve ne lit pas l'orphelin global."""
     import agent_chat
     monkeypatch.setattr(agent_chat, "FICHIER_MEMOIRE", str(tmp_path / "memoire.txt"))
     p = pont(memoires=_memoires(None, tmp_path))
@@ -2458,8 +2458,10 @@ def test_r7_memory_list_sans_session_est_une_erreur(pont, tmp_path, monkeypatch)
     p.push({"name": "delete_session", "id": 4, "session": sid})
     assert p.reponse(4)["name"] == "ok"
 
+    (tmp_path / "memoire.txt").write_text("orphelin\n", encoding="utf-8")
     p.push({"name": "memory_list", "id": 5})
-    assert p.reponse(5)["name"] == "erreur"
+    rep = p.reponse(5)
+    assert rep["name"] == "ok" and not rep["items"]
 
 
 def test_r8_memory_count_session_fantome(pont, tmp_path, monkeypatch):

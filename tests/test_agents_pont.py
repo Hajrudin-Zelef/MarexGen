@@ -822,3 +822,47 @@ def test_page_neuve_ne_garde_pas_l_ancienne_discussion_pour_lue(tmp_path):
     pont.session_active = pont.sessions.creer()
     pont._non_lus_apres_reponse(ancienne)
     assert pont.non_lus_nombre(ancienne) == 1
+
+
+def test_discussion_ouverte_supprimee_puis_agents(tmp_path):
+    """Le 2/01 : « Les agents ne se lancent que pendant un tour », et SAM se
+    souvenait encore de la discussion supprimée."""
+    vus = []
+
+    def scenario(texte, sam):
+        vus.append([m["content"] for m in sam.messages])
+        if "agents" in texte and not texte.startswith(pont_agents.MARQUE_RESULTAT):
+            return [("code", APPEL), ("message", "Lancé.")]
+        return [("message", "ok")]
+    p, _sam = demarrer_boucle(tmp_path, scenario, FauxModeleAgents())
+    try:
+        p.push({"name": "send", "id": 20, "texte": "ancienne question"})
+        ancienne = p.nom("tour_fin")["session"]
+        p.push({"name": "delete_session", "id": 21, "session": ancienne})
+        p.reponse(21)
+        p.push({"name": "send", "id": 22, "texte": "Utilise les agents : prix ?"})
+        fin = p.attendre(lambda e: e.get("name") == "tour_fin"
+                         and e.get("session") != ancienne)[0]
+        assert fin["session"]
+        assert vus[1] == ["Utilise les agents : prix ?"]
+        assert p.nom("agents_etat", session=fin["session"])["lignes"]
+        assert p.injection["sessions"].lire(fin["session"]) is not None
+    finally:
+        p.fermer()
+
+
+def test_valeur_douteuse_le_reste_au_message_suivant(tmp_path):
+    pont = faire_pont(tmp_path, demande="et la tension ?")
+    pont.session_active["douteux"] = ["48 V", "4,82 M XOF"]
+    lus = [{"role": "assistant", "type": "message",
+            "content": "bus 48 V, 4,82 M XOF"},
+           {"role": "user", "type": "message", "content": "et la tension ?"}]
+    dit = "Bus 48 V, prix 4,82 M XOF"
+    assert pont._valeurs_sans_preuve(dit, lus, True) == ["48 V", "4,82 M XOF"]
+    # Lue sur une fiche depuis : plus douteuse.
+    lus.append({"role": "computer", "type": "console", "format": "output",
+                "content": "Fiche : batterie 48 V"})
+    assert pont._valeurs_sans_preuve(dit, lus, True) == ["4,82 M XOF"]
+    pont.agents_tour["non_verifie"] = ["4,82 M XOF"]
+    pont._noter_douteux(lus)
+    assert pont.session_active["douteux"] == ["4,82 M XOF"]

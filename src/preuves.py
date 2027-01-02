@@ -250,6 +250,13 @@ def ecarts(reponse, preuves, technique=True, dates=True, douteux=()):
     if technique:
         sortie += _ecarts_techniques(phrases, preuves, douteux)
         sortie += _ecarts_references(phrases, preuves)
+    # Un prix ou une référence douteux, même écrits dans un résumé d'agent.
+    texte = "\n".join(phrases)
+    dits = {(v, m): a for v, m, a in _montants(texte)}
+    references = set(_RE_REFERENCE.findall(texte))
+    for doute in map(str, douteux):
+        sortie += [dits[(v, m)] for v, m, _ in _montants(doute) if (v, m) in dits]
+        sortie += [r for r in _RE_REFERENCE.findall(doute) if r in references]
     return list(dict.fromkeys(sortie))[:8]
 
 

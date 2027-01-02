@@ -342,6 +342,8 @@ class PontModeles:
             relais_mode=self.parametres.get("relais_modele") or "relais",
             emettre=self.emettre,
             derniers_etats=self.derniers_etats_fournisseurs)
+        self._agents_preparer()
+        self.etat.sur_chance = self.agents_moteur.oublier_fournisseurs
         self.etat.surveillant = agent_chat.Surveillant(self.etat)   # SurveillantPont (no-op)
         self.voyant = agent_chat.Voyant(self.sortie, self.etat)
         self.voyant.start()
@@ -411,6 +413,8 @@ class PontModeles:
                     break
         self.etat.slots = slots
         self.etat.fournisseurs_off = {}
+        self._agents_preparer()
+        self.agents_moteur.oublier_fournisseurs()
         self.etat.courant = None
         # Clé de l'appli reçue après l'auth : son modèle prioritaire n'existait
         # pas encore, il reprend la tête maintenant.

@@ -492,6 +492,7 @@ def classe_etat_pont(agent_chat):
             self.fournisseur_reel = ""
             self._echecs_en_attente = []   # [(slot, raison, message)]
             self._relais_annonce = False
+            self.sur_chance = None
             # Lot 19-33 : modèles de l'alias choisi, dans l'ordre ([] = tous).
             self.chaine_alias = []
             self.nom_alias = ""
@@ -507,6 +508,8 @@ def classe_etat_pont(agent_chat):
             """Choix explicite ou test réussi : fini la pause."""
             for slot in slots:
                 slot.pause_jusqua, slot.raison = 0.0, ""
+                if self.sur_chance is not None:     # les agents aussi
+                    self.sur_chance(slot.fournisseur)
                 self.fournisseurs_off.pop(slot.fournisseur, None)
 
         def _candidats(self):

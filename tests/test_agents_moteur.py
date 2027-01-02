@@ -612,3 +612,32 @@ def test_repondre_maintenant_garde_ce_qui_est_pret():
     assert resultat["resultats"][0]["etat"] == "fini"
     assert resultat["resultats"][1]["etat"] == "pas_fini"
     blocages["B"].set()
+
+
+def test_fournisseur_coupe_revient_apres_la_cle_ou_trente_minutes():
+    """Défaut signalé le 2/01 : clé refusée ou solde épuisé écartait le
+    fournisseur jusqu'au redémarrage."""
+    class Refus(Exception):
+        status_code = 402
+    panne = [True]
+
+    def comportement(slot, messages, outils):
+        if panne[0] and slot.fournisseur == "OpenCodeGo":
+            raise Refus("insufficient balance")
+        return reponse()
+    horloge = Horloge()
+    m = moteur(FauxModele(comportement), horloge)
+
+    def fournisseur():
+        return m.lancer([demande()], reglages_mod.resoudre({}), slots_tous()
+                        ).attendre(5)["resultats"][0]["fournisseur"]
+    assert fournisseur() == "DeepSeek"
+    panne[0] = False
+    assert fournisseur() == "DeepSeek"          # pas réessayé tout de suite
+    m.oublier_fournisseurs("OpenCodeGo")
+    assert fournisseur() == "OpenCodeGo"
+    panne[0] = True
+    assert fournisseur() == "DeepSeek"
+    panne[0] = False
+    horloge.avancer(moteur_mod.PAUSE_COUPURE + 1)
+    assert fournisseur() == "OpenCodeGo"

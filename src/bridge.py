@@ -1453,6 +1453,8 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
     def faire_tour(self, texte, cid=None, resume=False, vocal=False,
                    agents_contexte=None):
         self.mode_tour = self.parametres.get("mode_agent") or "agent"
+        if self.session_active is None:     # jamais un tour sans discussion
+            self._repartir_vierge()
         # Lot 19-51 : contexte agents du tour (demande claire, déjà
         # lancés, résultats) + résumés prêts donnés avec ce message.
         suffixe_agents = self._agents_tour_debut(
@@ -1664,7 +1666,10 @@ class Pont(PontAccords, PontSessions, PontLicence, PontModeles, PontCorpus, Pont
             # effectif attend la fin du bloc finally (tour_actif déjà faux)
             # pour qu'un message envoyé tout de suite ne soit jamais pris
             # pour un message « pendant le travail ».
-            if not resume and not fait:
+            # Une valeur sans preuve n'entre pas dans le classeur : SAM la
+            # relirait demain comme un fait.
+            if not resume and not fait \
+                    and not (self.agents_tour or {}).get("non_verifie"):
                 etapes_reussies = sum(
                     1 for e in self.executions_suivi if not e.get("echec"))
                 etapes_echouees = sum(

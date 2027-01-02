@@ -125,6 +125,8 @@ APPEL_MODELE_MAX = 120          # secondes par appel : un fournisseur muet ne
                                 # mange pas les 5 min, le secours a son tour
 DELAI_VERIFICATION = 120        # le Vérificateur lancé par l'application :
                                 # il relit, il ne cherche pas
+PAUSE_COUPURE = 1800            # clé refusée ou solde épuisé : nouvel essai
+                                # après 30 min, un forfait se recharge seul
 OUTILS_PAR_AGENT_MAX = 12       # appels d'outils par agent
 ESSAIS_PAR_MODELE_MAX = 2       # essais par modèle (réponse vide comprise)
 CHAT_SANS_DEMANDE_MAX = 2       # mode Chat sans demande claire : 2 agents
@@ -345,7 +347,6 @@ class MoteurAgents:
         self._groupe_actif = None
         # État des agents, à part de celui de SAM : un fournisseur en
         # panne pour les agents n'est pas désactivé pour SAM.
-        self._fournisseurs_off_agents = {}   # fournisseur -> raison
         self._pauses_agents = {}             # fournisseur -> fin (horloge)
 
     @property
@@ -354,12 +355,14 @@ class MoteurAgents:
             groupe = self._groupe_actif
         return groupe if groupe is not None and not groupe.termine else None
 
-    def oublier_fournisseurs(self):
-        """Oublie les pannes de fournisseurs vues par les agents (par
-        exemple après un changement de clé)."""
+    def oublier_fournisseurs(self, fournisseur=None):
+        """Oublie les pannes vues par les agents (nouvelle clé, test réussi,
+        modèle choisi) : d'un fournisseur, ou de tous."""
         with self._verrou:
-            self._fournisseurs_off_agents.clear()
-            self._pauses_agents.clear()
+            if fournisseur is None:
+                self._pauses_agents.clear()
+            else:
+                self._pauses_agents.pop(fournisseur, None)
 
     # ── lancement ────────────────────────────────────────────────────────
     def lancer(self, demandes, reglages, slots, mode="agent",
@@ -539,8 +542,7 @@ class MoteurAgents:
                     and not getattr(slot, "api_key", ""):
                 continue                # fournisseur sans clé : ignoré
             fournisseur = getattr(slot, "fournisseur", "")
-            if fournisseur in groupe.fournisseurs_off_sam \
-                    or fournisseur in self._fournisseurs_off_agents:
+            if fournisseur in groupe.fournisseurs_off_sam:
                 continue
             if self._pauses_agents.get(fournisseur, 0) > maintenant:
                 continue
@@ -557,9 +559,7 @@ class MoteurAgents:
             # Un candidat a pu tomber en panne pendant l'attente.
             maintenant = self.horloge()
             candidats = [s for s in candidats
-                         if getattr(s, "fournisseur", "")
-                         not in self._fournisseurs_off_agents
-                         and self._pauses_agents.get(
+                         if self._pauses_agents.get(
                              getattr(s, "fournisseur", ""), 0) <= maintenant]
             if not candidats:
                 raise _AucunCandidat
@@ -968,8 +968,8 @@ class MoteurAgents:
             libelle, pause, coupe = self._classer(erreur)
             with self._verrou:
                 if coupe:
-                    self._fournisseurs_off_agents[fournisseur] = libelle
-                elif pause and pause != float("inf"):
+                    pause = PAUSE_COUPURE
+                if pause and pause != float("inf"):
                     self._pauses_agents[fournisseur] = \
                         self.horloge() + pause
             self._ligne_forfait(groupe, slot, libelle, erreur, candidats)

@@ -1465,6 +1465,36 @@ class PontAgents:
             preuves.append((jour + datetime.timedelta(ecart)).strftime("%d/%m/%Y"))
         return preuves
 
+    def _valeurs_douteuses(self, messages):
+        tour = self.agents_tour
+        session = self.session_active or {}
+        douteux = [v for r in tour["resultats"]
+                   for v in r.get("non_prouves") or ()]
+        anciens = session.get("douteux")
+        douteux += [v for v in anciens if isinstance(v, str)] \
+            if isinstance(anciens, list) else []
+        if not douteux:
+            return []
+        # Lue pour de vrai depuis : elle n'est plus douteuse.
+        debut = max((i for i, m in enumerate(messages) if isinstance(m, dict)
+                     and m.get("role") == "user"), default=0)
+        lus = [tour["demande"], *(t for r in tour["resultats"]
+                                  for t in r.get("lu") or ())]
+        for m in messages[debut:]:
+            if isinstance(m, dict) and m.get("role") == "computer":
+                texte = agent_chat.contenu_texte(m)
+                if "[Résultats des agents" not in texte:
+                    lus.append(texte)
+        return [v for v in dict.fromkeys(douteux)
+                if controle_preuves.ecarts(v, lus)]
+
+    def _noter_douteux(self, lues):
+        tour, session = self.agents_tour, self.session_active
+        if session is None:
+            return
+        session["douteux"] = list(dict.fromkeys(
+            self._valeurs_douteuses(lues) + tour["non_verifie"]))[-40:]
+
     def _valeurs_sans_preuve(self, reponse, messages, a_cherche):
         """Prix : toujours contrôlés. Grandeurs et dates : quand SAM a
         cherché ou quand il parle d'un modèle précis ; une explication de
@@ -1475,8 +1505,9 @@ class PontAgents:
                         for x in m["content"])) for m in messages):
             return []                   # lu sur une photo : pas de texte à comparer
         tour = self.agents_tour
-        douteux = [v for r in tour["resultats"]
-                   for v in r.get("non_prouves") or ()]
+        # Une valeur restée sans preuve le reste aux messages suivants : la
+        # relire dans l'ancienne réponse ne la prouve pas.
+        douteux = self._valeurs_douteuses(messages)
         return controle_preuves.ecarts(
             reponse, self._preuves_du_tour(messages),
             technique=a_cherche or controle_preuves.cite_un_modele(reponse),
@@ -1509,6 +1540,7 @@ class PontAgents:
             return
         if not ecarts or fin == len(messages):
             tour["non_verifie"] = ecarts
+            self._noter_douteux(messages[:fin])
             return
         tour["correction_chiffres"] = True
         # Ce qui a été lu reste : SAM réécrit, il ne refait aucune action.
@@ -1559,12 +1591,14 @@ class PontAgents:
             self.historique.append(entree)
             messages.extend(ancienne)
             tour["non_verifie"] = ecarts
+            self._noter_douteux(lues)
             if self.sortie is not None:
                 self.emettre({"name": "texte_delta", "texte": reponse})
             return
         self.historique[-1]["user"] = texte
         tour["non_verifie"] = self._valeurs_sans_preuve(
             str(self.historique[-1].get("agent") or ""), lues, a_cherche)
+        self._noter_douteux(lues)
 
     def _agents_nettoyer_controle(self, messages_avant, texte):
         messages = getattr(self.interpreter, "messages", []) or []

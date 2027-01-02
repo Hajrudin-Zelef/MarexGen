@@ -106,7 +106,8 @@ dates, grandeurs électriques, nombre de batteries, références. Chaque agent
 est contrôlé sur ses propres lectures, puis SAM sur les siennes
 (`_controler_preuves`). Une seule correction, sans code ni action refaite ;
 ce qui reste s'affiche sous la réponse, « Non vérifié ». Dans le doute, rien
-n'est signalé. `energie.py` calcule les batteries : sans tension lue sur la
+n'est signalé. Une valeur restée sans preuve est gardée avec la discussion
+(`douteux`) et n'entre pas dans le classeur. `energie.py` calcule les batteries : sans tension lue sur la
 fiche, pas de nombre. En mode Agent, le moteur lance lui-même le Vérificateur
 après Énergie, Réseau, Appels d'offres ou un devis.
 

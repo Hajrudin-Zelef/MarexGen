@@ -144,6 +144,23 @@ class PontSessions:
         except Exception as e:      # noqa : une commande reçoit toujours une réponse
             self.repondre(commande, "erreur", message=str(e))
 
+    def _repartir_vierge(self):
+        """Discussion ouverte supprimée : une neuve prend sa place. Sans elle,
+        SAM gardait les anciens messages, et le message suivant n'était ni
+        enregistré ni accepté pour lancer les agents."""
+        if self.godmode_actif or self.attente_mot_de_passe:
+            self.emettre({"name": "godmode", "actif": False, "attente": False})
+        self.godmode_actif = self.attente_mot_de_passe = False
+        self.autorisation_session = False
+        session = self.sessions.creer()
+        agent_chat.SESSION_OPENCODE = session["session_opencode"]
+        if self.interpreter is not None:
+            self.interpreter.messages = []
+        self.historique = []
+        self.session_active = session
+        self._reset_travail_19_5()
+        self.basculer_memoire(session)
+
     def faire_delete_session(self, commande):
         try:
             sid = commande.get("session")
@@ -152,8 +169,7 @@ class PontSessions:
             self.depenses_sessions.pop(sid, None)  # m3 : pas de fuite lente
             if (self.session_active is not None
                     and self.session_active.get("id") == commande.get("session")):
-                self.session_active = None  # plus de checkpoint tant qu'une session n'est pas rouverte
-                self.basculer_memoire(None)
+                self._repartir_vierge()
             self.repondre(commande, supprime=commande.get("session"))  # Fix A (revue)
         except Exception as e:      # noqa
             self.repondre(commande, "erreur", message=str(e))
