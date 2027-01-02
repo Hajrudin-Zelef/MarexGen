@@ -49,6 +49,33 @@ interface ParametresProps {
   modulesEteints?: string[]
 }
 
+// Icônes du menu, au trait, comme celles du reste de l'appli.
+const TRACES: Record<string, string> = {
+  agent: 'M4 5h16v11H11l-4 4v-4H4zM9 10.5h.1M12 10.5h.1M15 10.5h.1',
+  agents: 'M9 11.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7M2.5 20c0-3.5 2.5-5.5 6.5-5.5s6.5 2 6.5 5.5M16 5a3.3 3.3 0 0 1 0 6.3M18 14.8c2.3.7 3.5 2.5 3.5 5.2',
+  competences: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z',
+  dictee: 'M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
+  presence: 'M12 20s-7.5-4.4-7.5-10A4.2 4.2 0 0 1 12 7.6 4.2 4.2 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10z',
+  documents: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+  actualites: 'M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2h-1M7.5 9h6M7.5 12.5h6M7.5 16h3.5',
+  alertes: 'M18 9.5a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15.5 18 9.5M10.3 20a2 2 0 0 0 3.4 0',
+  monpc: 'M3 4h18v12H3zM12 16v4M8.5 20h7',
+  api: 'M8 11.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8M11 12.7 19.5 4M16 7.5l2.5 2.5',
+  credit: 'M3 6h18v12H3zM3 10h18M6.5 14.5h4',
+  coffre: 'M5.5 11h13v9h-13zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  navigateur: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17M3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17',
+  recherche: 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.5 15.5 20 20',
+  connecteurs: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+  remote: 'M7.5 3h9v18h-9zM11 18h2',
+  apparence: 'M12 3.5a8.5 8.5 0 1 0 0 17c1.5 0 2-1 1.5-2.2-.6-1.5.4-2.8 2-2.8h2c1.8 0 3-1.3 3-3.3 0-4.8-3.8-8.7-8.5-8.7M7.8 12h.1M9.8 8h.1M14.2 8h.1',
+  modules: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  outils: 'M14.5 6.5a4 4 0 0 1 5.2-1.2l-2.6 2.6 2 2 2.6-2.6a4 4 0 0 1-5.4 4.9L9 19.5a2.1 2.1 0 0 1-3-3l7.3-7.3a4 4 0 0 1 1.2-2.7',
+  licence: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 11.5l2.2 2.2L15 10',
+  'mises-a-jour': 'M12 4v10M8 10.5l4 4 4-4M5 19h14',
+  faq: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17M9.7 9.7a2.4 2.4 0 1 1 3.5 2.1c-.8.4-1.2.9-1.2 1.8M12 16.6v.1',
+  'donner-licence': 'M4 9h16v11H4zM3 6h18v3H3zM12 6v14M12 6c-4 0-5-3-3-3s3 3 3 3 1-3 3-3 1 3-3 3',
+}
+
 // Lot 19-53 : le menu rangé par groupes, chaque volet à un seul endroit.
 type Section = { id: SectionParametres; nom: string }
 const GROUPES: Array<{ nom: string; sections: Section[] }> = [
@@ -121,7 +148,7 @@ function CacheRecherches({ parametres, cache, surParametre }: {
   }
   return (
     <>
-      <h3>Cache des recherches</h3>
+      <h4>Cache des recherches</h4>
       <div className="parametres-champ">
         <button
           type="button"
@@ -420,7 +447,6 @@ export default function Parametres({ parametres, surParametre, modeles, competen
       <nav ref={menu} className="parametres-nav" aria-label="Sections des paramètres">
         {groupes.map((g) => (
           <div key={g.nom} className="parametres-nav-groupe" role="group" aria-label={g.nom}>
-            <span className="parametres-nav-titre" aria-hidden="true">{g.nom}</span>
             {g.sections.map((s) => (
           <button
             key={s.id}
@@ -430,6 +456,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
             onClick={() => surSection(s.id)}
           >
             {section === s.id && <span className="nav-glisse" aria-hidden="true" />}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={TRACES[s.id]} /></svg>
             {s.nom}
           </button>
         ))}
@@ -543,17 +570,6 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                 est fini) : un clic envoie le texte du bouton.
               </Note>
             </div>
-            <Note>
-              En Auto (mode de départ), SAM travaille tout seul : naviguer,
-              créer, ouvrir et cliquer ne demandent rien. Il demande ton
-              accord seulement avant de supprimer, modifier un de tes
-              fichiers, envoyer ou payer, changer le PC ou une commande
-              masquée — « Plus tard » met l’étape de côté. En Plan, il
-              consulte et demande avant d’écrire ; en Build, il demande à
-              chaque écriture. La navigation vit dans l’onglet Navigateur,
-              la voix dans Voix.
-            </Note>
-
             <div className="parametres-champ">
               <span className="parametres-label">Mode</span>
               <div className="parametres-segments">
@@ -589,6 +605,16 @@ export default function Parametres({ parametres, surParametre, modeles, competen
                   </button>
                 ))}
               </div>
+              <Note>
+                En Auto (mode de départ), SAM travaille tout seul : naviguer,
+                créer, ouvrir et cliquer ne demandent rien. Il demande ton
+                accord seulement avant de supprimer, modifier un de tes
+                fichiers, envoyer ou payer, changer le PC ou une commande
+                masquée — « Plus tard » met l’étape de côté. En Plan, il
+                consulte et demande avant d’écrire ; en Build, il demande à
+                chaque écriture. La navigation vit dans l’onglet Navigateur,
+                la voix dans Voix.
+              </Note>
             </div>
 
             <div className="parametres-champ">
@@ -714,6 +740,7 @@ export default function Parametres({ parametres, surParametre, modeles, competen
 
         {section === 'recherche' && (
           <section>
+            <h3>Recherche web</h3>
             <div className="parametres-champ">
               <span className="parametres-label">Navigateur en direct</span>
               <button
@@ -1341,7 +1368,7 @@ function MoteursRecherche({ parametres, surParametre }: {
 
   return (
     <>
-      <h3>Recherche web</h3>
+      <h4>Moteurs de recherche</h4>
       <Note>
         SAM essaie les moteurs actifs de haut en bas et s'arrête au premier
         qui trouve. Un moteur sans clé ne peut pas être activé.
