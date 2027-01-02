@@ -51,7 +51,7 @@ var commandesRapides = map[string]map[string]bool{
 	},
 	"notes.py": {"lister": true, "lire": true, "ecrire": false, "supprimer": false},
 	"prix.py": {
-		"fournisseurs-lire": true, "historique": true,
+		"fournisseurs-lire": true, "historique": true, "calculer": true,
 		"fournisseurs-ecrire": false, "noter": false, "oublier": false,
 	},
 	"tableur_service.py": {

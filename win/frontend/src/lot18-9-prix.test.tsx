@@ -5,10 +5,12 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Prix from './components/panneaux/Prix'
+import { viderRecherche } from './components/panneaux/prixRecherche'
 import { app } from './wails'
 
 vi.mock('./wails', () => ({
   app: { PrixOutil: vi.fn(), OuvrirLien: vi.fn() },
+  souscrire: vi.fn(() => () => undefined),
 }))
 
 const outil = vi.mocked(app.PrixOutil)
@@ -36,6 +38,8 @@ const OFFRES = [
 
 beforeEach(() => {
   vi.clearAllMocks()
+  viderRecherche()
+  localStorage.clear()
   outil.mockImplementation(async (commande: string) => {
     if (commande === 'fournisseurs-lire') {
       return {
@@ -135,7 +139,7 @@ describe('lot 18-9 — écran Prix', () => {
     expect(outil).toHaveBeenLastCalledWith('noter', {
       offres: [expect.objectContaining({
         designation: 'switch', fournisseur: 'Fournisseur C', prix: 1250.5,
-        devise: 'EUR', taxe: 'ttc', url: 'https://c.exemple.test/', lu_par: 'utilisateur',
+        devise: 'XOF', taxe: 'inconnu', url: 'https://c.exemple.test/', lu_par: 'utilisateur',
       })],
     })
   })

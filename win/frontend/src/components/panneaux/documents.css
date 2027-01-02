@@ -1070,109 +1070,6 @@
    Variables --mp-* (repli sur les variables du thème hors .mp-theme,
    ex. Paramètres), clair et sombre par les variables seulement.
    Aucun trait de couleur sur le bord gauche. */
-.prix-volet {
-  overflow-y: auto;
-  padding: 22px 26px 26px;
-  color: var(--mp-texte, var(--texte));
-  box-sizing: border-box;
-}
-.prix-volet > .documents-note,
-.prix-volet > .documents-alerte {
-  margin: 6px 0;
-}
-.prix-recherche {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: end;
-  margin: 14px 0;
-}
-.prix-recherche-label {
-  flex-basis: 100%;
-  font-weight: 600;
-}
-.prix-recherche input[type='search'] {
-  flex: 1 1 220px;
-  min-width: 0;
-  font: inherit;
-  font-size: 13px;
-  color: var(--mp-texte, var(--texte));
-  background: var(--mp-carte, var(--surface-elevee));
-  border: 1px solid var(--mp-bord, var(--bordure));
-  border-radius: 8px;
-  padding: 7px 10px;
-  box-sizing: border-box;
-}
-.prix-table-zone {
-  overflow-x: auto;
-  margin: 10px 0;
-  border: 1px solid var(--mp-bord, var(--bordure));
-  border-radius: 10px;
-  background: var(--mp-carte, var(--surface-elevee));
-}
-.prix-table {
-  border-collapse: collapse;
-  width: 100%;
-  min-width: 640px;
-  font-size: 12.5px;
-}
-.prix-table th,
-.prix-table td {
-  text-align: left;
-  vertical-align: top;
-  padding: 7px 9px;
-  border-bottom: 1px solid var(--mp-trait, var(--bordure-fine));
-}
-.prix-table th {
-  color: var(--mp-texte2, var(--texte-secondaire));
-  font-weight: 600;
-  white-space: nowrap;
-}
-.prix-table tbody tr {
-  cursor: pointer;
-}
-.prix-table tbody tr:hover {
-  background: var(--mp-piste, var(--surface));
-}
-.prix-table tr.prix-choisie {
-  background: var(--mp-pill-vert, var(--surface));
-}
-.prix-table td small {
-  display: block;
-  color: var(--mp-texte2, var(--texte-secondaire));
-  margin-top: 2px;
-}
-.prix-designation {
-  font-weight: 600;
-}
-.prix-badge {
-  display: inline-block;
-  margin-top: 3px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--mp-vert-texte, var(--accent));
-  background: var(--mp-pill-vert, var(--surface));
-  border: 1px solid var(--mp-vert, var(--accent));
-}
-.prix-bloc {
-  margin: 18px 0;
-  padding: 14px;
-  border: 1px solid var(--mp-bord, var(--bordure));
-  border-radius: 10px;
-  background: var(--mp-carte, var(--surface-elevee));
-}
-.prix-bloc h3 {
-  margin: 0 0 6px;
-  font-size: 15px;
-}
-.prix-champs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-  margin: 10px 0;
-}
 .prix-champ {
   display: flex;
   flex-direction: column;
@@ -1194,63 +1091,6 @@
   padding: 6px 8px;
   box-sizing: border-box;
 }
-.prix-taxe {
-  border: 1px solid var(--mp-bord, var(--bordure));
-  border-radius: 8px;
-  margin: 10px 0;
-  padding: 8px 12px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  align-items: center;
-}
-.prix-taxe legend {
-  font-weight: 600;
-  padding: 0 4px;
-}
-.prix-vente {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--mp-vert-texte, var(--accent));
-  margin: 10px 0 4px;
-}
-.prix-etapes {
-  margin: 6px 0;
-  padding-left: 18px;
-  color: var(--mp-texte2, var(--texte-secondaire));
-}
-.prix-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0 4px;
-}
-.prix-message {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: flex-start;
-  margin: 12px 0;
-}
-.prix-message textarea {
-  font: inherit;
-  font-size: 13px;
-  width: 100%;
-  max-width: 560px;
-  color: var(--mp-texte, var(--texte));
-  background: var(--mp-carte, var(--surface-elevee));
-  border: 1px solid var(--mp-bord, var(--bordure));
-  border-radius: 8px;
-  padding: 8px 10px;
-  box-sizing: border-box;
-}
-.prix-historique {
-  margin-top: 16px;
-}
-.prix-historique .prix-table {
-  min-width: 520px;
-}
-/* Paramètres > Documents > Fournisseurs. */
 .prix-site-actions {
   margin-top: 8px;
 }
@@ -1262,21 +1102,12 @@
 .prix-categorie {
   margin: 6px 0;
 }
-@media (max-width: 760px) {
-  .prix-volet {
-    padding: 16px 14px 20px;
-  }
-}
 @media (max-width: 520px) {
-  /* 460 px : le tableau défile horizontalement, rien ne casse. */
   .prix-champ {
     flex: 1 1 130px;
   }
   .prix-champ input {
     width: 100%;
-  }
-  .prix-bloc {
-    padding: 10px;
   }
 }
 
@@ -1298,7 +1129,3 @@
 }
 .logo-site:has(img) { padding: 2px; background: #fff; border: 1px solid var(--bordure-fine); }
 .logo-site img { width: 100%; height: 100%; object-fit: contain; }
-.prix-fournisseur, .prix-site-ligne { display: flex; align-items: center; gap: 9px; }
-.prix-site-ligne { flex-wrap: wrap; }
-.prix-table .logo-site, .prix-site-ligne .logo-site { width: 26px; height: 26px; font-size: 12px; }
-.prix-fournisseur strong, .prix-site-ligne strong { font-weight: 600; color: var(--texte); }

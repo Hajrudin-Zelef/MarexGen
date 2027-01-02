@@ -107,6 +107,16 @@ recherche, d'après leurs rayons et leurs mots, sans modèle d'IA. Genres :
 complément), `contact` (jamais lu, rendu dans `a_contacter`). Aucun nom de
 site dans le code : tout vient de `<données>/prix/fournisseurs.json`.
 
+### Le volet Prix (lot 19-56)
+
+`prix_liste` lit une page de résultats sans se fier aux classes : il part des
+prix affichés et remonte au bloc du produit. `accord` écarte les autres
+capacités (« 10 kVA » n'est ni 1000 VA ni 20 kVA). Chaque site rend un état :
+`prix`, `rien`, `sans_prix`, `illisible`, `refuse`, `erreur`. Aucun modèle
+d'IA. Avec un numéro `suivi`, prix.py écrit une ligne JSON par site répondu ;
+Go la relaie (`prix:suivi`), la dernière ligne reste le résultat entier. Côté
+écran, `prixRecherche.ts` garde la recherche hors du composant.
+
 ### Les logos des fournisseurs (lot 19-55)
 
 `prix_logos` prend l'icône annoncée par le site lui-même, une fois, et la

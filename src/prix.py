@@ -43,6 +43,7 @@ if RACINE not in sys.path:
 import documents  # noqa: E402
 import page_lecture  # noqa: E402
 import page_securite  # noqa: E402
+import prix_liste  # noqa: E402
 import prix_logos  # noqa: E402
 import prix_sites  # noqa: E402
 
@@ -709,67 +710,63 @@ def _avec_evolution(offres, maintenant=None):
 
 # ── chercher / lire ─────────────────────────────────────────────────────────
 def _pertinentes(offres, mots):
-    """Une page de résultats montre aussi des produits conseillés : on garde
-    ceux qui ont au moins la moitié des mots, les plus proches d'abord."""
-    cles = [documents._cle_registre(m) for m in mots.split()]
-    cles = [c for c in cles if len(c) > 1 or c.isdigit()]
-    if not cles:
-        return offres
+    """Une page de résultats montre aussi des produits conseillés ou d'une
+    autre capacité : on garde ce qui répond à la demande, le plus proche
+    d'abord."""
+    notees = [(prix_liste.accord(mots, " ".join(
+        str(offre.get(c) or "") for c in ("designation", "marque", "reference"))),
+        i, offre) for i, offre in enumerate(offres)]
+    return [{**o, "exacte": note == 1}
+            for note, _i, o in sorted(notees, key=lambda n: (-n[0], n[1])) if note]
 
-    def score(offre):
-        texte = documents._cle_registre(" ".join(
-            str(offre.get(c) or "") for c in ("designation", "marque", "reference")))
-        return sum(c in texte for c in cles) / len(cles)
-    notees = [(score(o), i, o) for i, o in enumerate(offres)]
-    return [o for s, _i, o in sorted(notees, key=lambda n: (-n[0], n[1])) if s >= 0.5]
+
+def _lire_resultats(page, url, mots):
+    """(offres, état, raison) d'une page de résultats lue."""
+    liste = prix_liste.lire_liste(page, url)
+    lectures = [_offres_jsonld(page),
+                [{**_offre_vide(), **o} for o in liste["offres"]],
+                _AnalyseurMicro().analyser(page), _offres_cartes(page, url)]
+    chiffrees = [[o for o in _pertinentes(lecture, mots)
+                  if o["prix"] is not None or o["a_choisir"]]
+                 for lecture in lectures]
+    # La lecture qui comprend le plus de produits ; à égalité, la première.
+    offres = max(chiffrees, key=lambda c: sum(o["prix"] is not None for o in c)
+                 or (0.5 if c else 0))
+    if offres:
+        return offres[:prix_liste.PAR_SITE], "prix", ""
+    proches = [nom for nom, _lien in liste["noms"] if prix_liste.accord(mots, nom) == 1]
+    if proches:
+        return [], "sans_prix", "produit trouvé, mais prix non affiché"
+    vus = max(len(liste["offres"]), len(lectures[0]))
+    if vus or liste["vide"]:
+        return [], "rien", "rien trouvé pour ce produit"
+    return [], "illisible", "page lue, mais aucun produit reconnu"
 
 
 def _chercher_site(site, mots, lire_page, fin):
-    """Offres brutes d'un site. _RefusSite remonte tel quel."""
-    def lire_borne(url, delai=DELAI_PAGE):
-        reste = fin - time.monotonic()
-        if reste <= 0:
-            raise Erreur("recherche trop longue, réessaie avec un nom "
-                         "précis")
-        return lire_page(url, min(delai, max(1, reste)))
-
-    if site.get("recherche"):
-        url = site["recherche"].replace(
-            "{mots}", urllib.parse.quote_plus(mots))
-        page = lire_borne(url)
-        return _pertinentes(extraire_offres(page, url), mots), url, []
-    # Sans adresse de recherche : la mécanique « Nos sites » (WooCommerce
-    # puis boutique statique), mais un refus arrête tout, sans 2e essai.
-    def lire_refus(url, delai=DELAI_PAGE):
-        try:
-            return lire_borne(url, delai)
-        except _RefusSite:
-            raise
-        except Erreur as e:
-            if re.search(r"réponse (401|403|429|503)", str(e)):
-                raise _RefusSite(url, str(e))
-            raise
-
-    trouves, erreurs = documents._chercher_sur_site(
-        {"adresse": site["adresse"], "nom": site["nom"],
-         "prix": site["prix"]}, mots, lire_refus)
-    offres = []
-    for produit in trouves:
-        offre = _offre_vide()
-        offre["designation"] = produit.get("nom") or ""
-        offre["url"] = produit.get("lien") or ""
-        offre["stock"] = produit.get("stock") or ""
-        prix = _decimal_prix(produit.get("prix"))
-        if prix is not None:
-            offre["prix"] = prix
-        elif "selon le modèle" in offre["stock"]:
-            offre["a_choisir"] = True
-            offre["stock"] = ""
-        offres.append(offre)
-    return offres, site["adresse"], erreurs
+    """(offres brutes, adresse lue, état, raison). _RefusSite remonte."""
+    reste = fin - time.monotonic()
+    if reste <= 0:
+        raise Erreur("recherche trop longue sur ce site")
+    # Sans adresse de recherche réglée : celle des boutiques WooCommerce.
+    modele = site.get("recherche") \
+        or site["adresse"] + "/?s={mots}&post_type=product"
+    url = modele.replace("{mots}", urllib.parse.quote_plus(mots))
+    page = lire_page(url, min(DELAI_PAGE, max(1, reste)))
+    offres, etat, raison = _lire_resultats(page, url, mots)
+    return offres, url, etat, raison
 
 
-def chercher(brut, lire_page=None, telecharger=None):
+def _ordre(offre):
+    """Ce qui répond exactement d'abord, puis le moins cher."""
+    prix = offre.get("prix_xof")
+    return (not offre.get("exacte"), prix is None, prix or 0)
+
+
+def chercher(brut, lire_page=None, telecharger=None, suivre=None):
+    """Cherche sur les sites choisis. `suivre(site)` reçoit chaque site dès
+    qu'il a répondu, pour un écran qui se remplit sans attendre le plus
+    lent."""
     mots = documents._texte((brut or {}).get("mots"))
     if not mots:
         raise Erreur("prix fournisseurs : mots de recherche manquants")
@@ -779,51 +776,64 @@ def chercher(brut, lire_page=None, telecharger=None):
                      "(Paramètres > Documents > Fournisseurs)")
     total = len(sites)
     sites, contacts = prix_sites.choisir(sites, mots)
+    contacts = [{"site": s["nom"], "url": s["adresse"]} for s in contacts]
     lire_page = lire_page or _lire_page_secure
     fin = time.monotonic() + DELAI_TOTAL
-    resultats = [None] * len(sites)
+    suivre = suivre or (lambda _etape: None)
+    suivre({"sites": [{"site": s["nom"], "url": s["adresse"], "etat": "attente"}
+                      for s in sites],
+            "sites_total": total, "a_contacter": contacts})
 
-    def travail(index, site):
+    def travail(site):
+        url, offres, etat, raison = site["adresse"], [], "erreur", ""
         try:
-            offres, url, erreurs = _chercher_site(site, mots, lire_page, fin)
-            resultats[index] = (site, offres, url, erreurs, None)
+            brutes, url, etat, raison = _chercher_site(site, mots, lire_page, fin)
+            for brute in brutes:
+                # Le réglage de l'utilisateur passe avant ce que dit la page.
+                taxe = site["prix"] if site["prix"] != "inconnu" \
+                    else brute.get("taxe") or "inconnu"
+                offre = _finaliser_offre(
+                    brute, fournisseur=site["nom"], taxe=taxe,
+                    devise_site=site["devise"], url_page=url,
+                    telecharger=telecharger)
+                offres.append({**offre, "exacte": brute["exacte"]})
         except _RefusSite as refus:
-            resultats[index] = (site, [], refus.url, [], refus)
+            url, etat, raison = refus.url, "refuse", "refuse la lecture automatique"
         except Erreur as e:
-            resultats[index] = (site, [], site["adresse"], [str(e)], None)
+            raison = str(e)
         except Exception:
-            resultats[index] = (site, [], site["adresse"],
-                                ["site injoignable"], None)
+            raison = "site injoignable"
+        return {"site": site["nom"], "url": url, "etat": etat,
+                "raison": raison, "offres": sorted(offres, key=_ordre)}
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        futurs = [pool.submit(travail, i, s) for i, s in enumerate(sites)]
-        concurrent.futures.wait(
-            futurs, timeout=max(0, fin - time.monotonic()))
-    offres, a_ouvrir, erreurs = [], [], []
-    for index, site in enumerate(sites):
-        resultat = resultats[index]
-        if resultat is None:
-            erreurs.append({"site": site["nom"],
-                            "erreur": "recherche trop longue sur ce site"})
-            continue
-        _site, brutes, url, erreurs_site, refus = resultat
-        if refus is not None:
-            a_ouvrir.append({"site": site["nom"], "a_ouvrir": True,
-                             "url": refus.url})
-            continue
-        for brute in brutes:
-            offres.append(_finaliser_offre(
-                brute, fournisseur=site["nom"], taxe=site["prix"],
-                devise_site=site["devise"], url_page=url,
-                telecharger=telecharger))
-        if not brutes and erreurs_site:
-            erreurs.append({"site": site["nom"],
-                            "erreur": erreurs_site[-1]})
-    return {"offres": offres[:OFFRES_MAX], "a_ouvrir": a_ouvrir,
-            "erreurs": erreurs, "date_lecture": _maintenant_minute(),
+    lus = [None] * len(sites)
+    # Pas de « with » : il attendrait les sites trop lents.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=8)
+    futurs = {pool.submit(travail, s): i for i, s in enumerate(sites)}
+    try:
+        for futur in concurrent.futures.as_completed(
+                futurs, timeout=max(0, fin - time.monotonic())):
+            lus[futurs[futur]] = futur.result()
+            suivre({"site": futur.result()})
+    except concurrent.futures.TimeoutError:
+        pass
+    pool.shutdown(wait=False, cancel_futures=True)
+    for i, site in enumerate(sites):
+        if lus[i] is None:
+            lus[i] = {"site": site["nom"], "url": site["adresse"],
+                      "etat": "erreur", "offres": [],
+                      "raison": "recherche trop longue sur ce site"}
+    offres = sorted((o for s in lus for o in s["offres"]), key=_ordre)
+    return {"offres": offres[:OFFRES_MAX],
+            "a_ouvrir": [{"site": s["site"], "a_ouvrir": True, "url": s["url"]}
+                         for s in lus if s["etat"] == "refuse"],
+            "erreurs": [{"site": s["site"], "erreur": s["raison"]}
+                        for s in lus if s["etat"] not in ("prix", "refuse")],
+            "sites": [{c: s[c] for c in ("site", "url", "etat", "raison")}
+                      | {"nombre": len(s["offres"])} for s in lus],
+            "date_lecture": _maintenant_minute(),
             "sites_lus": [s["nom"] for s in sites], "sites_total": total,
-            "a_contacter": [{"site": s["nom"], "url": s["adresse"]}
-                            for s in contacts]}
+            "a_contacter": contacts}
 
 
 def lire(brut, lire_page=None, telecharger=None):
@@ -1118,6 +1128,15 @@ COMMANDES = ("fournisseurs-lire", "fournisseurs-ecrire", "chercher",
              "logos")
 
 
+def _ligne_suivi(suivi):
+    """Une ligne JSON par site répondu, avant la ligne du résultat ; rien
+    sans numéro de suivi (le code de SAM attend une seule ligne)."""
+    if not isinstance(suivi, str) or not suivi:
+        return None
+    return lambda etape: print(json.dumps(
+        {"suivi": suivi[:40], "etape": etape}, ensure_ascii=False), flush=True)
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     try:
@@ -1131,7 +1150,8 @@ def main(argv=None):
         fonctions = {
             "fournisseurs-lire": lambda: fournisseurs_lire(),
             "fournisseurs-ecrire": lambda: fournisseurs_ecrire(donnees),
-            "chercher": lambda: chercher(donnees),
+            "chercher": lambda: chercher(
+                donnees, suivre=_ligne_suivi(donnees.get("suivi"))),
             "lire": lambda: lire(donnees),
             "noter": lambda: noter(donnees),
             "historique": lambda: historique(donnees),
@@ -1160,4 +1180,7 @@ if __name__ == "__main__":
                                newline="")
     except Exception:
         pass
-    sys.exit(main())
+    code = main()
+    sys.stdout.flush()
+    # Un site trop lent est encore lu dans son fil : ne pas l'attendre.
+    os._exit(code)

@@ -15,7 +15,7 @@
 
 /* ── Cartes ── */
 .mp-theme.mp-theme :is(.documents-carte, .documents-resultat, .suivi-carte, .contrats-carte, .doc-filtres,
-  .prix-table-zone, .prix-bloc, .signature-volet, .liste-detail-zone, .liste-miniature,
+  .signature-volet, .liste-detail-zone, .liste-miniature,
   .cal-mois, .cal-heures, .cal-mini, .agenda-volet, .notes-editeur, .agenda-liste-ligne,
   .monpc-carte, .monpc-plein, .monpc-bas-page, .monpc-outil,
   .resumes-bloc, .resumes-anciens, .resumes-vide, .resumes-plus-anciens,
@@ -46,7 +46,7 @@
 }
 
 /* ── Titres des cartes ── */
-.mp-theme.mp-theme :is(.resumes-bloc h2, .prix-bloc h3, .classeur-groupe h3, .monpc-accordeon summary h3) {
+.mp-theme.mp-theme :is(.resumes-bloc h2, .classeur-groupe h3, .monpc-accordeon summary h3) {
   font-size: 18px;
   font-weight: 650;
   line-height: 1.3;

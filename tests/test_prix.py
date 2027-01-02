@@ -487,7 +487,7 @@ def test_produits_hors_sujet_ecartes():
     offres = [{"designation": d} for d in
               ("Cafetière 12 tasses", "Switch 8 ports", "Switch PoE 24 ports")]
     gardees = prix._pertinentes(offres, "switch 24 ports")
-    assert [o["designation"] for o in gardees] == ["Switch PoE 24 ports", "Switch 8 ports"]
+    assert [o["designation"] for o in gardees] == ["Switch PoE 24 ports"]
 
 
 def test_numero_de_magasin_ne_melange_pas_deux_produits():

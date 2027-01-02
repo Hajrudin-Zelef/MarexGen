@@ -70,7 +70,12 @@ func (a *App) executerPrix(stdin []byte, args ...string) (map[string]any, error)
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
 	sansConsole(cmd)
-	var sortie, errSortie bytes.Buffer
+	var errSortie bytes.Buffer
+	sortie := sortieSuivie{relais: func(ligne map[string]any) {
+		if a.emetteur != nil {
+			a.emetteur.Emit("prix:suivi", ligne)
+		}
+	}}
 	cmd.Stdout = &sortie
 	cmd.Stderr = &errSortie
 	err := cmd.Run()
@@ -94,6 +99,30 @@ func (a *App) executerPrix(stdin []byte, args ...string) (map[string]any, error)
 			errors.New("réponse illisible")
 	}
 	return rep, nil
+}
+
+// sortieSuivie garde toute la sortie de prix.py et relaie chaque ligne
+// « suivi » dès qu'elle est complète : l'écran se remplit site par site.
+type sortieSuivie struct {
+	bytes.Buffer
+	lu     int
+	relais func(map[string]any)
+}
+
+func (s *sortieSuivie) Write(p []byte) (int, error) {
+	n, err := s.Buffer.Write(p)
+	for {
+		reste := s.Buffer.Bytes()[s.lu:]
+		fin := bytes.IndexByte(reste, '\n')
+		if fin < 0 {
+			return n, err
+		}
+		s.lu += fin + 1
+		var ligne map[string]any
+		if json.Unmarshal(reste[:fin], &ligne) == nil && ligne["suivi"] != nil {
+			s.relais(ligne)
+		}
+	}
 }
 
 // PrixOutil relaie une commande prix.py (liste blanche ci-dessus,
