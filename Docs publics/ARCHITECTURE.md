@@ -114,6 +114,15 @@ abîmé = repart de zéro) : JSON-LD `Product`, puis `og:image`, puis
 est générale et n'est utilisée pour aucune. L'étape images de l'ancienne
 consigne a disparu ; `images.py` reste, sans servir aux cartes.
 
+Accords du mode Chat (lot 19-59) : tout bloc de code demande une carte,
+sauf si `bridge_autorisations.lecture_web_seule` comprend le bloc entier
+et n'y voit que `web.py` (chercher, corpus, profond) ou `page.py` (sans
+`remplir` ni `valider`), lancés depuis le dossier `src` de l'application,
+globe allumé. Forme inconnue, autre programme ou autre ligne : la carte
+reste. Globe barré (Chat, Agent, Godmode) : `cherche_en_ligne` remplace
+l'exécution de ces outils par une phrase pour SAM, et leurs consignes ne
+sont plus envoyées ; le corpus externe reste permis.
+
 À la fin du tour, après la correction des chiffres, `cartes_meta.py` lit
 les fiches de la réponse finale (mêmes règles de découpage que l'écran,
 cartes citées dans un bloc de code exclues) et le pont ajoute

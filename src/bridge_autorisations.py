@@ -20,6 +20,7 @@ import json
 import ntpath
 import os
 import re
+import sys
 import tempfile
 import warnings
 from datetime import datetime
@@ -2910,6 +2911,202 @@ def _commandes_outils(code, langage):
             vues.add(cle)
             uniques.append((outil, mots, extrait, pos))
     return uniques
+
+
+# ── Lot 19-59 : chercher et lire sur internet sans carte en mode Chat ─────
+# Liste fermée : le bloc entier est compris, sinon la carte reste. Le mode
+# Chat demande pour tout code ; seule cette forme exacte en est dispensée.
+
+_WEB_VERBES = {"chercher", "corpus", "profond"}
+_RUN_OPTIONS = {"capture_output", "text", "encoding", "errors", "timeout",
+                "check", "stdout", "stderr"}
+_TEXTE_METHODES = {"strip", "rstrip", "lstrip", "splitlines"}
+_RE_LIGNE_SHELL = re.compile(
+    r'(?:&[ \t]+)?"([^"]+)"[ \t]+"([^"]+)"((?:[ \t]+(?:"[^"\\]*"|[\w./:-]+))+)[ \t]*')
+
+
+def _meme_chemin(a, b):
+    def net(c):
+        return os.path.normcase(os.path.normpath(c)).replace("\\", "/")
+    return bool(a) and bool(b) and net(a) == net(b)
+
+
+def _commande_web_lecture(mots, dossier_src):
+    """[python, script, verbe, …] : « web » ou « page » si la commande ne
+    fait que chercher ou lire avec les scripts de l'application."""
+    if len(mots) < 3 or not all(isinstance(m, str) for m in mots) \
+            or any(ord(c) < 32 for m in mots for c in m) \
+            or not _meme_chemin(mots[0], sys.executable):
+        return ""
+    script, verbe, args = mots[1], mots[2], mots[3:]
+    if not os.path.isabs(script):
+        return ""
+    if _meme_chemin(script, os.path.join(dossier_src, "web.py")):
+        return "web" if verbe in _WEB_VERBES and args else ""
+    if _meme_chemin(script, os.path.join(dossier_src, "page.py")):
+        # remplir et valider gardent leur carte ; un clic qui engage a déjà
+        # son effet (_effet_outil) et le service contrôle le vrai bouton.
+        if verbe in ("remplir", "valider"):
+            return ""
+        return "page" if _page_mots_valides(mots[2:]) else ""
+    return ""
+
+
+class _BlocLecture(ast.NodeVisitor):
+    """Bloc Python fait seulement de : import subprocess/sys, textes et
+    listes nommés, subprocess.run(<commande de lecture>), print."""
+
+    def __init__(self, dossier_src, variables):
+        self.src = dossier_src
+        self.valeurs = {n: v for n, v in (variables or {}).items()
+                        if isinstance(v, str)}
+        self.outils = set()
+
+    def valeur(self, n):
+        """Texte, liste de textes, ou None si la valeur n'est pas sûre."""
+        if isinstance(n, ast.Constant):
+            return n.value if isinstance(n.value, str) else None
+        if isinstance(n, ast.Name):
+            return self.valeurs.get(n.id)
+        if isinstance(n, ast.Attribute):
+            return sys.executable if isinstance(n.value, ast.Name) \
+                and (n.value.id, n.attr) == ("sys", "executable") else None
+        if isinstance(n, (ast.List, ast.Tuple)):
+            elements = [self.valeur(e) for e in n.elts]
+            return elements if all(isinstance(e, str) for e in elements) else None
+        return None
+
+    def sortie(self, n):
+        """Expression sans effet sur une sortie de commande ou un texte."""
+        if isinstance(n, ast.Constant):
+            return True
+        if isinstance(n, ast.Name):
+            return n.id in self.valeurs
+        if isinstance(n, ast.BoolOp):
+            return all(self.sortie(v) for v in n.values)
+        if isinstance(n, ast.BinOp):
+            return isinstance(n.op, ast.Add) and self.sortie(n.left) \
+                and self.sortie(n.right)
+        if isinstance(n, ast.JoinedStr):
+            return all(self.sortie(v.value if isinstance(v, ast.FormattedValue)
+                                   else v) for v in n.values)
+        if isinstance(n, ast.Attribute):
+            return n.attr in ("stdout", "stderr", "returncode") \
+                and self.sortie(n.value)
+        if isinstance(n, ast.Subscript):
+            bornes = [n.slice.lower, n.slice.upper, n.slice.step] \
+                if isinstance(n.slice, ast.Slice) else [None, ast.Name()]
+            return self.sortie(n.value) and all(
+                b is None or isinstance(b, ast.Constant)
+                or isinstance(b, ast.UnaryOp)
+                and isinstance(b.operand, ast.Constant) for b in bornes)
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Attribute) and f.attr in _TEXTE_METHODES \
+                    and not n.args and not n.keywords:
+                return self.sortie(f.value)
+            return self.lancement(n)
+        return False
+
+    def lancement(self, n):
+        f = n.func
+        if not (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
+                and (f.value.id, f.attr) == ("subprocess", "run")
+                and len(n.args) == 1):
+            return False
+        for k in n.keywords:
+            tube = isinstance(k.value, ast.Attribute) \
+                and isinstance(k.value.value, ast.Name) \
+                and k.value.value.id == "subprocess" \
+                and k.value.attr in ("PIPE", "STDOUT", "DEVNULL")
+            if k.arg not in _RUN_OPTIONS \
+                    or not (isinstance(k.value, ast.Constant) or tube):
+                return False
+        mots = self.valeur(n.args[0])
+        outil = _commande_web_lecture(mots, self.src) \
+            if isinstance(mots, list) else ""
+        if outil:
+            self.outils.add(outil)
+        return bool(outil)
+
+    def instruction(self, n):
+        if isinstance(n, ast.Import):
+            return all(a.name in ("subprocess", "sys", "os") and not a.asname
+                       for a in n.names)
+        if isinstance(n, ast.Assign):
+            if len(n.targets) != 1 or not isinstance(n.targets[0], ast.Name) \
+                    or n.targets[0].id in ("subprocess", "sys", "os", "print"):
+                return False
+            valeur = self.valeur(n.value)
+            if valeur is None and not self.sortie(n.value):
+                return False
+            # « » : nom connu, mais inutilisable comme mot de commande.
+            self.valeurs[n.targets[0].id] = "" if valeur is None else valeur
+            return True
+        if isinstance(n, ast.Expr):
+            a = n.value
+            if isinstance(a, ast.Call) and isinstance(a.func, ast.Name) \
+                    and a.func.id == "print":
+                return all(self.sortie(x) for x in a.args) and all(
+                    k.arg in ("sep", "end", "flush")
+                    and isinstance(k.value, ast.Constant) for k in a.keywords)
+            return self.sortie(a)
+        return False
+
+
+def lecture_web_seule(code, langage, dossier_src, variables=None):
+    """Outils lancés ({"web"}, {"page"}) si le bloc ne fait QUE chercher ou
+    lire avec web.py/page.py de l'application ; ensemble vide sinon."""
+    lang = (langage or "").strip().lower()
+    if lang in _DIALECTES:
+        outils = set()
+        for ligne in code.splitlines():
+            ligne = ligne.strip()
+            # Caractères que PowerShell, cmd ou bash interprètent, même
+            # entre guillemets ou après un « # » (cmd n'a pas ce commentaire).
+            if re.search(r"[$`%^!|<>;\u201c\u201d\u201e]", ligne) \
+                    or ligne.startswith("#") and "&" in ligne:
+                return set()
+            if not ligne or ligne.startswith("#"):
+                continue
+            m = _RE_LIGNE_SHELL.fullmatch(ligne)
+            if not m:
+                return set()
+            args = [g or b for g, b in
+                    re.findall(r'"([^"\\]*)"|([\w./:-]+)', m.group(3))]
+            outil = _commande_web_lecture(
+                [m.group(1), m.group(2)] + args, dossier_src)
+            if not outil:
+                return set()
+            outils.add(outil)
+        return outils
+    if lang not in ("python", "py", "python3", ""):
+        return set()
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            arbre = ast.parse(code)
+        bloc = _BlocLecture(dossier_src, variables)
+        return bloc.outils if all(
+            bloc.instruction(n) for n in arbre.body) else set()
+    except (SyntaxError, ValueError, RecursionError):
+        return set()
+
+
+def cherche_en_ligne(code, langage, dossier_src):
+    """Le bloc lance web.py (hors corpus) ou page.py (hors fermer) :
+    refusé quand le globe est barré."""
+    if any(outil == "page" and mots and isinstance(mots[0], str)
+           and mots[0].lower() in _VERBES_PAGE - {"fermer", "stop"}
+           for outil, mots, _, _ in _commandes_outils(code, langage)):
+        return True
+    net = re.sub(r"[\\/]+", "/", code).lower()
+    script = re.sub(r"[\\/]+", "/", os.path.join(dossier_src, "web.py")).lower()
+    if script not in net:
+        return False
+    return not re.search(r"""["'\s]corpus["'\s]""", net) or bool(re.search(
+        r"""["'](?:chercher|profond)["']|""" + re.escape(script)
+        + r"""["'\s,]+(?:chercher|profond)\b""", net))
 
 
 _PHRASES_PC = {

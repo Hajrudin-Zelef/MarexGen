@@ -151,7 +151,8 @@ class PontConsignes:
 
     def consignes_web(self):
         """Lot 13 : rôles web.py (rapide) vs browse (complexe/visuel)."""
-        if not self.web_rapide_actif():
+        if not self.web_rapide_actif() \
+                or not self.parametres.get("web_defaut", True):
             return []
         python = sys.executable or "python"
         web = os.path.join(RACINE, "src", "web.py")
@@ -381,7 +382,12 @@ class PontConsignes:
         else:
             lignes.append("RECHERCHE WEB : désactivée pour ce tour — "
                           "n'ouvre pas " + navigateur_mot
-                          + ", reste sur ce qui est local."
+                          + ", reste sur ce qui est local. Une demande a "
+                          "besoin d'internet : dis en une phrase que la "
+                          "recherche est coupée (globe barré sous la zone de "
+                          "saisie), puis réponds avec ce que tu sais. Aucun "
+                          "autre chemin (code, urllib, curl, browse, autre "
+                          "outil)."
                           + (" Pour la rallumer : le bouton globe sous la zone "
                              "de saisie, sans quitter le mode Chat."
                              if self.parametres.get("mode_agent") == "chat" else ""))
@@ -429,6 +435,16 @@ class PontConsignes:
         lignes.extend(self.consignes_corpus())
         lignes.extend(self.consignes_web())
         lignes.extend(self.consignes_page())
+        en_ligne = bool(self.parametres.get("web_defaut", True))
+        if en_ligne and self.parametres.get("mode_agent") == "chat" \
+                and (self.web_rapide_actif() or self.page_sans_fenetre_actif()):
+            lignes.append(
+                "SANS QUESTION en Chat : un bloc Python qui contient seulement "
+                "import subprocess, sys et print(subprocess.run([sys.executable, "
+                "\"<chemin du script>\", <mots>], capture_output=True, text=True, "
+                "encoding=\"utf-8\").stdout) part tout de suite, pour chercher "
+                "(web.py) ou lire une page (page.py). Autre chose dans le bloc, "
+                "ou remplir/valider sur une page : carte d'accord.")
         lignes.extend([
             "CARTES : pour comparer des produits ou présenter 2 à 6 éléments "
             "chiffrés, utilise des blocs qui commencent par une ligne :::carte "
@@ -442,18 +458,21 @@ class PontConsignes:
             + ("lue avec page.py (browse snapshot si REFUS_SITE ou contrôle "
                "visuel) ; "
                if self.page_sans_fenetre_actif()
-               else "lue avec browse snapshot ; ") +
+               else "lue avec browse snapshot ; " if en_ligne
+               else "recherche coupée (globe barré) : seulement ce que tu "
+                    "sais déjà, dit « non vérifié » ; ") +
             "puis les cartes. Interdit : scripts qui "
             "listent ou filtrent les liens d'une page, ouverture de pages en "
             "série, nouvel essai d'un site qui bloque. Ce qui manque reste « non "
             "vérifié » dans la carte.",
+            *([] if not en_ligne else [
             "CARTES fiche — page du produit : même pour un seul produit, ouvre "
             "SA page avant la carte. Une liste ou une catégorie ne suffit pas : "
             + ("clique le nom du produit (page.py cliquer), "
                if self.page_sans_fenetre_actif() else "ouvre le produit, ")
             + "c'est elle qui donne la photo, le prix et `url`. Si elle ne "
             "s'ouvre pas : `url` = l'adresse du produit écrite dans la liste, "
-            "et dis-le.",
+            "et dis-le."]),
             "CARTES comparaison — ordre : une carte « fiche » PAR produit ; "
             "`url` = la page du produit, jamais une catégorie, jamais devinée ; "
             "`choix: true` sur une seule fiche, et seulement si tu peux "

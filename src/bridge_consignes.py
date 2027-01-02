@@ -183,6 +183,7 @@ _RE_DEMANDE_ACTION = re.compile(
 _CONSIGNES_OUTILS = (
     "PERMISSION :", "RECHERCHE WEB :", "RECHERCHE WEB RAPIDE", "NAVIGATEUR",
     "HANDOFF Browse", "BROWSE", "PAGE (", "PAGE refus",
+    "SANS QUESTION en Chat",
     "CARTES comparaison — chemin court",
     "Ne fais pas de scraping", "Commence chaque bloc de code",
     "RAPPELS (Agenda", "LIENS DU JOUR", "ÉTAT DU PC",

@@ -158,12 +158,12 @@ def test_globe_eteint_allege_aussi_et_dit_comment_rallumer(tmp_path):
     p.fermer()
 
 
-def test_agent_globe_eteint_consigne_inchangee(tmp_path):
+def test_agent_globe_eteint_dit_la_coupure(tmp_path):
     p, modele = ouvrir(tmp_path, mode="agent")
     p.push({"name": "settings_set", "id": 91, "cle": "web_defaut", "valeur": False})
     p.reponse(91)
     send(p, "Bonjour", 2)
-    assert "reste sur ce qui est local.\n" in modele.systemes[0]
+    assert "reste sur ce qui est local. Une demande a besoin" in modele.systemes[0]
     assert "bouton globe" not in modele.systemes[0]
     p.fermer()
 

@@ -5,7 +5,7 @@ import hashlib
 import os
 import re
 import threading
-from bridge_pont_commun import (agent_chat, bridge_autorisations, ecriture,
+from bridge_pont_commun import (RACINE, agent_chat, bridge_autorisations, ecriture,
     RAISON_ARTICLES, RAISON_MODIFICATION_FICHIER, RAISON_SIGNATURE,
     RAISON_SUPPRESSION_LISTE, analyser_action_sensible, commande_pc,
     geste_souris, phrase_souris, proposition_office, semble_ecriture,
@@ -153,6 +153,16 @@ class PontAccords:
     def _hash_texte(texte):
         return hashlib.sha256(
             str(texte).encode("utf-8", "replace")).hexdigest()
+
+    def _lecture_web_libre(self, code, langage):
+        """Lot 19-59 : en mode Chat, chercher et lire avec les outils de
+        MarexGen passe sans carte, globe allumé seulement."""
+        if not self.parametres.get("web_defaut", True):
+            return False
+        lus = bridge_autorisations.lecture_web_seule(
+            code, langage, os.path.join(RACINE, "src"), self.variables_noyau)
+        return bool(lus) and ("page" not in lus
+                              or self.page_sans_fenetre_actif())
 
     def _effets_bloc(self, code, langage):
         """Effets §3 du bloc, via analyser_bloc (partie A) quand il est là.
@@ -536,6 +546,17 @@ class PontAccords:
             return
         code_hash = self._hash_texte(code)
         self._code_en_cours_hash = code_hash
+        # Lot 19-59 : globe barré, les outils de recherche ne partent pas.
+        if not self.parametres.get("web_defaut", True) \
+                and bridge_autorisations.cherche_en_ligne(
+                    code, langage, os.path.join(RACINE, "src")):
+            self._substituer(code, (
+                "Non exécuté : l'utilisateur a coupé la recherche sur "
+                "internet (globe barré). Dis-le en une phrase, indique le "
+                "bouton globe sous la zone de saisie, et n'essaie aucun "
+                "autre chemin."))
+            self._compter_execution()
+            return
         effets = self._effets_bloc(code, langage)
         effets_carte = [e for e in effets
                         if e["genre"] not in self._GENRES_SANS_CARTE]
@@ -595,6 +616,8 @@ class PontAccords:
                 besoin = bool(code.strip())
             else:
                 besoin = ecriture and not self.autorisation_session
+            if besoin and mode == "chat" and self._lecture_web_libre(code, langage):
+                besoin = False
             if not besoin:
                 # Gestes de souris : limite propre (3 min), pas le plafond.
                 if geste_souris(code):

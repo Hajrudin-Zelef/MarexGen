@@ -1747,6 +1747,59 @@ def test_o5_lecture_sans_ecriture_ne_bloque_pas(pont):
     assert compte(p, "autorisation_demandee") == 0
 
 
+def _bloc_outil_web(script, *mots):
+    chemin = os.path.join(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))), "src", script)
+    return ("import subprocess, sys\nprint(subprocess.run([sys.executable, "
+            + ", ".join(repr(m) for m in (chemin,) + mots)
+            + "], capture_output=True, text=True).stdout)")
+
+
+@pytest.mark.parametrize("permission", ["lecture", "auto"])
+def test_19_59_chat_cherche_sans_carte_globe_allume(pont, permission):
+    p = pont(interpreter=FauxInterpreterCode(
+        code=_bloc_outil_web("web.py", "chercher", "onduleur")))
+    authentifier(p, 1)
+    for cle, valeur in (("mode_agent", "chat"), ("permission", permission)):
+        p.push({"name": "settings_set", "id": 2, "cle": cle, "valeur": valeur})
+        assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "cherche le prix"})
+    p.reponse(3)
+    assert p.nom("tour_fin")["meta"]["repondu"] is True
+    assert compte(p, "autorisation_demandee") == 0
+    systeme = p.interpreter().system_message
+    assert "SANS QUESTION en Chat" in systeme
+
+
+def test_19_59_chat_autre_code_garde_la_carte(pont):
+    p = pont(interpreter=FauxInterpreterCode(
+        code=_bloc_outil_web("web.py", "chercher", "x") + "\nprint(open('a').read())"))
+    authentifier(p, 1)
+    p.push({"name": "settings_set", "id": 2, "cle": "mode_agent", "valeur": "chat"})
+    p.reponse(2)
+    p.push({"name": "send", "id": 3, "texte": "cherche le prix"})
+    p.nom("autorisation_demandee")
+    p.push({"name": "autorisation_reponse", "id": 4, "autoriser": False})
+    p.nom("tour_fin")
+
+
+@pytest.mark.parametrize("mode", ["chat", "agent"])
+def test_19_59_globe_barre_rien_ne_part(pont, mode):
+    p = pont(interpreter=FauxInterpreterCode(
+        code=_bloc_outil_web("page.py", "ouvrir", "https://exemple.com")))
+    authentifier(p, 1)
+    for cle, valeur in (("mode_agent", mode), ("web_defaut", False)):
+        p.push({"name": "settings_set", "id": 2, "cle": cle, "valeur": valeur})
+        assert p.reponse(2)["name"] == "ok"
+    p.push({"name": "send", "id": 3, "texte": "cherche le prix"})
+    p.nom("tour_fin")
+    assert compte(p, "autorisation_demandee") == 0
+    systeme = p.interpreter().system_message
+    assert "globe barré" in systeme and "SANS QUESTION en Chat" not in systeme
+    assert "RECHERCHE WEB RAPIDE" not in systeme
+    assert "browse snapshot" not in systeme
+
+
 def test_o6_autoriser_session_ne_redemande_pas_puis_reset(pont):
     p = pont(interpreter=FauxInterpreterCode())
     authentifier(p, 1)
